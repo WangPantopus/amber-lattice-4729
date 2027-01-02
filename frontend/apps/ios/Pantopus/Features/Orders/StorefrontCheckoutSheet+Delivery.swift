@@ -270,7 +270,7 @@ private struct WhyNotDelivered: View {
 
     /// Of one that can't be shipped, where the shop can bring this very bag.
     @ViewBuilder private var deliveredInstead: some View {
-        if not.way == .shipping, let option = model.delivery.way(.delivery), option.reason == nil {
+        if not.way == .shipping, not.reason != .needsHome, let option = model.delivery.way(.delivery), option.reason == nil {
             row("Get it delivered", end: option.totalText, id: "deliver") { model.get(by: .delivery) }
         }
     }

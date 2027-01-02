@@ -140,7 +140,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const coupon: BagCoupon | null = useMemo(() => (offerDeliveryId ? { deliveryId: offerDeliveryId } : typedCode ? { code: typedCode } : null), [offerDeliveryId, typedCode]);
   const ready = useMemo(() => lines.filter((line) => !line.problem), [lines]);
   const wrong = lines.filter((line) => line.problem);
-  const tipCents = mode === 'prepaid' ? tipCentsOf(tip, base) : 0;
+  // Nobody hands a parcel over: no tip is asked for one.
+  const tipCents = mode === 'prepaid' && !shipped ? tipCentsOf(tip, base) : 0;
 
   // A pickup booked for later (Phase C1), where the business offers it: also while it is closed now, never while it is paused.
   // A batch in the bag has a pickup window of its own: a time is chosen for it whatever the shop offers else, and "as soon as
@@ -887,7 +888,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                   onChange={(next) => { setGiftCard(next); setMessage(null); }} />
               )}
               {!prepaidOk && !guest && <GiftCardsNotTaken businessId={businessId} />}
-              {mode === 'prepaid' && prepaidOk && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
+              {mode === 'prepaid' && prepaidOk && !shipped && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
 
               <div>
                 <label htmlFor="bag-note" className="mb-1 block text-sm font-semibold text-app-text">Note for {businessName} <span className="font-normal text-app-text-secondary">(optional)</span></label>

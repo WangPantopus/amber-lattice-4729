@@ -138,7 +138,7 @@ internal fun StorefrontCheckoutSheet(
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
             RewardRow(ui, viewModel)
             PaymentChoice(ui, viewModel, exits.onVerify, onVerifyPhone)
-            if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
+            if (ui.isPrepaid && ui.takesCards && !ui.delivery.isShipped) TipRow(ui, viewModel)
             PantopusTextField(
                 label = "Note for ${ui.businessName} (optional)",
                 value = ui.bag.note,

@@ -86,6 +86,8 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
         public let taxCents: Int
         public let tipsCents: Int
         public let tipCardFeeCents: Int
+        /// Sales tax that Pantopus collected and sends in; only where there was any.
+        public let taxHeldCents: Int?
 
         private enum CodingKeys: String, CodingKey {
             case sales
@@ -101,6 +103,7 @@ public struct BusinessStatementDTO: Decodable, Sendable, Hashable {
             case taxCents = "tax_cents"
             case tipsCents = "tips_cents"
             case tipCardFeeCents = "tip_card_fee_cents"
+            case taxHeldCents = "tax_held_cents"
         }
         // Decoded strictly: a missing figure is an error, never a "$0.00".
     }

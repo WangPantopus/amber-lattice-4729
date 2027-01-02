@@ -301,6 +301,8 @@ data class StatementTotalsDto(
     @Json(name = "tax_cents") val taxCents: Int = 0,
     @Json(name = "tips_cents") val tipsCents: Int = 0,
     @Json(name = "tip_card_fee_cents") val tipCardFeeCents: Int = 0,
+    /** Sales tax that Pantopus collected and sends in. */
+    @Json(name = "tax_held_cents") val taxHeldCents: Int = 0,
     @Json(name = "deal_cents") val dealCents: Int = 0,
 )
 

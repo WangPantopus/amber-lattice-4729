@@ -39,6 +39,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     struct Quote: Decodable, Hashable {
         @Kept var no: Int
+        let packageRevision: String?
         @Kept var totalCents: Int
         @Kept var taxCents: Int
         @KeptList var items: [CrewDayLineDTO]
@@ -56,6 +57,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
         private enum CodingKeys: String, CodingKey {
             case no, items, scope, compare
+            case packageRevision = "package_revision"
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case consentText = "consent_text"
@@ -110,9 +112,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @KeptPart var summary: String?
         @KeptList var photos: [CrewDayPhotoDTO]
         @KeptPart var receivedText: String?
+        @KeptList var proof: [CrewDayProofDTO]
+        let proofNote: String?
 
         private enum CodingKeys: String, CodingKey {
-            case summary, photos
+            case summary, photos, proof
+            case proofNote = "proof_note"
             case receivedText = "received_text"
         }
     }
@@ -155,6 +160,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     let visit: When
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var request: Request?
+    let package: CrewDayPackageDTO?
+    @KeptPart var credit: CrewDayCreditDTO?
     @KeptPart var quote: Quote?
     @KeptPart var agreement: Agreement?
     @KeptPart var extra: CrewDayExtraDTO?
@@ -200,7 +207,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
-        case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder
+        case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder, package, credit
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
@@ -362,6 +369,7 @@ struct CrewDayDetailsBody: Encodable, Hashable {
     var homeId: String?
     var address: CrewDayAddressBody?
     var optionId: String?
+    var answers: CrewDayFit?
     var addOnIds: [String]?
     var note: String?
     var message: String?
@@ -371,7 +379,7 @@ struct CrewDayDetailsBody: Encodable, Hashable {
     var via: String?
 
     private enum CodingKeys: String, CodingKey {
-        case address, note, message, via
+        case address, note, message, via, answers
         case shareAddress = "share_address"
         case clientRequestId = "client_request_id"
         case homeId = "home_id"
@@ -385,11 +393,12 @@ struct CrewDayPriceBody: Encodable, Hashable {
     let latitude: Double?
     let longitude: Double?
     let addressLine: String?
-    let optionId: String
+    let optionId: String?
+    let answers: CrewDayFit?
     let addOnIds: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case latitude, longitude
+        case latitude, longitude, answers
         case homeId = "home_id"
         case addressLine = "address_line"
         case optionId = "option_id"
@@ -399,6 +408,7 @@ struct CrewDayPriceBody: Encodable, Hashable {
 
 struct CrewDayReserveBody: Encodable {
     let quoteNo: Int
+    let packageRevision: String?
     let totalCents: Int
     let consent: Bool
     let setupIntentId: String
@@ -409,6 +419,7 @@ struct CrewDayReserveBody: Encodable {
         case consent
         case mayArrange = "may_arrange"
         case quoteNo = "quote_no"
+        case packageRevision = "package_revision"
         case totalCents = "total_cents"
         case setupIntentId = "setup_intent_id"
     }

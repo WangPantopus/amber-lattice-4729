@@ -75,6 +75,16 @@ data class BagFulfillmentDto(
     @Json(name = "leaves_text") val leavesText: String? = null,
 )
 
+/** What an item's page says of being shipped, only while the shop really ships it. */
+@JsonClass(generateAdapter = true)
+data class ItemShippingDto(
+    /** "$5.00", or "Free". */
+    @Json(name = "fee_text") val feeText: String? = null,
+    @Json(name = "is_free") val isFree: Boolean = false,
+    /** "Leaves within 2 business days, only within WA · Free from $50.00". */
+    val text: String? = null,
+)
+
 /** What an item's page says of its delivery, only while the shop really delivers and brings it. */
 @JsonClass(generateAdapter = true)
 data class ItemDeliveryDto(

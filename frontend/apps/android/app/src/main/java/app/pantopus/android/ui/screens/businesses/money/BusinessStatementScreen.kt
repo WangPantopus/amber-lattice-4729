@@ -302,6 +302,10 @@ private fun AddsUp(totals: StatementTotalsDto) {
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
         MoneyValueRow("Card fees", MoneyText.money(-totals.cardFeeCents))
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
+        if (totals.taxHeldCents > 0) {
+            MoneyValueRow("Sales tax Pantopus sends in", MoneyText.money(-totals.taxHeldCents))
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+        }
         MoneyValueRow("Yours", MoneyText.money(totals.yoursCents), bold = true)
     }
     MoneyCard {

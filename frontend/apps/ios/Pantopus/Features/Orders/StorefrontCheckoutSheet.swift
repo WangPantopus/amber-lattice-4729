@@ -123,7 +123,7 @@ struct StorefrontCheckoutSheet: View {
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     payment
                                     giftCard(bag)
-                                    if model.mode == .prepaid { tips }
+                                    if model.mode == .prepaid, !model.isShipping { tips }
                                     messages
                                     summary
                                     punchCardLine

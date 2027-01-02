@@ -33,6 +33,10 @@ export interface ChatItemCard {
   href: string | null;
   action_label: string | null;
   actions: ChatItemAction[];
+  /** The sender's own words about the business or person they recommend. */
+  words?: string | null;
+  /** "You had a finished job with them", "Maria had a finished job with them": only when the server found one. */
+  job_line?: string | null;
   /** Only from `getMine` in a one-to-one chat. */
   they_can_see?: boolean;
   /** Only from `getMine`: the heading it goes under, "Plans". */
@@ -65,8 +69,16 @@ export const getMine = (params: { roomId?: string; kind?: string; q?: string; as
 
 export const getHomes = () => get<{ homes: { id: string; name: string; address: string }[] }>('/api/chat/items/homes');
 
-export const checkItem = (ref: { kind: string; id: string }, to: { roomId?: string; userIds?: string[] }) =>
-  post<{ card: ChatItemCard; cannot_see: { id: string; name: string }[] }>('/api/chat/items/check', { ...ref, room_id: to.roomId, user_ids: to.userIds });
+/** The finished job a screen is about, by what it has: the server checks that it was this person's, with this business or person. */
+export interface RecommendJob { kind: 'task' | 'booking' | 'invoice'; id: string }
+
+/**
+ * `recommend`: what the sender may say with a business, booking page or person, sent as `metadata.item = { kind, id, words?,
+ * had_job?, job? }`. Null or left out: nothing. `job`: without it, any finished job between the two counts.
+ */
+export const checkItem = (ref: { kind: string; id: string }, to: { roomId?: string; userIds?: string[] }, job?: RecommendJob) =>
+  post<{ card: ChatItemCard; cannot_see: { id: string; name: string }[]; recommend?: { words_max: number; had_job: boolean } | null }>(
+    '/api/chat/items/check', { ...ref, room_id: to.roomId, user_ids: to.userIds, ...(job ? { job } : {}) });
 
 export const getCards = (messageIds: string[]) =>
   post<{ cards: Record<string, ChatItemCard> }>('/api/chat/items/cards', { message_ids: messageIds });

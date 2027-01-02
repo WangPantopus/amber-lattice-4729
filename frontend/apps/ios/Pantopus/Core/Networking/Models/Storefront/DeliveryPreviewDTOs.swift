@@ -181,6 +181,21 @@ public struct BagFulfillmentDTO: Decodable, Sendable, Hashable {
     }
 }
 
+/// What an item's page says of being shipped. Only while the shop really ships it.
+public struct ItemShippingDTO: Decodable, Sendable, Hashable {
+    /// "$5.00", or "Free".
+    public let feeText: String
+    public let isFree: Bool
+    /// "Leaves within 2 business days, only within WA · Free from $50.00".
+    public let text: String
+
+    private enum CodingKeys: String, CodingKey {
+        case text
+        case feeText = "fee_text"
+        case isFree = "is_free"
+    }
+}
+
 /// What an item's page says of its delivery: what it costs, from when it is free, the smallest order, and the first time it can
 /// come. Only while the shop really delivers and brings it.
 public struct ItemDeliveryDTO: Decodable, Sendable, Hashable {

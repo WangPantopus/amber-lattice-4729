@@ -244,6 +244,11 @@ internal fun StorefrontHowToGet(
                 HowRow(PantopusIcon.Truck, "Delivery, $cost", listOf(broughtWords(it, saysTime = inTime)))
                 HorizontalDivider(color = palette.borderSubtle)
             }
+            item.shownShipping(commerce.isPaused)?.let {
+                val cost = if (it.isFree) "free" else it.feeText.orEmpty()
+                HowRow(PantopusIcon.Package, "Shipping, $cost", listOf(it.text.orEmpty()))
+                HorizontalDivider(color = palette.borderSubtle)
+            }
             HowRow(PantopusIcon.Clock, aheadWords(commerce, later, delivery != null), listOf(cancelWords(shop, item)))
         }
     }
