@@ -3,6 +3,10 @@
 package app.pantopus.android.ui.screens.contentdetail
 
 import androidx.compose.runtime.Immutable
+import app.pantopus.android.data.api.models.gigs.GigBidDto
+import app.pantopus.android.data.api.models.gigs.GigCreator
+import app.pantopus.android.data.api.models.gigs.GigScoredOfferDto
+import java.util.Locale
 
 /**
  * Render-only ranking metadata for one offer, keyed by bid id on the
@@ -17,17 +21,56 @@ data class GigOfferRanking(
     val isRecommended: Boolean = false,
     val averageRating: Double? = null,
     val reviewCount: Int? = null,
-    val gigsCompleted: Int? = null,
-) {
-    /** "4.9★ · 12 tasks" trust line; `null` when nothing is known. */
-    val trustLine: String?
-        get() {
-            val pieces = mutableListOf<String>()
-            averageRating?.let { pieces += String.format(java.util.Locale.US, "%.1f★", it) }
-            reviewCount?.takeIf { it > 0 }?.let { pieces += "$it review${if (it == 1) "" else "s"}" }
-            gigsCompleted?.takeIf { it > 0 }?.let { pieces += "$it task${if (it == 1) "" else "s"}" }
-            return pieces.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+)
+
+private const val MAX_RATING = 5.0
+
+/** Raw account or ranking totals are not evidence of a paid job, including when the total is zero. */
+internal fun GigCreator.verifiedPaidCount(isNew: Boolean?): Int? {
+    val count = paidTaskCount ?: return null
+    return count.takeIf { it >= 0 && it == gigsCompleted && isNew == (it == 0) }
+}
+
+/** Recommendations compare everyone. A partial or legacy response still supplies manual offers and reviews. */
+internal fun List<GigScoredOfferDto>.offerRankings(): Map<String, GigOfferRanking> {
+    val ranked =
+        all { offer ->
+            val paid = offer.bidder?.verifiedPaidCount(offer.bidderIsNew) ?: return@all false
+            val hasScore = offer.matchScore?.isFinite() == true && (offer.matchRank ?: 0) > 0
+            hasScore && offer.isRecommended != null && offer.trustCapsule?.gigsCompleted == paid
         }
+    return associate { offer ->
+        offer.id to
+            GigOfferRanking(
+                matchScore = offer.matchScore.takeIf { ranked },
+                matchRank = offer.matchRank.takeIf { ranked },
+                isRecommended = ranked && offer.isRecommended == true,
+                averageRating = offer.trustCapsule?.averageRating,
+                reviewCount = offer.trustCapsule?.reviewCount,
+            )
+    }
+}
+
+private fun GigBidDto.paidHistory(): String? {
+    val count = bidder?.verifiedPaidCount(bidderIsNew) ?: return null
+    return if (count == 0) "New here" else "$count completed ${if (count == 1) "job" else "jobs"}"
+}
+
+internal fun formattedBidAverage(
+    average: Double?,
+    reviewCount: Int?,
+): String? =
+    average?.takeIf { reviewCount != null && reviewCount > 0 && it in 1.0..MAX_RATING }?.let { String.format(Locale.US, "%.1f", it) }
+
+/** Ratings and their denominators come from one source. */
+internal fun GigBidDto.offerHistory(ranking: GigOfferRanking? = null): String? {
+    val person = bidderIdentity()
+    val count = (person?.reviewCount ?: ranking?.reviewCount)?.takeIf { it > 0 }
+    val average = if (person?.reviewCount != null) person.averageRating else ranking?.averageRating
+    val score = formattedBidAverage(average, count)
+    val reviews = count?.let { "$it review${if (it == 1) "" else "s"}" }
+    val pieces = listOfNotNull(paidHistory(), score?.let { "★ $it" }, reviews)
+    return pieces.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 /**

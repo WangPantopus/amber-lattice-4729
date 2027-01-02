@@ -689,6 +689,16 @@ async function notifyTaskFee({ requestId, dueAt }) {
     html: `<p>${escapeHtml(say)}</p><ul><li>Decide by: ${escapeHtml(dueAt)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-fee', meta: { requestId } });
 }
 
+/** Somebody opened a support case for a task (services/gigCases.js). Only its number and its deadline: who and what are on its page. */
+async function notifyTaskCase({ caseId, caseNo, dueText }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers?case=${encodeURIComponent(caseId)}`;
+  const say = 'Something went wrong with a task, and one of its two people asked us for help.';
+  return deliver({ to, subject: `[Pantopus] Case ${caseNo} needs a look`, text: [say, `Answer by: ${dueText}`, url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul><li>Answer by: ${escapeHtml(dueText)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-case', meta: { caseId } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -1040,6 +1050,7 @@ module.exports = {
   notifyOwnRefundSentBack,
   notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
+  notifyTaskCase,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
