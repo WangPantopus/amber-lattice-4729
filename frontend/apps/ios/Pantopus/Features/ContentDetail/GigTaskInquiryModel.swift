@@ -104,6 +104,23 @@ private struct InquirySlot {
     }
 }
 
+/// An answer to the question itself that says nothing was sent: the question, the task or the business didn't pass the
+/// server's check, or too many messages went out at once. The same answer to a later look at it says nothing of the kind.
+private struct QuestionNotSent: Error {
+    let notice: String
+
+    init?(_ error: any Error) {
+        switch error {
+        case let APIError.clientError(409, body) where APIError.code(in: body) == "QUOTE_REQUEST_CHANGED":
+            notice = "Check the work and business again. We saved your draft. Leave out addresses and access details."
+        case APIError.clientError(429, _):
+            notice = "Your question wasn’t sent. We saved your draft. Try again in a moment."
+        default:
+            return nil
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class GigTaskInquiryModel {
@@ -253,20 +270,18 @@ final class GigTaskInquiryModel {
     }
 
     private func deliver(_ body: GigInquiryMessage) async throws -> GigInquiryReply.Message {
-        let reply: GigInquiryReply = try await detail.api.request(
-            GigsEndpoints.askBusiness(body), expectedSessionGeneration: source.session
-        )
+        let reply: GigInquiryReply
+        do {
+            reply = try await detail.api.request(GigsEndpoints.askBusiness(body), expectedSessionGeneration: source.session)
+        } catch {
+            if let refusal = QuestionNotSent(error) { throw refusal }
+            throw error
+        }
         let sent = reply.message
         guard sent.type == "text", sent.deletedAt == nil, sent.userId == source.actor, sent.roomId == body.roomId,
               sent.clientMessageId == body.clientMessageId, sent.messageText == body.messageText,
               UUID(uuidString: sent.id) != nil else { throw APIError.invalidResponse }
         return sent
-    }
-
-    /// The one answer that says nothing was sent: the question, the task or the business didn't pass the server's check.
-    private func refused(_ error: any Error) -> Bool {
-        guard case let APIError.clientError(409, body) = error else { return false }
-        return APIError.code(in: body) == "QUOTE_REQUEST_CHANGED"
     }
 
     private func keepAsDraft(_ business: GigBusinessChoice, version: Int) -> Bool {
@@ -308,8 +323,8 @@ final class GigTaskInquiryModel {
             await load()
         } catch {
             guard current, read == id else { return }
-            if !checkOnly, refused(error), keepAsDraft(business, version: choices.scopeVersion) {
-                notice = "Check the work and business again. We saved your draft. Leave out addresses and access details."
+            if let refusal = error as? QuestionNotSent, keepAsDraft(business, version: choices.scopeVersion) {
+                notice = refusal.notice
             } else if drafts[business.id]?.attempt != nil {
                 notice = "Delivery is unconfirmed. Check again without sending another message."
             } else {
