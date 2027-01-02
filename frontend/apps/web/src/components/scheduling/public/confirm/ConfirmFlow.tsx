@@ -202,7 +202,8 @@ export default function ConfirmFlow({
   const couponDelivery = coupon?.deliveryId ?? null;
   const needsCouponPreview = Boolean(couponDelivery && signedIn === true && paidEnabled && !eventType.requires_approval);
   const [couponPreviewPending, setCouponPreviewPending] = useState(false);
-  // The check failed: the coupon stays chosen and nothing is booked until it is asked again, or taken off.
+  // The check failed: the coupon stays chosen, and nothing is booked and it can't be taken off until the server answers.
+  // A booking already made with it, whose answer was lost, would hold it.
   const [couponUnread, setCouponUnread] = useState(false);
   const [couponAsked, setCouponAsked] = useState(0);
   useEffect(() => {
@@ -951,7 +952,7 @@ export default function ConfirmFlow({
                 <button type="button" onClick={() => setCouponAsked((n) => n + 1)} className="font-semibold underline">Try again</button>
               </p>
             ) : null}
-            {coupon && (couponOff || couponUnread) && !submitting ? (
+            {coupon && couponOff && !submitting ? (
               <button type="button" onClick={() => void removeCoupon()} data-testid="remove-coupon"
                 className="px-0.5 text-xs font-semibold text-app-text-secondary underline">Remove the coupon</button>
             ) : null}
