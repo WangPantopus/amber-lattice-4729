@@ -81,6 +81,7 @@ function mustNameIt(day, booking, body) {
  * reserved has agreed to its total, and may change its card with any app.
  */
 function mayOpenCard(day, booking, body) {
+  if (hasNoTotal(booking)) throw noTotalYet();
   if (!['price_pending', 'price_offered'].includes(booking.status)) return;
   mustNameIt(day, booking, body);
   if (waits(booking)) throw notKnown(itemOf(booking).tax_state?.code);
@@ -149,9 +150,14 @@ function newTotalText(booking) {
   if (was === booking.price_cents) return { title: 'Your sales tax changed', body: `Your total is still ${now}, but its sales tax is made up differently now.${agree}` };
   return { title: was > booking.price_cents ? 'Your total went down' : 'Your total changed before your visit', body: `It was ${before} and is now ${now}.${agree}` };
 }
+/** A total that rose after its home had reserved, and can't be offered yet (./money.js, newTotal). No sum is said: the old one isn't owed any more, and the new one not yet. */
+const NO_TOTAL = { title: 'We can\'t confirm your new total yet', body: 'The sales tax for your visit changed, and we can\'t confirm your new total yet. Nothing was charged. We\'re looking at it and will tell you. You can also cancel for free.' };
+const hasNoTotal = (booking) => rules.cardRefused(booking) && booking.hold_failure === require('./again').ROOM;
+const noTotalYet = () => new CrewDayError(409, 'TAX_NOT_KNOWN', NO_TOTAL.body, { reason: 'CHANGED' });
 /** The same with what only its own page knows (`look`), and for a total that changed at the yes or after it. */
 function stateOf(booking) {
   const item = itemOf(booking);
+  if (hasNoTotal(booking)) return { key: 'total_waits', ...NO_TOTAL, action: null };
   const anew = newTotalText(booking);
   if (anew) return { key: 'total_changed', ...anew, action: 'fix_card', answer_by: booking.hold_fix_by };
   if (booking.status === 'price_offered' && item?.again) {
@@ -227,4 +233,4 @@ async function mustStillBe(day, booking) {
   throw changed({ was_cents: booking.price_cents, total_cents: total });
 }
 
-module.exports = { newTotalText, look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
+module.exports = { NO_TOTAL, hasNoTotal, noTotalYet, newTotalText, look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };

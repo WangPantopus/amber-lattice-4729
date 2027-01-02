@@ -33,7 +33,7 @@ const WHY = {
   crew_released: 'The crew let it go', crew_out_of_time: 'The crew ran out of time that day', no_answer: 'Nobody answered in time', no_new_date: 'No new date was picked', card: 'Its card didn\'t hold', day_was_full: 'The day was full', only_asked: 'Asked a question and went no further', price_not_taken: 'Got a price and went no further',
   too_few_homes: 'Too few homes for the trip', day_called_off: 'The crew called the day off', pantopus_ended: 'Pantopus ended it', no_crew: 'No crew was found', money_back: 'All of its money went back', nobody_reserved: 'Nobody reserved', homes_left: 'Every home left', unknown: 'Nothing is on record',
 };
-const ENDED = { household: 'home_left', released: 'crew_released', operator: 'pantopus_ended', crew_cancelled_day: 'day_called_off', minimum_not_met: 'too_few_homes', quote_expired: 'price_ran_out', no_new_date: 'no_new_date', card_not_fixed: 'card', walk_up_not_held: 'card', no_time: 'crew_out_of_time', no_answer: 'no_answer' };
+const ENDED = { household: 'home_left', released: 'crew_released', operator: 'pantopus_ended', crew_cancelled_day: 'day_called_off', minimum_not_met: 'too_few_homes', quote_expired: 'price_ran_out', no_new_date: 'no_new_date', card_not_fixed: 'card', no_room: 'pantopus_ended', walk_up_not_held: 'card', no_time: 'crew_out_of_time', no_answer: 'no_answer' };
 const COSTS = { insurance: 'Insurance', software: 'Software', cards: 'Cards and flyers', travel: 'Travel', filing: 'Tax and filing', advice: 'Advice', other: 'Other' };
 
 const time = (value) => { const ms = Date.parse(value); return Number.isFinite(ms) ? ms : null; };

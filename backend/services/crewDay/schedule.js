@@ -97,7 +97,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   });
   // The morning a trip is decided: a home whose card still can't is reminded, once and alone.
   const undecided = new Map(forming.filter((day) => Date.parse(day.decide_by) > now.getTime() + 30 * 60 * 1000 && isMorningOf(day, now)).map((day) => [String(day.id), day]));
-  const unrepaired = undecided.size ? (await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards')).filter((b) => !rules.waitsForBank(b)) : [];
+  const unrepaired = undecided.size ? (await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards')).filter((b) => !rules.waitsForBank(b) && !require('./taxAdded').hasNoTotal(b)) : [];
   await step('cards_reminded', unrepaired, async (b) => {
     const { data: events, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('booking_id', b.id).in('kind', ['hold_failed', 'card_reminded']).order('created_at', { ascending: false });
     if (error) throw store.unavailable('card_events', error);
@@ -142,6 +142,9 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
     (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
+  // A higher total that had no room (money.newTotal): asked again once an hour, quietly.
+  await step('totals_without_room', await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', require('./again').ROOM).is('started_at', null).is('hold_claimed_at', null).gt('hold_fix_by', at)
+    .lte('line_items->0->again->>room_at', new Date(now.getTime() - HOUR).toISOString()), 'without_room'), (b, day) => money.roomAgain(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b) && !rules.waitsForBank(b)),
     async (b, day) => {
       if (require('./days').waitsForDecision(b, day)) return false;
@@ -149,8 +152,10 @@ async function runDeadlines({ now = new Date() } = {}) {
       const after = await money.checkCard(b.id);
       if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
       // Not where another card is asked at this moment, or its time was set anew.
-      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at), require('./taxAdded').newTotalText(after) ? 'Your total had changed, and you didn\'t agree to the new one in time. Nothing was charged.' : null)(after, day);
+      const noRoom = require('./taxAdded').hasNoTotal(after);
+      await endFor(noRoom ? 'no_room' : 'card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at), require('./taxAdded').newTotalText(after) ? 'Your total had changed, and you didn\'t agree to the new one in time. Nothing was charged.' : null)(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
+      if (noRoom) await notices.endedWithoutRoom(day, after).catch(() => {});
       return true;
     });
   // Its bank says nothing about a change of cards: it is asked at every run (money.runHolds, askDate.finishMoves), and the place waits until the crew's route is made.

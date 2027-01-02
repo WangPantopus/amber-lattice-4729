@@ -249,7 +249,7 @@ function without(b, { before, way }, now = false, asked = true) {
   if (way === 'card-check' && (again.bankAsks(b) || (b.hold_state === 'failed' && b.hold_failure === 'authentication_required'))) return 'needs_bank';
   const charge = b.status === 'payment_failed' && (now ? b.charge_attempts > before.charge_attempts : before.status !== 'payment_failed');
   // A hold that is gone, or that ended for another card the home has yet to confirm, was refused by nobody.
-  const hold = b.hold_state === 'failed' && ![again.LOST, again.CONFIRM, again.TOTAL].includes(b.hold_failure) && (now ? asked && b.hold_attempts > before.hold_attempts : before.hold_state !== 'failed');
+  const hold = b.hold_state === 'failed' && ![again.LOST, again.CONFIRM, again.TOTAL, again.ROOM].includes(b.hold_failure) && (now ? asked && b.hold_attempts > before.hold_attempts : before.hold_state !== 'failed');
   if (!charge && !hold) return again.bankAsks(b) && b.charge_attempts > before.charge_attempts ? 'needs_bank' : 'refused';
   return again.bankAsks(b) || b.hold_failure === 'authentication_required' ? 'needs_bank' : again.waits(b) ? 'refused' : 'declined';
 }

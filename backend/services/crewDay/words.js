@@ -103,6 +103,7 @@ const ENDED_WORDS = {
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
   total_not_known: 'We couldn\'t confirm the sales tax for this visit in time. Nothing was charged.',
   no_spot: 'Booking closed before a spot opened.',
+  no_room: 'We couldn\'t confirm your visit in time, so it\'s canceled. Nothing was charged.',
   card_not_fixed: 'No card was held for your visit in time, so your spot was released.',
   minimum_not_met: 'Not enough homes joined in time, so the day isn\'t going ahead.',
   crew_cancelled_day: 'The crew called off this day.',
@@ -117,7 +118,7 @@ const ENDED_WORDS = {
 /** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
 const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
 /** Whether what ended a visit says something of its home's card: that is for the home and for Pantopus's staff, never for the crew. */
-const ofItsCard = (reason, note) => reason === 'card_not_fixed' || (Boolean(note) && OUR_NOTES.includes(reason));
+const ofItsCard = (reason, note) => ['card_not_fixed', 'no_room'].includes(reason) || (Boolean(note) && OUR_NOTES.includes(reason));
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
@@ -251,7 +252,9 @@ function lostHold(b, day, state) {
   if (b.hold_state === 'failed' && b.proposal?.letting_go) {
     return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, rules.bankUntil(b, day), WAITS);
   }
-  const anew = require('./taxAdded').newTotalText(b);
+  const { NO_TOTAL, hasNoTotal, newTotalText } = require('./taxAdded');
+  if (hasNoTotal(b)) return state('card_problem', 'info', NO_TOTAL.title, NO_TOTAL.body, null);
+  const anew = newTotalText(b);
   if (anew) return state('card_problem', 'warn', anew.title, anew.body, 'you', b.hold_fix_by, 'Agree by');
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
@@ -343,7 +346,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   // At the truck, while its card is asked: nothing of a visit, for there is none.
   if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
-    if (b.hold_state === 'failed' && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', b.hold_failure === again.TOTAL ? 'See the new total' : [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
+    if (b.hold_state === 'failed' && b.hold_failure !== again.ROOM && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', b.hold_failure === again.TOTAL ? 'See the new total' : [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state !== 'failed' && b.status === 'booked' && !b.started_at && !b.proposal?.letting_go && !rules.betweenCards(b) && !again.asking(b) ? [act('fix_card', 'Use another card', 'quiet')] : []));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
@@ -370,6 +373,8 @@ function cardForStaff(b, day, state) {
   if (b.proposal?.letting_go?.lost) return checked(again.lookedInto(b));
   // A new card was asked after the one that was refused, and nobody knows how that ended.
   if (rules.unknownCard(b)) return checked(again.lookedInto(b));
+  if (b.hold_state === 'failed' && b.hold_failure === again.ROOM) return state('waiting', 'No room for its new total', 'warn', `Off the route. It ends ${at(b.hold_fix_by)} without room.`, b.hold_fix_by);
+  if (b.hold_state === 'failed' && b.hold_failure === again.TOTAL) return state('waiting', 'Has to agree to its new total', 'warn', `Off the route. Agrees by ${at(b.hold_fix_by)}`, b.hold_fix_by);
   if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', b.status === 'booked' ? `Off the route. Fixes its card by ${at(b.hold_fix_by)}` : 'Off the route until it is fixed.', b.hold_fix_by);
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }
@@ -648,7 +653,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'problem_help': return `${them} asked Pantopus support for help.`;
     case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
     case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`;
-    case 'hold_failed': return !you ? null : d.total_cents ? `Your total changed from ${m(d.was_cents)} to ${m(d.total_cents)}.` : 'Your card needs attention.';
+    case 'hold_failed': return !you ? null : d.room ? 'We\'re looking at your new total.' : d.total_cents ? `Your total changed from ${m(d.was_cents)} to ${m(d.total_cents)}.` : 'Your card needs attention.';
     default: return null;
   }
 }

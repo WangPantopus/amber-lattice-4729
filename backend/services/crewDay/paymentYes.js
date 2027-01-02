@@ -69,7 +69,7 @@ const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
     // While the bank is asked about an earlier hold, or hasn't said whether the new card holds, no other card is.
-    if (asksBank(b)) return null;
+    if (asksBank(b) || require('./taxAdded').hasNoTotal(b)) return null;
     if (b.status === 'payment_failed') {
       const cents = rules.dueCents(b);
       const stay = apartOn(b);

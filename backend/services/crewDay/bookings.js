@@ -938,6 +938,7 @@ async function useCard(bookingId, who, body = {}) {
     throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: first ? { ...booking, first_told: true } : booking });
   }
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
+  if (require('./taxAdded').hasNoTotal(booking)) throw Object.assign(require('./taxAdded').noTotalYet(), { now: booking });
   const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
   if (seenBefore) return statusOnly();
   // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.

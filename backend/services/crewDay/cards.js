@@ -226,6 +226,7 @@ function lineOfHold(day, booking) {
   if (booking.hold_state === 'failed') {
     const { LOST, CONFIRM } = require('./again');
     const anew = require('./taxAdded').newTotalText(booking);
+    if (require('./taxAdded').hasNoTotal(booking)) return require('./taxAdded').NO_TOTAL.body;
     const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
     if (anew) return `${anew.body} Agree${by} to keep your spot.`;
     if (booking.hold_failure === CONFIRM) return `Please confirm your new card${by} to keep your spot. The earlier hold is gone, and nothing was charged.`;

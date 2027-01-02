@@ -303,7 +303,8 @@ async function asAgreedNow(day, booking) {
 /**
  * A visit that is booked and whose tax is another one by now, with the claim of whoever was about to ask its card: it gets its new total, which its home reads and agrees to like a card that
  * needs it, by the same time and with the same way out. Until then no card is asked: a hold that failed never is without its home's yes to exactly this sum (placeHold, ./paymentYes.js). The
- * price before tax stays. A higher total is offered only where there is room for what it adds. Answers the visit, or throws where nothing could be written.
+ * price before tax stays. A higher total is offered only where there is room for what it adds. Without room it waits, off the route like every home without a hold: its home reads that we look at it and can
+ * cancel, staff have it on their list, the clock asks again (roomAgain), and it ends with its time. Answers the visit, or throws where nothing could be written.
  */
 async function newTotal(day, claimed, { quiet = false } = {}) {
   const [today, whole] = await Promise.all([store.getDay(day.id), readBooking(claimed.id)]);
@@ -311,43 +312,85 @@ async function newTotal(day, claimed, { quiet = false } = {}) {
   const workTax = require('./workTax');
   const said = today && whole && isMeant(claimed, whole) && whole.hold_claimed_at === claimed.hold_claimed_at ? await workTax.forHome(today, whole, { next: true }) : null;
   const [{ again: before, ...item }] = whole?.line_items || [{}];
+  const waited = whole?.hold_failure === again.ROOM;
+  // Changed once more before it agreed: the sum it did agree to is still the one it knows.
+  const was = [again.TOTAL, again.ROOM].includes(whole?.hold_failure) ? before?.was_cents ?? whole.price_cents : whole?.price_cents;
   let kept = null;
   if (said?.ok) {
     const { total_cents: total, tax_cents: tax } = said.terms;
-    if (total > whole.price_cents) await mustFitMore(today, whole, total - whole.price_cents).catch(async (err) => { await unclaim(claimed); throw err; });
-    // Changed once more before it agreed: the sum it did agree to is still the one it knows.
-    const was = whole.hold_failure === again.TOTAL && before ? before.was_cents : whole.price_cents;
-    const next = { ...whole, price_cents: total, tax_cents: tax, quote_no: whole.quote_no + 1, line_items: [{ ...item, price_cents: total, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) }] };
-    const [line] = next.line_items;
-    kept = await patch(whole.id, { price_cents: total, tax_cents: tax, quote_no: next.quote_no, line_items: [{ ...line, again: { was_cents: was }, tax_basis: { ...workTax.basisOf(said), agreement: packages.agreement(next, today) } }],
-      hold_state: 'failed', hold_failure: again.TOTAL, hold_fix_by: (whole.hold_state === 'failed' && whole.hold_fix_by) || fixBy(whole, today), hold_expires_at: null, hold_claimed_at: null, invoice_id: null },
-    (q) => own(claimed)(q.in('status', rules.ON_ROUTE).is('started_at', null).eq('updated_at', whole.updated_at)));
+    const now = nowIso();
+    const offered = before?.was_cents !== undefined && was !== whole.price_cents;
+    const failed = { hold_state: 'failed', hold_expires_at: null, hold_claimed_at: null, invoice_id: null };
+    const until = whole.hold_state === 'failed' && whole.hold_fix_by;
+    let fields;
+    if (waited && !offered && said.terms_ref === item.tax_basis.terms_ref) {
+      // What it agreed to is right again: its card is held like any other's.
+      fields = { hold_state: null, hold_failure: null, hold_fix_by: null, hold_claimed_at: null, line_items: [item] };
+    } else if (total > whole.price_cents && !await hasRoomFor(today, total - whole.price_cents).catch(async (err) => { await unclaim(claimed); throw err; })) {
+      fields = { ...failed, hold_failure: again.ROOM, hold_fix_by: until || fixBy(whole, today, new Date(), { least: false }), line_items: [{ ...item, again: { ...(offered ? { was_cents: was } : {}), room_at: now, total_cents: total } }] };
+    } else {
+      const next = { ...whole, price_cents: total, tax_cents: tax, quote_no: whole.quote_no + 1, line_items: [{ ...item, price_cents: total, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) }] };
+      const [line] = next.line_items;
+      fields = { ...failed, hold_failure: again.TOTAL, price_cents: total, tax_cents: tax, quote_no: next.quote_no, line_items: [{ ...line, again: { was_cents: was }, tax_basis: { ...workTax.basisOf(said), agreement: packages.agreement(next, today) } }],
+        // Nothing waited for its home until now: it has an hour at least to read it.
+        hold_fix_by: waited ? DateTime.max(DateTime.fromISO(until), DateTime.now().plus({ hours: 1 })).toUTC().toISO() : until || fixBy(whole, today) };
+    }
+    kept = await patch(whole.id, fields, (q) => own(claimed)(q.in('status', rules.ON_ROUTE).is('started_at', null).eq('updated_at', whole.updated_at)));
   }
   if (!kept) {
     await unclaim(claimed);
     throw said && !said.ok ? unsaid() : new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   }
-  const [{ again: { was_cents: was } }] = kept.line_items;
-  await store.addEvent({ day: today, booking: kept, actorRole: 'system', kind: 'hold_failed', data: { fix_by: kept.hold_fix_by, was_cents: was, total_cents: kept.price_cents }, visibleTo: 'household' });
+  if (!kept.hold_state) {
+    await notices.totalStands(today, kept).catch(() => {});
+    return kept;
+  }
+  const waits = kept.hold_failure === again.ROOM;
+  // Still no room: everybody heard that already.
+  if (waits && waited) return kept;
+  await store.addEvent({ day: today, booking: kept, actorRole: 'system', kind: 'hold_failed', data: { fix_by: kept.hold_fix_by, ...(waits ? { room: true } : { was_cents: was, total_cents: kept.price_cents }) }, visibleTo: 'household' });
   // Where it is reading its page this moment it hears there. Everybody else hears once for each new total.
   if (!quiet) await notices.holdFailed(today, kept).catch(() => {});
-  if (whole.hold_failure !== again.TOTAL) await notices.homeNeedsCard(today, kept).catch(() => {});
-  await notices.totalChanged(today, kept).catch(() => {});
+  if (![again.TOTAL, again.ROOM].includes(whole.hold_failure)) await notices.homeNeedsCard(today, kept).catch(() => {});
+  await (waits ? notices.noRoomForTotal(today, kept) : notices.totalChanged(today, kept)).catch(() => {});
   return kept;
 }
-/** What a visit that counts already would add to what is at risk has to fit, as a new charge does (../businessMoney/crewDayCommitment.js). Without room its total stays as it was agreed, no card is asked, and staff look. */
-async function mustFitMore(day, booking, cents) {
+/** Whether what a visit that counts already would add to what is at risk fits, as a new charge does (../businessMoney/crewDayCommitment.js). It keeps no room. */
+async function hasRoomFor(day, cents) {
   try {
-    await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ cents }] });
+    return await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ cents }] });
   } catch (err) {
     if (err.code !== 'PAID_ROUTES_PAUSED') throw unsaid();
-    throw notSure('NO_ROOM');
+    return false;
   }
+}
+/** The clock asks again for a home whose higher total had no room (./schedule.js): at most once an hour, whatever comes of it. True where its home heard something. */
+async function roomAgain(booking, day) {
+  const [{ again: before, ...item }] = booking.line_items;
+  const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1, line_items: [{ ...item, again: { ...before, room_at: nowIso() } }] },
+    (q) => asRead(booking)(unclaimed('hold_claimed_at')(q.in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', again.ROOM).is('started_at', null))));
+  return Boolean(claimed) && (await newTotal(day, claimed)).hold_failure !== again.ROOM;
+}
+/** Those homes, for staff's list: only they can make room. [{ booking, room }], `room` in words. */
+async function withoutRoom() {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', again.ROOM).is('started_at', null).order('hold_fix_by').limit(200);
+  if (error) throw store.unavailable('without_room', error);
+  if (!data.length) return [];
+  const paidRoutes = require('./paidRoutes');
+  const [dayOf, now] = await Promise.all([store.daysById(data.map((b) => b.crew_day_id)), paidRoutes.standing()]);
+  return data.map((booking) => {
+    const day = dayOf.get(String(booking.crew_day_id));
+    const total = booking.line_items[0].again.total_cents;
+    const ahead = paidRoutes.roomAhead(now, { cents: total - booking.price_cents, charges: 1 }, day.business_user_id);
+    const missing = Math.max(0, ahead.needs_cents - ahead.room_cents);
+    const why = missing ? `${rules.formatReceipt(missing)} of room is missing to offer it` : now.state === 'open' ? 'There is room by now, and it is asked again within the hour' : 'No paid visit is taken right now';
+    return { booking, room: `The sales tax of this home changed, and its new total is ${rules.formatReceipt(total)}. ${why}. Its card isn't held. Without room its visit ends ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}, and nothing is charged.` };
+  });
 }
 const notSure = (code) => Object.assign(new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax for this visit right now, so no card was asked. Nothing was charged. Pantopus looks at it.', { reason: code }), { tax_unsure: code });
 const unsaid = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your total just now. Nothing was charged. Please try again in a few minutes.');
-/** The same for the home that waits for the answer: it looks at its new total. */
-const agreeAnew = (b) => new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', was_cents: b.line_items[0].again.was_cents, total_cents: b.price_cents });
+/** The same for the home that waits for the answer: it looks at its new total, or reads that there is none yet. */
+const agreeAnew = (b) => b.hold_failure === again.ROOM ? require('./taxAdded').noTotalYet() : !b.hold_state ? busyNow() : new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', was_cents: b.line_items[0].again.was_cents, total_cents: b.price_cents });
 /** The lookup took back what it had said of a visit: staff hear of it once for each reason, and the clock goes on asking. */
 async function taxUnsure(day, booking, code) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('booking_id', booking.id).eq('kind', 'tax_unsure').eq('data->>code', code).eq('data->>quote_no', String(booking.quote_no)).limit(1);
@@ -555,13 +598,13 @@ function covers(booking, day, { spare = 0 } = {}) {
  */
 const goesAlong = (next, day) => !rules.extraHolds(next).length && !(next.proposal?.letting_go && next.proposal.letting_go.invoice_id === next.invoice_id) && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
 
-/** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
-function fixBy(booking, day, now = new Date()) {
+/** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. `least` false: where its home can do nothing, that hour isn't added. */
+function fixBy(booking, day, now = new Date(), { least = true } = {}) {
   // Before a day is decided there is one time for everybody: the decision.
   if (!day.confirmed_at && rules.byHeldCards(day)) return day.decide_by;
   const start = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   const at = DateTime.min(DateTime.fromJSDate(now).plus({ hours: 12 }), start.minus({ hours: 3 }));
-  return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
+  return (least ? DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })) : at).toUTC().toISO();
 }
 
 /** The same once its bank has said that a lost hold is gone: until the end of the time that its day's decision waits for it (days.decide), also shortly before that decision, so that half an hour is the least it has. */
@@ -690,7 +733,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   } catch (err) {
     // No bank was asked for it. At the first yes the home reads its new total at the next turn.
     if (err.new_total && !first && !rules.asking(booking)) {
-      const asks = await newTotal(day, booking, { quiet: quiet && aloud }).catch(async (lost) => { await tellUnsure(day, booking, lost); throw lost; });
+      const asks = await newTotal(day, booking, { quiet: quiet && aloud });
       if (aloud) throw agreeAnew(asks);
       return asks;
     }
@@ -1591,7 +1634,7 @@ async function approval(current, day) {
     throw busyNow();
   }
   const { sheet, invoice } = await authorize(day, { ...current, hold_claimed_at: claimed.hold_claimed_at }, { onSession: true }).catch(async (err) => {
-    if (err.new_total && rules.ON_ROUTE.includes(claimed.status) && !rules.asking(claimed)) throw agreeAnew(await newTotal(day, claimed, { quiet: true }).catch(async (lost) => { await tellUnsure(day, claimed, lost); throw lost; }));
+    if (err.new_total && rules.ON_ROUTE.includes(claimed.status) && !rules.asking(claimed)) throw agreeAnew(await newTotal(day, claimed, { quiet: true }));
     await tellUnsure(day, claimed, err);
     await unclaimQuietly(claimed);
     throw err;
@@ -2725,4 +2768,4 @@ Object.assign(module.exports, { makeInvoice, paidByBank });
 // For ../../stripe/stripeWebhooks.js.
 Object.assign(module.exports, { backAfterWin, owedAfterWin });
 // For ./admin.js.
-Object.assign(module.exports, { howBack, wonForStaff });
+Object.assign(module.exports, { howBack, wonForStaff, roomAgain, withoutRoom });
