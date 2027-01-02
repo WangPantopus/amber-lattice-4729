@@ -11,7 +11,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { PAYMENT_STATES, transitionPaymentStatus, matchPaymentSnapshot } = require('./paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
-const { conflict, providerId, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent } = require('./gigPaymentProof');
+const { NEVER_PAID, conflict, providerId, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent } = require('./gigPaymentProof');
 const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('./gigAuthorizationDeadline');
 const { expectedTipLiveMode, readTipProof, verifyTipCustomer, originalTipRequest, projectTipOriginal,
   tipProviderParams, discoverOriginalTip } = require('./gigTipProof');
@@ -735,11 +735,13 @@ class StripeService {
   }
 
   async recoverGigPayment(attempt) {
+    // `unsure`: nothing was learned about the payment. Every other conflict here is about one that Stripe has (reconcileGigAcceptance.js).
+    const unsure = (message) => Object.assign(conflict(message), { unsure: true });
     // Provider recovery is scoped to the payer's durable customer, never a
     // global search or a caller-supplied intent. Absence is not creation proof.
     const { data: payer, error } = await supabaseAdmin.from('User').select('stripe_customer_id')
       .eq('id', attempt.payer_id).single();
-    if (error || !payer) throw conflict('The payment customer could not be verified');
+    if (error || !payer) throw unsure('The payment customer could not be verified');
     if (!payer.stripe_customer_id) return null;
     const createdAt = Date.parse(attempt.created_at);
     if (!Number.isFinite(createdAt)) throw conflict('The payment operation time could not be verified');
@@ -751,14 +753,14 @@ class StripeService {
         created: { gte: Math.max(0, Math.floor(createdAt / 1000) - 300) },
         ...(after ? { starting_after: after } : {}),
       });
-      if (!Array.isArray(batch?.data)) throw conflict('Provider reconciliation is incomplete');
+      if (!Array.isArray(batch?.data)) throw unsure('Provider reconciliation is incomplete');
       for (const candidate of batch.data) {
         if (candidate.metadata?.acceptance_attempt_id === attempt.id) matches.push(candidate);
       }
-      if (matches.length > 1) throw conflict('Multiple provider intents need reconciliation for this operation');
+      if (matches.length > 1) throw Object.assign(conflict('Multiple provider intents need reconciliation for this operation'), { several: true });
       if (!batch.has_more) break;
       after = batch.data.at(-1)?.id;
-      if (!after || page === 9) throw conflict('Provider reconciliation is incomplete');
+      if (!after || page === 9) throw unsure('Provider reconciliation is incomplete');
     }
     if (matches.length === 0) return null;
     // Retrieve again: list contents are candidates, not current provider proof.
@@ -797,7 +799,8 @@ class StripeService {
       if (insertError.code !== '23505') throw Object.assign(new Error('Could not save recovered payment. Please retry.'), { statusCode: 503 });
       const { data: winner, error: winnerError } = await supabaseAdmin.from('Payment').select('*')
         .eq('stripe_payment_intent_id', intent.id).single();
-      if (winnerError || !winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
+      if (winnerError) throw unsure('Recovered payment could not be read');
+      if (!winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
       assertPaymentTerms(winner, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
       assertIntentBinding(winner, intent);
       if (winner.amount_platform_fee !== platformFee || winner.amount_to_payee !== attempt.amount - platformFee) {
@@ -989,6 +992,17 @@ class StripeService {
   async _replacedBy(customerId, since = 0) {
     const customer = await stripe.customers.retrieve(customerId);
     return (customer?.id === customerId && customer.created * 1000 >= since && customer.metadata?.replaces) || null;
+  }
+
+  /** This customer, and the deleted ones it took the place of since then (ms): what was asked with one of those is still theirs. Throws when Stripe can't say. */
+  async customersSince(customerId, since) {
+    const all = [customerId];
+    for (let one = customerId; one && all.length < 10;) {
+      one = await this._replacedBy(one, since); // eslint-disable-line no-await-in-loop -- none, as a rule
+      if (one && all.includes(one)) break;
+      if (one) all.push(one);
+    }
+    return all;
   }
 
   /** A guest's own Stripe customer, the same one for the same purchase. A card is saved to it only for a Crew Day visit (crewDay/cards). */
@@ -1782,9 +1796,6 @@ class StripeService {
    */
   async _customerAfter(err, customerId, userId, { named, guest = null }) {
     if (refusedForCustomer(err)) {
-      // A guest's saved card is asked only where their customer is kept with what they bought (a Crew Day visit). Until the new one is put there, no other card
-      // can be saved to it, so nobody is told to: the refusal stays the one that staff hear of.
-      if (guest && named) return null;
       const next = guest ? await this.replaceGoneGuestCustomer(customerId, guest) : await this.replaceGoneCustomer(customerId, userId);
       return next === customerId ? null : next;
     }
@@ -2003,6 +2014,8 @@ class StripeService {
    *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
    * }, expectedRefusedBooking?: { bookingId: string, paymentIntentId: string, attempt: string, refused: string } }} [options]
    * An unpaid booking always requires provider confirmation, even after a local cancellation.
+   * `neverPaid: true`: only a checkout that its payer left (gigPaymentAcceptance.endLeft). Once Stripe says that it was paid, or is being, it is refused.
+   * `newAnswer: true`: a clock asks, again and again. Without it Stripe answers a refusal with the same refusal for a day.
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
@@ -2052,6 +2065,7 @@ class StripeService {
         let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
         assertIntentBinding(payment, intent);
         if (unpaidOnly) checkIntent(payment, intent);
+        if (options.neverPaid && !NEVER_PAID.has(intent.status)) throw conflict('This payment was made meanwhile');
         if (unpaidOnly && intent.status !== 'canceled') {
           // The lookup can outlive a booking confirmation or replacement card.
           const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
@@ -2068,7 +2082,7 @@ class StripeService {
         }
         if (intent.status !== 'canceled') {
           try {
-            intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
+            intent = await stripe.paymentIntents.cancel(intent.id, {}, ...(options.newAnswer ? [] : [{ idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` }]));
           } catch (error) {
             intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
             if (intent.status !== 'canceled') throw error;

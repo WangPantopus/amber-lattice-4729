@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutRequest
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.SealPhotoDto
+import app.pantopus.android.data.api.models.orders.ShippingState
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.homes.HomeLocationProof
@@ -107,7 +108,7 @@ data class OrderDeliveryUi(
     val sendingPhoto: String? = null,
 ) {
     /** The address of [order], while the order is where it was when that was read. */
-    fun address(order: BusinessOrderDto): ShownAddress? = addresses[order.id]?.takeIf { it.rev == order.delivery?.rev }
+    fun address(order: BusinessOrderDto): ShownAddress? = addresses[order.id]?.takeIf { it.rev == order.sentRev }
 }
 
 /** What the ticket of an order that is brought may ask for, and the address while it is open. */
@@ -306,7 +307,7 @@ class BusinessOrderDeliveryViewModel
             val number = sealingBefore?.number?.ifEmpty { null }
             val photoOf = (_ui.value.door?.shot ?: sealingBefore?.shot)?.of
             _ui.update { ui ->
-                val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.delivery?.rev == shown.rev }
+                val kept = ui.addresses.filter { (id, shown) -> id in ui.working || byId[id]?.sentRev == shown.rev }
                 val door = ui.door?.takeIf { it.saving || byId[it.shot.of.orderId]?.delivery?.rev == it.shot.of.rev }
                 val sealing =
                     ui.sealing?.takeIf {
@@ -337,12 +338,13 @@ class BusinessOrderDeliveryViewModel
             ui: OrderDeliveryUi,
         ): Boolean {
             if (asked == null || asked.orderId in ui.working) return false
-            val delivery = open[asked.orderId]?.delivery ?: return true
+            val order = open[asked.orderId] ?: return true
+            val rev = order.sentRev ?: return true
             // What isn't in it is as true on its way as at the shop, and a lost answer looks after itself.
             return if (asked.question == DeliveryQuestion.Missing) {
-                ui.leaving.unsure == null && delivery.leftOut.orEmpty().size != asked.leftOut
+                ui.leaving.unsure == null && order.leftOutCount != asked.leftOut
             } else {
-                delivery.rev != asked.rev
+                rev != asked.rev
             }
         }
 
@@ -357,7 +359,7 @@ class BusinessOrderDeliveryViewModel
 
         /** On a tap, each time anew: the server writes down who looked. */
         fun showAddress(order: BusinessOrderDto) {
-            val rev = order.delivery?.rev ?: return
+            val rev = order.sentRev ?: return
             if (_ui.value.address(order)?.loading == true) return
             put(order.id, ShownAddress(rev))
             viewModelScope.launch {
@@ -387,7 +389,7 @@ class BusinessOrderDeliveryViewModel
             order: BusinessOrderDto,
             question: DeliveryQuestion,
         ) {
-            val delivery = order.delivery ?: return
+            val rev = order.sentRev ?: return
             val before = unsettled[order.id]
             val leaving =
                 if (before == null) {
@@ -396,7 +398,7 @@ class BusinessOrderDeliveryViewModel
                     LeavingOut(gone = before.request.items.associate { it.id to it.quantity }, problem = LOST, unsure = before)
                 }
             _ui.update {
-                it.copy(asked = AskedDelivery(order.id, question, delivery.rev, delivery.leftOut.orEmpty().size), leaving = leaving)
+                it.copy(asked = AskedDelivery(order.id, question, rev, order.leftOutCount), leaving = leaving)
             }
             if (question == DeliveryQuestion.People) readPeople()
         }
@@ -763,6 +765,12 @@ private fun BusinessOrderDto.isAfter(sent: DeliveryStepRequest): Boolean {
     }
 }
 
+/** The step of one that is brought or shipped: what its address and what isn't in it are read at. */
+internal val BusinessOrderDto.sentRev: Int? get() = delivery?.rev ?: shipping?.rev
+
+/** How many times something was left out of it. */
+internal val BusinessOrderDto.leftOutCount: Int get() = (delivery?.leftOut ?: shipping?.leftOut).orEmpty().size
+
 /** An order moved while something about it was open. */
 internal fun movedWords(orderNumber: String): String = "$orderNumber just changed. Look at it again."
 
@@ -817,15 +825,27 @@ private fun leftOutWords(
         else -> "${refund.amountText} went back to $customer." to false
     }
 
-/** It isn't waiting at the counter for its customer: it left the shop, or came back. */
+/** It isn't waiting at the counter for its customer: it left the shop, or came back. A lost one counts as still on its way. */
 internal val BusinessOrderDto.hasLeft: Boolean
-    get() = status == OrderStatus.READY && delivery?.state in setOf(DeliveryState.OUT, DeliveryState.BACK)
+    get() =
+        status == OrderStatus.READY &&
+            (
+                delivery?.state in setOf(DeliveryState.OUT, DeliveryState.BACK) ||
+                    shipping?.state in setOf(ShippingState.OUT, ShippingState.BACK, ShippingState.LOST)
+            )
 
 /** One that came back, is late or is being cancelled comes first: it waits for somebody to decide. The others stay as they were. */
 internal fun decisionsFirst(orders: List<BusinessOrderDto>): List<BusinessOrderDto> {
-    val (waiting, others) = orders.partition { it.delivery?.run { state == DeliveryState.BACK || isLate || isCalledOff } == true }
+    val (waiting, others) = orders.partition { it.needsDeciding }
     return waiting + others
 }
+
+private val BusinessOrderDto.needsDeciding: Boolean
+    get() =
+        delivery?.run { state == DeliveryState.BACK || isLate || isCalledOff } == true ||
+            shipping?.run {
+                state == ShippingState.BACK || state == ShippingState.LOST || isLate == true || isCalledOff == true
+            } == true
 
 /** " Hal is told to bring it back.", where cancelling it calls somebody back. */
 internal val BusinessOrderDto.toldToBringItBack: String
@@ -842,5 +862,5 @@ internal fun footingOf(order: BusinessOrderDto): String {
             in OrderStatus.CLOSED -> order.status
             else -> "open"
         }
-    return "$stage ${order.delivery?.leftOut.orEmpty().size}"
+    return "$stage ${order.leftOutCount}"
 }

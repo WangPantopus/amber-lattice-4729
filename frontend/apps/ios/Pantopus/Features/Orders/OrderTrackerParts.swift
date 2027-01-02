@@ -8,19 +8,23 @@
 
 import SwiftUI
 
-/// Sent, Accepted, Ready, Picked up, or for one the shop brings On its way and Delivered: the steps behind it filled, the one it is on lit.
+/// Sent, Accepted, Ready, Picked up; for one the shop brings On its way and Delivered, and for one it ships Shipped and Delivered:
+/// the steps behind it filled, the one it is on lit.
 @MainActor
 struct OrderSteps: View {
     let status: StorefrontOrderStatus
     var delivery: OrderDeliveryDTO?
+    var shipping: OrderShippingDTO?
 
     private var names: [String] {
-        delivery == nil ? ["Sent", "Accepted", "Ready", "Picked up"] : ["Sent", "Accepted", "On its way", "Delivered"]
+        if shipping != nil { return ["Sent", "Accepted", "Shipped", "Delivered"] }
+        return delivery == nil ? ["Sent", "Accepted", "Ready", "Picked up"] : ["Sent", "Accepted", "On its way", "Delivered"]
     }
 
     /// Which step it is on; nil when it went no further.
     private var step: Int? {
         if let delivery { return OrderDeliveryWords.step(status, delivery) }
+        if let shipping { return OrderShippingWords.step(status, shipping) }
         return switch status {
         case .pendingPayment, .placed, .other: 0
         case .accepted, .preparing: 1
@@ -180,6 +184,13 @@ struct OrderReceiptCard: View {
                 ForEach(refund.lines) { amount($0.label, $0.text) }
             } else if order.refundedCents > 0, let text = order.refundedText {
                 amount("Refunded", text)
+            }
+            if let text = order.giftCard?.refundText, order.refundedCents < order.totalCents {
+                Text(text)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("orderTracker.giftRefund")
             }
             if let note = order.customerNote, !note.isEmpty {
                 Text("Note: \(note)")

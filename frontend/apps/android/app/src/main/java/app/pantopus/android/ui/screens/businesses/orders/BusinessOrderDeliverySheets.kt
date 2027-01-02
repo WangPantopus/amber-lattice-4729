@@ -226,10 +226,16 @@ private fun MissingSheet(
     val leaving = ui.leaving
     val unsure = leaving.unsure
     val working = order.id in ui.working
-    val lines = order.items.orEmpty().filter { (order.delivery?.left(it) ?: 0) > 0 || it.id in leaving.gone }
+    val lines = order.items.orEmpty().filter { order.left(it) > 0 || it.id in leaving.gone }
+    val stays =
+        if (order.shipping == null) {
+            "The delivery fee stays, and the rest is still delivered."
+        } else {
+            "The shipping fee stays, and the rest is still shipped."
+        }
     OrdersSheetFrame(
         title = "What isn't in ${order.orderNumber}?",
-        text = "${nameOf(order)} gets the money for it back. The delivery fee stays, and the rest is still delivered.",
+        text = "${nameOf(order)} gets the money for it back. $stays",
         onDismiss = viewModel::close,
         tag = "businessOrders.leaveOutSheet",
         error = leaving.problem,
@@ -237,10 +243,10 @@ private fun MissingSheet(
     ) {
         lines.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider(color = commercePalette.borderSubtle)
-            val left = order.delivery?.left(item) ?: 0
+            val left = order.left(item)
             OrderCountRow(
                 item = item,
-                detail = "$left to deliver",
+                detail = if (order.shipping == null) "$left to deliver" else "$left to ship",
                 chosen = leaving.gone[item.id] ?: 0,
                 most = left,
                 word = "left out",
@@ -275,7 +281,7 @@ private fun Answer(
 )
 
 /**
- * A sheet about the money of an order the shop brings closes once what it says isn't true any more: a colleague accepted, delivered or
+ * A sheet about the money of an order the shop brings or ships closes once what it says isn't true any more: a colleague accepted, sent or
  * cancelled it, or left something out. Not while it is being sent. Nothing for an order that is picked up.
  */
 @Composable
@@ -286,7 +292,7 @@ internal fun ClosesOnceMoved(
     counted: Int? = null,
     onMoved: () -> Unit,
 ) {
-    if (order.delivery == null) return
+    if (!order.isSent) return
     val now = footingOf(order)
     val opened by rememberSaveable(order.id) { mutableStateOf(now) }
     var before by rememberSaveable(order.id) { mutableStateOf(counted) }

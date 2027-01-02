@@ -56,6 +56,16 @@ internal fun BusinessOrderDeliveryViewModel.ticketActions(
     order: BusinessOrderDto,
     ui: OrderDeliveryUi,
 ): TicketDeliveryActions {
+    val sends = order.shipping
+    // One that is shipped shares the address and what isn't in it; the rest of its steps are shipping's own.
+    if (sends != null) {
+        return TicketDeliveryActions(
+            address = ui.address(order),
+            showAddress = { showAddress(order) },
+            hideAddress = { hideAddress(order.id) },
+            ask = { ask(order, it) },
+        )
+    }
     val rev = order.delivery?.rev ?: return TicketDeliveryActions()
     return TicketDeliveryActions(
         address = ui.address(order),
@@ -156,21 +166,25 @@ internal fun TicketDeliverySteps(
     if (actions.photo?.waits == true) return
     val held = order.scheduledHold == true
     val toPack = "ready" in can && !held
-    if (toPack) Step("Packed", "packed", main = true, working = working, onClick = onPacked)
+    if (toPack) TicketStep("Packed", "delivery.packed", main = true, working = working, onClick = onPacked)
     if (delivery.needsSeal) TicketSeal(delivery, main = !toPack, working = working, onSeal = actions.seal)
     val leaves = "delivery_leave" in can && !delivery.needsSeal
     if (leaves) Leave(delivery, main = !toPack, working = working, actions = actions)
-    if ("delivery_done" in can) Step("Delivered", "done", main = true, working = working) { actions.ask(DeliveryQuestion.Done) }
+    if ("delivery_done" in can) {
+        TicketStep("Delivered", "delivery.done", main = true, working = working) { actions.ask(DeliveryQuestion.Done) }
+    }
     if ("delivery_back" in can) Back(delivery.isCalledOff, working, actions)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         if (held) PackedEarly(can, working, onPacked)
         if (leaves) Leaving(delivery, working, actions)
-        if ("delivery_hand_on" in can) Small("Somebody else has it now", "people", working) { actions.ask(DeliveryQuestion.People) }
+        if ("delivery_hand_on" in can) {
+            TicketSmall("Somebody else has it now", "delivery.people", working) { actions.ask(DeliveryQuestion.People) }
+        }
         if ("delivery_collected" in can) {
-            Small("${nameOf(order)} came for it", "collected", working) { actions.ask(DeliveryQuestion.Collected) }
+            TicketSmall("${nameOf(order)} came for it", "delivery.collected", working) { actions.ask(DeliveryQuestion.Collected) }
         }
         if ("delivery_leave_out" in can && order.items.orEmpty().any { delivery.left(it) > 0 }) {
-            Small("Something is missing", "missing", working) { actions.ask(DeliveryQuestion.Missing) }
+            TicketSmall("Something is missing", "delivery.missing", working) { actions.ask(DeliveryQuestion.Missing) }
         }
     }
 }
@@ -201,7 +215,8 @@ private fun Leave(
     actions: TicketDeliveryActions,
 ) {
     val again = delivery.state == DeliveryState.BACK
-    Step(if (again) "I'm bringing it again" else "I'm on my way with it", "leave", main = main, working = working, onClick = actions.leave)
+    val title = if (again) "I'm bringing it again" else "I'm on my way with it"
+    TicketStep(title, "delivery.leave", main = main, working = working, onClick = actions.leave)
 }
 
 /** What else can be said of one that may leave. */
@@ -211,8 +226,8 @@ private fun Leaving(
     working: Boolean,
     actions: TicketDeliveryActions,
 ) {
-    Small("Somebody else left with it", "people", working) { actions.ask(DeliveryQuestion.People) }
-    if (delivery.seal != null) Small("Seal it again", "sealAgain", working, actions.seal)
+    TicketSmall("Somebody else left with it", "delivery.people", working) { actions.ask(DeliveryQuestion.People) }
+    if (delivery.seal != null) TicketSmall("Seal it again", "delivery.sealAgain", working, actions.seal)
 }
 
 @Composable
@@ -221,13 +236,13 @@ private fun Back(
     working: Boolean,
     actions: TicketDeliveryActions,
 ) = if (calledOff) {
-    Step("It's back at the shop", "back", main = true, working = working, onClick = actions.broughtBack)
+    TicketStep("It's back at the shop", "delivery.back", main = true, working = working, onClick = actions.broughtBack)
 } else {
-    Step("Couldn't deliver", "back", main = false, working = working) { actions.ask(DeliveryQuestion.Back) }
+    TicketStep("Couldn't deliver", "delivery.back", main = false, working = working) { actions.ask(DeliveryQuestion.Back) }
 }
 
 @Composable
-private fun Step(
+internal fun TicketStep(
     title: String,
     tag: String,
     main: Boolean,
@@ -240,11 +255,11 @@ private fun Step(
     loading = working && main,
     enabled = !working,
     minHeight = if (main) 54.dp else 48.dp,
-    modifier = Modifier.fillMaxWidth().testTag("businessOrders.delivery.$tag"),
+    modifier = Modifier.fillMaxWidth().testTag("businessOrders.$tag"),
 )
 
 @Composable
-private fun Small(
+internal fun TicketSmall(
     title: String,
     tag: String,
     working: Boolean,
@@ -255,15 +270,19 @@ private fun Small(
     style = CommerceButtonStyle.Outline,
     enabled = !working,
     minHeight = 44.dp,
-    modifier = Modifier.testTag("businessOrders.delivery.$tag"),
+    modifier = Modifier.testTag("businessOrders.$tag"),
 )
 
 /** Asked for on a tap, and on the ticket until it is hidden or the order moves on without this person. */
 @Composable
-private fun TicketAddress(actions: TicketDeliveryActions) {
+internal fun TicketAddress(
+    actions: TicketDeliveryActions,
+    /** By a carrier: its address is a label's. */
+    shipped: Boolean = false,
+) {
     val shown = actions.address
     val address = shown?.address
-    if (address != null) return OpenAddress(address, actions.hideAddress)
+    if (address != null) return OpenAddress(address, shipped, actions.hideAddress)
     CommerceButton(
         title = "Show the address",
         icon = PantopusIcon.MapPin,
@@ -285,6 +304,7 @@ private fun TicketAddress(actions: TicketDeliveryActions) {
 @Composable
 private fun OpenAddress(
     address: OrderAddressDto,
+    shipped: Boolean,
     onHide: () -> Unit,
 ) {
     // Neither a screenshot nor the list of recent apps keeps a picture of where a customer lives.
@@ -310,19 +330,25 @@ private fun OpenAddress(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            Small("Copy", "copy", working = false) { context.copyAddress(address) }
+            TicketSmall("Copy", "delivery.copy", working = false) { context.copyAddress(address, label = shipped) }
             address.phone?.takeIf { it.isNotBlank() }?.let { phone ->
-                Small("Call", "call", working = false) { context.dial(phone) }
+                TicketSmall("Call", "delivery.call", working = false) { context.dial(phone) }
             }
-            Small("Hide", "hide", working = false, onClick = onHide)
+            TicketSmall("Hide", "delivery.hide", working = false, onClick = onHide)
         }
-        Text("Only for bringing this order. Pantopus notes who looked.", color = palette.textSecondary, fontSize = 12.5.sp)
+        val why = if (shipped) "shipping this order. It closes for you once it’s shipped" else "bringing this order"
+        Text("Only for $why. Pantopus notes who looked.", color = palette.textSecondary, fontSize = 12.5.sp)
     }
 }
 
-/** For a maps app: marked as sensitive, so that the phone doesn't show it as it is copied. */
-private fun Context.copyAddress(address: OrderAddressDto) {
-    val clip = ClipData.newPlainText("Address", "${address.streetLine}, ${address.cityLine}")
+/** For a maps app, or with the name for a [label]: marked as sensitive, so that the phone doesn't show it as it is copied. */
+private fun Context.copyAddress(
+    address: OrderAddressDto,
+    label: Boolean,
+) {
+    val words =
+        if (label) "${address.recipient}\n${address.streetLine}\n${address.cityLine}" else "${address.streetLine}, ${address.cityLine}"
+    val clip = ClipData.newPlainText("Address", words)
     clip.description.extras = PersistableBundle().apply { putBoolean(SENSITIVE_CLIP, true) }
     getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }

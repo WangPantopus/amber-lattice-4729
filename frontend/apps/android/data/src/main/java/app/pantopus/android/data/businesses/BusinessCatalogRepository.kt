@@ -117,6 +117,17 @@ open class BusinessCatalogRepository
             body: BusinessCatalogItemRequest,
         ): NetworkResult<BusinessCatalogItemEnvelope> = safeApiCall { api.updateItem(businessId, itemId, body) }
 
+        /** What one of it costs more to ship; null for nothing of its own, sent as an explicit null. */
+        open suspend fun setBigItem(
+            businessId: String,
+            itemId: String,
+            cents: Int?,
+        ): NetworkResult<Unit> =
+            safeApiCall {
+                val body = "{\"big_item_cents\":${cents ?: "null"}}".toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                api.setBigItem(businessId, itemId, body).close()
+            }
+
         /** How many are left of each size, and nothing else about the item. */
         open suspend fun setSizeCounts(
             businessId: String,

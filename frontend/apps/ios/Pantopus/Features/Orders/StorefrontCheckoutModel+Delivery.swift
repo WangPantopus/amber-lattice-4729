@@ -2,57 +2,67 @@
 //  StorefrontCheckoutModel+Delivery.swift
 //  Pantopus
 //
-//  Picked up, or brought by the shop. The server says with every price whether this bag can be brought, to that home and when; where it
-//  can't, the bag is for pickup again and says why, with a way on. A shop that brings nothing says nothing of it, and nothing shows.
+//  Picked up, brought by the shop, or shipped. The server says with every price whether this bag can go that way, to that home and,
+//  for one brought, when; where it can't, the bag is for pickup again and says why, with a way on. A shop that only has pickup says
+//  nothing of it, and nothing shows.
 //
 
 import Foundation
 
 extension StorefrontCheckoutModel {
+    /// It goes to their home: the shop brings it, or ships it.
     var isBringing: Bool {
         delivery.isOn
     }
 
-    /// Nothing is missing for a bag that is brought: where to, when, and its tax. And what is on screen was priced for the way it goes.
+    /// Sent by a carrier: no time is chosen for it.
+    var isShipping: Bool {
+        delivery.isOn && delivery.sentBy == .shipping
+    }
+
+    /// Nothing is missing for a bag that goes to them: where to, when if it is brought, and its tax. And what is on screen was
+    /// priced for the way it goes.
     func isReadyToBring(_ preview: StorefrontPreviewDTO) -> Bool {
         guard isBringing else { return preview.fulfillment == nil }
-        return delivery.address != nil && !delivery.isTyping && delivery.refused == nil && delivery.time != nil
-            && preview.fulfillment?.taxKnown == true
+        return delivery.address != nil && !delivery.isTyping && delivery.refused == nil && (isShipping || delivery.time != nil)
+            && preview.fulfillment?.taxKnown == true && (preview.fulfillment?.way ?? .delivery) == delivery.sentBy
     }
 
     // MARK: - Choosing
 
     func get(by way: FulfillmentWay) {
         guard !isPlacing else { return }
-        guard way == .delivery else { return bring(false) }
+        guard way != .pickup else { return bring(nil) }
         // What stands in the way of this very bag is known already: said at once, and the bag stays as it is. A home that didn't do is
         // no such thing: another one is theirs to choose.
-        let known = delivery.way(.delivery)?.reason.map { BagDelivery.Reason(rawValue: $0) ?? .closed }
+        let known = delivery.way(way)?.reason.map { BagDelivery.Reason(rawValue: $0) ?? .closed }
         if let known, !known.isAboutHome {
-            cannotBring(.init(reason: known))
+            cannotBring(.init(reason: known, way: way))
         } else if delivery.homes?.isEmpty == true {
-            cannotBring(.init(reason: .needsHome))
+            cannotBring(.init(reason: .needsHome, way: way))
         } else {
-            bring(true)
+            bring(way)
         }
     }
 
-    private func bring(_ on: Bool) {
+    /// Delivery or shipping, or nil for pickup.
+    private func bring(_ way: FulfillmentWay?) {
         delivery.not = nil
-        let isAnother = delivery.isOn != on
-        delivery.isOn = on
-        bags.setDelivers(on, another: isAnother, businessId: businessId)
-        if on { readHomes() } else { backToPickupTime() }
+        let isAnother = (delivery.isOn ? delivery.sentBy : nil) != way
+        delivery.isOn = way != nil
+        if let way { delivery.sentBy = way }
+        bags.setSent(way, another: isAnother, businessId: businessId)
+        if way != nil { readHomes() } else { backToPickupTime() }
         if isAnother { changed(after: .zero) }
     }
 
-    /// It can't be brought after all: the bag is for pickup, and says why.
+    /// It can't be brought or shipped after all: the bag is for pickup, and says why.
     func cannotBring(_ not: BagDelivery.Not) {
         let wasOn = delivery.isOn
         delivery.not = not
         delivery.isOn = false
-        // Adding a home brings them back to a delivery.
-        bags.setDelivers(not.reason == .needsHome, another: wasOn, businessId: businessId)
+        // Adding a home brings them back to the way they chose.
+        bags.setSent(not.reason == .needsHome ? not.way : nil, another: wasOn, businessId: businessId)
         if not.reason?.isAboutHome == true { delivery.go(to: nil) }
         guard wasOn else { return }
         backToPickupTime()
@@ -65,24 +75,26 @@ extension StorefrontCheckoutModel {
     }
 
     func pickItUp() {
-        bring(false)
+        bring(nil)
     }
 
-    /// "Add something small", or a home first: opened again, the bag is to be brought.
+    /// "Add something small", or a home first: opened again, the bag goes the way they chose.
     func bringNextTime() {
-        bags.setDelivers(true, businessId: businessId)
+        bags.setSent(delivery.not?.way ?? delivery.sentBy, businessId: businessId)
     }
 
-    /// What the shop doesn't bring goes, and the rest is brought.
+    /// What the shop doesn't bring or ship goes, and the rest goes that way.
     func takeOutNotBrought() {
+        let way = delivery.not?.way ?? delivery.sentBy
         for line in linesNotBrought {
             bags.setQuantity(0, of: line.id, businessId: businessId)
         }
-        bring(true)
+        bring(way)
     }
 
     var linesNotBrought: [StorefrontBagLine] {
-        let ids = delivery.way(.delivery)?.blockedItemIds ?? delivery.not?.said?.blockedItemIds ?? []
+        let way = delivery.not?.way ?? delivery.sentBy
+        let ids = delivery.way(way)?.blockedItemIds ?? delivery.not?.said?.blockedItemIds ?? []
         return bag?.lines.filter { ids.contains($0.itemId) } ?? []
     }
 
@@ -129,9 +141,9 @@ extension StorefrontCheckoutModel {
         delivery.homes = homes
         delivery.hasWaitingHome = list.contains { $0.accessKind == "verification" }
         if homes.isEmpty {
-            if isBringing { cannotBring(.init(reason: .needsHome)) }
-        } else if delivery.not?.reason == .needsHome {
-            bring(true)
+            if isBringing { cannotBring(.init(reason: .needsHome, way: delivery.sentBy)) }
+        } else if let not = delivery.not, not.reason == .needsHome {
+            bring(not.way)
         }
     }
 
@@ -172,6 +184,11 @@ extension StorefrontCheckoutModel {
             : "That delivery time is no longer available. Choose another time."
     }
 
+    /// The time it is brought at; none goes with a parcel, whatever was chosen for a delivery before.
+    var deliveryTime: DeliverySlotDTO? {
+        isShipping ? nil : delivery.time
+    }
+
     // MARK: - What the server says
 
     /// Both ways as the server just priced them. False when this answer isn't shown: the bag is for pickup again, or is asked about anew.
@@ -184,7 +201,7 @@ extension StorefrontCheckoutModel {
         }
         readHomes()
         if delivery.homes?.isEmpty == true {
-            cannotBring(.init(reason: .needsHome))
+            cannotBring(.init(reason: .needsHome, way: delivery.sentBy))
             return false
         }
         guard let said = answer.fulfillment else { return true }
@@ -196,11 +213,13 @@ extension StorefrontCheckoutModel {
                 pricingFailed = "We couldn\u{2019}t check your account. Please try again."
                 return false
             }
-            let words = answer.warnings.first { $0.code == StorefrontRefusalCode.deliveryUnavailable.rawValue }?.message
-            cannotBring(.init(reason: reason, words: words, said: said))
+            let codes = [StorefrontRefusalCode.deliveryUnavailable.rawValue, StorefrontRefusalCode.shippingUnavailable.rawValue]
+            let words = answer.warnings.first { codes.contains($0.code) }?.message
+            cannotBring(.init(reason: reason, words: words, said: said, way: delivery.sentBy))
             return false
         }
-        return takeDeliveryTimes(said, answer.warnings)
+        // A parcel has no time to choose.
+        return isShipping || takeDeliveryTimes(said, answer.warnings)
     }
 
     private func takeDeliveryTimes(_ said: BagFulfillmentDTO, _ warnings: [StorefrontPreviewDTO.Warning]) -> Bool {
@@ -209,7 +228,7 @@ extension StorefrontCheckoutModel {
         if let refused { delivery.loseTime(saying: Self.timeWords(refused)) }
         delivery.offer(said.times)
         guard let soonest = delivery.times.first else {
-            cannotBring(.init(reason: .noTime, said: said))
+            cannotBring(.init(reason: .noTime, said: said, way: .delivery))
             return false
         }
         guard delivery.time == nil, delivery.timeProblem == nil else { return true }
@@ -223,17 +242,19 @@ extension StorefrontCheckoutModel {
     /// What was said of the bag follows the bag: over once it can go, another reason once that is the one.
     private func followBag() {
         guard let not = delivery.not, not.reason?.isAboutBag == true else { return }
-        guard let now = delivery.way(.delivery)?.reason else {
+        guard let now = delivery.way(not.way)?.reason else {
             delivery.not = nil
             return
         }
-        if now != not.reason?.rawValue { delivery.not = .init(reason: .init(rawValue: now) ?? .closed) }
+        if now != not.reason?.rawValue { delivery.not = .init(reason: .init(rawValue: now) ?? .closed, way: not.way) }
     }
 
     /// What is asked for or said where it is chosen, and not among the other refusals.
     func warningsBesideDelivery(_ warnings: [StorefrontPreviewDTO.Warning]) -> [StorefrontPreviewDTO.Warning] {
         guard isBringing else { return warnings }
-        let own: [StorefrontRefusalCode] = [.addressNeeded, .deliveryTimeNeeded, .deliveryUnavailable, .slotFull, .slotUnavailable]
+        let own: [StorefrontRefusalCode] = [
+            .addressNeeded, .deliveryTimeNeeded, .deliveryUnavailable, .shippingUnavailable, .slotFull, .slotUnavailable
+        ]
         return warnings.filter { warning in !own.contains { $0.rawValue == warning.code } }
     }
 
@@ -241,9 +262,10 @@ extension StorefrontCheckoutModel {
     func isRefusedDelivery(_ refusal: StorefrontFailure.Refusal) -> Bool {
         guard isBringing else { return false }
         switch refusal.known {
-        case .deliveryUnavailable:
+        case .deliveryUnavailable, .shippingUnavailable:
             let raw = refusal.details?.reason ?? BagDelivery.Reason.closed.rawValue
-            cannotBring(.init(reason: .init(rawValue: raw), words: refusal.message, said: preview?.fulfillment))
+            let reason = BagDelivery.Reason(rawValue: raw)
+            cannotBring(.init(reason: reason, words: refusal.message, said: preview?.fulfillment, way: delivery.sentBy))
         case .slotFull, .slotUnavailable:
             delivery.loseTime(saying: Self.timeWords(refusal.known), always: isPlacing)
             changed(after: .zero)
