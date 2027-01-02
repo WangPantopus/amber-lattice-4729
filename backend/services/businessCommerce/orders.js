@@ -418,7 +418,8 @@ async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
   const outside = body.way_in === 'mcp_agent';
   if (!outside && (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer)))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
-  const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
+  // The price is the whole bag's, so a thing is named only where the bag is one of it.
+  const what = priced.lines.length === 1 && priced.lines[0].quantity === 1 ? priced.lines[0].name : 'order';
   const changed = seen !== null && seen !== pickupTotal
     ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when ${outside ? 'your assistant' : 'we'} found it.` } : null;
   if (outside) return changed ? { changed } : {};
