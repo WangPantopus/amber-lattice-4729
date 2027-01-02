@@ -236,7 +236,7 @@ internal fun LineAddRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(enabled = enabled && hasServices, role = Role.Button, onClick = onClick)
-                .alpha(if (hasServices) 1f else 0.6f)
+                .alpha(if (hasServices) 1f else NOT_YET)
                 .padding(Spacing.s4)
                 .testTag("walkInLine.add"),
         verticalAlignment = Alignment.CenterVertically,
@@ -292,3 +292,6 @@ internal fun LineChoice(
         }
     }
 }
+
+/** How faint the row is while there is no service to add somebody for. */
+private const val NOT_YET = 0.6f
