@@ -443,8 +443,8 @@ async function transition(orderId, from, to, patch = {}, again = false) {
   const { data, error } = await orderRpc('transition_business_order', {
     p_order_id: orderId, p_from_statuses: from, p_to_status: to, p_patch: patch,
   });
-  // Its customer's card is being charged (orderPayment.js): that is brought to its end, and the move asked once more.
-  if (data?.error === 'PAYMENT_IN_PROGRESS' && data.order?.payment_mode === 'pay_at_pickup' && !again) {
+  // Its customer's card is being charged, or let go (orderPayment.js): that is brought to its end, and the move asked once more.
+  if (orderPayment.UNDER_WAY.includes(data?.error) && data.order?.payment_mode === 'pay_at_pickup' && !again) {
     await orderPayment.finish(orderId);
     return transition(orderId, from, to, patch, true);
   }

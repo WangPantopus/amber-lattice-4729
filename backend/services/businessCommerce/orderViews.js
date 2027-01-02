@@ -326,6 +326,8 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
   };
 }
 
+// Of a refund that Stripe doesn't have (orderPayment.withPayments).
+const REFUND_WORDS = { support: 'Refund not sent. Pantopus support has to finish it', again: 'Refund not through yet. It is tried again by itself' };
 /**
  * An order that is paid at pickup, paid by card at the counter's QR code or by a payment link opened from it (businessMoney/orderPayment.js withPayments):
  * { state, text, view }, or null. Its `payment_state` is the one that every app reads as paid at pickup; the words say how, and `app_payment` which payment.
@@ -336,15 +338,15 @@ function appMoney(order) {
   const view = { payment_id: one.payment_id, state: one.state, amount_cents: one.amount_cents, amount_text: money(one.amount_cents), paid_at: iso(one.paid_at) };
   if (one.state === 'paid') return { state: 'collected_at_pickup', text: one.refunded_cents > 0 ? 'Paid by card, partly refunded' : 'Paid by card', view };
   if (one.state === 'moving') return { state: 'due_at_pickup', text: 'Card payment going through', view };
-  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
+  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: REFUND_WORDS[one.refund_unsent] || 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
   // All of it went back: an open order is to be paid again, and money the shop took after that is its own.
   const took = order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null);
   if (OPEN.includes(order.status) && !took) return null;
   return took && ms(took) > ms(one.back_at) ? null : { state: 'refunded', text: 'Refunded', view };
 }
 
-/** How its card payment stands while that isn't over: paid, moving or going_back; else null. */
-const standing = (order) => (order.app_payment && order.app_payment.state !== 'back' ? order.app_payment.state : null);
+/** How its card payment stands while that isn't over: paid, moving or going_back; else null. A hold that is being let go is never charged: the first step ends it. */
+const standing = ({ app_payment: one }) => (one && one.state !== 'back' && !(one.state === 'going_back' && !one.paid_at) ? one.state : null);
 
 /** What `refundedOf` reads of an order: its own card payment, or the one it was paid by at the counter or by its link. */
 const cardOf = (order, payment) => payment || (appMoney(order) ? { refunded_amount: order.app_payment.refunded_cents } : null);

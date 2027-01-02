@@ -343,9 +343,17 @@ async function emailHeld(email, businessId) {
 }
 
 /**
+ * Who a link is for, as the business wrote it, else the address that was typed for it. It stays when the email didn't go, so a link that was ever made
+ * for one person never reads as one for everybody (moments/businessMoments.js madeForSomeone). Only the business sees it.
+ */
+const labelOf = (name, typed = null) => String(name || '').trim().slice(0, 120) || (typed ? String(typed).slice(0, 120) : null);
+/** The label is an address, not a name somebody gave: another address takes its place. */
+const isAddress = (label) => /^[^\s@]+@[^\s@]+$/.test(label || '');
+
+/**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
- * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ * @param {{ id: string, bookingId: string, guestName?: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  * @param {string} [orderId]  the link asks for a shop order that is paid at pickup (orderPayment.js): the order says what, and a second ask answers the same link
  */
@@ -369,12 +377,14 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     .digest('hex').slice(0, 32) : null;
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
   const sameRequest = (row) => itemsKey(row.line_items) === itemsKey(lineItems) && (row.tax_cents || 0) === taxCents
-    && Boolean(row.tips_on) === Boolean(tipsOn) && (row.recipient_email || null) === email && (row.memo || null) === (memo || null);
+    && Boolean(row.tips_on) === Boolean(tipsOn) && (row.memo || null) === (memo || null)
+    // Without an address: nothing was emailed yet, or it didn't go. Asked with one, it goes there now (sendAgain).
+    && (!row.recipient_email || row.recipient_email === email);
   if (id && !bill) {
     const { data: existing } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
     if (existing) {
       if (!sameRequest(existing)) throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
-      return { invoice: existing, email: { sent: Boolean(existing.recipient_email), repeated: true } };
+      return sendAgain(existing, recipientEmail);
     }
   }
   const depositBasis = bill && shared.bookingBillBasis(bill);
@@ -400,8 +410,9 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     status: 'sent',
     due_date: dueDate || null,
     memo: memo || null,
-    customer_label: customerLabel ? String(customerLabel).slice(0, 120) : null,
-    recipient_email: email,
+    customer_label: labelOf(customerLabel, email || bill?.guestName),
+    // The address it went to, or is going to now.
+    recipient_email: held ? null : email,
     pay_link_token: newToken(),
     way_in: 'pay_link',
     started_by: 'business',
@@ -421,7 +432,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
       return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
     }
     if (bill) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    if (raced && sameRequest(raced)) return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
+    if (raced && sameRequest(raced)) return sendAgain(raced, recipientEmail);
     throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
   }
   if (bill) {
@@ -432,17 +443,12 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
       throw err;
     }
   }
-  let emailResult = { sent: false };
-  if (email) {
-    if (held) {
-      emailResult = { sent: false, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit };
-    } else {
-      emailResult = await sendPayLinkEmail(invoice);
-    }
-  }
-  return { invoice, email: emailResult };
+  if (!email) return { invoice, email: { sent: false } };
+  if (held) return { invoice, email: { sent: false, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
+  return firstEmail(invoice);
 }
 
+const UNPAID_LINK = ['sent', 'viewed', 'overdue'];
 const NOT_EMAILED = {
   opted_out: 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.',
   sent_elsewhere: 'Not emailed: this link already went to another address. Share the link another way.',
@@ -450,25 +456,45 @@ const NOT_EMAILED = {
 };
 
 /**
- * An order's link that is there already, asked for again. With an address, one that went nowhere yet is sent there now, once however often it is
+ * Emails a link to the address that was just put on it. When it didn't go, the address is taken off again, so that the next press tries it, or
+ * another address. Until then nobody else sends this link: sendAgain takes only one without an address.
+ */
+async function firstEmail(invoice) {
+  const email = await sendPayLinkEmail(invoice);
+  if (email.sent) return { invoice, email };
+  const { data: was, error } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: null })
+    .eq('id', invoice.id).eq('recipient_email', invoice.recipient_email).select().maybeSingle();
+  if (error) logger.warn('payLinks.address_kept', { invoiceId: invoice.id, error: error.message });
+  return { invoice: was || invoice, email };
+}
+
+/**
+ * A link that is there already, asked for again. With an address, one that went nowhere yet is sent there now, once however often it is
  * asked. It goes to one address only, so that asking again never mails people anew. Answers as createPayLink.
  */
 async function sendAgain(invoice, typed) {
   const email = typed ? String(typed).trim().toLowerCase() : null;
   if (!email || email === invoice.recipient_email) return { invoice, email: { sent: Boolean(invoice.recipient_email), repeated: true } };
   const held = invoice.recipient_email ? 'sent_elsewhere' : await emailHeld(email, invoice.business_user_id);
-  if (held) return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: email }).eq('id', invoice.id)
-    .in('status', ['sent', 'viewed', 'overdue']).is('recipient_email', null).select().maybeSingle();
+  if (held) {
+    if (!invoice.customer_label) {
+      const { error } = await supabaseAdmin.from('BusinessInvoice').update({ customer_label: labelOf(null, email) }).eq('id', invoice.id).is('customer_label', null);
+      if (error) throw new Error(`Failed to save who the link is for: ${error.message}`);
+    }
+    return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
+  }
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice')
+    .update({ recipient_email: email, ...(!invoice.customer_label || isAddress(invoice.customer_label) ? { customer_label: labelOf(null, email) } : {}) }).eq('id', invoice.id)
+    .in('status', UNPAID_LINK).is('recipient_email', null).select().maybeSingle();
   if (error) throw new Error(`Failed to save the link's address: ${error.message}`);
-  // Another press was first. Whether its e-mail goes isn't known yet.
-  if (!data) return { invoice: await orderPayment.byLink(invoice.business_order_id) || invoice, email: { sent: false, repeated: true, reason: 'sending', text: 'This link is being emailed right now.' } };
-  const sent = await sendPayLinkEmail(data);
-  if (sent.sent) return { invoice: data, email: { ...sent, repeated: true } };
-  // It didn't go: the address is taken off again, so that the next press tries it once more.
-  const { data: was } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: null })
-    .eq('id', invoice.id).eq('recipient_email', email).select().maybeSingle();
-  return { invoice: was || data, email: { ...sent, repeated: true } };
+  if (!data) {
+    const now = (invoice.business_order_id ? await orderPayment.byLink(invoice.business_order_id)
+      : (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', invoice.id).maybeSingle()).data) || invoice;
+    // Another press was first, and whether its e-mail goes isn't known yet; or the link asks for nothing any more.
+    return { invoice: now, email: { sent: false, repeated: true, ...(UNPAID_LINK.includes(now.status) ? { reason: 'sending', text: 'This link is being emailed right now.' } : {}) } };
+  }
+  const made = await firstEmail(data);
+  return { ...made, email: { ...made.email, repeated: true } };
 }
 
 async function sendPayLinkEmail(invoice, { isReminder = false } = {}) {
@@ -687,6 +713,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES, takesPayments,
-  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
+  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendAgain, isAddress, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, countersOpen, counterQuote, startCounter, payOwnRow, businessByUsername, emailHeld,
 };
