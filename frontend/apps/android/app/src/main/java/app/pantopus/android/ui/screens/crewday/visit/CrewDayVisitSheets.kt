@@ -283,7 +283,7 @@ private fun CardYesSheet(
                 enabled = !asking,
             )
         } else if (!waits) {
-            CrewDayQuiet("Nothing is held or charged yet. You say yes in the next step.")
+            CrewDayQuiet("This card isn't used until you say yes in the next step.")
         }
     }
 }
