@@ -310,7 +310,7 @@ async function endedByStaff(id, subscriptionId, note, writeDown) {
 
 /**
  * Before the deletion changes anything. Throws with `reply` when one can't be ended; those already ended stay ended.
- * @param {(sentence: string) => void} ended  called for each one that has ended, with what the person is told
+ * @param {(sentence: string, sure: boolean) => void} ended  called for each one that has ended, with what the person is told
  */
 async function endAll(userId, ended) {
   const own = await withSubscription('user_id', userId).catch((err) => { throw notEnded('your memberships', err); });
@@ -326,7 +326,8 @@ async function endAll(userId, ended) {
       if (also.length) throw notEnded(`your memberships with ${[persona?.display_name || 'a Beacon', ...also].join(' and ')}`, err);
       throw notEnded(persona?.display_name ? `your ${isPaid(membership) ? '' : 'earlier '}membership with ${persona.display_name}` : 'one of your memberships', err);
     }
-    if (isPaid(membership)) ended(`Your membership with ${persona?.display_name || 'a Beacon'} has ended.${sure ? '' : " If you're still charged for it, write to our support."}`);
+    // One that isn't surely over is said at every try: the last email takes it from here.
+    if (isPaid(membership) || !sure) ended(`Your membership with ${persona?.display_name || 'a Beacon'} has ended.${sure ? '' : " If you're still charged for it, write to our support."}`, sure);
   }
 }
 

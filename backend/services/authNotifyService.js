@@ -365,9 +365,9 @@ async function lockdown({ userId, req = null, cause = 'lockdown' }) {
 
 /**
  * "Your account was deleted": the last email, to the address the account had. `recipient` is loadRecipient's answer
- * from before the deletion; nothing is kept about it, the account's security record went with the account.
+ * from before the deletion, `also` what else they must still know; nothing is kept about it, the account's security record went with the account.
  */
-async function accountDeleted({ recipient }) {
+async function accountDeleted({ recipient, also = [] }) {
   if (!recipient?.email) return { emailed: false };
   const content = buildEmail({
     title: 'Your Pantopus account was deleted',
@@ -375,6 +375,7 @@ async function accountDeleted({ recipient }) {
     greetingName: recipient.firstName,
     paragraphs: [
       `Your Pantopus account was deleted (${formatWhen()}). This is the last email about it.`,
+      ...also,
       "If you did this, there's nothing more to do.",
       "If you didn't, somebody else could sign in as you. Change the password wherever else you use it, and write to us right away.",
     ],
