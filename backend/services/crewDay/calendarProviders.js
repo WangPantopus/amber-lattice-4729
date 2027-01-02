@@ -10,7 +10,8 @@
  *      CREW_DAY_GOOGLE_CLIENT_ID    CREW_DAY_GOOGLE_CLIENT_SECRET
  *      CREW_DAY_OUTLOOK_CLIENT_ID   CREW_DAY_OUTLOOK_CLIENT_SECRET
  *      CREW_DAY_CALENDAR_RETURN     https://…/app/calendars/connected, letter by letter as it is registered
- *  - For tests: CREW_DAY_CALENDAR_STAND_IN, an address on this very machine. While it is set, nobody else is asked, whatever the other settings say.
+ *  - For tests: CREW_DAY_CALENDAR_STAND_IN, an address on this very machine. While it is set, nobody else is asked, whatever the other settings say. Production takes none.
+ *  - Google and Outlook are each asked about the main calendar of the account, and no other.
  *  - Whatever isn't a whole, understood answer is a failure. Then the caller keeps what it knew.
  */
 
@@ -19,20 +20,26 @@ const { DateTime } = require('luxon');
 const WAIT_MS = 8000;
 const MOST_PAGES = 40;
 
-/** `kind`: "refused" when the person has to allow it again, "not_ticked" when they came back without allowing the busy times, "failed" for anything that may pass. Never a word of what the other side said. */
+/**
+ * `kind`: "refused" when the person's yes is over. "key" when the calendar doesn't take this key, so that a new one is asked for. "ours" when our own id or secret isn't taken, which is
+ * nobody's no. "failed" for anything that may pass. Never a word of what the other side said.
+ */
 class CalendarError extends Error {
   constructor(kind, message) { super(message); this.name = 'CalendarError'; this.kind = kind; }
 }
 const failed = (message) => new CalendarError('failed', message);
-/** What a place for keys says when a grant is over. Anything else there, such as a secret of ours that ran out, is no word about the person's yes. */
+/** What a place for keys says when a grant is over, and when it doesn't take us. Anything else there may pass. */
 const GRANT_OVER = ['invalid_grant', 'interaction_required', 'consent_required'];
+const NOT_US = ['invalid_client', 'unauthorized_client'];
+/** Production, and not staging, which runs as it does. */
+const inProduction = () => process.env.APP_ENV === 'production' || (process.env.NODE_ENV === 'production' && process.env.APP_ENV !== 'staging');
 const RETURN_PATH = '/app/calendars/connected';
 const setting = (name) => String(process.env[name] || '').trim();
 
 /** Where the stand-in is, or null. Never another machine. */
 function standIn() {
   const text = String(process.env.CREW_DAY_CALENDAR_STAND_IN || '').trim();
-  if (!text) return null;
+  if (!text || inProduction()) return null;
   try {
     const url = new URL(text);
     return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ? url.origin : null;
@@ -48,8 +55,9 @@ async function ask(url, { token = null, form = null, json = null, headers = {} }
   } catch { throw failed('no answer'); }
   const body = await response.json().catch(() => null);
   if (response.ok && body && typeof body === 'object') return body;
-  // A key that ended, or a grant that was taken back. Anything else may pass.
-  if (form ? GRANT_OVER.includes(body?.error) : response.status === 401) throw new CalendarError('refused', 'not allowed any more');
+  if (form && GRANT_OVER.includes(body?.error)) throw new CalendarError('refused', 'not allowed any more');
+  if (form && NOT_US.includes(body?.error)) throw new CalendarError('ours', 'our own id or secret isn\'t taken');
+  if (!form && response.status === 401) throw new CalendarError('key', 'this key isn\'t taken');
   throw failed(`answered ${response.status}`);
 }
 
@@ -150,7 +158,6 @@ function authorizeUrl(key, { state, challenge, redirectUri }) {
 async function exchange(key, { code, verifier, redirectUri }) {
   const { at, client, its } = of(key);
   const body = await ask(at.token, { form: { ...client, grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri } });
-  if (!ticked(its, body.scope)) throw new CalendarError('not_ticked', 'without the busy times');
   const keys = keysFrom(body);
   if (!keys.refresh) throw failed('no lasting key');
   return keys;
