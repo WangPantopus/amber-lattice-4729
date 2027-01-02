@@ -178,6 +178,7 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
       return false;
     }
   }
+  if (isOrderPayment(payment) && await closeWithoutShare(payment.id)) return true;
   const { data, error } = await supabaseAdmin.rpc('business_payment_release_after_partial_refund', { p_payment_id: payment.id });
   if (error || !data || data.error) {
     logger.warn('processPendingTransfers: business payment refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
@@ -194,6 +195,16 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
     });
   }
   return true;
+}
+
+/**
+ * Ends an order's payment whose whole remainder is sales tax that Pantopus sends in: its shop is owed nothing, so nothing goes to a wallet and nobody
+ * is told of a payout. Answers whether it is ended; false where the shop has a share, or it isn't due yet.
+ */
+async function closeWithoutShare(paymentId) {
+  const { data, error } = await supabaseAdmin.rpc('business_payment_close_without_share', { p_payment_id: paymentId });
+  if (error) throw new Error('An order without a share could not be ended');
+  return data?.changed === true;
 }
 
 // A payment for a business invoice: a gig_payment with no gig, tagged by the invoice route.
@@ -539,7 +550,8 @@ async function processPendingTransfers() {
 
         // Safety: verify amount makes sense
         let transferAmount = payment.amount_to_payee;
-        if (!protectedWalletPayment && (!transferAmount || transferAmount <= 0)) {
+        const onlyTax = orderPayment && transferAmount === 0 && require('../services/businessMoney/shared').taxHeld(payment) > 0;
+        if (!protectedWalletPayment && !onlyTax && (!transferAmount || transferAmount <= 0)) {
           logger.error('processPendingTransfers: invalid transfer amount', {
             paymentId: payment.id,
             amount: transferAmount,
@@ -600,6 +612,11 @@ async function processPendingTransfers() {
             if (!settled?.metadata?.card_fee_reported_at) { skipCount++; continue; }
             payment.amount_to_payee = settled.amount_to_payee;
             transferAmount = settled.amount_to_payee;
+          }
+          // All that is left of it is tax that Pantopus sends in, also where the card fee took the rest.
+          if (orderPayment && transferAmount === 0) {
+            if (await closeWithoutShare(payment.id)) successCount++; else skipCount++;
+            continue;
           }
           // ─── Transition to transfer_scheduled (concurrency guard) ───
           try {
