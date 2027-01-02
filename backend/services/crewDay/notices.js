@@ -564,6 +564,8 @@ async function planners(day) {
 }
 /** A home isn't on the route yet: what to do meanwhile, and never why (./sure.js). The people who only work the route hear nothing. */
 async function homeNeedsCard(day, booking) {
+  // Where work began, or stopped, its page says so, and nobody is told anything else.
+  if (!booking || !rules.offRoute(booking)) return;
   await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}. ${require('./sure').keepsText(booking, day)}`, booking, push: false, to: await planners(day) });
 }
 async function homeReleasedForCard(day, booking) {

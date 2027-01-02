@@ -10,7 +10,7 @@
  *    instructions together at 5 PM local time the evening before, which on the visit's own day is at once.
  *  - Both close when the visit is cancelled, waits for a new date, was missed or left the route, when the person is taken
  *    off the route, once the work is reported done, and when the day is over (work that was started stays open until it is
- *    reported). A new date is worked out again from its own window.
+ *    reported, for a day after its own at most). A new date is worked out again from its own window.
  *  - A return visit agreed for a reported problem (./cases.js) opens them the same way for its own date, until it is reported.
  *  - While a home is being priced its address is closed, unless its household chose to share it for that price.
  */
@@ -22,6 +22,8 @@ const words = require('./words');
 
 const PLANNER_HOURS = 48;
 const EVENING_HOUR = 17;
+// After its day, a home where work began and nobody reported stays readable for this long (also ./myStops.js).
+const LEFT_HOURS = 24;
 
 /** Who may work a day's route: the people named on it, or its owners and editors when nobody is. */
 function worksRoute(day, userId, canEdit) {
@@ -52,7 +54,8 @@ function from(instants, booking, day, now) {
   const at = DateTime.min(...instants);
   if (now < at) return { open: false, at };
   const over = DateTime.fromISO(booking.service_date, { zone: day.timezone }).endOf('day');
-  return booking.started_at || now <= over ? { open: true, at: null } : CLOSED;
+  // Work that began stays open beyond its day, and not for ever: nobody may have reported it, or its report can't be taken. Its card has no part in this.
+  return now <= (booking.started_at ? over.plus({ hours: LEFT_HOURS }) : over) ? { open: true, at: null } : CLOSED;
 }
 
 /** What one reader ({ canEdit, onRoute }) may read of one home: { role, address, access }, each part { open, at }. */
@@ -94,4 +97,4 @@ function view(booking, day, reader, date = new Date()) {
 /** Why whoever reads this home's address or its access note now may: for the record (./people.js). */
 const reasonOf = (booking, { canEdit }) => (rules.ASKING.includes(booking.status) ? 'price' : returning(booking) ? 'return_visit' : booking.started_at ? 'at_work' : canEdit ? 'planning' : 'route');
 
-module.exports = { reasonOf, awaited, eveningBefore, PLANNER_HOURS, EVENING_HOUR, returning, worksRoute, pricedByCrew, shared, readable, view };
+module.exports = { reasonOf, awaited, eveningBefore, PLANNER_HOURS, EVENING_HOUR, LEFT_HOURS, returning, worksRoute, pricedByCrew, shared, readable, view };
