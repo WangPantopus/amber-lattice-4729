@@ -3012,6 +3012,8 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   const { data: membership } = membershipResult;
   if (!membership) return;
   if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
+  // Late: Stripe told us before that this very subscription is over. (The row can't say that: it may have a newer one by now.)
+  if (await require('../services/personaSubscriptionLifecycleService').endedByStripe(subscriptionId)) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
