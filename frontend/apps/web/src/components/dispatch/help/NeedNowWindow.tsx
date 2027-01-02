@@ -64,7 +64,7 @@ function Window({ accountId, options, usual }: { accountId: string; options: Opt
     } catch (error) {
       const refused = apiError(error);
       words = refused.code === 'URGENT_WINDOW_CHANGED' ? 'This changed somewhere else. Here is how it is now.'
-        : refused.code === 'URGENT_NOT_ELIGIBLE' ? 'This needs a home you verified, an account of somebody 18 or older, and payouts set up.'
+        : refused.code === 'URGENT_NOT_ELIGIBLE' ? 'This needs a home you verified and an account of somebody 18 or older. If both are right, look at Payment settings.'
           : data.enabled ? 'We couldn’t confirm that it’s on. Look at how it is now before you try again.'
             : 'We couldn’t confirm that it stopped. Look at how it is now and try again.';
     }
