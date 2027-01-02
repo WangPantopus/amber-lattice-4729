@@ -78,7 +78,7 @@ const CHARGES_NEXT = 'Stripe told us of the charges below, and we can’t read w
 const CHARGE_NEXT = {
   went_back: 'If it paid for a membership with them and its money went back, that membership has to end here too. This page can’t do that: whoever looks after Pantopus’s code does.',
   refund_failed: 'Where the bank sent a refund back, the member didn’t get that money, and the creator still owes it to them.',
-  payment: 'Where somebody paid and has no membership here, they paid on a page that was open before the account was closed to us. We can’t give it back or end it: the creator has to do both at Stripe.',
+  payment: 'Where somebody paid, it was a renewal, or they paid on a page that was open before the account was closed to us. We couldn’t check their membership, so they may not have what they paid for. We can’t give the money back or end it: the creator has to do both at Stripe.',
 };
 const chargesNext = (charges) => [CHARGES_NEXT, ...new Set(unsettled(charges).map((one) => CHARGE_NEXT[one.what] || CHARGE_NEXT.went_back))].join(' ');
 const SOLD = {
@@ -647,7 +647,7 @@ async function noteGone(intent) {
  * Stripe told us of a charge on an account it doesn't let us into any more, so nobody here can read what it was for or how it stands. It goes on
  * that account's case, beside the ones before it; the same one said again changes nothing. A resolved case opens again for a new one, and then nobody has it.
  * `one`: { id, what, charge, subscription, cents, currency, customer }, with `what` 'refund' (given back; id is the charge), 'dispute', 'refund_failed' (the bank
- * sent the refund back) or 'payment' (paid, and no membership here; id is the invoice). Unlike the others here it throws when it isn't on
+ * sent the refund back) or 'payment' (paid, and we couldn't check the membership; id is the invoice). Unlike the others here it throws when it isn't on
  * the list: then Stripe's message has to come again. False when the account is none of ours.
  */
 async function noteUnreadable(stripeAccountId, one) {

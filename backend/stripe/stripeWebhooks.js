@@ -3056,9 +3056,10 @@ async function ontoAccountCase(err, stripeAccountId, what) {
   return require('../services/moneyCases').noteUnreadable(stripeAccountId, what);
 }
 
-// A payment page that was open when the creator's account was closed to us can
-// still be paid there. Should Stripe tell us, nobody gets a membership from it,
-// because nothing says how the subscription stands: staff read of the payment.
+// A subscription can renew after the creator's account was closed to us, and a
+// payment page that was open then can still be paid. Should Stripe tell us, it
+// changes no membership here, because nothing says how the subscription stands:
+// staff read of the payment. (Who came back from paying may have theirs already.)
 // One message comes for the subscription and one for its invoice, and both name
 // that invoice, so it is there once.
 async function heardPersonaSubscriptionCreated(subscription, stripeAccountId = null) {

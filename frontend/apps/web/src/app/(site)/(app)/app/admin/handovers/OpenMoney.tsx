@@ -26,7 +26,7 @@ const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold t
 const QUIET = 'min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50';
 const LINK = 'font-semibold text-violet-700 hover:underline';
 
-const CHARGE = { refund: 'Given back', dispute: 'Disputed', refund_failed: 'Refund sent back by the bank', payment: 'Paid, and no membership here' };
+const CHARGE = { refund: 'Given back', dispute: 'Disputed', refund_failed: 'Refund sent back by the bank', payment: 'Paid, and we couldn’t check the membership' };
 /** What a charge's own number is, where it isn't the charge's. */
 const NUMBER = { refund: null, dispute: 'Dispute', refund_failed: 'Refund', payment: 'Invoice' };
 const sum = (cents: number, currency: string) => (currency === 'usd' ? formatCents(cents) : `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`);
