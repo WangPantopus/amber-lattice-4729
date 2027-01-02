@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,8 +139,9 @@ fun ManualBookingScreen(
                                     onPhone = viewModel::setPhone,
                                     onNote = viewModel::setNote,
                                     onAddress = viewModel::setAddress,
+                                    onUnlink = viewModel::unlink,
                                 )
-                            ManualStep.Review -> ReviewStep(state = state)
+                            ManualStep.Review -> ReviewStep(state = state, onUnlink = viewModel::unlink)
                             ManualStep.Created ->
                                 CreatedStep(
                                     told = state.inviteeTold,
@@ -459,6 +462,7 @@ private fun DetailsStep(
     onPhone: (String) -> Unit,
     onNote: (String) -> Unit,
     onAddress: (String) -> Unit,
+    onUnlink: () -> Unit,
 ) {
     StepScaffold(title = "Who's it for?") {
         ExtrasInputField(
@@ -525,11 +529,41 @@ private fun DetailsStep(
                 minHeight = 64.dp,
             )
         }
+        LinkedAccountLine(text = state.linkText, onUnlink = onUnlink)
+    }
+}
+
+/** "Linked to Priya's Pantopus account · Unlink"; nothing when the booking keeps no account. */
+@Composable
+private fun LinkedAccountLine(
+    text: String?,
+    onUnlink: () -> Unit,
+) {
+    if (text == null) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "$text ·",
+            style = PantopusTextStyle.caption,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.weight(1f, fill = false).testTag("manualBooking.linked"),
+        )
+        TextButton(onClick = onUnlink, modifier = Modifier.testTag("manualBooking.unlink")) {
+            Text(
+                text = "Unlink",
+                style = PantopusTextStyle.caption,
+                fontWeight = FontWeight.SemiBold,
+                color = PantopusColors.appText,
+                textDecoration = TextDecoration.Underline,
+            )
+        }
     }
 }
 
 @Composable
-private fun ReviewStep(state: ManualBookingUiState) {
+private fun ReviewStep(
+    state: ManualBookingUiState,
+    onUnlink: () -> Unit,
+) {
     val eventName = state.eventTypes.firstOrNull { it.id == state.selectedEventTypeId }?.name ?: "—"
     val contact = if (state.contactMode == ContactMode.Phone) state.inviteePhone else state.inviteeEmail
     StepScaffold(title = "Review & confirm") {
@@ -548,6 +582,7 @@ private fun ReviewStep(state: ManualBookingUiState) {
             SummaryRow(label = "Contact", value = contact.ifBlank { "—" })
             if (state.goesToInvitee && state.address.isNotBlank()) SummaryRow(label = "Address", value = state.address.trim())
         }
+        LinkedAccountLine(text = state.linkText, onUnlink = onUnlink)
         state.createError?.let { ExtrasInlineError(message = it) }
     }
 }

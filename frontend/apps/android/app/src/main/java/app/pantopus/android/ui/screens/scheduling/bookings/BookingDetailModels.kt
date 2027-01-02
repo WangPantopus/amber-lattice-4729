@@ -107,7 +107,13 @@ data class BookingDetailData(
     val payLink: BookingPayLink? = null,
     /** The time and person this page shows, sent with every change to it. */
     val reviewed: ReviewedBooking? = null,
+    /** A business's booking that is over, for someone who runs its bookings: the same person, another time. */
+    val canBookAgain: Boolean = false,
 ) {
+    /** It was done, missed or cancelled, and this person isn't only a guest of it. */
+    val isOver: Boolean
+        get() = participant == null && status in setOf(BookingStatus.Completed, BookingStatus.NoShow, BookingStatus.Cancelled)
+
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 
     /** Who it's with, as the Reassign sheet names people; null until a name is known. */

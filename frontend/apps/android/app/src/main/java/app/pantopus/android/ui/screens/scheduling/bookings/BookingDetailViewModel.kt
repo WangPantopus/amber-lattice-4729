@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessAccessDto
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.net.NetworkError
@@ -148,7 +149,7 @@ class BookingDetailViewModel
             }
             readJob =
                 viewModelScope.launch {
-                    val writes = async { writesToCustomers() }
+                    val writes = async { mayAtBusiness(BusinessPermission.INBOX_REPLY) }
                     val result = repo.getBooking(owner, bookingId)
                     if (generation != requestGeneration || actorId() != actor) return@launch
                     when (result) {
@@ -157,6 +158,7 @@ class BookingDetailViewModel
                             val data =
                                 read.copy(
                                     requesterUserId = read.requesterUserId.takeIf { writes.await() },
+                                    canBookAgain = read.isOver && businessId.isNotEmpty() && mayAtBusiness(BOOKINGS_MANAGE),
                                     assignedName = read.assignedName ?: assignedNames[read.assignedUserId],
                                 )
                             if (generation != requestGeneration || actorId() != actor) return@launch
@@ -182,20 +184,19 @@ class BookingDetailViewModel
         /** The names already put to who goes to this booking, so one stays where it is when the booking is read again. */
         private val assignedNames = mutableMapOf<String?, String>()
 
-        /** Whether this person may write to customers as the business; null until it was read. */
-        private var writesAsBusiness: Boolean? = null
+        /** What this person may do for the business; null until it was read. */
+        private var access: BusinessAccessDto? = null
 
         /**
-         * Whether Message is for this person. A business's team member writes as the business, which the server allows
+         * Whether this person may do this for the business: Rebook, and Message. A business's team member writes as the business, which the server allows
          * whoever may answer in its inbox (utils/businessPermissions.js, canReplyInInbox). The access answer lists
          * `inbox.reply` for the roles that may, and not for someone the owner took it from, so that one name is read.
-         * Read once; while it can't be read the button stays, and the server answers.
+         * Read once; while it can't be read the buttons stay, and the server answers.
          */
-        private suspend fun writesToCustomers(): Boolean {
+        private suspend fun mayAtBusiness(permission: String): Boolean {
             if (businessId.isEmpty()) return true
-            writesAsBusiness?.let { return it }
-            val access = (team?.access(businessId) as? NetworkResult.Success)?.data ?: return true
-            return access.allows(BusinessPermission.INBOX_REPLY).also { writesAsBusiness = it }
+            val known = access ?: (team?.access(businessId) as? NetworkResult.Success)?.data?.also { access = it }
+            return known?.allows(permission) != false
         }
 
         /** Puts a name to who goes to a business's booking; someone who can't read the team isn't shown one. */
@@ -484,5 +485,6 @@ class BookingDetailViewModel
 
             /** Another sum is left than the one that was shown: nothing was sent. */
             const val BALANCE_CHANGED = "BALANCE_CHANGED"
+            const val BOOKINGS_MANAGE = "bookings.manage"
         }
     }
