@@ -4,7 +4,7 @@
  * How useful, safe and costly Pantopus AI is, in counts (V2.1 P33): for each product and each of the last twelve finished weeks. For Pantopus's
  * own admins (GET /api/admin/assistant/scorecard, the page /app/admin/assistant). It only reads what is kept anyway, and no model is asked.
  *
- * Where the numbers come from (counted in the database by ai_scorecard_week, migration 20261231130772)
+ * Where the numbers come from (counted in the database by ai_scorecard_week, migration 20261231130749)
  *  - AIRequestLog: every model call: its name, how it went, its tokens. A chat turn that led to a card counts as use of Ask Pantopus, and its
  *    tokens as the cost of that card's product, each turn once, so that the products' costs add up.
  *  - AgentStep: every card with a button (proposal) and what became of it; what a standing yes did (action). If a card that can be changed was, before
@@ -72,7 +72,7 @@ const NO = ['decline', 'dismiss'];
 const RULES = { no: NO, did: DID, left_out: PREVIEW, visit: VISIT, item: BY_ITSELF, changeable: [CHAT_CARD], notices: NOTICES };
 const COUNTS = ['uses', 'input_tokens', 'output_tokens', 'dollars', 'unpriced_tokens', 'proposals', 'approved', 'actions', 'replaced', 'refused', 'unanswered', 'by_itself', 'undone',
   'failed', 'timed_out', 'unreadable', 'not_done', 'model_declined', 'paused', 'limit', 'halted', 'fewer', 'cases'];
-/** Counted since 20261231130772. Null where a week was counted without them. */
+/** Counted since 20261231130749. Null where a week was counted without them. */
 const SINCE = ['edited', 'as_shown', 'edit_unknown', 'shown_again'];
 
 const empty = () => ({ people: 0, ...Object.fromEntries(COUNTS.map((key) => [key, 0])) });
@@ -111,7 +111,7 @@ function noticesSeen(counted) {
 
 /** A week as the database counted it, as it may be seen and kept: { all, products: { key: counts | { few } }, notices }. */
 function asSeen(counted) {
-  // A database from before 20261231130772 answers without these.
+  // A database from before 20261231130749 answers without these.
   const since = counted.notices ? Object.fromEntries(SINCE.map((key) => [key, 0])) : {};
   const cells = Object.fromEntries(PRODUCTS.map(({ key }) => [key, { ...empty(), ...since, ...counted.products[key] }]));
   for (const { product, model, input, output } of counted.models) {
