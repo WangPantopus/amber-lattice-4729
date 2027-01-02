@@ -202,18 +202,28 @@ async function quote({ user, inviteId, businessId = null, body }) {
     // For an invite not answered yet: the request id this answer goes out under, and the open quote an earlier try
     // may have sent for it without its link being written.
     const pending = invite.status === 'quoted' ? null : await quoteLink.openRequestId(invite);
-    const result = await quotes().send({
-      businessId: invite.candidate_id,
-      businessName: await invoicePayments().businessNameOf(invite.candidate_id),
-      actorId: user.id,
-      // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
-      // taken back (quoteLink.openRequestId): the business can always answer again.
-      body: waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null),
-      // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
-      invited: true,
-    });
-    sent = result.quote;
-    made = result.made;
+    const shaped = waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null);
+    // The same answer once more (a second press, an answer that got lost) finds the quote it made, as long as the
+    // customer can still accept it: nothing is replaced and nobody is told of a change that isn't one.
+    const current = pending ? pending.quote : (await quoteLink.readQuotes([invite.quote_id])).get(String(invite.quote_id).toLowerCase());
+    if (current && await quotes().alreadySays(invite.candidate_id, current, shaped)) {
+      if (!pending) return { made: false, quoteId: current.id, dispatchId: dispatch.id, inviteId: invite.id };
+      sent = current;
+      made = false;
+    } else {
+      const result = await quotes().send({
+        businessId: invite.candidate_id,
+        businessName: await invoicePayments().businessNameOf(invite.candidate_id),
+        actorId: user.id,
+        // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
+        // taken back (quoteLink.openRequestId): the business can always answer again.
+        body: shaped,
+        // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
+        invited: true,
+      });
+      sent = result.quote;
+      made = result.made;
+    }
   }
   try {
     await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
@@ -230,7 +240,8 @@ async function quote({ user, inviteId, businessId = null, body }) {
     //  - anything else (a timeout, the database away): nothing is taken back. Taking back a quote that replaced the
     //    invite's own would leave both dead and cost the business its place; the next read follows or links it.
     const refused = Boolean(err.statusCode) && err.statusCode < 500;
-    if (!body.quote_id && refused) {
+    // Never a quote the invite holds: the same answer sent beside this one linked it, and the customer may have chosen it.
+    if (!body.quote_id && refused && (now ? !same(now.quote_id, sent.id) : made)) {
       await quotes().withdraw({
         businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
         quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
@@ -646,8 +657,9 @@ async function attention({ user, dispatchId, businessId = null }) {
  *  - The requester, once scheduled: free while no deposit is paid. With one paid, the deposit is the business's to
  *    refund (Wave C's rule): 409 DEPOSIT_PAID with the two ways on (message the business; report a problem).
  *  - The accepted business, while scheduled or on the way: Wave C's own call-off, the deposit refunded in full first.
+ * `reason` is the requester's, if they chose one (store.CANCEL_REASONS); from whoever does the job none is kept.
  */
-async function cancel({ user, dispatchId, businessId = null }) {
+async function cancel({ user, dispatchId, businessId = null, reason = null }) {
   const party = await partyOf(user, dispatchId, businessId).catch(async (err) => {
     // A dispatch with nobody accepted has only its requester.
     if (err.code !== 'NOT_FOUND') throw err;
@@ -657,7 +669,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
   if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   // With no Wave C quote behind it (a favor, paid help, a Crew Day): called off freely by either side until the work
   // is reported done, and any card hold is let go in full.
-  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user);
+  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user, reason);
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -691,7 +703,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
       }
     }
     if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
-      await store.transition(dispatch.id, ['drafting', 'routing', 'offers_ready'], 'cancelled', { actor: 'origin', actor_id: user.id });
+      await store.cancelAs(dispatch.id, ['drafting', 'routing', 'offers_ready'], { actor: 'origin', actor_id: user.id }, reason);
       return { dispatchId: dispatch.id };
     }
   }
@@ -718,7 +730,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
         { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
-  const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
+  const moved = await store.cancelAs(dispatch.id, ['scheduled', 'changed', 'in_motion'], { actor: 'origin', actor_id: user.id }, reason);
   if (!moved.replayed && !job) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
   return { dispatchId: dispatch.id };
 }
@@ -758,7 +770,7 @@ async function completeBySystem(dispatch) {
  * Cancel for a dispatch on the dispatch rail or with no money at all. The status moves first; the hold is let go
  * right after, and again by the sweep if that fails (a hold on a cancelled dispatch is never taken).
  */
-async function cancelOnRail(dispatch, party, user) {
+async function cancelOnRail(dispatch, party, user, reason) {
   const before = ['drafting', 'routing', 'offers_ready'];
   const during = ['scheduled', 'changed', 'in_motion'];
   if (party.side === 'business' && !during.includes(dispatch.status)) throw invalidState(dispatch.id);
@@ -773,7 +785,7 @@ async function cancelOnRail(dispatch, party, user) {
       throw invalidState(dispatch.id);
     }
   }
-  const moved = await store.transition(dispatch.id, before.includes(dispatch.status) ? before : during, 'cancelled', actor);
+  const moved = await store.cancelAs(dispatch.id, before.includes(dispatch.status) ? before : during, actor, party.side === 'requester' ? reason : null);
   await releaseHolds(moved.dispatch);
   if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {
