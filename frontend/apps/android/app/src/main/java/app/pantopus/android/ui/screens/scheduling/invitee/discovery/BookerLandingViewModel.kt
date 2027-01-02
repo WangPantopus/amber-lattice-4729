@@ -348,7 +348,8 @@ class BookerLandingViewModel
                 eventTypeSlug = eventType.slug,
                 eventTypeName = eventType.name.orEmpty().ifBlank { "Book a time" },
                 hostName = null,
-                durationMin = eventType.bookingDuration(),
+                durationMin = null,
+                oneOffService = eventType,
                 locationIcon = locationIconFor(eventType.locationMode),
                 placeTimezone = null,
                 detectedTimezone = detectedTimezone,
@@ -359,27 +360,25 @@ class BookerLandingViewModel
         /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
         fun confirmArgsFor(selection: SlotSelection): InviteeConfirmArgs? {
             val page = publicPage?.page
-            val eventType =
-                publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
-            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val eventType = selection.serviceFor(publicPage, oneOffToken, oneOffEventType) ?: return null
+            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull() ?: return null
             val linked = opening?.takeIf { selection.eventTypeSlug == service }
-            if (namedChoice && linked == null) return null
-            if (linked != null) {
-                if (!linked.matches(eventType) || selection.durationMin != linked.minutes || selection.slug != slug) return null
-            }
+            val changed =
+                linked?.let { !it.matches(eventType) || selection.durationMin != it.minutes || selection.slug != slug } ?: namedChoice
+            if (changed) return null
             val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
             return InviteeConfirmArgs(
                 slug = selection.slug,
                 eventTypeSlug = selection.eventTypeSlug,
                 oneOffToken = selection.oneOffToken,
                 opening = linked,
-                eventType = linked?.let { eventType.copy(defaultDuration = it.minutes) } ?: eventType,
+                eventType = if (isOneOff || linked != null) eventType.copy(defaultDuration = selection.durationMin) else eventType,
                 page = page,
                 // A one-off link doesn't name whose it is.
                 hostName = page?.title.orEmpty().ifBlank { "your host" },
                 ownerType = page?.ownerType ?: eventType.ownerTypeShown,
                 startAtUtc = selection.startAtUtc,
-                endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
+                endAtUtc = selection.durationMin?.let { minutes -> start.plusSeconds(minutes * SECONDS_PER_MINUTE).toString() },
                 tz = selection.timezone,
                 host = selection.host,
                 termsRefresh = termsRefresh,
@@ -497,3 +496,13 @@ private fun PackageDto.toRowUi(): PackageRowUi =
                 service?.name,
             ).joinToString(" · "),
     )
+
+private fun SlotSelection.serviceFor(
+    page: PublicBookingPageResponse?,
+    token: String?,
+    offer: PublicEventTypeView?,
+): PublicEventTypeView? {
+    if (oneOffToken != token) return null
+    if (token == null) return page?.eventTypes?.firstOrNull { it.slug == eventTypeSlug }
+    return offer?.takeIf { slug == null && eventTypeSlug == it.slug && it.allowsLength(durationMin) }
+}

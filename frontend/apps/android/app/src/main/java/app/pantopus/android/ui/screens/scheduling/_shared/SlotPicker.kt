@@ -99,6 +99,8 @@ fun SlotTimeList(
     accent: Color = PantopusColors.primary600,
     disabledStarts: Set<String> = emptySet(),
     revealSelection: Boolean = false,
+    selectedEnd: String? = null,
+    labelFor: (SlotDto) -> String = ::slotTimeLabel,
     hostHintFor: (SlotDto) -> String? = { null },
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -114,7 +116,8 @@ fun SlotTimeList(
             partSlots.forEach { slot ->
                 SlotRow(
                     slot = slot,
-                    chosen = slot.start == selectedStart,
+                    label = labelFor(slot),
+                    chosen = slot.start == selectedStart && (selectedEnd == null || slot.end == selectedEnd),
                     disabled = slot.start in disabledStarts,
                     accent = accent,
                     hostHint = hostHintFor(slot),
@@ -130,6 +133,7 @@ fun SlotTimeList(
 @Composable
 private fun SlotRow(
     slot: SlotDto,
+    label: String,
     chosen: Boolean,
     disabled: Boolean,
     accent: Color,
@@ -139,7 +143,6 @@ private fun SlotRow(
 ) {
     val border = if (chosen) accent else PantopusColors.appBorder
     val container = if (chosen) PantopusColors.primary50 else PantopusColors.appSurface
-    val label = slotTimeLabel(slot)
     val rowModifier =
         if (chosen && revealSelection) {
             val requester = remember { BringIntoViewRequester() }

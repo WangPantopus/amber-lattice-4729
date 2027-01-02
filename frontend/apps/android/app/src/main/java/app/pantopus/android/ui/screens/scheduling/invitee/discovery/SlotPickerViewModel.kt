@@ -68,6 +68,7 @@ class SlotPickerViewModel
         private var visibleMonth: YearMonth = YearMonth.now()
         private var selectedDay: Int? = null
         private var selectedSlotStart: String? = null
+        private var selectedEnd: String? = null
         private var monthSlots: List<SlotDto> = emptyList()
         private var fetchJob: Job? = null
         private var started = false
@@ -81,7 +82,7 @@ class SlotPickerViewModel
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) {
-                if (args.opening != null) fetchMonth()
+                if (args.opening != null || args.oneOffToken != null) fetchMonth()
                 return
             }
             started = true
@@ -192,7 +193,8 @@ class SlotPickerViewModel
         }
 
         fun selectSlot(slot: SlotDto) {
-            if (args.opening != null && !canChoose(slot)) return
+            if ((args.opening != null || args.oneOffToken != null) && !canChoose(slot)) return
+            selectedEnd = slot.end.takeIf { args.oneOffToken != null }
             selectedSlotStart = slot.start
             takenSlotStart = null // selecting a new slot dismisses any prior taken-badge
             emitContent(slotsLoading = false)
@@ -284,6 +286,9 @@ class SlotPickerViewModel
                     if (slots == null) return@launch
                     monthSlots = slots
                     val available = availableDaysIn(visibleMonth, offered(slots))
+                    if (args.oneOffToken != null && offered(slots).none { isSelected(it) }) {
+                        selectedSlotStart = null
+                    }
                     if (args.opening != null && selectedSlotStart != null && offered(slots).none { it.start == selectedSlotStart }) {
                         takenSlotStart = selectedSlotStart
                         selectedSlotStart = null
@@ -314,7 +319,16 @@ class SlotPickerViewModel
             val oneOff = args.oneOffToken
             return if (oneOff != null) {
                 when (val r = repo.publicGetOneOff(oneOff, tzId, from, to)) {
-                    is NetworkResult.Success -> r.data.slots.also { readHosts(r.data.hosts) }
+                    is NetworkResult.Success -> {
+                        currentCoroutineContext().ensureActive()
+                        val service = args.oneOffService
+                        if (service == null || service != r.data.eventType) {
+                            _state.value = SlotPickerUiState.Error(LinkedOpening.OPENING_CHANGED)
+                            return null
+                        }
+                        readHosts(r.data.hosts)
+                        r.data.slots.filter { service.allowsLength(it.offeredMinutes()) }.distinctBy { it.start to it.end }
+                    }
                     is NetworkResult.Failure -> {
                         _state.value = SlotPickerUiState.Error(decodeMessage(r.error))
                         null
@@ -416,6 +430,8 @@ class SlotPickerViewModel
                     selectedDayHeading = selectedDay?.let { visibleMonth.atDay(it).format(DAY_HEADING_FORMAT) },
                     daySlots = daySlots,
                     selectedSlotStart = selectedSlotStart,
+                    showLengths = args.oneOffToken != null,
+                    selectedEnd = selectedEnd.takeIf { args.oneOffToken != null && selectedSlotStart != null },
                     monthHasAvailability = available.isNotEmpty(),
                     nextMonthLabel = visibleMonth.plusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.US),
                     canGoPreviousMonth = canGoPrevious(),
@@ -447,9 +463,10 @@ class SlotPickerViewModel
 
         /** The chosen slot object (for the hand-off), resolved from the stored UTC start. */
         fun selectedSlot(): SlotDto? =
-            selectedSlotStart?.let { start ->
-                monthSlots.firstOrNull { it.start == start && (args.opening == null || canChoose(it)) }
-            }
+            monthSlots.firstOrNull { isSelected(it) && ((args.opening == null && args.oneOffToken == null) || canChoose(it)) }
+
+        private fun isSelected(slot: SlotDto): Boolean =
+            slot.start == selectedSlotStart && (args.oneOffToken == null || slot.end == selectedEnd)
 
         private fun canChoose(slot: SlotDto): Boolean {
             val content = _state.value as? SlotPickerUiState.Content ?: return false
@@ -482,6 +499,12 @@ class SlotPickerViewModel
         }
 
         private fun subLabel(): String {
+            if (args.oneOffToken != null) {
+                val minutes =
+                    monthSlots.firstOrNull { isSelected(it) }?.offeredMinutes()
+                        ?: monthSlots.mapNotNull { it.offeredMinutes() }.distinct().singleOrNull()
+                return minutes?.let(::durationLabel) ?: "Choose an offered time"
+            }
             val duration = durationLabel(args.durationMin)
             val host = args.hostName?.takeIf { it.isNotBlank() }
             val detail = if (host != null) "$duration · with $host" else duration
@@ -548,6 +571,8 @@ sealed interface SlotPickerUiState {
          * Renders the avatar-cluster caption + ComposedPill above the skeleton.
          */
         val isComposing: Boolean = false,
+        val selectedEnd: String? = null,
+        val showLengths: Boolean = false,
         /**
          * Frame 5 (ComposedEmpty): true when this is a Home/Business collective
          * booking and the intersection of member calendars yields no overlap in

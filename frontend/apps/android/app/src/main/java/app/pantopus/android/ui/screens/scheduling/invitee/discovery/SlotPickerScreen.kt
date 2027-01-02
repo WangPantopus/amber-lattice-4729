@@ -110,7 +110,7 @@ fun SlotPickerScreen(
                         startAtUtc = slot.start,
                         startLocalLabel = slotTimeLabel(slot),
                         dayLabel = content.selectedDayHeading.orEmpty(),
-                        durationMin = args.durationMin,
+                        durationMin = if (args.oneOffToken != null) slot.offeredMinutes() else args.durationMin,
                         timezone = content.tzId,
                         host = content.hosts.firstOrNull { it.id == content.selectedHostId },
                     ),
@@ -243,7 +243,10 @@ private fun SlotPickerLoaded(
         if (state.selectedSlotStart != null && !waiting) {
             ContinueBar(
                 dayLabel = state.selectedDayHeading.orEmpty(),
-                timeLabel = state.daySlots.firstOrNull { it.start == state.selectedSlotStart }?.let(::slotTimeLabel).orEmpty(),
+                timeLabel =
+                    state.daySlots.firstOrNull {
+                        it.start == state.selectedSlotStart && (state.selectedEnd == null || it.end == state.selectedEnd)
+                    }?.let(state::timeLabel).orEmpty(),
                 accent = accent,
                 onContinue = onContinue,
             )
@@ -617,6 +620,8 @@ private fun SlotRegion(
             SlotTimeList(
                 slots = state.daySlots,
                 selectedStart = state.selectedSlotStart,
+                selectedEnd = state.selectedEnd,
+                labelFor = state::timeLabel,
                 onSelect = onSelectSlot,
                 accent = accent,
                 disabledStarts = setOfNotNull(state.takenSlotStart),
@@ -625,6 +630,9 @@ private fun SlotRegion(
         }
     }
 }
+
+private fun SlotPickerUiState.Content.timeLabel(slot: SlotDto): String =
+    if (showLengths) "${slotTimeLabel(slot)} · ${durationLabel(slot.offeredMinutes())}" else slotTimeLabel(slot)
 
 @Composable
 private fun DayHeading(text: String) {
