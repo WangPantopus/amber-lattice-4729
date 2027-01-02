@@ -92,7 +92,8 @@ async function pushOrHold(row, { send, fallbackTz, ownOnly = false }) {
  * @param {object} opts
  * @param {string[]} opts.types
  * @param {(row: object) => Promise<unknown>} opts.send
- * @param {(row: object) => (boolean|Promise<boolean>)} [opts.isDropped]  True when the push no longer applies.
+ * @param {(row: object) => (boolean|Date|Promise<boolean|Date>)} [opts.isDropped]  True when the push no longer applies;
+ *   a time when it still does, but not before then.
  * @param {(row: object, outcome: { dropped: boolean }) => Promise<unknown>} [opts.onReleased]  Told about each push
  *   this runner sent or dropped; its failures are logged and never stop the run.
  * @param {number} [opts.limit]
@@ -115,10 +116,14 @@ async function releaseHeldPushes({ types, send, isDropped = () => false, onRelea
   for (const row of rows || []) {
     let drop;
     try {
-      drop = Boolean(await isDropped(row));
+      drop = await isDropped(row);
     } catch (err) {
       // A check that can't be made now is made again on the next run.
       logger.warn('held_push.check_failed', { id: row.id, error: err.message });
+      continue;
+    }
+    if (drop instanceof Date) {
+      await claim(row, { push_deferred_until: drop.toISOString() });
       continue;
     }
     if (!(await claim(row, { push_sent_at: now, ...(drop ? { push_skipped: true } : {}) }))) continue;
