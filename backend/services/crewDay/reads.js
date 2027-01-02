@@ -532,8 +532,8 @@ function freeOn(day, rows) {
   return { free: time?.free_minutes || 0, longest: longest || 0 };
 }
 /**
- * The route on one date: the stops that stand, in order. Whoever plans the day also reads which homes aren't on it yet (`not_on_route`), and never why. `off_route` stays empty: the
- * apps before this put their own words about a card over it, and show those homes in their list all the same. How many cards hold is left out beside such a home: it would say what is missing.
+ * The route on one date: the stops that stand, in order. Whoever plans the day also reads which homes aren't on it yet (`not_on_route`), and never why. `off_route` has the
+ * same homes, as neutral. Apps from before 8751 and 8706 put their own words about a card over it; it stays filled all the same, so that no home vanishes there. How many cards hold is left out beside such a home: it would say what is missing.
  */
 async function routeOn(date, rows, homeOf, day, { joining = null, canEdit = false } = {}) {
   const here = rows.filter((b) => b.service_date === date && (rules.ON_ROUTE.includes(b.status) || rules.workDone(b)) && !b.missed_at).sort(byRoute);
@@ -542,7 +542,7 @@ async function routeOn(date, rows, homeOf, day, { joining = null, canEdit = fals
   // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
   const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
   const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: canEdit && !here.some((b) => rules.notHeld(b) || rules.offRoute(b)) ? here : null });
-  return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: [], not_on_route: off, not_on_route_text: off.length ? 'Not on the route yet' : null,
+  return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: off, not_on_route: off, not_on_route_text: off.length ? 'Not on the route yet' : null,
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
 
