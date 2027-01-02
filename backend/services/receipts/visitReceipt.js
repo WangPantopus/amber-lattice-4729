@@ -4,9 +4,10 @@
  * What the paper of a visit whose sales tax was determined says beyond any other receipt: the rate, each refund with the tax in it and its own
  * credit memo, and what is left. Only for such a visit (refunds.hasVisitTerms): of any other sale nobody wrote down what of a refund was tax.
  *
- * The receipt itself stays as it was charged. A credit memo is worked out from the refund the bank confirmed and never changes afterwards, except
- * that it says when the money came back. What a bank took in a dispute is no credit of the seller: it stands on the receipt, without a memo, and from
- * there on only the sum that is left is said, as what of it is tax isn't this paper's to decide.
+ * The receipt itself stays as it was charged. A credit memo is worked out from the charge and the refunds that were confirmed before it
+ * ("Refund".refund_succeeded_at, which keeps the first time), and from nothing else: whatever comes later, its number and its sums stay. Only whether
+ * the bank sent the money back is said as it stands. What a bank took in a dispute, which can still be won, is no credit of the seller: it stands on
+ * the receipt without a memo, and then only the sum that is left is said, as what of it is tax isn't this paper's to decide.
  */
 
 const crypto = require('crypto');
@@ -47,32 +48,34 @@ async function partsOf(payment, reference, day) {
   const steps = position?.steps;
   if (!steps?.length) return parts;
   const ids = steps.filter((one) => one.kind === 'refund').map((one) => one.refund_id);
-  const sentBack = payment.returned ? await readByIds(ids, (some) => supabaseAdmin.from('Refund').select(returnedRefunds.FIELDS).in('stripe_refund_id', some)) : [];
-  let before = splitVisit(payment.amount_total, rate);
-  let back = 0;
-  let byBank = false;
-  const leftOf = (split, label, total) => (byBank ? linesOf(split, rate, label, { total }).slice(-1) : linesOf(split, rate, label, { total }));
+  const refunds = await readByIds(ids, (some) => supabaseAdmin.from('Refund').select(returnedRefunds.FIELDS).in('stripe_refund_id', some));
+  const byId = new Map(refunds.map((one) => [one.stripe_refund_id, one]));
+  const given = refunds.reduce((total, one) => total + one.amount, 0);
+  if (ids.some((id) => !Number.isFinite(Date.parse(byId.get(id)?.refund_succeeded_at))) || given > payment.amount_total) return parts;
+
+  const memos = new Map();
+  let left = payment.amount_total;
+  for (const refund of [...refunds].sort((a, b) => Date.parse(a.refund_succeeded_at) - Date.parse(b.refund_succeeded_at) || (a.stripe_refund_id < b.stripe_refund_id ? -1 : 1))) {
+    const before = splitVisit(left, rate);
+    left -= refund.amount;
+    const after = splitVisit(left, rate);
+    const split = { work: before.work - after.work, tax: before.tax - after.tax };
+    memos.set(refund.stripe_refund_id, { number: numberOf(reference, refund.stripe_refund_id), receipt: reference, total_cents: refund.amount, work_cents: split.work, tax_cents: split.tax,
+      lines: linesOf(split, rate, 'Taken off the work', { sign: -1, total: 'Refunded' }), away_text: awayText(returnedRefunds.standOf(refund)) });
+  }
   for (const step of steps) {
-    back += step.returned_cents;
-    const after = splitVisit(payment.amount_total - back, rate);
     const date = day(step.at);
-    if (step.kind === 'refund') {
-      const number = numberOf(reference, step.refund_id);
-      const away = awayText(returnedRefunds.standOf(sentBack.find((row) => row.stripe_refund_id === step.refund_id)));
-      parts.moves.push({ label: `Credit memo ${number}, ${date}${away ? ', sent back by the bank' : ''}`, text: money(-step.returned_cents) });
-      parts.credits.push({
-        number, receipt: reference, at: step.at, date_text: date, total_cents: step.returned_cents, work_cents: before.work - after.work, tax_cents: before.tax - after.tax,
-        lines: linesOf({ work: before.work - after.work, tax: before.tax - after.tax }, rate, 'Taken off the work', { sign: -1, total: 'Refunded' }),
-        left: away ? [] : leftOf(after, 'Work', 'Paid after this refund'), away_text: away,
-      });
-    } else {
-      byBank = true;
-      parts.moves.push({ label: `Returned by your bank, ${date}`, text: money(-step.returned_cents) });
+    if (step.kind === 'dispute') parts.moves.push({ label: `Returned by your bank, ${date}`, text: money(-step.returned_cents) });
+    else {
+      // Its own sum, also where a bank had taken a part of the same money already.
+      const memo = { ...memos.get(step.refund_id), at: step.at, date_text: date };
+      parts.moves.push({ label: `Credit memo ${memo.number}, ${date}${memo.away_text ? ', sent back by the bank' : ''}`, text: money(-memo.total_cents) });
+      parts.credits.push(memo);
     }
-    before = after;
   }
   // While some of it isn't with them, what they paid in the end isn't settled.
-  if (!payment.returned) parts.left = leftOf(before, 'Work after refunds', 'Paid after refunds');
+  const byBank = steps.some((one) => one.kind === 'dispute');
+  if (!payment.returned) parts.left = linesOf(splitVisit(payment.amount_total - payment.refunded_amount, rate), rate, 'Work after refunds', { total: 'Paid after refunds' }).slice(byBank ? -1 : 0);
   return parts;
 }
 

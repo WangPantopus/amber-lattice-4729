@@ -104,8 +104,6 @@ function draw(pdf, doc) {
     rule(8);
     for (const line of credit.lines) row(line.label, line.text, { bold: line.strong === true, size: line.strong ? 12 : 10.5 });
     if (credit.away_text) row(credit.away_text, '', { bold: true, color: '#b45309' });
-    if (credit.left.length) rule(8);
-    for (const line of credit.left) row(line.label, line.text, { bold: line.strong === true });
     if (doc.note) {
       rule(8);
       font(false, 10, MUTED).text(plain(doc.note), LEFT, pdf.y, { width: WIDTH, lineGap: 2 });
