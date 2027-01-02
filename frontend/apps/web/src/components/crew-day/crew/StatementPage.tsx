@@ -7,8 +7,11 @@ import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
+import { NotMine } from '../lostTap';
 import { useShown } from '../newest';
 import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
+import { useCrewAccess } from './useCrewAccess';
 
 type Statement = crewDays.CrewDayStatement;
 type Home = crewDays.CrewDayStatementHome;
@@ -36,25 +39,28 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
   const [now, setNow, begin] = useShown<Statement | null>(null);
   const [problem, setProblem] = useState<{ text: string; status?: number } | null>(null);
   const [again, setAgain] = useState(false);
-  const load = useCallback(() => { const turn = begin(); return crewDays.readStatement(dayId).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
-    if (!turn.wanted()) return;
+  // Refused, out of the business, or somebody else signed in: what was open goes, and only opening the page again starts over.
+  const [closed, setClosed] = useState(false);
+  const denied = useCallback(() => { setClosed(true); setNow(null); setProblem({ text: CLOSED }); }, [setNow]);
+  const { ask, current } = useCrewAccess(denied);
+  const load = useCallback(() => { const turn = begin(); return ask(() => crewDays.readStatement(dayId), isServerBehind).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
+    if (error instanceof NotMine || (current() && !turn.wanted())) return;
     const { message, status } = apiError(error);
-    // Somebody who may not see money any more: what was open before goes too.
-    if (status === 403) setNow(null);
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
-  }); }, [dayId, begin, setNow]);
+  }); }, [dayId, begin, ask, current]);
   useEffect(() => { void load(); const back = () => { if (document.visibilityState === 'visible') void load(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); }, [load]);
   const dayHref = `/app/businesses/${businessId}/crew-days/d/${dayId}`;
   const page = `mx-auto max-w-5xl px-4 py-5 lg:py-8 ${besideRound}`;
   const back = <Link href={dayHref} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />The day</Link>;
-  if (!now) {
+  if (closed || !now) {
     const refused = problem?.status === 403;
     return (
       <div className={page}>{back}
         {!problem ? <p className="py-10 text-center text-sm text-app-text-secondary" role="status">Opening the statement…</p> : (
           <div className="mt-4 max-w-xl">
-            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : problem.text} /></div>
-            {!refused && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={again} onClick={() => { setAgain(true); void load().finally(() => setAgain(false)); }}><Busy on={again}>Try again</Busy></button>}
+            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : closed ? closedText(problem.text) : problem.text} /></div>
+            {closed && <ReloadButton className="mt-3 !w-auto" />}
+            {!refused && !closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={again} onClick={() => { setAgain(true); void load().finally(() => setAgain(false)); }}><Busy on={again}>Try again</Busy></button>}
           </div>)}
       </div>
     );
