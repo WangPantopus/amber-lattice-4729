@@ -1552,19 +1552,23 @@ async function asTaken(b, price = b.price_cents) {
  */
 async function paidByExtras(day, booking) {
   const { paid_cents: paid, over_cents: over } = again.dueNow(booking);
-  const mine = (now) => now.charge_claimed_at === booking.charge_claimed_at && ['done', 'payment_failed'].includes(now.status) && now.problem_status !== 'open' && now.price_cents === booking.price_cents;
+  const mine = (now) => now.charge_claimed_at === booking.charge_claimed_at && ['done', 'payment_failed'].includes(now.status) && now.problem_status !== 'open' && now.price_cents === booking.price_cents
+    // Still all of the price: that extra work can have come back since this charge began.
+    && again.dueNow(now).state === 'nothing' && again.dueNow(now).paid_cents === paid;
+  // Changed meanwhile: nothing is written, and the next run sees it as it is then.
+  const leave = async () => await unclaimCharge(booking) || readBooking(booking.id);
   if (over > 0) {
     const first = !again.payOf(booking)?.over_told;
     const told = await writeOn(booking.id, (now) => (mine(now) ? { charge_claimed_at: null, proposal: again.withPay(now, { over_told: nowIso(), unasked: null, approved: null }) } : null));
     if (told && first) await notices.paidByExtra(day, paid, booking.price_cents, false).catch(() => {});
-    return told || readBooking(booking.id);
+    return told || leave();
   }
   const short = booking.price_cents - paid;
   const shortOf = (now) => (short ? [{ kind: 'credit', id: rail().uuidFrom(`crew-day-short:${now.id}:${now.price_cents}`), label: 'Less than a card can be charged', price_cents: -short }] : []);
   const done = await writeOn(booking.id, async (now) => (mine(now) ? { status: 'paid', paid_at: nowIso(), charge_claimed_at: null, charge_failure: null, invoice_id: null, hold_state: null, hold_expires_at: null,
     tax_cents: rules.extraHolds(now).reduce((sum, hold) => sum + hold.tax_cents, 0), proposal: again.withPay(now, { approved: null, first: null, unasked: null }),
     line_items: [...now.line_items, ...shortOf(now)], ...await asTaken({ ...now, invoice_id: null, line_items: [...now.line_items, ...shortOf(now)] }, paid) } : null));
-  if (!done) return readBooking(booking.id);
+  if (!done) return leave();
   await waitWritten(done, day);
   await store.addEvent({ day, booking: done, actorRole: 'system', kind: 'charged', data: chargedData(done), visibleTo: 'both' });
   await notices.charged(day, done).catch(() => {});
