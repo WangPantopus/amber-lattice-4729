@@ -217,7 +217,7 @@ async function runningLate(dayId, userId, body = {}) {
   if (error) throw store.unavailable('running_late', error);
   const press = store.pressOf(body);
   if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press });
-  const move = (mark = null) => moveBack(day, rows || [], { userId, minutes, date, mark });
+  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark });
   return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
 }
 
