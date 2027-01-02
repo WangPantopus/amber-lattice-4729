@@ -261,7 +261,11 @@ class TaskInquiryViewModel
                         false
                     } catch (_: IOException) {
                         val isOut = _ui.value.drafts[slot.businessId]?.attempt != null
-                        say(asked, if (isOut) UNCONFIRMED else "Couldn’t confirm this business or task. Reopen the task to check it.", !isOut)
+                        say(
+                            asked,
+                            if (isOut) UNCONFIRMED else "Couldn’t confirm this business or task. Reopen the task to check it.",
+                            !isOut,
+                        )
                         false
                     }
                 if (sent && isCurrent(asked)) {

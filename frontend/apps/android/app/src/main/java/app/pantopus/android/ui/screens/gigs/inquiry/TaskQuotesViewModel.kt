@@ -103,8 +103,7 @@ class TaskQuotesViewModel
                 TaskQuote(quote, detail)
             }
 
-        private fun instant(value: String?): Instant? =
-            value?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+        private fun instant(value: String?): Instant? = value?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
         private companion object {
             const val PAGES = 4
