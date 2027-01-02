@@ -119,7 +119,11 @@ async function consider(row, now = Date.now()) {
   // Too late for this one, or not at this hour: at the end they named it is theirs to look at.
   if (!inHours(now, zone) || !end || (expiresAt && expiresAt - now < reserve.HOLD_MS)) { if (now >= nextIn(until, zone)) await stop(row, 'late', gig); return null; }
   await require('./accept').assertStands(bid.id);
-  const kept = await keep(row, gig, bid, { end, owner, why: compare.recommendationWords(gig, found, terms).line, refused });
+  const kept = await keep(row, gig, bid, { end, owner, why: compare.recommendationWords(gig, found, terms).line, refused }).catch(async (err) => {
+    // The permission to book is used up: the next round wouldn't know of it any more, and reserve without a word of why nobody is booked.
+    if (refused && err.switchesUnread) await askThem(row, gig, bid, refused);
+    throw err;
+  });
   if (!kept && refused) await askThem(row, gig, bid, refused);
   return kept;
 }
@@ -162,7 +166,7 @@ async function lookAt(ruleId) {
 
 async function keep(row, gig, bid, { end, owner, why, refused = null }) {
   // Off since this round began: nobody is reserved any more, and the next round says so.
-  if (!(await onNow(owner, NEEDS))) return null;
+  if (!(await onNow(owner, NEEDS).catch((err) => { throw Object.assign(err, { switchesUnread: true }); }))) return null;
   const { data, error } = await supabaseAdmin.rpc('reserve_gig_bid_by_rule', { p_rule_id: row.id, p_rule_revision: row.revision, p_bid_id: bid.id, p_bid_updated_at: bid.updated_at, p_amount_cents: Math.round(Number(bid.bid_amount) * 100), p_until: new Date(end).toISOString(), p_request_id: crypto.randomUUID() });
   if (error) throw new Error(`Reservation failed: ${error.message}`);
   // Something came first, or changed in the same moment: the next round looks again.
