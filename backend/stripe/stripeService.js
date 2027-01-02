@@ -1015,7 +1015,7 @@ class StripeService {
       logger.warn("A guest's customer that Stripe had deleted was replaced", { customerId });
       return made.id;
     } catch (err) {
-      logger.warn("A guest's customer could not be checked or replaced; nothing changed", { customerId, error: err.message });
+      logger.warn("A guest's customer could not be checked or replaced; nothing changed", { customerId, type: err.type, code: err.code, status: err.statusCode });
       return null;
     }
   }
@@ -1782,6 +1782,9 @@ class StripeService {
    */
   async _customerAfter(err, customerId, userId, { named, guest = null }) {
     if (refusedForCustomer(err)) {
+      // A guest's saved card is asked only where their customer is kept with what they bought (a Crew Day visit). Until the new one is put there, no other card
+      // can be saved to it, so nobody is told to: the refusal stays the one that staff hear of.
+      if (guest && named) return null;
       const next = guest ? await this.replaceGoneGuestCustomer(customerId, guest) : await this.replaceGoneCustomer(customerId, userId);
       return next === customerId ? null : next;
     }
