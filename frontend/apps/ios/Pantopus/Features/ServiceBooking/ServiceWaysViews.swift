@@ -237,3 +237,19 @@ struct WalkInSheet: View {
         .accessibilityIdentifier("walkIn")
     }
 }
+
+extension StorefrontItemControl {
+    /// One way is its own button; several open in a sheet.
+    @ViewBuilder
+    func waysButton(_ service: BusinessServiceRow) -> some View {
+        if service.ways.count == 1, let way = service.ways.first {
+            outlined(way.label) { wayOpener?.open(service, way) }
+                .accessibilityLabel("\(way.label), \(item.name)")
+                .accessibilityIdentifier("serviceWay.\(way.key)")
+        } else {
+            outlined("Choose how") { wayOpener?.choose(service) }
+                .accessibilityLabel("Choose how to get \(item.name)")
+                .accessibilityIdentifier("storefront.item.ways")
+        }
+    }
+}

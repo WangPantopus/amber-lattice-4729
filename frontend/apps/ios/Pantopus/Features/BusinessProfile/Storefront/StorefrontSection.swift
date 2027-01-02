@@ -361,7 +361,7 @@ struct StorefrontItemControl: View {
     let actions: StorefrontActions
     /// As wide as the tile it ends.
     var fillsWidth = false
-    @Environment(\.serviceWayOpener) private var wayOpener
+    @Environment(\.serviceWayOpener) var wayOpener
 
     var body: some View {
         if let why = item.whyNot {
@@ -396,20 +396,6 @@ struct StorefrontItemControl: View {
         }
     }
 
-    /// One way is its own button; several open in a sheet.
-    @ViewBuilder
-    private func waysButton(_ service: BusinessServiceRow) -> some View {
-        if service.ways.count == 1, let way = service.ways.first {
-            outlined(way.label) { wayOpener?.open(service, way) }
-                .accessibilityLabel("\(way.label), \(item.name)")
-                .accessibilityIdentifier("serviceWay.\(way.key)")
-        } else {
-            outlined("Choose how") { wayOpener?.choose(service) }
-                .accessibilityLabel("Choose how to get \(item.name)")
-                .accessibilityIdentifier("storefront.item.ways")
-        }
-    }
-
     private func filled(_ title: String, icon: PantopusIcon?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Spacing.s1) {
@@ -428,7 +414,7 @@ struct StorefrontItemControl: View {
         .buttonStyle(.plain)
     }
 
-    private func outlined(_ title: String, action: @escaping () -> Void) -> some View {
+    func outlined(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .scaledFont(12.5, weight: .semibold)
