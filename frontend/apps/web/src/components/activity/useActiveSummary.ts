@@ -103,8 +103,8 @@ export function useActiveSummary(enabled = true): ActiveSummary {
 
   const open = (orders.data?.orders ?? []).filter((order) => !CLOSED.has(order.status) && order.status !== 'pending_payment');
   const orderCount = orders.data ? Math.max(open.length, orders.data.active_count ?? 0) : 0;
-  // One the shop brings is packed, not waiting for them.
-  const toPickUp = open.filter((order) => order.status === 'ready' && !order.delivery);
+  // One the shop brings or ships is packed, not waiting for them.
+  const toPickUp = open.filter((order) => order.status === 'ready' && !order.delivery && !order.shipping);
   const ordersReady = toPickUp.length;
   const now = new Date();
   const waitingItems = waiting.data?.items ?? [];

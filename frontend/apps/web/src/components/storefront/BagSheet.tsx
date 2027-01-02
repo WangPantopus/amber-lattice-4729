@@ -26,7 +26,7 @@ import { useMe } from '@/lib/me';
 import { myHomesQuery } from '@/lib/myHomes';
 import DeliverTo, { type OwnHome } from './DeliverTo';
 import HowYouGetIt, { focused, FreeDeliveryLine, WhyNotDelivered } from './HowYouGetIt';
-import { addressFieldOf, keepWay, useBagDelivery } from './useBagDelivery';
+import { addressFieldOf, keepWay, useBagDelivery, type SentWay, type Way } from './useBagDelivery';
 import { asMyself, stillSignedIn } from './asMyself';
 import { agreeToTotal, bagOf, changeLine, contentsOf, countOnCoupon, goneOf, linesFor, loseCoupon, setCoupon, setLocation, setPickup, setQuantity, setToCar, type ShownLine } from './bag';
 import { CarSideChoice } from './CarSide';
@@ -76,6 +76,9 @@ function useSettled<T>(value: T, ms: number): T {
 /** A delivery time that went while the bag was open, in words for a delivery. */
 const timeGoneText = (code: string) => (code === 'SLOT_FULL' ? 'That delivery time just filled up. Choose another time.' : 'That delivery time is no longer available. Choose another time.');
 
+/** It can't be brought, or sent: why is said beside the ways to get it. */
+const UNAVAILABLE = ['DELIVERY_UNAVAILABLE', 'SHIPPING_UNAVAILABLE'];
+
 /**
  * The bag and its checkout. Everything shown as money is the server's preview of this very bag; paying now puts a hold on
  * the card that the business takes when it accepts the order, and paying at pickup sends the order straight away.
@@ -92,7 +95,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const location = store?.place ?? null;
   // Picked up, or brought by the shop where it does that: then it is paid by card.
   const delivery = useBagDelivery(businessId);
-  const bringing = delivery.way === 'local_delivery';
+  const bringing = delivery.way !== 'pickup';
+  // Sent by a carrier: no time is chosen, and nobody says when it arrives.
+  const shipped = delivery.way === 'shipping';
   // Only a business with several places to pick up at is asked for one. A single one is named too where it isn't the main location: the server
   // would take that, somebody's home for one, and this page shows the other. What the shop brings starts at its main location, and names none.
   const locationId = places.length > 1 || (!bringing && location?.is_primary === false) ? location?.id ?? null : null;
@@ -135,7 +140,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const coupon: BagCoupon | null = useMemo(() => (offerDeliveryId ? { deliveryId: offerDeliveryId } : typedCode ? { code: typedCode } : null), [offerDeliveryId, typedCode]);
   const ready = useMemo(() => lines.filter((line) => !line.problem), [lines]);
   const wrong = lines.filter((line) => line.problem);
-  const tipCents = mode === 'prepaid' ? tipCentsOf(tip, base) : 0;
+  // Nobody hands a parcel over: no tip is asked for one.
+  const tipCents = mode === 'prepaid' && !shipped ? tipCentsOf(tip, base) : 0;
 
   // A pickup booked for later (Phase C1), where the business offers it: also while it is closed now, never while it is paused.
   // A batch in the bag has a pickup window of its own: a time is chosen for it whatever the shop offers else, and "as soon as
@@ -192,7 +198,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   const input = useMemo<OrderInput>(() => ({
     location_id: locationId,
-    fulfillment_mode: bringing ? 'local_delivery' : carSide ? 'curbside' : 'pickup',
+    fulfillment_mode: bringing ? delivery.way : carSide ? 'curbside' : 'pickup',
     payment_mode: mode,
     items: linesFor(ready),
     tip_cents: tipCents,
@@ -201,9 +207,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     // One discount an order: the reward goes without a coupon. Both it and a gift card are for orders paid by card.
     ...(wantsReward && !coupon && mode === 'prepaid' ? { apply_loyalty_reward: true } : {}),
     ...(giftCard && mode === 'prepaid' ? (giftCard.id ? { gift_card_id: giftCard.id } : { gift_card_code: giftCard.code }) : {}),
-    ...(bringing ? (delivery.time ? { scheduled_for_at: delivery.time.scheduled_for_at, pickup_window_end_at: delivery.time.pickup_window_end_at } : {})
+    ...(bringing ? (!shipped && delivery.time ? { scheduled_for_at: delivery.time.scheduled_for_at, pickup_window_end_at: delivery.time.pickup_window_end_at } : {})
       : slot ? { scheduled_for_at: slot.start_at, pickup_window_end_at: slot.end_at } : {}),
-  }), [bringing, delivery.time, locationId, carSide, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
+  }), [bringing, shipped, delivery.way, delivery.time, locationId, carSide, mode, ready, tipCents, coupon, wayIn, slot, wantsReward, giftCard]);
   // A bag Pantopus suggested (contract 14, section 5): whether its price moved since. Never with only a part of it.
   const seen = (wayIn === 'assistant' || wayIn === 'mcp_agent') && wrong.length === 0 && !bringing ? seenCents : null;
   // Where it goes is never in here, as this is kept with the answer: only that it is another address than before.
@@ -216,7 +222,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     queryFn: ({ signal }) => asMyself(
       () => {
         const [bag] = JSON.parse(asked) as [OrderInput, number];
-        return storefrontOrders.previewOrder(businessId, bag.fulfillment_mode === 'local_delivery' && whereTo.current ? { ...bag, address: whereTo.current } : bag, { signal });
+        return storefrontOrders.previewOrder(businessId, (bag.fulfillment_mode === 'local_delivery' || bag.fulfillment_mode === 'shipping') && whereTo.current ? { ...bag, address: whereTo.current } : bag, { signal });
       },
       (answer) => answer.payment_modes_available.pay_at_pickup_ineligible_reason === 'guest_sign_in_required',
     ),
@@ -260,7 +266,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   // The ways this shop offers, also while the next answer is on its way or didn't come: the choice never goes from under their hand.
   const [ways, setWays] = useState<FulfillmentOption[] | null>(null);
   useEffect(() => { if (priced) setWays(priced.fulfillment_options ?? null); }, [priced]);
-  const wayThere = ways?.find((option) => option.mode === 'local_delivery') ?? null;
+  // The one they want, or wanted: what stands in its way is said of that one.
+  const wantedWay: SentWay = delivery.way !== 'pickup' ? delivery.way : delivery.not?.way ?? 'local_delivery';
+  const wayThere = ways?.find((option) => option.mode === wantedWay) ?? null;
 
   // It goes to a home of theirs on Pantopus, and nowhere else. Read once there is something to choose; again when they come back from adding one.
   const homesRead = useQuery({ ...myHomesQuery(), enabled: signedIn === true && (ways !== null || bringing), refetchOnWindowFocus: 'always' });
@@ -272,8 +280,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   // Whether it can be brought, as the server just said: the bag is for pickup again where it can't.
   const { cannot, choose, pickTime, loseTime, refuseAddress, setAddress: goTo, address: goesTo } = delivery;
   const nowhere = signedIn === false ? 'needs_account' : homes?.length === 0 ? 'needs_home' : null;
-  useEffect(() => { if (bringing && nowhere) cannot({ reason: nowhere, text: '', said: null }); }, [bringing, nowhere, cannot]);
-  useEffect(() => { if (delivery.not?.reason === 'needs_home' && homes?.length) choose('local_delivery'); }, [delivery.not?.reason, homes, choose]);
+  useEffect(() => { if (bringing && nowhere) cannot({ way: wantedWay, reason: nowhere, text: '', said: null }); }, [bringing, wantedWay, nowhere, cannot]);
+  useEffect(() => { if (delivery.not?.reason === 'needs_home' && homes?.length) choose(wantedWay); }, [delivery.not?.reason, wantedWay, homes, choose]);
   // A home that isn't theirs to choose any more.
   useEffect(() => { if (goesTo && homes && !homes.some((home) => home.street === goesTo.street && home.zip === goesTo.zip)) goTo(null); }, [goesTo, homes, goTo]);
   const brought = settled && bringing && !nowhere ? priced?.fulfillment : undefined;
@@ -283,11 +291,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!brought) return;
     if (asNobody && !askedWho.current) { askedWho.current = true; setSignedIn(null); return; }
-    if (brought.reason) { cannot({ reason: brought.reason, text: (priced?.warnings ?? []).find((warning) => warning.code === 'DELIVERY_UNAVAILABLE')?.message ?? '', said: brought }); return; }
-    const left = brought.times.filter((one) => !delivery.full.includes(one.scheduled_for_at));
-    if (!left.length) cannot({ reason: 'time', text: '', said: brought });
+    if (brought.reason) { cannot({ way: wantedWay, reason: brought.reason, text: (priced?.warnings ?? []).find((warning) => UNAVAILABLE.includes(warning.code))?.message ?? '', said: brought }); return; }
+    if (shipped) return;
+    const left = (brought.times ?? []).filter((one) => !delivery.full.includes(one.scheduled_for_at));
+    if (!left.length) cannot({ way: wantedWay, reason: 'time', text: '', said: brought });
     else if (!delivery.time && !delivery.timeProblem) pickTime(left[0], false);
-  }, [brought, asNobody, priced?.warnings, cannot, pickTime, delivery.full, delivery.time, delivery.timeProblem]);
+  }, [brought, shipped, wantedWay, asNobody, priced?.warnings, cannot, pickTime, delivery.full, delivery.time, delivery.timeProblem]);
   const { time: goesAt } = delivery;
   const timeRefused = brought && goesAt ? (priced?.warnings ?? []).find((warning) => warning.code.startsWith('SLOT_')) : undefined;
   useEffect(() => { if (timeRefused && goesAt) loseTime(goesAt.own ? timeGoneText(timeRefused.code) : null, goesAt.scheduled_for_at); }, [timeRefused, goesAt, loseTime]);
@@ -296,24 +305,26 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
     if (!bringFailed) return;
     const { code, text, details } = orderProblem(bringFailed);
     const field = addressFieldOf(bringFailed);
-    if (code === 'DELIVERY_UNAVAILABLE') cannot({ reason: details?.reason ?? 'closed', text, said: null });
+    if (UNAVAILABLE.includes(code)) cannot({ way: wantedWay, reason: details?.reason ?? 'closed', text, said: null });
     else if (field) refuseAddress(field, text);
-  }, [bringFailed, cannot, refuseAddress]);
-  const goWay = (next: 'pickup' | 'local_delivery') => {
+  }, [bringFailed, wantedWay, cannot, refuseAddress]);
+  const goWay = (next: Way) => {
     setMessage(null);
+    if (next === 'pickup') { choose(next); return; }
+    const there = ways?.find((option) => option.mode === next);
     // What stands in the way of this very bag is known already: said at once, and the bag stays as it is.
-    if (next === 'local_delivery' && wayThere?.reason) cannot({ reason: wayThere.reason, text: '', said: null });
-    else if (next === 'local_delivery' && nowhere) cannot({ reason: nowhere, text: '', said: null });
+    if (there?.reason) cannot({ way: next, reason: there.reason, text: '', said: null });
+    else if (nowhere) cannot({ way: next, reason: nowhere, text: '', said: null });
     else choose(next);
   };
   // What was said of the bag follows the bag: over once it can go, another reason once that is the one.
   const notOf = delivery.not?.reason;
-  const aboutBag = settled && !bringing && (notOf === 'below_minimum' || notOf === 'item_not_deliverable');
+  const aboutBag = settled && !bringing && (notOf === 'below_minimum' || notOf === 'item_not_deliverable' || notOf === 'item_not_shippable');
   const nowNot = aboutBag && wayThere ? wayThere.reason : undefined;
   useEffect(() => {
     if (nowNot === undefined || nowNot === notOf) return;
-    if (nowNot === null) delivery.forgetNot(); else cannot({ reason: nowNot, text: '', said: null });
-  }, [nowNot, notOf, cannot, delivery]);
+    if (nowNot === null) delivery.forgetNot(); else cannot({ way: wantedWay, reason: nowNot, text: '', said: null });
+  }, [nowNot, notOf, wantedWay, cannot, delivery]);
 
   // Each person's own, as another may sign in on this tab.
   const me = useMe({ enabled: signedIn === true });
@@ -364,7 +375,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const stockWarning = warnings.find((warning) => warning.code === 'OUT_OF_STOCK');
   const blocking = warnings.filter((warning) => warning !== pickupWarning && warning !== stockWarning && !warning.code.startsWith('SLOT_')
     // Said where they are asked for, or as why it can't be brought.
-    && !['ADDRESS_NEEDED', 'TIME_NEEDED', 'DELIVERY_UNAVAILABLE'].includes(warning.code)
+    && !['ADDRESS_NEEDED', 'TIME_NEEDED', ...UNAVAILABLE].includes(warning.code)
     // Said where it was chosen, with what to do about it.
     && warning.code !== 'CAR_SIDE_OFF'
     // Closed now is no obstacle to a later time; until one is chosen the picker says what to do.
@@ -399,12 +410,12 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   // The coupon they counted on doesn't come off. The total without it needs a yes before anything is ordered: for just what is on
   // screen, which is what a card and a gift card pay, and where and when it is picked up. It outlives a reload.
   const askedFor = priced ? [priced.amount_due_cents ?? priced.total_cents, priced.total_cents, priced.gift_card?.applied_cents ?? 0,
-    location?.id, ...(bringing ? ['delivery', delivery.version, delivery.time?.scheduled_for_at] : [slot?.start_at, slot?.end_at])].map((part) => part ?? '').join('|') : null;
+    location?.id, ...(bringing ? [delivery.way, delivery.version, shipped ? null : delivery.time?.scheduled_for_at] : [slot?.start_at, slot?.end_at])].map((part) => part ?? '').join('|') : null;
   // A total without its tax isn't one to say yes to.
   const couponOut = mode === 'prepaid' && settled && askedFor !== null && expectsLess && priced?.coupon?.applied !== true && agreedTo !== askedFor && priced?.fulfillment?.tax_known !== false;
   const notForThen = priced?.coupon?.reason === 'not_for_later';
   const canPlace = !(toCar && !carSide) && !couponOut && Boolean(priced?.valid) && settled && wrong.length === 0 && !pickupProblem && !busy && !timeGone && guestReady && whoIsKnown && (!scheduling || slot !== null)
-    && (!bringing || (delivery.address !== null && !delivery.addressProblem && !delivery.typing && delivery.time !== null && priced?.fulfillment?.tax_known === true));
+    && (!bringing || (delivery.address !== null && !delivery.addressProblem && !delivery.typing && (shipped || delivery.time !== null) && priced?.fulfillment?.tax_known === true));
 
   /** Why no new order may follow this one that came to nothing; null when one may, and this tab has forgotten it. */
   const whyNotAfter = (order: Known): string | null => {
@@ -522,7 +533,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       if (made.payment) {
         rememberCheckout(businessId, made.order.id);
         setPaying({ orderId: made.order.id, guestToken: token, secret: made.payment.payment_intent_client_secret, publishableKey: made.payment.publishable_key, totalText: made.order.amount_due_text ?? made.order.total_text,
-          items: made.order.items.reduce((n, item) => n + item.quantity, 0), pickup: bringing ? `Delivery ${delivery.time?.text ?? made.order.scheduled_pickup_text ?? ''}`.trim() : made.order.scheduled_pickup_text ? `Pickup ${made.order.scheduled_pickup_text}` : `Pickup, ready in about ${priced.estimated_prep_minutes} min`,
+          items: made.order.items.reduce((n, item) => n + item.quantity, 0), pickup: shipped ? `Shipping. ${priced.fulfillment?.leaves_text ?? ''}`.trim() : bringing ? `Delivery ${delivery.time?.text ?? made.order.scheduled_pickup_text ?? ''}`.trim() : made.order.scheduled_pickup_text ? `Pickup ${made.order.scheduled_pickup_text}` : `Pickup, ready in about ${priced.estimated_prep_minutes} min`,
           words: priced.before_you_pay?.card ?? `Your card is held now and charged only when ${businessName} accepts.` });
       } else if (became(made.order) === 'open') {
         // Nothing to hold on a card, and not sent yet: it stays on file with its bag, and the same tap goes on with it.
@@ -542,7 +553,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
       if (problem.code === 'COUPON_INVALID') { setTypedCode(null); loseCoupon(businessId); }
       if (problem.code === 'CAR_SIDE_OFF') setCarOff(true);
       if (problem.code.startsWith('SLOT_')) { if (bringing) loseTime(timeGoneText(problem.code), delivery.time?.scheduled_for_at); else loseSlot(problem.text, problem.code); }
-      if (problem.code === 'DELIVERY_UNAVAILABLE') cannot({ reason: problem.details?.reason ?? 'closed', text: problem.text, said: priced.fulfillment ?? null });
+      if (UNAVAILABLE.includes(problem.code)) cannot({ way: wantedWay, reason: problem.details?.reason ?? 'closed', text: problem.text, said: priced.fulfillment ?? null });
       const field = bringing ? addressFieldOf(error) : null;
       if (field) refuseAddress(field, problem.text);
       if (problem.code === 'PICKUP_TIME_NEEDED' && slot) loseSlot(problem.text);
@@ -649,6 +660,8 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
   // What of the bag the shop doesn't bring.
   const blockedIds = wayThere?.blocked_item_ids ?? delivery.not?.said?.blocked_item_ids ?? [];
+  const brings = ways?.find((option) => option.mode === 'local_delivery');
+  const bigItem = (itemId: string) => (shipped ? priced?.fulfillment?.big_items?.find((item) => item.catalog_item_id === itemId) : undefined);
   const blocked = ready.filter((line) => blockedIds.includes(line.itemId));
 
   const verifyPhone = phoneOk && (
@@ -663,7 +676,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
   const noneFits = batches.length > 0 && ready.length > batchNames.length && scheduling && times?.days.length === 0;
   const button = apart || noneFits ? 'Take one out to go on' : wrong.length > 0 || stockWarning || (toCar && !carSide) ? 'Fix what’s marked above to go on'
     : bringing && delivery.addressProblem ? 'Fix what’s marked above to go on' : bringing && delivery.address && delivery.typing ? 'Finish who it’s for to go on'
-    : bringing && !delivery.address ? 'Choose where it goes' : bringing && !delivery.time ? 'Choose a delivery time'
+    : bringing && !delivery.address ? 'Choose where it goes' : bringing && !shipped && !delivery.time ? 'Choose a delivery time'
     : scheduling && !slot ? 'Choose a pickup time' : timeGone ? 'Look at your pickup time to go on'
     : signedIn && me.isError ? 'We couldn’t check your account'
     : !priced ? (previewFailed ? 'We couldn’t get your total' : 'Getting your total…')
@@ -687,7 +700,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           {said}
           {couponOut && priced && (
             <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="coupon-out">
-              <p><span className="font-semibold">{notForThen && bringing ? 'Your coupon can’t be used for a delivery yet.' : notForThen ? 'Your coupon can’t be used for this pickup time.' : 'Your coupon doesn’t come off this order.'}</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>.{notForThen ? ' Your coupon stays saved.' : ''}</p>
+              <p><span className="font-semibold">{notForThen && bringing ? `Your coupon can’t be used for ${shipped ? 'shipping' : 'a delivery'} yet.` : notForThen ? 'Your coupon can’t be used for this pickup time.' : 'Your coupon doesn’t come off this order.'}</span> You’d pay <span className="font-semibold">{priced.amount_due_text ?? priced.total_text}</span>.{notForThen ? ' Your coupon stays saved.' : ''}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" onClick={() => { if (askedFor !== null) agreeToTotal(businessId, askedFor); }} data-testid="coupon-out-agree" className="min-h-11 rounded-lg bg-violet-600 px-4 font-semibold text-white hover:bg-violet-700">Agree to {priced.amount_due_text ?? priced.total_text}</button>
                 {bringing && notForThen && <button type="button" onClick={() => delivery.choose('pickup')} className="min-h-11 rounded-lg border border-app-border bg-app-surface px-4 font-semibold text-app-text hover:bg-app-hover">Pick it up instead</button>}
@@ -702,7 +715,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
             {busy ? 'One moment…' : button}
           </button>
           {/* Until a pickup time is chosen it isn't known until when the shop would answer. */}
-          {ready.length > 0 && !(scheduling && !slot) && !(bringing && !delivery.time) && <p className="mt-2 text-center text-xs text-app-text-secondary">
+          {ready.length > 0 && !(scheduling && !slot) && !(bringing && !shipped && !delivery.time) && <p className="mt-2 text-center text-xs text-app-text-secondary">
             {priced?.before_you_pay ? priced.before_you_pay.bag
               : mode !== 'prepaid' ? `Nothing is charged online. ${businessName} confirms your order before making it.`
               // A reward that covers the whole order leaves no card to charge.
@@ -728,15 +741,16 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
           {ways && ready.length > 0 && <HowYouGetIt options={ways} delivery={delivery} disabled={busy} onWay={goWay} />}
           {delivery.not && !bringing && ready.length > 0 && (
             <WhyNotDelivered not={delivery.not} option={wayThere} shop={businessName} pickupText={ways?.find((option) => option.mode === 'pickup')?.total_text ?? null} blockedNames={blocked.map((line) => line.name)}
-              allBlocked={blocked.length === ready.length} otherHome={(homes?.length ?? 0) > 1} waitingHome={waitingHome} signInHref={signInHref} onSignIn={() => keepWay(businessId, 'local_delivery')}
-              onMore={() => { keepWay(businessId, 'local_delivery'); onClose(); }} onClose={delivery.forgetNot} onAnotherHome={() => choose('local_delivery')}
-              onTakeOut={() => { for (const line of blocked) setQuantity(businessId, line.key, 0); choose('local_delivery'); }} />
+              allBlocked={blocked.length === ready.length} otherHome={(homes?.length ?? 0) > 1} waitingHome={waitingHome} signInHref={signInHref} onSignIn={() => keepWay(businessId, wantedWay)}
+              onMore={() => { keepWay(businessId, wantedWay); onClose(); }} onClose={delivery.forgetNot} onAnotherHome={() => choose(wantedWay)}
+              onTakeOut={() => { for (const line of blocked) setQuantity(businessId, line.key, 0); choose(wantedWay); }}
+              deliveryText={wantedWay === 'shipping' && brings?.available ? brings.total_text : null} onDeliver={() => goWay('local_delivery')} />
           )}
           {bringing && priced?.fulfillment && <FreeDeliveryLine fulfillment={priced.fulfillment} />}
           {bringing && ready.length > 0 && (homes?.length && !priced?.fulfillment?.reason && (priced?.fulfillment || delivery.address || previewFailed)
-            ? <DeliverTo delivery={delivery} times={priced?.fulfillment?.times ?? []} homes={homes} waitingHome={waitingHome} name={String(me.data?.name ?? '').trim()} disabled={busy} />
+            ? <DeliverTo delivery={delivery} ships={shipped ? { leaves: priced?.fulfillment?.leaves_text ?? '' } : null} times={priced?.fulfillment?.times ?? []} homes={homes} waitingHome={waitingHome} name={String(me.data?.name ?? '').trim()} disabled={busy} />
             : homesRead.isError ? <p role="alert" className="rounded-xl border border-app-border p-3 text-sm text-app-text">We couldn’t load your homes. <button type="button" onClick={() => void homesRead.refetch()} className="font-semibold underline">Try again</button></p>
-              : <div className="h-40 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label="Looking whether it can be delivered" />)}
+              : <div className="h-40 animate-pulse rounded-2xl bg-app-surface-sunken" aria-label={`Looking whether it can be ${shipped ? 'shipped' : 'delivered'}`} />)}
           {!bringing && <div className="space-y-1.5 text-sm">
             {/* Said once: below, as why the order can't go, when it is closed or paused. */}
             {!blocking.some((warning) => warning.code === 'STORE_PAUSED' || warning.code === 'STORE_CLOSED') && !(scheduling && (open.open || batches.length > 0)) && (
@@ -797,6 +811,9 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                     <p className="break-words text-sm font-semibold text-app-text">{line.name}</p>
                     {line.optionsText && <p className="text-xs text-app-text-secondary">{line.optionsText}</p>}
                     {batchState(line.item) === 'open' && !problem && !bringing && <p className="text-xs text-app-text-secondary" data-testid="bag-line-batch">{pickupLine(batchOf(line.item)!)}</p>}
+                    {bigItem(line.itemId) && !problem && (
+                      <p className="mt-0.5 text-xs text-app-text-secondary" data-testid="bag-line-big"><span className="font-semibold text-app-text">{bigItem(line.itemId)!.charge_text} more to ship this.</span> {businessName} charges it even when shipping is free. Picking it up costs nothing extra.</p>
+                    )}
                     {line.note && <p className="text-xs italic text-app-text-secondary">“{line.note}”</p>}
                     {problem ? <p role="alert" className="mt-0.5 text-xs font-semibold text-amber-700">{problem}</p>
                       : line.cents != null && <p className="mt-0.5 text-sm tabular-nums text-app-text">{formatCents(line.cents)}</p>}
@@ -827,7 +844,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
               )}
               {bringing ? null : parkAt ? <CarSideChoice parkAt={parkAt} chosen={toCar} disabled={busy} onChange={(next) => { setToCar(businessId, next); setMessage(null); }} />
                 : toCar && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text" data-testid="car-side-off">They don’t bring orders out to the car right now. <button type="button" onClick={() => { setToCar(businessId, false); setMessage(null); }} className="font-semibold underline">Pick it up inside</button></p>}
-              {bringing && pickupOk && <p className="text-sm text-app-text-secondary">Pay at pickup isn’t offered for delivery. You pay by card.</p>}
+              {bringing && pickupOk && <p className="text-sm text-app-text-secondary">Pay at pickup isn’t offered for {shipped ? 'shipping' : 'delivery'}. You pay by card.</p>}
               {prepaidOk && pickupOk && !bringing && (
                 <div>
                   <p className="mb-2 text-sm font-semibold text-app-text" id="bag-pay-how">How to pay</p>
@@ -871,7 +888,7 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
                   onChange={(next) => { setGiftCard(next); setMessage(null); }} />
               )}
               {!prepaidOk && !guest && <GiftCardsNotTaken businessId={businessId} />}
-              {mode === 'prepaid' && prepaidOk && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
+              {mode === 'prepaid' && prepaidOk && !shipped && <TipChips tip={tip} baseCents={base} onChange={setTip} disabled={busy} />}
 
               <div>
                 <label htmlFor="bag-note" className="mb-1 block text-sm font-semibold text-app-text">Note for {businessName} <span className="font-normal text-app-text-secondary">(optional)</span></label>

@@ -501,6 +501,7 @@ app.use('/api/users/me/phone', require('./routes/userPhone')); // Proving the ph
 app.use('/api/users', blockRoutes);    // Block routes (must be before userRoutes for /blocked static path)
 app.use('/api/users', userRoutes);
 app.use('/api/auth', require('./routes/authDevices')); // Persistent login: trusted devices, sessions, resume, step-up
+app.use('/api/gigs', require('./routes/gigRequests')); // Asking a helper again, privately; first, so that no other task route answers for such a request
 app.use('/api/gigs', magicTaskRoutes);  // Magic Task routes (must be before gigRoutes for static paths)
 app.use('/api/gigs', require('./routes/gigSavedSearches')); // P6 saved searches (static paths before /:id)
 app.use('/api/gigs', require('./routes/gigTalks')); // Offers for discussion (docs/product/deal-agent)
@@ -584,6 +585,7 @@ app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign 
 app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/businesses', require('./routes/localRequests')); // Public tasks shown to a business to quote (switch business_task_leads; param: /:businessId/local-requests)
 app.use('/api/businesses', require('./routes/businessItemSearch')); // Wave D: what nearby businesses sell (static: /items/search)
 app.use('/api/businesses', require('./routes/businessPosSync').businessRouter); // Wave D: Square, Shopify and Stripe Products sync (param: /:businessId/pos/*)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)

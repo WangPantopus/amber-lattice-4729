@@ -130,8 +130,11 @@ const sameSearch = (saved, row) =>
   (saved.schedule_type || '') === (row.schedule_type || '') &&
   (saved.pay_type || '') === (row.pay_type || '');
 
+// A stored coordinate can come back with 15 digits, fewer than were sent. It is still the same place.
+const sameDegrees = (a, b) => Number(a).toPrecision(15) === Number(b).toPrecision(15);
+
 const sameSettings = (saved, row) =>
-  saved.latitude === row.latitude && saved.longitude === row.longitude &&
+  sameDegrees(saved.latitude, row.latitude) && sameDegrees(saved.longitude, row.longitude) &&
   Number(saved.radius_miles) === Number(row.radius_miles) && saved.notify === row.notify;
 
 function changed(res) {
@@ -214,26 +217,9 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema, {
       }
       if (same.id !== previous.id) return changed(res);
       if (previous.version) return reviewSearch(res, userId, same, row, previous);
-      // Match at write time too. A concurrent edit, pause or removal wins.
-      const edit = supabaseAdmin.from('GigSavedSearch')
-        .update({
-          notify: row.notify,
-          latitude: row.latitude,
-          longitude: row.longitude,
-          radius_miles: row.radius_miles,
-        })
-        .eq('id', previous.id)
-        .eq('user_id', userId)
-        .eq('latitude', previous.latitude)
-        .eq('longitude', previous.longitude)
-        .eq('radius_miles', previous.radius_miles)
-        .eq('notify', previous.notify);
-      const named = previous.name === null ? edit.is('name', null) : edit.eq('name', previous.name);
-      const { data, error } = await named.select().maybeSingle();
-      if (error?.code === 'PT409') return changed(res);
-      if (error) throw error;
-      if (!data) return changed(res);
-      return res.json({ search: data, deduped: true });
+      // Without a version nothing is changed (guard_gig_saved_search refuses it): this only says it is saved as asked.
+      if ((same.name ?? null) !== previous.name || !sameSettings(same, previous) || !sameSettings(same, row)) return changed(res);
+      return res.json({ search: same, deduped: true });
     };
 
     const kept = await savedSearchesOf(userId);

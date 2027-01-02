@@ -55,6 +55,7 @@ function QuoteDetail({ quoteId, onClose, onSent }: { quoteId: string; onClose: (
             <p className="text-base font-semibold text-app-text [overflow-wrap:anywhere]">{card.title}</p>
             <QuotePill card={card} />
           </div>
+          {card.source_text && <p className="mt-1 text-sm text-app-text-secondary">{card.source_text}</p>}
           {card.detail_text && <p className="mt-1 text-sm text-app-text-secondary [overflow-wrap:anywhere]">{card.detail_text}</p>}
           {card.visit_text && <p className="mt-1 text-sm font-medium text-app-text [overflow-wrap:anywhere]" data-testid="quote-detail-visit-text">{card.visit_text}</p>}
           {card.when_text && (

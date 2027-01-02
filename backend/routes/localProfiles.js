@@ -4,7 +4,7 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
-const { openToAll } = require('../services/gigSides');
+const { openToAll, withoutRequests } = require('../services/gigSides');
 const validate = require('../middleware/validate');
 const logger = require('../utils/logger');
 const {
@@ -527,7 +527,7 @@ router.get('/:handle/gigs', optionalAuth, async (req, res) => {
     // Their own page shows them everything they posted. Anybody else sees what is open to all: a task kept to a
     // smaller circle isn't, because nothing here says where the viewer is.
     const theirs = supabaseAdmin.from('Gig').select(PROFILE_GIG_FIELDS).eq('user_id', profile.user_id);
-    const { data, error } = await (viewerContext.isOwner ? theirs : openToAll(theirs).in('visibility_scope', ['city', 'global']))
+    const { data, error } = await (viewerContext.isOwner ? withoutRequests(theirs) : openToAll(theirs).in('visibility_scope', ['city', 'global']))
       .order('created_at', { ascending: false })
       .limit(parseLimit(req.query.limit));
 

@@ -1,14 +1,16 @@
 import { useCallback, useState } from 'react';
 import type { DeliveryAddress, DeliverySlot, PreviewFulfillment } from '@pantopus/api/endpoints/storefrontOrders';
 
-type Way = 'pickup' | 'local_delivery';
+export type Way = 'pickup' | 'local_delivery' | 'shipping';
+/** The ways it comes to them. */
+export type SentWay = Exclude<Way, 'pickup'>;
 /** What the server said of the shop's delivery with a refusal. */
 type Said = Partial<Pick<PreviewFulfillment, 'min_order_cents' | 'max_miles' | 'to_minimum_cents' | 'blocked_item_ids'>>;
-/** Why this bag can't be delivered: the server's reason, or that they have no home or account it could go to. */
-export interface NotDelivered { reason: string; text: string; said: Said | null }
+/** Why this bag can't be delivered or shipped: the server's reason, or that they have no home or account it could go to. */
+export interface NotDelivered { way: SentWay; reason: string; text: string; said: Said | null }
 
 /** Reasons that are about the home, not the bag: another home might do. */
-export const ABOUT_HOME = new Set(['too_far', 'distance_unknown', 'tax_undecided']);
+export const ABOUT_HOME = new Set(['too_far', 'distance_unknown', 'tax_undecided', 'other_state', 'state_unknown']);
 /** What is typed beside a home. The rest of it is the home's own. */
 export const TYPED = ['recipient', 'phone', 'way_in'] as const;
 export type Typed = Partial<Record<(typeof TYPED)[number], string>>;
@@ -23,7 +25,7 @@ export const addressFieldOf = (error: unknown): string | null => {
 
 // Only that it is to be brought, for this tab: closing the bag, or signing in on the way, doesn't quietly make it a pickup. Never where to.
 const key = (businessId: string) => `pantopus.bag-way.${businessId}`;
-const keptWay = (businessId: string): Way => { try { return window.sessionStorage.getItem(key(businessId)) === 'local_delivery' ? 'local_delivery' : 'pickup'; } catch { return 'pickup'; } };
+const keptWay = (businessId: string): Way => { try { const kept = window.sessionStorage.getItem(key(businessId)); return kept === 'local_delivery' || kept === 'shipping' ? kept : 'pickup'; } catch { return 'pickup'; } };
 export function keepWay(businessId: string, way: Way): void {
   try { if (way === 'pickup') window.sessionStorage.removeItem(key(businessId)); else window.sessionStorage.setItem(key(businessId), way); } catch { /* It opens as a pickup, and says so. */ }
 }

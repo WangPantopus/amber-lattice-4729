@@ -368,7 +368,13 @@ async function route({ user, row, routeMode, packet, window, offerCents = null }
     scope_packet: packet, route_mode: POOLS[pool].mode, license_required: false, price_cents: offer, terms_digest: digest,
     scheduled_start_at: window.start_at, scheduled_end_at: window.end_at, rebook_source_business_id: null,
   }).eq('id', row.id).eq('origin_user_id', user.id).eq('status', 'drafting').select('*');
-  if (error || !saved?.length) throw unavailable();
+  if (error) throw unavailable();
+  if (!saved?.length) {
+    // Sent in the meantime (the same press twice, or its card hold went through and sent it): answered as it stands.
+    const now = await store.readDispatch(row.id);
+    if (now?.status === 'routing' && now.route_mode === POOLS[pool].mode && (pool !== 'paid' || now.terms_digest === digest)) return { row: now, pay: null };
+    throw unavailable();
+  }
   let dispatch = saved[0];
 
   if (pool === 'paid') {

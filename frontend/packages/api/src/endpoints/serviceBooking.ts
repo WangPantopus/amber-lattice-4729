@@ -5,6 +5,7 @@
 // ============================================================
 
 import { get, post } from '../client';
+import type { ServiceNeeds } from '@pantopus/types';
 
 const path = (businessId: string, itemId: string) =>
   `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/booking`;
@@ -59,6 +60,8 @@ export interface ServiceBooking {
   book_url: string | null;
   page_slug?: string | null;
   event_type_slug?: string | null;
+  /** What it needs of the business's rooms and equipment. Absent from older servers. */
+  needs?: ServiceNeeds;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }
@@ -76,4 +79,5 @@ export const setServiceBooking = (businessId: string, itemId: string, data: {
   requires_approval?: boolean;
   staff_user_ids?: string[];
   where?: string;
+  needs?: ServiceNeeds['needs'];
 }) => post<{ booking: ServiceBooking; note?: string | null }>(path(businessId, itemId), data);

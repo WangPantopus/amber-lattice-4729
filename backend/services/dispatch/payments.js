@@ -147,15 +147,17 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
   if (payeeId && same(payeeId, payerId)) throw fail(422, 'NOT_AVAILABLE', "You can't pay yourself.");
   if (payeeId && !(await payeeReady(payeeId))) throw fail(409, 'PAYEE_NOT_READY', "They can't be paid by card yet. Their payouts aren't set up.");
 
+  // A payment that stands for exactly what is asked for now.
+  const standsFor = (payment) => HOLD_STATES.includes(payment.payment_status) && payment.amount_total === amountCents
+    && (payment.metadata?.terms_digest || null) === (termsDigest || null)
+    && (!payeeId || same(payment.payee_id, payeeId) || Boolean(payment.metadata?.payee_pending));
   const column = columnOf(role);
   const earlier = dispatch[column] ? await readPayment(dispatch[column]) : null;
   if (earlier && earlier.payment_status === 'authorization_failed') {
     // The card was declined on the earlier try: that intent is closed at Stripe before another is made, never left open.
     await release(earlier.id);
   } else if (earlier && HOLD_STATES.includes(earlier.payment_status)) {
-    const sameTerms = earlier.amount_total === amountCents && (earlier.metadata?.terms_digest || null) === (termsDigest || null)
-      && (!payeeId || same(earlier.payee_id, payeeId) || earlier.metadata?.payee_pending);
-    if (sameTerms) {
+    if (standsFor(earlier)) {
       const now = await sync(earlier.id).catch(() => earlier);
       if (now.payment_status === 'authorized') return { payment_id: now.id, state: stateName(now, dispatch), sheet: null };
       if (HOLD_STATES.includes(now.payment_status)) return { payment_id: now.id, state: stateName(now, dispatch), sheet: await sheetOf(now, await secretOf(now)) };
@@ -174,12 +176,14 @@ async function hold({ dispatchId, role = 'price', payerId, payeeId = null, amoun
 
   // What the key ends with: the newest payment ever made for this dispatch and role (whether still named on the row,
   // forgotten by dropHolds/unapprove, or released after a raced claim). A hold made again on the same terms is then
-  // a new intent, never Stripe's replay of a cancelled one.
-  const { data: last, error: lastError } = await supabaseAdmin.from('Payment').select('id')
+  // a new intent, never Stripe's replay of a cancelled one. One that stands for the same terms is passed over: a second
+  // press made it a moment ago and hasn't put it on the row yet. This call then ends on the same key, and is answered
+  // with that payment instead of asking Stripe for another.
+  const { data: last, error: lastError } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, payee_id, metadata')
     .eq('sold_type', META_TYPE).eq('sold_id', dispatch.id).eq('metadata->>role', role)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(5);
   if (lastError) throw unavailable("We couldn't start this payment. Please try again.");
-  const before = last?.[0]?.id || earlier?.id || 'first';
+  const before = (last || []).find((payment) => !standsFor(payment))?.id || earlier?.id || 'first';
 
   const itemRate = saleRateOf(dispatch, role);
   const made = await stripeService().createPaymentIntentForGig({
@@ -494,9 +498,18 @@ function payoutAfterOf(payment) {
   return at ? new Date(at).toISOString() : null;
 }
 
-/** Asks Stripe where a hold stands (for when its webhook is late) and answers the Payment row as it then is. */
+/**
+ * Asks Stripe where a hold stands (for when its webhook is late) and answers the Payment row as it then is. Two calls at
+ * once both find the hold there and only one may write it down: the other finds it authorized and goes on the same way.
+ */
 async function sync(paymentId) {
-  await stripeService().syncPaymentAuthorizationStatus(paymentId);
+  try {
+    await stripeService().syncPaymentAuthorizationStatus(paymentId);
+  } catch (err) {
+    const now = await readPayment(paymentId);
+    if (now?.payment_status !== 'authorized') throw err;
+    return now;
+  }
   return readPayment(paymentId);
 }
 
@@ -741,6 +754,14 @@ async function unfreeze(dispatchId) {
   }
 }
 
+/** What the payee gets of a payment refunded in part: all that is left of a deposit, of a price the share it had. Pure. */
+function partRefundShare(payment) {
+  const left = payment.amount_total - (Number(payment.refunded_amount) || 0);
+  if ((payment.metadata?.role || 'price') === 'deposit') return left;
+  const before = payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee;
+  return Math.min(left, Math.max(0, Math.round((before * left) / payment.amount_total)));
+}
+
 /**
  * A dispatch payment refunded in part (a deposit kept in part; a part refund by the Pantopus team) is paid out for
  * what is left. The payee's share is priced again for exactly what was refunded: a deposit carries no fee, so what is
@@ -760,8 +781,7 @@ async function releaseAfterPartRefund(paymentId) {
       to_payee: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
       fee: payment.metadata?.original_platform_fee_cents ?? (payment.amount_platform_fee || 0),
     };
-    const deposit = (payment.metadata?.role || 'price') === 'deposit';
-    const toPayee = deposit ? left : Math.min(left, Math.max(0, Math.round((before.to_payee * left) / payment.amount_total)));
+    const toPayee = partRefundShare(payment);
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_to_payee: toPayee, amount_platform_fee: left - toPayee,
       metadata: { ...payment.metadata, repriced_refunded_amount: refunded, original_to_payee_cents: before.to_payee, original_platform_fee_cents: before.fee },
@@ -899,5 +919,5 @@ module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
   isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
-  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, releaseAfterPartRefund, releaseOrphans,
+  stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };

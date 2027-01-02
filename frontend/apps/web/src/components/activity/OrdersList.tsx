@@ -21,7 +21,7 @@ export function OrderRow({ order }: { order: BuyerOrder }) {
   const open = !CLOSED.has(order.status);
   const badge = badgeOf(order);
   // What the badge doesn't say already: for one the shop brings, only when something is to be known or done.
-  const words = !open ? order.receipt_line ?? '' : headline(order) !== badge.text ? headline(order) : order.delivery?.line ?? '';
+  const words = !open ? order.receipt_line ?? '' : headline(order) !== badge.text ? headline(order) : (order.delivery ?? order.shipping)?.line ?? '';
   const things = order.items.map((line) => `${line.quantity}× ${line.name}`).join(', ');
   const placed = order.placed_at ? new Date(order.placed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
   return (
