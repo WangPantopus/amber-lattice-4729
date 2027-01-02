@@ -54,7 +54,7 @@ extension Endpoint {
 extension CrewDayVisitModel {
     /// A tap whose end nobody knows, while the visit asks for money or a card. Nothing pays meanwhile.
     var unsure: CrewDayUnsure? {
-        guard let pending, let visit, CrewDayUnsure.asks(visit) else { return nil }
+        guard let pending, let visit, CrewDayUnsure.asks(visit) || !visit.instead.isEmpty else { return nil }
         return pending
     }
 

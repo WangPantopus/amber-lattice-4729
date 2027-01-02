@@ -11,8 +11,8 @@ import Foundation
 struct CrewDayUnsure: Codable, Equatable {
     /// The tap's own number. It goes with the request, and only what became of this number ends "not known".
     private(set) var id = UUID()
-    /// What it is about: `pay`, `card`, `hold`, `looks_good`, `case_accept`, `approve_extra`, `yes` to the crew's date or `dates`,
-    /// one of theirs picked.
+    /// What it is about: `pay`, `card`, `hold`, `looks_good`, `case_accept`, `approve_extra`, `yes` to the crew's date, `dates`,
+    /// one of theirs picked, or `instead`, another open day of theirs.
     let key: String
     /// The approval on the bank's own page is a tap of its own: that moves money too.
     let isApproval: Bool
@@ -37,10 +37,11 @@ struct CrewDayUnsure: Codable, Equatable {
     /// By the last part of the address each one goes to.
     static let taps = [
         "pay": "pay", "card": "card", "hold": "card", "looks_good": "looks-good", "case_accept": "problem-answer",
-        "approve_extra": "extra-answer", "yes": "ask-answer", "dates": "new-date"
+        "approve_extra": "extra-answer", "yes": "ask-answer", "dates": "new-date",
+        "instead": "instead"
     ]
     /// A yes to a date is noted only where the server takes its number. For an older one the page stays as it was.
-    private static let onlyNumbered: Set = ["yes", "dates"]
+    private static let onlyNumbered: Set = ["yes", "dates", "instead"]
     /// The actions on the page that lead to such a tap.
     static let buttons = Set(taps.keys).union(["fix_card", "pick_date"])
 
@@ -106,7 +107,7 @@ struct CrewDayUnsure: Codable, Equatable {
         switch key {
         case "approve_extra": "Check before you approve it again"
         case "hold": "Check before you try again"
-        case "yes", "dates": "Check before you choose a date again"
+        case "yes", "dates", "instead": "Check before you choose a date again"
         default: "Check before you pay again"
         }
     }
@@ -122,7 +123,7 @@ struct CrewDayUnsure: Codable, Equatable {
             "We didn't hear back, so we can't say yet whether you approved the extra work. \(please)"
         case "hold":
             "We didn't hear back, so we can't say yet whether your new card was taken. \(please)"
-        case "yes", "dates":
+        case "yes", "dates", "instead":
             "We didn't hear back, so we can't say yet whether your visit has its new date. \(please)"
         default:
             "We didn't hear back, so we can't say yet whether you paid. \(please)"
@@ -139,7 +140,7 @@ struct CrewDayUnsure: Codable, Equatable {
         switch key {
         case "approve_extra": "Please don't approve it again yet."
         case "hold": "Please don't try again yet."
-        case "yes", "dates": "Please don't choose one again yet."
+        case "yes", "dates", "instead": "Please don't choose one again yet."
         default: "Please don't pay again yet."
         }
     }
@@ -153,6 +154,7 @@ struct CrewDayUnsure: Codable, Equatable {
         case "case_accept": visit.problem?.can?.answer == true
         case "dates": keys.contains("pick_date")
         case "yes": Self.offersDate(visit)
+        case "instead": !visit.instead.isEmpty
         default: keys.contains(key)
         }
     }

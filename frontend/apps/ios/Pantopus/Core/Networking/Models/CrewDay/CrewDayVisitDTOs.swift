@@ -12,13 +12,14 @@ import Foundation
 struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     struct When: Decodable, Hashable {
         @Kept var text: String
+        @KeptPart var date: String?
         @Kept var startsAt: String
         @Kept var endsAt: String
         /// The visit isn't on for this time any more.
         @Kept var off: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case text, off
+            case text, date, off
             case startsAt = "starts_at"
             case endsAt = "ends_at"
         }
@@ -174,6 +175,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var asks: [CrewDayAskDTO]
     /// Nil where another day can't be asked for now.
     @KeptPart var canAskDate: CrewDayCanAskDateDTO?
+    @KeptList private var insteadAsSent: [CrewDayInsteadDTO]
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
@@ -215,12 +217,18 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"
         case canAskDate = "can_ask_date"
+        case insteadAsSent = "instead"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
         case walkUp = "walk_up"
         case byItself = "by_itself"
         case canMessage = "can_message"
+    }
+
+    /// Other open days of this crew that it may take in place of its own, each with its own yes.
+    var instead: [CrewDayInsteadDTO] {
+        insteadAsSent.filter(\.isAsShown)
     }
 }
 

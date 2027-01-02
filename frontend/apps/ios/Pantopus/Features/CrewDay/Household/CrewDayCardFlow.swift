@@ -61,7 +61,7 @@ final class CrewDayCardFlow {
         (problem, refusal, saved) = (nil, nil, nil)
         // Closed without another one: the card chosen before stays.
         defer { (isWorking, saved) = (false, saved ?? before) }
-        do { _ = try await card(for: visitId, button: "Save this card", isWanted: isWanted) } catch {
+        do { _ = try await card(CrewDayEndpoints.cardSetup(visit: visitId), button: "Save this card", isWanted: isWanted) } catch {
             problem = CrewDayErrors.message(error)
         }
     }
@@ -79,7 +79,7 @@ final class CrewDayCardFlow {
         (problem, refusal, lastError, bankSaidYes) = (nil, nil, nil, false)
         defer { isWorking = false }
         do {
-            guard let setup = try await card(for: visitId, isWanted: isWanted) else { return nil }
+            guard let setup = try await card(CrewDayEndpoints.cardSetup(visit: visitId), isWanted: isWanted) else { return nil }
             let away = CrewDayAway.count()
             let answer = try await send(setup)
             saved = nil
@@ -112,13 +112,27 @@ final class CrewDayCardFlow {
         (saved, refusal, lastError) = (nil, nil, nil)
     }
 
+    /// Only saves a card and answers its setup: nothing is held with it. Nil when it wasn't saved.
+    func save(_ setup: Endpoint, isWanted: @MainActor () -> Bool) async -> String? {
+        guard !isWorking else { return nil }
+        isWorking = true
+        problem = nil
+        defer { isWorking = false }
+        do {
+            return try await card(setup, isWanted: isWanted)
+        } catch {
+            problem = CrewDayErrors.message(error)
+            return nil
+        }
+    }
+
     private func card(
-        for visitId: String,
+        _ endpoint: Endpoint,
         button: String = "Use this card",
         isWanted: @MainActor () -> Bool
     ) async throws -> String? {
         if let saved { return saved }
-        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(CrewDayEndpoints.cardSetup(visit: visitId))
+        let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(endpoint)
         // Closed meanwhile: a form over another page would save a card for nothing.
         guard isWanted() else { return nil }
         let outcome = await sheet.presentAddCard(

@@ -21,6 +21,8 @@ public enum CrewDayRoute: Hashable, Sendable {
     case request(id: String)
     /// The crews' offers to it, side by side.
     case offers(requestId: String)
+    /// Reserving before a crew has said yes, opened on one offer or on none; and where that stands.
+    case reservation(requestId: String, offerId: String? = nil)
 
     /// A crew's list, outside Business Mode.
     case crewList(businessId: String)
@@ -179,6 +181,8 @@ struct CrewDayScreen: View {
             CrewDayRequestView(requestId: id, onBack: onBack, open: open)
         case let .offers(requestId):
             CrewDayOffersView(requestId: requestId, onBack: onBack, open: open)
+        case let .reservation(requestId, offerId):
+            CrewDayReservationView(requestId: requestId, offerId: offerId, onBack: onBack, open: open)
         case let .crewList(businessId):
             VStack(spacing: Spacing.s0) {
                 ContentDetailTopBar(title: "Crew Days", onBack: onBack, action: nil, scalesType: true)

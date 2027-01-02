@@ -58,6 +58,7 @@ struct CrewDayVisitView: View {
                 ScrollViewReader { proxy in
                     CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
                         .onChange(of: model.stepped) { showTop(proxy) }
+                        .onChange(of: model.moving.led) { withAnimation { proxy.scrollTo(CrewDayInstead.id, anchor: .top) } }
                         // The crew's report, or the payment, made it another page while it was open.
                         .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
@@ -186,11 +187,11 @@ struct CrewDayVisitView: View {
             CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
-        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(
-            .trailing,
-            8
-        ) }
+        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard {
+            CrewDayWhoSees(lines: visit.whoSees).crewDaySection(.trailing, 8)
+        }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
+        CrewDayOtherDays(visit: visit, model: model, isOff: false)
         CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 10)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
@@ -443,9 +444,10 @@ extension CrewDayVisitView {
 // MARK: - The parts of a visit to come
 
 private extension CrewDayVisitView {
-    /// While the price is worked out, or waits for a yes.
+    /// Other days it may take, and what is asked while the price is worked out or waits for a yes.
     @ViewBuilder
     func asked(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayOtherDays(visit: visit, model: model, isOff: true)
         if visit.canGoByItself { CrewDayVisitByItself(visit: visit).crewDaySection(.leading, 3) }
         if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
             CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)
