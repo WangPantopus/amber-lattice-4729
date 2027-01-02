@@ -40,7 +40,7 @@ public struct MyTasksView: View {
         .opensBeside(openBeside, placeholder: "Pick a task to see it here.", icon: .clipboardList) { row in
             [HubRoute.gigDetail(gigId: row.id), YouRoute.gigDetail(gigId: row.id)]
         }
-        .opensInsights($insights)
+        .modifier(TaskInsights(path: $insights) { await viewModel.refresh() })
         .accessibilityIdentifier("my-tasks")
         .onDisappear { viewModel.retire() }
         .onChange(of: viewModel.isCurrentAccount) { _, current in
@@ -56,6 +56,53 @@ public struct MyTasksView: View {
                 onClose: { viewModel.isFilterPresented = false }
             )
         }
+    }
+}
+
+/// Insights can open another posted task. Edit the one the poster picked, even when the list is filtered.
+@MainActor
+struct TaskInsights: ViewModifier {
+    @Binding var path: InsightsPath?
+    let own: InsightDoers
+    let onSaved: @MainActor () async -> Void
+    @State private var editing: TaskInsightEdit?
+
+    init(path: Binding<InsightsPath?>, own: InsightDoers = [:], onSaved: @escaping @MainActor () async -> Void) {
+        _path = path
+        self.own = own
+        self.onSaved = onSaved
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opensInsights($path, own: actions)
+            .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in editing = nil }
+            .sheet(item: $editing) { task in
+                if task.isCurrent {
+                    PostGigV1View(
+                        viewModel: PostGigV1ViewModel(editFromInsights: task),
+                        onClose: { editing = nil },
+                        onPosted: { _ in
+                            editing = nil
+                            Task { if task.isCurrent { await onSaved() } }
+                        }
+                    )
+                    .presentationSizingPageOnIPad()
+                    .sheetLeavesScreenColumn()
+                }
+            }
+    }
+
+    private var actions: InsightDoers {
+        var actions = own
+        let session = AuthManager.shared.requestSessionGeneration
+        actions["edit_task"] = { action in
+            guard let id = action.id, UUID(uuidString: id) != nil,
+                  let poster = GigDetailViewModel.currentSignedInUserId() else { return }
+            let task = TaskInsightEdit(id: id, poster: poster, session: session)
+            if task.isCurrent { editing = task }
+        }
+        return actions
     }
 }
 

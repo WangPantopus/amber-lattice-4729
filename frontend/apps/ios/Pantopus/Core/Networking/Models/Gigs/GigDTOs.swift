@@ -19,6 +19,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let category: String?
     public let status: String?
     public let createdAt: String?
+    /// Echo this exact value when editing from Insights. A Date round trip loses database precision.
+    public let updatedAt: String?
     public let deadline: String?
     public let isUrgent: Bool?
     public let tags: [String]?
@@ -115,6 +117,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
         case createdAt = "created_at"
+        case updatedAt = "updated_at"
         case deadline
         case isUrgent = "is_urgent"
         case tags
@@ -174,6 +177,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         category = try c.decodeIfPresent(String.self, forKey: .category)
         status = try c.decodeIfPresent(String.self, forKey: .status)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
         deadline = try c.decodeIfPresent(String.self, forKey: .deadline)
         isUrgent = try c.decodeIfPresent(Bool.self, forKey: .isUrgent)
         tags = try c.decodeIfPresent([String].self, forKey: .tags)
@@ -286,7 +290,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         timeWindowEnd: String? = nil,
         requirements: [GigRequirementRow]? = nil,
         scopeVersion: Int? = nil,
-        words: GigTaskWords? = nil
+        words: GigTaskWords? = nil,
+        updatedAt: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -295,6 +300,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.category = category
         self.status = status
         self.createdAt = createdAt
+        self.updatedAt = updatedAt
         self.deadline = deadline
         self.isUrgent = isUrgent
         self.tags = tags
@@ -964,15 +970,20 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     public let scheduleType: String?
     public let scheduledStart: String?
     public let attachments: [String]?
-    /// ISO-8601. `Joi.date().iso().min('now')` — the schema has no
-    /// `allow(null)`, so an unset deadline is *omitted*, never cleared.
-    public let deadline: String?
+    /// Absent leaves the stored value alone. A poster clearing a saved value in Insights sends null.
+    private let deadlineChange: JSONValue?
+    private let durationChange: JSONValue?
+    public var deadline: String? {
+        deadlineChange?.stringValue
+    }
+
+    public var estimatedDuration: Double? {
+        durationChange?.numberValue
+    }
+
     public let cancellationPolicy: String?
     public let isUrgent: Bool?
     public let tags: [String]?
-    /// Hours. `Joi.number().positive()` — same "omit, never clear" rule
-    /// as `deadline`.
-    public let estimatedDuration: Double?
     public let items: [GigItemDTO]?
     public let location: CreateGigLocation?
     /// What the job must include; left out while `gig_scope` is off, or when nobody changed it.
@@ -980,6 +991,8 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
     /// The time it can be done in, when its start moved.
     public let timeWindowStart: String?
     public let timeWindowEnd: String?
+    public let expectedUpdatedAt: String?
+    public let quietEdit: Bool?
 
     public init(
         title: String?,
@@ -999,10 +1012,15 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         location: CreateGigLocation?,
         requirements: [GigRequirementChoice]? = nil,
         timeWindowStart: String? = nil,
-        timeWindowEnd: String? = nil
+        timeWindowEnd: String? = nil,
+        quietEditVersion: String? = nil,
+        clearDeadline: Bool = false,
+        clearDuration: Bool = false
     ) {
         self.timeWindowStart = timeWindowStart
         self.timeWindowEnd = timeWindowEnd
+        expectedUpdatedAt = quietEditVersion
+        quietEdit = quietEditVersion == nil ? nil : true
         self.title = title
         self.description = description
         self.category = category
@@ -1011,11 +1029,11 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         self.scheduleType = scheduleType
         self.scheduledStart = scheduledStart
         self.attachments = attachments
-        self.deadline = deadline
+        deadlineChange = quietEditVersion != nil && clearDeadline ? .null : deadline.map(JSONValue.string)
         self.cancellationPolicy = cancellationPolicy
         self.isUrgent = isUrgent
         self.tags = tags
-        self.estimatedDuration = estimatedDuration
+        durationChange = quietEditVersion != nil && clearDuration ? .null : estimatedDuration.map(JSONValue.number)
         self.items = items
         self.location = location
         self.requirements = requirements
@@ -1027,16 +1045,18 @@ public struct UpdateGigBody: Encodable, Sendable, Equatable {
         case scheduleType = "schedule_type"
         case scheduledStart = "scheduled_start"
         case attachments
-        case deadline
+        case deadlineChange = "deadline"
         case cancellationPolicy = "cancellation_policy"
         case isUrgent = "is_urgent"
         case tags
-        case estimatedDuration = "estimated_duration"
+        case durationChange = "estimated_duration"
         case items
         case location
         case requirements
         case timeWindowStart = "time_window_start"
         case timeWindowEnd = "time_window_end"
+        case expectedUpdatedAt = "expected_updated_at"
+        case quietEdit = "quiet_edit"
     }
 }
 
@@ -1401,4 +1421,80 @@ public struct GigRoomEvent: Decodable, Sendable {
         self.gigId = gigId
         self.eventType = eventType
     }
+}
+
+/// A private list belonging to the poster, one signed-in session and one published revision.
+public struct GigBusinessChoices: Decodable, Sendable, Hashable {
+    public let actorId: String
+    public let sessionScope: String
+    public let gigId: String
+    public let scopeVersion: Int
+    public let updatedAt: String
+    public let service: String
+    /// False once somebody has offered: only the businesses already asked are listed. An older server doesn't say.
+    public let asking: Bool?
+    public let businesses: [GigBusinessChoice]
+}
+
+public struct GigBusinessChoice: Decodable, Sendable, Hashable, Identifiable {
+    public var id: String {
+        businessId
+    }
+
+    public let businessId: String
+    public let name: String
+    public let distance: String
+    public let rating: Double?
+    public let reviewCount: Int
+    public let licenseVerified: Bool
+    public let sentAt: String?
+}
+
+struct GigInquiryRoom: Decodable, Hashable {
+    let roomId: String
+}
+
+struct GigInquiryMessage: Encodable {
+    struct Reference: Encodable {
+        let gigId: String
+        let scopeVersion: Int
+        let businessUserId: String
+    }
+
+    let messageType = "text"
+    let roomId: String
+    let clientMessageId: String
+    let messageText: String
+    let quoteRequest: Reference
+}
+
+struct GigInquiryReply: Decodable, Hashable {
+    struct Message: Decodable, Hashable {
+        let id: String
+        let userId: String
+        let roomId: String
+        let clientMessageId: String
+        let type: String
+        let messageText: String
+        let createdAt: String
+        let deletedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, type
+            case userId = "user_id"
+            case roomId = "room_id"
+            case clientMessageId = "client_message_id"
+            case messageText = "message_text"
+            case createdAt = "created_at"
+            case deletedAt = "deleted_at"
+        }
+    }
+
+    let message: Message
+}
+
+struct GigInquiryReceipt: Decodable, Hashable {
+    let sent: Bool
+    let messageId: String
+    let sentAt: String
 }

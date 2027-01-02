@@ -21,6 +21,14 @@ public enum BusinessQuotesEndpoints {
 
     // MARK: The customer
 
+    /// `GET /api/quotes/mine?status=&cursor=` → `{ quotes, next_cursor }`: the signed-in customer's own quotes, newest
+    /// first, without those a newer one replaced — route `backend/routes/quotes.js`.
+    static func mine(status: String, cursor: String?) -> Endpoint {
+        var query = ["status": status, "limit": "50"]
+        if let cursor { query["cursor"] = cursor }
+        return Endpoint(method: .get, path: "/api/quotes/mine", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
+    }
+
     /// `POST /api/quotes/:quoteId/accept` → `{ card, pay }` — route `backend/routes/quotes.js`.
     public static func accept(id: String, expectedTotalCents: Int) -> Endpoint {
         Endpoint(

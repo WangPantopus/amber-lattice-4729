@@ -357,6 +357,39 @@ public struct BusinessQuoteCardResponse: Decodable, Sendable, Hashable {
     public let card: BusinessQuoteCardDTO
 }
 
+/// One of the customer's own quotes, with the message it came in.
+struct MyQuoteDTO: Decodable {
+    let card: BusinessQuoteCardDTO
+    let roomId: String?
+    let messageId: String?
+    let createdAt: String
+
+    private enum CodingKeys: String, CodingKey {
+        case roomId = "room_id"
+        case messageId = "message_id"
+        case createdAt = "created_at"
+    }
+
+    init(from decoder: any Decoder) throws {
+        card = try BusinessQuoteCardDTO(from: decoder)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        roomId = try c.decodeIfPresent(String.self, forKey: .roomId)
+        messageId = try c.decodeIfPresent(String.self, forKey: .messageId)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+    }
+}
+
+/// `GET /api/quotes/mine`: a page of them. Every one has to be read: a quote left out would look like none was sent.
+struct MyQuotesResponse: Decodable {
+    let quotes: [MyQuoteDTO]
+    let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case quotes
+        case nextCursor = "next_cursor"
+    }
+}
+
 /// `GET /api/businesses/:businessId/quotes`: a page of the quotes the business sent.
 public struct BusinessQuotesResponse: Decodable, Sendable {
     public let quotes: [BusinessQuoteCardDTO]
