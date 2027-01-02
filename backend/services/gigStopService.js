@@ -1,5 +1,5 @@
 // One saved stop command owns the assignment and any release/refund. Read APIs
-// expose receipts only; provider mutations require an explicit same-ID command.
+// expose receipts only; provider mutations need the explicit command, or the round that finishes one the bank didn't answer (reconcilePending).
 const db = require('../config/supabaseAdmin');
 const { createHash } = require('node:crypto');
 const { getStripeClient } = require('../stripe/getStripeClient');
@@ -10,6 +10,7 @@ const logger = require('../utils/logger');
 const { sendAlert, SEVERITY } = require('./alertingService');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const lateFee = require('./gigLateFee');
+const { dollars } = require('./gigHold');
 const stripe = getStripeClient();
 const fail = (code, message, statusCode = 409) => Object.assign(new Error(message), { code, statusCode });
 async function rpc(name, args, allowNull = false) {
@@ -196,6 +197,38 @@ function logUncharged(kind, payment) {
   logger.warn('Poster-fault fee not charged: the payment hold is unavailable', {
     kind, paymentId: payment.id, gigId: payment.gig_id, reason: 'HOLD_UNAVAILABLE' });
 }
+/**
+ * Charges the fee from the hold, or lets all of it go, and ends the task with Stripe's proof. `held` hears our lease. Asked again it only finds what is there:
+ * the keys are the payment's and the request's own.
+ * `mayCharge` false: a fee is only found, not charged any more.
+ */
+async function settleHold(data, args, held, mayCharge = true) {
+  const { payment, request } = data;
+  const fee = request.financial_action === 'fee' && !isWaived(request);
+  const feeCents = request.terms.policyFeeCents;
+  let proof = fee ? await readFeeProof(payment, feeCents) : await readReleaseProof(payment);
+  if (fee ? proof.status === 'requires_capture' : proof.status !== 'canceled') {
+    if (fee && !mayCharge) throw fail('STOP_FEE_TOO_LATE', 'The cancellation fee is too old to be charged without its person.');
+    const claimed = await rpc('claim_gig_stop', args);
+    if (claimed.request.state === 'completed') return claimed;
+    held(claimed.request.lease_id);
+    if (fee) {
+      proof = await captureFee(payment, feeCents);
+      if (proof.status !== 'succeeded') throw fail('STOP_PROVIDER_PENDING', 'The cancellation fee remains pending.', 503);
+    } else {
+      // Unknown cancellation has no new financial identity: retry addresses
+      // only this same existing intent with the original stable operation key.
+      try {
+        await stripe.paymentIntents.cancel(payment.stripe_payment_intent_id, { cancellation_reason: 'requested_by_customer' },
+          { idempotencyKey: `gig-stop:${request.id}:${payment.stripe_payment_intent_id}` });
+      } catch (_) { /* A fresh exact provider read may prove a lost response. */ }
+      proof = await readReleaseProof(payment);
+      if (proof.status !== 'canceled') throw fail('STOP_PROVIDER_PENDING', 'Payment release remains pending.', 503);
+    }
+  } else if (fee && proof.status === 'canceled') logUncharged('late_cancel', payment);
+  await rpc('record_gig_stop_evidence', { p_request_id: request.id, p_proof: proof });
+  return rpc('finish_gig_stop', { ...args, p_proof: proof });
+}
 async function execute({ gigId, actorId, sessionScope, requestId, action, expectedTerms, reason = null,
   reasonNote = null, reasonNoteHash = null, rollbackMode = null, askAboutFee = false, user = null }) {
   let waive = false;
@@ -210,7 +243,7 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
     if (asked === 'later') throw fail('STOP_PROVIDER_PENDING', 'The bank hasn’t answered yet. Nobody is booked, and the task is canceled as soon as it has.', 503);
     await require('./gigPaymentAcceptance').letGoOpenCheckout(gigId, actorId);
   }
-  let data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
+  const data = await rpc('begin_gig_stop', { p_gig_id: gigId, p_actor_id: actorId, p_session_scope: sessionScope,
     p_request_id: requestId, p_action: action, p_expected: expectedTerms, p_reason: original, p_rollback_mode: rollbackMode,
     ...(waive ? { p_waive: true } : {}), ...(askAboutFee ? { p_ask: true, ...(told ? { p_told: told } : {}) } : {}) });
   if (data.request.state !== 'pending' || data.canRetry !== true) return answer(data);
@@ -233,35 +266,7 @@ async function execute({ gigId, actorId, sessionScope, requestId, action, expect
       lateFee.tellAdmins(done.request);
       return answer(done);
     }
-    if (data.request.financial_action === 'fee' && !isWaived(data.request)) {
-      const feeCents = data.request.terms.policyFeeCents;
-      let proof = await readFeeProof(data.payment, feeCents);
-      if (proof.status === 'requires_capture') {
-        data = await rpc('claim_gig_stop', args);
-        if (data.request.state === 'completed') return project(data);
-        leaseId = data.request.lease_id;
-        proof = await captureFee(data.payment, feeCents);
-        if (proof.status !== 'succeeded') throw fail('STOP_PROVIDER_PENDING', 'The cancellation fee remains pending.', 503);
-      } else if (proof.status === 'canceled') logUncharged('late_cancel', data.payment);
-      await rpc('record_gig_stop_evidence', { p_request_id: requestId, p_proof: proof });
-      return project(await rpc('finish_gig_stop', { ...args, p_proof: proof }));
-    }
-    let proof = await readReleaseProof(data.payment);
-    if (proof.status !== 'canceled') {
-      data = await rpc('claim_gig_stop', args);
-      if (data.request.state === 'completed') return project(data);
-      leaseId = data.request.lease_id;
-      // Unknown cancellation has no new financial identity: retry addresses
-      // only this same existing intent with the original stable operation key.
-      try {
-        await stripe.paymentIntents.cancel(data.payment.stripe_payment_intent_id, { cancellation_reason: 'requested_by_customer' },
-          { idempotencyKey: `gig-stop:${requestId}:${data.payment.stripe_payment_intent_id}` });
-      } catch (_) { /* A fresh exact provider read may prove a lost response. */ }
-      proof = await readReleaseProof(data.payment);
-      if (proof.status !== 'canceled') throw fail('STOP_PROVIDER_PENDING', 'Payment release remains pending.', 503);
-    }
-    await rpc('record_gig_stop_evidence', { p_request_id: requestId, p_proof: proof });
-    return project(await rpc('finish_gig_stop', { ...args, p_proof: proof }));
+    return project(await settleHold(data, args, id => { leaseId = id; }));
   } catch (error) {
     if (leaseId) await rpc('release_gig_stop_lease', { p_request_id: requestId, p_lease_id: leaseId, p_error: error.code || 'PROVIDER_UNKNOWN' });
     if (error.statusCode === 403 || error.code === 'STOP_TERMS_CHANGED') throw error;
@@ -319,37 +324,84 @@ async function deliverPending(limit = 25) {
   }
   return { delivered };
 }
+/**
+ * Whoever pressed hears how it ended when it ended without them: the bank's answer came after theirs. At most once. Support isn't told here,
+ * and of an end that both agreed on the other side hears from the database.
+ */
+async function tellActor({ request: r, gig }) {
+  const agreed = r?.reason === 'ended_by_agreement';
+  if (r?.state !== 'completed' || !r.receipt || (r.action === 'agreed_end' && !agreed)) return;
+  const { financialStatus: money, feeStatus, feeCents, releasedCents } = r.receipt;
+  const helper = r.actor_id === r.receipt.workerId;
+  const title = `“${gig?.title || 'Your task'}”`;
+  // The old hold went so that a new one at the agreed price can be made (gigNewPrice.js: the request has the number of the agreed change). Any other
+  // booking that is undone this way has its own words (deals/spend/taskWatchman.js).
+  const newPrice = r.rollback_mode === 'payment_setup_aborted';
+  if (newPrice) {
+    const { data: agreedPrice, error } = await db.from('GigChangeOrder').select('id').eq('id', r.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!agreedPrice) return;
+  }
+  const review = await lateFee.reviewOf(r);
+  const what = newPrice ? 'The old hold is released, and nothing was charged. Accept their offer at the new price, and the new amount is held on your card.'
+    : review ? review.line
+      : feeStatus === 'charged' ? `The cancellation fee of ${dollars(feeCents)} was charged to the card. The other ${dollars(releasedCents)} isn’t held any more.`
+        : feeStatus === 'not_charged' ? 'There’s no cancellation fee, and nothing was charged.'
+          : helper ? (agreed ? 'Nobody pays a fee.' : '')
+            : money === 'released' ? 'Nothing is held on the card for it any more, and nothing was charged.'
+              : money === 'refunded' ? `${dollars(r.receipt.amountCents)} goes back to the card.` : '';
+  await createNotification({ userId: r.actor_id, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${r.gig_id}`, metadata: { gig_id: r.gig_id },
+    title: agreed ? `${title} has ended` : newPrice ? `One more step for ${title}` : r.action === 'worker_release' ? `You’re off ${title}` : r.receipt.gigStatus === 'open' ? `${title} is open again` : `${title} is called off`,
+    body: [agreed && 'You both agreed to end it.', what].filter(Boolean).join(' ') || 'It’s done. There’s nothing more for you to do.', idempotencyKey: `gig-stop:${r.id}:actor` });
+}
+const quietly = (work, r) => work.catch(err => logger.warn('Somebody was not told how their cancellation ended', { requestId: r.id, error: err.message }));
+/** Whoever pressed is still at it for so long, or while their lease lasts: their own press answers them, and the round leaves it alone. */
+const AT_IT_MS = 2 * 60 * 1000;
+const atIt = request => Date.now() - Date.parse(request.created_at) < AT_IT_MS || Date.parse(request.lease_until) > Date.now();
+/** For so long their yes to the fee is good without them. Later the round only records what it finds, and we hear of it. */
+const YES_MS = 24 * 60 * 60 * 1000;
+/** A day has passed without the bank's answer: whoever pressed is asked to do it again, and we hear of it. Once: the request notes it. */
+async function tellTooLate(one) {
+  const { data: first, error } = await db.from('GigStopRequest').update({ last_error: 'STOP_FEE_TOO_LATE' }).eq('id', one.id).eq('state', 'pending')
+    .or('last_error.is.null,last_error.neq.STOP_FEE_TOO_LATE').select('id, terms').maybeSingle();
+  if (error || !first) return;
+  await quietly((async () => {
+    const { data: gig } = await db.from('Gig').select('title').eq('id', one.gig_id).maybeSingle();
+    await createNotification({ userId: one.actor_id, type: 'gig_cancelled', icon: 'ℹ️', link: `/gigs/${one.gig_id}`, metadata: { gig_id: one.gig_id }, title: `“${gig?.title || 'Your task'}” isn’t called off yet`,
+      body: `The bank didn’t answer when you called it off, and nothing was charged. Open the task and call it off once more to finish. The cancellation fee of ${dollars(first.terms.policyFeeCents)} is charged then.`, idempotencyKey: `gig-stop:${one.id}:again` });
+  })(), one);
+  await sendAlert({ severity: SEVERITY.WARNING, title: 'A cancellation fee was never charged',
+    message: 'Somebody called a task off more than a day ago, and the bank never answered. The fee isn’t charged any more without them. The task stays booked until they press again or the hold ends.',
+    metadata: { requestId: one.id, gigId: one.gig_id }, dedup_key: `gig-stop-late:${one.id}` }).catch(() => {});
+}
 async function reconcilePending(limit = 100) {
   const requests = await rpc('claim_gig_stop_reconciliation', { p_limit: limit });
   let completed = 0;
   for (const candidate of requests) {
+    let leaseId;
+    const args = { p_request_id: candidate.id, p_actor_id: candidate.actor_id };
     try {
-      const args = { p_request_id: candidate.id, p_actor_id: candidate.actor_id };
       const data = await rpc('check_gig_stop_current', args);
-      if (data.request.state !== 'pending' || data.canRetry !== true) continue;
-      let proof = null;
-      if (data.request.financial_action === 'release') {
-        proof = await readReleaseProof(data.payment);
-        if (proof.status !== 'canceled') continue;
-        await rpc('record_gig_stop_evidence', { p_request_id: candidate.id, p_proof: proof });
-      } else if (lateFee.isAsked(data.request)) {
-        // Nothing to ask Stripe: a person looks at the fee first.
-      } else if (data.request.financial_action === 'fee') {
-        // Read-only: adopt an exact fee capture or a canceled hold; never capture.
-        proof = await readFeeProof(data.payment, data.request.terms.policyFeeCents);
-        if (!['succeeded', 'canceled'].includes(proof.status)) continue;
-        await rpc('record_gig_stop_evidence', { p_request_id: candidate.id, p_proof: proof });
+      if (data.request.state !== 'pending' || data.canRetry !== true || atIt(data.request)) continue;
+      let finished;
+      if (['release', 'fee'].includes(data.request.financial_action) && !lateFee.isAsked(data.request)) {
+        // They confirmed it with the fee before their eyes, and the bank didn't answer: the same step is asked again under its own key, and nothing else.
+        finished = await settleHold(data, args, id => { leaseId = id; }, !(Date.now() - Date.parse(data.request.created_at) > YES_MS));
       } else if (data.request.financial_action === 'refund') {
         // Read-only discovery: the scheduler never creates/cancels a provider
         // payment or issues a new refund on behalf of an absent client.
         await refunds.reconcile(data.request.payment_id);
       }
-      const finished = await rpc('finish_gig_stop', { ...args, p_proof: proof });
+      finished ||= await rpc('finish_gig_stop', { ...args, p_proof: null });
       if (project(finished).status !== 'completed') continue;
       completed += 1;
       if (lateFee.isAsked(finished.request)) lateFee.tellAdmins(finished.request);
       require('./liveCards').followTask(candidate.gig_id, 'status-change');
-    } catch (_) { /* Fair next scan retains unresolved original operations. */ }
+      await quietly(tellActor(finished), candidate);
+    } catch (error) { // Fair next scan retains unresolved original operations.
+      if (error.code === 'STOP_FEE_TOO_LATE') await tellTooLate(candidate);
+      if (leaseId) await rpc('release_gig_stop_lease', { p_request_id: candidate.id, p_lease_id: leaseId, p_error: error.code || 'PROVIDER_UNKNOWN' }).catch(() => null);
+    }
   }
   return { checked: requests.length, completed };
 }
@@ -491,7 +543,7 @@ async function noteReplayFailure(payment, failure) {
     dedup_key: `gig-fee-parked:${payment.id}` }).catch(() => {});
 }
 // Webhook recovery for a late-cancel fee whose owner request did not finish:
-// the same read-only adoption as the scheduled reconciler, for one payment.
+// it only adopts what Stripe says, for one payment, and charges nothing.
 async function reconcileFeeStop(paymentId) {
   const { data: request, error } = await db.from('GigStopRequest').select('id,actor_id')
     .eq('payment_id', paymentId).eq('financial_action', 'fee').eq('state', 'pending').maybeSingle();
@@ -504,7 +556,15 @@ async function reconcileFeeStop(paymentId) {
   const proof = await readFeeProof(data.payment, data.request.terms.policyFeeCents);
   if (!['succeeded', 'canceled'].includes(proof.status)) return null;
   await rpc('record_gig_stop_evidence', { p_request_id: request.id, p_proof: proof });
-  return project(await rpc('finish_gig_stop', { ...args, p_proof: proof }));
+  const finished = await rpc('finish_gig_stop', { ...args, p_proof: proof });
+  // While their own press is under way, it answers them itself.
+  if (!(Date.parse(data.request.lease_until) > Date.now())) await quietly(tellActor(finished), request);
+  return project(finished);
 }
-module.exports = { proofForLateFee, shownReason, preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
+/** An end that both agreed on, finished by the clock: whoever said yes last hears it. */
+async function tellAgreed(gigId, actorId, requestId) {
+  const saved = await rpc('read_gig_stop_request', { p_gig_id: gigId, p_actor_id: actorId, p_request_id: requestId });
+  await quietly(tellActor(saved), saved.request);
+}
+module.exports = { tellAgreed, proofForLateFee, shownReason, preview, readRequest, execute, readReleaseProof, deliverPending, reconcilePending,
   reserveNoShowFee, chargeNoShowFee, reconcileNoShowFee, reconcileFeeStop, noShowFeeOutcome, notifyPosterNoShow };

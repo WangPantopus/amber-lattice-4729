@@ -1045,31 +1045,8 @@ async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
       b.start_at === primary.start_at && b.end_at === primary.end_at);
 }
 
-// Staff time alone is insufficient for a linked service. The private rules
-// return whole alternatives for each qualified host. Never mix two bundles
-// or expose unit identifiers to the booking page.
-async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
-  if (!eventType.id || !slots.length) return slots;
-  const options = checked(await supabaseAdmin.rpc('business_booking_options', {
-    p_business_id: businessId,
-    p_event_type_id: eventType.id,
-  }));
-  if (options === null) return slots; // No resource link for this service.
-  if (!options?.bundles?.length || !Array.isArray(options.durations)
-    || options.before !== (eventType.buffer_before_min || 0)
-    || options.after !== (eventType.buffer_after_min || 0)) return [];
-
-  const alternatives = new Map();
-  for (const { host, units } of options.bundles) {
-    if (!host || !Array.isArray(units) || !units.length) throw scheduleUnavailable();
-    if (!alternatives.has(host)) alternatives.set(host, []);
-    alternatives.get(host).push(units);
-  }
-
-  const before = options.before * MIN_MS;
-  const after = options.after * MIN_MS;
-  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
-  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+/** When each of a business's rooms, chairs and equipment is taken between two moments, by unit. */
+async function takenUnits(businessId, first, last, excludeBookingId) {
   const claims = await calendarRows(() => {
     const query = supabaseAdmin.from('BusinessResourceClaim')
       .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
@@ -1086,6 +1063,56 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
     if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
     busy.get(row.unit_id).push({ start, end });
   }
+  return busy;
+}
+
+/**
+ * The times with enough free of everything the service needs (businessResources.js): one of three chairs, whoever does
+ * it. A visit being moved keeps its own length and gaps, so neither is compared with the service's here.
+ */
+async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { needs, team }) {
+  if (!Array.isArray(needs) || !needs.length || needs.some((need) => !(need.count > 0) || !Array.isArray(need.units))) throw scheduleUnavailable();
+  const collective = eventType.assignment_mode === 'collective';
+  if (collective !== Array.isArray(team)) return []; // changed between the two reads
+  const before = (eventType.buffer_before_min || 0) * MIN_MS;
+  const after = (eventType.buffer_after_min || 0) * MIN_MS;
+  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
+  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+  const busy = await takenUnits(businessId, first, last, excludeBookingId);
+  return slots.filter((slot) => {
+    if (collective && (slot.eligibleHosts.length !== team.length || !team.every((host) => slot.eligibleHosts.includes(host)))) return false;
+    const free = (unit) => !busy.get(unit)?.some(({ start, end }) => start < slot.endMs + after && end > slot.startMs - before);
+    return needs.every((need) => need.units.filter(free).length >= need.count);
+  });
+}
+
+// Staff time alone is insufficient for a linked service. The private rules
+// return whole alternatives for each qualified host. Never mix two bundles
+// or expose unit identifiers to the booking page.
+async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
+  if (!eventType.id || !slots.length) return slots;
+  const options = checked(await supabaseAdmin.rpc('business_booking_options', {
+    p_business_id: businessId,
+    p_event_type_id: eventType.id,
+  }));
+  if (options === null) return slots; // No resource link for this service.
+  if (options?.needs) return withFreeUnits(businessId, eventType, slots, excludeBookingId, options);
+  if (!options?.bundles?.length || !Array.isArray(options.durations)
+    || options.before !== (eventType.buffer_before_min || 0)
+    || options.after !== (eventType.buffer_after_min || 0)) return [];
+
+  const alternatives = new Map();
+  for (const { host, units } of options.bundles) {
+    if (!host || !Array.isArray(units) || !units.length) throw scheduleUnavailable();
+    if (!alternatives.has(host)) alternatives.set(host, []);
+    alternatives.get(host).push(units);
+  }
+
+  const before = options.before * MIN_MS;
+  const after = options.after * MIN_MS;
+  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
+  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+  const busy = await takenUnits(businessId, first, last, excludeBookingId);
 
   const feasible = [];
   for (const slot of slots) {
