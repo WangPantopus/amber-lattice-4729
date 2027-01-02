@@ -190,6 +190,9 @@ struct BusinessOrdersView: View {
                 guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
                 if !board || viewModel.tab.isApart {
                     withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
+                    // From a longer list, the first jump can end below the last ticket, before the new ones are measured.
+                    guard await (try? Task.sleep(for: .milliseconds(350))) != nil else { return }
+                    scroller.scrollTo(focused, anchor: .top)
                 }
                 guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
