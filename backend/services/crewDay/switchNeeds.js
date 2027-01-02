@@ -29,6 +29,14 @@ const tax = async () => {
   return { missing: when(typeof source.ask !== 'function' || typeof source.resolve !== 'function', 'The sales tax for this work can\'t be looked up yet, so no day of it can open.') };
 };
 
+const listed = (words) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]);
+/** The kinds of work that stay closed without the pilot's limits, and why: [text]. */
+function closedWithoutLimits() {
+  const closed = require('./packages').closedKinds();
+  const named = closed.filter((key) => key !== 'other').map((key) => require('./rules').SERVICES[key].label);
+  return [...when(named.length, `Closed: ${listed(named)}. Nobody can confirm here yet that a crew's insurance covers them.`), ...when(closed.includes('other'), 'Closed: "Something else", since it names no kind of work.')];
+}
+
 const LACKS = {
   // Its own reasons, gate by gate, and whatever else it says it lacks. While its switch is off it works out no gate, so that is done here from the same answers.
   paid_routes: async () => {
@@ -36,7 +44,7 @@ const LACKS = {
     const now = await paid.standing();
     const three = now.config.on ? now.gates : gates.all({ config: now.config, stopped: now.stopped, alarm: await require('./alarms').readiness(), product: await gates.product(),
       full: !now.config.missing.length && now.outstanding_cents >= now.ceiling_cents ? 'There is no room for more at risk.' : null, untold: lost.reason(await lost.unsettled()) });
-    const limits = require('./switches').RULES.in_pilot ? [...pilot.configured().missing, ...when(!require('./trials').allowed(), 'No trial is allowed yet (CREW_DAY_PILOT_STAGE).')] : [];
+    const limits = !pilot.setting.ended() ? [...pilot.configured().missing, ...when(!require('./trials').allowed(), 'No trial is allowed yet (CREW_DAY_PILOT_STAGE).')] : [];
     return { missing: [...await paid.lacks?.() || [], ...three.flatMap((gate) => [...gate.reasons, ...when(gate.no_new_day, gate.no_new_day)]), ...limits] };
   },
   alarms: async () => { const why = require('./alarms').lacks(); return { missing: when(why, why) }; },
@@ -52,7 +60,7 @@ const LACKS = {
   mixed_lengths: async () => ({ missing: when(!await require('./lengths').inDatabase(), 'The database doesn\'t count homes by their length yet.') }),
   package_driveways: tax,
   package_windows: tax,
-  package_yards: tax,
+  package_yards: async () => ({ missing: [...(await tax()).missing, ...when(require('./pilot').setting.ended(), 'Without the pilot\'s limits yard work stays closed: nobody can confirm here yet that a crew\'s insurance covers it.')] }),
   routes_at_once: async () => ({ missing: when(!await require('./busy').inDatabase(), 'The database doesn\'t know each worker\'s time yet (20261231130330).') }),
   calendar_sync: async () => require('./calendars').lacks(),
   season_plan: async () => {
@@ -76,4 +84,14 @@ async function of(key) {
   }
 }
 
-module.exports = { of };
+/** What stays closed or as it was once the pilot's limits end, for staff beside that setting: { partly, open_days }. `open_days` is null while the database doesn't say. */
+async function withoutLimits() {
+  const open = () => supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']).eq('pilot->>payout_rules', '1');
+  const [{ missing }, all, free] = await Promise.all([tax(), open(), open().eq('pilot->>no_limits', 'true')]);
+  const unread = all.error || free.error;
+  if (unread) logger.warn('crewDay.open_days_not_counted', { error: unread.message });
+  return { partly: ['Only gutter cleaning opens on the crew\'s own word for its sales tax.', `Pressure washing and window washing open only with the packages, where the crew confirms its insurance${missing.length ? ', and not yet: their sales tax can\'t be looked up' : ''}.`, ...closedWithoutLimits()],
+    open_days: unread ? null : { with_limits: all.count - free.count, without_limits: free.count } };
+}
+
+module.exports = { of, withoutLimits };

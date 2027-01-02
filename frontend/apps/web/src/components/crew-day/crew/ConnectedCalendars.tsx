@@ -7,12 +7,16 @@ import { apiError } from '@/components/money/money';
 import { isPerson, personOf } from '../lostTap';
 import { Busy, Card, Field, Problem, inputClass, quietButton, secondaryButton } from '../parts';
 
-// The currently available providers only support the local stand-in.
+// Where each of them asks for the permission, and the stand-in for tests on this very machine. Nobody is sent anywhere else.
+const SIGN_IN = {
+  google: { real: 'https://accounts.google.com/o/oauth2/v2/auth', test: '/google/o/oauth2/v2/auth' },
+  outlook: { real: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', test: '/outlook/common/oauth2/v2.0/authorize' },
+};
 function authorization(raw: string, provider: crewDays.CrewCalendarProvider) {
   const target = new URL(raw);
-  const paths = { google: '/google/o/oauth2/v2/auth', outlook: '/outlook/common/oauth2/v2.0/authorize' };
-  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)
-    || target.username || target.password || target.pathname !== paths[provider]) throw new Error('Calendar connection unavailable.');
+  const { real, test } = SIGN_IN[provider];
+  const standIn = target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname) && target.pathname === test;
+  if (target.username || target.password || !(standIn || target.origin + target.pathname === real)) throw new Error('Calendar connection unavailable.');
   return target.href;
 }
 
