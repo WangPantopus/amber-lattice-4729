@@ -120,7 +120,7 @@ export default function WalletBalanceCard({
           {(walletData?.waiting_for_tax_id_cents ?? 0) > 0 && (
             <p className="text-white text-xs font-medium mt-1" data-testid="wallet-tax-id">
               ${((walletData?.waiting_for_tax_id_cents ?? 0) / 100).toFixed(2)} of mail rewards is waiting for your tax ID on your
-              payout account. Everything else can be withdrawn.
+              payout account. Your other money doesn’t wait for it.
             </p>
           )}
           {walletData?.frozen && (
