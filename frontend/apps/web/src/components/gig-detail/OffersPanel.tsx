@@ -25,6 +25,8 @@ interface GigsOffersApiExt {
 }
 
 interface OffersPanelProps {
+  /** Whether an offer is there for the poster, once they are read. */
+  onWaiting?: (waiting: boolean) => void;
   actorId?: string;
   gigId: string;
   gigStatus: string;
@@ -53,6 +55,7 @@ function ScopedOffersPanel({
   refreshKey,
   compare = false,
   asked = null,
+  onWaiting,
 }: OffersPanelProps) {
   const router = useRouter();
   const mounted = useRef(true);
@@ -71,6 +74,8 @@ function ScopedOffersPanel({
   const [counterError, setCounterError] = useState<string | null>(null);
   const [sendingCounter, setSendingCounter] = useState(false);
   const counterPending = useRef(false);
+  const waiting = offers.some((offer) => offer.being_booked || ['pending', 'countered', 'pending_payment'].includes(offer.status || 'pending'));
+  useEffect(() => { onWaiting?.(waiting); }, [onWaiting, waiting]);
 
   useEffect(() => {
     if (!isOwner) return;
