@@ -94,6 +94,7 @@ const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it c
  * While no home's share is known (`working.all`) the day has no result: its words are empty, and its numbers say nothing.
  */
 function resultOf(day, rows, statement, costs, events = [], opens = false) {
+  const { neverPaid } = require('./statement');
   const estimate = statement.state.key === 'estimate';
   const net = statement.state.amount_cents;
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
@@ -108,16 +109,17 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const minutes = costs?.minutes ?? (opens ? worth.measured(rows, day) : null);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
-  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.not_on_route).length;
+  // Where the payments of all of them aren't coming, the homes the day had: never that it had none.
+  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.not_on_route && !h.not_coming).length || statement.homes.filter((h) => h.not_coming).length;
   const notes = [
-    estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
+    estimate ? ['Nothing is paid yet. These are estimates.', neverPaid(statement.homes)?.text].filter(Boolean).join(' ') : statement.open?.text,
     statement.delayed && (opens ? statement.delayed.text : require('./statement').waitsOnly(statement.delayed)),
     !estimate && statement.homes.some((h) => h.counted && h.refunded_cents > 0 && h.net_cents > 0 && h.tax_by !== 'pantopus') ? 'Homes that got part of their money back have sales tax inside that isn\'t taken off here.' : null,
     gone ? `${countText(gone, 'home', 'homes')} canceled after you confirmed.` : null,
   ].filter(Boolean);
   return {
     id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
-    homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
+    homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open?.homes && !statement.working && !statement.delayed,
     net_cents: net, tax_cents: tax, tax_note: taxed.length ? require('./workTax').note(taxed.map((h) => h.tax_by)) : null, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: unknown ? '' : signed(kept), working: statement.working,

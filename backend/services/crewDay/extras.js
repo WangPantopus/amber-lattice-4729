@@ -166,12 +166,18 @@ function foundFrom(booking, body) {
   return { description, minutes: minutesFrom(body.minutes), photo_paths: paths };
 }
 
+const NOT_NOW = 'Extra work can\'t be added right now. Nothing was added, and the agreed work stays as it is.';
 /** Extra work is a new paid commitment: both people at Pantopus have to be on duty for this day. */
 function mustBeCovered(day, booking) {
   if (!pilot.binds(day) || pilot.dutyStands(day, booking.service_date)) return;
   require('./checks').refused({ day, booking, gate: 'people' });
-  throw new CrewDayError(409, 'NEEDS_DUTY', 'Extra work can\'t be added right now. Nothing was added, and the agreed work stays as it is.');
+  throw new CrewDayError(409, 'NEEDS_DUTY', NOT_NOW);
 }
+
+/** What the original agreement needs first, at a home where work has begun: its own card holding. */
+const unsure = (b) => ON_ROUTE.includes(b.status) && Boolean(b.started_at) && (b.hold_state !== 'placed' || rules.lostMark(b));
+/** For whoever sets prices, in place of the form: that no extra work can be added right now. Null when it can. The same sentence for every reason: which one it is stays between the home and Pantopus. */
+const notNow = (booking, day) => (unsure(booking) || (pilot.binds(day) && !pilot.dutyStands(day, booking.service_date)) ? NOT_NOW : null);
 
 /** POST /homes/:id/extra { description, amount_cents, minutes?, photo_paths? }: more work, as a proposal that ends by itself. */
 async function propose(bookingId, userId, body = {}) {
@@ -182,11 +188,16 @@ async function propose(bookingId, userId, body = {}) {
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
   if (rules.stopped(booking)) throw new CrewDayError(409, 'STOPPED', 'Work is stopped at this home. Go on first, or agree with the household on what was done.');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
+  // Before anything that was typed is looked at, and with the answer that a day without anybody on duty gives. Its household hears nothing of it.
+  if (unsure(booking)) {
+    logger.info('crewDay.extra_not_added', { bookingId: booking.id, why: 'hold', hold_state: booking.hold_state });
+    throw new CrewDayError(409, 'NEEDS_DUTY', NOT_NOW);
+  }
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
   // Only of a card that nobody has asked yet. Whatever else is missing stays between the home and Pantopus.
-  if (rules.offRoute(booking) || (booking.hold_state !== 'placed' && (booking.hold_state || booking.started_at))) throw require('./sure').notOnRouteYet(booking);
+  if (rules.offRoute(booking) || (booking.hold_state !== 'placed' && booking.hold_state)) throw require('./sure').notOnRouteYet(booking);
   if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
@@ -202,7 +213,7 @@ async function propose(bookingId, userId, body = {}) {
     remind_at: answerIn > REMIND_AFTER ? at(REMIND_AFTER) : null };
   await lapse(booking, day);
   const before = booking.extra?.id || null;
-  const updated = await anew(booking, (now) => now === booking || (ON_ROUTE.includes(now.status) && (now.extra?.id || null) === before && now.extra?.status !== 'open' && now.price_cents === booking.price_cents && now.hold_state === 'placed' && !rules.stopped(now)),
+  const updated = await anew(booking, (now) => now === booking || (ON_ROUTE.includes(now.status) && (now.extra?.id || null) === before && now.extra?.status !== 'open' && now.price_cents === booking.price_cents && now.hold_state === 'placed' && !rules.lostMark(now) && !rules.stopped(now)),
     (now, asRead) => bookings.transition(now, ON_ROUTE, { extra: { ...kept(now.extra), ...(now.extra?.note && now.extra.note.at !== booking.extra?.note?.at ? { note: now.extra.note } : {}), ...extra } }, (q) => asRead(before ? q.eq('extra->>id', before).neq('extra->>status', 'open')
       : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents)));
   if (!updated) throw changed();
@@ -440,4 +451,4 @@ function inReport(booking, said) {
   return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
 }
 
-module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+module.exports = { notNow, inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
