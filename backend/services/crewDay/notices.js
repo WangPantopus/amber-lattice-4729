@@ -252,7 +252,7 @@ async function dayConfirmed(day, booking) {
     return;
   }
   if (rules.waitsForBank(booking)) {
-    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking. Nothing was charged.`, button: 'See your visit' });
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking.${rules.unknownCard(booking) ? ' Please don\'t try again yet.' : ' Nothing was charged.'}`, button: 'See your visit' });
     return;
   }
   // It goes ahead, but not yet for a home whose card was refused.
@@ -564,6 +564,8 @@ async function planners(day) {
 }
 /** A home isn't on the route yet: what to do meanwhile, and never why (./sure.js). The people who only work the route hear nothing. */
 async function homeNeedsCard(day, booking) {
+  // Where work began, or stopped, its page says so, and nobody is told anything else.
+  if (!booking || !rules.offRoute(booking)) return;
   await crew(day, { type: visit('home_not_yet'), title: 'A home isn\'t on the route yet', body: `${day.title}. ${require('./sure').keepsText(booking, day)}`, booking, push: false, to: await planners(day) });
 }
 async function homeReleasedForCard(day, booking) {

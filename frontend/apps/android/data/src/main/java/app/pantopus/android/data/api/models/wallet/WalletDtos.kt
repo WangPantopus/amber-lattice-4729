@@ -29,6 +29,8 @@ data class WalletDto(
     @Json(name = "lifetime_received") val lifetimeReceived: Long? = null,
     /** Still owed for a payment refunded or disputed after it reached the wallet; paid from the next earnings. */
     @Json(name = "owed_cents") val owedCents: Long? = null,
+    /** Mail rewards that stay until there is a tax ID on the payout account. Not in `balance`; the rest can be withdrawn. */
+    @Json(name = "waiting_for_tax_id_cents") val waitingForTaxIdCents: Long? = null,
 )
 
 // GET /api/wallet/transactions — backend/routes/wallet.js:124
