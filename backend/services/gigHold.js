@@ -114,11 +114,11 @@ function holdNote(gig, payment, { worker, other }, now = Date.now()) {
   // Before the start there is only something to say when the hold won't last.
   if (gig?.status !== 'assigned') return null;
   const again = againFrom(gig, payment, now);
-  if (again) {
-    return worker ? `The hold on ${other}’s card lasts until ${day}, before the work starts. We ask ${other} to hold the money again from ${dayOf(again)}, and we tell you if it isn’t held.`
-      : `The hold on your card lasts until ${day}, and the work is planned for ${dayOf(start(gig))}. You can hold ${dollars(payment.amount_total)} again from ${dayOf(again)}.`;
+  if (worker) {
+    return start(gig) > ends ? `The hold on ${other}’s card lasts until ${day}, before the work starts. We ask ${other} to hold the money again${again ? ` from ${dayOf(again)}` : ''}, and we tell you if it isn’t held.` : null;
   }
-  if (worker || !canRenew(gig, payment, now) || ends - start(gig) >= DAY_MS) return null;
+  if (again) return `The hold on your card lasts until ${day}, and the work is planned for ${dayOf(start(gig))}. You can hold ${dollars(payment.amount_total)} again from ${dayOf(again)}.`;
+  if (!canRenew(gig, payment, now) || ends - start(gig) >= DAY_MS) return null;
   return `The hold on your card lasts until ${day}, and the work hasn’t started. Renew it, so ${other} can be paid.`;
 }
 

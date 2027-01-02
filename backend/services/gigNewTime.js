@@ -61,18 +61,18 @@ const noteOf = async (order, gig) => (order.description && (await require('./blo
 /** What the poster reads before they send it: what stands meanwhile, and what a later time means for the money on their card. */
 const ruleOf = (old, hold) => `${old ? 'The time you agreed on stands until they say yes.' : 'It counts once they say yes.'}${hold
   ? ` The hold on your card lasts until ${hold.day}. If the new time is later, we ask you to hold ${hold.amount} again near the day.` : ''}`;
-/** The poster's card hold on this task, while it stands: when it ends, its last day and the amount in words. */
+/** The poster's card hold on this task, while it lasts: when it ends, its last day and the amount in words. */
 async function holdOf(gig) {
   if (!gig.payment_id) return null;
   const { data, error } = await db.from('Payment').select('payment_status, authorization_expires_at, amount_total').eq('id', gig.payment_id).maybeSingle();
   if (error) throw new Error(`The hold could not be read: ${error.message}`);
   const ends = holdEnds(data);
-  return ends && { ends, day: lastDay(ends), amount: dollars(data.amount_total) };
+  return ends > Date.now() ? { ends, day: lastDay(ends), amount: dollars(data.amount_total) } : null;
 }
 
-/** What the helper reads before they say yes to a day that the poster's card hold doesn't reach. */
+/** What the helper reads before they say yes to a day that the poster's card hold doesn't reach. Unread, the question is asked without it. */
 async function holdShort(gig, order, poster) {
-  const hold = await holdOf(gig);
+  const hold = await holdOf(gig).catch((err) => { logger.warn('A hold was not read for its helper', { gigId: gig.id, error: err.message }); return null; });
   return hold && Date.parse(order.proposed_start) > hold.ends
     ? ` The hold on ${poster}’s card lasts until ${hold.day}, before the new time. We ask ${poster} to hold the money again near it.` : '';
 }

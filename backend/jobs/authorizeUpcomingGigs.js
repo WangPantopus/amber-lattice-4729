@@ -60,7 +60,7 @@ async function holdOrCallOff() {
           logger.info('authorizeUpcomingGigs: authorized', { gigId: gig.id, paymentId: gig.payment_id });
         } else if (result.recoveryState === 'failed') {
           // Stripe made no payment. recover() has told both people.
-          refused += 1;
+          if (result.refused) refused += 1;
           justFailed.add(gig.id);
         } else if (result.recoveryState === 'action_required') {
           // Off-session auth failed — notify the requester
@@ -114,8 +114,8 @@ async function holdOrCallOff() {
       await alerting.sendAlert({
         severity: alerting.SEVERITY.WARNING,
         title: 'Stripe refused several card holds',
-        message: `Stripe refused ${refused} of ${gigsToAuthorize.length} card holds for tasks in one run without trying the cards. Check the Stripe account and its keys. These tasks are called off near their start unless their posters hold the money.`,
-        metadata: { refused, tried: gigsToAuthorize.length },
+        message: `Stripe refused ${refused} card holds for tasks in one run without trying the cards. Check the Stripe account. These tasks are called off near their start unless their posters hold the money.`,
+        metadata: { refused },
         dedup_key: 'task-holds-refused',
       }).catch((err) => logger.error('authorizeUpcomingGigs: alert failed', { error: err.message }));
     }
