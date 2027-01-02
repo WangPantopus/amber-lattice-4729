@@ -3048,10 +3048,12 @@ const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
 
 // Whether `what` happened went onto the staff's case of an account that Stripe
 // doesn't let us into any more. False for every other error, and for an account
-// that is none of ours: then the event has to come again.
+// that is none of ours: then the event has to come again. A key of ours that is
+// refused for everything throws: it says nothing about that account.
 async function ontoAccountCase(err, stripeAccountId, what) {
-  return stripeService.refusedAccount(err) && !(await stripeService.reachesAccount(stripeAccountId))
-    && require('../services/moneyCases').noteUnreadable(stripeAccountId, what);
+  if (!stripeService.refusedAccount(err) || await stripeService.reachesAccount(stripeAccountId)) return false;
+  await stripeService.checkOwnAccount();
+  return require('../services/moneyCases').noteUnreadable(stripeAccountId, what);
 }
 
 // A payment page that was open when the creator's account was closed to us can

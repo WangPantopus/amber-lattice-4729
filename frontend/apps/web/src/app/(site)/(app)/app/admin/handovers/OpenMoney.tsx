@@ -95,7 +95,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
         <ul className="mt-2 space-y-1 text-sm text-app-text" aria-label="Charges" data-testid="admin-money-charges">
           {row.charges.map((one) => (
             <li key={`${one.what}${one.id}`} className="break-words">
-              {CHARGE[one.what] ?? 'Charge'}{one.cents != null ? `: ${sum(one.cents, one.currency ?? 'usd')}` : ''}, {when(one.at)}{one.settled ? ' · looked at before' : ''}
+              {CHARGE[one.what] ?? 'Charge'}{one.cents != null ? `: ${sum(one.cents, one.currency ?? 'usd')}` : ''}, {when(one.at)}{one.settled ? ' · settled' : ''}
               <span className="block text-xs text-app-text-secondary">{[one.charge && `Charge ${one.charge}`, NUMBER[one.what] && `${NUMBER[one.what]} ${one.id}`, one.subscription && `Subscription ${one.subscription}`, one.customer && `Customer ${one.customer}`, `Account ${one.account}`].filter(Boolean).join(' · ')}</span>
             </li>
           ))}

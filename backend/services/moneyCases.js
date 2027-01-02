@@ -72,7 +72,7 @@ const CHARGE_NEXT = {
   refund_failed: 'Where the bank sent a refund back, the member didn’t get that money, and the creator still owes it to them.',
   payment: 'Where somebody paid and has no membership here, they paid on a page that was open before the account was closed to us. We can’t give it back or end it: the creator has to do both at Stripe.',
 };
-const chargesNext = (charges) => [CHARGES_NEXT, ...new Set(charges.filter((one) => !one.settled).map((one) => CHARGE_NEXT[one.what] || CHARGE_NEXT.went_back))].join(' ');
+const chargesNext = (charges) => [CHARGES_NEXT, ...new Set(unsettled(charges).map((one) => CHARGE_NEXT[one.what] || CHARGE_NEXT.went_back))].join(' ');
 const SOLD = {
   task: 'A task', tip: 'A tip', invoice: 'An invoice', pay_link: 'A payment link', invoice_tip: 'A tip on an invoice', booking: 'A booking', booking_deposit: 'A booking deposit', booking_tip: 'A tip on a booking', package: 'A package',
   plan_spot: 'A spot in a plan', plan_bill: 'A plan’s bill', plan_tip: 'A tip in a plan', catalog_order: 'A shop order', catalog_item: 'A shop item', gift_card: 'A gift card', marketplace_order: 'A Marketplace sale', dispatch: 'A request',
@@ -86,8 +86,9 @@ const same = (a, b) => Boolean(a) && Boolean(b) && String(a) === String(b);
 const parsed = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 const keyOf = (subject) => { const [, table, id, intent, intentId] = SUBJECT.exec(String(subject || '')) || []; return table || intent ? { table: table || intent, id: id || intentId } : null; };
 const logOf = (row) => { const { log } = parsed(row?.resolution); return Array.isArray(log) ? log : []; };
-/** The charges that were written down for an account, each once, the first one first. `settled`: somebody had resolved the case when a later one came. */
+/** The charges that were written down for an account, each once, the first one first. `settled`: when somebody resolved the case with it on it. */
 const chargesOf = (row) => { const { charges } = parsed(row?.description); return Array.isArray(charges) ? charges : []; };
+const unsettled = (charges) => charges.filter((one) => !one.settled);
 const latest = (...at) => at.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).pop() || null;
 
 // ── What is unresolved right now ───────────────────────────────
@@ -257,7 +258,8 @@ async function written(list) {
       if (request) out.set(row.subject, { ...ofPayment('refund_refused', request.payment, { since: note.since, cents: request.cents }), subject: row.subject, refund_id: request.provider_refund_id, written: true,
         owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed });
     } else if (note.kind === 'charge_unread' && key.table === 'account') {
-      out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, since: note.since, payee_id: note.payee_id });
+      // (Its sums are the charges' own. The row may still have one of a wallet.)
+      if (unsettled(chargesOf(row)).length) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: null, since: note.since, payee_id: note.payee_id });
     } else if (key.table === 'intent') {
       if (!known.has(key.id)) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, currency: note.currency, since: note.since, sold: null, payer_id: note.payer_id, payee_id: note.payee_id, gig_id: note.gig_id, intent_id: key.id });
     } else if (ofAPayment.includes(note.kind)) {
@@ -313,7 +315,7 @@ async function list({ adminId, find = null }, now = Date.now()) {
     const charges = chargesOf(row);
     const next = open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || (typeof kind.next === 'function' ? kind.next(problem) : kind.next) : null;
     return {
-      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem && charges.some((one) => !one.settled) ? [next, chargesNext(charges)].filter(Boolean).join(' ') : next,
+      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem && unsettled(charges).length ? [next, chargesNext(charges)].filter(Boolean).join(' ') : next,
       /** Open, and nothing is wrong any more; resolved, and our records still say the same. */
       cleared: open && !problem, still: !open && still, sold: what.sold || null, amount_cents: what.cents ?? null, currency: String(what.currency || 'usd').toLowerCase(), since: what.since || row?.created_at || null,
       payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null, charges,
@@ -356,12 +358,13 @@ async function ensure(subject, description) {
 }
 /**
  * Writes only on the row as it was read: the same state, person and end, and for an account the same number of charges. Null when somebody was faster. Whatever
- * is written, the charges that the row has stay on it.
+ * is written, the charges that the row has stay on it, each as `mark` makes it.
  */
-async function change(row, values) {
+async function change(row, values, mark = null) {
   const charges = chargesOf(row);
-  const { reported, reported_since } = parsed(row.description);
-  const kept = values.description && charges.length && !chargesOf(values).length ? { description: withCharges({ ...parsed(values.description), reported, reported_since }, charges) } : {};
+  const was = parsed(row.description);
+  const kept = charges.length && (mark || (values.description && !chargesOf(values).length))
+    ? { description: withCharges({ ...(values.description ? parsed(values.description) : was), reported: was.reported, reported_since: was.reported_since }, mark ? charges.map(mark) : charges) } : {};
   let query = db.from('GigIncident').update({ ...values, ...kept }).eq('id', row.id).eq('type', TYPE).eq('status', row.status);
   query = row.owner_user_id ? query.eq('owner_user_id', row.owner_user_id) : query.is('owner_user_id', null);
   query = row.resolved_at ? query.eq('resolved_at', row.resolved_at) : query.is('resolved_at', null);
@@ -418,19 +421,22 @@ async function resolve({ subject, adminId, note, kind, charges = 0 }) {
   if (row.status === 'open' && row.owner_user_id && !same(row.owner_user_id, adminId)) throw await nowWith(row);
   // One that came while they wrote: nobody has looked at it yet.
   if (chargesOf(row).length !== charges) throw fail('CHANGED', 'Another charge has come. Look at it again.');
-  const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'resolved', adminId, say) });
+  const at = new Date().toISOString();
+  const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: at, resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'resolved', adminId, say) },
+    (one) => ({ ...one, settled: one.settled || at }));
   if (done) return ended(done);
   const now = await rowOf(subject);
   if (again(now)) return ended(now);
   throw await nowWith(now);
 }
 
-/** It wasn't over after all: whoever says so has it. */
+/** It wasn't over after all: whoever says so has it. What was settled with it is open again, and what was settled before that isn't. */
 async function reopen({ subject, adminId }) {
   const row = await rowOf(subject);
   if (!row) throw fail('NOT_FOUND', 'This could not be found.', 404);
   if (row.status === 'open') { if (same(row.owner_user_id, adminId)) return row; throw await nowWith(row); }
-  const done = await change(row, { owner_user_id: adminId, status: 'open', resolved_at: null, resolved_by: null, resolution: step(row, 'reopened', adminId) });
+  const done = await change(row, { owner_user_id: adminId, status: 'open', resolved_at: null, resolved_by: null, resolution: step(row, 'reopened', adminId) },
+    ({ settled, ...one }) => (settled && Date.parse(settled) !== Date.parse(row.resolved_at) ? { ...one, settled } : one));
   if (done) return done;
   const now = await rowOf(subject);
   if (now?.status === 'open' && same(now.owner_user_id, adminId)) return now;
@@ -612,9 +618,9 @@ async function noteUnreadable(stripeAccountId, one) {
     if (known) return known.at === at ? news() : true;
     const open = row.status === 'open';
     const was = parsed(row.description);
-    const charges = [...chargesOf(row).map((kept) => (open ? kept : { ...kept, settled: true })), charge];
+    const charges = [...chargesOf(row), charge];
     // What is waited for now began with the first one that nobody has looked at.
-    const since = open && was.reported === 'charge_unread' ? was.reported_since : at;
+    const since = open && unsettled(chargesOf(row)).length ? was.reported_since : at;
     const description = withCharges({ ...first, ...was, reported: 'charge_unread', reported_since: since }, charges);
     if (await change(row, { description, ...(open ? {} : { status: 'open', owner_user_id: null, resolved_at: null, resolved_by: null }) })) return news();
   }
