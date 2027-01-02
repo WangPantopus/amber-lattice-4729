@@ -459,17 +459,11 @@ async function hold(gig) {
   await rpc('gig_request_not_held', { p_id: gig.id, p_why: said?.why || why });
   return load(gig.id, gig.user_id);
 }
-/** After the last yes: the hold, and what the two hear of it. `by`: who said it. */
-async function pay(gig, by) {
+/** After the last yes: the hold, and what the two hear of it. */
+async function pay(gig) {
   const now = gig.direct_invite_status === 'holding' ? await hold(gig) : gig;
-  const status = now.direct_invite_status;
-  if (status === 'accepted') {
-    // The helper hears it with the booking itself (materialize_paid_gig_acceptance).
-    await tell(now, 'poster', by === 'helper' ? 'booked' : 'held');
-    require('../liveCards').followTask(now.id, 'status-change');
-  } else if (status === 'unpaid') {
-    await Promise.all([tell(now, 'poster', 'unpaid'), tell(now, 'helper', 'unpaid_helper')]);
-  } else if (status === 'ended') await Promise.all([tell(now, 'poster', 'ended'), tell(now, 'helper', 'ended')]);
+  await say(now);
+  if (now.direct_invite_status === 'accepted') require('../liveCards').followTask(now.id, 'status-change');
   return now;
 }
 
@@ -518,14 +512,15 @@ async function answer(user, id, body) {
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
-    if (done.ended) await tell(done.request, helper ? 'poster' : 'helper', 'ended');
+    if (done.ended) await say(done.request, [[helper ? 'poster' : 'helper', 'ended']]);
     throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request: await view(done.request, user.id) } : undefined);
   }
-  if ('hold' in done) return { first: done.first, request: await view(await pay(done.request, helper ? 'helper' : 'poster'), user.id) };
-  if (done.first) {
+  if ('hold' in done) return { first: done.first, request: await view(await pay(done.request), user.id) };
+  if (done.first && moneyNews(done.request).length) await say(done.request);
+  else if (done.first) {
     await tell(done.request, helper ? 'poster' : 'helper', { yes: helper ? 'booked' : 'booked_helper', pay: 'booked_helper', no: helper ? 'declined' : 'passed', suggest: 'suggested', take_back: 'taken_back' }[body.answer]);
-    if (done.request.direct_invite_status === 'accepted') require('../liveCards').followTask(id, 'status-change');
   }
+  if (done.first && done.request.direct_invite_status === 'accepted') require('../liveCards').followTask(id, 'status-change');
   return { first: done.first, request: await view(done.request, user.id) };
 }
 
@@ -568,15 +563,55 @@ function noticeFor(gig, event, name) {
 async function tell(gig, side, event) {
   try {
     const [userId, otherId] = side === 'helper' ? [gig.preferred_helper_id, gig.user_id] : [gig.user_id, gig.preferred_helper_id];
-    if (!userId || (otherId && await isBlocked(userId, otherId))) return;
+    if (!userId || (otherId && await isBlocked(userId, otherId))) return true;
     const name = otherId ? await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId) : 'Your helper';
     const [title, body] = noticeFor(gig, event, name);
     await require('../notificationService').createNotification({ userId, type: 'gig_request', icon: '🗓️', title, body,
       link: ['booked', 'booked_helper', 'held'].includes(event) ? `/gigs/${gig.id}` : `/gigs/requests/${gig.id}`, metadata: { gig_request_id: gig.id, event },
-      idempotencyKey: `gig-request:${gig.id}:${gig.direct_invite_version}:${userId}` });
+      idempotencyKey: `gig-request:${gig.id}:${gig.direct_invite_version}:${userId}`, orThrow: true });
+    return true;
   } catch (err) {
     logger.warn('Somebody was not told about a private request', { requestId: gig.id, event, error: err.message });
+    return false;
   }
+}
+
+/** What the two hear of a request with a price once both had said yes, as it stands: [side, event] for each of them. */
+function moneyNews(gig) {
+  const { last, later, unpaid } = gig.direct_invite_details || {};
+  const both = (poster, helper = poster) => [['poster', poster], ['helper', helper]];
+  if (!(Number(gig.price) > 0)) return [];
+  if (gig.direct_invite_status === 'unpaid') return both('unpaid', 'unpaid_helper');
+  if (gig.direct_invite_status === 'ended' && unpaid) return both('ended');
+  if (gig.direct_invite_status === 'expired' && unpaid) return both('not_paid', 'not_paid_helper');
+  if (gig.direct_invite_status !== 'accepted' || gig.status !== 'assigned') return [];
+  // Whoever said the last yes reads it on their screen. With the money held at once, the helper hears it with the booking itself (materialize_paid_gig_acceptance).
+  if (last?.by === 'helper') return [['poster', 'booked']];
+  return later ? [['helper', 'booked_helper']] : [['poster', 'held']];
+}
+/** Tells them, and then notes on the request that they were told: a server that stops in between is followed by `sayAgain`, and the key of a notice keeps it to one. */
+async function say(gig, news = moneyNews(gig)) {
+  const heard = await Promise.all(news.map(([side, event]) => tell(gig, side, event)));
+  if (!news.length || !heard.every(Boolean)) return;
+  // Only if nothing has happened to it since it was read. Otherwise the next round looks again.
+  const { error } = await db.from('Gig').update({ direct_invite_details: { ...gig.direct_invite_details, told: gig.direct_invite_version } })
+    .eq('id', gig.id).eq('direct_invite_version', gig.direct_invite_version).eq('updated_at', gig.updated_at);
+  if (error) logger.warn('book_again.told_not_noted', { requestId: gig.id, error: error.message });
+}
+/** Whoever was to hear about the money and wasn't told, as the server stopped right after the step. Only what still stands is said. */
+async function sayAgain() {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const { data, error } = await db.from('Gig').select('id, user_id, status, price, direct_invite_status, direct_invite_version, direct_invite_details').gt('direct_invite_version', 0).gt('price', 0)
+    .in('direct_invite_status', ['unpaid', 'accepted', 'ended', 'expired']).gt('updated_at', ago(DAY_MS)).lt('updated_at', ago(STALE_MS)).order('updated_at', { ascending: false }).limit(500);
+  if (error) throw unread('notices', error);
+  const untold = (gig) => gig.direct_invite_details?.told !== gig.direct_invite_version && moneyNews(gig).length > 0;
+  let told = 0;
+  for (const seen of data.filter(untold).slice(0, 50)) {
+    // Read once more right before: the poster may have paid again since.
+    const now = await load(seen.id, seen.user_id).catch(() => null);
+    if (now && now.direct_invite_version === seen.direct_invite_version && untold(now)) { await say(now); told += 1; }
+  }
+  return told;
 }
 
 /** What the clock does: a request that nobody answered in time is over, and whoever waited for the answer reads it. */
@@ -584,8 +619,8 @@ async function sweep() {
   const rows = await rpc('end_gig_requests', { p_limit: 100 });
   for (const { request, waited_for: waited } of rows || []) {
     // Somebody's account is gone: whoever is left reads it.
-    if (request.direct_invite_status === 'ended') await tell(request, 'poster', 'ended');
-    else if (waited === 'money') await Promise.all([tell(request, 'poster', 'not_paid'), tell(request, 'helper', 'not_paid_helper')]);
+    if (request.direct_invite_status === 'ended') await say(request, [['poster', 'ended']]);
+    else if (waited === 'money') await say(request);
     else await tell(request, waited === 'helper' ? 'poster' : 'helper', waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
   }
   // A hold that was begun and not finished: the bank's answer decides, as it does for a page that was closed.
@@ -593,9 +628,10 @@ async function sweep() {
   if (error) throw unread('holds', error);
   for (const gig of stuck || []) {
     // One bank question after the other.
-    await pay(gig, gig.direct_invite_details?.last?.by || 'helper').catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
+    await pay(gig).catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
   }
-  return { ended: rows?.length || 0, held: stuck?.length || 0 };
+  const told = await sayAgain();
+  return { ended: rows?.length || 0, held: stuck?.length || 0, ...(told ? { told } : {}) };
 }
 
 // ─── Every other door ──────────────────────────────────────────────────────
