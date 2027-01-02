@@ -624,19 +624,22 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
  * a day), or with `why` when nothing more is sent by itself: 'unknown' (Stripe never said what became of it) or 'made_since' (somebody refunded at Stripe meanwhile).
  * `task`: it is part of calling off a task, which ends only with our own refund: then one made at Stripe instead is no way out, and staff can't close it.
  */
-async function notifyRefundNotThrough({ request, payment, tries, refused, why = null, task = false }) {
+async function notifyRefundNotThrough({ request, payment, tries, refused, why = null, task = false, part = null }) {
   const to = await recipients();
   if (!to.length) return false;
   const what = request.operation === 'release' ? 'Letting go of a card hold' : 'A refund';
   const amount = `$${(request.amount_cents / 100).toFixed(2)}`;
   const release = request.operation === 'release';
   const page = `${appBaseUrl()}/app/admin/handovers?money=${encodeURIComponent(`refund:${request.id}`)}`;
+  const sum = (cents) => `$${(cents / 100).toFixed(2)}`;
   const words = [
-    why === 'made_since' ? `A refund of ${amount} was not sent: another refund of the same payment was made at Stripe after this one was asked for. Nothing more is sent by itself.`
+    part ? `A refund of ${amount} was still open when the customer’s bank took ${sum(part.tookCents)} of this payment in a dispute. The customer has that, and ${part.missingCents ? `${sum(part.missingCents)} is still missing` : 'the rest was given back at Stripe'}. Nothing more is sent by itself.`
+      : why === 'made_since' ? `A refund of ${amount} was not sent: another refund of the same payment was made at Stripe after this one was asked for. Nothing more is sent by itself.`
       : why ? `${what} of ${amount} did not go through: Stripe never said what became of it, and shows nothing of it. Nothing more is sent by itself.`
         : `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
     `Until this is settled, the payment stays on "refund pending"${release ? '.' : task ? ', and the task isn’t called off yet.' : ', and whoever sold it is not paid what is left of it.'}`,
     release ? 'Look at the payment at Stripe to see why. If you let the hold go there, Pantopus sees that by itself.'
+      : part ? `${part.missingCents ? `Give the ${sum(part.missingCents)} back at Stripe. Then close` : 'Close'} this refund here:`
       : task ? `This refund is part of calling off a task. ${why === 'made_since' ? 'Please don’t give back any more at Stripe' : 'Please don’t give it back at Stripe'}: the task ends only with our own refund. ${why ? 'Whoever' : 'If it still doesn’t go through, whoever'} looks after Pantopus’s code finishes it together with the task. Take it here, and give them the numbers below:`
       : why === 'made_since' ? 'Look at the payment at Stripe. If that refund takes the place of this one, close this one here:'
         : `Look at the payment at Stripe to see why. If the money is still owed, you can give it back there: Pantopus sees that${why ? '' : ' before its next try'} and sends nothing. Then close this refund here${why ? ', a day after our last try at the earliest (Stripe may still finish it until then)' : ''}:`,
