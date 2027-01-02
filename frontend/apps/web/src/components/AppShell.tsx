@@ -1165,7 +1165,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
           )}
         </div>
       ) : null}
-      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
+      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat') && currentPath !== ASSISTANT_PATH} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
       {extras && <>
       {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
@@ -1237,7 +1237,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   const onHomes = currentPath === '/app/homes' || currentPath === '/app/homes/new';
   const onBusinesses = currentPath === '/app/businesses' || currentPath === '/app/businesses/new' || currentPath === '/app/business/new';
   // More (R3): what the spec doesn't name keeps its gate, collapsed until opened or until one of its pages is open.
-  const extrasOpen = (phone && currentPath.startsWith('/app/chat')) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
+  const extrasOpen = (phone && currentPath.startsWith('/app/chat') && currentPath !== ASSISTANT_PATH) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
   const inMore = rows.isMyPostsRoute || rows.isIdentityRoute || extrasOpen;
   const [moreOpen, setMoreOpen] = useState(inMore);
   useEffect(() => { if (inMore) setMoreOpen(true); }, [inMore]);
