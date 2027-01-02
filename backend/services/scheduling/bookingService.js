@@ -994,9 +994,9 @@ async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
   // Never answered, and its time is over: the business can't say yes any more (approveBooking), so nothing stands at that price.
   if (requested && Date.parse(booking.end_at) <= Date.now()) throw termsChanged();
   const said = unpaid
-    ? `The price changed since. This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
+    ? `The price has changed since. This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
     : requested ? `The price has changed since. You already asked for this time at ${sum}, the price you agreed to.`
-      : `The price changed since. This time is already yours at ${sum}, the price you agreed to.`;
+      : `The price has changed since. This time is already yours at ${sum}, the price you agreed to.`;
   const err = new BookingError(said, 409, 'BOOKED_AT_AGREED_PRICE');
   err.theirs = { state: unpaid ? 'held' : requested ? 'requested' : 'booked', ...await wayTo() };
   throw err;
