@@ -128,7 +128,7 @@ private fun ReserveSheet(
         "crewDay.reserve",
         foot = {
             if (today != null) TodayHold(today) else quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
-            CrewDayProblem(problem ?: missing.takeIf { asked })
+            CrewDayProblem(missing.takeIf { asked } ?: problem)
             CrewDayButton(
                 button,
                 {
@@ -283,7 +283,7 @@ private fun CardYesSheet(
                 enabled = !asking,
             )
         } else if (!waits) {
-            CrewDayQuiet("Nothing is held or charged yet. You say yes in the next step.")
+            CrewDayQuiet("This card isn't used until you say yes in the next step.")
         }
     }
 }
