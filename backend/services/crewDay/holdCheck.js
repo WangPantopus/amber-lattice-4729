@@ -13,6 +13,7 @@
  */
 
 const { finder, at, real, m, sum, newest } = require('./reconcile');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Our own record says that the money was taken. */
@@ -22,7 +23,7 @@ const OVER = ['canceled', 'authorization_failed'];
 const WORKED = ['done', 'payment_failed', 'paid', 'refunded'];
 const YES_AGAIN = 'The home has to confirm its card again before the crew comes.';
 
-const took = (p) => Boolean(p.captured_at) || TOOK.includes(p.payment_status);
+const took = (p) => Boolean(p.captured_at) || (TOOK.includes(p.payment_status) && !isHoldGoingBack(p));
 /** Money taken by this payment is no charge for the work: before the work is done, or, as long as our own record doesn't say it was taken, for a hold the visit remembers as lost or as its own no longer. */
 function astray(booking, payment) {
   if (!WORKED.includes(booking.status)) return true;
@@ -42,7 +43,7 @@ function standOf(p, bank, leaves = false) {
   const nothing = { held: 0, moving: 0, taken: 0, not_known: 0 };
   const total = real(p.amount_total);
   if (took(p)) return { ...nothing, taken: Math.max(0, total - (p.refunded_amount || 0)) };
-  const asked = leaves || ['authorized', 'capture_pending'].includes(p.payment_status);
+  const asked = leaves || isHoldGoingBack(p) || ['authorized', 'capture_pending'].includes(p.payment_status);
   if (bank === undefined) return { ...nothing, [p.payment_status === 'capture_pending' ? 'moving' : 'held']: asked ? total : 0 };
   const state = bank?.intent_status || (bank?.captured > 0 ? 'succeeded' : null);
   if (!state) return { ...nothing, not_known: asked ? total : 0 };

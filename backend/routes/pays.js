@@ -18,7 +18,7 @@ const validate = require('../middleware/validate');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
 const logger = require('../utils/logger');
-const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
+const { PAYMENT_STATES, isHoldGoingBack } = require('../stripe/paymentStateMachine');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
 const { loadChatPeople, chatPersonRow } = require('../services/chatPeople');
 const { itemsOn } = require('../services/deals/switches');
@@ -115,7 +115,7 @@ const AGGREGATE_SPENDING_LIMIT = 10000;
 async function aggregateSpending(userId, startDate = null, endDate = null) {
   let query = supabaseAdmin
     .from('Payment')
-    .select('amount_total, refunded_amount, payment_status, created_at, metadata')
+    .select('amount_total, refunded_amount, payment_status, captured_at, created_at, metadata')
     .eq('payer_id', userId)
     .order('created_at', { ascending: false })
     .limit(AGGREGATE_SPENDING_LIMIT);
@@ -138,7 +138,7 @@ async function aggregateSpending(userId, startDate = null, endDate = null) {
 
   for (const row of (rows || [])) {
     const status = String(row?.payment_status || '');
-    if (!SPENDING_PAID_STATUSES.has(status)) continue;
+    if (!SPENDING_PAID_STATUSES.has(status) || isHoldGoingBack(row)) continue;
     // A charged poster-fault fee spent only the captured fee, not the authorized amount.
     const amount = capturedFeeCents(row) ?? (Number(row?.amount_total || 0) || 0);
     const refunded = Number(row?.refunded_amount || 0) || 0;

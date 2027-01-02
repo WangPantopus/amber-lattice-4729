@@ -16,6 +16,8 @@ struct ChatQuoteCardView: View {
     let row: ChatQuoteCardRow
     /// The whole quote: every line, the note, the deposit.
     let onOpen: @MainActor () -> Void
+    /// Whether accepting may go on from here: the card doesn't show the quote's note.
+    let termsAreRead: @MainActor () async -> Bool
     let onAction: @MainActor (BusinessQuoteAction) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -56,7 +58,13 @@ struct ChatQuoteCardView: View {
             .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
             .accessibilityIdentifier("chatQuoteCard.open")
             if QuoteButtons.hasAny(card, problem: row.problem) {
-                QuoteButtons(card: card, isBusy: row.isBusy, problem: row.problem, onAction: onAction)
+                QuoteButtons(
+                    card: card,
+                    isBusy: row.isBusy,
+                    problem: row.problem,
+                    termsAreRead: termsAreRead,
+                    onAction: onAction
+                )
             }
         }
         .padding(Spacing.s3)

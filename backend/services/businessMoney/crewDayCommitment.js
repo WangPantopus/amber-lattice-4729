@@ -128,20 +128,19 @@ function lineOf(visit, bill) {
   return own.includes(bill) ? `home:${visit.id}` : null;
 }
 
-/** One check. Answers the mark, or OTHERS where the database wrote nothing because another visit moved meanwhile. */
-async function once({ key, target, attemptId, updatedAt, quoteNo, extraId, charge, first }) {
+// The moment that everything is judged at, and what the lock compares later.
+async function readInputs() {
   const inputs = await rpc('crew_day_commitment_inputs');
   const now = Date.parse(inputs.at);
   if (!Number.isFinite(now) || !inputs.revision || !whole(inputs.unmatched)) throw unsure('unread');
+  return { inputs, now };
+}
 
-  // After the revision, so that a day that changes hands meanwhile is noticed
-  // by it. No later try may see another visit, day or crew than the first.
-  const visit = await visitOf(target);
-  if (visit.updatedAt !== updatedAt) throw changed('changed');
-  const same = one => one.updatedAt === visit.updatedAt && one.dayAt === visit.dayAt && one.owner === visit.owner;
-  if (first.visit && !same(first.visit)) throw changed('changed');
-  first.visit = visit;
-
+/**
+ * All that is asked before the lock: whether these charges of this crew, each with its extra, still fit together. One with the `key` of a charge of this crew
+ * that counts already takes its place: only what it is more than that one is asked for. Without a charge: whether any room is left. Writes nothing. `key`: the home or extra that wants in, which mustn't count already. Answers what the lock needs.
+ */
+async function mustFit({ inputs, now, owner, charges, key = null }) {
   // Use the same payments, loss review, dispatches and open claims as the
   // operator view. The lock checks their revision after this multi-page read.
   const { standing } = require('../crewDay/paidRoutes');
@@ -155,11 +154,30 @@ async function once({ key, target, attemptId, updatedAt, quoteNo, extraId, charg
     || ceiling !== commitment.ceiling(config) || !config.funding.good_until
     || counted.some(row => !whole(row.risk_cents) || !whole(row.cents) || row.risk_cents !== commitment.atRisk(row, config))
     || counted.reduce((sum, row) => sum + row.risk_cents, 0) !== outstanding) throw unsure('unread');
-  if (counted.some(row => row.key === key)) throw changed('changed');
+  if (key && counted.some(row => row.key === key)) throw changed('changed');
   await checkUnmatched(inputs, state);
-  const limit = effectiveCeiling(visit.owner, state);
-  const added = commitment.atRisk(charge, config);
-  if (!whole(added) || added > limit - outstanding) throw closed('room');
+  const limit = effectiveCeiling(owner, state);
+  const added = charges.reduce((sum, charge) => {
+    const there = charge.key ? counted.filter(row => row.key === charge.key && row.business_user_id === owner) : [];
+    return sum + (there.length === 1 ? Math.max(0, charge.cents - there[0].cents) : commitment.atRisk(charge, config));
+  }, 0);
+  if (!whole(added) || (charges.length ? added > 0 && added > limit - outstanding : limit <= outstanding)) throw closed('room');
+  return { config, outstanding, limit };
+}
+
+/** One check. Answers the mark, or OTHERS where the database wrote nothing because another visit moved meanwhile. */
+async function once({ key, target, attemptId, updatedAt, quoteNo, extraId, charge, first }) {
+  const { inputs, now } = await readInputs();
+
+  // After the revision, so that a day that changes hands meanwhile is noticed
+  // by it. No later try may see another visit, day or crew than the first.
+  const visit = await visitOf(target);
+  if (visit.updatedAt !== updatedAt) throw changed('changed');
+  const same = one => one.updatedAt === visit.updatedAt && one.dayAt === visit.dayAt && one.owner === visit.owner;
+  if (first.visit && !same(first.visit)) throw changed('changed');
+  first.visit = visit;
+
+  const { config, outstanding, limit } = await mustFit({ inputs, now, owner: visit.owner, charges: [charge], key });
 
   const result = await rpc('check_crew_day_commitment', {
     p_booking: target, p_updated_at: updatedAt, p_quote: quoteNo ?? null, p_extra: extraId ?? null,
@@ -208,4 +226,28 @@ async function checkCommitment({ key, target, attemptId, expectedVersion, charge
   }
 }
 
-module.exports = { checkCommitment };
+/**
+ * Before a day opens: whether these charges, { cents } each, would find room with this crew now. The same questions as for a home that books, without
+ * a visit, a mark or a claim. It keeps no room and promises none: each home still goes through checkCommitment. Without charges: whether any is left.
+ *
+ * For a visit that counts already and whose sales tax changed, at the same price before tax: { key: 'home:<id>', cents: its new total }. Ask only when that
+ * total is higher, right before it is written: one that is the same or lower puts nothing more at risk. Dearer work or an extra asks for its own room
+ * through checkCommitment, with a claim. Nothing is kept here, so if another home books in the same moment the limit can be over by this one rise.
+ * That is accepted: the next booking counts anew.
+ *
+ * Answers true, or throws PAID_ROUTES_PAUSED with the same `reason`, or HOLD_UNSURE where something can't be read.
+ */
+async function mayCommit({ businessUserId, charges = [] }) {
+  if (!businessUserId || !Array.isArray(charges) || charges.some(one => !whole(one?.cents) || !one.cents)
+    || new Set(charges.map(one => one.key).filter(Boolean)).size !== charges.filter(one => one.key).length) throw unsure('unread');
+  if (!commitment.configured().on) throw closed('switch');
+  try {
+    await mustFit({ ...await readInputs(), owner: businessUserId, charges });
+    return true;
+  } catch (error) {
+    if (error instanceof CrewDayError && ['PAID_ROUTES_PAUSED', 'HOLD_UNSURE'].includes(error.code)) throw error;
+    throw unsure('unread');
+  }
+}
+
+module.exports = { checkCommitment, mayCommit };

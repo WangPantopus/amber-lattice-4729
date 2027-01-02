@@ -18,6 +18,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { capturedFeeCents } = require('../../stripe/gigPaymentProof');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const { payeeKeeps } = require('../walletSettlementService');
 const returnedRefunds = require('../returnedRefunds');
 
@@ -50,8 +51,8 @@ function takenBetween({ from, to }) {
   ].join(',');
 }
 
-const paymentsOf = (side, userId, span) => readAllRows((a, b) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS, { count: 'exact' })
-  .eq(side, userId).in('payment_status', TAKEN).or(takenBetween(span)).order('id').range(a, b));
+const paymentsOf = async (side, userId, span) => (await readAllRows((a, b) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS, { count: 'exact' })
+  .eq(side, userId).in('payment_status', TAKEN).or(takenBetween(span)).order('id').range(a, b))).filter((p) => !isHoldGoingBack(p));
 
 /** What a payment was for: one of the kinds named in moneyPage.js. */
 function kindOf(p) {
@@ -85,9 +86,9 @@ async function settledInPerson(side, userId, span) {
   // On a "looking for" listing its owner is the one who pays, though the row calls them the seller.
   const offers = (await Promise.all([read(side, false), read(other, true)])).flat();
   if (!offers.length) return 0;
-  const paid = await readByIds(offers.map((o) => o.id), (some) => supabaseAdmin.from('Payment').select('offer_id:metadata->>offer_id')
+  const paid = await readByIds(offers.map((o) => o.id), (some) => supabaseAdmin.from('Payment').select('offer_id:metadata->>offer_id, payment_status, captured_at')
     .in('metadata->>offer_id', some).in('payment_status', TAKEN).or(`payer_id.eq.${userId},payee_id.eq.${userId}`));
-  const byCard = new Set(paid.map((p) => p.offer_id));
+  const byCard = new Set(paid.filter((p) => !isHoldGoingBack(p)).map((p) => p.offer_id));
   return sum(offers.filter((o) => !byCard.has(o.id)), (o) => cents(o.amount));
 }
 

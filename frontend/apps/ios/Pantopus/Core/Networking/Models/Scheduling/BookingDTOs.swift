@@ -312,10 +312,12 @@ public struct BookingReasonRequest: Encodable, Sendable {
     public var reason: String?
     /// Cancel on a quote's visit: `unschedule` (the job stays on) or `cancel_job`. Left out everywhere else.
     public var intent: String?
+    public var reviewed: ReviewedBooking?
 
-    public init(reason: String? = nil, intent: String? = nil) {
+    public init(reason: String? = nil, intent: String? = nil, reviewed: ReviewedBooking? = nil) {
         self.reason = reason
         self.intent = intent
+        self.reviewed = reviewed
     }
 }
 
@@ -414,17 +416,19 @@ public struct RescheduleBookingRequest: Encodable, Sendable {
     public let startAt: String
     public var hostUserId: String?
     public var reason: String?
+    public var reviewed: ReviewedBooking?
 
     enum CodingKeys: String, CodingKey {
         case startAt = "start_at"
         case hostUserId = "host_user_id"
-        case reason
+        case reason, reviewed
     }
 
-    public init(startAt: String, hostUserId: String? = nil, reason: String? = nil) {
+    public init(startAt: String, hostUserId: String? = nil, reason: String? = nil, reviewed: ReviewedBooking? = nil) {
         self.startAt = startAt
         self.hostUserId = hostUserId
         self.reason = reason
+        self.reviewed = reviewed
     }
 }
 
@@ -448,15 +452,17 @@ public struct ProposeRescheduleRequest: Encodable, Sendable {
 public struct ReassignBookingRequest: Encodable, Sendable {
     public let hostUserId: String
     public var reason: String?
+    public var reviewed: ReviewedBooking?
 
     enum CodingKeys: String, CodingKey {
         case hostUserId = "host_user_id"
-        case reason
+        case reason, reviewed
     }
 
-    public init(hostUserId: String, reason: String? = nil) {
+    public init(hostUserId: String, reason: String? = nil, reviewed: ReviewedBooking? = nil) {
         self.hostUserId = hostUserId
         self.reason = reason
+        self.reviewed = reviewed
     }
 }
 

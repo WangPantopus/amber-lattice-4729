@@ -302,7 +302,7 @@ final class BookingsInboxViewModel {
         if pendingCount > 0 { pendingCount -= 1 }
         openedIsAnswered(booking.id)
         do {
-            _ = try await actions.approve(id: booking.id)
+            _ = try await actions.approve(id: booking.id, reviewed: ReviewedBooking(booking))
             rowIsAnswered(booking, after: snapshot)
         } catch {
             // Its row and the message push the others down: a tap on its way would land on someone else's Approve.

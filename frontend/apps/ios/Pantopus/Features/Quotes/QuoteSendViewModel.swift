@@ -77,6 +77,8 @@ final class QuoteSendViewModel: Identifiable {
     var taxText = ""
     var note = ""
     var visits: QuoteVisitTerms?
+    /// What the finished quote this one follows offered, in words.
+    var offered: String?
     var startAt: Date
     /// Minutes; nil for no set length.
     var duration: Int?
@@ -203,10 +205,7 @@ final class QuoteSendViewModel: Identifiable {
             duration = change.durationMin
             extras.insert(.when)
         }
-        if let words = change.note, !words.isEmpty {
-            note = words
-            extras.insert(.note)
-        }
+        fill(note: change.note)
         if let last = QuoteTime.day(change.expiresAt, in: timeZone) {
             goodUntil = last
             extras.insert(.goodUntil)

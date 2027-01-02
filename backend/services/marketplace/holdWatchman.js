@@ -15,6 +15,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { getStripeClient } = require('../../stripe/getStripeClient');
 const { assertIntentBinding } = require('../../stripe/gigPaymentProof');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const notificationService = require('../notificationService');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 
@@ -32,6 +33,7 @@ const CLOCKS = MINUTE;
 const LOOK_BACK = 45 * 24 * HOUR;
 const LIVE = new Set(['authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed']);
 const CHARGED = new Set([...LIVE].filter((status) => status !== 'authorized' && status !== 'capture_pending'));
+const isCharged = (payment) => CHARGED.has(payment.payment_status) && !isHoldGoingBack(payment);
 
 // Why, for the founder. Never for the buyer or the seller, who read less.
 const FAULTS = {
@@ -179,7 +181,7 @@ function faultsOf({ payment, attempt, watch, offer, limits, all, automatic, paus
   if (payment.payment_status !== 'canceled' && !payment.metadata?.buyer_confirmed_at && !offer?.handover?.received_at && now - (Number.isFinite(leaving) ? leaving : held) > GONE_WITHIN) { if (!mayStay) found.push('STAYED'); else if (!longEnough) found.push('TOO_SHORT'); }
   // Its attempt was closed, and the money counts as free.
   if (LIVE.has(payment.payment_status) && attempt.reservation_state === 'released' && attempt.processor_payment_state === 'released' && now - held > GONE_WITHIN) found.push('CLOSED');
-  if (CHARGED.has(payment.payment_status) && !payment.metadata?.buyer_confirmed_at) found.push('NO_YES');
+  if (isCharged(payment) && !payment.metadata?.buyer_confirmed_at) found.push('NO_YES');
 
   const person = { ...payer, id: payment.payer_id };
   if (wasOff(limits, person, sent) || wasOver(limits, person, ms(watch.created_at), sent)) found.push('OFF');
@@ -482,7 +484,7 @@ async function finishStop(payment, { offer, link, why }) {
       || final.payer_id !== payment.payer_id || final.payee_id !== payment.payee_id || final.amount_total !== payment.amount_total
       || !sameLink(link, await itemLink(final))) return unresolved(payment);
   const gone = ['canceled', 'failed', 'refunded_full'].includes(final.payment_status);
-  if ((goes && !gone) || (!gone && !done.person && !CHARGED.has(final.payment_status))) return unresolved(payment);
+  if ((goes && !gone) || (!gone && !done.person && !isCharged(final))) return unresolved(payment);
   // Whoever comes this far says it, and not only who came first, who may have been stopped on the way: nobody is told twice, by the key of each notice. It is settled only once both are saved.
   if (!link.fault && offer) {
     const fresh = await currentOffer(final);
@@ -490,7 +492,7 @@ async function finishStop(payment, { offer, link, why }) {
     offer = fresh;
     const [{ title = 'your item' } = {}] = await rows(supabaseAdmin.from('Listing').select('title').eq('id', offer.listing_id), 'Listing');
     const money = `$${(payment.amount_total / 100).toFixed(2).replace('.00', '')}`;
-    const charged = CHARGED.has(final.payment_status);
+    const charged = isCharged(final);
     await tell(offer.buyer_id, offer, { key: `hold-watchman:${payment.id}:buyer`, title: `Our mistake: ${title}`, body: gone ? `I held ${money} on your card in a way you hadn’t allowed. It’s let go, and ${final.payment_status === 'refunded_full' ? 'your money came back' : 'you aren’t charged'}. I’ve stopped buying by myself.${isLaunchFeatureEnabled('marketplace') ? ' You can still reserve it yourself.' : ''}`
       : `I held ${money} on your card in a way you hadn’t allowed. A person at Pantopus looks at it now. ${charged ? 'You were charged when you confirmed it.' : 'You haven’t been charged.'}` });
     if ((goes || final.metadata.hold_stop_release === true) && final.payment_status === 'canceled') await tell(offer.seller_id, offer, { key: `hold-watchman:${payment.id}:seller`, title: `The card hold has ended: ${title}`, body: `Nothing was paid. Don’t prepare it or hand it over yet.${isLaunchFeatureEnabled('marketplace') ? ' We’ve asked the buyer to reserve it again.' : ''}` });

@@ -1382,16 +1382,25 @@ export interface AssistantCounts {
   failed: number; timed_out: number; unreadable: number; not_done: number;
   model_declined: number; paused: number; limit: number; halted: number; fewer: number; cases: number;
   tokens_per_action: number | null; dollars_per_action: number | null;
+  /** Approved cards that can be changed: changed first, as they were shown, and those nobody can tell it of. Null, or left out by an older server: not counted in that week. */
+  edited?: number | null; as_shown?: number | null; edit_unknown?: number | null;
+  /** The same card, word for word, shown to the same person once more in that week. */
+  shown_again?: number | null;
 }
+/** Notices sent by themselves. Null: not counted in that week. */
+export type AssistantNoticeCell = number | { few: true } | null;
+export interface AssistantNotices { total: AssistantNoticeCell; total_of: number; weeks: AssistantNoticeCell[] }
 export type AssistantCell = AssistantCounts | { few: true; unread?: undefined } | { unread: true; few?: undefined };
 export interface AssistantScorecard {
   min_distinct_people: number;
   time_zone: string;
   /** The Monday each week begins on, the newest first. Every `weeks` below is in this order. */
   weeks: string[];
-  /** `total_of`: how many of the weeks are in the total. A week that isn't shown isn't in it. */
-  all: { total: AssistantCell; total_of: number; weeks: AssistantCell[] };
-  products: { key: string; label: string; total: AssistantCell; total_of: number; weeks: AssistantCell[] }[];
+  /** `total_of`: how many of the weeks are in the total. A week that isn't shown isn't in it. `since_of`: how many of those have the newer counts. */
+  all: { total: AssistantCell; total_of: number; since_of?: number; weeks: AssistantCell[] };
+  products: { key: string; label: string; total: AssistantCell; total_of: number; since_of?: number; weeks: AssistantCell[] }[];
+  /** Left out by an older server. */
+  notices?: { all: AssistantNotices; products: (AssistantNotices & { key: string; label: string })[] };
   prices_from: string;
   not_measured: { what: string; why: string }[];
 }

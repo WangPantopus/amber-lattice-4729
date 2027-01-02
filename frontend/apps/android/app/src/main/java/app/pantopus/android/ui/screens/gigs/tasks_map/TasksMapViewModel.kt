@@ -36,8 +36,9 @@ import kotlin.math.sqrt
 /**
  * A11.1 Tasks map view-model. `load()` hits `GET /api/gigs/in-bounds`
  * (`GigsRepository.inBounds`) for a ~1.3 km viewport around the anchor
- * and projects the gigs into pin↔card [TaskMapItem]s. The live category
- * filter + sheet-header sort run client-side on the fetched set. Owns
+ * and projects the gigs into pin↔card [TaskMapItem]s. The chosen
+ * category goes to the server, which answers at most 100 tasks; the other
+ * filters + sheet-header sort run client-side on the fetched set. Owns
  * the pin↔card selection link, the "Search this area" visibility state
  * machine, the empty-state widen → jump-to-activity ladder, and the
  * camera requests (clusters / focus / pan) — all maps-SDK-free via
@@ -63,6 +64,18 @@ class TasksMapViewModel
 
         /** The task set currently driving the map — fetched from in-bounds. */
         private var items: List<TaskMapItem> = emptyList()
+
+        /** The newest question to the server while it is unanswered; an older one's answer is dropped. */
+        private var asking: AreaQuestion? = null
+
+        /** What [items] answer, `null` when the last question failed. */
+        private var answered: AreaAnswer? = null
+        private var hasAsked = false
+        private var hasLoaded = false
+
+        /** There may be more tasks here than the ones loaded, so their number is only a part. */
+        private val _isPartial = MutableStateFlow(false)
+        val isPartial: StateFlow<Boolean> = _isPartial.asStateFlow()
 
         private val _state = MutableStateFlow<TasksMapUiState>(TasksMapUiState.Loading)
         val state: StateFlow<TasksMapUiState> = _state.asStateFlow()
@@ -137,7 +150,12 @@ class TasksMapViewModel
             }
         }
 
-        fun refresh() = load()
+        /** Try again after a failure: the area on screen once the map has shown one, else from the start. */
+        fun refresh() {
+            val region = visibleRegion?.takeIf { hasLoaded } ?: return load()
+            _state.value = TasksMapUiState.Loading
+            viewModelScope.launch { fetchInBounds(region, movesCamera = false) }
+        }
 
         /** Re-resolve GPS and re-fetch the viewport around the updated anchor. */
         fun locate() {
@@ -150,7 +168,7 @@ class TasksMapViewModel
         fun selectCategory(category: GigsCategory) {
             if (category == _activeCategory.value) return
             _activeCategory.value = category
-            recompute()
+            refilter()
         }
 
         fun selectSort(sort: GigsSort) {
@@ -168,7 +186,31 @@ class TasksMapViewModel
         fun applyFilters(criteria: GigFilterCriteria) {
             if (criteria == _filterCriteria.value) return
             _filterCriteria.value = criteria
+            refilter()
+        }
+
+        /**
+         * The one category to ask for: the chip, or else the filter sheet's when it has a single one. Not "Other",
+         * which also shows the tasks without a category or with one the app doesn't know: those are picked here.
+         */
+        private fun chosenCategory(): GigsCategory? =
+            (_activeCategory.value.takeIf { it != GigsCategory.All } ?: _filterCriteria.value.categories.singleOrNull())
+                ?.takeIf { it != GigsCategory.Other }
+
+        /**
+         * Filter what is loaded at once, and ask again for the area on screen when another category is chosen: the
+         * loaded tasks may be only the newest of all categories. Before the first question nothing is known yet.
+         */
+        private fun refilter() {
+            if (!hasAsked) return
+            val category = chosenCategory()
+            val waiting = asking
+            val isAsked = if (waiting != null) waiting.category == category else answered?.let { it.category == category } == true
+            val question =
+                if (isAsked) null else AreaQuestion(waiting?.region ?: currentRegion(), category, waiting?.movesCamera == true)
+            if (question != null) asking = question
             recompute()
+            if (question != null) viewModelScope.launch { answer(question) }
         }
 
         /** Pin↔card link — the shell fires this on pin tap; the screen also
@@ -318,26 +360,39 @@ class TasksMapViewModel
 
         // ── Fetch ─────────────────────────────────────────────────────
 
-        /**
-         * Hit `GET /api/gigs/in-bounds` for *all* categories in the given
-         * viewport. The category chips are an instant client-side filter
-         * ([recompute]), so an initial category scope can widen back to
-         * "All" without a re-fetch.
-         */
-        private suspend fun fetchInBounds(region: MapListHybridRegion) {
+        /** Ask for the given viewport and the chosen category. */
+        private suspend fun fetchInBounds(
+            region: MapListHybridRegion,
+            movesCamera: Boolean = true,
+        ) {
+            val question = AreaQuestion(region, chosenCategory(), movesCamera)
+            hasAsked = true
+            asking = question
+            answer(question)
+        }
+
+        /** Hit `GET /api/gigs/in-bounds`, without the tasks that have no place: they can't be on a map. */
+        private suspend fun answer(question: AreaQuestion) {
+            val region = question.region
             val result =
                 repo.inBounds(
                     minLat = region.minLatitude,
                     minLon = region.minLongitude,
                     maxLat = region.maxLatitude,
                     maxLon = region.maxLongitude,
+                    category = question.category?.key,
+                    includeRemote = false,
                 )
+            if (asking !== question) return
+            asking = null
             when (result) {
                 is NetworkResult.Success -> {
+                    hasLoaded = true
                     val center =
                         _anchor.value
                             ?: MapAnchor(region.centerLatitude, region.centerLongitude)
                     items = result.data.gigs.mapNotNull { project(it, center) }
+                    answered = AreaAnswer(question.category, isFull = result.data.gigs.size >= MAX_TASKS)
                     nearestActivityCenter =
                         result.data.nearestActivityCenter
                             ?.let { hint ->
@@ -346,7 +401,7 @@ class TasksMapViewModel
                                 MapAnchor(lat, lon)
                             }
                     lastFetchedRegion = region
-                    awaitingBaselineSync = true
+                    awaitingBaselineSync = awaitingBaselineSync || question.movesCamera
                     _showsSearchThisArea.value = false
                     if (items.isNotEmpty()) {
                         // Populated fetch resets the empty-state ladder.
@@ -356,6 +411,7 @@ class TasksMapViewModel
                     recompute()
                 }
                 is NetworkResult.Failure -> {
+                    answered = null
                     _state.value = TasksMapUiState.Error(result.error.displayMessage("Couldn't load the map."))
                 }
             }
@@ -364,10 +420,12 @@ class TasksMapViewModel
         /**
          * Recompute the visible window. Empty either because the area has
          * no tasks or the active filter excludes them — both render the
-         * in-sheet empty hero.
+         * in-sheet empty hero. While the server is still being asked it is
+         * loading, not empty.
          */
         private fun recompute() {
             val visible = filteredSorted()
+            _isPartial.value = answered?.covers(chosenCategory()) != true
             if (visible.isEmpty()) {
                 _selectedId.value = null
                 _emptyAction.value =
@@ -375,7 +433,7 @@ class TasksMapViewModel
                         ?.takeIf { widenAttempts > 0 }
                         ?.let { TasksMapEmptyAction.JumpToActivity(it.latitude, it.longitude) }
                         ?: TasksMapEmptyAction.Widen
-                _state.value = TasksMapUiState.Empty
+                _state.value = if (asking != null) TasksMapUiState.Loading else TasksMapUiState.Empty
                 _mapPins.value = emptyList()
                 _mapClusters.value = emptyList()
                 return
@@ -417,6 +475,9 @@ class TasksMapViewModel
 
         companion object {
             const val CATEGORY_KEY = "category"
+
+            /** The most tasks the server answers for one area, newest first. */
+            const val MAX_TASKS = 100
 
             /** ~1.3 km viewport — the design's default zoom (lon span
              * widened for the cos-latitude correction at ~40°). */
@@ -497,5 +558,20 @@ class TasksMapViewModel
             private fun priceValue(price: String): Double = price.filter { it.isDigit() || it == '.' }.toDoubleOrNull() ?: 0.0
         }
     }
+
+/** One question to the server: an area and at most one category. [movesCamera]: the camera still goes to [region]. */
+private class AreaQuestion(
+    val region: MapListHybridRegion,
+    val category: GigsCategory?,
+    val movesCamera: Boolean,
+)
+
+/** What the loaded tasks answer. [isFull]: the server left out the older ones. */
+private class AreaAnswer(
+    val category: GigsCategory?,
+    val isFull: Boolean,
+) {
+    fun covers(chosen: GigsCategory?): Boolean = !isFull && (category == null || category == chosen)
+}
 
 private fun UserCoordinate.toMapAnchor(): MapAnchor = MapAnchor(latitude = latitude, longitude = longitude)

@@ -47,6 +47,7 @@ extension ChatConversationView {
             ChatQuoteCardView(
                 row: quote,
                 onOpen: { quoting.open(quote.card) },
+                termsAreRead: { await quoting.termsAreRead(quote.card, in: viewModel.quotes) },
                 onAction: { quoting.act($0, on: quote.card, chat: viewModel, openInvoice: openMoneyCard) }
             )
             // A quote can be reviewable on the business's page without its card asking.
