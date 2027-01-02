@@ -380,9 +380,12 @@ const person = {
   kind: 'person', label: 'Person', plural: 'People', noun: "someone's profile", icon: 'user', action: 'See the profile',
   async read(ids, viewer) {
     const [accounts, blocked] = await Promise.all([
-      rowsBy('User', 'id, username, account_type, city, state', ids, 'id', (q) => q.eq('account_type', 'individual')), viewer.blocked(),
+      rowsBy('User', 'id, username, account_type, city, state, profile_visibility', ids, 'id', (q) => q.eq('account_type', 'individual')), viewer.blocked(),
     ]);
-    const open = [...accounts.values()].filter((row) => row.username && !blocked.has(String(row.id)));
+    // Who may open their profile, by the profile page's own rule: who can find them, who sees their profile, every kind of block.
+    const { canAccessPublicUserProfile } = require('../../routes/users').profileReads;
+    const open = (await Promise.all([...accounts.values()].filter((row) => row.username && !blocked.has(String(row.id)))
+      .map(async (row) => (await canAccessPublicUserProfile(viewer.id, String(row.id), row.profile_visibility || 'public') ? row : null)))).filter(Boolean);
     const people = await loadChatPeople(open.map((row) => row.id));
     return new Map(open.map((row) => {
       const one = people.get(String(row.id));

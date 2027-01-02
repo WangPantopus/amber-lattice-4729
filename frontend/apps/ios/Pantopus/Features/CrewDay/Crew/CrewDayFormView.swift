@@ -65,7 +65,7 @@ struct CrewDayFormView: View {
     var body: some View {
         Group {
             if let list = model.list {
-                form(list)
+                form(list).task(id: model.draft.service) { await model.readPackageChoices() }
             } else {
                 VStack(spacing: Spacing.s0) {
                     ContentDetailTopBar(title: title, onBack: onBack, action: nil, scalesType: true)
@@ -74,6 +74,7 @@ struct CrewDayFormView: View {
             }
         }
         .task { await model.load() }
+        .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.denyTeamAccess() }
         // Back leads to the step before, never out of the form with everything in it.
         .swipeBackDisabled(model.step != .work)
         // What was missing is said again at the next press, not while it is being put right.
@@ -81,6 +82,7 @@ struct CrewDayFormView: View {
         .onChange(of: "\(model.draft.service) \(model.draft.date != nil) \(model.fits ?? -1)") { model.fillPlaces() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.form")
+        .calendarReview(model.calendarReview)
     }
 
     private func form(_ list: CrewDayListDTO) -> some View {

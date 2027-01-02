@@ -5,8 +5,9 @@
  * product and location together. A different slice, correction or change in participants
  * must not reveal the difference from a previous answer. Ordinary statements remain live.
  *
- * Internal only. Before any exposure, all participating reports must use the same reader
- * and keep the receipts for as long as the month can be requested. Never accept report
+ * A business reads it through monthReport alone, behind closed_month_report. All participating
+ * reports must use the same reader (readBusinessMonth) and keep the receipts for as long as the
+ * month can be requested: nothing may ever delete these AnalyticsEvent rows. Never accept report
  * contents, grouping, timestamps or a revision from the client.
  */
 const { createHash } = require('node:crypto');
@@ -156,4 +157,38 @@ async function readBusinessMonth({ businessUserId, actorUserId, month }, { readT
   });
 }
 
-module.exports = { recordClosedComparison, readBusinessMonth };
+const VISITS = { pending: 'Waiting for your answer', confirmed: 'Confirmed', completed: 'Completed', no_show: 'Did not come', cancelled: 'Canceled', declined: 'Declined' };
+
+/**
+ * The closed month as the statement's page shows it. The readers are fixed here; a client gives only the month.
+ * `report` is null whenever it can't be shown, without the reason: which one it was could tell something about a customer.
+ */
+async function monthReport({ businessUserId, actorUserId, month }) {
+  const places = require('../businessPlans/comparison');
+  const value = await readBusinessMonth({ businessUserId, actorUserId, month }, {
+    readTicketMix: require('../scheduling/bookingMetricsService').readTicketMix,
+    readClosedMonth: places.readClosedMonth,
+    readDispatchMonth: require('../dispatch/quoteLink').readDispatchMonth,
+  });
+  const answer = { month, min_distinct_customers: FLOOR, report: null };
+  if (!value) return answer;
+  const names = new Map((await places.locationsOf(businessUserId)).map(location => [location.id, places.nameOf(location)]));
+  const nameOf = row => ({ closed: 'Locations you closed', elsewhere: 'No location' }[row.group] || names.get(row.location_id) || 'A location');
+  // Null inside a complete report means that there was nothing of that kind.
+  const { payments } = value.statement;
+  const visits = value.bookings.mix;
+  answer.report = {
+    payments: payments?.payments || 0,
+    after_refunds_and_fees_cents: payments?.after_refunds_and_fees_cents || 0,
+    by_location: (payments?.by_location || []).map(row => ({
+      name: nameOf(row), payments: row.payments, after_refunds_and_fees_cents: row.after_refunds_and_fees_cents,
+      by_product: row.by_product.map(one => ({ label: places.PRODUCTS[one.product], payments: one.payments, after_refunds_and_fees_cents: one.after_refunds_and_fees_cents })),
+    })),
+    visits: visits?.visits || 0,
+    visits_by_status: (visits?.by_status || []).map(one => ({ label: VISITS[one.status], visits: one.visits })),
+    confirmed_requests: value.dispatch.dispatches || 0,
+  };
+  return answer;
+}
+
+module.exports = { recordClosedComparison, readBusinessMonth, monthReport };
