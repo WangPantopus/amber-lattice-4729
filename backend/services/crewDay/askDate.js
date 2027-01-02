@@ -300,7 +300,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   pilot.mustFit(day, asked.offer);
-  await require('./pilotWeek').mayMoveTo(day, booking, asked.offer.date, 'answer');
+  await require('./pilotWeek').mayMoveTo(day, booking, asked.offer.date, 'answer', { offered: true });
   if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');

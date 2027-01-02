@@ -689,6 +689,17 @@ async function pooledOf(day) {
   if (error) throw store.unavailable('offer_of_day', error);
   return data;
 }
+/**
+ * Whether the day that came of an offer isn't what the offer said any more: a crew may change a day that waits for Pantopus, or that Pantopus sent back. Another date or other hours, a
+ * minimum that wasn't there, or another one. Without one it comes in any case, which is never less than what a home agreed to.
+ */
+const changedSince = (offer, day) => day.service_date !== offer.service_date || rules.hhmm(day.window_start) !== rules.hhmm(offer.window_start) || rules.hhmm(day.window_end) !== rules.hhmm(offer.window_end)
+  || (day.commitment === 'conditional' && (offer.commitment !== 'conditional' || (day.min_homes || 1) !== (offer.min_homes || 1)));
+/** What the homes that are kept for such a day come to, as it opens (./tripGroups.js, homesOf), or null where they don't come with it: then its own least number counts. */
+async function homesKept(day) {
+  const offer = await pooledOf(day);
+  return offer && !changedSince(offer, day) ? tripGroups().homesOf(day) : null;
+}
 /** Pantopus approved a day that waited: the same as after the crew's yes, if it came of a pool. */
 async function approved(day) {
   const offer = await pooledOf(day);
@@ -882,4 +893,4 @@ async function run() {
   return result;
 }
 
-module.exports = { load, move, pooledOf, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { load, move, pooledOf, changedSince, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
