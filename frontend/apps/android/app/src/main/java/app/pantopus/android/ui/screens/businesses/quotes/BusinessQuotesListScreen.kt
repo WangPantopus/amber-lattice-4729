@@ -27,6 +27,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
 import app.pantopus.android.data.businesses.BusinessWaitingRepository
+import app.pantopus.android.data.businesses.LocalRequestsRepository
 import app.pantopus.android.data.businesses.moneyMessage
 import app.pantopus.android.data.businesses.waitsForAQuote
 import app.pantopus.android.data.chats.ChatRepository
@@ -36,6 +37,11 @@ import app.pantopus.android.ui.components.StatusChipVariant
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastKind
 import app.pantopus.android.ui.components.ToastMessage
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestAnswer
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestPages
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestTaps
+import app.pantopus.android.ui.screens.businesses.localrequests.answerFor
+import app.pantopus.android.ui.screens.businesses.localrequests.section
 import app.pantopus.android.ui.screens.dispatch.windowText
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
@@ -79,6 +85,10 @@ enum class BusinessQuoteFilter(
     Done("Done", "done", "No finished quotes yet"),
     Expired("Expired", "expired", "No expired quotes"),
     All("All", null, "No quotes yet"),
+    ;
+
+    /** What still asks for a quote stands over them. */
+    val showsNew: Boolean get() = this == Pending || this == All
 }
 
 /**
@@ -96,6 +106,7 @@ class BusinessQuotesListViewModel
         private val dispatch: DispatchRepository,
         private val guidance: GuidanceRepository,
         private val waiting: BusinessWaitingRepository,
+        private val localRequests: LocalRequestsRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle[QUOTES_BUSINESS_ID_KEY] ?: ""
@@ -119,6 +130,12 @@ class BusinessQuotesListViewModel
         /** A private quote request or a job from one, to open by its dispatch id (as this business). */
         val requests: SharedFlow<String> = _requests.asSharedFlow()
 
+        private val _localPages = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+        /** The local requests' own pages, by their route: one of them, or what the business chose. */
+        val localPages: SharedFlow<String> = _localPages.asSharedFlow()
+
+        private var local: LocalRequestAnswer = LocalRequestAnswer.None
         private var invites: List<DispatchInviteCardDto> = emptyList()
         private var jobs: List<DispatchDto> = emptyList()
 
@@ -148,7 +165,12 @@ class BusinessQuotesListViewModel
 
         /** The next page; or, from the [first], as many as are shown, so coming back to a long list keeps its place. */
         private suspend fun read(first: Boolean) {
-            if (first) readRequests()
+            if (first) {
+                coroutineScope {
+                    launch { readRequests() }
+                    launch { local = if (_filter.value.showsNew) localRequests.answerFor(businessId) else LocalRequestAnswer.None }
+                }
+            }
             val wanted = if (first) cards.size else cards.size + 1
             var found = if (first) emptyList() else cards
             var next = cursor.takeUnless { first }
@@ -210,10 +232,13 @@ class BusinessQuotesListViewModel
         }
 
         private fun show(moreError: String?) {
-            val requestSections = requestSections()
+            val invited = requestSections()
+            val requestSections = listOfNotNull(localSection()) + invited
             _state.value =
                 if (cards.isEmpty() && requestSections.isNotEmpty()) {
-                    ListOfRowsUiState.Loaded(sections = requestSections, hasMore = false)
+                    // With only the way to local requests over it, the page still says that there are no quotes.
+                    val none = RowSection(id = "quotes", header = "Quotes", footer = "${_filter.value.empty}.", rows = emptyList())
+                    ListOfRowsUiState.Loaded(sections = requestSections + listOfNotNull(none.takeIf { invited.isEmpty() }), hasMore = false)
                 } else if (cards.isEmpty()) {
                     ListOfRowsUiState.Empty(
                         icon = PantopusIcon.FileText,
@@ -238,11 +263,24 @@ class BusinessQuotesListViewModel
                 }
         }
 
+        private fun localSection(): RowSection? =
+            local.takeIf { _filter.value.showsNew }?.section(
+                LocalRequestTaps(
+                    onOpen = { _localPages.tryEmit(LocalRequestPages.request(businessId, it.id)) },
+                    onSettings = { _localPages.tryEmit(LocalRequestPages.settings(businessId)) },
+                    onRetry = ::refresh,
+                ),
+            )
+
+        /** What a local request's page left to say; it is gone by then. */
+        fun takeSaid(): ToastMessage? =
+            localRequests.takeSaid(businessId)?.let { ToastMessage(it.words, if (it.good) ToastKind.Success else ToastKind.Neutral) }
+
         /** "Quote requests" on Pending and All, "Jobs from requests" on Pending, Accepted and All; none when empty. */
         private fun requestSections(): List<RowSection> {
             val filter = _filter.value
             val asks =
-                invites.takeIf { filter == BusinessQuoteFilter.Pending || filter == BusinessQuoteFilter.All }.orEmpty().map(::inviteRow)
+                invites.takeIf { filter.showsNew }.orEmpty().map(::inviteRow)
             val work =
                 jobs.takeIf { filter != BusinessQuoteFilter.Done && filter != BusinessQuoteFilter.Expired }.orEmpty().map(::jobRow)
             return listOfNotNull(
@@ -359,18 +397,22 @@ fun BusinessQuotesListScreen(
     onOpenRoom: (roomId: String, name: String) -> Unit,
     /** A private quote request or a job from one (Track A 2A), by its dispatch id, as this business. */
     onOpenRequest: (dispatchId: String) -> Unit = {},
+    /** A page of the business's local requests, by its route. */
+    onOpenLocal: (route: String) -> Unit = {},
     viewModel: BusinessQuotesListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
-    var notice by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<ToastMessage?>(null) }
     LifecycleResumeEffect(Unit) {
         viewModel.refresh()
+        viewModel.takeSaid()?.let { notice = it }
         onPauseOrDispose { }
     }
     LaunchedEffect(Unit) { viewModel.rooms.collect { (room, name) -> onOpenRoom(room, name) } }
-    LaunchedEffect(Unit) { viewModel.notices.collect { notice = it } }
+    LaunchedEffect(Unit) { viewModel.notices.collect { notice = ToastMessage(text = it, kind = ToastKind.Error) } }
     LaunchedEffect(Unit) { viewModel.requests.collect(onOpenRequest) }
+    LaunchedEffect(Unit) { viewModel.localPages.collect(onOpenLocal) }
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(NOTICE_MS)
@@ -393,7 +435,7 @@ fun BusinessQuotesListScreen(
         )
         notice?.let {
             Toast(
-                message = ToastMessage(text = it, kind = ToastKind.Error),
+                message = it,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Spacing.s8),
             )
         }

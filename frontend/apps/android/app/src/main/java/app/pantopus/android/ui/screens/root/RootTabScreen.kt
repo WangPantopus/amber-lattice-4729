@@ -172,6 +172,11 @@ import app.pantopus.android.ui.screens.businesses.inbox.BUSINESS_INBOX_BUSINESS_
 import app.pantopus.android.ui.screens.businesses.inbox.BusinessInboxScreen
 import app.pantopus.android.ui.screens.businesses.invoices.BusinessInvoicesScreen
 import app.pantopus.android.ui.screens.businesses.legal.BusinessLegalScreen
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestDoor
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestExternalRoutes
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestPages
+import app.pantopus.android.ui.screens.businesses.localrequests.LocalRequestsRow
+import app.pantopus.android.ui.screens.businesses.localrequests.localRequestRoutes
 import app.pantopus.android.ui.screens.businesses.locations.BUSINESS_LOCATIONS_BUSINESS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationEditorScreen
 import app.pantopus.android.ui.screens.businesses.locations.BusinessLocationsScreen
@@ -801,6 +806,20 @@ private fun DeepLinkRouter.Destination.BookPage.bookingRoute(): String? {
 internal fun gigDetailPattern(): String = ChildRoutes.GIG_DETAIL
 
 internal fun gigDetailRoute(gigId: String): String = ChildRoutes.gigDetail(gigId)
+
+private val localRequestExternalRoutes =
+    LocalRequestExternalRoutes(
+        task = ChildRoutes::gigDetail,
+        payouts = ChildRoutes::businessPaymentsOwner,
+        door = { businessId, door ->
+            when (door) {
+                LocalRequestDoor.Page -> ChildRoutes.editBusinessPage(businessId)
+                LocalRequestDoor.Places -> ChildRoutes.businessLocations(businessId)
+                LocalRequestDoor.Catalog -> ChildRoutes.businessCatalog(businessId)
+                LocalRequestDoor.Record -> ChildRoutes.businessFile(businessId)
+            }
+        },
+    )
 
 internal fun publicProfileRoute(userId: String): String = ChildRoutes.publicProfile(userId)
 
@@ -9602,6 +9621,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 takenCarePages(navController, takenCare)
                 dealPages(navController)
+                localRequestRoutes(navController, localRequestExternalRoutes)
                 learningPages(navController)
                 tablePages(navController)
                 composable(
@@ -10913,6 +10933,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BusinessQuotesListScreen(
                         onBack = { navController.popBackStack() },
                         onOpenRequest = { id -> navController.navigate(ChildRoutes.dispatch(id, businessId)) },
+                        onOpenLocal = { navController.navigate(it) },
                         onOpenRoom = { roomId, name ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
@@ -12796,6 +12817,7 @@ private fun BusinessModeTab(
                 BusinessQuotesListScreen(
                     onBack = home,
                     onOpenRequest = { id -> navController.navigate(ChildRoutes.dispatch(id, businessId)) },
+                    onOpenLocal = { navController.navigate(it) },
                     onOpenRoom = openRoom,
                 )
             BusinessSub.Inbox ->
@@ -12824,6 +12846,9 @@ private fun BusinessModeTab(
                         }
                     }
                     OrderingSettingsRow()
+                    if (access.business("quotes.manage")) {
+                        LocalRequestsRow { navController.navigate(LocalRequestPages.settings(businessId)) }
+                    }
                     if (NavigationDrawerDestination.BusinessLocations.showsIn(access)) {
                         Box(Modifier.weight(1f)) {
                             BusinessLocationsScreen(

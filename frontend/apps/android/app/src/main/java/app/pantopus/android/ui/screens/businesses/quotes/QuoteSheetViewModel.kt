@@ -12,10 +12,15 @@ import app.pantopus.android.data.api.models.businessquotes.SendBusinessQuoteRequ
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchWindowDto
 import app.pantopus.android.data.api.models.dispatch.RespondDispatchInviteRequest
+import app.pantopus.android.data.api.models.localrequests.LocalRequestDto
+import app.pantopus.android.data.api.models.localrequests.LocalRequestQuote
+import app.pantopus.android.data.api.models.localrequests.LocalRequestQuotePreview
 import app.pantopus.android.data.api.models.money.SenderQuoteDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.LocalRequestsRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.refusalCode
 import app.pantopus.android.data.businesses.refusedField
 import app.pantopus.android.data.dispatch.DispatchRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
@@ -53,11 +58,23 @@ data class QuoteSheetUi(
     val timeZone: String? = null,
     val sending: Boolean = false,
     val error: String? = null,
+    /** The local request it answers: a public task, whose poster the server knows and doesn't name. */
+    val asked: LocalRequestDto? = null,
+    /** Who brought that customer, as the last price said it; it goes back with the quote. */
+    val feeBasis: String? = null,
+    /** Nothing can be sent for that request any more, and why: the sheet closes. */
+    val over: String? = null,
 ) {
+    /** Why a local request's quote can't go out yet: what the business gets for it isn't on the sheet. */
+    val unpriced: String?
+        get() = if (asked == null || (!money.loading && feeBasis != null)) null else money.error ?: NOT_PRICED
+
     /** A deposit needs a payout account first; a quote without one doesn't. */
     val needsPayouts: Boolean
         get() = !payoutsReady && QuoteExtra.Deposit in draft.shown && draft.deposit.isNotBlank()
 }
+
+private const val NOT_PRICED = "We’re still working out what you get. Try again in a moment."
 
 /**
  * The quote sheet in a business's chat with a customer (Wave C): one line and Send, the rest a tap away. The server
@@ -72,6 +89,7 @@ class QuoteSheetViewModel
     constructor(
         private val quotes: BusinessQuotesRepository,
         private val dispatch: DispatchRepository,
+        private val local: LocalRequestsRepository,
     ) : ViewModel() {
         private val _ui = MutableStateFlow(QuoteSheetUi())
         val ui: StateFlow<QuoteSheetUi> = _ui.asStateFlow()
@@ -137,6 +155,27 @@ class QuoteSheetViewModel
             previewJob?.cancel()
             loadJob?.cancel()
             _ui.value = QuoteSheetUi(customerName = about, changing = changing)
+        }
+
+        /** Answers a local request of this business; what was typed for it stays while its page is open. */
+        fun openForLocal(
+            businessId: String,
+            lead: LocalRequestDto,
+        ) {
+            val target = listOf(businessId, LOCAL, lead.id)
+            if (target == opened) {
+                _ui.update { it.copy(error = null) }
+                return
+            }
+            opened = target
+            this.businessId = businessId
+            customerId = ""
+            inviteId = null
+            replaces = null
+            pendingRequest = null
+            previewJob?.cancel()
+            loadJob?.cancel()
+            _ui.value = QuoteSheetUi(customerName = lead.title, asked = lead)
         }
 
         /** Reads the quote being changed into the sheet. */
@@ -243,8 +282,11 @@ class QuoteSheetViewModel
                 viewModelScope.launch {
                     if (wait) delay(PREVIEW_WAIT_MILLIS)
                     val invite = inviteId
+                    val asked = _ui.value.asked
                     val result =
-                        if (invite != null) {
+                        if (asked != null) {
+                            local.preview(businessId, asked.id, LocalRequestQuotePreview(items, cents(draft.tax), cents(draft.deposit)))
+                        } else if (invite != null) {
                             // A private quote request: priced for the requester it would go to (2A.Q), nobody named.
                             dispatch.previewInvite(
                                 invite,
@@ -276,9 +318,10 @@ class QuoteSheetViewModel
                                     depositError = result.data.depositError?.takeIf { it.isNotBlank() },
                                     depositChoices = result.data.depositChoices.filter { (it.cents ?: 0) > 0 },
                                     timeZone = result.data.timeZone ?: ui.timeZone,
+                                    feeBasis = result.data.feeBasis,
                                 )
                             is NetworkResult.Failure ->
-                                ui.copy(money = SendQuoteUi(error = result.error.moneyMessage(NO_PRICE)))
+                                ui.copy(money = SendQuoteUi(error = result.error.moneyMessage(NO_PRICE)), feeBasis = null)
                         }
                     }
                 }
@@ -291,6 +334,10 @@ class QuoteSheetViewModel
         fun send(onSent: () -> Unit) {
             if (_ui.value.sending || _ui.value.needsPayouts) return
             val request = checkedRequest() ?: return
+            _ui.value.asked?.let { asked ->
+                answerLocal(asked, request, onSent)
+                return
+            }
             val requestId = requestIdFor(request)
             _ui.update { it.copy(sending = true, error = null) }
             inviteId?.let { invite ->
@@ -315,6 +362,44 @@ class QuoteSheetViewModel
                                 draft = if (serviceGone) it.draft.withoutService() else it.draft,
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        /** The quote, sent through the local request, with the fee that was shown. */
+        private fun answerLocal(
+            asked: LocalRequestDto,
+            request: SendBusinessQuoteRequest,
+            onSent: () -> Unit,
+        ) {
+            val basis = _ui.value.feeBasis ?: return
+            val body =
+                LocalRequestQuote(
+                    feeBasis = basis,
+                    title = request.title,
+                    lineItems = request.lineItems,
+                    taxCents = request.taxCents,
+                    depositCents = request.depositCents,
+                    startAt = request.startAt,
+                    durationMin = request.durationMin,
+                    note = request.note,
+                    expiresAt = request.expiresAt,
+                )
+            _ui.update { it.copy(sending = true, error = null) }
+            viewModelScope.launch {
+                when (val result = local.quote(businessId, asked.id, body)) {
+                    is NetworkResult.Success -> {
+                        opened = null
+                        _ui.value = QuoteSheetUi()
+                        onSent()
+                    }
+                    is NetworkResult.Failure -> {
+                        val words = result.error.moneyMessage("Couldn't send the quote. Try again.")
+                        val code = result.error.refusalCode()
+                        _ui.update { it.copy(sending = false, error = words, over = words.takeIf { code in REQUEST_OVER }) }
+                        // What the business gets changed: shown again before it is sent.
+                        if (code == TERMS_CHANGED) preview(wait = false)
                     }
                 }
             }
@@ -405,7 +490,7 @@ class QuoteSheetViewModel
                 draft.tax.isNotBlank() && MoneyText.centsFromDollars(draft.tax.trim()) == null ->
                     "Enter the sales tax in dollars, like 4.30, or remove it."
                 draft.startAt?.isBefore(LocalDateTime.now(zoneOf(_ui.value.timeZone))) == true -> "Pick a time that hasn't passed."
-                else -> draft.noteProblem(MAX_NOTE) ?: _ui.value.depositError
+                else -> draft.noteProblem(MAX_NOTE) ?: _ui.value.depositError ?: _ui.value.unpriced
             }
         }
 
@@ -421,6 +506,11 @@ class QuoteSheetViewModel
             const val ZONE_NOT_KNOWN = "Couldn't check this quote's time yet. Try again in a moment."
             const val GOOD_FOR_DAYS = 14L
             const val INVITE = "invite"
+            const val LOCAL = "local"
+
+            /** Nobody can quote for it any more, or this business already did. */
+            val REQUEST_OVER = setOf("REQUEST_CLOSED", "QUOTE_REQUEST_REUSED")
+            const val TERMS_CHANGED = "QUOTE_TERMS_CHANGED"
 
             /** A time with no length set is offered as an hour's window. */
             const val DEFAULT_WINDOW_MINUTES = 60

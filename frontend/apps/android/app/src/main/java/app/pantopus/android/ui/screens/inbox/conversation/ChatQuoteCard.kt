@@ -171,10 +171,14 @@ internal fun QuoteHeading(card: BusinessQuoteCardDto) {
 private fun QuoteTitle(card: BusinessQuoteCardDto) {
     val title = card.title?.takeIf { it.isNotBlank() }
     val lines = card.linesText?.takeIf { it.isNotBlank() && it != title && card.standing }
-    if (title == null && lines == null) return
+    val source = card.sourceText?.takeIf { it.isNotBlank() && card.standing }
+    if (title == null && lines == null && source == null) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         title?.let { Text(text = it, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appText, maxLines = 3) }
         lines?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, maxLines = 2) }
+        source?.let {
+            Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary, modifier = Modifier.testTag("chatQuoteCard.source"))
+        }
     }
 }
 
