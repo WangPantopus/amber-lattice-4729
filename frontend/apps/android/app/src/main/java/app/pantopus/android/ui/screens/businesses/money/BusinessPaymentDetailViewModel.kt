@@ -58,6 +58,11 @@ object BusinessPaymentWanted {
         _wanted.value = null
         return now.paymentId
     }
+
+    /** The person may not see the money, or signed out: it must not open later, nor for the next person on this phone. */
+    fun clear() {
+        _wanted.value = null
+    }
 }
 
 /** The refund form under a payment. */

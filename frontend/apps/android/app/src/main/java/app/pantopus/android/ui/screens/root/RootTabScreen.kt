@@ -11033,6 +11033,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         refusal = "You don't have permission to see this business's money.",
                         allows = { access -> access.canOpenMoney },
                         onBack = { navController.popBackStack() },
+                        onRefused = BusinessPaymentWanted::clear,
                     ) { access ->
                         BusinessMoneyScreen(
                             canOpenPayouts = access.canOpenPayments,
@@ -12835,6 +12836,7 @@ private fun BusinessModeTab(
                     refusal = "You don't have permission to see this business's money.",
                     allows = { it.canOpenMoney },
                     onBack = home,
+                    onRefused = BusinessPaymentWanted::clear,
                 ) { gate ->
                     BusinessMoneyScreen(
                         canOpenPayouts = gate.canOpenPayments,
