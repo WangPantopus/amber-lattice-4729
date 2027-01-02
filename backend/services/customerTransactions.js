@@ -18,6 +18,7 @@ const { money, dayText, readByIds } = require('./businessMoney/shared');
 const moneyCards = require('./moneyCards');
 const returnedRefunds = require('./returnedRefunds');
 const { paymentRowAmounts } = require('../stripe/gigPaymentProof');
+const { isHoldGoingBack } = require('../stripe/paymentStateMachine');
 const quoteCards = require('./quotes/quoteCards');
 const { SOURCES } = require('./businessReviews');
 const orderViews = require('./businessCommerce/orderViews');
@@ -26,6 +27,7 @@ const FILTERS = ['all', 'action_needed', 'upcoming', 'past', 'receipts'];
 const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan', 'order', 'task'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed']);
+const isCharged = (payment) => CHARGED.has(payment?.payment_status) && !isHoldGoingBack(payment);
 const REVIEW_FIELD = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
 
 const fail = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
@@ -229,7 +231,7 @@ function bookingParts(row, page, zone) {
   const booking = page.bookings.get(row.id);
   if (!booking) return null;
   const payment = page.payments.get(booking.payment_id) || null;
-  const charged = CHARGED.has(payment?.payment_status);
+  const charged = isCharged(payment);
   const bill = page.bills.get(booking.balance_invoice_id) || null;
   const business = booking.owner_type === 'business';
   const price = Math.max(Number(booking.policy_snapshot?.total_cents ?? booking.policy_snapshot?.price_cents ?? 0), payment?.amount_total || 0);
@@ -282,7 +284,7 @@ function packageParts(row, page) {
   const credit = page.credits.get(row.id);
   if (!credit) return null;
   const payment = page.payments.get(credit.payment_id) || null;
-  const charged = CHARGED.has(payment?.payment_status);
+  const charged = isCharged(payment);
   return {
     kind_text: 'Package', way_in: null, title: credit.pack?.name || 'Sessions',
     status_text: PACKAGE_WORDS[row.status] || `${credit.remaining} of ${credit.total} left`,
@@ -300,7 +302,7 @@ function planParts(row, page) {
   const post = page.posts.get(request.post_id);
   const plan = page.plans.get(request.post_id);
   const payment = page.payments.get(request.payment_id) || null;
-  const charged = CHARGED.has(payment?.payment_status);
+  const charged = isCharged(payment);
   const zone = plan?.timezone || FALLBACK_TIME_ZONE;
   const minutes = post?.event_end_date ? Math.round((Date.parse(post.event_end_date) - Date.parse(post.event_date)) / 60000) : null;
   return {
@@ -339,13 +341,14 @@ const TASK_WORDS = { on_hold: 'On hold', paid: 'Paid', refund_pending: 'Refund o
 /** A Task's card payment. Its sum is the payment history's: what a late fee took, where only that was charged. The Task's own page has the rest. */
 function taskParts(row, page) {
   const payment = page.tasks.get(row.id);
-  const status = TASK_STATES[payment?.payment_status];
+  const going = isHoldGoingBack(payment);
+  const status = going ? 'on_hold' : TASK_STATES[payment?.payment_status];
   if (!status) return null;
   const { payerCents } = paymentRowAmounts(payment);
   const charged = status !== 'on_hold';
   return {
     kind_text: 'Task', way_in: null, title: payment.gig?.title || payment.description || 'Task', status, status_text: TASK_WORDS[status],
-    detail_text: charged ? null : 'Not charged yet',
+    detail_text: charged ? null : going ? 'Not charged' : 'Not charged yet',
     amount: payerCents, paid: charged ? payerCents : 0, refunded: charged ? payment.refunded_amount || 0 : 0, due: 0,
     receipts: [], pdf_url: null, deep_link: payment.gig ? `/gigs/${payment.gig.id}` : '/app/settings/payments?tab=history', related: {}, payments: [charged && payment.id],
   };
@@ -360,7 +363,7 @@ const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts,
 function asReceipt(row, parts, page) {
   if (row.kind !== 'booking') return parts;
   const payment = page.payments.get(page.bookings.get(row.id)?.payment_id);
-  if (!payment) return null;
+  if (!payment || isHoldGoingBack(payment)) return null;
   const own = parts.receipts.filter((one) => one.url === receiptPath('booking', row.id));
   return { ...parts, amount: payment.amount_total, paid: payment.amount_total, refunded: payment.refunded_amount || 0, receipts: own, payments: [payment.id] };
 }
