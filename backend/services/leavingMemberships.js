@@ -30,8 +30,8 @@ const readOne = async (table, columns, key, value) => {
   return data;
 };
 
-/** Stripe's answers that mean nothing is left to give back on this charge. */
-const nothingToGiveBack = (err) => ['charge_already_refunded', 'charge_disputed'].includes(err?.code);
+/** Nobody paid for the period, or nothing is left to give back on its payment. */
+const nothingToGiveBack = (err) => ['NOTHING_PAID', 'charge_already_refunded', 'charge_disputed'].includes(err?.code);
 
 /** What is stopped when a subscription can't be ended: `reply` is the answer, true only before the deletion changes anything. */
 const notEnded = (whose, cause) => Object.assign(new Error('A membership could not be ended'), {
@@ -85,15 +85,9 @@ async function endMember(membership, persona, accountId) {
   if (subscription.cancellation_details?.comment === REASON) {
     const tier = membership.tier_id ? await readOne('PersonaTier', 'id, price_cents', 'id', membership.tier_id) : null;
     // The moment it ended, so that every try asks for the same sum. (canceled_at may be older: the day a member set theirs to run out.)
-    // The time paid for is the subscription's own; since Stripe's 2025 API its item has it.
-    const period = subscription.current_period_end ? subscription : subscription.items?.data?.[0] || {};
-    const paidFor = period.current_period_end
-      ? { current_period_start: period.current_period_start * 1000, current_period_end: period.current_period_end * 1000 } : {};
-    const amountCents = computeProratedRefund({ ...membership, ...paidFor, tier }, (subscription.ended_at || subscription.canceled_at) * 1000);
-    const refund = amountCents > 0
-      ? await lifecycle.issueRefund({ ...membership, persona, tier }, { amountCents, reason: REASON, once: true })
-        .catch((err) => { if (!nothingToGiveBack(err)) throw err; })
-      : null;
+    const ended = (subscription.ended_at || subscription.canceled_at) * 1000;
+    const refund = await lifecycle.issueRefund({ ...membership, persona, tier }, { sum: (m) => computeProratedRefund(m, ended), reason: REASON })
+      .catch((err) => { if (!nothingToGiveBack(err)) throw err; });
     await tell(membership, persona, refund);
   }
   await close(membership);
@@ -163,7 +157,8 @@ const tell = (membership, persona, refund) => require('./notificationService').c
   userId: membership.user_id,
   type: 'membership_ended',
   title: `Your membership to ${persona.display_name || 'a Beacon'} has ended`,
-  body: refund?.amount ? `You won't be charged again. ${money(refund.amount)} for the days you didn't use goes back to your card.` : "You won't be charged again.",
+  // One given before for another reason (a missed reply) was told of then.
+  body: refund?.metadata?.pantopus_reason === REASON ? `You won't be charged again. ${money(refund.amount)} for the days you didn't use goes back to your card.` : "You won't be charged again.",
   link: null,
   metadata: {},
   context: 'personal',
