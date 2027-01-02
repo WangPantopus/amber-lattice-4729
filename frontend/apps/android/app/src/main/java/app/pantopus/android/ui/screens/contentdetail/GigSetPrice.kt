@@ -85,6 +85,8 @@ sealed interface GigNewPrice {
         val total: Double,
         val why: String?,
         val releasing: Boolean,
+        /** A visit two people agreed on in private: there is nothing to agree to. A yes that has begun runs to its end. */
+        val keepsPrice: Boolean,
     ) : GigNewPrice
 }
 
@@ -101,7 +103,7 @@ internal fun gigNewPrice(
     val asks = orders.filter { (it.amountChange ?: 0.0) > 0.0 && it.requestedBy == gig.acceptedBy }
     return when (viewerId) {
         gig.acceptedBy -> helperNewPrice(price, asks.filter { it.requestedBy == viewerId }, gig)
-        gig.userId -> posterNewPrice(price, asks, gig.acceptedAt)
+        gig.userId -> posterNewPrice(price, asks, gig)
         else -> null
     }
 }
@@ -124,9 +126,10 @@ private fun helperNewPrice(
 private fun posterNewPrice(
     price: Double,
     asks: List<GigChangeOrderDto>,
-    acceptedAt: String?,
+    gig: GigDto,
 ): GigNewPrice? {
-    val ask = asks.firstOrNull { it.isPending } ?: asks.firstOrNull { it.status == "approved" && it.isSince(acceptedAt) } ?: return null
+    val agreed = asks.firstOrNull { it.status == "approved" && it.isSince(gig.acceptedAt) }
+    val ask = asks.firstOrNull { it.isPending } ?: agreed ?: return null
     return GigNewPrice.Asked(
         orderId = ask.id,
         name = ask.requester?.resolvedDisplayName() ?: "Your helper",
@@ -134,6 +137,7 @@ private fun posterNewPrice(
         total = price + (ask.amountChange ?: 0.0),
         why = ask.description?.takeIf { it.isNotBlank() },
         releasing = !ask.isPending,
+        keepsPrice = ask.isPending && gig.privateVisit == true,
     )
 }
 
