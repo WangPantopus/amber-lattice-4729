@@ -982,7 +982,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payment_type,
           description,
           metadata,
-          sold_type, tip_cents, fee_pct, amount_processing_fee,
+          sold_type, tip_cents, fee_pct, amount_processing_fee, transfer_completed_at,
           created_at,
           updated_at,
           gig:gig_id(id, title, category),
@@ -1033,7 +1033,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment, payeeKeeps);
       // Read only to recognize a charged fee and to say what its payee keeps after a refund; this stream never returned them.
       const status = isSender ? payment?.payment_status : statusForPayee(payment);
-      const { metadata: _metadata, sold_type: _sold, tip_cents: _tip, fee_pct: _pct, amount_processing_fee: _card, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
+      const { metadata: _metadata, sold_type: _sold, tip_cents: _tip, fee_pct: _pct, amount_processing_fee: _card, transfer_completed_at: _paidOut, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,

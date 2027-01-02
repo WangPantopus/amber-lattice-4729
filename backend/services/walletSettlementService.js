@@ -29,7 +29,8 @@ const partOf = (cents, part, whole) => Number((BigInt(Math.trunc(cents)) * BigIn
  * What the payee of a payment that was taken keeps of it, whatever went back and when: what their wallet is given for it less what it takes back
  * (settle_payment_refund_wallet), in cents. One rule for everything that says what somebody earned; payment_payee_keeps is the same in the database.
  * All of it back: nothing. Else the share, less the same part of it as of the money that was left when the share was worked out. A late or no-show fee keeps
- * its own rule, and so do a Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds: theirs is priced again (`priced`).
+ * its own rule, and so do a Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds: theirs is priced again (`priced`). A Marketplace
+ * item or a request that isn't paid out yet: what its payout gives (dispatch/payments.partRefundShare), to the nearest cent, and all that is left of a deposit.
  */
 function keptBy(payment) {
   const [total, share, back] = [payment.amount_total, payment.amount_to_payee, payment.refunded_amount].map((cents) => Number(cents) || 0);
@@ -39,8 +40,9 @@ function keptBy(payment) {
   const before = refundedAtShare(payment);
   if (back <= before) return { cents: share, priced: null };
   if (back >= total) return { cents: 0, priced: null };
-  const refunds = require('./businessMoney/refunds');
   const meta = payment.metadata || {};
+  if (['listing_offer_checkout', 'dispatch'].includes(meta.type) && !payment.transfer_completed_at) return { cents: require('./dispatch/payments').partRefundShare(payment), priced: null };
+  const refunds = require('./businessMoney/refunds');
   if ((refunds.hasVisitTerms(meta) || (payment.sold_type === 'catalog_order' && meta.tax_collected_by === 'pantopus'))
     && payment.fee_pct != null && (meta.card_fee_reported_at || !refunds.cardFeeOwedByBusiness(payment))) {
     try {
@@ -52,7 +54,7 @@ function keptBy(payment) {
 }
 const payeeKeeps = (payment) => keptBy(payment).cents;
 /** What `payeeKeeps` reads of a payment. */
-const KEPT_COLUMNS = 'gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, metadata';
+const KEPT_COLUMNS = 'gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, transfer_completed_at, metadata';
 async function readProjection(payment) {
   const unknown = { payee_release_status: 'unknown', wallet_settlement: null };
   // The late fee of a canceled task is looked at first (gigLateFee.js): its payer isn't offered to let the hold go meanwhile, and an app that knows the note says it.

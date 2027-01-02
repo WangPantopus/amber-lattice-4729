@@ -26,7 +26,7 @@ const TAKEN = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'trans
 /** Taken, and not in the person's wallet yet. */
 const CLEARING = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'disputed']);
 const PAYMENT_COLUMNS = 'id, payer_id, payee_id, gig_id, amount_total, amount_to_payee, refunded_amount, payment_status, payment_type, sold_type, '
-  + 'tip_cents, fee_pct, amount_processing_fee, captured_at, payment_succeeded_at, created_at, cooling_off_ends_at, payout_after, dispute_status, metadata';
+  + 'tip_cents, fee_pct, amount_processing_fee, transfer_completed_at, captured_at, payment_succeeded_at, created_at, cooling_off_ends_at, payout_after, dispute_status, metadata';
 const REWARD_EARNED = ['pending', 'verified', 'under_review', 'available', 'paid'];
 const TIPS = new Set(['tip', 'plan_tip', 'invoice_tip', 'booking_tip']);
 const OPEN_DISPUTE = (p) => p.payment_status === 'disputed';

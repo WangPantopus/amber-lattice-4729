@@ -119,7 +119,7 @@ async function getEarningsForUser(userId, startDate = null, endDate = null) {
 
   const { data: rows, error } = await supabaseAdmin
     .from('Payment')
-    .select('gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, is_escrowed, escrow_released_at, created_at, metadata')
+    .select('gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, transfer_completed_at, is_escrowed, escrow_released_at, created_at, metadata')
     .eq('payee_id', userId)
     .order('created_at', { ascending: false });
 

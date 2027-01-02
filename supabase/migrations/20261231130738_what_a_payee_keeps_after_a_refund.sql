@@ -18,7 +18,7 @@ RETURNS bigint LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
 $$;
 
 CREATE OR REPLACE FUNCTION public.payment_payee_keeps(
-  p_status text, p_sold_type text, p_total bigint, p_share bigint, p_refunded bigint, p_tip bigint, p_fee_pct numeric, p_processing bigint, p_meta jsonb)
+  p_status text, p_sold_type text, p_total bigint, p_share bigint, p_refunded bigint, p_tip bigint, p_fee_pct numeric, p_processing bigint, p_meta jsonb, p_paid_out boolean)
 RETURNS bigint LANGUAGE plpgsql IMMUTABLE SET search_path = public, pg_temp AS $$
 DECLARE
   whole text := '^[0-9]{1,8}$';
@@ -32,6 +32,14 @@ BEGIN
   END IF;
   IF back <= before THEN RETURN share; END IF;
   IF back >= total THEN RETURN 0; END IF;
+
+  -- A Marketplace item or a request that isn't paid out yet: what its payout gives (listing_payment_release_after_partial_refund, dispatch/payments.partRefundShare),
+  -- to the nearest cent, and all that is left of a deposit.
+  IF NOT coalesce(p_paid_out, false) AND p_meta->>'type' IN ('listing_offer_checkout', 'dispatch') THEN
+    balance := total - back;
+    IF p_meta->>'role' = 'deposit' THEN RETURN balance; END IF;
+    RETURN least(balance, round(coalesce(CASE WHEN p_meta->>'original_to_payee_cents' ~ whole THEN (p_meta->>'original_to_payee_cents')::bigint END, share)::numeric * balance / total))::bigint;
+  END IF;
 
   -- A visit with its own tax terms: priced again, in the steps of businessMoney/refunds.visitShare.
   IF p_meta ? 'crew_day_booking_id' AND p_meta ?| ARRAY['pretax_cents', 'tax_rate_bp', 'tax_collected_by'] THEN
@@ -59,9 +67,9 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.payment_refunded_at_share(bigint, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.payment_payee_keeps(text, text, bigint, bigint, bigint, bigint, numeric, bigint, jsonb, boolean) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.get_user_earnings(p_user_id uuid, p_start_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_date timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS jsonb
     LANGUAGE plpgsql
@@ -74,7 +82,7 @@ BEGIN
     SELECT
       payment_status,
       GREATEST(0, public.payment_payee_keeps(payment_status::text, sold_type::text, amount_total, amount_to_payee, refunded_amount, tip_cents, fee_pct,
-        amount_processing_fee, metadata)) AS net_amount,
+        amount_processing_fee, metadata, transfer_completed_at IS NOT NULL)) AS net_amount,
       COALESCE(is_escrowed, FALSE) AS is_escrowed,
       escrow_released_at
     FROM "Payment"
@@ -144,7 +152,7 @@ AS $function$
                  AND (h.gig_id IS NOT NULL OR h.transfer_completed_at IS NOT NULL OR h.stripe_transfer_id IS NOT NULL
                       OR h.metadata->>'type' IN ('listing_offer_checkout', 'dispatch'))
                 THEN public.payment_payee_keeps(h.payment_status::text, h.sold_type::text, h.amount_total, h.amount_to_payee, h.refunded_amount, h.tip_cents,
-                  h.fee_pct, h.amount_processing_fee, h.metadata) END AS keeps
+                  h.fee_pct, h.amount_processing_fee, h.metadata, h.transfer_completed_at IS NOT NULL) END AS keeps
       FROM asked h
       CROSS JOIN LATERAL (
         SELECT CASE WHEN h.metadata #>> '{gig_fee,state}' = 'captured' AND h.amount_to_payee IS NOT NULL AND h.amount_total > 0
