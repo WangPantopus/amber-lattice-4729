@@ -39,7 +39,7 @@ final class RescheduleReassignViewModel {
 
     let owner: SchedulingOwner
     let booking: BookingDTO
-    private let actions: BookingActions
+    let actions: BookingActions
 
     private(set) var phase: Phase = .loading
     private(set) var rangeSlots: [SlotDTO] = []
@@ -58,6 +58,8 @@ final class RescheduleReassignViewModel {
     private(set) var succeeded = false
     /// For the booking's own page, as the sheet closes: someone else changed it first, or it moved but not to the person picked.
     private(set) var said: String?
+    /// Who else is in the class this booking is one of (`ClassStaysNote`).
+    var classmates = 0
     /// The business's team by name, for "Assign to".
     private var team: [AssignmentMember] = []
     var error: String?

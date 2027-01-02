@@ -14,6 +14,8 @@ struct NeedsChoice: Equatable {
     var needs: ServiceNeedsDTO
     /// Nil while nothing was touched.
     var changed: [ServiceNeedDTO]?
+    /// Several people share one start: its words say "class".
+    var isClass = false
 
     /// What is chosen now; a thing that left the list meanwhile isn't.
     var value: [ServiceNeedDTO] {
@@ -62,13 +64,13 @@ struct NeedsChoice: Equatable {
         changed = needs.moved && next.isEmpty ? nil : next
     }
 
-    /// How many visits fit at once, when what there is limits them.
+    /// How many visits, or classes, fit at once, when what there is limits them.
     var atOnce: String? {
         let most = value.compactMap { need in thing(need.id).map { $0.count / max(1, need.count) } }.min()
         guard let most, most >= 1 else { return nil }
         return most == 1
-            ? "One visit at a time, even when more people are free."
-            : "Up to \(most) visits at the same time, even when more people are free."
+            ? "One \(isClass ? "class" : "visit") at a time, even when more people are free."
+            : "Up to \(most) \(isClass ? "classes" : "visits") at the same time, even when more people are free."
     }
 }
 
@@ -144,7 +146,7 @@ struct ServiceNeedsPicker: View {
         .accessibilityIdentifier("serviceNeeds.\(thing.id)")
         if let count, thing.count > 1 {
             LabeledStepper(
-                title: "How many each visit needs",
+                title: "How many each \(choice.isClass ? "class" : "visit") needs",
                 value: Binding(get: { count }, set: { choice.set($0, of: thing) }),
                 range: 1...thing.count
             ) { "\($0)" }

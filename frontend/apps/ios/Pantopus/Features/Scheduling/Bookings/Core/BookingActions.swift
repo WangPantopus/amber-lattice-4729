@@ -29,7 +29,7 @@ struct BookingActions {
     /// `GET /bookings?status&event_type_id&from&to&q` — the inbox list for the
     /// active tab, optionally narrowed by the E9 filter facets.
     func list(
-        status: BookingStatusFilter,
+        status: BookingStatusFilter?,
         search: String?,
         eventTypeId: String? = nil,
         from: String? = nil,
@@ -39,7 +39,7 @@ struct BookingActions {
         let response: BookingsResponse = try await client.request(
             SchedulingEndpoints.getBookings(
                 owner: owner,
-                status: status.rawValue,
+                status: status?.rawValue,
                 eventTypeId: eventTypeId,
                 from: from,
                 to: to,

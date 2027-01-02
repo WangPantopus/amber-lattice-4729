@@ -116,12 +116,15 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
     public var needs: ServiceNeedsDTO?
     /// What else customers can do with it; nil where there is nothing to choose, and from a server that doesn't say.
     public let ways: ServiceWaysSheetDTO?
+    /// Several people share one start; nil from a server that doesn't say.
+    public var isClass: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case on, blocked, pay, cancel, needs, ways
         case cancelChoices = "cancel_choices"
         case place = "where"
         case placeChoices = "where_choices"
+        case isClass = "is_class"
         case canChange = "can_change"
         case payChoices = "pay_choices"
         case depositCents = "deposit_cents"
@@ -145,6 +148,7 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
         cancelChoices = c.lossyList(PayChoice.self, forKey: .cancelChoices)
         needs = c.lenient(ServiceNeedsDTO.self, forKey: .needs)
         ways = c.lenient(ServiceWaysSheetDTO.self, forKey: .ways)
+        isClass = c.lenient(Bool.self, forKey: .isClass)
     }
 }
 

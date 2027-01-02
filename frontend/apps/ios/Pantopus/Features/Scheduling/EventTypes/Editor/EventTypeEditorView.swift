@@ -47,6 +47,7 @@ struct EventTypeEditorView: View {
                         businessId: businessId,
                         eventTypeId: id,
                         needs: needs,
+                        isClass: viewModel.assignment == .group,
                         onSaved: { viewModel.needs = $0 },
                         onClose: { showsNeeds = false }
                     )
