@@ -150,8 +150,10 @@ data class BusinessCatalogManagedItemDto(
     val booking: BusinessCatalogItemBookingDto? = null,
     /** Wave D: it can be ordered for pickup, and whether there is any now; null from an older server. */
     @Json(name = "is_orderable") val isOrderable: Boolean? = null,
-    /** How it can be had: `pickup`, `local_delivery`. */
+    /** How it can be had: `pickup`, `local_delivery`, `shipping`. */
     @Json(name = "fulfillment_modes") val fulfillmentModes: List<String>? = null,
+    /** What one of it costs to ship besides the shop's fee; null for nothing of its own. */
+    @Json(name = "big_item_cents") val bigItemCents: Int? = null,
     @Json(name = "in_stock") val inStock: Boolean? = null,
     @Json(name = "track_inventory") val trackInventory: Boolean? = null,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,

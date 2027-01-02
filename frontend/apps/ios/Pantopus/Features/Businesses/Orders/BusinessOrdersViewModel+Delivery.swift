@@ -36,7 +36,7 @@ final class BusinessDeliveryMemory {
     /// The address, while the order is where it was when it was read; the customer may have changed it since.
     func state(of order: BusinessOrderDTO) -> Shown? {
         guard let shown = shown[order.id] else { return nil }
-        if case let .address(_, rev) = shown, rev != order.delivery?.rev { return nil }
+        if case let .address(_, rev) = shown, rev != order.core.stepRev { return nil }
         return shown
     }
 
@@ -46,7 +46,7 @@ final class BusinessDeliveryMemory {
 
     func moved(_ order: BusinessOrderDTO) {
         guard !stepping.contains(order.id), case let .address(_, rev)? = shown[order.id] else { return }
-        if rev != order.delivery?.rev || !order.status.isOpen { shown[order.id] = nil }
+        if rev != order.core.stepRev || !order.status.isOpen { shown[order.id] = nil }
     }
 
     /// The whole queue, read again: what moved, or isn't in it any more, was brought by somebody else.
@@ -96,6 +96,9 @@ struct BusinessOrderDeliveryActions {
     let sealPhoto: @MainActor () async throws -> OrderSealPhotoDTO
     /// The order moved while a question about it was open.
     let onMoved: @MainActor () -> Void
+    /// One the shop ships: a step of it, or the sheet that asks for more first.
+    let onShippingStep: @MainActor (OrderShippingStepBody) -> Void
+    let onSheet: @MainActor (BusinessOrdersSheet) -> Void
 }
 
 /// What came of leaving something out.
@@ -124,7 +127,9 @@ extension BusinessOrdersViewModel {
             photo: { try await self.photo(of: order) },
             onSeal: { open(.seal(order)) },
             sealPhoto: { try await self.sealPhoto(of: order) },
-            onMoved: { self.sayMoved(order) }
+            onMoved: { self.sayMoved(order) },
+            onShippingStep: { step in Task { await self.ship(step, on: order) } },
+            onSheet: open
         )
     }
 
@@ -146,7 +151,7 @@ extension BusinessOrdersViewModel {
 
     /// On a tap, each time anew: the server writes down who looked.
     func showAddress(of order: BusinessOrderDTO) async {
-        guard let rev = order.delivery?.rev, brought.state(of: order) != .loading else { return }
+        guard let rev = order.core.stepRev, brought.state(of: order) != .loading else { return }
         brought.set(.loading, for: order.id)
         do {
             let answer: OrderAddressResponse = try await StorefrontAPI.send(
@@ -221,7 +226,7 @@ extension BusinessOrdersViewModel {
     }
 
     /// It left from here, or never did after all: the screen goes with it to the list it is in now.
-    private func follow(_ order: BusinessOrderDTO) {
+    func follow(_ order: BusinessOrderDTO) {
         let next = Self.tab(of: order)
         if !tab.isApart, next == .onTheWay || (next == .ready && tab == .onTheWay) { tab = next }
     }
@@ -324,7 +329,7 @@ extension BusinessOrdersViewModel {
             if isNo { brought.unsettled[order.id] = nil }
             if let now = await read(order.id) { put(now) }
             guard isNo, let refusal = failure?.refusal else { return .unsure }
-            if refusal.code == "DELIVERY_MOVED_ON" { return .moved }
+            if refusal.code == "DELIVERY_MOVED_ON" || refusal.code == "SHIPPING_MOVED_ON" { return .moved }
             return .refused(refusal.message ?? "That didn't go through. Try again.")
         }
     }
@@ -360,11 +365,16 @@ extension BusinessOrdersViewModel {
 extension BusinessOrderDTO {
     /// It isn't waiting at the counter for its customer: it left the shop, or came back.
     var hasLeft: Bool {
-        core.status == .ready && [.out, .back].contains(core.delivery?.state)
+        guard core.status == .ready else { return false }
+        if let shipping = core.shipping { return shipping.isOnItsWay || shipping.state == .back }
+        return [.out, .back].contains(core.delivery?.state)
     }
 
     var waitsForDecision: Bool {
-        core.delivery.map { $0.state == .back || $0.isLate || $0.isCalledOff } ?? false
+        if let shipping = core.shipping {
+            return shipping.state == .back || shipping.state == .lost || shipping.isLate || shipping.isCalledOff
+        }
+        return core.delivery.map { $0.state == .back || $0.isLate || $0.isCalledOff } ?? false
     }
 
     /// " Hal is told to bring it back.", where cancelling it calls somebody back.

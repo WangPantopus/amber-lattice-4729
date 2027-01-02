@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.orders.CommerceCode
+import app.pantopus.android.data.orders.OrderDeliveryRepository
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.orders.StorefrontOrdersRepository
 import app.pantopus.android.data.orders.commerceProblem
@@ -35,6 +36,8 @@ data class OrderTrackerUi(
     val refreshing: Boolean = false,
     val cancelling: Boolean = false,
     val renewingCode: Boolean = false,
+    /** "Yes, it arrived" is on its way. */
+    val arriving: Boolean = false,
     /** "I'm here" is on its way, and why it wasn't taken (OrderCarSide.kt). */
     val sayingHere: Boolean = false,
     val hereProblem: String? = null,
@@ -49,6 +52,7 @@ class OrderTrackerViewModel
     constructor(
         private val orders: StorefrontOrdersRepository,
         private val bags: StorefrontBagStore,
+        private val deliveries: OrderDeliveryRepository,
         saved: SavedStateHandle,
     ) : ViewModel() {
         private val orderId: String = saved.get<String>(ORDER_TRACKER_ID_KEY).orEmpty()
@@ -150,6 +154,27 @@ class OrderTrackerViewModel
                                 problem.message
                             },
                         )
+                    }
+                }
+            }
+        }
+
+        /** The buyer's word that a parcel arrived: the shop is paid 48 hours after it. */
+        fun arrived() {
+            if (_ui.value.arriving) return
+            _ui.update { it.copy(arriving = true) }
+            viewModelScope.launch {
+                when (val result = deliveries.arrived(orderId)) {
+                    is NetworkResult.Success -> {
+                        take(result.data)
+                        _ui.update { it.copy(arriving = false) }
+                        _notices.emit("Thanks. Your order is finished.")
+                    }
+                    is NetworkResult.Failure -> {
+                        // It came back, or was called off, a moment ago: the page shows how it stands.
+                        _ui.update { it.copy(arriving = false) }
+                        read()
+                        _notices.emit(result.error.commerceProblem("That didn't go through. Try again.").message)
                     }
                 }
             }
