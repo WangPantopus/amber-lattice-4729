@@ -443,7 +443,7 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
 
         {isActive && view.quote_job && (
-          <QuoteVisitTerms quoteId={view.quote_job.quote_id} roomId={view.quote_job.room_id} businessName={view.business?.name || hostName} />
+          <QuoteVisitTerms quoteId={view.quote_job.quote_id} roomId={view.quote_job.room_id} />
         )}
 
         {/* Only who booked is told of the business here: the receipts and the review are theirs. */}

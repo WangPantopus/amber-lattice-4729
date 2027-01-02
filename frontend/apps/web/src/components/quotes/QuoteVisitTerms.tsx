@@ -10,7 +10,7 @@ import { visitTerms } from './repeatOffer';
  * On the booking of a quote's visit: what the accepted quote says about moving or canceling, in the business's words, and
  * the way to its conversation. The page's own buttons go by the booking's rules; this is what the two agreed beside them.
  */
-export default function QuoteVisitTerms({ quoteId, roomId, businessName }: { quoteId: string; roomId: string | null; businessName: string }) {
+export default function QuoteVisitTerms({ quoteId, roomId }: { quoteId: string; roomId: string | null }) {
   const router = useRouter();
   const quote = useQuery({ queryKey: ['quote-visit-terms', quoteId], queryFn: () => api.businessQuotes.getQuote(quoteId), retry: false });
   const said = visitTerms(quote.data?.note).terms?.find((term) => term.label === 'Moving or canceling')?.value;
@@ -31,8 +31,8 @@ export default function QuoteVisitTerms({ quoteId, roomId, businessName }: { quo
       )}
       {roomId && (
         <button type="button" onClick={() => router.push(chatFromHere(`/app/chat/${encodeURIComponent(roomId)}`))}
-          className="mt-1 min-h-11 text-left text-[13px] font-semibold text-primary-700 [overflow-wrap:anywhere]">
-          Ask {businessName} in your conversation
+          className="mt-1 min-h-11 text-left text-[13px] font-semibold text-primary-700">
+          Ask about changing this visit
         </button>
       )}
     </section>
