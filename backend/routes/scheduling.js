@@ -131,8 +131,20 @@ async function ensureDefaultSchedule(req) {
   const { error: noHours } = await supabaseAdmin
     .from('AvailabilityRule')
     .insert([1, 2, 3, 4, 5].map((wd) => ({ schedule_id: sched.id, weekday: wd, start_time: '09:00:00', end_time: '17:00:00' })));
-  if (noHours) throw noHours;
+  if (noHours) {
+    await takeBackSchedule(sched.id);
+    throw noHours;
+  }
   return sched.id;
+}
+
+/** One just made whose hours couldn't be saved: left behind, it would be an empty week for good. Gone, the next visit starts anew. */
+async function takeBackSchedule(id) {
+  const { data: rules, error } = await supabaseAdmin.from('AvailabilityRule').select('id').eq('schedule_id', id).limit(1);
+  if (!error && rules.length) return;
+  // Not one its person has saved something in since (`chosen`).
+  const { error: kept } = error ? { error } : await supabaseAdmin.from('AvailabilitySchedule').delete().eq('id', id).eq('starter', true);
+  if (kept) logger.error('A schedule without hours could not be taken back', { scheduleId: id, error: kept.message });
 }
 
 /** The schedule another visit just made, once its hours are in (they are saved right after it), so nobody reads it empty. */
