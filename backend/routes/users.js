@@ -6910,8 +6910,13 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .from('User')
       .delete()
       .eq('id', userId);
+    // Its answer can get lost after the account went: look once. Then what follows a deletion still has to happen.
+    const { data: stillThere, error: lookError } = deleteError
+      ? await supabaseAdmin.from('User').select('id').eq('id', userId).maybeSingle() : {};
+    const wentAnyway = Boolean(deleteError && !lookError && !stillThere);
+    if (wentAnyway) logger.warn('User row deleted, and the answer got lost', { userId, error: deleteError.message });
 
-    if (deleteError) {
+    if (deleteError && !wentAnyway) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
       // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
       await restoreBookings();
