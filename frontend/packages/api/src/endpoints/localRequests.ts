@@ -42,8 +42,10 @@ export interface LocalRequest {
   description: string;
   kind: string;
   kind_label: string;
-  /** From the business to the task's shown area: "about 3 mi". */
+  /** From the business to the task's shown area, when it was shown: "about 3 mi". Null once the task has moved. */
   distance_text: string | null;
+  /** The business's own location that distance is from, for one with several: "Downtown, Camas". A closed one says so. */
+  place_text?: string | null;
   when_text: string | null;
   price_text: string;
   task_path: string;

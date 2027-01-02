@@ -21,7 +21,11 @@ const mockStripe = {
   invoices: {
     retrieve: jest.fn(),
   },
+  invoicePayments: {
+    list: jest.fn(),
+  },
   refunds: {
+    list: jest.fn(),
     create: jest.fn().mockResolvedValue({ id: 're_mock_block', amount: 250, status: 'succeeded' }),
   },
 };
@@ -149,16 +153,21 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockStripe.subscriptions.retrieve.mockResolvedValue({
     id: 'sub_test',
-    items: { data: [{ id: 'si_test', price: { id: 'price_member' } }] },
+    items: { data: [{
+      id: 'si_test', price: { id: 'price_member' },
+      current_period_start: Math.floor(Date.now() / 1000) - 1,
+      current_period_end: Math.floor(Date.now() / 1000) + 30 * 24 * 3600,
+    }] },
     schedule: null,
     latest_invoice: 'in_test',
-    current_period_end: Math.floor(Date.now() / 1000) + 30 * 24 * 3600,
   });
   mockStripe.subscriptions.update.mockResolvedValue({ id: 'sub_test' });
   mockStripe.subscriptions.cancel.mockResolvedValue({ id: 'sub_test', status: 'canceled' });
   mockStripe.invoices.retrieve.mockResolvedValue({
-    id: 'in_test', subscription: 'sub_test', charge: 'ch_test',
+    id: 'in_test', parent: { subscription_details: { subscription: 'sub_test' } },
   });
+  mockStripe.invoicePayments.list.mockResolvedValue({ data: [{ invoice: 'in_test', payment: { type: 'payment_intent', payment_intent: 'pi_test' } }] });
+  mockStripe.refunds.list.mockResolvedValue({ data: [] });
   mockStripe.refunds.create.mockResolvedValue({
     id: 're_mock_block', amount: 250, status: 'succeeded',
   });
@@ -248,7 +257,7 @@ describe('cascade revokes active paid membership', () => {
     expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
     const [refundPayload] = mockStripe.refunds.create.mock.calls[0];
     expect(refundPayload).toMatchObject({
-      charge: 'ch_test',
+      payment_intent: 'pi_test',
       reason: 'requested_by_customer',
     });
     expect(refundPayload.metadata?.pantopus_reason)

@@ -190,6 +190,24 @@ function payTerms(et) {
   };
 }
 
+/**
+ * A business's service as this booking has it: at the price and terms it was booked at, which is what its card is charged.
+ * The service's own may have changed since. A quote's visit keeps no price of its own, and is the service as it is.
+ */
+function asBooked(booking, et) {
+  const had = booking.policy_snapshot || {};
+  const total = had.total_cents ?? had.price_cents;
+  if (booking.owner_type !== 'business' || total == null) return et;
+  return { ...et, ...had, price_cents: total, pay_when: total > 0 && !had.price_cents ? 'visit' : 'booking' };
+}
+
+/** What the page of a booking says about its service. Its price and refund in words are for one still to be paid. */
+async function bookedServiceView(booking, et) {
+  const view = { ...await publicEventType(asBooked(booking, et)), name: serviceNameOf(booking, et) };
+  const toPay = booking.owner_type === 'business' && booking.status === 'pending' && Boolean(booking.payment_id);
+  return toPay ? view : { ...view, price_text: undefined, refund_text: undefined };
+}
+
 // Computed reschedule/cancel availability for the Manage / Policy-Blocked screens.
 async function bookingActionState(booking, eventType, payment) {
   const policy = booking.policy_snapshot || {};
@@ -924,7 +942,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       ...(booking.policy_snapshot?.selected_host_only === true
         ? { selected_host_name: await selectedHostName(ctx, req.user?.id) } : {}),
       cancel_reason: booking.cancel_reason,
-      policy_snapshot: booking.policy_snapshot || null,
+      policy_snapshot: booking.policy_snapshot ? { ...booking.policy_snapshot, walk_in: undefined } : null, // that the shop called them in is the shop's own
       // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).
       ...await newTime.forLink(ctx.booking, page),
     },
@@ -939,8 +957,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
       quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
     } : {}),
-    // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
-    eventType: eventType ? { ...await publicEventType(eventType), name: serviceNameOf(booking, eventType), price_text: undefined, refund_text: undefined } : null,
+    eventType: eventType ? await bookedServiceView(booking, eventType) : null,
     page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
@@ -1235,10 +1252,16 @@ router.post('/booking/:token/new-time', bookingWriteLimiter, validate(Joi.object
   res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
 }));
 
-// The two older answers name no time: they are for the one suggested now.
+// The two older answers name no time: they are for the one suggested now, and only while no other was suggested before it.
+async function refuseUnclear(res, ctx) {
+  if (!newTime.isUnclear(ctx.booking)) return false;
+  res.status(409).json({ error: 'NEW_TIME_CHANGED', message: newTime.UNCLEAR, booking: await answeredBooking(ctx.booking.id) });
+  return true;
+}
 router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: true })) return;
   try {
     const updated = await bookingService.acceptProposedReschedule(ctx.booking.id, ctx.booking.invitee_user_id);
@@ -1251,6 +1274,7 @@ router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandl
 router.post('/booking/:token/decline-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: false })) return;
   const updated = await bookingService.declineProposedReschedule(ctx.booking.id);
   res.json({ booking: { id: updated.id, status: updated.status } });

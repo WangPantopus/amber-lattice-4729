@@ -677,6 +677,7 @@ export default function EventTypeForm({ id }: { id: string }) {
           eventTypeId={id}
           owner={owner}
           needs={needs}
+          isClass={values.assignment_mode === "group"}
           locked={needsLocked}
           onClose={() => setNeedsOpen(false)}
           onSaved={(next) => {

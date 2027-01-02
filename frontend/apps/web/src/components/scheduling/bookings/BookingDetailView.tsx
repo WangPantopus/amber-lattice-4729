@@ -43,6 +43,7 @@ import {
   type TimelineStep,
 } from "./primitives";
 import {
+  dialable,
   durationLabel,
   formatRange,
   formatWhen,
@@ -63,9 +64,6 @@ const LOCATION: Record<
   custom: { icon: MapPin, label: "Custom location" },
   ask: { icon: HelpCircle, label: "Location to be decided" },
 };
-
-/** The number a tap dials: the first one written, without an extension or other words after it. None, and it isn't a link. */
-const dialable = (phone: string) => /\+?\(?\d[\d\s().-]*/.exec(phone)?.[0].replace(/[^\d+]/g, "") ?? null;
 
 export default function BookingDetailView({
   detail,

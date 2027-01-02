@@ -82,21 +82,14 @@ async function revokeActiveMembership({
     return false;
   }
   if (refund && source !== 'chargeback' && membership.stripe_subscription_id) {
-    const amount = computeProratedRefund(membership);
-    if (amount > 0) {
-      try {
-        await lifecycle.issueRefund(membership, {
-          amountCents: amount,
-          reason: `block_${source}`,
-        });
-      } catch (err) {
-        // Refund failure does NOT abort the block — a future
-        // reconciliation job can retry. The block is the safety
-        // priority; the refund is a courtesy.
-        logger.warn('persona_block.refund_failed', {
-          membershipId: membership.id, source, error: err.message,
-        });
-      }
+    const reason = `block_${source}`;
+    try {
+      await lifecycle.issueRefund(membership, { sum: computeProratedRefund, reason });
+    } catch (err) {
+      // Refund failure does NOT abort the block: the block is the safety
+      // priority. Nothing tries again by itself, so staff hear of it, unless
+      // the period was never paid for.
+      if (err.code !== 'NOTHING_PAID') await lifecycle.tellStaffRefundNotMade(membership, reason, err);
     }
   }
   if (membership.stripe_subscription_id) {
