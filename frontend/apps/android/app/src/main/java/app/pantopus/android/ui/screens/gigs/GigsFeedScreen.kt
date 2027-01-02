@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Toast
+import app.pantopus.android.ui.components.ToastAction
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.shared.feed.FeedComposeFAB
@@ -87,6 +88,7 @@ fun GigsFeedScreen(
     onFindWork: (() -> Unit)? = null,
     /** Goes on with a saved draft, up to its review; null while `gig_scope` is off, and it can only be posted as it is. */
     onOpenDraft: ((draftId: String) -> Unit)? = null,
+    onEditGig: (String) -> Unit = onOpenGig,
     viewModel: GigsFeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -100,6 +102,7 @@ fun GigsFeedScreen(
     val radiusSuggestion by viewModel.radiusSuggestion.collectAsStateWithLifecycle()
     val newTaskCount by viewModel.newTaskCount.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val draftMaybeThere by viewModel.draftMaybeThere.collectAsStateWithLifecycle()
     val savedSearches by viewModel.savedSearches.collectAsStateWithLifecycle()
     val draftBanner by viewModel.draftBanner.collectAsStateWithLifecycle()
     val hasMore by viewModel.hasMore.collectAsStateWithLifecycle()
@@ -160,7 +163,7 @@ fun GigsFeedScreen(
             draftBanner?.let { banner ->
                 GigsDraftBannerRow(
                     banner = banner,
-                    onPost = viewModel::postPendingDraft,
+                    onPost = { viewModel.postPendingDraft() },
                     onDiscard = viewModel::discardPendingDraft,
                     onOpen = onOpenDraft?.let { open -> { open(banner.id) } },
                 )
@@ -235,8 +238,18 @@ fun GigsFeedScreen(
                     .testTag("gigsComposeFab"),
         )
         toast?.let { payload ->
-            GigsFeedToastOverlay(payload = payload, onUndo = viewModel::undo)
+            GigsFeedToastOverlay(payload = payload, onUndo = viewModel::undo, onTryAgain = { viewModel.postPendingDraft(it) }) { task ->
+                if (task.edits) onEditGig(task.gigId) else onOpenGig(task.gigId)
+            }
         }
+    }
+
+    draftMaybeThere?.let { draft ->
+        GigsDraftAskDialog(
+            onPost = { viewModel.postPendingDraft(draft, evenIfThere = true) },
+            onClose = viewModel::leaveDraft,
+            onOpenMyTasks = onOpenMyTasks,
+        )
     }
 
     if (showFilters) {
@@ -1407,6 +1420,8 @@ internal fun NewTasksBanner(
 internal fun GigsFeedToastOverlay(
     payload: GigsFeedToast,
     onUndo: (GigsFeedUndo) -> Unit,
+    onTryAgain: (draftId: String) -> Unit = {},
+    onOpen: (GigsFeedOpen) -> Unit = {},
 ) {
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -1417,6 +1432,10 @@ internal fun GigsFeedToastOverlay(
                 text = payload.text,
                 appearance = ToastAppearance(if (payload.isError) PantopusColors.error else PantopusColors.success),
                 modifier = Modifier.padding(bottom = Spacing.s10).testTag("gigsFeed.toast"),
+                action =
+                    payload.opens?.let {
+                        ToastAction(if (it.edits) "Edit task" else "View task", { onOpen(it) }, "gigsFeed.toast.open")
+                    } ?: payload.retries?.let { ToastAction("Try again", { onTryAgain(it) }, "gigsFeed.toast.tryAgain") },
             )
         } else {
             Row(

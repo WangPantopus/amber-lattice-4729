@@ -24,6 +24,7 @@ import app.pantopus.android.data.api.models.gigs.GigChatRoomResponse
 import app.pantopus.android.data.api.models.gigs.GigDetailResponse
 import app.pantopus.android.data.api.models.gigs.GigInstantAcceptResponse
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
+import app.pantopus.android.data.api.models.gigs.GigPostedResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionMutationResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionsResponse
 import app.pantopus.android.data.api.models.gigs.GigSaveResponse
@@ -119,6 +120,12 @@ interface GigsApi {
     suspend fun magicPost(
         @Body body: MagicPostBody,
     ): MagicPostResponse
+
+    /** Whether a form that got no answer was posted. It changes nothing; an older server answers 404. */
+    @GET("api/gigs/posted/{clientRequestId}")
+    suspend fun posted(
+        @Path("clientRequestId") clientRequestId: String,
+    ): GigPostedResponse
 
     /**
      * `POST /api/gigs/:gigId/undo` — delete a just-posted gig within its

@@ -104,6 +104,8 @@ private const val REVIEW_DESCRIPTION_MAX_LENGTH = 140
 fun GigComposeWizardScreen(
     onDismiss: () -> Unit,
     onOpenGigDetail: (String) -> Unit,
+    /** This form was posted before: the editor of the task it made then. */
+    onEditGig: (String) -> Unit = onOpenGigDetail,
     /** What Pantopus may book by itself for the task that was just posted. */
     onPermission: (dealId: String, gigId: String) -> Unit = { _, _ -> },
     preselectedCategoryKey: String? = null,
@@ -188,6 +190,10 @@ fun GigComposeWizardScreen(
             is GigComposeOutboundEvent.OpenGigDetail -> {
                 viewModel.acknowledgeEvent()
                 onOpenGigDetail(event.gigId)
+            }
+            is GigComposeOutboundEvent.EditGig -> {
+                viewModel.acknowledgeEvent()
+                onEditGig(event.gigId)
             }
             null -> Unit
         }
@@ -861,6 +867,14 @@ private fun SuccessStep(
     vm: GigComposeViewModel,
 ) {
     val result = state.postResult
+    val before = result?.alreadyPosted
+    if (before != null) {
+        SuccessHeroBlock("Already posted", before.notice)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            UndoCountdownPill(result = result, onUndo = vm::undoPost)
+        }
+        return
+    }
     SuccessHeroBlock(
         headline = "Task posted",
         subcopy = "Helpers can now see it on the Gigs feed. ${postedNextLine(state.form)}",

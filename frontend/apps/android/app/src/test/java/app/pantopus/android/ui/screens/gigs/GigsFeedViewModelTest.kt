@@ -21,6 +21,9 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigFormReply
+import app.pantopus.android.data.gigs.GigFound
+import app.pantopus.android.data.gigs.GigPostedCheck
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigSavedSearchesRepository
 import app.pantopus.android.data.gigs.GigsRepository
@@ -123,6 +126,7 @@ class GigsFeedViewModelTest {
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+        coEvery { repo.askPosted(any(), any()) } returns GigPostedCheck(GigFound.Unknown, GigFormReply.Unknowable)
         every { socket.eventsOf(any()) } returns emptyFlow()
         every { authRepo.state } returns
             MutableStateFlow<AuthRepository.State>(
