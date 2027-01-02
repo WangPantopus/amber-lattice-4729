@@ -1509,6 +1509,11 @@ export interface AlreadyPosted {
   can_edit: boolean;
 }
 
+/** Was the form with this id posted? Only from a server that keeps the ids; an older one has no such answer. */
+export type PostedAnswer =
+  | { posted: false }
+  | { posted: true; gig: { id: string; status: string }; already_posted: AlreadyPosted };
+
 /**
  * Web MVP request shape for creating a gig (matches current backend + DB schema in backend/database/schema.sql)
  */

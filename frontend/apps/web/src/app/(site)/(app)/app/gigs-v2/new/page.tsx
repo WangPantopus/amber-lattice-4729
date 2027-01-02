@@ -11,7 +11,7 @@ import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { money } from '@/components/gigs/priceWords';
-import { AlreadyPosted, NotConfirmed, formOf, newForm, type FormTry } from '@/components/gigs/PostedOnce';
+import { AlreadyPosted, NotConfirmed, askPosted, formOf, mustAsk, newForm, sameAgain, type FormTry, type Found, type Known } from '@/components/gigs/PostedOnce';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
@@ -209,10 +209,13 @@ function QuickComposerContent() {
   const form = useRef<FormTry | null>(null);
   const thisForm = () => (form.current ??= newForm());
   /** Written into its draft before it goes out, so that the draft can be posted later as the same task. */
-  const noteTry = (tried: boolean) => {
-    form.current = { ...thisForm(), tried };
+  const noteTry = (tried: boolean, known = thisForm().known) => {
+    form.current = { ...thisForm(), tried, known };
     if (me && knownDraft.current !== null) noteOnDraft<QuickDraft>(DRAFT, me, knownDraft.current, form.current);
   };
+  /** Of a form whose answer never came: what the server said when it was asked. */
+  const [known, setKnown] = useState<Known | undefined>();
+  const [before, setBefore] = useState<Found | null>(null);
   useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
 
   // ── Archetype & module state ──
@@ -331,7 +334,29 @@ function QuickComposerContent() {
     if (scope && me && draftStamp(DRAFT, me) === knownDraft.current && saveDraft<QuickDraft>(DRAFT, me, asDraft())) knownDraft.current = draftStamp(DRAFT, me);
     sending.current = false;
     setPosting(false);
+    setKnown(thisForm().known);
     setScreen('unknown');
+  };
+  /** It is there already: the draft goes, and its instructions are given only if it has none. */
+  const alreadyThere = (found: Found) => {
+    sending.current = false;
+    setPosting(false);
+    setBefore(found);
+    setSheet(null);
+    setScreen('already');
+    if (scope && me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
+    if (canHandle && terms && found.gig.status === 'open') void start(found.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt), true);
+  };
+  /** Right after a lost answer, and on "Check again". True: it isn't there, and may go out with the same id. */
+  const settle = async (): Promise<boolean> => {
+    sending.current = true;
+    setPosting(true);
+    const answer = await askPosted(thisForm());
+    if (!session.isCurrent()) return false;
+    noteTry(true, answer.known);
+    if (answer.found) { alreadyThere(answer.found); return false; }
+    notConfirmed();
+    return answer.known === 'safe';
   };
   const openDraft = (draft: QuickDraft) => {
     form.current = formOf(draft, thisForm());
@@ -344,10 +369,12 @@ function QuickComposerContent() {
     setDeliveryData(kept.deliveryData); setProServicesData(kept.proServicesData); setCareData(kept.careData); setLogisticsData(kept.logisticsData);
     setRemoteData(kept.remoteData); setEventData(kept.eventData); setUrgentData(kept.urgentData);
     setOffered(null);
+    // Whether it was posted isn't known: that comes before its words.
+    if (thisForm().tried && !sameAgain(thisForm())) { setKnown(thisForm().known); setScreen('unknown'); }
   };
   const missing = (): string | null => (activeArchetype !== 'remote_task' && !selectedLocation?.address ? 'Please select a location before posting.'
     // One that may be posted already goes out again although its day has passed: the server knows.
-    : scope && scheduleType === 'scheduled' && (!startsAt || (startsAt <= new Date() && !thisForm().tried)) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle && !thisForm().tried ? untilProblem(terms, startsAt) : null));
+    : scope && scheduleType === 'scheduled' && (!startsAt || (startsAt <= new Date() && !sameAgain(thisForm()))) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle && !sameAgain(thisForm()) ? untilProblem(terms, startsAt) : null));
   const review = () => { const problem = missing(); setPostError(problem ?? ''); if (!problem) setSheet('review'); };
   const publicTask: PublicTask | null = draftResponse ? {
     title: draftResponse.draft.title, words: draftResponse.draft.description,
@@ -362,10 +389,12 @@ function QuickComposerContent() {
     const locationOptional = activeArchetype === 'remote_task';
     if (!locationOptional && !selectedLocation?.address) {
       setPostError('Please select a location before posting.');
+      setScreen('composer');
       return;
     }
     const problem = priceProblem(choice);
-    if (problem) { setPostError(problem); return; }
+    if (problem) { setPostError(problem); setScreen('composer'); return; }
+    if (mustAsk(thisForm()) && !(await settle())) return;
     const priced = priceFields(choice);
 
     sending.current = true;
@@ -453,21 +482,21 @@ function QuickComposerContent() {
       });
       if (!session.isCurrent()) return;
       if (typeof result?.gig?.id !== 'string' || !result.gig.id.trim()) {
-        notConfirmed();
+        await settle();
         return;
       }
-      const before = result.already_posted;
+      if (result.already_posted) { alreadyThere({ gig: result.gig, already_posted: result.already_posted }); return; }
       setPostResult({ ...result, sentAt });
-      setScreen(before ? 'already' : 'posted');
+      setScreen('posted');
       if (scope) {
         setSheet(null);
         if (me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
       }
-      if (canHandle && terms && (!before || result.gig.status === 'open')) void start(result.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt), !!before);
+      if (canHandle && terms) void start(result.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt));
     } catch (err: any) {
       if (!session.isCurrent()) return;
       if (sentAt && !isRefusal(err)) {
-        notConfirmed();
+        await settle();
         return;
       }
       if (sentAt) noteTry(triedBefore);
@@ -531,7 +560,7 @@ function QuickComposerContent() {
   if (!session.retired && screen === 'unknown') {
     return (
       <div className="mx-auto max-w-md px-4 py-8">
-        <NotConfirmed busy={posting} onAgain={() => { void handlePost(); }} onBack={scope ? () => { setSheet(null); setScreen('composer'); } : undefined} onMine={() => router.push('/app/my-gigs')} />
+        <NotConfirmed known={known} busy={posting} onAgain={() => { void handlePost(); }} onCheck={() => { void settle(); }} onBack={scope ? () => { setSheet(null); setScreen('composer'); } : undefined} onMine={() => router.push('/app/my-gigs')} />
       </div>
     );
   }
@@ -546,11 +575,11 @@ function QuickComposerContent() {
   }
 
   // ── It was posted before ──
-  if (screen === 'already' && postResult?.already_posted) {
-    const starting = latestStart?.gigId === postResult.gig.id ? latestStart : null;
+  if (screen === 'already' && before) {
+    const starting = latestStart?.gigId === before.gig.id ? latestStart : null;
     return (
       <div className="mx-auto max-w-md space-y-3 px-4 py-8">
-        <AlreadyPosted gigId={postResult.gig.id} said={postResult.already_posted} />
+        <AlreadyPosted gigId={before.gig.id} said={before.already_posted} />
         {starting ? <StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms, true); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /> : null}
       </div>
     );

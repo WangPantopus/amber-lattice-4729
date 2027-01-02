@@ -6,6 +6,7 @@ import * as api from '@pantopus/api';
 import type { AlreadyPosted, MagicPostResponse } from '@pantopus/types';
 import { CheckCircle, CircleHelp, ClipboardList, Loader2 } from 'lucide-react';
 import { codeOf, isRefusal } from '@/components/deals/words';
+import { lostLine, type Known } from '@/components/gigs/PostedOnce';
 import { money } from '@/components/gigs/priceWords';
 import { DANGER_BUTTON, FILLED_BUTTON, QUIET_BUTTON, TEXT_BUTTON } from '@/components/takenCareOf/parts';
 
@@ -21,9 +22,12 @@ interface PostConfirmationProps {
   onUndoingChange: (busy: boolean) => void;
   /** This form had been posted before. */
   said?: AlreadyPosted;
-  /** No answer came the first time, and it is going out again. */
+  /** No answer came, and what the server said when it was asked. */
+  known?: Known;
+  /** It is going out again, or the server is being asked again. */
   trying?: boolean;
-  onAgain?: () => void;
+  onAgain: () => void;
+  onCheck: () => void;
 }
 
 const MAX_UNDO_MS = 10_000;
@@ -106,7 +110,7 @@ export function usePostUndo({ gig, sentAt, onClose, onUndoingChange, onUndone }:
   return { undo, seconds, available, busy, removed, uncertain, handleUndo };
 }
 
-export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onEdit, onUndoingChange, said, trying = false, onAgain }: PostConfirmationProps) {
+export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onEdit, onUndoingChange, said, known, trying = false, onAgain, onCheck }: PostConfirmationProps) {
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const { undo, seconds, available, busy, removed, uncertain, handleUndo } =
@@ -121,7 +125,7 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
     onClose();
   };
 
-  const title = trying ? 'Trying again…'
+  const title = trying ? 'One moment…'
     : said ? 'Already posted'
     : !gig ? 'We couldn’t confirm your post'
     : busy ? 'Undoing your post…'
@@ -130,7 +134,7 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
     : undo === 'refused' ? 'Undo isn’t available'
     : 'Task received';
   const hint = said ? said.notice
-    : !gig ? 'Your task may already be there. Try again, or look in My tasks first.'
+    : !gig ? lostLine(known)
     : removed ? 'You can edit the draft here. Closing this window discards it.'
     : uncertain ? 'Check the task or My tasks before posting again.'
     : available ? 'Closing this window won’t undo your post.'
@@ -181,7 +185,7 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
             </>
           ) : !busy && !trying && (
             <>
-              {!gig && onAgain && <button type="button" className={`w-full ${FILLED_BUTTON}`} onClick={onAgain}>Try again</button>}
+              {!gig && known === 'safe' && <button type="button" className={`w-full ${FILLED_BUTTON}`} onClick={onAgain}>Try again</button>}
               {gig && said?.can_edit && (
                 <button type="button" className={`w-full ${FILLED_BUTTON}`} onClick={() => open(`/app/gigs/${encodeURIComponent(gig.id)}/edit`)}>Edit task</button>
               )}
@@ -191,10 +195,11 @@ export default function PostConfirmation({ gig, sentAt, draftTitle, onClose, onE
                 </button>
               )}
               {uncertain && (
-                <button type="button" className={`w-full justify-center ${gig ? TEXT_BUTTON : onAgain ? QUIET_BUTTON : FILLED_BUTTON}`} onClick={() => open('/app/my-gigs')}>
+                <button type="button" className={`w-full justify-center ${gig ? TEXT_BUTTON : known === 'safe' ? QUIET_BUTTON : FILLED_BUTTON}`} onClick={() => open('/app/my-gigs')}>
                   Go to My tasks
                 </button>
               )}
+              {!gig && !known && <button type="button" className={`w-full ${QUIET_BUTTON}`} onClick={onCheck}>Check again</button>}
             </>
           )}
         </div>

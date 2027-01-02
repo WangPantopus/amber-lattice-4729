@@ -18,6 +18,7 @@ import type {
   GigCreateForm,
   AlreadyPosted,
   GigCreateRequest,
+  PostedAnswer,
   GigFilters,
   ApiResponse,
   BrowseResponse,
@@ -289,6 +290,11 @@ export async function getGigById(gigId: string): Promise<GigWithDetails> {
  */
 export async function createGig(data: GigCreateForm): Promise<{ gig: Gig }> {
   return post<{ gig: Gig }>('/api/gigs', data);
+}
+
+/** For a form whose answer never came. It changes nothing. An older server answers 404. */
+export async function wasPosted(clientRequestId: string): Promise<PostedAnswer> {
+  return get<PostedAnswer>(`/api/gigs/posted/${encodeURIComponent(clientRequestId)}`);
 }
 
 /**
