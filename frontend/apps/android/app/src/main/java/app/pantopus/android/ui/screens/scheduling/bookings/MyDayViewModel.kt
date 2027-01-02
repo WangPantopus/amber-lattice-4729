@@ -82,8 +82,7 @@ class MyDayViewModel
 
         fun move(days: Long) = show(_state.value.day.plusDays(days))
 
-        fun show(day: LocalDate) =
-            _state.update { if (day == it.day) it else it.copy(picked = day, phase = MyDayPhase.Loading) }
+        fun show(day: LocalDate) = _state.update { if (day == it.day) it else it.copy(picked = day, phase = MyDayPhase.Loading) }
 
         fun showToday() {
             tick()

@@ -56,11 +56,11 @@ import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyBookingTokenDto
+import app.pantopus.android.data.api.models.scheduling.MyDayDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
-import app.pantopus.android.data.api.models.scheduling.MyDayDto
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkRequest
