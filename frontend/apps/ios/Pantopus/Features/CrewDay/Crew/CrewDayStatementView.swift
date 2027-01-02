@@ -129,9 +129,9 @@ struct CrewDayStatementView: View {
         .accessibilityIdentifier("crewDay.statement.home")
     }
 
-    /// Nil where there is no price yet.
+    /// Nil where there is no price yet, or the crew's share of it isn't known.
     private static func rows(_ home: CrewDayStatementDTO.Home) -> [CrewDayRows.Row]? {
-        guard let net = home.netCents, let paid = home.paidCents else { return nil }
+        guard !home.working, let net = home.netCents, let paid = home.paidCents else { return nil }
         var rows: [CrewDayRows.Row] = [.init(label: home.counted ? "They paid" : "They pay", value: CrewDayMoney.text(paid))]
         if home.refundedCents != 0 { rows.append(.init(label: "Went back", value: CrewDayMoney.text(-home.refundedCents))) }
         if let fee = home.feeCents, fee != 0 { rows.append(.init(label: "Pantopus fee", value: CrewDayMoney.text(-fee))) }

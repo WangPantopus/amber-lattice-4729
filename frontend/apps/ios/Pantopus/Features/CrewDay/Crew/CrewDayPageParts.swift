@@ -374,7 +374,7 @@ struct CrewDayMoneyCard: View {
             )
             // Each rate in the server's words: who pays the card's fee goes with it.
             ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
-            if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
+            ForEach([money.moved?.text, money.working?.text].compactMap { $0 }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)

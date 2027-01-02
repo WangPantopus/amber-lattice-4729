@@ -36,9 +36,11 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     /// Counted in `homes` and in no sum: their work stopped, and no price for it is agreed yet.
     @Kept var stoppedHomes: Int
     /// Homes that moved to another date are in no sum until their work is done; nil where there is none.
-    @KeptPart var moved: Moved?
+    @KeptPart var moved: Words?
+    /// Homes whose share is being worked out are in no sum either.
+    @KeptPart var working: Words?
 
-    struct Moved: Decodable, Hashable {
+    struct Words: Decodable, Hashable {
         @KeptPart var text: String?
     }
 
@@ -47,7 +49,7 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case homes, rates, moved
+        case homes, rates, moved, working
         case feePct = "fee_pct"
         case feeMixed = "fee_mixed"
         case customerTotalCents = "customer_total_cents"

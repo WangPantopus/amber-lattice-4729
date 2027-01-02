@@ -177,10 +177,12 @@ struct CrewDayStatementDTO: Decodable, Hashable {
         @Kept var final: Bool
         /// Whether it is in the lines.
         @Kept var counted: Bool
+        /// Its share isn't known yet, so none of its amounts is one. `state` says so.
+        @Kept var working: Bool
         let payout: Payout
 
         private enum CodingKeys: String, CodingKey {
-            case id, label, state, final, counted, payout
+            case id, label, state, final, counted, working, payout
             case movedText = "moved_text"
             case basisText = "basis_text"
             case paidCents = "paid_cents"

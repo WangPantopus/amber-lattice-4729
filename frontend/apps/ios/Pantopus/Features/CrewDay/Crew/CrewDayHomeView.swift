@@ -392,8 +392,20 @@ private extension CrewDayHomeView {
         } else {
             rows.append(.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents)))
         }
-        if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
-        return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
+        if let net, home.feeNote == nil {
+            let under = [home.fee?.text, home.fee?.taxInside == true ? "Sales tax is still inside." : nil].compactMap { $0 }
+            rows += CrewDayRows.Row.collectedTax(home.fee?.taxWithheldCents ?? 0)
+            rows.append(.init(
+                label: "You keep",
+                value: CrewDayMoney.text(net),
+                isStrong: true,
+                under: under.isEmpty ? nil : under.joined(separator: "\n")
+            ))
+        }
+        return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") {
+            CrewDayRows(rows: rows)
+            if let note = home.feeNote { CrewDayWords(text: "What you keep: \(note)") }
+        }
     }
 
     /// The report's photos that the server says can be taken out, and the question that comes first.
