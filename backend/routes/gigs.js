@@ -484,8 +484,8 @@ function privateListGig(gig, canViewPrivateWork) {
 // are EWKB hex strings, which the apps decode as location objects and reject;
 // drop them (as the create reply does) with the tracking fields above. `viewerId`: who reads the answer. They read the
 // address here only when the task's own page (GET /:id) shows it to them.
-async function savedGigReply(gig, canViewPrivateWork = false, viewerId = null) {
-  await taskAddress.fill([gig], viewerId);
+async function savedGigReply(saved, canViewPrivateWork = false, viewerId = null) {
+  const [gig] = await taskAddress.fill([saved && { ...saved }], viewerId);
   const safe = redactGigTracking(gig, canViewPrivateWork, viewerId);
   if (safe) {
     for (const key of ['exact_location', 'approx_location', 'pickup_location', 'dropoff_location']) delete safe[key];

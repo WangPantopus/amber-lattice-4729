@@ -18,8 +18,8 @@ const WITH_THE_ADDRESS = ['access_notes', 'special_instructions', 'pickup_addres
 
 // The money is held, or was charged. A payment that isn't here (being held, refused, let go) keeps the address closed.
 const MONEY_STANDS = ['authorized', 'capture_pending', 'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full', 'disputed'];
-// What `fill` found out about the money. A symbol, so that it never leaves with a task's answer.
-const MONEY = Symbol('the money of a Need now task');
+// Whether the money lets it open, as `fill` found out. A symbol, so that it never leaves with a task's answer.
+const MONEY = Symbol('whether the money of a task is held');
 const isNeedNow = (gig) => require('./gigPriceRules').priceStyle(gig) === 'need_now';
 const isHelper = (gig, viewerId) => Boolean(viewerId && gig) && String(gig.accepted_by) === String(viewerId);
 
@@ -39,7 +39,7 @@ function waitsForItsTime(gig, now) {
   const opens = Date.parse(gig.address_from);
   return !Number.isFinite(opens) || opens > now || Date.parse(gig.cancelled_at) <= opens;
 }
-const waitsForMoney = (gig) => gig.engagement_mode === undefined || (isNeedNow(gig) && gig[MONEY] !== true);
+const waitsForMoney = (gig) => gig[MONEY] !== true && (gig[MONEY] === false || gig.engagement_mode === undefined || isNeedNow(gig));
 
 function isHeldBack(gig, viewerId, now = Date.now()) {
   return isHelper(gig, viewerId) && (waitsForItsTime(gig, now) || waitsForMoney(gig));
@@ -48,7 +48,7 @@ function isHeldBack(gig, viewerId, now = Date.now()) {
 /** Before anything of the place is shown: what a list or a page didn't read, for the tasks this person was picked for. Unread, those stay closed. */
 async function fill(gigs, viewerId) {
   const mine = (gigs || []).filter((gig) => isHelper(gig, viewerId)
-    && (gig.address_from === undefined || gig.engagement_mode === undefined || (isNeedNow(gig) && gig[MONEY] === undefined)));
+    && (gig.address_from === undefined || (gig[MONEY] === undefined && (gig.engagement_mode === undefined || isNeedNow(gig)))));
   if (!mine.length) return gigs;
   const { data, error } = await supabaseAdmin.from('Gig')
     .select('id, address_from, engagement_mode, price, payment_id, started_at, payment:Payment!gig_payment_id_fkey(payment_status, captured_at)').in('id', mine.map((gig) => gig.id));
@@ -56,8 +56,7 @@ async function fill(gigs, viewerId) {
   for (const gig of mine) {
     const row = known.get(gig.id);
     gig.address_from = row ? row.address_from : gig.address_from ?? 'infinity';
-    if (row) gig.engagement_mode = row.engagement_mode;
-    gig[MONEY] = Boolean(row) && moneyStands(row);
+    gig[MONEY] = Boolean(row) && (!isNeedNow(row) || moneyStands(row));
   }
   return gigs;
 }

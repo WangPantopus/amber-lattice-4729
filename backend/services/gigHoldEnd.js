@@ -27,13 +27,11 @@ const COLUMNS = 'id, user_id, accepted_by, accepted_at, scheduled_start, status,
  * When each of these tasks is let go, in milliseconds by its payment: a quarter of an hour after it was taken, or after the last time a card was asked or
  * refused, whichever is later; and never earlier than two hours before the start. Throws when the tries can't be read: nobody is called off on a guess.
  */
-async function endsOf(gigs, now = Date.now()) {
+async function endsOf(gigs) {
   const waiting = gigs.filter((gig) => gig.status === 'assigned' && gig.payment_id && NOT_HELD.includes(gig.payment_status) && Number.isFinite(Date.parse(gig.scheduled_start)));
   if (!waiting.length) return new Map();
-  // Only a try of the last quarter of an hour can move it.
-  const since = new Date(now - QUARTER_MS).toISOString();
   const { data, error } = await db.from('GigLegacyAuthorization').select('payment_id, requested_at, provider_status, verified_at')
-    .in('payment_id', waiting.map((gig) => gig.payment_id)).or(`requested_at.gt.${since},and(provider_status.eq.refused,verified_at.gt.${since})`);
+    .in('payment_id', waiting.map((gig) => gig.payment_id));
   if (error) throw new Error(`The last tries of these holds could not be read: ${error.message}`);
   const lastTry = new Map();
   for (const one of data || []) {
@@ -47,7 +45,7 @@ async function endsOf(gigs, now = Date.now()) {
 /** Of a Need now task alone, whose round comes each minute: `{ at, over }`, or null while its money is held or being held. */
 async function endOf(gig, now = Date.now()) {
   if (priceStyle(gig) !== 'need_now') return null;
-  const at = (await endsOf([gig], now)).get(gig.payment_id);
+  const at = (await endsOf([gig])).get(gig.payment_id);
   return at ? { at: new Date(at).toISOString(), over: at <= now } : null;
 }
 
@@ -68,16 +66,16 @@ async function tellCalledOff(gig) {
   }
 }
 
-/** What we have heard of already, so that a round each minute doesn't say it each minute. */
-const reported = new Set();
-/** A task that couldn't be let go. Somebody else may have settled it in this moment; if not, we hear of it once. */
+/** How often each was tried in vain: a round each minute doesn't say it each minute. */
+const inVain = new Map();
+/** A task that couldn't be let go. Another round or the poster may be at it in this moment; if the next round can't either, we hear of it once. */
 async function notLetGo(gig, err) {
   const { data: still } = await db.from('Gig').select('id').eq('id', gig.id).eq('status', 'assigned').eq('payment_id', gig.payment_id).in('payment_status', NOT_HELD).maybeSingle();
   if (!still) return;
-  const first = !reported.has(gig.payment_id);
-  logger[first ? 'error' : 'warn']('A task without its money could not be let go', { error: err.message, gigId: gig.id });
-  if (!first) return;
-  reported.add(gig.payment_id);
+  const times = (inVain.get(gig.payment_id) || 0) + 1;
+  inVain.set(gig.payment_id, times);
+  logger[times === 2 ? 'error' : 'warn']('A task without its money could not be let go', { error: err.message, gigId: gig.id, times });
+  if (times !== 2) return;
   await alerting.sendAlert({ severity: alerting.SEVERITY.WARNING, title: 'A task without its money could not be let go',
     message: 'The card hold of a Need now task failed, and the task could not be called off. Somebody may be waiting. It is tried again each minute for half an hour, then each hour.',
     metadata: { gigId: gig.id, error: err.message }, dedup_key: `hold-not-let-go:${gig.payment_id}` })
@@ -97,7 +95,7 @@ async function letGoUnheld({ needNow = false, leave = new Set() } = {}, now = Da
   const { data: gigs, error } = await query;
   if (error) throw new Error(`Tasks without their money could not be read: ${error.message}`);
   if (!gigs?.length) return 0;
-  const ends = await endsOf(gigs, now);
+  const ends = await endsOf(gigs);
   let letGo = 0;
   for (const gig of gigs) {
     const end = ends.get(gig.payment_id);
