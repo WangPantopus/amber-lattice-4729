@@ -96,7 +96,7 @@ export { SEARCH_RESULT_TYPE_CONFIG } from './search-constants';
 export type { SearchResultTypeStyle } from './search-constants';
 export { COMMUNITY_TYPE_CONFIG, MAP_PIN_TYPE_CONFIG } from './mailbox-constants';
 export type { CommunityTypeStyle } from './mailbox-constants';
-export { WALLET_TX_TYPE_CONFIG } from './wallet-constants';
+export { WALLET_TX_TYPE_CONFIG, walletTxLabel } from './wallet-constants';
 export type { WalletTxTypeStyle } from './wallet-constants';
 export { buildBackendPayload, validateComposeState } from './compose-payload-builder';
 export { getCurrentSeason, getStationeryConfig, INK_CONFIGS } from './stationery';

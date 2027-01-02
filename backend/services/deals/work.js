@@ -8,7 +8,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { releasedGigs } = require('../gigSides');
-const stripeService = require('../../stripe/stripeService');
+const taskFee = require('../taskFee');
 const gigEligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../gig/gigExclusions');
@@ -101,7 +101,7 @@ function candidateTime(gig, terms, now) {
 }
 
 /** One task against the search: { gig, fit: 'yes' | 'ask', miles, perHour, least, start, why } or null when it doesn't fit. */
-function judge(gig, { home, terms, booked, feePct, now }) {
+function judge(gig, { home, terms, booked, rateOf, now }) {
   const point = places.shownPoint(gig);
   const straight = places.milesBetween(home, point);
   if (straight == null || straight > terms.radius_miles) return null;
@@ -116,7 +116,7 @@ function judge(gig, { home, terms, booked, feePct, now }) {
   if (!minutes) return { ...base, fit: 'ask', why: 'They don’t say how long it takes.' };
   const style = gigPriceRules.priceStyle(gig);
   const priced = ['set_price', 'need_now'].includes(style);
-  const given = { workMinutes: minutes, trip, feePct };
+  const given = { workMinutes: minutes, trip, rate: rateOf(gig.user_id) };
   if (!priced) return { ...base, fit: 'yes', least: takeHome.leastFor(terms.min_net_cents_per_hour, given) };
   const found = takeHome.sums({ ...given, totalCents: Math.round(Number(gig.price) * 100) });
   if (found.net <= 0 || !takeHome.reaches(found, terms.min_net_cents_per_hour)) return null;
@@ -126,7 +126,7 @@ function judge(gig, { home, terms, booked, feePct, now }) {
 const value = (item) => (item.perHour ?? -1);
 const bestFirst = (a, b) => value(b) - value(a) || a.start - b.start || (a.gig.id < b.gig.id ? -1 : 1);
 
-/** What a search is judged with: { near, home, booked, feePct }, or { noHome } or { adult } when it can't find anything. */
+/** What a search is judged with: { near, home, booked, rateOf }, or { noHome } or { adult } when it can't find anything. */
 async function gather(row, { now = Date.now() } = {}) {
   const terms = row.config;
   const home = await places.homeOf(row.user_id);
@@ -135,10 +135,9 @@ async function gather(row, { now = Date.now() } = {}) {
   const [adult, verified] = await Promise.all([gigEligibility.adultRefusal(row.user_id, 'take tasks'), gigPriceRules.needNowRefusal(row.user_id)]);
   if (adult?.status === 503 || verified?.status === 503) throw new Error('Eligibility could not be checked');
   if (adult) return { adult: adult.body };
-  const [nearby, booked, feePct] = await Promise.all([
-    openNearby(row.user_id, home, terms), places.bookedOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id),
-  ]);
+  const [nearby, booked] = await Promise.all([openNearby(row.user_id, home, terms), places.bookedOf(row.user_id)]);
   const near = verified ? nearby.filter((gig) => gigPriceRules.priceStyle(gig) !== 'need_now') : nearby;
+  const rateOf = await taskFee.ratesFor(row.user_id, near.map((gig) => gig.user_id));
   // The instruction can end before a dated job starts. Check the time of
   // the job itself, including the same gap the fit calculation will use.
   let firstStart = Infinity;
@@ -149,10 +148,10 @@ async function gather(row, { now = Date.now() } = {}) {
     firstStart = Math.min(firstStart, opens);
     lastEnd = Math.max(lastEnd, closes);
   }
-  if (firstStart >= lastEnd) return { near, home, booked, feePct };
+  if (firstStart >= lastEnd) return { near, home, booked, rateOf };
   const gap = weekend().gapMs(terms);
   const busy = await providerBusyIntervals(row.user_id, firstStart - gap, lastEnd + gap);
-  return { near, home, booked: booked.concat(busy), feePct };
+  return { near, home, booked: booked.concat(busy), rateOf };
 }
 
 /** Which of these this helper ever bid on, however it ended, or discussed with its poster: that is between the two of them. */
@@ -183,9 +182,9 @@ async function mayTake(userId, gig) {
  */
 async function matchesFor(row, { now = Date.now(), fresh = false } = {}) {
   const terms = row.config;
-  const { near, home, booked, feePct, ...without } = await gather(row, { now });
+  const { near, home, booked, rateOf, ...without } = await gather(row, { now });
   if (!near) return { fits: [], ask: [], ...without };
-  const judged = near.map((gig) => judge(gig, { home, terms, booked, feePct, now })).filter(Boolean).sort(bestFirst);
+  const judged = near.map((gig) => judge(gig, { home, terms, booked, rateOf, now })).filter(Boolean).sort(bestFirst);
   // The licence last: it is read for each task, and only for the ones that would be shown.
   const all = async () => { const had = await hadBefore(row.user_id, judged.map((item) => item.gig.id)); return judged.filter((item) => item.fit === 'yes' && !had.has(item.gig.id)); };
   if (fresh && !terms.plan) return { fits: await all(), ask: [], compared: near.map((gig) => gig.id) };

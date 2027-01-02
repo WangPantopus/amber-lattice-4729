@@ -50,6 +50,8 @@ export interface WalletTransaction {
   idempotency_key?: string | null;
   status: WalletTransactionStatus;
   metadata?: Record<string, unknown>;
+  /** What was sold ('task', 'invoice', 'catalog_order', …), 'unknown' when it can't be told, null when nothing was. Older servers omit it. */
+  origin?: string | null;
   created_at: string;
 }
 
