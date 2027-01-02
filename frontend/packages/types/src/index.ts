@@ -559,6 +559,8 @@ export type {
   PublicBookingPage,
   PublicPackage,
   PublicSlotsResponse,
+  ServiceWay,
+  OtherServiceWays,
   PublicOneOff,
   PublicBookingHost,
   PublicBookingInput,
