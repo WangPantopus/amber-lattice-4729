@@ -513,7 +513,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
   const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...pilot.mark(), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
-  await store.addEvent({ day: opened, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
+  await store.addEvent({ day: opened, actorUserId: ahead ? null : userId, actorRole: ahead ? 'system' : reviewed ? 'operator' : 'crew', kind: 'day_opened', data: { words: require('./offers').wordsMark(opened), ...(day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }) }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
   await notices.addressNote(opened).catch((err) => logger.warn('crewDay.address_note_untold', { crewDayId: opened.id, error: err.message }));
   await require('./requests').answerFrom(opened).catch((err) => logger.warn('crewDay.request_not_answered', { crewDayId: opened.id, error: err.message }));

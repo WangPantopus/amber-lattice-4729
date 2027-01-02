@@ -794,6 +794,8 @@ async function offerForHomes(request, offer, what, { starter, others, crewName: 
     cannot_come: [`${name} can't come ${day}`, `${note ? `${note} ` : ''}Nothing was reserved or charged. You can look at other offers.`],
     no_answer: [`${name} didn't confirm in time`, 'Nothing was reserved or charged. You can look at other offers.'],
     no_duty: [`${day} can't take place`, `Pantopus had nobody on duty that day, so ${name} couldn't come. Nothing was reserved or charged, and your request stays open.`],
+    no_room: [`${day} can't take place`, `New paid visits were paused at Pantopus, so ${name} couldn't come. Nothing was reserved or charged, and your request stays open.`],
+    went_wrong: [`${day} can't take place`, `Something went wrong at Pantopus, so ${name} couldn't come. Nothing was reserved or charged, and your request stays open.`],
   }[what];
   const shared = { type: visit('offer'), title: said[0], body: said[1], link: requestLink(request), button: 'Compare offers', metadata: { request_id: request.id, offer_id: offer.id }, facts: [request.title] };
   await people(starter, { ...shared, mail: true, why: ASKED });
