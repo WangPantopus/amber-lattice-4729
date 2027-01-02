@@ -39,9 +39,11 @@ class WriteResendGuard : Interceptor {
         }
         return try {
             chain.proceed(request)
+        } catch (timeout: InterruptedIOException) {
+            // OkHttp never re-sends after a timeout once the request went out, and it keeps its own kind.
+            throw timeout
         } catch (error: IOException) {
-            // A timeout after the request went out is never re-sent, and keeps its own kind.
-            if (error is InterruptedIOException || provenUnprocessed(error) || chain.call().isCanceled()) throw error
+            if (provenUnprocessed(error) || chain.call().isCanceled()) throw error
             throw WriteMayHaveArrivedException(error)
         }
     }
