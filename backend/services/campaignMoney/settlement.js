@@ -497,24 +497,31 @@ async function campaignForCharge({ chargeId, paymentIntentId }) {
   return null;
 }
 
+// eslint-disable-next-line global-require -- the desk reads a campaign's numbers, and needs this folder for that
+const disputeDesk = () => require('../disputeDesk');
 const idOf = (value) => (typeof value === 'string' ? value : value?.id || null);
 
 /** charge.dispute.created: the campaign freezes; pending resident rewards stay pending until the bank decides. */
-async function stripeDisputeCreated(dispute, connectedAccount) {
+async function stripeDisputeCreated(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
-  await shared.writeLedger({
+  const { note } = await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
+  const fresh = await shared.writeLedger({
     campaign_id: campaign.id, entry_type: 'dispute_hold', amount_cents: Math.max(1, Number(dispute.amount) || 1),
     direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
     metadata: { previous_status: campaign.status, reason: dispute.reason || null },
   });
+  // This event came after the one that ended it: the books have both, and the campaign stays where that end put it.
+  if (note?.id === dispute.id && disputeDesk().isClosed(note.status)) return true;
+  // The admins hear of it, once. Not waited for: one that fails goes out with the next payment check.
+  if (disputeDesk().noticeDue(note)) disputeDesk().tell('AdCampaign', campaign.id);
   const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
   logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount, status: campaign.status });
   if (!moved) {
     // Reload to distinguish a concurrent duplicate dispute webhook (already 'disputed') from a genuine post-settlement chargeback.
     const current = await shared.loadCampaign(campaign.id);
-    if (current && current.status !== 'disputed') {
+    if (fresh && current && current.status !== 'disputed') {
       // eslint-disable-next-line global-require
       const { sendAlert, SEVERITY } = require('../alertingService');
       await sendAlert({
@@ -530,13 +537,28 @@ async function stripeDisputeCreated(dispute, connectedAccount) {
 }
 
 /**
- * charge.dispute.closed: won puts the campaign back where it was, and so does an inquiry that closed without becoming a
- * dispute (no money moved); lost ends it, zeroes shards, and rejects what was pending.
+ * charge.dispute.updated: what the bank says now is kept for the dispute desk. An open one freezes the
+ * campaign as "created" does, when that hasn't come yet or the bank's first question had ended.
  */
-async function stripeDisputeClosed(dispute, connectedAccount) {
+async function stripeDisputeUpdated(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
+  if (disputeDesk().isClosed(dispute.status)) return true;
+  const { note, late } = await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
+  if (note && !late && !disputeDesk().isClosed(note.status) && campaign.status !== 'disputed') return stripeDisputeCreated(dispute, connectedAccount, seconds);
+  return true;
+}
+
+/**
+ * charge.dispute.closed: won puts the campaign back where it was, and so does an inquiry that closed without becoming a
+ * dispute (no money moved); lost ends it, zeroes shards, and rejects what was pending.
+ */
+async function stripeDisputeClosed(dispute, connectedAccount, seconds) {
+  if (connectedAccount) return false;
+  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  if (!campaign) return false;
+  await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
   if (dispute.status === 'won' || dispute.status === 'warning_closed') {
     const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
     const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
@@ -686,5 +708,5 @@ async function endAllOf(businessUserId) {
 
 module.exports = {
   pause, resume, end, endAllOf, ledgerSums, balanceOf, untouchedRefundTerms, settleCampaign, sweepLifecycle, sweepSettlements, reconcile,
-  stripeDisputeCreated, stripeDisputeClosed, stripeRefundChanged,
+  stripeDisputeCreated, stripeDisputeUpdated, stripeDisputeClosed, stripeRefundChanged,
 };

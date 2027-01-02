@@ -1001,6 +1001,53 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
+/**
+ * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
+ * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
+ * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read.
+ */
+export interface BankDisputeRow {
+  id: string;
+  dispute_id: string | null;
+  kind: string;
+  campaign: boolean;
+  inquiry: boolean;
+  amount_cents: number | null;
+  paid_cents: number | null;
+  reason: string | null;
+  reason_text: string | null;
+  opened_at: string | null;
+  deadline: string | null;
+  closed_at: string | null;
+  state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
+  sent_at: string | null;
+  stop: string | null;
+  missing: string[] | null;
+}
+/** What would be sent to the bank, word for word, and its version: the press carries it. */
+export interface BankDisputePreview {
+  version: string;
+  evidence: {
+    product_description?: string;
+    service_date?: string;
+    customer_name?: string;
+    customer_email_address?: string;
+    cancellation_policy_disclosure?: string;
+    uncategorized_text?: string;
+  };
+}
+/** Open ones first, the nearest deadline first. */
+export async function getBankDisputes(): Promise<{ disputes: BankDisputeRow[] }> {
+  return get('/api/admin/payment-ops/disputes');
+}
+export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null }> {
+  return get(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}`);
+}
+/** Sends the answer that was read to the bank. The same press again sends nothing twice; 409 CHANGED when something is different by now. */
+export async function sendBankDispute(id: string, version: string): Promise<{ sent: boolean; already: boolean; dispute: BankDisputeRow }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/send`, { version });
+}
+
 /** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */
 export interface HandoverProblemRow {
   offer_id: string;

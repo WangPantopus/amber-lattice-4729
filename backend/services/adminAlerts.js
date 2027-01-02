@@ -699,6 +699,23 @@ async function notifyTaskCase({ caseId, caseNo, dueText }) {
     html: `<p>${escapeHtml(say)}</p><ul><li>Answer by: ${escapeHtml(dueText)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-case', meta: { caseId } });
 }
 
+/**
+ * A cardholder disputed a payment with their bank, or (`again`) the bank's deadline is near and nothing was sent (services/disputeDesk.js).
+ * What was sold in two words, the amount, the reason and the deadline: never who, and nothing of the sale itself.
+ */
+async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry, answer }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const subject = again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
+  const say = again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
+    : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Nothing is sent by itself.' : 'The bank is deciding. There is nothing to send now.';
+  const facts = [['What was sold', kind], ['Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
+  return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'bank-dispute', meta: { id, again: Boolean(again) } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -1051,6 +1068,7 @@ module.exports = {
   notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
   notifyTaskCase,
+  notifyBankDispute,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

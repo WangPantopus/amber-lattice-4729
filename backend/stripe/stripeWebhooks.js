@@ -24,7 +24,7 @@ const {
   notifyDisputeResolved,
   notifySetupFailed,
 } = require('../services/notificationService');
-const { submitDisputeEvidence } = require('./disputeService');
+const disputeDesk = require('../services/disputeDesk');
 const stripeService = require('./stripeService');
 const walletSettlement = require('../services/walletSettlementService');
 const { paymentSubject } = require('../services/paymentSubject');
@@ -209,19 +209,20 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.created':
         if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
-        if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
-        await handleDisputeCreated(event.data.object);
+        if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account, event.created)) break;
+        await handleDisputeCreated(event.data.object, event.created);
         await returnedRefundsHear(event.data.object);
         await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
       case 'charge.dispute.updated':
-        await handleDisputeUpdated(event.data.object);
+        if (await require('../services/campaignMoney/settlement').stripeDisputeUpdated(event.data.object, event.account, event.created)) break;
+        if (await handleDisputeUpdated(event.data.object, event.created)) await returnedRefundsHear(event.data.object);
         break;
 
       case 'charge.dispute.closed':
-        if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
-        await handleDisputeClosed(event.data.object);
+        if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account, event.created)) break;
+        await handleDisputeClosed(event.data.object, event.created);
         await returnedRefundsHear(event.data.object);
         break;
 
@@ -1453,7 +1454,28 @@ async function returnedRefundsHear(dispute) {
   }
 }
 
-async function handleDisputeCreated(dispute) {
+/**
+ * The payment of a dispute, also when its "created" hasn't come yet (Stripe promises no order): then by its charge. Not one that is in
+ * another dispute, unless that one is known to be older.
+ */
+async function findDisputedPayment(dispute) {
+  const own = await findPaymentByField('dispute_id', dispute.id);
+  if (own) return own;
+  const payment = (dispute.charge && await findPaymentByCharge(dispute.charge)) || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent)) || null;
+  if (!payment?.dispute_id) return payment;
+  return payment.dispute?.id === payment.dispute_id && dispute.created * 1000 > Date.parse(payment.dispute.opened_at) ? payment : null;
+}
+
+/** The admins hear of it, once. Not waited for: Stripe gets its answer first, and a notice that fails goes out with the next payment check. */
+function tellStaff(paymentId, told) {
+  if (disputeDesk.noticeDue(told?.note)) disputeDesk.tell('Payment', paymentId);
+}
+
+/**
+ * charge.dispute.created, and the same for a dispute first heard of by a later event. `told`: what was already kept of this event
+ * (services/disputeDesk.js). `quiet`: it is over already, and only that is told.
+ */
+async function handleDisputeCreated(dispute, seconds, { told = null, quiet = false } = {}) {
   const paymentIntentId = dispute.payment_intent;
   const chargeId = dispute.charge;
 
@@ -1477,6 +1499,18 @@ async function handleDisputeCreated(dispute) {
     });
     return;
   }
+
+  // What the bank says first: its deadline is known even when something below has to be tried again.
+  if (!told) told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  // This event came after the one that ended it. Nothing is frozen again.
+  const decided = payment.dispute_id === dispute.id && ['won', 'lost'].includes(payment.dispute_status);
+  if (decided && !disputeDesk.isBack(told.note, payment)) {
+    logger.info('Dispute created event arrived after its end, skipped', { paymentId: payment.id, disputeId: dispute.id });
+    return;
+  }
+  // Or after one that had frozen it already: both sides have heard.
+  const heard = told.late && payment.dispute_id === dispute.id && payment.payment_status === PAYMENT_STATES.DISPUTED;
+  const status = told.late && told.note && !disputeDesk.isClosed(told.note.status) ? told.note.status : dispute.status;
 
   // A provider-captured gig payment can still await its local capture record.
   // Record it first (that path applies the hold), since a stored dispute
@@ -1508,7 +1542,7 @@ async function handleDisputeCreated(dispute) {
   // Store dispute info
   const disputeUpdates = {
     dispute_id: dispute.id,
-    dispute_status: dispute.status, // 'warning_needs_response', 'needs_response', etc.
+    dispute_status: status, // 'warning_needs_response', 'needs_response', etc.
     updated_at: new Date().toISOString(),
   };
 
@@ -1556,6 +1590,8 @@ async function handleDisputeCreated(dispute) {
     });
   }
 
+  if (quiet || heard) return;
+
   // Notify both parties
   const about = await disputeSubjectOf(payment);
 
@@ -1571,91 +1607,53 @@ async function handleDisputeCreated(dispute) {
     walletLink: payeeTarget.walletLink,
   });
 
-  // Auto-submit evidence if we have completion proof
-  // Run asynchronously — don't block the webhook response
-  submitDisputeEvidence(payment.id, false).then(result => {
-    logger.info('Auto-drafted dispute evidence', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      ...result,
-    });
-  }).catch(async (err) => {
-    logger.error('Failed to auto-draft dispute evidence', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      error: err.message,
-    });
-
-    // Guard against transient DB/AbortError inside this detached async handler so
-    // an unhandledRejection can never crash the API process.
-    try {
-      // Flag the payment so an admin dashboard can query for failed evidence drafts
-      await supabaseAdmin
-        .from('Payment')
-        .update({
-          metadata: {
-            ...(payment.metadata || {}),
-            evidence_auto_draft_failed: true,
-            evidence_failure_reason: err.message,
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', payment.id);
-
-      // Notify the payer so a human is aware (a guest has no account). Like the other dispute notices, this one
-      // names and opens what was paid for.
-      if (!payment.payer_id) return;
-      await createNotification({
-        userId: payment.payer_id,
-        type: 'dispute_evidence_failed',
-        title: 'Action may be needed on your dispute',
-        body: `A dispute was filed on your payment for ${about.words}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
-        icon: '⚠️',
-        link: about.link,
-        metadata: { payment_id: payment.id, dispute_id: dispute.id, ...about.ids },
-      });
-    } catch (fallbackErr) {
-      logger.error('Failed to record dispute evidence fallback', {
-        paymentId: payment.id,
-        disputeId: dispute.id,
-        error: fallbackErr.message,
-      });
-    }
-  });
+  // Staff read what we have and answer the bank (/app/admin/disputes). Nothing is sent to it from here, not even a draft.
+  tellStaff(payment.id, told);
 }
 
 /**
  * charge.dispute.updated
- * Track dispute status changes.
+ * Track dispute status changes. Answers whether the payment was frozen here: this event came before its "created", or an inquiry
+ * that had ended came back as a dispute.
  */
-async function handleDisputeUpdated(dispute) {
+async function handleDisputeUpdated(dispute, seconds) {
   logger.info('Dispute updated', {
     disputeId: dispute.id,
     status: dispute.status,
   });
 
-  // Find payment by dispute ID
-  const payment = await findPaymentByField('dispute_id', dispute.id);
+  const payment = await findDisputedPayment(dispute);
 
   if (!payment) {
     logger.warn('Dispute updated but no matching Payment found', { disputeId: dispute.id });
-    return;
+    return false;
   }
 
+  // An end is recorded by "closed", which also settles the money.
+  const told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  if (disputeDesk.isClosed(dispute.status) || told.late) return false;
+  if (payment.dispute_id !== dispute.id || disputeDesk.isBack(told.note, payment)) {
+    await handleDisputeCreated(dispute, seconds, { told });
+    return true;
+  }
+  // Never over a decision: this event can be handled at the same moment as "closed".
   assertSupabaseOk(await supabaseAdmin
     .from('Payment')
     .update({
       dispute_status: dispute.status,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', payment.id), 'Dispute status record failed', { paymentId: payment.id });
+    .eq('id', payment.id)
+    .or('dispute_status.is.null,dispute_status.not.in.(won,lost)'), 'Dispute status record failed', { paymentId: payment.id });
+  tellStaff(payment.id, told);
+  return false;
 }
 
 /**
  * charge.dispute.closed
  * Resolve dispute: if won (or an inquiry that ended without a dispute) → restore previous state; if lost → finalize.
  */
-async function handleDisputeClosed(dispute) {
+async function handleDisputeClosed(dispute, seconds) {
   const status = dispute.status; // 'won', 'lost', 'warning_closed'
 
   logger.info('Dispute closed', {
@@ -1663,11 +1661,18 @@ async function handleDisputeClosed(dispute) {
     status,
   });
 
-  const payment = await findPaymentByField('dispute_id', dispute.id);
+  let payment = await findDisputedPayment(dispute);
 
   if (!payment) {
     logger.warn('Dispute closed but no matching Payment found', { disputeId: dispute.id });
     return;
+  }
+
+  const told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  // Its "created" hasn't come yet, so nothing is frozen: that is done first, and it ends from there like any other.
+  if (payment.dispute_id !== dispute.id) {
+    await handleDisputeCreated({ ...dispute, status: 'under_review' }, seconds, { told, quiet: true });
+    payment = (await findPaymentByField('id', payment.id)) || payment;
   }
 
   const about = await disputeSubjectOf(payment);
@@ -1688,7 +1693,6 @@ async function handleDisputeClosed(dispute) {
     try {
       await transitionPaymentStatus(payment.id, restoreState, {
         dispute_status: 'won',
-        dispute_evidence_submitted_at: nowIso,
       });
     } catch (transErr) {
       // Direct update fallback: only out of the dispute freeze (or a redelivery
