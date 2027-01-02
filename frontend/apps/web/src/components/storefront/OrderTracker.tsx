@@ -197,12 +197,7 @@ export default function OrderTracker({ id }: { id: string }) {
   if (!order) {
     const problem = read.error ? orderProblem(read.error) : null;
     const missing = !problem || problem.status === 404 || problem.status === 401;
-    const returned = (mine: NonNullable<BuyerOrder['returns']>) => (
-    <OrderReturn key={`return-${order.id}`} order={order} mine={mine} onWrite={order.help ? (about) => setWriting({ about }) : undefined}
-      onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
-      onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
-  );
-  return (
+    return (
       <div className="py-16 text-center" role="alert" data-testid="order-missing">
         <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
@@ -278,6 +273,11 @@ export default function OrderTracker({ id }: { id: string }) {
     if (shopPage) router.push(`${shopPage}?bag=1`);
   };
   const action = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-app-border px-4 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+  const returned = (mine: NonNullable<BuyerOrder['returns']>) => (
+    <OrderReturn key={`return-${order.id}`} order={order} mine={mine} onWrite={order.help ? (about) => setWriting({ about }) : undefined}
+      onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+      onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
+  );
 
   return (
     <div className="space-y-4" data-testid="order-tracker" data-status={order.status}>
