@@ -180,7 +180,7 @@ struct CrewDayCaseAnswer: View {
         if isBack { return "It's right now" }
         if let pay { return pay.button }
         guard offer.kind == "lower_price", let total = offer.totalCents else { return "Yes, come back" }
-        return total == 0 ? "Agree, I pay nothing" : "Agree to \(CrewDayMoney.text(total)) in all"
+        return "Agree to \(CrewDayMoney.text(total)) in all"
     }
 
     var body: some View {

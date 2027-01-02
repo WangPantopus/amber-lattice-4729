@@ -190,7 +190,7 @@ extension CrewDayReservationDTO {
 
     /// What is said once a yes has arrived, by where the reservation stands then.
     static func doneText(_ mine: Self?) -> String {
-        if isUntouched(mine) { return "Reserved. Nothing is held or charged." }
+        if isUntouched(mine) { return "Reserved." }
         return mine?.status == "visit" ? "Your visit is booked." : "That went through. Look at your request to see where it stands."
     }
 }
