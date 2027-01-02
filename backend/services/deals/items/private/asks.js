@@ -58,7 +58,7 @@ async function askedToday(userId) {
 }
 
 /** POST /api/listings/private/:id/ask. As a listing's (07-items-contract.md, section 6). */
-async function ask(user, dispatchId, keys) {
+async function ask(user, dispatchId, keys, { allowed = null } = {}) {
   const { row, item, own: mine } = await own.readFor(user, dispatchId);
   if (mine) throw new DealError(400, 'OWN_LISTING', 'This one is yours.');
   const list = [...new Set(keys)].map((key) => facts.factOf(facts.kindOf(item), key));
@@ -70,6 +70,7 @@ async function ask(user, dispatchId, keys) {
   if (fresh.length) {
     if (!(await privateOn(row.origin_user_id))) throw new DealError(409, 'NOT_REACHABLE', 'They can’t answer this here yet. You can still make an offer.');
     if ((await askedToday(user.id)) + fresh.length > ASKED_A_DAY) throw new DealError(429, 'TOO_MANY_QUESTIONS', 'You’ve asked a lot today. Try again tomorrow.');
+    if (allowed && !(await allowed())) return null;
     now = await put(row, user.id, fresh);
   }
   const heard = heardBy(now, user.id);

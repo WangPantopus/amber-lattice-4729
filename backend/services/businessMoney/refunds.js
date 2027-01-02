@@ -136,7 +136,10 @@ function repricedShare(payment) {
     });
     if (!priced || !Number.isSafeInteger(payment.refunded_amount) || payment.tip_cents || payment.sold_type !== 'invoice'
       || !terms.card_fee_reported_at || terms.card_fee_source !== 'reported') {
-      throw new Error('The visit needs a verified tax and card settlement');
+      // `cost_open`: the bank hasn't said yet what the card cost, and the share is known once it has (visitTax.settleVisit asks the same). `cant_add_up`: nothing that is still to come settles it,
+      // so a person has to.
+      const waits = !payment.transfer_completed_at && !payment.stripe_transfer_id && !payment.dispute_id && !(terms.card_fee_reported_at && terms.card_fee_source === 'reported');
+      throw Object.assign(new Error('The visit needs a verified tax and card settlement'), { code: 'SHARE_NOT_KNOWN', reason: waits ? 'cost_open' : 'cant_add_up' });
     }
     return priced;
   }

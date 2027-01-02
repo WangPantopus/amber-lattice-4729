@@ -728,6 +728,17 @@ async function notifyHoldsStopped({ offerId, why }) {
   return deliver({ to, subject: '[Pantopus] Automatic holds have stopped', text: [line, `What was wrong: ${why}.`, url].join('\n\n'), html: `<p>${escapeHtml(line)}</p><p>What was wrong: ${escapeHtml(why)}.</p><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'holds-stopped', meta: { offerId } });
 }
 
+/** A booking that nobody had allowed isn't undone after an hour of trying (services/deals/spend/taskWatchman.js). Its card hold stands on the page, under the money to look at. */
+async function notifyBookingNotUndone({ attemptId, gigId, since }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers`;
+  const line = 'Pantopus booked a helper in a way that nobody had allowed, and after more than an hour it still isn’t undone, or the poster couldn’t be told. It is tried again every two minutes. If the card is still held, it stands on this page.';
+  const facts = [['Stopped', since], ['Task', gigId], ['Booking', attemptId]];
+  return deliver({ to, subject: '[Pantopus] A booking isn’t undone yet', text: [line, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `<p>${escapeHtml(line)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'booking-not-undone', meta: { attemptId } });
+}
+
 /**
  * A buyer or a seller says that something is wrong with a Marketplace handover whose card is held, or was charged. `stage`: new, half (half of the time is
  * over and nobody has begun) or overdue. Only the case's number and its deadlines: who, what and how much are on its page.
@@ -1149,7 +1160,7 @@ module.exports = {
   notifyClosedRefundCame,
   notifyReturnWaits,
   notifyOwnRefundSentBack,
-  notifyHandoverProblem, notifyHoldsStopped,
+  notifyHandoverProblem, notifyHoldsStopped, notifyBookingNotUndone,
   notifyTaskFee,
   notifyTaskCase,
   notifyBankDispute,
