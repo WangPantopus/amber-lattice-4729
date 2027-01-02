@@ -216,7 +216,7 @@ struct CrewDayPageView: View {
                 takesHomes: day.takesHomes,
                 showsCards: day.canEdit
             )
-                .crewDaySection(.trailing, 20)
+            .crewDaySection(.trailing, 20)
         }
         if let money = day.money, !isOff(day) || money.hasMoved { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed || isOff(day)) {
             open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))

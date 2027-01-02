@@ -155,7 +155,7 @@ struct CrewDayRouteSections: View {
                 takesHomes: day.takesHomes,
                 showsCards: false
             )
-                .crewDaySection(.trailing, 9)
+            .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
             VStack(alignment: .leading, spacing: Spacing.s2) {
