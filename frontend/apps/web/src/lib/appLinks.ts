@@ -1,5 +1,6 @@
 import { activityHref, isActivityTab } from '@/lib/activityHub';
 import { isLaunchCutPath } from '@/lib/featureFlags';
+import { businessTabHref, isBusinessTabKey } from '@/components/business/workspaceTabs';
 import { bidPath, bidsPath, dealPath, FIND_ITEM_PATH, FIND_WORK_PATH, homeSearchPath, talkPath } from '@/components/deals/paths';
 import { LEARNING_PATH, PLAN_PATH, REPEAT_TASKS_PATH, preferencePath } from '@/components/deals/learn/paths';
 import { askPath, itemTalkPath, listingPath, offersPath } from '@/components/deals/items/paths';
@@ -146,6 +147,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // One order in a business's own queue.
   m = path.match(one(`business/(${UUID})/orders/(${UUID})`));
   if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders&order=${m[2]}`;
+  // One of a business's own pages, under an answer of Ask inside it.
+  m = path.match(one(`business/(${UUID})/page/([a-z-]{1,20})`));
+  if (m) return isBusinessTabKey(m[2]) ? businessTabHref(m[1], m[2]) : null;
   // A business's public page, by its username.
   m = path.match(one('business/([a-z0-9_.-]{1,60})'));
   if (m) return `/b/${m[1]}`;

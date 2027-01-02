@@ -175,6 +175,8 @@ internal object BusinessActivityWords {
             "delete_location" to "Removed a location",
             "create_mailing_address" to "Saved the mailing address",
             "set_hours" to "Changed the weekly hours",
+            "assistant.paused" to "Paused Pantopus’s help",
+            "assistant.resumed" to "Resumed Pantopus’s help",
             "create_special_hours" to "Added holiday hours",
             "update_special_hours" to "Changed holiday hours",
             "delete_special_hours" to "Removed holiday hours",
@@ -273,6 +275,7 @@ internal object BusinessActivityWords {
             "business_file.respond" to "Answered a line in the business file",
             "business_file.unrespond" to "Removed an answer in the business file",
             "claim_founding_offer" to "Claimed the founding offer",
+            "assistant.visit_moved" to "Approved a new time for a visit",
         )
 
     /** Where an action without words of its own happened, by what its code contains; the first that fits. */

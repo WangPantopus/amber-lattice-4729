@@ -54,6 +54,7 @@ struct CrewDayWorkPanel: View {
     var body: some View {
         CrewDayPanel(title: "What \(crew) sent", identifier: "crewDay.work") {
             CrewDayPhotoGrid(photos: work.photos, label: "Photo of the work", leads: true)
+            CrewDayShownProof(photos: work.photos, proof: work.proof, note: work.proofNote)
             if let summary = work.summary { CrewDayWords(text: summary) }
             if let received = work.receivedText { CrewDayQuietLine(icon: .clock, text: received) }
         }
@@ -69,6 +70,7 @@ struct CrewDayAgreedPanel: View {
             CrewDayChecks(items: visit.day.included)
             if let scope = visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
         }
     }
 }
@@ -76,6 +78,8 @@ struct CrewDayAgreedPanel: View {
 /// What was paid, to whom and for what, with its receipt.
 struct CrewDayPaidPanel<Buttons: View>: View {
     let visit: CrewDayVisitDTO
+    /// Which card paid, where another one was given after it: never just "Paid" then.
+    let firstPaid: String?
     @ViewBuilder let buttons: () -> Buttons
 
     private var rows: [CrewDayRows.Row] {
@@ -109,9 +113,11 @@ struct CrewDayPaidPanel<Buttons: View>: View {
                     .scaledFont(15.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                 if !isProblem { CrewDayWords(text: state.body, isQuiet: true) }
+                if let firstPaid { CrewDayWords(text: firstPaid).accessibilityIdentifier("crewDay.paid.first") }
             }
             .fixedSize(horizontal: false, vertical: true)
             CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             buttons()
         }
     }
@@ -142,8 +148,20 @@ struct CrewDayUnsurePanel: View {
                 title: unsure.title,
                 words: unsure.saying(model.pendingWords)
             ) {
-                GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.checkPayment() }
-                    .accessibilityIdentifier("crewDay.unsure.check")
+                let isLooking = model.busy == "check"
+                if let cents = model.finishCents {
+                    CrewDayWords(text: unsure.finishLine(cents)).accessibilityIdentifier("crewDay.unsure.finishLine")
+                    PrimaryButton(title: unsure.finishTitle, isLoading: isLooking, isEnabled: model.isFree) { await model.checkPayment() }
+                        .accessibilityIdentifier("crewDay.unsure.finish")
+                } else {
+                    GhostButton(title: "Check again", isLoading: isLooking, isEnabled: model.isFree) { await model.checkPayment() }
+                        .accessibilityIdentifier("crewDay.unsure.check")
+                }
+                if unsure.leavesOtherCard, model.visit?.mayChangeCard == true {
+                    CrewDayIconButton(title: "Use another card", icon: .creditCard) { model.open(.card) }
+                        .disabled(!model.isFree)
+                        .accessibilityIdentifier("crewDay.unsure.anotherCard")
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("crewDay.unsure")

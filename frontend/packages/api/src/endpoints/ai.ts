@@ -20,6 +20,7 @@ import type {
   MailSummary,
   PlaceBrief,
   NeighborhoodPulse,
+  AIAskBusiness,
   AIConversation,
   AIConversationMessages,
   AIActionCardState,
@@ -43,6 +44,11 @@ export async function supportsCrewDayReads(): Promise<boolean> {
   }
 }
 
+/** An older API would drop `business_id` and answer for the person: nothing is asked inside a business there. Throws when it can't be read. */
+export async function supportsBusinessAsk(): Promise<boolean> {
+  return (await get<{ business_ask?: number }>('/api/ai/health')).business_ask === 1;
+}
+
 /**
  * Stream a chat message to the AI agent via SSE.
  * Returns an object with methods to subscribe to events and abort.
@@ -50,7 +56,7 @@ export async function supportsCrewDayReads(): Promise<boolean> {
 export function streamChat(
   data: AIChatRequest,
   handlers: {
-    onConversation?: (data: { conversationId: string; isNew: boolean }) => void;
+    onConversation?: (data: { conversationId: string; isNew: boolean; business?: AIAskBusiness }) => void;
     /** What the assistant is doing while a tool runs ("Drafting your post…"). */
     onStatus?: (data: { tool: string; message: string }) => void;
     onTextDelta?: (delta: string) => void;
@@ -296,18 +302,18 @@ export async function getNeighborhoodPulse(homeId: string): Promise<Neighborhood
 // ─── Conversation Management ─────────────────────────────────
 
 /**
- * List the user's AI conversations.
+ * List the user's AI conversations: their own, or with `business_id` the ones they had inside that business.
  */
-export async function getConversations(options?: { order: 'oldest' | 'newest' }): Promise<{ conversations: AIConversation[] }> {
-  return get<{ conversations: AIConversation[] }>('/api/ai/conversations', options);
+export async function getConversations(options?: { order?: 'oldest' | 'newest'; business_id?: string }): Promise<{ conversations: AIConversation[]; business?: AIAskBusiness }> {
+  return get<{ conversations: AIConversation[]; business?: AIAskBusiness }>('/api/ai/conversations', options);
 }
 
 /**
  * A conversation's history, so the assistant page shows it again after the person leaves and comes back. `cards` is
  * the chat request's list: the server returns only the cards this app can show (phase 1 contract, section 3).
  */
-export async function getConversationMessages(id: string, cards: string[]): Promise<AIConversationMessages> {
-  return get<AIConversationMessages>(`/api/ai/conversations/${encodeURIComponent(id)}/messages`, { cards: cards.join(',') });
+export async function getConversationMessages(id: string, cards: string[], businessId?: string | null): Promise<AIConversationMessages> {
+  return get<AIConversationMessages>(`/api/ai/conversations/${encodeURIComponent(id)}/messages`, { cards: cards.join(','), ...(businessId ? { business_id: businessId } : {}) });
 }
 
 /**
@@ -320,6 +326,13 @@ export async function reportCardState(
   report: { status: 'done'; action_id: string; item_id?: string | null; link?: string | null } | { status: 'dismissed' },
 ): Promise<{ state: AIActionCardState }> {
   return post<{ state: AIActionCardState }>(`/api/ai/cards/${encodeURIComponent(cardId)}/state`, report, { suppressDevErrorOverlay: true });
+}
+
+/**
+ * Delete all the person had inside one business, closed ones too. They needn't be on its team any more; their own stay.
+ */
+export async function deleteBusinessConversations(businessId: string): Promise<{ message: string }> {
+  return del<{ message: string }>(`/api/ai/conversations?business_id=${encodeURIComponent(businessId)}`);
 }
 
 /**
@@ -632,6 +645,11 @@ export interface TakenCareRow {
   home_line?: string;
   /** Something that repeats: "Every week, until Mar 18". */
   often?: string | null;
+  /** "Checked at 7:00 PM." or "We couldn’t check at 7:00 PM. We’ll try again.", on a row that is on and that Pantopus looks at by itself. */
+  check_line?: string | null;
+  /** The last look that went well, and a later one that didn't. */
+  checked_at?: string | null;
+  check_failed_at?: string | null;
 }
 
 export interface TakenCareReceipt {
@@ -690,4 +708,54 @@ export async function deleteRule(id: string): Promise<void> {
 
 export async function cancelFollowUp(id: string): Promise<void> {
   await del(`/api/ai/follow-ups/${encodeURIComponent(id)}`, undefined, QUIET);
+}
+
+// ─── Inside a business: another time for one visit ───────────
+
+/** What became of a proposed time. `checking`: approved, and nobody can say yet whether the visit moved. */
+export type VisitProposalStatus = 'open' | 'checking' | 'moved' | 'not_moved' | 'changed' | 'expired' | 'set_aside' | 'dismissed';
+
+interface VisitTime { start_at: string; end_at: string }
+
+export interface VisitProposal {
+  id: string;
+  revision: number;
+  status: VisitProposalStatus;
+  /** Null while it waits for an answer; otherwise what happened, in words. */
+  message: string | null;
+  code?: string;
+  expires_at: string;
+  business: { id: string; name: string };
+  visit: { id: string; service_name: string; customer_name: string | null; with_name: string | null };
+  from: VisitTime;
+  to: VisitTime;
+  /** What the customer is told, or that Pantopus can't tell them. */
+  customer_line: string | null;
+  notes: string[];
+}
+
+const visitPath = (bookingId: string) => `/api/ai/business/visits/${encodeURIComponent(bookingId)}`;
+const proposalPath = (id: string) => `/api/ai/business/proposals/${encodeURIComponent(id)}`;
+
+/** Up to three times one visit of this business could move to. Changes nothing. */
+export async function getVisitTimes(bookingId: string, businessId: string): Promise<{ visit: VisitTime & { id: string; service_name: string }; times: VisitTime[] }> {
+  return get(`${visitPath(bookingId)}/times`, { business_id: businessId }, QUIET);
+}
+
+/** Asks Pantopus to propose one of them. Nothing moves until it is approved. */
+export async function proposeVisitTime(bookingId: string, businessId: string, startAt: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${visitPath(bookingId)}/proposals`, { business_id: businessId, start_at: startAt }, QUIET);
+}
+
+export async function getVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return get(proposalPath(id), { business_id: businessId }, QUIET);
+}
+
+/** The yes. It names the proposal only: the server has the terms. A refusal is a 409 whose body has the proposal too. */
+export async function approveVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${proposalPath(id)}/approve`, { business_id: businessId }, QUIET);
+}
+
+export async function dismissVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${proposalPath(id)}/dismiss`, { business_id: businessId }, QUIET);
 }

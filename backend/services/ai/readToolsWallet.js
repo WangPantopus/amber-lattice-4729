@@ -27,6 +27,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
+const { withOrigins } = require('../walletOrigins');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
@@ -120,7 +121,7 @@ const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
 
 // ─── get_wallet ────────────────────────────────────────────────────────────
 
-// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG; an invoice is "Invoice Income").
+// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG).
 const ACTIVITY_KINDS = {
   deposit: 'Deposit',
   withdrawal: 'Withdrawal',
@@ -138,8 +139,33 @@ const ACTIVITY_KINDS = {
   package_income: 'Package income',
 };
 
+// An income by what was sold (WALLET_INCOME_LABELS there).
+const INCOME_KINDS = {
+  task: 'Task Income',
+  tip: 'Tip Received',
+  invoice: 'Invoice Income',
+  pay_link: 'Invoice Income',
+  invoice_tip: 'Invoice Income',
+  booking: 'Booking Income',
+  booking_deposit: 'Booking Income',
+  booking_tip: 'Booking Income',
+  package: 'Package Income',
+  plan_spot: 'Plan Income',
+  plan_bill: 'Plan Income',
+  plan_tip: 'Plan Income',
+  catalog_order: 'Shop Order Income',
+  catalog_item: 'Shop Order Income',
+  gift_card: 'Gift Card Income',
+  marketplace_order: 'Marketplace Sale',
+  dispatch: 'Request Income',
+  cancellation_fee: 'Cancellation Fee',
+  donation: 'Donation',
+  gift: 'Gift',
+};
+
 function activityKind(tx) {
-  if (tx.type === 'gig_income' && typeof tx.description === 'string' && tx.description.startsWith('Invoice')) return 'Invoice Income';
+  // With no payment left to tell by, it keeps the name it always had.
+  if (tx.type === 'gig_income') return INCOME_KINDS[tx.origin] || (tx.payment_id ? 'Income' : 'Task Income');
   return ACTIVITY_KINDS[tx.type] || 'Adjustment';
 }
 
@@ -160,12 +186,12 @@ function activityStatus(tx) {
 async function recentActivity(userId) {
   const { data, error, count } = await supabaseAdmin
     .from('WalletTransaction')
-    .select('type, amount, direction, description, status, stripe_transfer_id, created_at', { count: 'exact' })
+    .select('type, amount, direction, description, status, stripe_transfer_id, created_at, payment_id, metadata', { count: 'exact' })
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .range(0, ACTIVITY_SHOWN - 1);
   if (error) throw new Error(`Wallet history read failed: ${error.message}`);
-  return { rows: data || [], total: count || 0 };
+  return { rows: await withOrigins(data || []), total: count || 0 };
 }
 
 /**
@@ -306,9 +332,10 @@ async function readWallet(_args, ctx) {
   const userId = ownId(ctx);
   if (!userId) return noAccount();
   const zone = zoneOr(ctx.timeZone);
-  const [wallet, hold, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
+  const [wallet, hold, rewards, owedCents, pending, activity, unsettled, payouts, account] = await Promise.all([
     walletService.getWallet(userId),
     walletService.getDisputeHold(userId),
+    require('../campaignMoney/earn').rewardHold(userId),
     walletService.getOpenDebt(userId),
     pendingRelease(userId),
     recentActivity(userId),
@@ -317,15 +344,16 @@ async function readWallet(_args, ctx) {
     quietly(payoutAccount(userId), 'payout-account', userId),
   ]);
 
-  // GET /api/wallet's `balance`: held and owed money is not withdrawable.
+  // GET /api/wallet's `balance`: held and owed money is not withdrawable, nor mail rewards that wait for a tax ID.
   const balanceCents = Number(wallet?.balance || 0);
-  const availableCents = Math.max(0, balanceCents - hold.cents - owedCents);
+  const availableCents = Math.max(0, balanceCents - hold.cents - rewards.cents - owedCents);
   const frozen = Boolean(wallet?.frozen);
   const payoutsView = payoutsForModel(account, zone);
 
   const screenSays = [
     owedCents > 0 ? `${money(owedCents)} is still owed for a payment that was refunded or disputed after it reached your wallet. Your next earnings pay it first.` : null,
     hold.cents > 0 ? `${money(hold.cents)} of your balance is on hold while a payment dispute is open.` : null,
+    rewards.cents > 0 ? `${money(rewards.cents)} of your balance is from mail rewards and waits until there is a tax ID on your payout account.` : null,
     frozen ? 'Wallet frozen. Please contact support.' : null,
   ].filter(Boolean);
 
@@ -367,6 +395,7 @@ async function readWallet(_args, ctx) {
       ...(wallet ? {} : { opened: false, opened_note: 'No wallet has been opened for them yet, so everything is $0.00.' }),
       ...cash('can_withdraw', availableCents),
       ...cash('held_for_dispute', hold.cents),
+      ...(rewards.cents > 0 ? cash('waiting_for_tax_id', rewards.cents) : {}),
       ...cash('owed', owedCents),
       currency: String(wallet?.currency || 'usd').toUpperCase(),
       frozen,

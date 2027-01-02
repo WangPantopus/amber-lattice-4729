@@ -41,12 +41,12 @@ async function notOvernight(at, userId) {
 }
 
 /**
- * When an offer made now lapses: on a set price after 12 hours but never overnight for the poster, elsewhere after 48,
+ * When an offer made now (or at `from`) lapses: on a set price after 12 hours but never overnight for the poster, elsewhere after 48,
  * and never past the task's deadline.
  */
-async function offerExpiry(gig) {
+async function offerExpiry(gig, from = Date.now()) {
   const setPrice = priceStyle(gig) === 'set_price';
-  let at = new Date(Date.now() + (setPrice ? PICK_HOURS : 48) * HOUR_MS);
+  let at = new Date(from + (setPrice ? PICK_HOURS : 48) * HOUR_MS);
   if (setPrice) at = new Date(await notOvernight(at, gig.user_id));
   const deadline = gig.deadline ? Date.parse(gig.deadline) : NaN;
   return new Date(Number.isFinite(deadline) ? Math.min(at.getTime(), deadline) : at.getTime()).toISOString();
@@ -112,19 +112,60 @@ async function needNowRefusal(userId) {
   }
 }
 
+// Only the shared paid-work rule can attest a count. A task status alone
+// cannot establish payment or account for a reversal. Missing is not zero.
+async function paidTaskCounts(userIds, category = null) {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  const counts = new Map();
+  if (!ids.length) return counts;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('count_category_completions_v2', {
+      p_bidder_ids: ids,
+      p_category: category,
+    });
+    if (error) throw error;
+    if (!Array.isArray(data)) return counts;
+    for (const row of data) {
+      if (!row?.user_id) continue;
+      const count = row.cnt;
+      const valid = Number.isSafeInteger(count) && count >= 0 && !counts.has(row.user_id);
+      counts.set(row.user_id, valid ? count : null);
+    }
+  } catch (err) {
+    logger.warn('Bid completion counts unavailable', { errorCode: err?.code });
+    return new Map();
+  }
+  return counts;
+}
+
 /** Adds what the poster picks by to each offer, and sorts them: verified homes, then the posted price, then as they came. */
-async function forPicking(offers, { userId = (o) => o.user_id, finished = (o) => o.bidder?.gigs_completed } = {}) {
+async function forPicking(offers, { userId = (o) => o.user_id, counts } = {}) {
   // Someone who lives there, never an invited guest. Unread is "no", and never hides an offer.
+  const ids = [...new Set(offers.map(userId))];
   const atHome = new Set();
-  await Promise.all([...new Set(offers.map(userId))].map(async (id) => {
-    if ((await homes.verifiedHomeIds(id).catch(() => [])).length) atHome.add(id);
-  }));
-  const rows = offers.map((offer) => ({
-    ...offer,
-    is_suggested_price: isSuggested(offer),
-    bidder_verified_home: atHome.has(userId(offer)),
-    bidder_is_new: !(Number(finished(offer)) > 0),
-  }));
+  const [finished] = await Promise.all([
+    counts ?? paidTaskCounts(ids),
+    Promise.all(ids.map(async (id) => {
+      if ((await homes.verifiedHomeIds(id).catch(() => [])).length) atHome.add(id);
+    })),
+  ]);
+  const rows = offers.map((offer) => {
+    const id = userId(offer);
+    const count = finished.get(id) ?? null;
+    return {
+      ...offer,
+      ...(offer.bidder ? { bidder: {
+        ...offer.bidder,
+        gigs_completed: count,
+        paid_task_count: count,
+        // Match ranked offers. The default account score is not a work record.
+        reliability_score: count > 0 ? offer.bidder.reliability_score ?? null : null,
+      } } : {}),
+      is_suggested_price: isSuggested(offer),
+      bidder_verified_home: atHome.has(id),
+      bidder_is_new: count === null ? null : count === 0,
+    };
+  });
   return rows.sort((a, b) => (b.bidder_verified_home - a.bidder_verified_home) || (a.is_suggested_price - b.is_suggested_price));
 }
 
@@ -290,6 +331,6 @@ async function remindToPick() {
 }
 
 module.exports = {
-  PICK_HOURS, WAITING, priceStyle, isSuggested, offerExpiry, offerRefusal, offerEdit, cardFor, needNowRefusal, forPicking, priceEdit,
+  PICK_HOURS, WAITING, priceStyle, isSuggested, offerExpiry, offerRefusal, offerEdit, cardFor, needNowRefusal, paidTaskCounts, forPicking, priceEdit,
   notifyOffer, lapseOffers, remindToPick, money, cents, refuse,
 };

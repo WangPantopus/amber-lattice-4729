@@ -7,8 +7,11 @@ import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isServerBehind } from '@/lib/optionalRead';
+import { NotMine } from '../lostTap';
 import { useShown } from '../newest';
 import { Busy, Card, Rows, StateCard, When, besideRound, crewButton, quietButton, secondaryButton } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
+import { useCrewAccess } from './useCrewAccess';
 
 type Statement = crewDays.CrewDayStatement;
 type Home = crewDays.CrewDayStatementHome;
@@ -36,30 +39,35 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
   const [now, setNow, begin] = useShown<Statement | null>(null);
   const [problem, setProblem] = useState<{ text: string; status?: number } | null>(null);
   const [again, setAgain] = useState(false);
-  const load = useCallback(() => { const turn = begin(); return crewDays.readStatement(dayId).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
-    if (!turn.wanted()) return;
+  // Refused, out of the business, or somebody else signed in: what was open goes, and only opening the page again starts over.
+  const [closed, setClosed] = useState(false);
+  const denied = useCallback(() => { setClosed(true); setNow(null); setProblem({ text: CLOSED }); }, [setNow]);
+  const { ask, current } = useCrewAccess(denied);
+  const load = useCallback(() => { const turn = begin(); return ask(() => crewDays.readStatement(dayId), isServerBehind).then((r) => { if (turn.show(r.statement)) setProblem(null); }).catch((error) => {
+    if (error instanceof NotMine || (current() && !turn.wanted())) return;
     const { message, status } = apiError(error);
-    // Somebody who may not see money any more: what was open before goes too.
-    if (status === 403) setNow(null);
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
-  }); }, [dayId, begin, setNow]);
+  }); }, [dayId, begin, ask, current]);
   useEffect(() => { void load(); const back = () => { if (document.visibilityState === 'visible') void load(); }; document.addEventListener('visibilitychange', back); return () => document.removeEventListener('visibilitychange', back); }, [load]);
   const dayHref = `/app/businesses/${businessId}/crew-days/d/${dayId}`;
   const page = `mx-auto max-w-5xl px-4 py-5 lg:py-8 ${besideRound}`;
   const back = <Link href={dayHref} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />The day</Link>;
-  if (!now) {
+  if (closed || !now) {
     const refused = problem?.status === 403;
     return (
       <div className={page}>{back}
         {!problem ? <p className="py-10 text-center text-sm text-app-text-secondary" role="status">Opening the statement…</p> : (
           <div className="mt-4 max-w-xl">
-            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : problem.text} /></div>
-            {!refused && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={again} onClick={() => { setAgain(true); void load().finally(() => setAgain(false)); }}><Busy on={again}>Try again</Busy></button>}
+            <div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "The statement didn't open"} body={refused ? 'Ask the owner if you need to.' : closed ? closedText(problem.text) : problem.text} /></div>
+            {closed && <ReloadButton className="mt-3 !w-auto" />}
+            {!refused && !closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={again} onClick={() => { setAgain(true); void load().finally(() => setAgain(false)); }}><Busy on={again}>Try again</Busy></button>}
           </div>)}
       </div>
     );
   }
   const { state, lines, tax, delayed, open, homes } = now;
+  // Somebody who may see only the money opens no home from here.
+  const opens = now.homes_open !== false;
   return (
     <div className={page}>
       {back}
@@ -76,7 +84,7 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
               {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
-            {delayed && <StateCard tone="warn" title={delayed.text}><div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div></StateCard>}
+            {delayed && <StateCard tone="warn" title={delayed.text}>{opens && delayed.homes?.length ? <div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div> : null}</StateCard>}
             <Card title="Every dollar">
               <Rows rows={lines.map((line) => ({ label: line.label, value: dollars(line.amount_cents), strong: line.key === 'net' }))} />
               {tax && <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{tax.text}</p>}
@@ -84,9 +92,9 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
             </Card>
           </div>
           <div className="space-y-5">
-            <Card title="By home"><ul className="divide-y divide-app-border-subtle">{homes.map((home) => (
-              <li key={home.id} className="py-3 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between gap-4"><Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link><span className="text-sm text-app-text-secondary">{home.state}</span></div>
+            <Card title="By home"><ul className="divide-y divide-app-border-subtle">{homes.map((home, i) => (
+              <li key={home.id ?? `${home.label}-${i}`} className="py-3 first:pt-0 last:pb-0">
+                <div className="flex items-center justify-between gap-4">{opens && home.id ? <Link href={`${dayHref}?home=${home.id}`} className="inline-flex min-h-11 items-center font-semibold text-app-business hover:underline">{home.label}</Link> : <span className="inline-flex min-h-11 items-center font-semibold text-app-text">{home.label}</span>}<span className="text-sm text-app-text-secondary">{home.state}</span></div>
                 {home.moved_text && home.moved_text !== home.state && <p className="text-sm leading-5 text-app-text-strong">{home.moved_text}</p>}
                 <HomeRows home={home} />
                 <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">Payout: {home.payout.text}</p>

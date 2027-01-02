@@ -34,6 +34,7 @@ const sealing = require('./sealing');
 const candidates = require('./candidates');
 const afterDone = require('./afterDone');
 const homesOf = require('./homes');
+const { serviceForHome } = require('./writeBack');
 const { unavailable, same } = require('./errors');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 
@@ -65,15 +66,19 @@ async function homeDisclosures(rows, requester) {
   }
   const visible = new Set();
   const records = new Set();
+  const reviewable = new Set();
   const batches = [...groups.values()];
   for (let i = 0; i < batches.length; i += 4) {
     await Promise.all(batches.slice(i, i + 4).map(async (group) => {
       const { home_id: homeId, origin_user_id: userId } = group[0];
       const logs = requester ? group.filter((row) => row.home_log_id) : [];
-      const grant = await homesOf.disclosure(homeId, userId, logs.length > 0).catch(() => null);
+      const candidates = requester ? group.filter((row) => !row.home_log_id && serviceForHome(row)) : [];
+      const grant = await homesOf.disclosure(homeId, userId, logs.length + candidates.length > 0).catch(() => null);
       if (!grant) return;
       for (const row of group) visible.add(row.id);
       if (!grant.record) return;
+      for (const row of candidates) reviewable.add(row.id);
+      if (!logs.length) return;
       const { data, error } = await supabaseAdmin.from('HomeMaintenanceLog').select('id')
         .eq('home_id', homeId).eq('created_by', userId).in('id', logs.map((row) => row.home_log_id));
       if (error) return;
@@ -81,7 +86,7 @@ async function homeDisclosures(rows, requester) {
       for (const row of logs) if (matched.has(row.home_log_id)) records.add(row.id);
     }));
   }
-  return { visible, records };
+  return { visible, records, reviewable };
 }
 
 /**
@@ -116,7 +121,7 @@ async function load(dispatches, viewer, invites) {
       if (dispatch.home_id && addressOpenFor(dispatch)) homeRows.push(dispatch);
     }
   }
-  const { visible, records } = await homeDisclosures(homeRows, requester);
+  const { visible, records, reviewable } = await homeDisclosures(homeRows, requester);
   const homeIds = new Set(homeRows.filter((row) => visible.has(row.id)).map((row) => key(row.home_id)));
   const read = async (query) => {
     const { data, error } = await query;
@@ -143,6 +148,7 @@ async function load(dispatches, viewer, invites) {
     homes: new Map(homes.map((row) => [key(row.id), row])),
     visible,
     records,
+    reviewable,
     cards,
     licences: new Map(),
     distances: new Map(),
@@ -272,8 +278,8 @@ function quotesOf(dispatch, invites, context) {
       license_verified: Boolean(context.licences.get(licenceKey(invite.candidate_id, dispatch.scope_packet?.category || null))),
       quote_id: invite.quote_id,
       quote_card: card,
-      total_cents: card.total_cents,
-      total_text: card.total_text,
+      total_cents: row.quote.total_cents,
+      total_text: money(row.quote.total_cents),
       deposit_cents: card.deposit_cents,
       deposit_text: card.deposit_text,
       scope_notes: invite.quote_scope_notes || null,
@@ -298,6 +304,9 @@ const crewDayOf = (dispatch) => require('./crewDays').viewFor(dispatch);
 
 const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, accept: false, decline: false, pay: false, refund: false };
 
+// As they said it (store.CANCEL_REASONS); "other" says nothing more.
+const CANCELLED_BECAUSE = { changed_plans: ': your plans changed', found_someone_else: ': you found someone else', too_expensive: ': too expensive' };
+
 function requesterText(dispatch, quotes, approved) {
   const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
@@ -314,7 +323,8 @@ function requesterText(dispatch, quotes, approved) {
     case 'recorded': return 'Done';
     case 'needs_attention': return 'Paused: the Pantopus team has been told';
     case 'unfilled': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Nobody could take this one' : 'No quotes came in';
-    case 'cancelled': return 'Cancelled';
+    // Why is the requester's own: whoever was asked or does it reads the plain word.
+    case 'cancelled': return `Cancelled${CANCELLED_BECAUSE[dispatch.cancellation_reason] || ''}`;
     case 'refunded': return 'Refunded';
     default: return '';
   }
@@ -425,6 +435,7 @@ function forRequester(dispatch, invites, context, { supportUrl = null, withNote 
     access: !home || (closed && !dispatch.access_kind) ? undefined : accessOf(dispatch, withNote),
     actions: {
       ...NO_ACTIONS,
+      review_home_save: Boolean(home && context.reviewable?.has(dispatch.id)),
       route: Boolean(home) && status === 'drafting',
       // Also once a quote is chosen and the booking isn't finished: the same call again finishes it.
       approve: Boolean(home) && ((status === 'offers_ready' && quotes.length > 0)
@@ -573,7 +584,7 @@ async function distancesFor(pairs) {
   try {
     const [homes, places] = await Promise.all([
       supabaseAdmin.from('Home').select('id, location, map_center_lat, map_center_lng').in('id', homeIds),
-      supabaseAdmin.from('BusinessLocation').select('business_user_id, location, is_primary').in('business_user_id', businessIds).eq('is_active', true),
+      supabaseAdmin.from('BusinessLocation').select('business_user_id, location, location_type, is_primary, is_customer_facing, show_exact_location').in('business_user_id', businessIds).eq('is_active', true),
     ]);
     if (homes.error || places.error) throw homes.error || places.error;
     const pointOf = (row) => {
@@ -585,22 +596,24 @@ async function distancesFor(pairs) {
       const point = pointOf(row);
       return [key(row.id), point ? coarsePoint(point) : null];
     }));
-    const placePoints = new Map();
-    for (const row of places.data) if (row.is_primary || !placePoints.has(key(row.business_user_id))) placePoints.set(key(row.business_user_id), pointOf(row));
+    // A business is measured from its nearest place, as the search that found it did: the places that count there (SQL business_branch_shown).
+    const counts = (row) => row.is_primary || (row.location_type === 'mailing_only' ? row.show_exact_location === true : row.location_type !== 'warehouse' || row.is_customer_facing === true);
+    const placePoints = new Map(businessIds.filter((id) => places.data.some((row) => key(row.business_user_id) === key(id))).map((id) => [key(id), []]));
+    for (const row of places.data) if (counts(row)) placePoints.get(key(row.business_user_id)).push(pointOf(row));
     // A person who was asked (a favor, paid help) is measured from their own home, as a business is from its place.
     const people = businessIds.filter((id) => !placePoints.has(key(id)));
     if (people.length) {
       const lived = await supabaseAdmin.from('HomeOccupancy').select('user_id, home:home_id(location, map_center_lat, map_center_lng)').in('user_id', people).eq('is_active', true).or(notEndedYet());
       if (lived.error) throw lived.error;
-      for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), pointOf(row.home));
+      for (const row of lived.data) if (row.home && !placePoints.has(key(row.user_id))) placePoints.set(key(row.user_id), [pointOf(row.home)]);
     }
     for (const { dispatch, businessId } of pairs) {
       const a = homePoints.get(key(dispatch.home_id));
-      const b = placePoints.get(key(businessId));
-      if (!a || !b) continue;
+      const points = (placePoints.get(key(businessId)) || []).filter(Boolean);
+      if (!a || !points.length) continue;
       const rad = (deg) => (deg * Math.PI) / 180;
-      const h = Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
-      out.set(`${key(dispatch.id)}|${key(businessId)}`, candidates.distanceOf(2 * 6371000 * Math.asin(Math.sqrt(h))));
+      const far = (b) => Math.sin(rad(b.latitude - a.latitude) / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(rad(b.longitude - a.longitude) / 2) ** 2;
+      out.set(`${key(dispatch.id)}|${key(businessId)}`, candidates.distanceOf(2 * 6371000 * Math.asin(Math.sqrt(Math.min(...points.map(far))))));
     }
   } catch (err) {
     logger.warn('dispatch.distance_unread', { error: err.message });

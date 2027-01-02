@@ -18,6 +18,8 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const calendars = require('./calendars');
+const teams = require('./teams');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
 const store = require('./store');
@@ -30,6 +32,7 @@ const notices = require('./notices');
 const paidRoutes = require('./paidRoutes');
 const publicly = require('./publicly');
 const pool = require('./pool');
+const tripGroups = () => require('./tripGroups');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -159,16 +162,16 @@ const lastMoment = (offer, timezone) => startsAt(offer, timezone).minus({ hours:
 const lacksDuty = (offer, request) => pilot.takesPart(offer.business_user_id) && !pilot.dutyStands(request, offer.service_date);
 /** It ended because nobody at Pantopus was there, not because its crew didn't answer. */
 const missedByUs = (offer, request) => Boolean(offer.chosen_at) && ((request.pilot?.duty?.[offer.service_date]?.missed || []).includes(offer.id) || (offer.status === 'chosen' && standing(offer) === 'expired' && lacksDuty(offer, request)));
+const rainOf = ({ rain_date: rain }) => (rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null);
 function terms(offer, request) {
   const waits = standing(offer) === 'chosen' && lacksDuty(offer, request);
   const { timezone } = request;
-  const rain = offer.rain_date;
   return {
     id: offer.id, request_id: offer.request_id, status: standing(offer), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
     date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), commitment: offer.commitment, min_homes: offer.min_homes,
     needs_text: offer.commitment === 'conditional' ? `Goes ahead with ${offer.min_homes} homes` : 'Comes for one home', capacity: offer.capacity, tax_included: offer.tax_rate_bp > 0,
     price_options: offer.price_options.map(option), add_ons: offer.add_ons.map(option), included: offer.included, excluded: offer.excluded, outside_only: offer.outside_only, prep_note: offer.prep_note, note: offer.note,
-    rain_date: rain ? { ...rain, date_text: rules.formatDay(rain.date, { long: true }), window_text: rules.formatWindow(rain.window_start, rain.window_end) } : null,
+    rain_date: rainOf(offer),
     expires_at: offer.expires_at, expires_text: `Offer ends ${rules.formatDeadline(offer.expires_at, timezone)}`,
     confirm_by: waits ? null : offer.confirm_by, confirm_by_text: offer.confirm_by && !waits ? rules.formatDeadline(offer.confirm_by, timezone) : null, waits_for_pantopus: waits,
   };
@@ -234,7 +237,7 @@ function forPool(request, offers, facts, { viewer, homes, yeses, dayOfOffer, vis
   const own = new Set(homes.map((home) => home.address_key));
   // Those that run, and those whose day is open and can be confirmed.
   const openDay = (o) => { const day = o.status === 'opened' && dayOfOffer.get(String(o.crew_day_id)); return day && day.status === 'open' ? { code: day.share_code, title: day.title, booking_id: visits.get(String(day.id)) || null } : null; };
-  return offers.filter((o) => standing(o) === 'pending' || openDay(o)).map((o) => {
+  return offers.filter((o) => ['pending', 'chosen'].includes(standing(o)) || openDay(o)).map((o) => {
     const [status, all] = [standing(o), yeses.get(String(o.id)) || []];
     const near = homes.find((home) => pool.reaches(o, request, home));
     const reached = Boolean(near);
@@ -243,7 +246,8 @@ function forPool(request, offers, facts, { viewer, homes, yeses, dayOfOffer, vis
     const says = status === 'pending' && reached;
     // Whether it could be confirmed at all: paid days are open for this crew, and the crew can be paid.
     const crew = facts.get(String(o.business_user_id));
-    const open = pilot.within(paid, 'household', dayOf(o, request)).open && Boolean(crew?.payouts_enabled);
+    // Who is on duty is asked of Pantopus when the crew opens its day, not of a home.
+    const open = pilot.within(paid, 'household', dayOf(o, request), null, { duty: false }).open && Boolean(crew?.payouts_enabled);
     return {
       ...terms(o, request), not_taxed: untaxed.has(o.id), crew: store.publicCrew(crew), fits_my_home: reached, price_for_me: pool.priceForMe(o, near || homes[0], request.service),
       // It only means that the date suits others too: nobody judged the crew.
@@ -268,16 +272,19 @@ async function worksFor(offers, paid) {
   // A home with a block between it and this crew doesn't count any more. The crew sees that at the fixed times only, like everybody else.
   const yeses = await pool.withoutBlocked(all, running, (offer) => requestOf.get(String(offer.request_id)).timezone);
   const paidOut = Boolean(facts.get(String(offers[0].business_user_id))?.payouts_enabled);
+  const bands = await require('./reservations').bandsFor(running, (offer) => requestOf.get(String(offer.request_id)).timezone);
   for (const offer of running) {
     const request = requestOf.get(String(offer.request_id));
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { homes, text } = await pool.countFor(offer, await pool.street(request), yeses.get(String(offer.id)), fits.roomFor(offer.capacity, windowMinutes(offer), offer.minutes_per_home));
     const needs = offer.commitment === 'conditional' ? offer.min_homes : 0;
-    const booking = { open: paidOut && pilot.within(paid, 'crew', dayOf(offer, request)).open };
+    const booking = { open: paidOut && pilot.within(paid, 'crew', dayOf(offer, request), null, { duty: false }).open };
+    const waits = lacksDuty(offer, request);
     // eslint-disable-next-line no-await-in-loop -- a few offers of one crew
     const { clash, late } = await check(offer, request);
-    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
-      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like. Each home then confirms for itself.' });
+    out.set(String(offer.id), { pooled: true, works_text: text ? `${text} say this works` : null, ...(bands.size ? { reserved_text: bands.get(String(offer.id)) } : {}), enough: homes >= 2 && homes >= needs, booking_open: booking.open, can_open: booking.open && !late && !clash,
+      open_text: !booking.open ? pool.CREW_CLOSED_TEXT : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day: homes need time to book.' : waits ? 'Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : [needs ? `You can open this day whenever you like. It goes ahead once ${needs} homes reserve.` : 'You can open this day whenever you like.',
+        bands.size ? 'Homes that reserved this day are on it at once. The others hear it and confirm for themselves.' : needs ? null : 'Each home then confirms for itself.'].filter(Boolean).join(' ') });
   }
   return out;
 }
@@ -321,7 +328,11 @@ async function tellOthers(request, day) {
   for (const offer of rows.filter((o) => standing(o) === 'pending' && String(o.business_user_id) !== String(day.business_user_id))) await notices.offerForCrew(request, offer, how).catch(() => {});
 }
 
-function forItsCrew(offer, request, { answered = null } = {}) {
+function forItsCrew(offer, request, given) {
+  const said = saidToItsCrew(offer, request, given);
+  return teams.on() ? { ...said, team_id: offer.team_id || null } : said;
+}
+function saidToItsCrew(offer, request, { answered = null } = {}) {
   const status = standing(offer);
   const at = (iso) => rules.formatDeadline(iso, request.timezone);
   // In a pool nobody chooses for the others: the crew opens its day by itself.
@@ -334,7 +345,7 @@ function forItsCrew(offer, request, { answered = null } = {}) {
     closed: ['Closed', 'You opened another day over these hours.'],
     expired: missedByUs(offer, request) ? ['Pantopus had nobody that day', 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.'] : offer.chosen_at ? ['Time to confirm ran out', 'The homes can look at other offers now. Nobody was booked.'] : ['This offer has ended', pooled ? 'It wasn\'t opened in time. Your calendar was never blocked.' : 'The homes chose another day, or time ran out. Your calendar was never blocked.'],
   }[status];
-  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !lacksDuty(offer, request), decline: status === 'chosen' } };
+  return { ...terms(offer, request), title, text, crew_day_id: offer.crew_day_id, can: { withdraw: status === 'pending', confirm: status === 'chosen' && !offer.pooled && !lacksDuty(offer, request), decline: status === 'chosen' } };
 }
 
 // ── The crew sends one ─────────────────────────────────────────
@@ -375,15 +386,19 @@ async function send(requestId, userId, body = {}) {
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
   days.mustSayTax(form, 'offer');
-  if (require('./places').inPilot(businessUserId)) require('./places').mustSayMinutes(form);
+  await require('./packages').mayBeSeen(form);
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
   if (pilot.takesPart(businessUserId)) await require('./trials').offerMustFit({ ...form, business_user_id: businessUserId });
+  // Which team would go. Nothing is held for an offer; whether it fits is asked now and again when the day opens.
+  const its = await teams.pick(businessUserId, body);
+  if (its || require('./places').inPilot(businessUserId)) require('./places').mustSayMinutes(form);
+  if (its) await teams.mustFit({ ...form, business_user_id: businessUserId, ...its });
   const row = Object.fromEntries(['service_date', 'window_start', 'window_end', 'capacity', 'radius_m', 'commitment', 'min_homes', 'minutes_per_home', 'tax_rate_bp', 'add_ons', 'included', 'excluded', 'outside_only', 'prep_note'].map((key) => [key, form[key]]));
   // An offer whose time passed is no longer live, whatever the clock's last run says.
   await end({ business: businessUserId, request: request.id });
   const before = (await rowsOf([request.id])).get(String(request.id)).filter((o) => String(o.business_user_id) === businessUserId).pop();
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
-    price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO() }).select('*').single();
+    price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO(), ...(its ? { team_id: its.team_id } : {}) }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   // So that Pantopus has as long as the offer runs to find somebody.
@@ -457,6 +472,7 @@ async function dutyChanged(request, date) {
     const last = lastMoment(offer, request.timezone);
     const by = waits ? last : DateTime.min(confirmBy(new Date(), request.timezone), last);
     const moved = await move(offer, ['chosen'], { confirm_by: by.toUTC().toISO() }); // eslint-disable-line no-await-in-loop -- one at most
+    if (moved?.pooled) await tripGroups().timeChanged(moved).catch((err) => logger.warn('crewDay.group_later', { offerId: moved.id, error: err.message })); // eslint-disable-line no-await-in-loop
     if (moved && !waits) await notices.offerForCrew(request, moved, 'ready').catch(() => {}); // eslint-disable-line no-await-in-loop
   }
 }
@@ -569,19 +585,32 @@ async function askedAgain(requestIds) {
 
 // ── The crew answers ───────────────────────────────────────────
 
-const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start);
+const overlap = (a, b) => a.service_date === b.service_date && rules.hhmm(a.window_start) < rules.hhmm(b.window_end) && rules.hhmm(a.window_end) > rules.hhmm(b.window_start) && sameTeam(a, b);
 
-/** What stands in the way of opening the day now: { clash, late }. */
+/** Whether two offers would take the same team. One that names none takes the whole business. */
+function sameTeam(a, b) { return !teams.on() || !a.team_id || !b.team_id || a.team_id === b.team_id; }
+
+/** The day this offer would be, with who goes. It has no id yet: what its crew says of a calendar is kept when the day opens. */
+async function dayThatGoes(offer, request) {
+  const its = calendars.on() && offer.team_id ? await teams.pick(offer.business_user_id, { team_id: offer.team_id }) : null;
+  return { ...dayOf(offer, request), business_user_id: offer.business_user_id, timezone: request.timezone, assigned_user_ids: [], team_id: null, ...its, id: null };
+}
+
+/** What stands in the way of opening the day now: { clash, late }, and with teams (./teams.js) { not }: why its team can't go, in words. */
 async function check(offer, request) {
-  const jobs = (await days.jobsFor(offer.business_user_id, offer.service_date, request.timezone)).jobs.map(({ team: _team, ids: _ids, before: _before, ...job }) => job);
-  return { jobs, clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
+  const all = (await days.jobsFor(offer.business_user_id, offer.service_date, request.timezone)).jobs;
+  const its = offer.team_id ? await teams.pick(offer.business_user_id, { team_id: offer.team_id }).catch((err) => { if (err.code !== 'TEAM_NEEDED') throw err; return { not: err.message }; }) : null;
+  const as = { ...dayOf(offer, request), timezone: request.timezone };
+  const jobs = (its?.team_id ? await teams.only({ ...as, ...its }, all) : calendars.others(as, all)).map(days.toShow);
+  const told = its?.team_id ? await teams.tell({ id: null, busy: [], ...dayOf(offer, request), ...placeOf(offer, request), ...its }) : null;
+  return { jobs, not: its?.not || (told?.free === false ? told.text : null), clash: jobs.find((job) => job.start < rules.hhmm(offer.window_end) && job.end > rules.hhmm(offer.window_start)) || null, late: !fits(offer, request.timezone, DateTime.now()) };
 }
 
 /** GET /offers/:id/calendar: the crew's own day beside this trip, read now. */
 async function calendar(offerId, userId) {
   const { offer: row, request } = await forCrew(offerId, userId);
   const [offer] = streetBlocks.afterBlocks([row], await streetBlocks.between([row.chosen_by], [row.business_user_id]));
-  const [{ jobs, clash, late }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
+  const [{ jobs, clash, late, not }, view] = await Promise.all([check(offer, request), paidRoutes.view('crew')]);
   // Who is on duty stands on the street's request, not on the offer: it is asked apart.
   const paid = pilot.within(view, 'crew', dayOf(offer, request), null, { duty: false });
   const waits = lacksDuty(offer, request);
@@ -590,32 +619,44 @@ async function calendar(offerId, userId) {
   if (pool.isPooled(request) && status === 'pending') {
     // The same as the crew's list says, and what its yes would answer. Asking for somebody on duty is part of that yes.
     const works = (await worksFor([offer], view)).get(String(offer.id));
-    return { offer: { ...forItsCrew(offer, request), ...works }, jobs, clash, hours_left: left, can_confirm: works.can_open,
-      text: !works.can_open ? works.open_text : waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
+    return { offer: { ...forItsCrew(offer, request), ...works }, jobs, clash, hours_left: left, can_confirm: works.can_open && !not,
+      text: !works.can_open ? works.open_text : not || (waits ? 'You\'re free then. Pantopus needs somebody on duty that day: when you open it, we look for somebody and tell you.' : 'You\'re free then. Check your phone jobs too: we can\'t see those.') };
+  }
+  if (offer.pooled) {
+    const mine = (await tripGroups().forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id));
+    const { group } = mine;
+    return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !waits && !clash && !late && paid.open,
+      text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : waits || group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
   const mine = forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null });
-  const text = status !== 'chosen' ? mine.text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.`
-    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
-  return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !waits && paid.open, text };
+  const text = status !== 'chosen' ? mine.text : clash ? `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. You can't open this day.`
+    : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : not ? not : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
+  return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !not && !waits && paid.open, text };
 }
 
+/** Another team of the crew can go than the one it offered: from here on the offer is that team's. */
+const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. */
 async function confirm(offerId, userId, body = {}) {
-  const { offer, request } = await forCrew(offerId, userId);
+  const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
   const pooled = pool.isPooled(request);
-  const from = pooled ? 'pending' : 'chosen';
+  // With a group the crew says yes to exactly the homes it read.
+  const group = pooled && tripGroups().isGroup(offer);
+  const from = pooled && !group ? 'pending' : 'chosen';
   if (standing(offer) !== from) throw refuse('OFFER_ENDED', pooled ? 'This offer has ended. Send a fresh one.' : offer.chosen_at ? 'The time to confirm ran out. Offer another day.' : 'Nobody chose this offer.');
+  await calendars.mustRead(await dayThatGoes(offer, request), { checked: body.calendar_checked, userId });
   if (!pooled && await liftBlocked([offer], new Map([[String(request.id), request]]))) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
+  const fewer = group && await tripGroups().mustBeRead(offer, request, body);
   const { clash, late } = await check(offer, request);
-  if (clash) throw refuse('CALENDAR_CLASH', `You have a job then, ${clash.time_text}. Offer another day, or say that you can't come.`);
+  if (clash) throw refuse('CALENDAR_CLASH', `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
   await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
-  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(pooled ? 'expires_at' : 'confirm_by', nowIso()));
+  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso()));
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
   try {
@@ -624,12 +665,15 @@ async function confirm(offerId, userId, body = {}) {
       .neq('id', offer.id).gte('updated_at', new Date(Date.now() - CLAIM_MS).toISOString());
     if (error) throw store.unavailable('offer_overlap', error);
     if (others.some((other) => overlap(other, offer))) throw refuse('CHANGED', 'You are opening another day over these hours right now. Try again in a moment.');
-    day = await openFrom(taken, request, userId, body);
+    // For fewer homes than it said it comes all the same.
+    day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body);
   } catch (err) {
     await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
     throw err;
   }
   await finish(taken, request, day);
+  // Who reserved this day before it was open has its visit now, and isn't asked to confirm anything.
+  if (pooled) await require('./reservations').takeAll({ ...taken, crew_day_id: day.id }, day).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
   if (pooled) await tellPool(taken, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
   return day.id;
 }
@@ -646,12 +690,12 @@ async function untaxedOf(offers) {
 }
 
 /** The day an offer becomes: a draft tied to the request first, then opened like any other, with the tax as it was sent. */
-async function openFrom(offer, request, userId, { discoverable = false } = {}) {
+async function openFrom(offer, request, userId, { discoverable = false, team_id: teamId = null, calendar_checked: checked = false } = {}) {
   const start = startsAt(offer, request.timezone);
   const draft = await days.create(userId, { business_id: offer.business_user_id, ...dayFrom(request), service_date: offer.service_date, window_start: rules.hhmm(offer.window_start), window_end: rules.hhmm(offer.window_end),
     capacity: offer.capacity, radius_m: offer.radius_m, commitment: offer.commitment, min_homes: offer.min_homes, minutes_per_home: offer.minutes_per_home, tax_rate_bp: offer.tax_rate_bp, not_taxed: await saidNotTaxed(offer),
     decide_by: offer.commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, price_options: offer.price_options, add_ons: offer.add_ons, included: offer.included, excluded: offer.excluded,
-    outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true }, { from: offer });
+    outside_only: offer.outside_only, prep_note: offer.prep_note, rain_date: offer.rain_date, show_count: offer.commitment === 'conditional', discoverable: discoverable === true, ...(teamId || offer.team_id ? { team_id: teamId || offer.team_id } : {}) }, { from: offer });
   // The street of a pool stays open: only the offer names its day.
   const pooled = pool.isPooled(request);
   const { data: tied, error } = pooled ? await supabaseAdmin.from('CrewDayProposal').update({ crew_day_id: draft.id, updated_at: nowIso() }).eq('id', offer.id).eq('status', 'opened').select('id').maybeSingle()
@@ -662,7 +706,7 @@ async function openFrom(offer, request, userId, { discoverable = false } = {}) {
   }
   try {
     await require('./duty').handOver(request, draft, offer.service_date);
-    return await days.openDay(draft.id, userId, {}, { asSent: true });
+    return await days.openDay(draft.id, userId, { calendar_checked: checked }, { asSent: true });
   } catch (err) {
     if (!pooled) await supabaseAdmin.from('CrewDay').update({ fulfilled_by: null, updated_at: nowIso() }).eq('id', request.id).eq('fulfilled_by', draft.id);
     await supabaseAdmin.from('CrewDay').delete().eq('id', draft.id).eq('status', 'draft');
@@ -676,11 +720,13 @@ async function tellPool(offer, request, day) {
   const rows = await interest.rowsOf(requests_.map((r) => r.id));
   const said = new Set((await pool.onStreet((await pool.yesesTo([offer.id])).get(String(offer.id)))).map((row) => String(row.user_id)));
   const crew = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id));
+  // Those with a visit there by now have heard of it already.
+  const booked = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => rules.COMMITTED.includes(b.status)).map((b) => String(b.household_user_id));
   const reached = new Set([...requests_.filter((r) => pool.reaches(offer, request, { months: r.request_months, latitude: r.center_latitude, longitude: r.center_longitude })).map((r) => String(r.created_by)), ...[...rows.values()].flat().filter((row) => pool.reaches(offer, request, row)).map((row) => String(row.user_id))].filter((id) => id !== 'null'));
   // Whoever has a block with this crew hears nothing of it.
   const blocks = await streetBlocks.between([...said, ...reached], [offer.business_user_id]);
   const hears = (id) => !blocks.has(id, offer.business_user_id);
-  const [yes, others] = [[...said].filter(hears), [...reached].filter((id) => !said.has(id) && hears(id))];
+  const [yes, others] = [[...said].filter((id) => hears(id) && !booked.includes(id)), [...reached].filter((id) => !said.has(id) && hears(id) && !booked.includes(id))];
   for (const id of yes) await notices.yesOpened(day, id, crew?.name || 'The crew').catch(() => {}); // eslint-disable-line no-await-in-loop -- one street
   for (const id of others) await notices.interestAnswered(request, day, id).catch(() => {}); // eslint-disable-line no-await-in-loop
 }
@@ -691,10 +737,11 @@ async function finish(offer, request, day) {
   await store.addEvent({ day: request, actorRole: 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).in('status', LIVE).neq('id', offer.id);
   if (error) return void logger.warn('crewDay.offers_not_closed', { offerId: offer.id, error: error.message });
-  for (const other of data.filter((o) => overlap(o, offer))) {
+  for (const other of data.filter((o) => overlap(o, { ...offer, team_id: day.team_id }))) {
     /* eslint-disable no-await-in-loop -- a few */
     const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso() }).catch(() => null);
-    const theirs = closed && other.status === 'chosen' ? await store.getDay(other.request_id, { kind: 'request' }) : null;
+    if (closed && other.status === 'chosen' && other.pooled) await tripGroups().giveBack(closed, 'opened another day at that time.').catch((err) => logger.warn('crewDay.group_later', { offerId: other.id, error: err.message }));
+    const theirs = closed && other.status === 'chosen' && !other.pooled ? await store.getDay(other.request_id, { kind: 'request' }) : null;
     if (theirs) await tellHomes(theirs, closed, 'cannot_come').catch(() => {});
     /* eslint-enable no-await-in-loop */
   }
@@ -709,7 +756,9 @@ async function decline(offerId, userId, body = {}) {
   if (!no) throw refuse('OFFER_ENDED', 'This offer has already ended.');
   const note = body.note == null ? null : rules.withoutContact(String(body.note).trim().slice(0, 300));
   await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_declined', data: { offer_id: offer.id, ...(note ? { note } : {}) }, visibleTo: 'operator' });
-  await tellHomes(request, no, 'cannot_come', note).catch(() => {});
+  // Only the homes of its group were waiting for it. Each hears what comes next for it.
+  if (no.pooled) await tripGroups().giveBack(no, `can't come on ${rules.formatDay(no.service_date, { long: true })}.`);
+  else await tellHomes(request, no, 'cannot_come', note).catch(() => {});
   return forItsCrew(no, request);
 }
 
@@ -742,6 +791,10 @@ async function end({ request = null, business = null } = {}) {
     if (theirs?.status !== 'requested') continue;
     const ours = lacksDuty(offer, theirs);
     if (ours) await require('./duty').write(theirs.id, offer.service_date, (duty) => ({ ...(duty || {}), missed: [...(duty?.missed || []), offer.id] })).catch((err) => logger.warn('crewDay.offer_missed_unkept', { offerId: offer.id, error: err.message }));
+    if (offer.pooled) {
+      await tripGroups().ranOut(offer, theirs, { ours }).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
+      continue;
+    }
     await tellHomes(theirs, offer, ours ? 'no_duty' : 'no_answer').catch(() => {});
     await notices.offerForCrew(theirs, offer, ours ? 'no_duty' : 'ran_out').catch(() => {});
     /* eslint-enable no-await-in-loop */
@@ -811,4 +864,4 @@ async function run() {
   return result;
 }
 
-module.exports = { fitting, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

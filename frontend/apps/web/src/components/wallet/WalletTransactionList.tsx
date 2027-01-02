@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { ArrowUp, ArrowDown, Wallet, Star, Undo2, Settings, X, BarChart3 } from 'lucide-react';
 import { wallet as walletApi } from '@pantopus/api';
-import { WALLET_TX_TYPE_CONFIG } from '@pantopus/ui-utils';
+import { WALLET_TX_TYPE_CONFIG, walletTxLabel } from '@pantopus/ui-utils';
 import { chosenUsername } from '@pantopus/utils';
 import { useEarnSummary } from './EarnWalletSection';
 
@@ -16,6 +16,8 @@ interface WalletTransaction {
   balance_before: number;
   balance_after: number;
   description: string | null;
+  origin?: string | null;
+  payment_id?: string | null;
   status: string;
   counterparty?: { id: string; username: string; name: string; profile_picture_url: string | null } | null;
   created_at: string;
@@ -132,10 +134,7 @@ export default function WalletTransactionList({ refreshKey = 0 }: { refreshKey?:
               const txStyle = WALLET_TX_TYPE_CONFIG[tx.type] || WALLET_TX_TYPE_CONFIG.adjustment;
               const config = { ...txStyle, icon: TX_ICONS[txStyle.iconName] || TX_ICONS.Settings };
               const isCredit = tx.direction === 'credit';
-              // An invoice payment is booked as `gig_income` with an "Invoice …" description.
-              // A resident's reward for a verified read of local mail (Wave E, Tier E3) is its own kind of earning.
-              const label = tx.type === 'earn_ad_income' ? 'Local mail reward'
-                : tx.type === 'gig_income' && tx.description?.startsWith('Invoice') ? 'Invoice Income' : config.label;
+              const label = walletTxLabel(tx);
 
               return (
                 <div key={tx.id} className="px-4 py-3 flex items-center gap-3 hover:bg-app-hover transition">

@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.HoldBlockedDto
 import app.pantopus.android.data.api.models.deals.HoldHoursSheetDto
+import app.pantopus.android.data.api.models.deals.HoldLabelsDto
 import app.pantopus.android.data.api.models.deals.LabeledValueDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
@@ -55,9 +56,12 @@ private fun HoldHoursPage(
         HoursToChange(it, ui, online, viewModel, back)
         return
     }
+    val labels = sheet?.labels ?: HoldLabelsDto()
+    // Nothing before it is known what they are for.
+    val title = if (words != null) labels.words else labels.hours.takeIf { sheet != null }.orEmpty()
     // The words begin at their top, not where the hours were.
     key(words != null) {
-        CarePage(title = if (words != null) WORDS_TITLE else HOURS_TITLE, onBack = back, modifier = Modifier.testTag("hours.page")) {
+        CarePage(title = title, onBack = back, modifier = Modifier.testTag("hours.page")) {
             val blocked = sheet?.blocked
             when {
                 ui.gone ->
@@ -104,6 +108,7 @@ private fun HoursToChange(
     viewModel::change,
     onBack,
     Modifier.testTag("hours.page"),
+    title = (sheet.labels ?: HoldLabelsDto()).hours,
     save =
         DealAction(
             sheet.save,

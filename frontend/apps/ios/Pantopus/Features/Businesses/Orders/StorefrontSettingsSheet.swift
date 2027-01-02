@@ -12,6 +12,9 @@ import SwiftUI
 @MainActor
 struct StorefrontSettingsSheet: View {
     let settings: CommerceSettingsDTO
+    /// The shop's own delivery, on a page of its own.
+    @State private var delivery: DeliverySettingsModel
+    @State private var showsDelivery = false
     let onOpenPayments: (@MainActor () -> Void)?
     /// The sentence of a refusal, or nil when it was saved.
     let onSave: @MainActor (CommerceSettingsPatch) async -> String?
@@ -28,6 +31,12 @@ struct StorefrontSettingsSheet: View {
     @State private var phone: String
     /// Nil on a server without pickup on a later day.
     @State private var schedule: ScheduledPickupSettings?
+    /// Nil on a server that doesn't bring orders out to the car.
+    @State private var carSide: CarSideSettings?
+    /// What each location says for itself; empty for a shop with one.
+    @State private var locationWords: [LocationWordsDTO]
+    /// As they were when the sheet opened: the settings under it are read again, and what a colleague saved meanwhile isn't changed here.
+    @State private var wordsBefore: [LocationWordsDTO]
     @State private var takesTableRequests: Bool
     @State private var error: String?
     /// Counted, so that the same refusal twice is shown twice.
@@ -40,11 +49,13 @@ struct StorefrontSettingsSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
+        businessId: String,
         settings: CommerceSettingsDTO,
         onOpenPayments: (@MainActor () -> Void)?,
         onSave: @escaping @MainActor (CommerceSettingsPatch) async -> String?
     ) {
         self.settings = settings
+        _delivery = State(initialValue: DeliverySettingsModel(businessId: businessId))
         self.onOpenPayments = onOpenPayments
         self.onSave = onSave
         _takesOrders = State(initialValue: settings.orderingEnabled)
@@ -59,6 +70,9 @@ struct StorefrontSettingsSheet: View {
         _texts = State(initialValue: settings.smsAlertEnabled)
         _phone = State(initialValue: settings.smsAlertPhone ?? "")
         _schedule = State(initialValue: settings.scheduledPickup)
+        _carSide = State(initialValue: settings.carSide)
+        _locationWords = State(initialValue: settings.locationWords)
+        _wordsBefore = State(initialValue: settings.locationWords)
         _takesTableRequests = State(initialValue: settings.tableRequestsOff != true)
     }
 
@@ -90,13 +104,19 @@ struct StorefrontSettingsSheet: View {
                     }
                 }
             }
+            .navigationDestination(item: $showsDelivery.asPage) { _ in
+                DeliverySettingsPage(model: delivery).pushedPage("delivery")
+            }
+            .onChange(of: showsDelivery) { _, isShown in if !isShown { delivery.leave() } }
+            .task { await delivery.look() }
         }
-        .keepsTypedWords(!isUntouched, isBusy: isSaving)
+        // The delivery page asks before it drops something: a phone's swipe down, which asks nothing, waits for that.
+        .keepsTypedWords(!isUntouched, isBusy: isSaving || delivery.isSaving || delivery.hasChanges)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
         // Cancel drops a change without asking, so Esc is Cancel only while everything is as it was.
-        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && isUntouched) { dismiss() }
-        .sendsOnCommandReturn("Save", enabled: settings.canEdit, isSending: isSaving) { Task { await save() } }
+        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && isUntouched && !showsDelivery) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: settings.canEdit && !showsDelivery, isSending: isSaving) { Task { await save() } }
     }
 
     private var mainForm: some View {
@@ -111,7 +131,7 @@ struct StorefrontSettingsSheet: View {
             salesTax
             if !isWide { texting }
             tables
-            if let error, !isWide || error != Self.phoneMissing { problem(error) }
+            if let error, !isWide || !Self.saidBeside.contains(error) { problem(error) }
         }
     }
 
@@ -120,6 +140,7 @@ struct StorefrontSettingsSheet: View {
             answering
             gettingReady
             later
+            if error == CarSideSection.parkMissing { problem(CarSideSection.parkMissing) }
             texting
             // Under the number it is about, not at the foot of the other form.
             if error == Self.phoneMissing { problem(Self.phoneMissing) }
@@ -131,39 +152,6 @@ struct StorefrontSettingsSheet: View {
             .listRowInsets(EdgeInsets())
     }
 
-    private var ordering: some View {
-        Section {
-            Toggle("Take orders for pickup", isOn: $takesOrders)
-                .disabled(!settings.canEdit)
-                .accessibilityIdentifier("storefrontSettings.ordering")
-        } footer: {
-            Text("While this is off, your page shows your items without a way to order them.")
-        }
-    }
-
-    /// Only once somebody has turned them off: from there on they are turned on again here.
-    @ViewBuilder private var tables: some View {
-        if settings.tableRequestsOff != nil {
-            Section {
-                Toggle("People can ask for a table", isOn: $takesTableRequests)
-                    .disabled(!settings.canEdit)
-                    .accessibilityIdentifier("storefrontSettings.tables")
-            } footer: {
-                Text("They see your answer in the app. Nothing is charged.")
-            }
-        }
-    }
-
-    private var answering: some View {
-        Section {
-            Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
-                .accessibilityIdentifier("storefrontSettings.wait")
-        } footer: {
-            Text("An order nobody accepts by then is called off, and nothing is charged.")
-        }
-        .disabled(!settings.canEdit)
-    }
-
     private var gettingReady: some View {
         Section("Getting it ready") {
             Stepper("Usually ready in \(prep) min", value: $prep, in: 5...240, step: 5)
@@ -173,6 +161,14 @@ struct StorefrontSettingsSheet: View {
                 .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
                 .accessibilityIdentifier("storefrontSettings.instructions")
             privateStreet
+            BusinessLocationWords(
+                field: \.pickup,
+                about: "Where to pick up",
+                tag: "pickup",
+                shop: instructions,
+                places: $locationWords,
+                canEdit: settings.canEdit
+            )
         }
         .disabled(!settings.canEdit)
     }
@@ -183,6 +179,15 @@ struct StorefrontSettingsSheet: View {
                 schedule: Binding(get: { schedule }, set: { self.schedule = $0 }),
                 canEdit: settings.canEdit
             )
+        }
+        if let carSide {
+            CarSideSection(
+                side: Binding(get: { carSide }, set: { self.carSide = $0 }), places: $locationWords, canEdit: settings.canEdit
+            )
+        }
+        DeliverySettingsRow(model: delivery) {
+            delivery.willOpen()
+            showsDelivery = true
         }
     }
 
@@ -251,27 +256,11 @@ struct StorefrontSettingsSheet: View {
         }
     }
 
-    @ViewBuilder private var texting: some View {
-        if settings.smsAlertAvailable, settings.canEdit {
-            Section {
-                Toggle("Text me when an order waits", isOn: $texts)
-                    .accessibilityIdentifier("storefrontSettings.texts")
-                if texts {
-                    TextField("+1 360 555 0100", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                        .accessibilityLabel("Phone number for order texts")
-                        .accessibilityIdentifier("storefrontSettings.phone")
-                }
-            } footer: {
-                Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
-            }
-        }
-    }
-
     // MARK: - Saving
 
     private static let phoneMissing = "Enter the phone number for the texts."
+    /// On a wide sheet these stand under the field they are about, not at the foot of the other form.
+    private static let saidBeside: Set<String> = [phoneMissing, CarSideSection.parkMissing]
     private static let problemID = "storefrontSettings.problem"
 
     private func save() async {
@@ -317,6 +306,16 @@ struct StorefrontSettingsSheet: View {
         if let old = settings.scheduledPickup, let schedule, schedule != old {
             patch.scheduledPickup = .init(from: old, to: schedule)
         }
+        if let old = settings.carSide, let carSide {
+            let parkAt = carSide.parkAt.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !carSide.isOn || !parkAt.isEmpty else {
+                error = CarSideSection.parkMissing
+                return nil
+            }
+            patch.carSideOn = changed(carSide.isOn, from: old.isOn)
+            patch.carParkAt = changed(parkAt, from: old.parkAt)
+        }
+        patch.locationWords = LocationWordsChange(from: wordsBefore, to: locationWords, cars: carSide?.isOn == true)
         if let wasOff = settings.tableRequestsOff { patch.tableRequestsOff = changed(!takesTableRequests, from: wasOff) }
         return addTexts(to: patch)
     }
@@ -340,6 +339,57 @@ struct StorefrontSettingsSheet: View {
 }
 
 extension StorefrontSettingsSheet {
+    private var ordering: some View {
+        Section {
+            Toggle("Take orders for pickup", isOn: $takesOrders)
+                .disabled(!settings.canEdit)
+                .accessibilityIdentifier("storefrontSettings.ordering")
+        } footer: {
+            Text("While this is off, your page shows your items without a way to order them.")
+        }
+    }
+
+    private var answering: some View {
+        Section {
+            Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
+                .accessibilityIdentifier("storefrontSettings.wait")
+        } footer: {
+            Text("An order nobody accepts by then is called off, and nothing is charged.")
+        }
+        .disabled(!settings.canEdit)
+    }
+
+    /// Only once somebody has turned them off: from there on they are turned on again here.
+    @ViewBuilder private var tables: some View {
+        if settings.tableRequestsOff != nil {
+            Section {
+                Toggle("People can ask for a table", isOn: $takesTableRequests)
+                    .disabled(!settings.canEdit)
+                    .accessibilityIdentifier("storefrontSettings.tables")
+            } footer: {
+                Text("They see your answer in the app. Nothing is charged.")
+            }
+        }
+    }
+
+    @ViewBuilder private var texting: some View {
+        if settings.smsAlertAvailable, settings.canEdit {
+            Section {
+                Toggle("Text me when an order waits", isOn: $texts)
+                    .accessibilityIdentifier("storefrontSettings.texts")
+                if texts {
+                    TextField("+1 360 555 0100", text: $phone)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                        .accessibilityLabel("Phone number for order texts")
+                        .accessibilityIdentifier("storefrontSettings.phone")
+                }
+            } footer: {
+                Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
+            }
+        }
+    }
+
     /// A business that works from a home keeps its street to itself, so the pickup words have to say where to come.
     @ViewBuilder private var privateStreet: some View {
         if settings.addressPrivate == true {
@@ -427,7 +477,9 @@ private extension StorefrontSettingsSheet {
         let switches = takesOrders == settings.orderingEnabled && takesCards == settings.prepaidEnabled
             && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
             && texts == settings.smsAlertEnabled
-        return words && switches && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
-            && schedule == settings.scheduledPickup && takesTableRequests == (settings.tableRequestsOff != true)
+        let places = LocationWordsChange(from: wordsBefore, to: locationWords, cars: true) == nil
+        return words && switches && places && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
+            && schedule == settings.scheduledPickup && carSide == settings
+            .carSide && takesTableRequests == (settings.tableRequestsOff != true)
     }
 }

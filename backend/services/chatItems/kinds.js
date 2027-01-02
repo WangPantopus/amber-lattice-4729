@@ -28,6 +28,8 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
+const { onlyReleasedGigs, openToAll, withoutRequests } = require('../gigSides');
+const needNow = require('../needNow');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
 const { wantedText } = require('../../utils/wantedBudget');
@@ -301,27 +303,35 @@ const supportTrain = {
 
 const TASK_NOTES = { draft: 'Not posted yet', assigned: 'Taken', in_progress: 'Under way', completed: 'Done', cancelled: 'Cancelled' };
 
+/** Of other people's tasks, the ids this person may open: what is open to all, and what was given or offered to them. */
+async function tasksToRead(ids, viewerId) {
+  const [all, theirs] = await Promise.all([rowsBy('Gig', 'id', ids, 'id', openToAll),
+    rowsBy('Gig', 'id', ids, 'id', (query) => onlyReleasedGigs(query).or(`accepted_by.eq.${viewerId},preferred_helper_id.eq.${viewerId}`))]);
+  return new Set([...all.keys(), ...theirs.keys()]);
+}
+
 const task = {
   kind: 'task', label: 'Task', plural: 'Tasks', noun: 'a task', icon: 'briefcase', action: 'See the task', anyChat: true,
   on: () => isLaunchFeatureEnabled('open_gigs'),
   async read(ids, viewer) {
     const [rows, blocked] = await Promise.all([
-      rowsBy('Gig', 'id, user_id, accepted_by, title, category, price, status', ids), viewer.blocked(),
+      rowsBy('Gig', 'id, user_id, accepted_by, title, category, price, status, deadline, engagement_mode', ids), viewer.blocked(),
     ]);
-    return new Map([...rows].filter(([, row]) => String(row.user_id) === viewer.id || (row.status !== 'draft' && !blocked.has(String(row.user_id)))).map(([id, row]) => [id, card({
+    const open = await tasksToRead([...rows.values()].filter((row) => String(row.user_id) !== viewer.id && !blocked.has(String(row.user_id))).map((row) => row.id), viewer.id);
+    return new Map([...rows].filter(([id, row]) => String(row.user_id) === viewer.id || open.has(id)).map(([id, row]) => [id, card({
       title: line(row.title, 90),
       detail: join(words(row.category), Number(row.price) > 0 ? dollars(row.price) : null) || null,
-      note: TASK_NOTES[row.status] || 'Open',
-      tone: row.status === 'open' ? 'good' : 'neutral',
+      note: TASK_NOTES[needNow.isOver(row) ? 'cancelled' : row.status] || 'Open',
+      tone: row.status === 'open' && !needNow.isOver(row) ? 'good' : 'neutral',
       href: `/gigs/${id}`,
     })]));
   },
   /** Their own; typing also looks through every open task, as the task picker did. */
   async mine(viewer, typed) {
-    const own = supabaseAdmin.from('Gig').select('id').eq('user_id', viewer.id).neq('status', 'cancelled')
+    const own = withoutRequests(supabaseAdmin.from('Gig').select('id')).eq('user_id', viewer.id).neq('status', 'cancelled')
       .order('created_at', { ascending: false }).limit(LIMIT);
     if (!typed) return idsOf(own);
-    const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(supabaseAdmin.from('Gig').select('id')
+    const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(openToAll(supabaseAdmin.from('Gig').select('id'))
       .eq('status', 'open').neq('user_id', viewer.id), typed, ['title']).order('created_at', { ascending: false }).limit(LIMIT))]);
     return [...mine, ...open];
   },
@@ -371,9 +381,12 @@ const person = {
   kind: 'person', label: 'Person', plural: 'People', noun: "someone's profile", icon: 'user', action: 'See the profile',
   async read(ids, viewer) {
     const [accounts, blocked] = await Promise.all([
-      rowsBy('User', 'id, username, account_type, city, state', ids, 'id', (q) => q.eq('account_type', 'individual')), viewer.blocked(),
+      rowsBy('User', 'id, username, account_type, city, state, profile_visibility', ids, 'id', (q) => q.eq('account_type', 'individual')), viewer.blocked(),
     ]);
-    const open = [...accounts.values()].filter((row) => row.username && !blocked.has(String(row.id)));
+    // Who may open their profile, by the profile page's own rule: who can find them, who sees their profile, every kind of block.
+    const { canAccessPublicUserProfile } = require('../../routes/users').profileReads;
+    const open = (await Promise.all([...accounts.values()].filter((row) => row.username && !blocked.has(String(row.id)))
+      .map(async (row) => (await canAccessPublicUserProfile(viewer.id, String(row.id), row.profile_visibility || 'public') ? row : null)))).filter(Boolean);
     const people = await loadChatPeople(open.map((row) => row.id));
     return new Map(open.map((row) => {
       const one = people.get(String(row.id));
@@ -473,7 +486,7 @@ const ORDER_NOTES = { placed: 'Waiting for the business', accepted: 'Accepted', 
 const order = {
   kind: 'order', label: 'Order', plural: 'Orders', noun: 'an order', icon: 'receipt', action: 'See the order', ownLink: true,
   async read(ids, viewer) {
-    const rows = await rowsBy('BusinessOrder', 'id, order_number, business_user_id, customer_user_id, status, total_cents', ids);
+    const rows = await rowsBy('BusinessOrder', 'id, order_number, business_user_id, customer_user_id, status, total_cents, fulfillment_mode, fulfillment_terms, delivery', ids);
     const [teams, accounts] = await Promise.all([
       teamOf(viewer, [...rows.values()].map((row) => row.business_user_id)),
       rowsBy('User', 'id, name', [...rows.values()].map((row) => row.business_user_id)),
@@ -482,11 +495,14 @@ const order = {
     for (const [id, row] of rows) {
       const works = teams.has(String(row.business_user_id)) || String(row.business_user_id) === viewer.id;
       if (!works && String(row.customer_user_id) !== viewer.id) continue;
+      const delivery = require('../businessCommerce/deliverySteps');
+      const needsAttention = delivery.isBrought(row) && delivery.OPEN.includes(row.status)
+        && (delivery.isCalledOff(row) || delivery.stateOf(row) === 'back');
       open.set(id, card({
         title: `Order #${row.order_number}`,
         detail: join(accounts.get(String(row.business_user_id))?.name, cents(row.total_cents)),
-        note: ORDER_NOTES[row.status] || words(row.status),
-        tone: ['ready', 'completed', 'accepted'].includes(row.status) ? 'good' : 'neutral',
+        note: delivery.statusText(row) || ORDER_NOTES[row.status] || words(row.status),
+        tone: needsAttention ? 'warn' : ['ready', 'completed', 'accepted'].includes(row.status) ? 'good' : 'neutral',
         href: works ? `/app/businesses/${row.business_user_id}/orders/${id}` : `/orders/${id}`,
       }));
     }

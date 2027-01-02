@@ -17,8 +17,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,11 +40,13 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
 import app.pantopus.android.data.api.models.deals.BookedBidDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.ComparedBidDto
 import app.pantopus.android.data.api.models.deals.ComparedPersonDto
 import app.pantopus.android.data.api.models.deals.DealCardDto
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRow
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -66,11 +70,13 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.ResultCard
 import app.pantopus.android.ui.screens.deals.ResultRow
+import app.pantopus.android.ui.screens.deals.hold.HoursEnded
 import app.pantopus.android.ui.screens.deals.talk.TalkLink
 import app.pantopus.android.ui.screens.deals.talk.TalkPersonCard
 import app.pantopus.android.ui.screens.deals.talk.TalkWriterSheets
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutPhase
+import app.pantopus.android.ui.screens.gigs.stop.GigStopSheet
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
 import app.pantopus.android.ui.theme.PantopusColors
@@ -93,6 +99,7 @@ class CompareRoutes(
     val onPayouts: () -> Unit,
     /** The one sheet, for this task: null while the deal agent is off. */
     val onHandleIt: (() -> Unit)?,
+    val booking: BookingRoutes,
 )
 
 /** "Compare bids" (02B): the bids in the server's order, which one fits best and why, and the way to book it. */
@@ -128,16 +135,20 @@ fun CompareBidsScreen(
             when {
                 page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
                 page == null -> CareRowsPlaceholder(rows = 3)
-                page.empty != null -> {
-                    EndedOverBids(page, ui)
-                    DealCard(page.empty?.title.orEmpty(), page.empty?.line, Modifier.testTag("compare.empty"))
-                    TalksWithoutBid(page, routes)
-                    routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
-                }
                 else -> {
-                    page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
-                    EndedOverBids(page, ui)
-                    ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
+                    // In one place for both: what became of canceling stays, also when no bid is left.
+                    BookingHere(page, ui, online, viewModel, routes.booking)
+                    val none = page.empty
+                    if (none != null) {
+                        EndedOverBids(page, ui)
+                        DealCard(none.title, none.line, Modifier.testTag("compare.empty"))
+                        TalksWithoutBid(page, routes)
+                        routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
+                    } else {
+                        page.reservation?.let { ReservedCard(it, ui, page, online && ui.takingBack == null, viewModel) }
+                        EndedOverBids(page, ui)
+                        ComparedBids(page, best, best?.reviewed(online, viewModel), ui, routes)
+                    }
                 }
             }
         }
@@ -161,8 +172,9 @@ private fun ComparedBids(
     ui: CompareUi,
     routes: CompareRoutes,
 ) {
-    DealHeading(page.title, Modifier.testTag("compare.title"))
-    page.booked?.let {
+    // The card over it says it already.
+    if (page.automaticBooking == null) DealHeading(page.title, Modifier.testTag("compare.title"))
+    page.booked?.takeIf { page.automaticBooking == null }?.let {
         BookedBid(it, routes)
         ReceiptLink(it.bidId, page.nameFor(it.bidId), ui)
     }
@@ -186,6 +198,40 @@ private fun ComparedBids(
         routes.onHandleIt?.let { InstructionsCard(page.deal.runs, it) }
     }
     TalksWithoutBid(page, routes)
+}
+
+/** Over everything else: whom Pantopus booked, or what it waits for before it books. */
+@Composable
+private fun BookingHere(
+    page: CompareBidsResponse,
+    ui: CompareUi,
+    online: Boolean,
+    viewModel: CompareBidsViewModel,
+    routes: BookingRoutes,
+) {
+    page.automaticBooking?.let { BookedHere(it, page, online, viewModel, routes) }
+    // It stays for what became of it, also once the booking is gone from the page.
+    GigStopSheet(viewModel.taskStop, priceStyle = GigPriceStyle.SET_PRICE.takeIf { page.isOffers })
+    ui.hoursEnd?.let { HoursEnded(it) }
+    page.beforeBooking?.let { BeforeBooking(it, routes.onHours) }
+}
+
+/** Pantopus booked somebody by itself. Its way out is the task's own sheet, open over this page. */
+@Composable
+private fun BookedHere(
+    booking: AutomaticBookingDto,
+    page: CompareBidsResponse,
+    online: Boolean,
+    viewModel: CompareBidsViewModel,
+    routes: BookingRoutes,
+) {
+    BookedForMe(
+        booking,
+        onCancel = { action: String -> viewModel.taskStop.open(viewModel.gigId, action) }.takeIf { online },
+        onReceipt = page.booked?.bidId?.let { id -> { routes.onReceipt(id) } },
+        onSeen = viewModel::bookingSeen,
+        onTime = viewModel::load,
+    )
 }
 
 /** Somebody is booked: it stands where the recommendation stood. */
@@ -377,7 +423,7 @@ internal fun ComparePageLife(
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val checkout by viewModel.checkout.state.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     DisposableEffect(Unit) {
         viewModel.follow()
         onDispose { viewModel.unfollow() }
@@ -409,8 +455,11 @@ internal fun CompareFrame(
             viewModel.toastShown()
         }
     }
+    val covering = remember { Covering() }
+    val message by controller.current.collectAsStateWithLifecycle()
+    SideEffect { covering.isUp = message != null }
     Box(modifier = Modifier.fillMaxSize()) {
-        content()
+        CompositionLocalProvider(LocalCovering provides covering, content = content)
         ToastHost(controller = controller, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = OVER_THE_BUTTONS.dp))
     }
 }

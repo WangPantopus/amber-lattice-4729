@@ -53,20 +53,21 @@ struct CrewDayPageSheet: View {
     }
 
     private var confirm: some View {
-        page("Go ahead with \(CrewDayCount.homes(day.card.committed))?") {
-            CrewDayWords(
-                text: "Every home keeps the price it agreed to, and hears now that the day is on. It stays on even if one cancels. "
-                    + "New homes can still join."
-            )
+        let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
+        return page(day.confirmWith?.title ?? title) {
+            CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
             if let money = day.money {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])
                 }
             }
+            if let fixing = day.confirmWith?.fixingText { CrewDayWords(text: fixing) }
             CrewDayProblemNote(text: model.problem)
-            main("Confirm the day", "confirm") {
-                await model.run("confirm", CrewDayCrewEndpoints.confirm(day: day.id)) { _ in "Confirmed. We told every home." }
+            if let homes = day.confirmHomes, model.canAskToConfirm {
+                main("Confirm the day", "confirm") {
+                    await model.confirm(day, homes: homes)
+                }
             }
             GhostButton(title: "Keep waiting", isEnabled: model.busy == nil) { close() }
         }
@@ -164,7 +165,7 @@ struct CrewDayPageSheet: View {
 
     private var cancel: some View {
         page("Call off this day?", holdsWork: !words.isEmpty) {
-            CrewDayWords(text: day.cancelText ?? "Every home hears now and pays nothing. This can't be undone.")
+            CrewDayWords(text: day.cancelText ?? "Every home hears now, and it's free for them. This can't be undone.")
             CrewDayTextBox(label: "Why (optional)", text: $text, limit: 300, lines: 2...5, identifier: "crewDay.day.cancelReason")
             CrewDayProblemNote(text: model.problem)
             DestructiveButton(title: "Call it off", isLoading: model.busy == "cancel") {

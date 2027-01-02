@@ -49,6 +49,8 @@ data class GigStopState(
     /** The chosen reason, where it changes the late fee: the terms have to be read for it, and [readFor] says for which they were. */
     val termsFor: String? = null,
     val readFor: String? = null,
+    /** Without a reason it would count as late; for some reasons it doesn't, so it is read for each. */
+    val isLateByReason: Boolean = false,
     /** Somebody looks at the late fee before it is charged. */
     val asksAboutFee: Boolean = false,
 ) {
@@ -58,6 +60,12 @@ data class GigStopState(
 
     /** Never with terms that were read for another reason. */
     val maySubmit: Boolean get() = mayChoose && preview?.eligible == true && termsFor == readFor
+
+    /** The reason with which the preview has to be read; null where that wouldn't change it. */
+    internal fun readsFor(
+        reason: String,
+        preview: GigStopPreview,
+    ): String? = reason.takeIf { it != NOT_SAID && (isLateByReason || preview.feeOf(it) != null) }
 
     /** What the chosen reason means for the late fee. */
     val fee: GigStopFeeDto? get() = preview?.feeOf(chosen)
@@ -260,7 +268,7 @@ class GigStopCoordinator(
     fun choose(reason: String) {
         val state = _state.value
         if (!state.mayChoose || (reason == state.chosen && state.termsFor == state.readFor)) return
-        val wanted = reason.takeIf { state.preview?.feeOf(it) != null }
+        val wanted = state.preview?.let { state.readsFor(reason, it) }
         _state.value = state.copy(chosen = reason, asksAboutFee = false, termsFor = wanted, error = null)
         if (wanted != state.readFor) operation { current, ticket -> readTerms(current, current.action, ticket) }
     }
@@ -337,7 +345,8 @@ class GigStopCoordinator(
         if (!owns(ticket)) return null
         GigStopValidation.preview(preview, current.gigId, actor(), action, serverSession)
         serverSession = preview.sessionScope
-        _state.value = _state.value.copy(preview = preview, readFor = reason)
+        val isLate = _state.value.isLateByReason || preview.lateLine != null
+        _state.value = _state.value.copy(preview = preview, readFor = reason, isLateByReason = isLate)
         return preview
     }
 
@@ -348,7 +357,7 @@ class GigStopCoordinator(
         ticket: Int,
     ): GigStopPreview? {
         val preview = fetchPreview(current, action, ticket, _state.value.termsFor) ?: return null
-        val wanted = _state.value.chosen.takeIf { preview.feeOf(it) != null }
+        val wanted = _state.value.chosen?.let { _state.value.readsFor(it, preview) }
         _state.value = _state.value.copy(termsFor = wanted, asksAboutFee = _state.value.asksAboutFee && preview.feeOf(wanted)?.ask != null)
         return if (wanted == _state.value.readFor) preview else fetchPreview(current, action, ticket, wanted)
     }

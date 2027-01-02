@@ -191,18 +191,23 @@ private fun HelpSheet(
                                 viewModel.close()
                                 onWrite()
                             }
+                            help.itemsReason?.key -> viewModel.pickItems(button.key)
                             else -> viewModel.pick(button.key)
                         }
                     },
                     onClose = viewModel::close,
                 )
             }
+        is OrderHelpStep.Items -> if (help.isChoosing) MissingItemsSheet(order, help, ui, online, viewModel)
         is OrderHelpStep.Words -> {
             val reason = help.reasons.firstOrNull { it.key == step.reason }
             if (help.isChoosing && reason != null) WordsSheet(order, help, reason, ui, online, viewModel)
         }
     }
 }
+
+/** What was missing is chosen from the items: for a day after a sealed order was delivered. */
+internal val OrderHelpDto.itemsReason: OrderHelpReasonDto? get() = reasons.firstOrNull { it.choosesItems }
 
 /** "Oat cortado", or "Oat cortado and 2 more". */
 private val BuyerOrderDto.thing: String

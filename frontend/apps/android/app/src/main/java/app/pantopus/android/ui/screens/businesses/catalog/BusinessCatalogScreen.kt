@@ -157,6 +157,7 @@ fun BusinessCatalogScreen(
     }
     var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
+    var restocking by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var droppingReview by remember { mutableStateOf(false) }
@@ -296,10 +297,17 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
+                            onCountSize = viewModel::countSize,
+                            onRestock = { restocking = it },
+                            editsItems = canEditItems,
                             counts =
                                 OldCountActions(
                                     waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
                                     onKeep = viewModel::keepCounts,
+                                    // Counted by size, its numbers are changed in the item.
+                                    onChange =
+                                        ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Edit(row) })
+                                            .takeIf { canEditItems },
                                 ).takeIf { commerce?.orderingEnabled == true },
                         ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,
@@ -330,6 +338,14 @@ fun BusinessCatalogScreen(
                 toast = it,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
+        }
+    }
+
+    restocking?.let { row ->
+        row.optionCounts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
         }
     }
 

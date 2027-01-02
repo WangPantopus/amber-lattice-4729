@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,6 +47,12 @@ internal data class CatalogStorefrontActions(
     val stockWorking: Set<String>,
     /** With an option, only that size or extra. */
     val onSetInStock: (itemId: String, inStock: Boolean, option: ItemOptionRef?) -> Unit,
+    /** How many of a size that ran out there are now, and the number it showed. */
+    val onCountSize: (itemId: String, option: ItemOptionRef, count: Int, seen: Int) -> Unit = { _, _, _, _ -> },
+    /** Counted by size with none left, its switch asks how many of each. */
+    val onRestock: (BusinessCatalogItemRow) -> Unit = {},
+    /** May change items (`catalog.edit`): only then can a count be given for every size at once. */
+    val editsItems: Boolean = false,
     /** Counts to confirm or change; null while the business takes no orders. */
     val counts: OldCountActions? = null,
 )
@@ -117,6 +127,8 @@ internal fun CatalogItemStock(
     /** Opens its batch, where it has one. */
     onBatch: (() -> Unit)? = null,
 ) {
+    // For someone who may not change items: the sizes are asked one by one instead.
+    var askSizes by remember(row.id) { mutableStateOf(0) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -132,15 +144,27 @@ internal fun CatalogItemStock(
                 working = row.id in actions.stockWorking,
                 tag = "businessCatalog.stock.${row.id}",
                 onToggle = {
-                    // A batch is so many: back in stock, it asks how many.
+                    // A batch is so many: back in stock, it asks how many. Counted by size, how many of each.
                     val asksHowMany = !row.inStock && row.batch != null && (row.stockLeft ?: 0) == 0
-                    if (asksHowMany && onBatch != null) onBatch() else actions.onSetInStock(row.id, !row.inStock, null)
+                    when {
+                        asksHowMany && onBatch != null -> onBatch()
+                        row.inStock || !row.asksBySize -> actions.onSetInStock(row.id, !row.inStock, null)
+                        actions.editsItems -> actions.onRestock(row)
+                        else -> askSizes += 1
+                    }
                 },
             )
         }
     }
+    row.optionCounts?.let { CatalogSizeLine(it, Modifier.testTag("businessCatalog.sizes.${row.id}")) }
     if (row.orderable == true) {
-        OptionStockMenu(row.id, row.name, row.options, working = row.id in actions.stockWorking) { inStock, option ->
+        OptionStockMenu(
+            row.id,
+            row.name,
+            row.options,
+            working = row.id in actions.stockWorking,
+            sizes = SizeStock(row.optionCounts, askSizes) { count, seen, option -> actions.onCountSize(row.id, option, count, seen) },
+        ) { inStock, option ->
             actions.onSetInStock(row.id, inStock, option)
         }
     }

@@ -226,7 +226,7 @@ const GIG_TYPES = new Set([
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
   'bid_on_standby', 'bid_reopened',
   'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn', 'bid_reserved',
-  'gig_offer',
+  'gig_offer', 'gig_request',
   // Gig lifecycle
   'gig_started', 'gig_completed', 'gig_confirmed',
   'gig_cancelled', 'gig_auto_cancelled', 'gig_reminder', 'gig_start_reminder',
@@ -907,7 +907,7 @@ async function notifyTransferCompleted({ userId, gigId, gigTitle, amount }) {
  * Notify user about a dispute on their payment. `about`: what it was for (services/paymentSubject.js). Whoever was paid
  * for anything but a task opens their wallet. A guest who paid has no account, so there is nobody to notify.
  */
-async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wallet' }) {
+async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wallet', idempotencyKey }) {
   if (!userId) return null;
   const isProvider = role === 'provider';
   const { words: subject, link, ids } = about;
@@ -921,6 +921,7 @@ async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wa
     icon: '⚖️',
     link: isProvider && !ids.gig_id ? walletLink : link,
     metadata: { ...ids, role },
+    idempotencyKey,
   });
 }
 
@@ -928,18 +929,21 @@ async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wa
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, unpaid = null, walletLink = '/app/wallet', idempotencyKey,
 }) {
   if (!userId) return null; // paid by a guest: no account to notify
   const { words: subject, link, ids } = about;
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
+  // `unpaid`: the payment's id, when it was won after it was lost and the payee's share did not come back with that.
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
   return createNotification({
     userId,
     type: 'dispute_resolved',
     title: won ? 'Dispute resolved in your favor' : 'Dispute resolved',
-    body: won
+    body: won && unpaid
+      ? `The payer's bank decided for you about ${subject}. ${DISPUTE_UNPAID}`
+      : won
       ? `The dispute for ${subject} was resolved in your favor.`
       : owed
         ? `The payer's bank kept the money for ${subject}. ${taken}${owed} is still owed; it comes out of your next `
@@ -947,8 +951,30 @@ async function notifyDisputeResolved({
         : `The dispute for ${subject} has been resolved. Funds have been adjusted.`,
     icon: won ? '✅' : '📋',
     link: isProvider && !ids.gig_id ? walletLink : link,
-    metadata: { ...ids, won },
+    metadata: { ...ids, won, ...(won && unpaid ? { unpaid_payment_id: unpaid } : {}) },
+    idempotencyKey,
   });
+}
+
+const DISPUTE_UNPAID = "You don't have the money for it back yet: Pantopus has to look at it.";
+/**
+ * The payee has their money back after a dispute that was won late (disputeDesk.givenBack): the line that said "not yet" says so now, and they
+ * hear of it once (`key`). `inWallet`: all of it is in their wallet.
+ */
+async function notifyDisputePaidBack({ paymentId, cents, inWallet, key }) {
+  const { data: lines, error } = await supabaseAdmin.from('Notification').select('id, user_id, body, link, metadata')
+    .eq('type', 'dispute_resolved').eq('metadata->>unpaid_payment_id', paymentId).order('created_at', { ascending: false }).limit(20);
+  if (error) throw new Error(`Dispute notice read failed: ${error.message}`);
+  if (!lines?.length) return null;
+  const now = `$${(cents / 100).toFixed(2)} ${inWallet ? 'is back in your wallet.' : 'was given back to you.'}`;
+  for (const line of lines.filter((one) => one.body?.includes(DISPUTE_UNPAID))) {
+    // eslint-disable-next-line no-await-in-loop -- one or two lines
+    const { error: saveError } = await supabaseAdmin.from('Notification').update({ body: line.body.replace(DISPUTE_UNPAID, now) }).eq('id', line.id);
+    if (saveError) throw new Error(`Dispute notice update failed: ${saveError.message}`);
+  }
+  const [{ user_id: userId, body, link, metadata }] = lines;
+  const { unpaid_payment_id: _paid, ...rest } = metadata;
+  return createNotification({ userId, type: 'dispute_resolved', title: 'You have your money back', body: body.replace(DISPUTE_UNPAID, now), icon: '✅', link, metadata: rest, idempotencyKey: `dispute_paid_back:${key}` });
 }
 
 /**
@@ -1717,6 +1743,12 @@ function emitGigChanged(gigId, eventType) {
   if (_io) _io.to(`gig:${gigId}`).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
 }
 
+/** The same for one person alone, on every screen they have open: for what the others of the task may not know of. */
+function emitGigChangedTo(userId, gigId, eventType) {
+  if (!_io || !_connectedUsers) return;
+  for (const socketId of getUserSocketIds(userId)) _io.to(socketId).emit(`gig:${eventType}`, { gigId, eventType, timestamp: Date.now() });
+}
+
 /** Deliver an existing exact assignment notice; never insert a second one. */
 async function deliverStoredHomeTaskNotification(notification, { pushAllowedAtAssignment, delivery } = {}) {
   if (!notification?.id || !notification.user_id || notification.type !== 'task_assigned'
@@ -1766,6 +1798,7 @@ module.exports = {
   isPushEnabled,
   deliverStoredGigNotification,
   emitGigChanged,
+  emitGigChangedTo,
   deliverStoredHomeTaskNotification,
   createBulkNotifications,
   notifyHomeInvite,
@@ -1787,6 +1820,7 @@ module.exports = {
   notifyTransferCompleted,
   notifyDisputeCreated,
   notifyDisputeResolved,
+  notifyDisputePaidBack,
   notifyGigAutoCancelled,
   notifySetupFailed,
   // Connection/relationship notifications

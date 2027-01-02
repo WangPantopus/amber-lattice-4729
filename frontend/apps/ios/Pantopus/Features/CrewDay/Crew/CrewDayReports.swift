@@ -39,6 +39,7 @@ final class CrewDayReports {
     var managers: [String: CrewDayPhoneDTO] = [:]
     /// How often something was taken away since the app was opened: an answer to a read begun before is thrown away.
     var losses = 0
+    var routeLosses: [String: (who: CrewDayAsked, closed: Bool)] = [:]
     /// The days, by reader, for which the last word was that there is no number.
     var numberless: Set<String> = []
 
@@ -70,7 +71,7 @@ final class CrewDayReports {
                 self?.sendWaiting()
             }
         }
-        stops.onArrived = { [weak self] in self?.sendReports() }
+        stops.reports = self
         stops.onLost = { [weak self] in self?.lost($0) }
         watch()
         tidy()
@@ -134,14 +135,16 @@ final class CrewDayReports {
     /// The stop's report, or a new one for it; nil while nobody is signed in. `isLate`: its day is over.
     func started(_ work: CrewDayWork, isLate: Bool) -> CrewDayReport? {
         readWhatWasLocked()
-        guard let account else { return nil }
-        let kept = report(of: work.homeId)
+        guard let account, mayWork(on: work.dayId) else { return nil }
+        var kept = report(of: work.homeId)
+        if let needs = work.proofNeeded, !needs.isEmpty { kept?.proofNeeded = needs }
         if let kept, kept.isTrimmed == true { return kept }
         var report = kept ?? CrewDayReport(homeId: work.homeId, account: account, dayId: work.dayId, place: work.place)
         let stop = routes.flatMap(\.stops).first { $0.homeId == work.homeId }
         report.place = work.place
         report.label = work.label ?? stop?.label ?? report.label
         report.agreed = work.ticks
+        report.proofNeeded = report.proofNeeded ?? work.proofNeeded ?? stop?.proofNeeded
         report.dayEnds = work.onDay?.until ?? stop?.onDay?.until ?? report.dayEnds
         report.begunAt = report.begunAt ?? Date()
         return isLate || work.isLate || report.hasEnded ? report.trimmed() : report
@@ -171,7 +174,7 @@ final class CrewDayReports {
     /// Stop was pressed: written down, on the page and on its way at once. False while nobody is signed in: nothing was kept.
     func stop(_ place: CrewDayStopPlace, reason: CrewDayStopReason, note: String) -> Bool {
         readWhatWasLocked()
-        guard let account else { return false }
+        guard let account, mayWork(on: place.dayId), !stops.waits(place.homeId) else { return false }
         stops.keep(.init(
             homeId: place.homeId,
             account: account,
@@ -192,8 +195,8 @@ final class CrewDayReports {
 
     /// The worker finished it: it goes now, or as soon as it can.
     func finish(_ report: CrewDayReport) -> Bool {
+        guard account == report.account, mayWork(on: report.dayId), !stops.waits(report.homeId) else { return false }
         var report = report
-        // Changed after it was finished, it was still finished then.
         if report.finishedAt == nil { report.finishedAt = Date() }
         report.stage = .waiting
         report.said = nil
@@ -217,7 +220,7 @@ final class CrewDayReports {
     /// One after another. A second call while one is out does nothing: a report goes once. One that doesn't get through
     /// keeps none of the others back.
     private func sendReports() {
-        guard sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
+        guard !isLocked, sending == nil, NetworkMonitor.shared.isOnline, nextToSend([]) != nil else { return }
         again?.cancel()
         background.begin()
         // Taken now, not when the task begins, so nothing opens it to change it in between.
@@ -236,7 +239,8 @@ final class CrewDayReports {
 
     private func nextToSend(_ failed: Set<String>) -> CrewDayReport? {
         mine.first {
-            $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId) && !stops.waits($0.homeId)
+            $0.stage == .waiting && changing[$0.homeId] == nil && !failed.contains($0.homeId)
+                && !stops.waits($0.homeId) && mayWork(on: $0.dayId)
         }
     }
 
@@ -251,7 +255,6 @@ final class CrewDayReports {
         sendWaiting()
     }
 
-    /// True once it needn't be tried by itself any more: the server has it, or said no.
     private func send(_ given: CrewDayReport) async -> Bool {
         var report = given
         do {
@@ -276,6 +279,7 @@ final class CrewDayReports {
             guard yes == asked else { return false }
             report = now
             let answer = try await sendDone(report, while: yes)
+            guard stillWaiting(report) != nil else { return true }
             if report.isAnother(than: answer.home) { reportedBefore.insert(report.homeId) }
             sent.insert(report.homeId)
             remove(report)
@@ -291,7 +295,8 @@ final class CrewDayReports {
     /// no stop pressed since that has to go first.
     private func stillWaiting(_ report: CrewDayReport) -> CrewDayReport? {
         guard changing[report.homeId] == nil, !stops.waits(report.homeId), let now = self.report(of: report.homeId),
-              now.stage == .waiting else { return nil }
+              now.account == report.account, now.dayId == report.dayId, now.finishedAt == report.finishedAt,
+              now.stage == .waiting, mayWork(on: now.dayId) else { return nil }
         return now
     }
 
@@ -378,7 +383,7 @@ extension CrewDayReports {
             offTheRoute(report)
             return stop(&report, .needsYou, "No report can be sent for this stop any more.")
         case .gone:
-            leaves(report.homeId)
+            lost(home: report.homeId)
             return stop(&report, .offRoute, nil)
         case .done:
             // Every photo is up already: it may well be this one that arrived. The server answers the same to one sent twice,
@@ -400,10 +405,11 @@ extension CrewDayReports {
 
     private func refused(_ report: inout CrewDayReport, _ error: any Error) -> Bool {
         switch error as? APIError {
-        case .forbidden, .notFound:
-            leaves(report.homeId)
+        case .forbidden, .notFound, .clientError(status: 410, _):
+            lost(home: report.homeId)
             return stop(&report, .offRoute, nil)
         case let .clientError(status, _) where ![408, 429].contains(status):
+            if CrewDayErrors.code(error) == "PROOF_MISSING" { report.needsProofNote = true }
             if CrewDayErrors.code(error) == "NOT_ON_ROUTE" { offTheRoute(report) }
             return stop(&report, .needsYou, CrewDayErrors.message(error))
         default:

@@ -13,10 +13,13 @@ import Link from '@/components/takenCareOf/OnlineLink';
 import { askFirst } from '@/components/takenCareOf/useSettling';
 import { useBeside } from '@/components/takenCareOf/useTwoColumns';
 import { toast } from '@/components/ui/toast-store';
+import VerifyCard from '@/components/verify/VerifyCard';
 import { webPathForAppLink } from '@/lib/appLinks';
 import { TAKEN_CARE_OF_PATH, useDealPrivate } from '@/lib/takenCareOf';
 import ClockNote from './ClockNote';
 import DealControls, { useDealsChanged } from './DealControls';
+import { BeforeBooking } from './hold/AutomaticBooking';
+import TakeBack from './hold/TakeBack';
 import ItemDealView from './items/ItemDealView';
 import DealTalks from './DealTalks';
 import RepeatView, { type Repeating } from './learn/RepeatView';
@@ -24,10 +27,14 @@ import Schedule from './learn/Schedule';
 import WouldOffer from './WouldOffer';
 import { DEAL_KEY } from './keys';
 import { Caption, InfoCard, Lines, Note } from './parts';
-import { FIND_WORK_PATH } from './paths';
+import { FIND_WORK_PATH, dealPath } from './paths';
 import { NOT_LOADED, codeOf, reasonOf, statusOf } from './words';
+import { useNotices } from './useNotices';
 import Trail, { ProgressLine, StartedBy } from './Trail';
 import { weekendLabel } from './learn/PlanWeekend';
+
+/** Pantopus waits, asks, was refused, booked: the task's poster hears each at once. */
+const TASK_CHANGED = ['gig:status-change'] as const;
 
 export function useDeal(id: string | null, enabled = true) {
   // This page draws private matches; without that switch the server says nothing of them.
@@ -54,7 +61,7 @@ function Match({ match }: { match: deals.DealMatch }) {
 }
 
 /** `titled`: its name is on the page already. */
-export default function DealView({ id, titled = false, busy = false, job = null, onJob, onGone }: { id: string; titled?: boolean; busy?: boolean; /** A weekend's job that is open beside the page. */ job?: string | null; onJob?: (gigId: string) => void; /** It was deleted, here or elsewhere. */ onGone: () => void }) {
+export default function DealView({ id, changing = false, titled = false, busy = false, job = null, onJob, onGone }: { id: string; /** "Change instructions" led here: its sheet opens. */ changing?: boolean; titled?: boolean; busy?: boolean; /** A weekend's job that is open beside the page. */ job?: string | null; onJob?: (gigId: string) => void; /** It was deleted, here or elsewhere. */ onGone: () => void }) {
   const client = useQueryClient();
   const changed = useDealsChanged();
   // With room for both, what it may do and its buttons stand first, and the jobs under them; on a phone the jobs lead.
@@ -62,6 +69,8 @@ export default function DealView({ id, titled = false, busy = false, job = null,
   const read = useDeal(id);
   const deal = read.data;
   const off = codeOf(read.error) === 'DEALS_OFF';
+  // Pantopus may book somebody while this is open: a poster's is read again then.
+  useNotices(deal?.role === 'poster' && !!deal.permission, changed, TASK_CHANGED);
   useEffect(() => { if (off) void client.invalidateQueries({ queryKey: ['featureFlag', 'deal_agent'] }); }, [off, client]);
   if (!deal) {
     if (!read.isError && read.fetchStatus !== 'paused') return <RowsWaiting rows={3} label="Loading" />;
@@ -142,6 +151,13 @@ export default function DealView({ id, titled = false, busy = false, job = null,
       {fits.length && deal.matches_note ? <Note testId="deal.matchesNote">{deal.matches_note}</Note> : null}
     </>
   );
+  // Whether it may also book a helper by itself, and what that waits for (21-hiring-hold-contract.md).
+  const booking = helper || over ? null : (
+    <>
+      {deal.before_booking ? <BeforeBooking dealId={deal.id} waits={deal.before_booking} /> : null}
+      {deal.permission ? <TakeBack dealId={deal.id} permission={deal.permission} opens done="Taken back. I reserve one helper, and you pay to book." onChanged={changed} /> : null}
+    </>
+  );
   const terms = (
     <>
       {deal.none && deal.summary.length ? (
@@ -153,7 +169,7 @@ export default function DealView({ id, titled = false, busy = false, job = null,
       ) : <Lines rows={over || helper || !deal.summary.length ? deal.rows : deal.summary} testId="deal.terms" />}
       {!deal.promise || (fits.length && deal.matches_note && !wide) ? null : <Note testId="deal.promise">{deal.promise}</Note>}
       <div className="flex flex-wrap gap-2.5">
-        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen={helper} first={deal.none ? 'deal_edit' : null} busy={busy} onGone={onGone} />
+        <DealControls controls={deal.controls} dealId={deal.id} revision={deal.revision} about={deal.title} role={deal.role} skipOpen={helper} first={deal.none ? 'deal_edit' : null} changing={changing && !helper} busy={busy} onGone={onGone} />
         {over && helper ? <Link href={FIND_WORK_PATH} className={`flex-1 basis-40 text-center ${FILLED_BUTTON}`} data-testid="deal.again">Find work with Pantopus</Link> : null}
         {remove ? <button type="button" onClick={() => { void forget(); }} disabled={busy} className={`flex-1 basis-40 ${DANGER_BUTTON}`} data-testid="deal.delete">{remove.label}</button> : null}
       </div>
@@ -166,14 +182,16 @@ export default function DealView({ id, titled = false, busy = false, job = null,
         <p className="text-[13px] font-bold uppercase tracking-wide text-app-text-secondary" data-testid="deal.status">{deal.status_line}</p>
         {titled ? null : <h2 className="break-words text-[22px] font-bold leading-8 text-app-text">{deal.title}</h2>}
         <p className="mt-0.5 break-words text-[16px] leading-6 text-app-text" data-testid="deal.sentence">{deal.sentence}</p>
-        {deal.state !== 'on' || !helper || negotiating || yeses ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
+        {(deal.state !== 'on' || !helper || negotiating || yeses) && deal.line !== deal.before_booking?.line ? <p className="mt-0.5 text-[15px] leading-6 text-app-text-secondary" data-testid="deal.line">{deal.line}</p> : null}
         {withAll ? <Link href={TAKEN_CARE_OF_PATH} className={`-ml-2 ${TEXT_BUTTON}`} data-testid="deal.resumeAll">Resume in Taken care of</Link> : null}
       </div>
       {deal.terms.plan?.weekend_of ? <p className="px-1 text-[17px] font-bold leading-6 text-app-text" data-testid="deal.weekend">{weekendLabel(deal.terms.plan.weekend_of)}</p> : null}
       <StartedBy repeat={deal.repeat} />
       <ProgressLine progress={deal.progress} />
+      {helper && !over && deal.blocked?.needs?.length ? <VerifyCard title="Handle everything" blocked={deal.blocked} back={dealPath(deal.id)} /> : null}
       <ClockNote zone={deal.terms.zone} />
       {talking}
+      {booking}
       {wide ? <>{terms}{found}</> : <>{found}{terms}</>}
       <Trail history={deal.history} />
     </div>

@@ -8,10 +8,9 @@
  * gives a part twice. Each payment has one request for each decision, whatever the try, so an answer that was lost is found
  * again. Until all of it is back the case stays open, both sides read how much is still on its way, and the clock goes on.
  *
- * refund: { id, by: offer | support, from_cents, to_cents, resolution, offer_id?, note?, operator_id?, at, tries, done_at }
+ * refund: { id, by: offer | support, from_cents, to_cents, resolution, offer_id?, note?, operator_id?, at, tries, looked_at, done_at }
+ * `looked_at`: nothing more is sent by itself since then, and somebody at Pantopus looks at it (paymentRefundService.waitsForPerson).
  */
-
-const crypto = require('crypto');
 
 const logger = require('../../utils/logger');
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -33,10 +32,19 @@ const caseOf = (booking) => booking.proposal?.case || {};
 const refundOf = (booking) => caseOf(booking).refund || null;
 /** Decided, and not all of it back yet. */
 const pending = (booking) => Boolean(refundOf(booking)) && !refundOf(booking).done_at;
+/** Nothing more of it is sent by itself: somebody at Pantopus looks at it. */
+const looked = (booking) => pending(booking) && Boolean(refundOf(booking).looked_at);
 const backSoFar = (payments) => payments.reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
 
-/** What a decision writes: from what is back now to what should be back in the end. */
-const decided = (booking, amount, fields) => ({ id: crypto.randomUUID(), from_cents: booking.refunded_cents || 0, to_cents: (booking.refunded_cents || 0) + amount, at: nowIso(), tries: 0, done_at: null, ...fields });
+/**
+ * What a decision writes: from what is back now to what should be back in the end. Its id, and with it the bank's key for each payment, comes from the visit, what
+ * was back before and the sum: the same decision twice is one refund at the bank too, and a second one of the same size has its own.
+ */
+function decided(booking, amount, fields) {
+  const from = booking.refunded_cents || 0;
+  const to = from + amount;
+  return { id: require('../businessMoney/invoicePayments').uuidFrom(`crew-day-refund-decided:${booking.id}:${from}:${to}`), from_cents: from, to_cents: to, at: nowIso(), tries: 0, done_at: null, ...fields };
+}
 
 /** One request for this decision on this payment, the same on every try. */
 async function requestId(refundId, paymentId) {
@@ -59,6 +67,12 @@ async function begun(booking) {
   const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').in('payment_id', payments.map((p) => p.id)).in('status', ['pending', 'requires_action']).limit(1);
   if (error) throw store.unavailable('refund_requests', error);
   return data.length > 0;
+}
+
+/** What was given back for this visit and the household's bank sent back to us, in cents: it still hasn't reached them. */
+async function notArrived(booking) {
+  const stands = await require('../returnedRefunds').ofPayments(await paymentsNow(booking));
+  return [...stands.values()].reduce((sum, one) => sum + one.owed, 0);
 }
 
 /** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
@@ -98,6 +112,10 @@ async function goOn(bookingId) {
     all = await push(booking);
   } catch (err) {
     logger.warn('crewDay.refund_goes_on', { bookingId, refundId: id, error: err.message });
+    const waits = err.code === 'refund_reconciliation_required';
+    if (waits !== Boolean(refundOf(booking).looked_at) && (waits || err.code === 'refund_refused')) {
+      await money.patch(bookingId, { proposal: { ...booking.proposal, case: { ...caseOf(booking), refund: { ...refundOf(booking), looked_at: waits ? nowIso() : null } } } }, (q) => q.eq('updated_at', booking.updated_at));
+    }
   }
   for (let attempt = 0; all && attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when something else changed the visit in between */
@@ -128,7 +146,8 @@ async function run() {
     if (!pending(now)) continue;
     const tries = (refundOf(now).tries || 0) + 1;
     const counted = await money.patch(id, { proposal: { ...now.proposal, case: { ...caseOf(now), refund: { ...refundOf(now), tries } } } }, (q) => q.eq('updated_at', now.updated_at));
-    if (counted && tries === ALERT_AFTER) await notices.refundStuck(await store.getDay(now.crew_day_id), now, text(now, 'operator')).catch(() => {});
+    // The admins have an email of its own about one that somebody has to look at.
+    if (counted && tries === ALERT_AFTER && !refundOf(now).looked_at) await notices.refundStuck(await store.getDay(now.crew_day_id), now, text(now, 'operator')).catch(() => {});
     /* eslint-enable no-await-in-loop */
   }
   return result;
@@ -140,9 +159,10 @@ function text(booking, side) {
   const { from_cents: from, to_cents: to } = refundOf(booking);
   const back = Math.max(0, Math.min(to, booking.refunded_cents || 0) - from);
   const rest = to - from - back;
-  const whose = side === 'household' ? 'your card' : 'the household\'s card';
+  const whose = `${side === 'household' ? 'your' : 'the household\'s'} ${rules.backTo(booking)}`;
   if (rest <= 0) return `${rules.formatReceipt(back)} went back to ${whose}.`;
+  if (looked(booking)) return back ? `${rules.formatReceipt(back)} went back to ${whose}. The other ${rules.formatReceipt(rest)} hasn't gone back yet. Pantopus is looking at it.` : `${rules.formatReceipt(rest)} hasn't gone back to ${whose} yet. Pantopus is looking at it.`;
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { decided, pending, begun, refundOf, goOn, run, text };
+module.exports = { notArrived, decided, pending, looked, begun, refundOf, goOn, run, text };

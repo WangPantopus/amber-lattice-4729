@@ -65,17 +65,47 @@ data class HoldTakeBackDto(
     val confirm: AICareConfirmDto? = null,
 )
 
+/**
+ * The words of a permission's pages that depend on what it is for: a thing that is bought or a helper who is booked
+ * (21-hiring-hold-contract.md, section 12). Without them, from a server before that, the pages speak of a purchase.
+ */
+@JsonClass(generateAdapter = true)
+data class HoldLabelsDto(
+    @Json(name = "per_purchase") val perPurchase: String = "Per purchase",
+    val month: String = "Monthly cap",
+    /** The title of the hours' page; the row is "Hours" for both. */
+    val hours: String = "When I may buy",
+    val change: String = "Change search",
+    @Json(name = "too_little") val tooLittle: String = "The month can’t be less than one purchase.",
+    /** Over the proof of who they are. */
+    val proof: String? = null,
+    val changed: String = "Your search has changed. Look at it again first.",
+    val page: String = "Card hold permission",
+    val words: String = "What you allow",
+)
+
 /** `GET /api/ai/deals/:id/hold-permission`: both sheets, 07A and 07B, in the server's words. */
 @JsonClass(generateAdapter = true)
 data class HoldSheetDto(
+    /** [ITEM] or [TASK]. */
+    @Json(name = "for") val about: String = ITEM,
+    val labels: HoldLabelsDto? = null,
     val revision: Int = 1,
     val blocked: HoldBlockedDto? = null,
     /** What stands already, or null. */
     val given: HoldPermissionDto? = null,
-    val reserve: ReserveSheetDto = ReserveSheetDto(),
+    /** Null for a task: there the first yes was "Handle everything" itself. */
+    val reserve: ReserveSheetDto? = null,
     val hold: CardHoldSheetDto = CardHoldSheetDto(),
 ) {
+    val isTask: Boolean get() = about == TASK
+
     override fun toString(): String = "HoldSheet"
+
+    companion object {
+        const val ITEM = "item"
+        const val TASK = "task"
+    }
 }
 
 /** This search can't have one: what is missing. */
@@ -83,7 +113,16 @@ data class HoldSheetDto(
 data class HoldBlockedDto(
     val code: String = "",
     val line: String = "",
-)
+    /** Where a task's can be changed: [INSTRUCTIONS], [TASK], or null for nowhere. */
+    val fix: String? = null,
+    /** `NOT_VERIFIED`: a verified home and a verified identity, and the way to what is missing. */
+    val needs: List<VerifyNeedDto> = emptyList(),
+) {
+    companion object {
+        const val INSTRUCTIONS = "instructions"
+        const val TASK = "task"
+    }
+}
 
 @JsonClass(generateAdapter = true)
 data class ReserveSheetDto(
@@ -165,6 +204,10 @@ data class HoldHoursDto(
     val title: String = "",
     @Json(name = "any_hour") val anyHour: HoldTextDto? = null,
     val waits: HoldTextDto? = null,
+    /** How the sentence of [waits] begins, for hours that somebody is choosing: "Every booking, with its first 30 minutes." */
+    @Json(name = "waits_first") val waitsFirst: String? = null,
+    /** What stands under hours that reach into the night, where that costs something. */
+    val night: HoldNightDto? = null,
     /** That 8 AM to 9 PM is only how it begins: read beside the row "Hours", before they agree. Null once they have. */
     val about: String? = null,
     /** "Any time", and what it means for them: read as long as it is on. */
@@ -180,6 +223,14 @@ data class HoldHoursDto(
 
     override fun toString(): String = "HoldHours"
 }
+
+/** From "21:00" to "08:00": what a hold in that time means for them. */
+@JsonClass(generateAdapter = true)
+data class HoldNightDto(
+    val from: String = "21:00",
+    val to: String = "08:00",
+    val line: String = "",
+)
 
 /**
  * From "09:00" to "19:00", in steps of a quarter of an hour; an end that isn't later than the start is the next morning. Or
@@ -202,6 +253,7 @@ data class HoldRangeDto(
 /** `GET …/hold-permission/hours`: what they have, to be changed. */
 @JsonClass(generateAdapter = true)
 data class HoldHoursSheetDto(
+    val labels: HoldLabelsDto? = null,
     val revision: Int = 1,
     /** In place of the button. */
     val blocked: HoldBlockedDto? = null,
@@ -318,6 +370,10 @@ data class HoldReceiptLinkDto(
 /** `GET /api/ai/hold-receipts/:offerId`: what they allowed, what it had to be, and what happened. The buyer's own. */
 @JsonClass(generateAdapter = true)
 data class HoldReceiptDto(
+    /** What stands over its parts; a server from before speaks of a purchase only. */
+    val headings: HoldHeadingsDto? = null,
+    /** A task's: how the booking stands. */
+    val badge: DealBadgeDto? = null,
     val title: String = "",
     val price: String = "",
     /** "$215 + $15" */
@@ -331,6 +387,14 @@ data class HoldReceiptDto(
 ) {
     override fun toString(): String = "HoldReceipt"
 }
+
+@JsonClass(generateAdapter = true)
+data class HoldHeadingsDto(
+    /** "Price and delivery", or "Price". */
+    val price: String? = null,
+    /** "What Alex had confirmed" */
+    val confirmed: String? = null,
+)
 
 /** "$410 of $500", and which month that is. */
 @JsonClass(generateAdapter = true)

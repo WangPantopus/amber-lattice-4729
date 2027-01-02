@@ -8,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountRequest
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemOptionRef
+import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
@@ -237,10 +240,43 @@ class BusinessCatalogViewModel
             inStock: Boolean,
             option: ItemOptionRef? = null,
         ) {
+            switchStock(itemId) { orders.setInStock(businessId, itemId, inStock, option) }
+        }
+
+        /** How many of a size that ran out there are now, and for sale again; [seen]: how many it showed. */
+        fun countSize(
+            itemId: String,
+            option: ItemOptionRef,
+            count: Int,
+            seen: Int,
+        ) {
+            // Refused, it moved meanwhile: the list is read again.
+            switchStock(itemId, onRefused = { fetch() }) { orders.setInStock(businessId, itemId, true, option, count, seen) }
+        }
+
+        /** The counts by size, asked in place of the item's switch. [onDone] gets the server's words where it refused, else null. */
+        fun restock(
+            itemId: String,
+            groupId: String,
+            counts: List<CatalogSizeCountRequest>,
+            onDone: (String?) -> Unit,
+        ) {
+            viewModelScope.launch {
+                val result = repo.setSizeCounts(businessId, itemId, CatalogSizeCountsRequest(groupId, counts))
+                fetch()
+                onDone((result as? NetworkResult.Failure)?.let { message(it.error) })
+            }
+        }
+
+        private fun switchStock(
+            itemId: String,
+            onRefused: suspend () -> Unit = {},
+            call: suspend () -> NetworkResult<ItemStockDto>,
+        ) {
             if (itemId in _stockWorking.value) return
             _stockWorking.update { it + itemId }
             viewModelScope.launch {
-                when (val result = orders.setInStock(businessId, itemId, inStock, option)) {
+                when (val result = call()) {
                     is NetworkResult.Success -> {
                         val loaded = _state.value as? BusinessCatalogUiState.Loaded
                         loaded?.let {
@@ -254,14 +290,17 @@ class BusinessCatalogViewModel
                                             inStock = now.inStock ?: row.inStock,
                                             options = now.modifiers ?: row.options,
                                             stockLeft = now.stockQuantity.takeIf { now.trackInventory == true },
+                                            optionCounts = now.optionCounts,
                                         )
                                     }
                                 }
                             _state.value = BusinessCatalogUiState.Loaded(it.content.copy(items = items))
                         }
                     }
-                    is NetworkResult.Failure ->
+                    is NetworkResult.Failure -> {
                         _toast.value = BusinessCatalogToast(message(result.error), BusinessCatalogToastKind.Error)
+                        onRefused()
+                    }
                 }
                 _stockWorking.update { it - itemId }
             }
@@ -361,7 +400,15 @@ class BusinessCatalogViewModel
             }
             _countNow.value = null
             mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) {
-                repo.updateItem(businessId, itemId, draft.asRequest()).also { _countNow.value = countNowOf(itemId, it) }
+                repo.updateItem(businessId, itemId, draft.asRequest()).also {
+                    _countNow.value = countNowOf(itemId, it)
+                    // Somebody started counting it by size meanwhile: the list is read again, and the open form takes its sizes.
+                    if (saysCountedBySize(it)) {
+                        fetch()
+                        val row = (_state.value as? BusinessCatalogUiState.Loaded)?.content?.items?.firstOrNull { row -> row.id == itemId }
+                        _countNow.value = row?.let { now -> CatalogCountNow(itemId, now.stockLeft, row = now) }
+                    }
+                }
             }
         }
 

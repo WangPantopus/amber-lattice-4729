@@ -12,7 +12,7 @@ const { NOT_AN_UNPAID_COUNTER_ROW, NOT_AN_UNPAID_DEPOSIT, NOT_AN_UNCHARGED_VISIT
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id', 'crew_day_link_id', 'crew_day_booking_id'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id', 'crew_day_link_id', 'crew_day_booking_id', 'crew_visit_terms', 'business_order_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];

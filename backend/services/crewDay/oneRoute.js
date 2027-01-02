@@ -6,6 +6,8 @@
  *
  *  - Asked when a day opens, when people are added to an open one, and when a crew offers homes other dates. A day that names nobody is about no person:
  *    it goes by the crew's calendar alone (./places.js), as before.
+ *  - The day of a team (./teams.js) brings more that is never in two places: its vehicles, its equipment and the team itself, with the way between two streets. Asked here in
+ *    the same way, and decided by the database as well.
  *  - A person who is taken off, or stays, is never in the way: only who comes on is asked about. An overlap from before this rule stays until somebody changes it.
  *  - Two at the same moment, on whatever servers: each writes down first what it is about to take, and then looks. So at least one of them sees the other,
  *    and nobody goes on who sees one. Whoever steps back looks again a moment later. What was written down goes again right after.
@@ -20,6 +22,7 @@ const busy = require('./busy');
 const rules = require('./rules');
 const store = require('./store');
 
+const teams = () => require('./teams');
 const { CrewDayError } = rules;
 const KIND = 'route_claim';
 // A claim belongs to a change under way, or to one that died.
@@ -47,6 +50,15 @@ async function namesOf(ids) {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 }
 
+/** What a day of a team brings beside its people: { equipment, team }. Null for any other day. `things`: only what comes onto it. */
+const broughtBy = (day, things) => (teams().on() && day.team_id ? things || { equipment: teams().idsOf(day.equipment_ids), team: day.team_id } : null);
+/** The same for a day of a team, up to half a day around: the way from one street to the next counts too. */
+async function teamClash(day, people, spans, more, way) {
+  if (!spans.length || !(people.length || more.equipment.length || more.team)) return null;
+  const others = await busy.spansOf(day.business_user_id, Math.min(...spans.map((s) => s.startMs)) - teams().AROUND_MS, Math.max(...spans.map((s) => s.endMs)) + teams().AROUND_MS);
+  return teams().clash(day, { people, ...more }, spans, others, way);
+}
+
 /** The refusal, or null: the first other route in the way, and everybody of `people` who is on it. */
 async function clash(day, people, spans, way = 'Pick somebody else') {
   if (!people.length || !spans.length) return null;
@@ -63,6 +75,13 @@ async function clash(day, people, spans, way = 'Pick somebody else') {
 /** Refuses when one of `people` is on another route during any of `dates` ({ date, window_start, window_end }), or else the day's own hours and those of its moved homes. Reads only. */
 async function mustBeFree(day, people = day.assigned_user_ids, { dates = null, now = Date.now() } = {}) {
   const ids = idsOf(people);
+  const more = broughtBy(day);
+  if (more) {
+    if (dates) await teams().mustFit(day, dates);
+    const no = await teamClash(day, ids, dates ? dates.map((at) => spanAt(at, day)) : await spansFor(day, now), more, dates ? 'dates' : 'day');
+    if (no) throw no;
+    return;
+  }
   if (!ids.length) return;
   const refused = await clash(day, ids, dates ? dates.map((at) => spanAt(at, day)) : await spansFor(day, now), dates ? 'Offer another date' : undefined);
   if (refused) throw refused;
@@ -77,15 +96,18 @@ async function underWay(day, people, spans, mine) {
 }
 
 /** One try at it: { done } or { busy: true } when somebody else is at the same people and hours. */
-async function tryTaking(day, ids, write) {
-  const spans = await spansFor(day, Date.now());
+async function tryTaking(day, people, write, more) {
+  const own = await spansFor(day, Date.now());
+  // A team's things are told apart by their ids, like people. Whoever is at the same ones within half a day waits: the way between counts too.
+  const ids = more ? [...people, ...more.equipment, ...(more.team ? [more.team] : [])] : people;
+  const spans = more ? own.map((one) => ({ startMs: one.startMs - teams().AROUND_MS, endMs: one.endMs + teams().AROUND_MS })) : own;
   const mine = crypto.randomUUID();
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({ id: mine, crew_day_id: day.id, actor_role: 'system', kind: KIND, visible_to: 'operator', data: { business_user_id: String(day.business_user_id), people: ids, spans } });
   if (error) throw store.unavailable(KIND, error);
   try {
     // First who is about to, then who has: one that got through in between has taken its claim back and stands on its route.
     if (await underWay(day, ids, spans, mine)) return { busy: true };
-    const refused = await clash(day, ids, spans);
+    const refused = more ? await teamClash(day, people, own, more, 'day') : await clash(day, ids, spans);
     if (refused) throw refused;
     return { done: await write() };
   } finally {
@@ -95,13 +117,14 @@ async function tryTaking(day, ids, write) {
   }
 }
 
-/** Does `write`, which puts `people` on this day's route, only while none of them is on another one over its hours. */
-async function taking(day, people, write) {
+/** Does `write`, which puts `people` on this day's route, only while none of them is on another one over its hours. `things`: of a team's day, { equipment, team } that come onto it; else all it brings. */
+async function taking(day, people, write, things = null) {
   const ids = idsOf(people);
-  if (!ids.length) return write();
+  const more = broughtBy(day, things);
+  if (!ids.length && !(more && (more.equipment.length || more.team))) return write();
   for (let left = TRIES; left > 0; left -= 1) {
     /* eslint-disable no-await-in-loop -- again only when somebody was at it in the same moment; each waits another while, so one of them gets through */
-    const { done, busy: again } = await tryTaking(day, ids, write);
+    const { done, busy: again } = await tryTaking(day, ids, write, more);
     if (!again) return done;
     if (left > 1) await new Promise((resolve) => { setTimeout(resolve, 100 + Math.random() * 500); });
     /* eslint-enable no-await-in-loop */

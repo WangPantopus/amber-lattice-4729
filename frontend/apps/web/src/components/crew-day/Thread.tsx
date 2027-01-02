@@ -11,14 +11,16 @@ const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'shor
  * The private conversation of one home with its crew: the messages, each quote as it was sent, and what happened. A
  * message never changes a price; the box says so.
  */
-export default function Thread({ items, side, other, canWrite, onSend, startOpen = false, plainQuotes = false }: {
-  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean;
+export default function Thread({ items, side, other, canWrite, onSend, onUnsent, startOpen = false, plainQuotes = false, beside = '' }: {
+  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; /** The box holds words that aren't sent, or is sending them. */ onUnsent?: (unsent: boolean) => void; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean; /** Keeps "Send" clear of the round button where the page has one. */ beside?: string;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [all, setAll] = useState(startOpen);
   const end = useRef<HTMLDivElement>(null);
+  const unsent = canWrite && (busy || text.trim() !== '');
+  useEffect(() => { onUnsent?.(unsent); }, [unsent, onUnsent]);
   // Only somebody's own message moves the page: a line that comes in by itself never does, whatever they are about to press.
   const count = items.length;
   const sent = useRef(false);
@@ -76,7 +78,7 @@ export default function Thread({ items, side, other, canWrite, onSend, startOpen
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <TextArea aria-label={`Message ${other}`} rows={2} maxLength={1000} value={text} disabled={busy} placeholder={`Message ${other}`} onChange={(e) => setText(e.target.value)} />
           <Problem>{problem}</Problem>
-          <div className="flex items-center justify-between gap-3"><p className="text-xs leading-4 text-app-text-secondary">Private. Only an approved quote can change the price.</p>
+          <div className={`flex items-center justify-between gap-3 ${beside}`}><p className="text-xs leading-4 text-app-text-secondary">Private. Only an approved quote can change the price.</p>
             <button type="submit" disabled={busy || !text.trim()} className="min-h-11 flex-none rounded-xl bg-primary-600 px-5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><Busy on={busy}>Send</Busy></button></div>
         </form>
       )}

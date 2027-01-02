@@ -22,6 +22,8 @@ struct BusinessCatalogItemCard: View {
     var places: [Storefront.Place] = []
     /// Sold out or back in stock, on an item people can order (Wave D), or on one of its options.
     var onStock: @MainActor (Bool, CatalogItemStockBody.Option?) -> Void = { _, _ in }
+    /// How many of a size that ran out there are now, and the number it showed.
+    var onCount: @MainActor (Int, Int, CatalogItemStockBody.Option) -> Void = { _, _, _ in }
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onEdit: @MainActor () -> Void
@@ -37,6 +39,8 @@ struct BusinessCatalogItemCard: View {
     var isOpen = false
     /// Asked at the card's own menu.
     var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
+    /// Asks the sizes one by one, for someone who may switch stock but not change items.
+    @State private var askSizes = 0
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
@@ -53,10 +57,22 @@ struct BusinessCatalogItemCard: View {
                 if row.isOrderable, row.batch.map({ $0.state() == .open }) ?? true {
                     if rights.changesStock {
                         stock
-                        OptionStockMenu(itemId: row.id, name: row.name, groups: row.modifiers, isBusy: isChangingStock) { onStock($0, $1) }
+                        sizeLine
+                        OptionStockMenu(
+                            itemId: row.id,
+                            name: row.name,
+                            groups: row.modifiers,
+                            counts: row.optionCounts,
+                            isBusy: isChangingStock,
+                            askFirstOut: askSizes,
+                            onCount: onCount
+                        ) { onStock($0, $1) }
                     } else {
                         stockWords
+                        sizeLine
                     }
+                } else {
+                    sizeLine
                 }
             }
             if rights.edits || rights.manages || onLink != nil { more }
@@ -106,13 +122,30 @@ struct BusinessCatalogItemCard: View {
     /// One switch, and where the item comes from when a till keeps it.
     private var stock: some View {
         HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0, nil) })) { stockWords }
+            Toggle(isOn: Binding(get: { row.inStock }, set: { switchTo($0) })) { stockWords }
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .tint(Theme.Color.successSolid)
                 .disabled(isChangingStock)
                 .accessibilityLabel("\(row.name) in stock")
                 .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+        }
+    }
+
+    /// Counted by size with none left, who may not change items counts them one by one, the first that ran out first.
+    private func switchTo(_ inStock: Bool) {
+        if inStock, row.asksBySize, !rights.edits {
+            askSizes += 1
+        } else {
+            onStock(inStock, nil)
+        }
+    }
+
+    /// Where each size is counted: "Small 3 · Medium 5 · Large sold out".
+    @ViewBuilder private var sizeLine: some View {
+        if let counts = row.optionCounts {
+            CatalogSizeLine(counts: counts)
+                .accessibilityIdentifier("businessCatalog.sizes.\(row.id)")
         }
     }
 

@@ -5,6 +5,7 @@ import * as api from '@pantopus/api';
 import type { MagicDraftResponse, MagicTaskDraft } from '@pantopus/types';
 import { money } from '@/components/gigs/priceWords';
 import { Loader2, Sparkles } from 'lucide-react';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 
 const DEBOUNCE_MS = 800;
 const MIN_WORDS = 3;
@@ -224,6 +225,8 @@ export default function LiveAIPanel({
           <p>We couldn’t prepare a preview. Your words are still here. You can use the full form.</p>
         </div>
       )}
+
+      <BusinessesMayAnswer className="mb-3" />
 
       {/* Action buttons - always visible */}
       <div className="ai-actions">

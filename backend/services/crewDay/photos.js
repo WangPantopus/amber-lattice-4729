@@ -3,7 +3,7 @@
 /**
  * Crew Day photos: completion photos, what it found and its answer to a report from the crew, and the household's own (for a price or a problem),
  * stored without their metadata (services/photoMetadata.js: no location, camera or time; HEIC becomes JPEG) in the
- * existing private completion bucket (GIG_COMPLETION_BUCKET) under crew-day/<crew_day_id>/<booking_id>/, and read
+ * existing private completion bucket (GIG_COMPLETION_BUCKET) under crew-day/<crew_day_id>/<booking_id>/, where the day is the one it was sent on, and read
  * only through short-lived signed URLs by that household, the crew and the operator. One that is left out is deleted (./photoGone.js).
  */
 
@@ -41,13 +41,21 @@ async function bucket() {
 function prefixFor(booking, purpose) {
   return `crew-day/${booking.crew_day_id}/${booking.id}/${purpose}-`;
 }
+/**
+ * The file's own name, from its purpose on, or null for a path that isn't this visit's. The visit in it decides, not the day: a visit that moved to another day of its crew
+ * (./anotherDay.js) keeps the photos it sent before, in the folder of the day it left.
+ */
+function nameIn(booking, path) {
+  const [, visit, name] = (typeof path === 'string' && /^crew-day\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/([0-9a-f-]{36})\/([\w.-]+)$/.exec(path)) || [];
+  return visit && visit === String(booking.id) ? name : null;
+}
 
 /** The sign in a photo's name of who sent it. Nobody can read a person from it, and only the same person's identity gives it again. */
 const signsOf = (id, sender) => require('./guests').photoSigns(id, sender);
 /** Whether this path is one of this booking's, for one of these purposes, and was sent by `sender`. By its name alone. */
 function sentBy(booking, purposes, path, sender) {
   const [, id, sign, extension] = (typeof path === 'string' && /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_([0-9a-f]{24})\.(jpg|png)$/.exec(path)) || [];
-  return Boolean(id) && purposes.some((purpose) => path === `${prefixFor(booking, purpose)}${id}_${sign}.${extension}`) && signsOf(id, sender).some((one) => crypto.timingSafeEqual(Buffer.from(sign), Buffer.from(one)));
+  return Boolean(id) && purposes.some((purpose) => nameIn(booking, path) === `${purpose}-${id}_${sign}.${extension}`) && signsOf(id, sender).some((one) => crypto.timingSafeEqual(Buffer.from(sign), Buffer.from(one)));
 }
 /** Takes one photo out of the storage. One that isn't there is as good as deleted. */
 async function remove(path) {
@@ -57,8 +65,7 @@ async function remove(path) {
 
 /** Check the file itself, not just its name or a signed link. Only the first bytes of a private upload are needed. */
 async function readableReportPhoto(booking, path) {
-  const folder = `crew-day/${booking.crew_day_id}/${booking.id}/`;
-  if (typeof path !== 'string' || !path.startsWith(folder) || !/^(done|answer)-[\w-]+\.(jpg|png)$/.test(path.slice(folder.length))) return false;
+  if (!/^(done|answer)-[\w-]+\.(jpg|png)$/.test(nameIn(booking, path) || '')) return false;
   const target = await bucket();
   const { data, error } = await target.download(path, undefined, { headers: { Range: 'bytes=0-7' } });
   if (Number(error?.statusCode) === 404) return false;
@@ -120,7 +127,7 @@ function validPaths(booking, purpose, paths, { min = 0, max }) {
   if (!Array.isArray(paths)) return null;
   const unique = [...new Set(paths.map(String))];
   if (unique.length < min || unique.length > max) return null;
-  return unique.every((p) => p.startsWith(prefixFor(booking, purpose)) && /^[\w/.-]+$/.test(p)) ? unique : null;
+  return unique.every((p) => nameIn(booking, p)?.startsWith(`${purpose}-`)) ? unique : null;
 }
 
 /** Signed URLs for stored paths (an hour), in order; a path that can't be signed is left out. */

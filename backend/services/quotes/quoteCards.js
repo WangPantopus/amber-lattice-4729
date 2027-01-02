@@ -19,7 +19,7 @@ const logger = require('../../utils/logger');
 const { chatPeopleFrom } = require('../chatPeople');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const moneyCards = require('../moneyCards');
-const { money, dayText } = require('../businessMoney/shared');
+const { money, dayText, readByIds } = require('../businessMoney/shared');
 
 const CARD_KIND = 'quote';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,8 +27,14 @@ const OPEN_INVOICE = new Set(['sent', 'viewed', 'overdue']);
 
 const same = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
-/** A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. */
-const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: 'madeWithABusiness' });
+/** An answer to a public task, which the customer hasn't taken: the business knows them only from the task. */
+const onlyFromTask = (quote) => Boolean(quote.source_gig_id) && !quote.accepted_at;
+
+/**
+ * A quote's two sides: the business reads its customer's whole name (utils/shownNames.js), as the customer does. Not of
+ * somebody whose public task it answered, until they accept: they never turned to it.
+ */
+const peopleOf = (row) => chatPeopleFrom(row.users || [], row.profiles || [], { because: onlyFromTask(row.quote) ? null : 'madeWithABusiness' });
 
 /** Everything these quotes' cards show: Map quote id → row (business_quote_cards). Throws on a read error. */
 async function readRows(quoteIds, actorUserId) {
@@ -39,7 +45,7 @@ async function readRows(quoteIds, actorUserId) {
     if (error) throw error;
     for (const row of data || []) out.set(String(row.quote.id).toLowerCase(), row);
   }
-  await Promise.all([followVisits([...out.values()]), followRefunds([...out.values()])]);
+  await Promise.all([followVisits([...out.values()]), followRefunds([...out.values()]), followPayments([...out.values()])]);
   return out;
 }
 
@@ -48,13 +54,44 @@ async function followRefunds(rows) {
   const refunded = rows.filter((row) => row.deposit?.id && (Number(row.deposit.refunded_cents || 0) > 0 || (row.deposit.status === 'void' && row.deposit.paid_at)));
   if (!refunded.length) return;
   try {
-    const { readByIds } = require('../businessMoney/shared');
     const invoices = await readByIds(refunded.map((row) => row.deposit.id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, payment_id').in('id', some));
     const returned = await returnedRefunds.shownFor(invoices.map((one) => one.payment_id));
     const paymentOf = new Map(invoices.map((one) => [one.id, one.payment_id]));
     for (const row of refunded) row.deposit.returned = returned.get(paymentOf.get(row.deposit.id)) || null;
   } catch (err) {
     logger.warn('quoteCards.refunds_unread', { error: err.message });
+  }
+}
+
+/** What was paid of these invoices, and what went back: one refunded in full is void. */
+const paidAndBack = (invoices) => ({
+  paid: invoices.reduce((sum, one) => sum + one.total_cents, 0),
+  back: invoices.reduce((sum, one) => sum + (one.status === 'void' ? one.total_cents : one.refunded_cents || 0), 0),
+});
+
+/**
+ * What was paid for a finished job: `money`, its deposit and its final bill (with what that added to the quote), and what
+ * came back, as the customer's own list counts it. Unread, the card shows the quote's total as it was.
+ */
+async function followPayments(rows) {
+  const done = rows.filter((row) => row.quote.status === 'done');
+  if (!done.length) return;
+  try {
+    const invoices = await readByIds(done.map((row) => row.quote.id), (some) => supabaseAdmin.from('BusinessInvoice')
+      .select('id, quote_id, quote_part, status, total_cents, refunded_cents, payment_id, paid_at').in('quote_id', some).not('paid_at', 'is', null));
+    const returned = await returnedRefunds.shownFor(invoices.filter((one) => one.refunded_cents > 0 || one.status === 'void').map((one) => one.payment_id));
+    for (const row of done) {
+      const own = invoices.filter((one) => same(one.quote_id, row.quote.id));
+      const reads = own.map((one) => returnedRefunds.payerReads(paidAndBack([one]).back, returned.get(one.payment_id)));
+      row.money = {
+        ...paidAndBack(own),
+        bill: own.filter((one) => one.quote_part === 'balance').sort((a, b) => Date.parse(b.paid_at) - Date.parse(a.paid_at))[0]?.total_cents,
+        reached: reads.reduce((sum, one) => sum + one.cents, 0),
+        notes: reads.map((one) => one.note).filter(Boolean),
+      };
+    }
+  } catch (err) {
+    logger.warn('quoteCards.payments_unread', { error: err.message });
   }
 }
 
@@ -90,6 +127,13 @@ const unscheduled = (row) => row.quote.status === 'accepted' && ['cancelled', 'd
 
 /** An accepted job with a visit on the calendar now. */
 const visitBooked = (row) => ['pending', 'confirmed'].includes(row.visit?.status);
+
+// A quote's time goes on the calendar right after it is accepted, tried again for about ten seconds (quotes.bookVisit).
+const BOOKING_MS = 20 * 1000;
+
+/** An accepted job whose coming time never got on the business's calendar: it was taken, or couldn't be put there. */
+const notBooked = (row, now) => row.quote.status === 'accepted' && !row.quote.booking_id && Date.parse(row.quote.start_at) > now
+  && require('../scheduling/schedulingShared').schedulingOn();
 
 /** For a coming visit at the customer's: { address } as they gave it, null until they do. Null for any other visit. */
 function visitAddressOf(row, now = Date.now()) {
@@ -166,6 +210,7 @@ function depositStateOf(row, state) {
  */
 function leftOf(row, state) {
   if (row.balance) return row.balance.total_cents;
+  if (row.money?.bill) return row.money.bill; // paid, and given back since
   const taken = ['accepted', 'done'].includes(row.quote.status);
   const counts = taken ? depositStateOf(row, state) === 'paid' : true;
   return row.quote.total_cents - (counts ? row.quote.deposit_cents : 0);
@@ -215,7 +260,12 @@ function wordsFor(row, role, state, zone) {
   if (state === 'withdrawn') return { label: quote.accepted_at ? 'Cancelled' : 'Withdrawn', detail: null };
   if (state === 'declined') return { label: 'Declined', detail: role === 'business' ? quote.decline_reason || null : null };
   // "Paid" while the business holds money for it: a payment given back in full leaves its invoice void.
-  if (state === 'done') return { label: row.balance?.status === 'paid' || row.deposit?.status === 'paid' ? 'Paid' : 'Done', detail: null };
+  if (state === 'done') {
+    const held = row.balance?.status === 'paid' || row.deposit?.status === 'paid';
+    const back = role === 'customer' ? row.money?.reached : row.money?.back;
+    const notes = role === 'customer' ? row.money?.notes || [] : [];
+    return { label: held ? 'Paid' : 'Done', detail: [back > 0 ? `${money(back)} refunded` : null, ...notes].filter(Boolean).join('. ') || null };
+  }
   if (state !== 'accepted') return { label: 'Quote', detail: null };
   const deposit = depositStateOf(row, state);
   if (balanceStateOf(row, state) === 'billed') {
@@ -248,6 +298,13 @@ function visitTextFor(row, role, zone) {
   return `No new time is booked yet. Pick a new visit by ${day}, or ${first}'s ${held} deposit will automatically be refunded.`;
 }
 
+/** What the card says of a time that isn't on the calendar; null while it is still being put there. */
+function notBookedTextFor(row, role, now, businessName) {
+  if (!notBooked(row, now) || now - Date.parse(row.quote.accepted_at) < BOOKING_MS) return null;
+  return role === 'customer' ? `This time isn't booked yet. ${businessName || 'The business'} needs to book it or pick another time.`
+    : "This visit isn't booked yet. Pick a time for it.";
+}
+
 /** The card for the `customer` or the `business` side. */
 function cardFromRow(row, role, now = Date.now()) {
   const { quote } = row;
@@ -256,6 +313,8 @@ function cardFromRow(row, role, now = Date.now()) {
   const deposit = quote.deposit_cents || 0;
   const left = leftOf(row, state);
   const balanceState = balanceStateOf(row, state);
+  // Beside "Paid" stands what was paid, which the final bill may have changed since the quote.
+  const total = row.money?.paid || quote.total_cents;
   const words = wordsFor(row, role, state, zone);
   const people = peopleOf(row);
   const accounts = new Map((row.users || []).map((user) => [String(user.id), user]));
@@ -279,10 +338,12 @@ function cardFromRow(row, role, now = Date.now()) {
     business: { id: business.id, name: business.name, username: business.username, avatar_url: business.profile_picture_url },
     customer: { id: customer.id, name: customer.name, avatar_url: customer.profile_picture_url },
     title: quote.title,
+    // Where a quote nobody asked for comes from.
+    source_text: !quote.source_gig_id ? null : role === 'customer' ? 'They saw your task on Pantopus.' : 'From a local request.',
     lines_text: linesText(quote),
     line_count: quote.line_items.length,
-    total_cents: quote.total_cents,
-    total_text: money(quote.total_cents),
+    total_cents: total,
+    total_text: money(total),
     deposit_cents: deposit,
     deposit_text: deposit > 0 ? money(deposit) : null,
     balance_cents: left,
@@ -300,7 +361,7 @@ function cardFromRow(row, role, now = Date.now()) {
     withdraw_text: !withdraw ? null : state === 'sent' ? 'Withdraw' : 'Cancel job',
     // What calling the job off gives back, for the confirmation of the button that does it.
     cancel_text: (withdraw && state === 'accepted') || cancelJob ? cancelTextFor(row, role) : null,
-    visit_text: off ? visitTextFor(row, role, zone) : null,
+    visit_text: off ? visitTextFor(row, role, zone) : notBookedTextFor(row, role, now, business.name),
     // While an unscheduled job's deposit is held: when it comes back by itself.
     refund_deadline: refundDeadlineOf(row),
     // The customer's button: the founder's words while there is a deposit to give back.
@@ -319,7 +380,7 @@ function cardFromRow(row, role, now = Date.now()) {
       withdraw,
       bill: staff && row.can_bill && state === 'accepted' && balanceState === 'not_billed',
       done: staff && row.can_quote && state === 'accepted' && balanceState === 'none',
-      add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now,
+      add_to_calendar: state === 'accepted' && Date.parse(quote.start_at) > now && !notBooked(row, now),
       // Only while the customer can really post one (can_review_job); a business's own block doesn't stop it.
       review: role === 'customer' && state === 'done' && row.can_review === true,
       book_visit: bookVisit,
@@ -370,13 +431,19 @@ function wakeCard(quoteId) {
     .then(({ error }) => error && logger.warn('quoteCards.not_woken', { quoteId, error: error.message }), () => null);
 }
 
-/** The sentence apps without the card show, the same for both people. */
-function readableLine({ businessName, totalCents, title, replaces }) {
+/**
+ * The sentence apps without the card show, the same for both people. `changed` (quotes.whatChanged) for a quote that
+ * replaces another: it says "to $175.00" only when the price is new.
+ */
+function readableLine({ businessName, totalCents, title, changed = null, forTask = false }) {
   const name = String(businessName || 'A business').slice(0, 80);
-  return replaces ? `${name} changed the quote to ${money(totalCents)}: ${title}` : `${name} sent a quote for ${money(totalCents)}: ${title}`;
+  const price = money(totalCents);
+  if (!changed) return `${name} ${forTask ? 'saw your task on Pantopus and sent' : 'sent'} a quote for ${price}: ${title}`;
+  if (changed.price) return `${name} changed the quote to ${price}: ${title}`;
+  return changed.goodUntil ? `The quote from ${name} for ${price} is now good until ${changed.goodUntil}: ${title}` : `${name} changed the quote, the price is still ${price}: ${title}`;
 }
 
 module.exports = {
-  visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, isCardMessage, cardsForMessages, wakeCard, readableLine,
+  onlyFromTask, BOOKING_MS, visitAddressOf, CARD_KIND, readRows, zoneOf, stateOf, depositStateOf, balanceStateOf, leftOf, whenText, cardFromRow, paidAndBack, isCardMessage, cardsForMessages, wakeCard, readableLine,
   cancelTextFor, unscheduled, heldCents, unreturnedCents, deadlineOf, refundDeadlineOf, DEADLINE_DAYS,
 };

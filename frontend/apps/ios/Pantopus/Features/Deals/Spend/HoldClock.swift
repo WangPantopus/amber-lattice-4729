@@ -72,6 +72,15 @@ struct HoldHoursDraft: Equatable {
             !isAny && to != "00:00" && HoldClock.minutes(to) < HoldClock.minutes(from)
         }
 
+        /// The night begins in the evening and ends the next morning.
+        func reaches(into night: HoldHoursWords.Night) -> Bool {
+            guard !isAny else { return true }
+            let (starts, ends) = (HoldClock.minutes(night.from), HoldClock.minutes(night.to) + HoldClock.day)
+            let first = HoldClock.minutes(from)
+            // Counted on two days, so that a morning belongs to the night before it.
+            return [first, first + HoldClock.day].contains { $0 < ends && $0 + length > starts }
+        }
+
         /// The server says the same, and has the last word.
         func problem(least: Int) -> String? {
             if isAny { return nil }
@@ -107,11 +116,17 @@ struct HoldHoursDraft: Equatable {
         week.isAny || weekend.isAny
     }
 
+    /// What a range that reaches into the night can bring. With "Any time" that is said already.
+    func night(_ words: HoldHoursWords) -> String? {
+        guard let night = words.night, !hasAny || words.any == nil else { return nil }
+        return [week, weekend].contains { $0.reaches(into: night) } ? night.line : nil
+    }
+
     /// "Every hold, with all of its 30 minutes …", about a range they chose. Nil when there is none.
     func waits(_ words: HoldHoursWords) -> String? {
         guard let day = [week, weekend].first(where: { !$0.isAny }) else { return nil }
         if value == words.hours, let waits = words.waits { return waits.line }
-        return "Every hold, with all of its 30 minutes. "
+        return "\(words.waitsFirst ?? "Every hold, with all of its 30 minutes.") "
             + "With \u{201C}until \(HoldClock.words(day.to))\u{201D} the last one is at \(HoldClock.words(day.last))."
     }
 }

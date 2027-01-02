@@ -566,7 +566,9 @@ fun ChatConversationScreen(
                 }
                 PlanChatStrip(state = planChat, onOpenPlan = onOpenPlan)
                 // AI assistant phase 1: the screen Ask Pantopus was tapped on.
-                if (conversationMode == ChatConversationMode.AiAssistant) aiContext?.let { AiContextStrip(label = it.label) }
+                if (conversationMode == ChatConversationMode.AiAssistant) {
+                    aiContext?.let { AiContextStrip(label = it.label, isBusiness = it.businessId != null) }
+                }
                 if (conversationMode == ChatConversationMode.CreatorThread) {
                     CreatorAudienceStrip(
                         context = resolvedCreatorContext,
@@ -641,6 +643,7 @@ fun ChatConversationScreen(
                                 fanEntitlement = fanEntitlement,
                                 onCapabilityTap = viewModel::sendCapabilityPrompt,
                                 aiStarters = aiStarters,
+                                aiBusiness = aiContext?.takeIf { it.businessId != null }?.label,
                             )
                         is ChatConversationUiState.Loaded ->
                             // A topic switch is a new timeline: it opens at that topic's newest message, never at the
@@ -659,7 +662,8 @@ fun ChatConversationScreen(
                                     onLatestMessages = viewModel::returnToLatestMessages,
                                     conversationMode = conversationMode,
                                     incomingInitials = incomingInitialsFor(conversationMode, activeCounterparty),
-                                    aiPrompts = viewModel.aiPrompts,
+                                    // What those draft is the person's own; a business's starters stand over the box.
+                                    aiPrompts = if (aiContext?.businessId == null) viewModel.aiPrompts else emptyList(),
                                     onCapabilityTap = viewModel::sendCapabilityPrompt,
                                     onLockedAction = { showFanUpgradePrompt = true },
                                     onBubbleLongPress = {
@@ -775,6 +779,7 @@ fun ChatConversationScreen(
                                 fanEntitlement = fanEntitlement,
                                 creatorQuota = if (isCreatorQuotaLocked) resolvedCreatorContext.quota else null,
                                 isGroupChat = group != null,
+                                aiBusiness = aiContext?.takeIf { it.businessId != null }?.label,
                             ),
                         // Attachment-only sends are valid — the VM substitutes
                         // "Attachment" text and sends as `file` (iOS parity).
@@ -788,6 +793,7 @@ fun ChatConversationScreen(
                         showsSendCost = isFanThread && fanEntitlement != null && !isFanReplyLocked,
                         isLockedAction = isFanReplyLocked || isCreatorQuotaLocked,
                         isAiStreaming = isAiStreaming,
+                        takesFiles = aiContext?.businessId == null,
                         onTextChange = viewModel::setComposerText,
                         onSend = {
                             if (isFanReplyLocked) {
@@ -1230,9 +1236,7 @@ fun ChatConversationScreen(
                     title = { Text(text = "Delete this conversation?") },
                     text = {
                         Text(
-                            text =
-                                "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
-                                    "What Pantopus remembers stays until you delete it in Settings.",
+                            text = aiDeleteWords(insideBusiness = aiContext?.businessId != null),
                         )
                     },
                     confirmButton = {
@@ -1367,8 +1371,11 @@ private fun composerPlaceholder(
     creatorQuota: ChatCreatorQuota? = null,
     /** A group chat people started: its name's first word says little ("Message The…"). */
     isGroupChat: Boolean = false,
+    /** The business the assistant is asked inside, by name. */
+    aiBusiness: String? = null,
 ): String =
     when {
+        aiBusiness != null -> "Ask about $aiBusiness…"
         isGroupChat -> "Message the group…"
         conversationMode == ChatConversationMode.AiAssistant -> "Ask Pantopus AI…"
         creatorQuota != null ->
@@ -1389,6 +1396,15 @@ private fun composerPlaceholder(
                 is ChatCounterparty.Person -> "Message ${c.called}…"
             }
         }
+    }
+
+/** What "Delete conversation" takes: inside a business, only what was asked there. */
+private fun aiDeleteWords(insideBusiness: Boolean): String =
+    if (insideBusiness) {
+        "Pantopus AI won't remember it. All your chats inside this business are deleted, closed ones too. Your own chats stay."
+    } else {
+        "Pantopus AI won't remember it. Any earlier chats with Pantopus AI are deleted too. " +
+            "What Pantopus remembers stays until you delete it in Settings."
     }
 
 internal fun String.firstWord(): String = split(" ").firstOrNull() ?: this

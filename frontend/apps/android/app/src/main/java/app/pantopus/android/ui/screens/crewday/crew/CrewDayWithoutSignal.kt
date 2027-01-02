@@ -72,6 +72,7 @@ internal fun CrewDayHomeDto.morning(
             onDay = times,
             manager = managerPhone,
             skipped = skipped,
+            proofNeeded = proofNeeded,
         )
     }
 
@@ -114,7 +115,7 @@ class CrewDayWithoutSignalViewModel
         suspend fun beginReport(home: CrewDayMorningHome) {
             val byCodes = home.isByCodes(Instant.now())
             val work = if (byCodes) listOfNotNull(crewDayWork(home.service)) else home.agreed
-            reports.begin(home.home(), home.businessId, work, byCodes)
+            reports.begin(home.home(), home.businessId, work, byCodes, dayId = home.dayId)
         }
     }
 

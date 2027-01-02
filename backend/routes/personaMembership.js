@@ -91,7 +91,9 @@ async function hasExistingRefundRequest(membershipId, reason) {
     .eq('target_type', 'PersonaMembership')
     .eq('target_id', membershipId);
   if (error) throw error;
-  return (data || []).some((row) => row?.metadata?.reason === reason);
+  // A record without a refund gave nobody anything: they can ask again, and
+  // what is due is worked out anew.
+  return (data || []).some(({ metadata }) => metadata?.reason === reason && Boolean(metadata.refund_id));
 }
 
 async function respondWithMembership(res, membership) {
@@ -321,20 +323,19 @@ router.post('/refund-request',
       });
     }
 
-    const amountCents = lifecycleService.computeProratedRefundCents(membership);
+    // Null: nothing is due. Money that is due and wasn't given back stops here:
+    // no record of a refund, which would also refuse the next request, and the
+    // membership stays as it is.
     let refund = null;
     try {
-      if (amountCents > 0) {
-        refund = await lifecycleService.issueRefund(membership, {
-          amountCents,
-          reason: 'sla_missed_reply_policy',
-        });
-      }
+      refund = await lifecycleService.issueRefund(membership, { reason: 'sla_missed_reply_policy' });
     } catch (err) {
       logger.error('persona_membership.refund_issue_failed', {
         membershipId: membership.id, error: err.message,
       });
-      return res.status(500).json({ error: 'Refund failed' });
+      return res.status(503).json(err.code === 'NOTHING_PAID'
+        ? { error: "Nothing was paid for this period yet, so there is nothing to give back. Your membership hasn't changed.", code: 'nothing_paid' }
+        : { error: "We couldn't give the money back yet. Your membership hasn't changed. Please try again.", code: 'refund_not_made' });
     }
 
     // Cancel at period end so the fan keeps their access through the
@@ -358,7 +359,7 @@ router.post('/refund-request',
       metadata: {
         reason: req.body.reason,
         refund_id: refund?.id || null,
-        refund_amount_cents: amountCents,
+        refund_amount_cents: refund?.amount || 0,
         thread_id: req.body.thread_id || null,
       },
     });

@@ -96,6 +96,7 @@ export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate,
 export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
+export * as localRequests from './endpoints/localRequests'; // New public tasks shown to a business to quote
 export * as dispatch from './endpoints/dispatch'; // "What do you need?": private quotes from 2–3 businesses, rebook, approve, confirm (Track A; off unless the server says)
 export * as crewDays from './endpoints/crewDays'; // Crew Day: a street's invitation, private bookings with or without an account, the crew's route
 export * as dispatchGoods from './endpoints/dispatchGoods'; // Selling, lending, giving away and renting things nearby, Demand Watch (Track A 2C; off unless the server says)
@@ -257,7 +258,7 @@ export type { PriceBenchmark, RebookableGig, SavedTaskSearch } from './endpoints
 export type { Listing, ListingLayer, ListingType, ListingCategory, ListingCondition, ListingStatus, ListingCreator, MarketplaceBrowseParams, MarketplaceBrowseResponse, MarketplaceDiscoverResponse, MarketplaceAutocompleteResponse, ListingCategoryCluster, ListingOffer, ListingOfferStatus, CardConfirm, ReputationScore, PriceSuggestion, TransactionReview, SavedSearch, ItemSearchFilters, ShopWatch, ShopWatchList, ShopWatchWish } from './endpoints/listings';
 
 // Types from businesses
-export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, CatalogPreviewItem, MatchedItem, NearbyShop, ItemSearchResult, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, BusinessSuggestKind, BusinessSuggestion, BusinessSuggestResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsPage, InsightsCard, InsightsBlock, InsightsRow, InsightsTile, InsightsAction,
+export type { BusinessUser, BusinessProfile, BusinessLocation, BusinessDiscoverItem, MapBusinessMarker, BusinessInsights, DiscoverySearchResult, DiscoverySearchResponse, CatalogCategory, CatalogItem, OptionCounts, OptionCountsInput, CatalogPreviewItem, MatchedItem, NearbyShop, ItemSearchResult, DiscoverySort, EndorsementInfo, OnboardingChecklistItem, OnboardingStatus, VerificationEvidence, VerificationStatus, FoundingOfferStatus, FoundingSlotClaim, BusinessDashboardResponse, BusinessInvoice, InvoiceLineItem, InvoiceRecipient, BusinessPage, BusinessMembership, BusinessReview, BusinessHours, BusinessSpecialHours, MapBusinessesResponse, BusinessMapGroup, MapListing, MapListingCell, ListingOfficialLine, BusinessListing, SearchListing, ListingReportKind, BusinessMapSearchResponse, BusinessSuggestKind, BusinessSuggestion, BusinessSuggestResponse, PublicCatalogItem, PublicBusinessBooking, BusinessLiveMoment, MapLatestMoment, InsightsPeriod, InsightsTrend, InsightsCapabilities, InsightsViewSource, InsightsPage, InsightsCard, InsightsBlock, InsightsRow, InsightsTile, InsightsAction,
   InsightsActionTaps, InsightsFunnel, InsightsTopMoment, InsightsPresence, InsightsServices, InsightsCustomers, InsightsRevenue, InsightsActionQueue, LocalPotential, LocalPotentialRadius, LocalPotentialTier, BusinessPublicEvent, BusinessPublicEventSource, BusinessPageSource, InquirySource } from './endpoints/businesses';
 
 // Types from homeOwnership
@@ -491,6 +492,8 @@ export type { BlockStatus, BlockMeter, BlockInviteRecipient, BlockInviteResult }
 // Place — the Real Rent Benchmark, resident contribution half (Wave 3)
 export * as realRent from './endpoints/realRent';
 export type { RentReport } from './endpoints/realRent';
+
+export * as identityCheck from './endpoints/identityCheck'; // Who somebody is, before Pantopus books or says yes by itself
 
 // Faster home verification (FASTVERIFY): the verify sheet's choices and the fast checks, behind database flags.
 export * as homeVerify from './endpoints/homeVerify';

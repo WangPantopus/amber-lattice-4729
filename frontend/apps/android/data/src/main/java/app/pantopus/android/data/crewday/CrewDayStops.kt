@@ -3,6 +3,7 @@ package app.pantopus.android.data.crewday
 import android.content.Context
 import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopBody
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.storage.ChatFileCipher
 import com.squareup.moshi.JsonClass
@@ -29,6 +30,9 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The same no a page would get, for a stop that was taken from somebody off the route. */
+private val OFF_ROUTE = NetworkError.Forbidden("""{"code":"$NOT_ON_ROUTE_TEAM"}""")
+
 /** Work somebody stopped that the server hasn't confirmed: nobody is known to have been told. No street is kept. */
 @JsonClass(generateAdapter = true)
 data class CrewDayKeptStop(
@@ -52,6 +56,9 @@ data class CrewDayKeptStop(
     val isHurt: Boolean get() = reason == HURT
 
     fun end(): Instant = dayEnd(until, pressedAt)
+
+    /** The same stop, also where the manager's number went while it was on its way. */
+    fun isSame(sent: CrewDayKeptStop): Boolean = copy(manager = null) == sent.copy(manager = null)
 
     /** Once its day is over the manager's number goes. What the worker wrote, and why, stay until it is sent. */
     fun asOf(now: Instant): CrewDayKeptStop = if (manager == null || now.isBefore(end())) this else copy(manager = null)
@@ -102,9 +109,7 @@ class CrewDayStopStore
             }
         }
 
-        fun remove(stop: CrewDayKeptStop) {
-            file(stop).delete()
-        }
+        fun remove(stop: CrewDayKeptStop): Boolean = file(stop).let { !it.exists() || it.delete() }
 
         fun clear() {
             root.deleteRecursively()
@@ -130,6 +135,21 @@ class CrewDayStopStore
         }
     }
 
+/** A live warning, separate from the existing encrypted record. Never infer a saved draft from a Stop reply. */
+data class CrewDayStopSaving(
+    val stopFailed: Boolean = false,
+    val draftFailed: Boolean = false,
+    val arrived: Boolean = false,
+)
+
+private fun MutableStateFlow<Map<String, CrewDayStopSaving>>.saving(
+    id: String,
+    change: (CrewDayStopSaving) -> CrewDayStopSaving,
+) = update { issues ->
+    val next = change(issues[id] ?: CrewDayStopSaving())
+    if (next == CrewDayStopSaving()) issues - id else issues + (id to next)
+}
+
 /**
  * The stops this phone still has to send. [CrewDayReports] owns when: it sends a home's stop before anything else about
  * that home, and lets go of them at a sign-out by the same rules as the reports.
@@ -143,6 +163,14 @@ class CrewDayStops
     ) {
         /** The disk, one at a time. */
         private val disk = Mutex()
+        private val issues = MutableStateFlow<Map<String, CrewDayStopSaving>>(emptyMap())
+        val saving = issues.asStateFlow()
+
+        internal fun draftSaved(
+            id: String,
+            saved: Boolean,
+        ) = issues.saving(id) { it.copy(draftFailed = !saved) }
+
         private val _kept = MutableStateFlow<Map<String, CrewDayKeptStop>>(emptyMap())
 
         /** By home. */
@@ -160,6 +188,24 @@ class CrewDayStops
 
         internal suspend fun load(account: String) =
             disk.withLock { _kept.value = withContext(Dispatchers.IO) { store.load(account) }.associateBy { it.homeId } }
+
+        private val pressed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** "Stop" was just tapped there and isn't written down yet. */
+        fun isPressed(homeId: String): Boolean = homeId in pressed
+
+        /** From the tap until the stop is kept, its home counts as stopped: writing it down may have to wait. */
+        internal suspend fun pressing(
+            homeId: String,
+            keeping: suspend () -> Unit,
+        ) {
+            if (!pressed.add(homeId)) return
+            try {
+                keeping()
+            } finally {
+                pressed -= homeId
+            }
+        }
 
         /**
          * On the screen at once and tried in any case, also when the phone can't write it down. [allowed] is asked under the
@@ -208,15 +254,37 @@ class CrewDayStops
         private suspend fun write(stop: CrewDayKeptStop) {
             val kept = stop.asOf(Instant.now()).let { if (isLost(it.homeId, it.businessId)) it.copy(manager = null) else it }
             _kept.update { it + (kept.homeId to kept) }
-            withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
-                .onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
+            val result = withContext(Dispatchers.IO) { runCatching { store.save(kept) } }
+            result.onFailure { Timber.w(it, "Couldn't keep a Crew Day stop on this phone") }
+            issues.saving(kept.homeId) { it.copy(stopFailed = result.isFailure) }
         }
 
-        internal suspend fun remove(homeId: String) =
+        internal suspend fun retrySaving(
+            stop: CrewDayKeptStop,
+            current: () -> Boolean,
+        ) {
+            val issue = issues.value[stop.homeId]
+            if (issue?.arrived == true) {
+                if (!issue.draftFailed) remove(stop.homeId) { current() && it == stop }
+            } else {
+                keep(stop, current)
+            }
+        }
+
+        internal suspend fun remove(
+            homeId: String,
+            allowed: (CrewDayKeptStop) -> Boolean = { true },
+        ): Boolean =
             disk.withLock {
-                val stop = _kept.value[homeId] ?: return@withLock
+                val stop = _kept.value[homeId]?.takeIf(allowed) ?: return@withLock false
+                val gone = withContext(Dispatchers.IO) { runCatching { store.remove(stop) }.getOrDefault(false) }
+                if (!gone) {
+                    issues.saving(homeId) { it.copy(stopFailed = true) }
+                    return@withLock false
+                }
                 _kept.update { it - homeId }
-                withContext(Dispatchers.IO) { store.remove(stop) }
+                issues.update { it - homeId }
+                true
             }
 
         /** Sign-out: nothing stays on the screen; with [files] nothing on the disk either. */
@@ -224,6 +292,7 @@ class CrewDayStops
             disk.withLock {
                 _kept.value = emptyMap()
                 _heard.value = emptyMap()
+                issues.value = emptyMap()
                 lost.clear()
                 if (files) withContext(Dispatchers.IO) { store.clear() }
             }
@@ -234,18 +303,29 @@ class CrewDayStops
         }
 
         /** True once the server has it. No answer: it stays and is tried again. A refusal is final: it is said until the person has read it. */
-        internal suspend fun send(stop: CrewDayKeptStop): Boolean {
+        internal suspend fun send(
+            stop: CrewDayKeptStop,
+            offRoute: suspend (String, NetworkError) -> Unit,
+        ): Boolean {
             val body = CrewDayStopBody(stop.reason, stop.note.trim().ifEmpty { null }, Instant.ofEpochMilli(stop.pressedAt).toString())
             return when (val sent = repository.stopWork(stop.homeId, body)) {
                 is NetworkResult.Success -> {
-                    remove(stop.homeId)
-                    sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (stop.homeId to text) } }
+                    val id = stop.homeId
+                    if (_kept.value[id]?.let { it.accountId == stop.accountId && it.pressedAt == stop.pressedAt } == true) {
+                        if (issues.value[id]?.draftFailed == true || !remove(id) { it.isSame(stop) }) {
+                            issues.saving(id) { it.copy(arrived = true) }
+                        }
+                        sent.data.stopSent?.text?.takeIf(String::isNotBlank)?.let { text -> _heard.update { it + (id to text) } }
+                        // Taken all the same, and without the home: whoever sent it is off the route.
+                        if (sent.data.stopSent != null && sent.data.home == null) offRoute(id, OFF_ROUTE)
+                    }
                     true
                 }
                 is NetworkResult.Failure -> {
                     val code = sent.error.code
                     if (code != null && code !in CrewDayReports.WAIT && code < CrewDayReports.SERVER_FAULT) {
                         refused(stop, sent.error.crewDayMessage)
+                        if (sent.error.takesAway) offRoute(stop.homeId, sent.error)
                     }
                     false
                 }

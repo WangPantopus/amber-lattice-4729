@@ -133,8 +133,8 @@ struct BusinessCatalogItemEditorView: View {
         .onChange(of: listed) { _, listed in if let listed { show(listed) } }
         .onChange(of: countNow) { _, now in
             guard let now, case let .edit(row) = target, row.id == now.itemId else { return }
-            draft.saw(count: now.count)
-            original.saw(count: now.count)
+            draft.saw(now)
+            original.saw(now)
         }
         .sheet(isPresented: $showsBooking) {
             if let businessId, let bookableId {
@@ -282,14 +282,17 @@ struct BusinessCatalogItemEditorView: View {
                 if let till {
                     fieldLabel("\(till): what's left is counted there.")
                 } else {
-                    PantopusTextField(
-                        "How many are left (optional)",
-                        text: $draft.stock,
-                        placeholder: "Leave empty if you don't count",
-                        state: draft.stockError.map { .error($0) } ?? .default,
-                        keyboardType: .numberPad,
-                        identifier: "businessCatalog.editor.stock"
-                    )
+                    if draft.countedGroup == nil {
+                        PantopusTextField(
+                            "How many are left (optional)",
+                            text: $draft.stock,
+                            placeholder: "Leave empty if you don't count",
+                            state: draft.stockError.map { .error($0) } ?? .default,
+                            keyboardType: .numberPad,
+                            identifier: "businessCatalog.editor.stock"
+                        )
+                    }
+                    CatalogSizeCountsSection(draft: $draft)
                     PantopusTextField(
                         "Minutes to make it (optional)",
                         text: $draft.prepMinutes,
@@ -298,7 +301,7 @@ struct BusinessCatalogItemEditorView: View {
                         keyboardType: .numberPad,
                         identifier: "businessCatalog.editor.prep"
                     )
-                    CatalogOptionsEditor(groups: $draft.options)
+                    CatalogOptionsEditor(groups: $draft.options, counted: draft.countedGroup?.id)
                 }
             }
         }

@@ -21,6 +21,7 @@ const logger = require('../../utils/logger');
 const store = require('./store');
 const money = require('./money');
 const cards = require('./cards');
+const lengths = require('./lengths');
 const pilot = require('./pilot');
 
 const { CrewDayError } = rules;
@@ -71,14 +72,14 @@ const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line
 /** Whether this visit can ask to move now. */
 function mayAsk(b, day, now = DateTime.now()) {
   return b.status === 'booked' && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
-    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
+    && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && !rules.betweenCards(b) && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
 }
 /** What the page needs to ask: { until_text, first_date, last_date, card_text, total_cents, card_last4 } or null. */
 function canAsk(b, day) {
   if (!mayAsk(b, day)) return null;
   const today = DateTime.fromISO(rules.todayIn(day.timezone));
   return { until_text: rules.formatDeadline(lastMoment(b, day).toUTC().toISO(), day.timezone), first_date: today.plus({ days: 1 }).toISODate(), last_date: today.plus({ days: AHEAD_DAYS }).toISODate(),
-    ...(pilot.binds(day) ? { days: pilot.RULES.days, days_text: pilot.view(day.business_user_id).days_text, hours_text: pilot.hoursText(today.toISODate()), hours: pilot.hours() } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
+    ...(pilot.binds(day) ? { days: pilot.limitsOf(day).days, days_text: pilot.daysText(pilot.limitsOf(day)), hours_text: pilot.hoursText(today.toISODate(), day), hours: pilot.hours(day) } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
 }
 
 /** Why the home has to say yes again before its visit moves to `to`, or null. Never told to the crew. */
@@ -141,6 +142,7 @@ async function ask(booking, day, who, body = {}) {
   return asked;
 }
 
+const FULL = 'That time just filled up. Your visit stays as it is.';
 const inPart = (part, start) => part === 'any' || (part === 'morning' ? start < '12:00' : start >= '12:00');
 const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 /**
@@ -150,11 +152,12 @@ const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3,
 async function clash(day, to, also = null) {
   const { jobs } = await require('./days').jobsFor(day.business_user_id, to.date, day.timezone, also || await sameTime().there(day, to));
   const then = jobs.filter((job) => job.id !== day.id && job.start < to.window_end && job.end > to.window_start);
-  const other = then.find((job) => job.crew_day_id !== day.id);
-  if (other || !then.length) return other || null;
-  const homes = then.reduce((sum, job) => sum + job.homes, 1);
-  const span = Math.max(...[to.window_end, ...then.map((job) => job.end)].map(minutesOf)) - Math.min(...[to.window_start, ...then.map((job) => job.start)].map(minutesOf));
-  return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : then[0];
+  const other = (await require('./teams').only(day, then)).find((job) => job.crew_day_id !== day.id);
+  const own = then.filter((job) => job.crew_day_id === day.id);
+  if (other || !own.length) return other || null;
+  const homes = own.reduce((sum, job) => sum + job.homes, 1);
+  const span = Math.max(...[to.window_end, ...own.map((job) => job.end)].map(minutesOf)) - Math.min(...[to.window_start, ...own.map((job) => job.start)].map(minutesOf));
+  return day.minutes_per_home && homes * day.minutes_per_home <= span ? null : own[0];
 }
 
 /** Moves a visit that has its new time (./sameTime.js), or says why it couldn't: { moved } or { failure }. */
@@ -162,10 +165,12 @@ async function move(booking, day, to, { covered = null } = {}) {
   const { terms } = askOf(booking);
   const proposal = withAsk(booking, { state: 'answered', going: undefined, closed_at: nowIso() });
   const from = { date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end };
+  proposal.left_day = require('./moved').leaves(booking, day, to.date);
   const { booking: moved, failure } = await money.moveVisit(booking, day, { service_date: to.date, window_start: to.window_start, window_end: to.window_end, proposal, new_date_choice: null, eta_start: null, eta_end: null,
     gate_ready_at: null, reminder_sent_at: null, route_position: null }, { agreed: terms, covered });
   if (failure) return { failure, booking: moved };
   await event(day, moved, { actorRole: 'system' }, 'date_moved', { from, to });
+  await require('./moved').placeOpened(day, moved);
   await notices().visitMoved(day, moved).catch(() => {});
   return { moved };
 }
@@ -244,8 +249,11 @@ async function answerCrew(booking, day, userId, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('crew');
   const [{ date, window_start: start, window_end: end }] = require('./changes').parseDates(day, { dates: [body] }, 1);
   const to = { date, window_start: start, window_end: end };
+  if (!await require('./moved').hasPlace(day, booking, date)) throw new CrewDayError(409, 'TIME_TAKEN', `${dayText(date)} is full by now. Pick another day.`, { field: 'date' });
   pilot.mustFit(day, to, { field: 'date' });
+  if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
+  await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
   if (pilot.binds(day)) await require('./duty').mayMove(day, to.date);
   const taken = (job) => new CrewDayError(409, 'TIME_TAKEN', `You're busy ${dayText(date)}, ${job.time_text}. Pick another time.`, { field: 'window_start' });
   const busy = await clash(day, to);
@@ -288,7 +296,9 @@ async function answerHome(booking, day, who, body = {}) {
   }
   if (body.answer !== 'yes') throw invalid('Pick an answer.', 'answer');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
+  if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   pilot.mustFit(day, asked.offer);
+  if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');
   if (await clash(day, asked.offer)) throw taken();
@@ -374,9 +384,21 @@ async function finishMoves() {
         result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }
+      // Homes of this day took the minutes there meanwhile.
+      if (!await lengths.hasRoom(day, booking, to)) {
+        await endWaiting(booking, day);
+        result.moves_ended += 1;
+        continue; // eslint-disable-line no-continue
+      }
       // The crew's insurance reached that day when both agreed. While nobody can say so any more nothing moves; when its time is over the visit stays where it is.
       if (!await require('./insured').reaches(day, to.date)) {
         result.moves_waiting += 1;
+        continue; // eslint-disable-line no-continue
+      }
+      // The day's last place went meanwhile.
+      if (!await require('./moved').hasPlace(day, booking, to.date)) {
+        await endWaiting(await bookings().loadBooking(booking.id), day);
+        result.moves_ended += 1;
         continue; // eslint-disable-line no-continue
       }
       // Its home said yes before its bank was asked, perhaps a day ago: does that yes still cover the sum, the card and the date?

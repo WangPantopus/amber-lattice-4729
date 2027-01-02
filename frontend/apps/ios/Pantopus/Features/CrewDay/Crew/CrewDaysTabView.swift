@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 final class CrewDaysTabModel {
     let businessId: String
+    let season = CrewDaySeasonEntry()
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var isDeclining = false
     /// The offer being taken back.
@@ -21,6 +22,10 @@ final class CrewDaysTabModel {
     /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
     private(set) var teamNames: [String: String]?
     private var askedForTeams = false
+    var showsCalendars = false
+    private var readNumber = 0
+    /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
+    private var isDoubted = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -29,16 +34,22 @@ final class CrewDaysTabModel {
     }
 
     func load() async {
+        readNumber += 1
+        let number = readNumber
         do {
             let list: CrewDayListDTO = try await CrewDayReports.shared.current {
                 try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             }
+            // An older answer never brings back what a newer one took away.
+            guard number == readNumber else { return }
+            isDoubted = false
             phase = .loaded(list)
             if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
-        } catch is CancellationError {
-            return
+            await season.look(businessId, available: true)
         } catch {
-            phase = .after(error, showing: phase)
+            guard number == readNumber, isDoubted || !(error is CancellationError) else { return }
+            phase = .after(error, showing: isDoubted ? .loading : phase)
+            await season.look(businessId, available: false)
         }
     }
 
@@ -46,6 +57,7 @@ final class CrewDaysTabModel {
     func refresh() async {
         await load()
         await lookForTeams()
+        await lookForCalendars()
     }
 
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
@@ -78,6 +90,7 @@ final class CrewDaysTabModel {
             _ = try await APIClient.shared.request(CrewDayCrewEndpoints.withdraw(offer: offer.id), as: CrewDayProposalAnswer.self)
             toast = ToastMessage(text: "Taken back.", kind: .success)
         } catch {
+            if CrewDayErrors.deniesAccess(error) { isDoubted = true }
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
         }
         await load()
@@ -96,6 +109,10 @@ final class CrewDaysTabModel {
             return true
         } catch {
             problem = CrewDayErrors.message(error)
+            if CrewDayErrors.deniesAccess(error) {
+                isDoubted = true
+                await load()
+            }
             return false
         }
     }
@@ -131,9 +148,11 @@ struct CrewDaysTabView: View {
             await model.load()
             await model.lookForGrowing()
             await model.lookForTeams()
+            await model.lookForCalendars()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
+        .onChange(of: model.phase.isRefused) { _, refused in if refused { declining = nil } }
         .sheet(item: $declining) { street in
             CrewDayDeclineStreetSheet(street: street, model: model) { declining = nil }
         }
@@ -186,6 +205,16 @@ struct CrewDaysTabView: View {
         if model.teamNames != nil {
             CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.showsCalendars {
+            CrewDayIconButton(title: "Calendars", icon: .calendar) { open(.crewDay(.calendars(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.calendars.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.season.allowed {
+            CrewDayIconButton(title: "Season plan", icon: .fileText) { open(.crewDay(.season(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.season.enter")
                 .crewDaySection(.trailing, 6)
         }
         // A first day has its own two cards instead of the buttons.
@@ -334,11 +363,18 @@ struct CrewDaysTabView: View {
     private func mine(_ offer: CrewDayProposalDTO, askedAgain: Bool) -> some View {
         // Enough homes said yes: that is the news, no longer that the offer was sent.
         let enough = isReady(offer) ? offer.worksText : nil
+        // Homes that reserved and wait for this crew's yes come before everything else.
+        let group = askedAgain ? nil : offer.group
         return CrewDayStateCard(
-            tone: isReady(offer) ? "good" : offer.status == "chosen" && !offer.waitsForPantopus ? "warn" : ["pending", "chosen"]
+            tone: group != nil ? (group?.state == "short" ? "warn" : "info") : isReady(offer) ? "good" : offer.status == "chosen" && !offer
+                .waitsForPantopus ? "warn" : [
+                    "pending",
+                    "chosen"
+                ]
                 .contains(offer.status) ? "info" : "neutral",
-            title: askedAgain ? "They ask if you're still free" : enough ?? offer.title ?? "Your offer",
-            words: askedAgain ? "Your offer ended. A new one says yes." : offer.text ?? ""
+            title: askedAgain ? "They ask if you're still free" : group?.title ?? enough ?? offer.title ?? "Your offer",
+            words: askedAgain ? "Your offer ended. A new one says yes." : group?.text ?? offer.text ?? "",
+            deadline: group.flatMap { $0.short?.untilText ?? $0.answerByText }
         ) {
             let team = offer.teamId.flatMap { model.teamNames?[$0] }
             CrewDayWords(text: [offer.dateText, offer.windowText, team].compactMap(\.self).joined(separator: ", "), isQuiet: true)
@@ -349,9 +385,10 @@ struct CrewDaysTabView: View {
                 // Why it can't be opened; where it can, the button says enough.
                 if !offer.canOpen, let text = offer.openText, !text.isEmpty { CrewDayQuietLine(icon: .info, text: text) }
             }
+            if let reserved = offer.reserved.text, !reserved.isEmpty { CrewDayQuietLine(icon: .users, text: reserved) }
             let check: @MainActor () -> Void = { open(.crewDay(.calendarCheck(businessId: model.businessId, offerId: offer.id))) }
-            if offer.can?.confirm == true || isReady(offer) {
-                PrimaryButton(title: offer.canOpen ? "Open this day" : "Check your calendar") { check() }
+            if group != nil || offer.can?.confirm == true || isReady(offer) {
+                PrimaryButton(title: offer.canOpen && group == nil ? "Open this day" : "Check your calendar") { check() }
                     .accessibilityIdentifier("crewDay.street.check")
             } else if offer.canOpen || (offer.waitsForPantopus && offer.can?.decline == true) {
                 // Fewer than it needs said yes so far. Or its yes comes later, but its calendar and a no are there already.
@@ -391,42 +428,6 @@ struct CrewDaysTabView: View {
             GhostButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
         .crewDaySection(.trailing, 9)
-    }
-}
-
-/// A day in the crew's list: when and where first, then how many homes.
-struct CrewDayDayRow: View {
-    let day: CrewDayCardDTO
-    let onOpen: @MainActor () -> Void
-
-    var body: some View {
-        CrewDayRowButton(identifier: "crewDay.dayRow", onOpen: onOpen) {
-            Text("\(day.dateText), \(day.streetLabel)")
-                .scaledFont(15.5, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-            Text([day.title, day.windowText, day.teamName].compactMap(\.self).joined(separator: ", "))
-                .scaledFont(13.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Spacing.s2) { chips }
-                VStack(alignment: .leading, spacing: Spacing.s1) { chips }
-            }
-            .padding(.top, Spacing.s1)
-            if let bar = CrewDayProgress(day, minHomes: day.minHomes) { bar.padding(.top, Spacing.s2) }
-        }
-    }
-
-    private var count: String {
-        guard day.state.key == "open", let capacity = day.capacity else { return day.state.title }
-        return "\(day.committed) of \(CrewDayCount.homes(capacity)) reserved"
-    }
-
-    @ViewBuilder private var chips: some View {
-        CrewDayChip(text: day.state.label, tone: day.state.tone)
-        if day.needsReply > 0 {
-            CrewDayChip(text: "\(day.needsReply) \(day.needsReply == 1 ? "needs" : "need") a reply", tone: "warn")
-        }
     }
 }
 

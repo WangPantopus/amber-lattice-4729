@@ -15,6 +15,7 @@ struct IDCheckView: View {
     private let onMailCode: () -> Void
     private let onGoToPlace: () -> Void
     private let onBack: () -> Void
+    @Environment(\.verifiedLeadsBack) private var verifiedLeadsBack
 
     init(
         viewModel: IDCheckViewModel,
@@ -175,7 +176,7 @@ struct IDCheckView: View {
         }
         // Stripe's answer doesn't need this page: Place shows it once it is in.
         Button(action: onGoToPlace) {
-            Text("Go to your Place")
+            Text(verifiedLeadsBack ? "Go back" : "Go to your Place")
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(maxWidth: .infinity, minHeight: 44)

@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.common.JsonValue
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CommerceSettingsDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
+import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
@@ -403,6 +404,8 @@ data class BusinessCatalogItemDto(
     @Json(name = "sold_at_location_ids") val soldAt: List<String>? = null,
     /** Its pickup window and last moment to order, where it is offered as a batch. */
     val batch: ItemBatchDto? = null,
+    /** Only while the shop really brings it. */
+    val delivery: ItemDeliveryDto? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */

@@ -48,8 +48,6 @@ class TodayStart(
     val key: String,
     val icon: PantopusIcon,
     val label: String,
-    /** Not known yet whether it is for this person: its room is kept, so nothing under it moves. */
-    val waiting: Boolean = false,
     val onOpen: () -> Unit,
 )
 
@@ -104,10 +102,6 @@ private fun StartLink(
     stacked: Boolean,
     modifier: Modifier,
 ) {
-    if (start.waiting) {
-        StartWords(start, stacked, modifier.clearAndSetSemantics {}, drawn = false)
-        return
-    }
     val shape = RoundedCornerShape(Radii.lg)
     StartWords(
         start,
@@ -119,7 +113,6 @@ private fun StartLink(
             .clickable(role = Role.Button, onClick = start.onOpen)
             .testTag("today.start.${start.key}")
             .semantics { contentDescription = start.label },
-        drawn = true,
     )
 }
 
@@ -128,20 +121,19 @@ private fun StartWords(
     start: TodayStart,
     stacked: Boolean,
     modifier: Modifier,
-    drawn: Boolean,
 ) {
     val words =
         @Composable { text: String ->
             Text(
                 text,
-                color = if (drawn) PantopusColors.appText else androidx.compose.ui.graphics.Color.Transparent,
+                color = PantopusColors.appText,
                 style = startStyle,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.clearAndSetSemantics {},
             )
         }
     val icon =
-        @Composable { if (drawn) PantopusIconImage(start.icon, null, size = ICON, strokeWidth = 2f, tint = PantopusColors.primary600) }
+        @Composable { PantopusIconImage(start.icon, null, size = ICON, strokeWidth = 2f, tint = PantopusColors.primary600) }
     val inside = modifier.heightIn(min = 48.dp).padding(horizontal = if (stacked) 2.dp else SIDE, vertical = 8.dp)
     if (stacked) {
         Column(inside, Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {

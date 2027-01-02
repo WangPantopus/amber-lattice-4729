@@ -8,7 +8,8 @@
 // deletes them by cascade. A standing rule's runs (origin rule, with their
 // action steps) are its history and are kept a year (§18.2). Your week and the
 // requests sent to someone at home (docs/product/autopilot-v2/12-your-week-
-// contract.md, section 9) are kept 90 days. A refund asked for on an order
+// contract.md, section 9) are kept 90 days, and so is another time proposed for
+// a business's visit (services/ai/visitProposals.js). A refund asked for on an order
 // (14-ordering-contract.md, section 11) is kept a year, and a table asked for
 // (15-friends-and-plans-contract.md, section 8) 90 days after its day. What was
 // done on "Home while you're away" goes 30 days after the trip (services/away,
@@ -187,7 +188,7 @@ async function purgeRuleRuns(cutoff) {
   return removed;
 }
 
-// Your weeks and requests to someone at home older than 90 days, and refunds asked for after a year. One still open is closed
+// Your weeks, requests to someone at home and reminders to order again older than 90 days, and refunds asked for after a year. One still open is closed
 // first (services/homeAsks.js, services/businessCommerce/orderHelp.js).
 // `at`: what counts instead of when it was made: the day a table is for.
 async function purgeKinds(kinds, cutoff, at = 'created_at') {
@@ -210,7 +211,7 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const steps = await purgeSteps(cutoff);
   const requests = await purgeEmptyChatRequests(cutoff);
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask'], cutoff);
+  const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask', 'order_reminder', 'visit_time'], cutoff);
   const answers = await purgeKinds(['deal_again'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');

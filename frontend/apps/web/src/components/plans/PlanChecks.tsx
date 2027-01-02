@@ -46,8 +46,10 @@ function CheckGuest({
     e.preventDefault();
     const data = new FormData(e.currentTarget);
     if (edit === 'refund' && row.check) {
-      const checkId = row.check.id;
-      action.mutate(() => plans.refundCheck(id, checkId, full ? undefined : cents(data.get('amount'))));
+      const { id: checkId, refunded_cents: before } = row.check;
+      action.mutate(() =>
+        full ? plans.refundCheck(id, checkId) : plans.refundCheck(id, checkId, cents(data.get('amount')), before),
+      );
     } else if (edit === 'send') {
       action.mutate(() =>
         plans.sendCheck(id, row.request_id, cents(data.get('amount')), cents(data.get('excluded'))),

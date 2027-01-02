@@ -8,16 +8,24 @@
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { recover } = require('../services/legacyGigAuthorization');
+const { recover, tellRefused, tellDeclined } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
-const { createNotification } = require('../services/notificationService');
+const { letGoUnheld } = require('../services/gigHoldEnd');
 const { tellPoster } = require('../services/gigSides');
+const alerting = require('../services/alertingService');
 const logger = require('../utils/logger');
 
-async function authorizeUpcomingGigs() {
+/** This many refusals in one run are no coincidence. */
+const REFUSED_TO_ALERT = 3;
+
+async function holdOrCallOff() {
   const now = new Date();
   const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+
+  // A hold that failed in this run is left to its poster until the next one.
+  const justFailed = new Set();
+  // Requests that Stripe itself refused, without trying the card: one can be a single person's, several mean a fault of ours.
+  let refused = 0;
 
   // ─── Part 1: Authorize gigs starting within 24h ───
   try {
@@ -49,10 +57,21 @@ async function authorizeUpcomingGigs() {
 
         if (result.authorizationReady) {
           logger.info('authorizeUpcomingGigs: authorized', { gigId: gig.id, paymentId: gig.payment_id });
+        } else if (result.recoveryState === 'failed') {
+          // Stripe made no payment. recover() has told both people.
+          if (result.refused) refused += 1;
+          justFailed.add(gig.id);
         } else if (result.recoveryState === 'action_required') {
           // Off-session auth failed — notify the requester
           logger.warn('authorizeUpcomingGigs: auth failed (SCA required)', { gigId: gig.id });
 
+          // Declined just now, with nobody at the page: both hear it once, and the poster has until the next run.
+          if (result.paymentStatus === PAYMENT_STATES.AUTHORIZATION_FAILED) {
+            justFailed.add(gig.id);
+            await tellDeclined({ payment: { id: gig.payment_id, payer_id: gig.user_id, payee_id: gig.accepted_by }, gig, attemptId: result.authorizationAttemptId });
+            continue;
+          }
+          // A payment page that was opened and left.
           await tellPoster(gig, {
             type: 'payment_auth_failed',
             title: 'Payment authorization failed',
@@ -90,70 +109,28 @@ async function authorizeUpcomingGigs() {
       }
     }
     } // end if gigsToAuthorize
+    if (refused >= REFUSED_TO_ALERT) {
+      await alerting.sendAlert({
+        severity: alerting.SEVERITY.WARNING,
+        title: 'Stripe refused several card holds',
+        message: `Stripe refused ${refused} card holds for tasks in one run without trying the cards. Check the Stripe account. These tasks are called off near their start unless their posters hold the money.`,
+        metadata: { refused },
+        dedup_key: 'task-holds-refused',
+      }).catch((err) => logger.error('authorizeUpcomingGigs: alert failed', { error: err.message }));
+    }
   } catch (err) {
     logger.error('authorizeUpcomingGigs: Part 1 failed', { error: err.message });
   }
 
   // ─── Part 2: Auto-cancel gigs starting within 2h with failed auth ───
-  try {
-    const { data: failedGigs, error: failedErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, accepted_by, payment_id, title')
-      .eq('status', 'assigned')
-      .in('payment_status', [PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.CANCELED])
-      .not('payment_id', 'is', null)
-      // A Need now task starts as it is accepted: leave its owner a quarter of an hour to fix a refused card.
-      .lte('accepted_at', new Date(now.getTime() - 15 * 60 * 1000).toISOString())
-      .lte('scheduled_start', twoHoursFromNow.toISOString());
+  // (A Need now task starts as it is accepted: services/gigHoldEnd.js leaves its owner a quarter of an hour, and jobs/needNowRound.js looks each minute.)
+  await letGoUnheld({ leave: justFailed }).catch((err) => logger.error('authorizeUpcomingGigs: Part 2 failed', { error: err.message }));
+}
 
-    if (failedErr) {
-      logger.error('authorizeUpcomingGigs: failed gigs query error', { error: failedErr.message });
-      return;
-    }
-
-    if (!failedGigs || failedGigs.length === 0) return;
-
-    logger.info('authorizeUpcomingGigs: auto-cancelling gigs with failed auth', { count: failedGigs.length });
-
-    for (const gig of failedGigs) {
-      try {
-        const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
-        if (!result.cancelled) continue;
-        require('../services/liveCards').followTask(gig.id, 'status-change');
-
-        // Notify both parties
-        await tellPoster(gig, {
-          type: 'gig_auto_cancelled',
-          title: `“${gig.title || 'Your task'}” was called off`,
-          body: 'The money for it couldn’t be held on your card in time. Nothing was charged.',
-          icon: '🚫',
-          link: `/gigs/${gig.id}`,
-          metadata: { gig_id: gig.id, reason: 'payment_failed' },
-        }, { ringsAll: true });
-
-        if (gig.accepted_by) {
-          createNotification({
-            userId: gig.accepted_by,
-            type: 'gig_auto_cancelled',
-            title: `“${gig.title || 'A task'}” was called off`,
-            body: 'The money for it couldn’t be held on the poster’s card in time, so please don’t start. We’re sorry.',
-            icon: '🚫',
-            link: `/gigs/${gig.id}`,
-            metadata: { gig_id: gig.id, reason: 'payment_failed' },
-          });
-        }
-
-        logger.info('authorizeUpcomingGigs: auto-cancelled gig', { gigId: gig.id });
-      } catch (cancelErr) {
-        logger.error('authorizeUpcomingGigs: error auto-cancelling gig', {
-          error: cancelErr.message,
-          gigId: gig.id,
-        });
-      }
-    }
-  } catch (err) {
-    logger.error('authorizeUpcomingGigs: Part 2 failed', { error: err.message });
-  }
+async function authorizeUpcomingGigs() {
+  await holdOrCallOff();
+  // After the tasks that were called off: their people have heard that, and nothing else is to be done.
+  await tellRefused().catch((err) => logger.error('authorizeUpcomingGigs: the holds that failed were not told', { error: err.message }));
 }
 
 module.exports = authorizeUpcomingGigs;
