@@ -38,6 +38,8 @@ data class ServiceBookingPerson(
 data class ServiceBookingUi(
     val itemId: String = "",
     val serviceName: String = "",
+    /** The item's own form, under this sheet, has changes that aren't saved. */
+    val itemHasUnsaved: Boolean = false,
     /** Null until read. */
     val saved: ServiceBookingDto? = null,
     val loadError: String? = null,
@@ -68,8 +70,8 @@ data class ServiceBookingUi(
                     listOf(it.on, it.pay, it.where, it.depositText, it.cancel, it.durationMin, it.requiresApproval, it.staffUserIds.toSet())
             } ?: true
 
-    /** Something in the sheet isn't saved. */
-    val hasUnsaved: Boolean get() = !bookingUntouched || ways?.isNew == true
+    /** Something in the sheet, or in the item's form under it, isn't saved: leaving for another screen loses it. */
+    val hasUnsaved: Boolean get() = itemHasUnsaved || !bookingUntouched || ways?.isNew == true
 
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
@@ -117,9 +119,16 @@ class ServiceBookingViewModel
         fun open(
             itemId: String,
             serviceName: String,
+            itemHasUnsaved: Boolean = false,
         ) {
             changeJob?.cancel()
-            _ui.value = ServiceBookingUi(itemId = itemId, serviceName = serviceName, team = _ui.value.team)
+            _ui.value =
+                ServiceBookingUi(
+                    itemId = itemId,
+                    serviceName = serviceName,
+                    itemHasUnsaved = itemHasUnsaved,
+                    team = _ui.value.team,
+                )
             load()
         }
 

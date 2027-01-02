@@ -63,7 +63,7 @@ data class ServiceWaysDraft(
 /** What the ways' part of the "Online booking" sheet needs to know about the rest of it. */
 internal data class ServiceWaysPanelState(
     val isSaving: Boolean,
-    /** Something in the sheet isn't saved. */
+    /** Something in the sheet, or in the item's form under it, isn't saved. */
     val hasUnsaved: Boolean,
 )
 

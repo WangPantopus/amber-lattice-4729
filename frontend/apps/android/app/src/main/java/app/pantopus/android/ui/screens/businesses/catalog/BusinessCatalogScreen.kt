@@ -260,8 +260,8 @@ fun BusinessCatalogScreen(
                             ?.row
                             ?.takeIf { LaunchFeatures.publicScheduling && it.canBeBooked }
                             ?.let { row ->
-                                {
-                                    serviceBooking.open(row.id, row.name)
+                                { hasUnsaved ->
+                                    serviceBooking.open(row.id, row.name, itemHasUnsaved = hasUnsaved)
                                     showsBooking = true
                                 }
                             },
