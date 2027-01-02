@@ -58,13 +58,14 @@ internal fun accountDeleteOrganizerNotice(count: Int): String =
             "To keep a train going, add a co-organizer first."
     }
 
-/** RN's bullet list, verbatim (`AccountDeleteSheet.tsx:64-68`). */
+/** Personal data removed with the account, as on iPhone. */
 private val ACCOUNT_DELETE_BULLETS =
     listOf(
         "Your profile and all personal data",
         "Your task history and reviews",
         "Your home memberships",
         "Your messages and connections",
+        "Your upcoming bookings and waitlist requests, which are canceled",
     )
 
 /**
