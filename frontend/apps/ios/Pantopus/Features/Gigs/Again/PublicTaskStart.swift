@@ -3,7 +3,7 @@
 //  Pantopus
 //
 //  "Look for someone else": the ordinary composer, filled in with the same work. The person reviews and posts it themselves. It
-//  holds no name of a helper, no note to one, no address and nothing of how to get in.
+//  holds no name of a helper, no note to one, no price, no list, no address and nothing of how to get in.
 //
 
 import SwiftUI
@@ -12,14 +12,17 @@ struct PublicTaskStart: Hashable {
     let title: String
     let words: String?
     let category: String?
+    /// What the job includes; nil where the earlier task had no such list.
+    let includes: [VisitIncluded]?
     let minutes: Int?
     /// Only a time that is still ahead is taken along.
     let start: Date?
 
-    init(title: String, words: String?, category: String?, minutes: Int?, start: Date?) {
+    init(title: String, words: String?, category: String?, includes: [VisitIncluded]?, minutes: Int?, start: Date?) {
         self.title = title
         self.words = words
         self.category = category
+        self.includes = includes
         self.minutes = minutes
         self.start = start.flatMap { $0 > Date() ? $0 : nil }
     }
@@ -31,6 +34,10 @@ struct PublicTaskStart: Hashable {
             description: words ?? "",
             scheduledAt: start ?? Date().addingTimeInterval(86400)
         )
+        if let includes {
+            form.requirements = includes.map { GigRequirementChoice(key: $0.key, by: $0.by == "poster" ? .poster : .helper) }
+            form.requirementsCategory = category
+        }
         if let minutes { form.pricing.length = GigTaskLength.nearest(to: Double(minutes) / 60) }
         return form
     }

@@ -63,6 +63,23 @@ final class BookAgainModel {
         return start != nil || !note.isEmpty || title != from.title || words != (from.description ?? "") || price != firstPrice
     }
 
+    /// What a new public task doesn't take along.
+    var hasPriceOrNote: Bool {
+        !Self.trimmed(note).isEmpty || price != firstPrice
+    }
+
+    /// The work as it stands here, for a new public task.
+    var publicTask: PublicTaskStart {
+        PublicTaskStart(
+            title: title,
+            words: words,
+            category: page?.startFrom.category,
+            includes: page?.startFrom.includes,
+            minutes: minutes,
+            start: start
+        )
+    }
+
     /// What is still missing, said under the button.
     var missing: String? {
         missingWork ?? missingMoney

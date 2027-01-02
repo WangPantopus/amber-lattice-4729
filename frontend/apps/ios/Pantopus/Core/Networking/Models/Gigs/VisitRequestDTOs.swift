@@ -50,6 +50,8 @@ public struct VisitEarlierTask: Decodable, Sendable, Hashable {
 public struct VisitIncluded: Decodable, Sendable, Hashable {
     public let key: String
     public let label: String
+    /// `helper` or `poster`, for what the job includes.
+    public let by: String?
 }
 
 /// What a price comes to, as the server worked it out: nobody else does. In dollars.
