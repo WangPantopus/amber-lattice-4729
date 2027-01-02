@@ -180,8 +180,8 @@ async function complete({
 function parseJsonObject(text) {
   if (typeof text !== 'string') return null;
   let body = text.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(body);
-  if (fenced) body = fenced[1];
+  // Cut by place, not by one pattern around it all: that took minutes on an answer of mostly spaces.
+  if (body.length >= 6 && body.startsWith('```') && body.endsWith('```')) body = body.slice(3, -3).replace(/^json/i, '').trim();
   try {
     return JSON.parse(body);
   } catch {

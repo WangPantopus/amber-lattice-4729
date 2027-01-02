@@ -94,7 +94,9 @@ struct DispatchCancelDialog: ViewModifier {
     @Binding var isAsked: Bool
     /// What cancelling does, for whoever asks.
     let words: String
-    let onCancel: @MainActor () async -> Void
+    /// The requester may say why with the same tap; whoever does the job isn't asked.
+    let asksWhy: Bool
+    let onCancel: @MainActor (DispatchCancelReason?) async -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -102,10 +104,15 @@ struct DispatchCancelDialog: ViewModifier {
             isPresented: place.isPresented(isAsked ? "cancel" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button("Cancel request", role: .destructive) { Task { await onCancel() } }
+            if asksWhy {
+                ForEach(DispatchCancelReason.allCases, id: \.rawValue) { reason in
+                    Button("Cancel: \(reason.label.lowercased())", role: .destructive) { Task { await onCancel(reason) } }
+                }
+            }
+            Button(asksWhy ? "Cancel without a reason" : "Cancel request", role: .destructive) { Task { await onCancel(nil) } }
             Button("Keep it", role: .cancel) {}
         } message: {
-            Text(words)
+            Text(asksWhy ? "\(words) Say why if you\u{2019}d like. Only you see it here." : words)
         }
     }
 }

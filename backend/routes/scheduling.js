@@ -370,7 +370,7 @@ router.get('/event-types/:id', asyncHandler(async (req, res) => {
   ]);
   // What a business's service needs of its rooms and equipment (businessResources.js); left out when it can't be read.
   const needs = et.owner_type === 'business' && schedulingOn() && !isVisitType(et)
-    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' })
+    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id })
       .catch((err) => { logger.warn('scheduling: what a service needs unread', { eventTypeId: et.id, error: err.message }); return null; })
     : null;
   res.json({ eventType: et, assignees: assignees || [], questions: questions || [], ...(needs ? { needs } : {}) });
@@ -433,9 +433,6 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
     if (!isBookedOnline(item)) {
       return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
     }
-  }
-  if (et.owner_type === 'business' && body.assignment_mode === 'group' && et.assignment_mode !== 'group' && await businessResources.hasNeeds(et.owner_id, et.id)) {
-    return res.status(409).json({ error: 'NEEDS_A_RESOURCE', message: 'This service reserves a room or equipment, and a class with several places can’t yet. Take that off first.' });
   }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
@@ -567,7 +564,7 @@ router.put('/event-types/:id/needs', requireSchedulingOn, validate(Joi.object({ 
   const et = await loadOwnedEventType(req, 'catalog');
   if (et.owner_type !== 'business' || isVisitType(et)) throw Object.assign(new Error('Only a business’s service needs these.'), { statusCode: 400 });
   await businessResources.setNeeds({ businessId: et.owner_id, actorUserId: req.user.id, service: et, needs: req.body.needs });
-  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' }) };
+  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id }) };
 }));
 
 const questionsSchema = Joi.object({
@@ -1045,7 +1042,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
 }));
 
 /** The rooms and equipment a business's booking holds, in words for its team; null for none, and when it can't be read. */
-const heldBy = (booking) => businessResources.heldText(booking.owner_id, booking.id).catch((err) => {
+const heldBy = (booking) => businessResources.heldText(booking).catch((err) => {
   logger.warn('scheduling: what a booking holds unread', { bookingId: booking.id, error: err.message });
   return null;
 });
@@ -1230,11 +1227,12 @@ router.post('/bookings/:id/decline', samePress, forgetPresses, validate(actionSc
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
- * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's, unless somebody at
+ * Pantopus looks at the refund: the apps' own words for those say that it is tried again.
  * `canChange`: the reader may change its bookings, which trying a refund again asks for.
  */
 function paymentForBusiness(booking, outcome, canChange = true) {
-  if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
+  if (!outcome || (booking.owner_type !== 'business' && !outcome.waits_for_person) || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
   // `refund_note` is the customer's: it speaks of their bank.
   const { refund_note: sentBack, ...rest } = outcome;

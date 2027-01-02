@@ -59,7 +59,9 @@ enum AIActionAllowlist {
         (.post, "/api/dispatch/goods/wants"),
         (.post, "/api/dispatch/goods/wants/:id/watch"),
         (.post, "/api/dispatch/goods/:id/offers/:id/approve"),
-        (.post, "/api/dispatch/goods/:id/offers/:id/decline")
+        (.post, "/api/dispatch/goods/:id/offers/:id/decline"),
+        // Asked inside a business: a reply to one of its reviews, for a member who may answer them.
+        (.post, "/api/businesses/:id/reviews/:id/respond")
     ]
 
     /// The request as an endpoint, or nil when the app never sends it: a
