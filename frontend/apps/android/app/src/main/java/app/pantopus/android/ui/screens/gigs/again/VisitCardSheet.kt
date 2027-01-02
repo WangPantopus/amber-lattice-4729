@@ -51,30 +51,16 @@ internal fun VisitCardSheet(
     val offered = saved.cards.orEmpty().filter { it.id != ask.without }
     val card = offered.firstOrNull { it.id == picked } ?: offered.firstOrNull()
     val add = DealAction(addCardLabel(phase), viewModel::addCard, enabled = !phase.isBusy, tag = "visitCard.add")
+    val isReady = ask.isOpen && online && !phase.isBusy
     // Without a card to use, adding one is the button.
     val act =
-        if (card == null) {
-            add.copy(enabled = ask.isOpen && online && saved.cards != null && !phase.isBusy, busy = phase.isBusy)
-        } else {
-            val details = ask.details(card)
-            val isReady = ask.isOpen && online && !phase.isBusy
-            DealAction(ask.button(details), { onUse(details) }, enabled = isReady, busy = ask.isBusy, tag = "visitCard.use")
-        }
+        card?.let { ask.use(it, isReady, onUse) }
+            ?: add.copy(enabled = isReady && saved.cards != null, busy = phase.isBusy)
     val why = if (online) VisitMoneyWords.TAKES_SECONDS.takeIf { ask.isBusy } else DealWords.OFFLINE
     AnswerSheet(SheetFrame("visitCard", touched = false, act, why), ask.refusal, onClose) {
         DealHeading("Choose a card")
         ask.why?.takeIf { ask.refusal == null }?.let { DealSaid(it, Modifier.testTag("visitCard.why")) }
-        offered.forEach { one ->
-            DealChoice(
-                VisitMoneyWords.name(one),
-                one.subtext,
-                one.id == card?.id,
-                { picked = one.id },
-                Modifier.testTag("visitCard.${one.last4 ?: one.id}"),
-                enabled = !ask.isBusy,
-                radio = true,
-            )
-        }
+        offered.forEach { one -> CardChoice(one, one.id == card?.id, !ask.isBusy) { picked = one.id } }
         if (card == null) {
             NoCard(saved, ask.without != null, viewModel::load)
         } else {
@@ -85,6 +71,22 @@ internal fun VisitCardSheet(
         DealNote(VisitMoneyWords.BANK_WANTS_YOU, Modifier.testTag("visitCard.limit"))
     }
 }
+
+@Composable
+private fun CardChoice(
+    card: PaymentMethod,
+    isPicked: Boolean,
+    enabled: Boolean,
+    onPick: () -> Unit,
+) = DealChoice(
+    VisitMoneyWords.name(card),
+    card.subtext,
+    isPicked,
+    onPick,
+    Modifier.testTag("visitCard.${card.last4 ?: card.id}"),
+    enabled = enabled,
+    radio = true,
+)
 
 @Composable
 private fun NoCard(
@@ -120,6 +122,15 @@ internal class VisitCardAsk(
     val isBusy: Boolean = false,
     val isOpen: Boolean = true,
 ) {
+    fun use(
+        card: PaymentMethod,
+        isReady: Boolean,
+        onUse: (VisitCardDto) -> Unit,
+    ): DealAction {
+        val details = details(card)
+        return DealAction(button(details), { onUse(details) }, enabled = isReady, busy = isBusy, tag = "visitCard.use")
+    }
+
     fun details(card: PaymentMethod): VisitCardDto =
         known.firstOrNull { it.id == card.id } ?: VisitCardDto(card.id, VisitMoneyWords.name(card))
 }

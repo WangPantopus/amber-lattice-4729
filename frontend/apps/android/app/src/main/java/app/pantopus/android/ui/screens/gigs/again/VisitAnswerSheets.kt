@@ -151,15 +151,7 @@ internal fun VisitChangeSheet(
     val amount = if (hasPrice) VisitMoneyWords.amount(price) else request.asked.price
     val changed = start != asked || minutes != askedMinutes || amount != request.asked.price
     val at = start?.atZone(zone)?.toInstant()
-    val why =
-        when {
-            !online -> DealWords.OFFLINE
-            (!changed || at == null) && hasPrice -> "Change the time, the length or the price first."
-            !changed || at == null -> "Change the time or the length first."
-            amount == null -> VisitMoneyWords.ENTER_PRICE
-            at <= Instant.now() -> "Choose a time that is still ahead."
-            else -> null
-        }
+    val why = if (online) whyNotYet(at.takeIf { changed }, hasPrice, amount) else DealWords.OFFLINE
     val send =
         DealAction(
             "Send to ${request.otherName}",
@@ -188,6 +180,20 @@ internal fun VisitChangeSheet(
         DealNote("${request.otherName} reads this.")
     }
 }
+
+/** What a change still needs before it can go. Without a [start], nothing was changed yet. */
+private fun whyNotYet(
+    start: Instant?,
+    hasPrice: Boolean,
+    amount: Double?,
+): String? =
+    when {
+        start == null && hasPrice -> "Change the time, the length or the price first."
+        start == null -> "Change the time or the length first."
+        amount == null -> VisitMoneyWords.ENTER_PRICE
+        start <= Instant.now() -> "Choose a time that is still ahead."
+        else -> null
+    }
 
 private const val AN_HOUR = 60
 

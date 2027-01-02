@@ -212,9 +212,9 @@ class BookAgainViewModel
 
         fun send() {
             val now = _ui.value
-            val at = now.startsAt
-            val price = now.amount
-            if (now.sending || now.missing() != null || at == null || price == null) return
+            val at = now.startsAt ?: return
+            val price = now.amount ?: return
+            if (now.sending || now.missing() != null) return
             reading?.cancel()
             _ui.update { it.copy(sending = true, loading = false, refusal = null) }
             val body =
