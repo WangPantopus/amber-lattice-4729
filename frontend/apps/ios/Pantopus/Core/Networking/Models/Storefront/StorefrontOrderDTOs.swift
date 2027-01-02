@@ -174,6 +174,11 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         delivery?.leftOut ?? shipping?.leftOut ?? []
     }
 
+    /// Where one the shop brings or ships stands, as this app names it.
+    public var sentState: String? {
+        delivery?.state.rawValue ?? shipping?.state.rawValue
+    }
+
     /// How many steps one the shop brings or ships has taken.
     public var stepRev: Int? {
         delivery?.rev ?? shipping?.rev
