@@ -118,8 +118,15 @@ async function consider(row, now = Date.now()) {
   if (refused && (!inHours(now, zone) || !end || (expiresAt && expiresAt - now < reserve.HOLD_MS))) { await askThem(row, gig, bid, refused); return null; }
   // Too late for this one, or not at this hour: at the end they named it is theirs to look at.
   if (!inHours(now, zone) || !end || (expiresAt && expiresAt - now < reserve.HOLD_MS)) { if (now >= nextIn(until, zone)) await stop(row, 'late', gig); return null; }
-  await require('./accept').assertStands(bid.id);
-  const kept = await keep(row, gig, bid, { end, owner, why: compare.recommendationWords(gig, found, terms).line, refused });
+  let kept = null;
+  try {
+    await require('./accept').assertStands(bid.id);
+    kept = await keep(row, gig, bid, { end, owner, why: compare.recommendationWords(gig, found, terms).line, refused });
+  } catch (err) {
+    // The permission to book is used up: the next round wouldn't know of it any more, and reserve without a word of why nobody is booked.
+    if (refused && !err.reserved) await askThem(row, gig, bid, refused);
+    throw err;
+  }
   if (!kept && refused) await askThem(row, gig, bid, refused);
   return kept;
 }
@@ -168,14 +175,17 @@ async function keep(row, gig, bid, { end, owner, why, refused = null }) {
   // Something came first, or changed in the same moment: the next round looks again.
   if (data.error) { logger.info('deals.auto_reserve_refused', { ruleId: row.id, bidId: bid.id, code: data.error }); return null; }
   if (data.reused) return null;
+  return sayKept(row, gig, bid, { claim: data.claim, owner, why, refused }).catch((err) => { throw Object.assign(err, { reserved: true }); });
+}
+async function sayKept(row, gig, bid, { claim, owner, why, refused }) {
   const name = compare.firstName(bid);
-  const price = words.dollars(data.claim.reserved_cents);
-  await reserve.tellReserved(gig, bid, data.claim, owner, refused);
-  await standing.recordRun({ ...row, kind: reserve.RESERVED_RUN }, { ok: true, name: reserve.RESERVED_RUN, summary: `Reserved ${name} for ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, until: data.claim.reserved_until, why, line: `I reserved ${name} for ${price}, as you allowed. You pay to book.` } });
+  const price = words.dollars(claim.reserved_cents);
+  await reserve.tellReserved(gig, bid, claim, owner, refused);
+  await standing.recordRun({ ...row, kind: reserve.RESERVED_RUN }, { ok: true, name: reserve.RESERVED_RUN, summary: `Reserved ${name} for ${price}`, outcome: { gig_id: gig.id, bid_id: bid.id, about: gig.title, name, until: claim.reserved_until, why, line: `I reserved ${name} for ${price}, as you allowed. You pay to book.` } });
   // Last: a page that opens again finds the reason too.
   reserve.changed(gig.id);
   tellPoster(row);
-  return data.claim;
+  return claim;
 }
 
 // Why it stopped, to its owner. What it goes on with is said too.

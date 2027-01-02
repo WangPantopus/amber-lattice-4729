@@ -65,8 +65,9 @@ async function reachable(listing, userId) {
 /**
  * POST /api/listings/:id/ask. `keys`: rows of the item's list. Answers each: known (it stands on the listing), answered or unsure (they were told
  * before), or asked. Somebody who asks what others asked already is counted, and the seller isn't told again.
+ * `allowed`: asked last, right before it is stored, where Pantopus asks by itself. No: nobody is asked, and the answer is null.
  */
-async function ask(user, listingId, keys) {
+async function ask(user, listingId, keys, { allowed = null } = {}) {
   const listing = await items().readFor(user.id, listingId);
   if (listing.user_id === user.id) throw new DealError(400, 'OWN_LISTING', 'This is your own listing.');
   const list = [...new Set(keys)].map((key) => facts.factOf(facts.kindOf(listing), key));
@@ -81,6 +82,7 @@ async function ask(user, listingId, keys) {
     const { count, error } = await table().select('id', { count: 'exact', head: true }).eq('wanted_by', user.id).gte('created_at', new Date(Date.now() - DAY_MS).toISOString());
     if (error) throw new Error(`Item questions count failed: ${error.message}`);
     if (count + fresh.length > ASKED_A_DAY) throw new DealError(429, 'TOO_MANY_QUESTIONS', 'You’ve asked a lot today. Try again tomorrow.');
+    if (allowed && !(await allowed())) return null;
     await put(listing, user.id, fresh);
   }
   const mine = (await mineFor(user.id, [listing.id])).get(listing.id) || new Map();
