@@ -1741,6 +1741,12 @@ async function endedAtBank(invoiceId, booking) {
       if (taken === 0) continue; // eslint-disable-line no-continue
       if (taken) throw Object.assign(new Error(`the bank has taken ${rules.formatReceipt(taken)}`), { taken_cents: taken });
     }
+    // Taking it had begun and never reached the bank: a cancel refuses such a payment for good, so its own way ends it, once nobody can be at it any more. Taken after all, the next look finds that.
+    if (payment.payment_status === 'capture_pending') {
+      const now = await stripeService().resumeStalledCapture(id, { release: true });
+      if (now === 'canceled') continue; // eslint-disable-line no-continue
+      throw new Error(`taking it had begun, and it is ${now}`);
+    }
     // Throws when the bank doesn't say that it is gone.
     await stripeService().cancelAuthorization(id, { askStripe: true });
     /* eslint-enable no-await-in-loop */
