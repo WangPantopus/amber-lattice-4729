@@ -174,7 +174,7 @@ struct StatementLocationsSection: View {
 
     private static func lines(of row: BusinessStatementDTO.Location) -> [Line] {
         var lines: [Line] = []
-        if row.sales > 0 {
+        if row.sales > 0 || (row.feeCorrectedCents ?? 0) != 0 {
             lines = [
                 Line(id: "sales", label: "Sales", value: "\(row.sales)"),
                 Line(id: "paid", label: "Paid by customers", value: money(row.paidCents))
@@ -186,6 +186,9 @@ struct StatementLocationsSection: View {
             ]
             if let held = row.taxHeldCents, held > 0 {
                 lines.append(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"))
+            }
+            if let corrected = row.feeCorrectedCents, corrected != 0 {
+                lines.append(Line(id: "feeCorrected", label: "Fees corrected", value: signedMoney(corrected)))
             }
             lines += [
                 Line(id: "yours", label: "Yours", value: money(row.yoursCents), bold: true),
