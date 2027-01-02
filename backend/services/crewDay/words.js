@@ -358,8 +358,10 @@ function cardForStaff(b, day, state) {
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }
 
+/** A home's payment of which nothing reaches the crew (money.notComing), in the same words for every cause. */
+const NEVER = 'This payment isn\'t coming.';
 /** A home on the crew's list: its group, its chip and one line. `money` false: whoever reads it may not see amounts. `staff`: read by Pantopus, with what is wrong with a card. */
-function crewHome(b, day, { needsReply = false, money = true, canEdit = true, staff = false } = {}) {
+function crewHome(b, day, { needsReply = false, money = true, canEdit = true, staff = false, never = false } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
   const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew', [day.title]), deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
@@ -408,8 +410,9 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
       return state('reported', 'In review', 'info', `Charged ${at(b.charge_due_at)}, or sooner if they confirm.`, b.charge_due_at);
     case 'payment_failed': return state('reported', again.CREW.title, 'info', again.CREW.body);
     case 'paid': return b.problem_status === 'open' ? crewProblem(b, day, state, money ? 'Your payout for this home is on hold.' : 'The household has paid.', canEdit)
+      : never ? state('reported', 'Isn\'t coming', 'neutral', NEVER)
       : state('reported', b.refunded_cents ? 'Partly refunded' : 'Paid', 'good', null);
-    case 'refunded': return state('reported', 'Refunded', 'neutral', null);
+    case 'refunded': return never ? state('reported', 'Isn\'t coming', 'neutral', NEVER) : state('reported', 'Refunded', 'neutral', null);
     case 'declined': return state('ended', 'You declined', 'neutral', null);
     default:
       if (rules.doneFree(b)) return state('reported', 'Done, no charge', 'neutral', b.cancel_reason === 'waived' ? 'Pantopus support cancelled the charge.' : 'You took the whole price off.');
@@ -445,7 +448,7 @@ function crewActions(b, day, { canEdit, today }) {
     if (rules.extraOpen(b)) out.push(act('withdraw_extra', 'Take back the extra work'));
     // From when the card holds the total. Whoever may not set a price tells someone who does.
     else if (holds && (b.hold_state === 'placed' || b.started_at) && !canEdit) out.push(act('extra_note', 'Tell a manager about extra work'));
-    else if (holds && b.hold_state === 'placed' && pilot.setting.extras() && pilot.binds(day)) out.push(act('extra', 'Propose extra work'));
+    else if (holds && (b.hold_state === 'placed' || b.started_at) && pilot.setting.extras() && pilot.binds(day)) out.push(act('extra', 'Propose extra work'));
     if (!b.started_at) { out.push(act('new_time', 'Offer another time', b.missed_at ? 'primary' : 'secondary')); edit(act('release', 'Release this home', 'quiet')); }
   }
   if (b.status === 'new_dates') { out.push(b.proposal?.dates?.length ? act('new_time', 'Change the dates') : act('new_time', 'Offer another day', 'primary')); edit(act('release', 'Release this home', 'quiet')); }
@@ -634,4 +637,4 @@ function threadLine(event, day, side, { money = true } = {}) {
   }
 }
 
-module.exports = { extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };
+module.exports = { NEVER, extraCard, extraCardText, ranOut, timeOver, OVER, cardLine, heldNow, hasHolds, setAside, replaced, awaitingReport, household, householdActions, crewHome, crewActions, crewDay, threadLine, visitText, count, endedText, isOwnQuote, callOff, outcomeText, cardChange };

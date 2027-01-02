@@ -483,7 +483,7 @@ function feeOf(booking, share) {
 /** A late report that Pantopus let go on, with nothing said by the household: there is no case left for the crew to read. */
 const lateAndFine = (b) => b.problem_status === 'resolved' && b.problem_resolution === 'released' && b.proposal?.case?.late === true && !b.problem_note && !b.problem_photo_paths?.length && !b.proposal.case.appeals;
 
-async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false, share = null } = {}) {
+async function crewHome(booking, index, day, reader, { withPhotos = false, alone = false, share = null, paid = [] } = {}) {
   const where = access.view(booking, day, reader);
   people.handedOver(day, booking, { userId: reader.userId, role: where.address_role, reason: access.reasonOf(booking, reader) }, { address: Boolean(where.address), access: Boolean(where.access_note) });
   const { seesMoney } = reader;
@@ -491,8 +491,11 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
   const today = rules.todayIn(day.timezone);
   const works = reader.canEdit || reader.onRoute;
   const by = works ? dayOf.reportBy(booking, day) : { at: null, text: null, late: false };
+  // Only for whoever sees the money, and as it stands now: a bank can still turn it round (money.notComing).
+  const never = seesMoney && ['paid', 'refunded'].includes(booking.status) && booking.problem_status !== 'open' && money.notComing(paid);
+  const stateNow = () => words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit, never });
   return {
-    id: booking.id, label: `Home ${letter(index)}`, status: booking.status === 'payment_failed' ? 'done' : booking.status, state: moved.named(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit }), booking, day), moved_text: moved.text(booking, day),
+    id: booking.id, label: `Home ${letter(index)}`, status: booking.status === 'payment_failed' ? 'done' : booking.status, state: moved.named(stateNow(), booking, day), moved_text: moved.text(booking, day),
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     agreed_until: rules.hhmm(booking.window_end), agreed_until_text: `from ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_start, day.timezone).toUTC().toISO(), day.timezone)} until ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_end, day.timezone).toUTC().toISO(), day.timezone)}`,
     asks: works ? [late.view(booking, day, 'crew'), askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
@@ -500,9 +503,11 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     // On its own page a home that waits for an answer to its report is finished work.
-    ...(alone && booking.done_at ? { state: require('./reported').asFinished(words.crewHome(booking, day, { needsReply, money: seesMoney, canEdit: reader.canEdit })) } : {}),
+    ...(alone && booking.done_at ? { state: require('./reported').asFinished(stateNow()) } : {}),
     ...where, gate_ready: Boolean(booking.gate_ready_at),
     package: works ? packages.forCrew(booking, day) : null, proof_needed: works ? packages.proofNeeded(booking, day) : [],
+    // In place of the form for a price, for whoever may send one: also an app that doesn't know it gets this sentence, with its tap.
+    extra_not_now_text: works && reader.canEdit ? extras.notNow(booking, day) : null,
     extra: seesMoney ? await extras.open(booking, day, { withPhotos }) : null, extra_waiting: works && !seesMoney ? await extras.waiting(booking, day) : null, extra_last: extras.last(booking, 'crew', { seesMoney }), extra_note: works ? await extras.note(booking, { withPhotos }) : null, proposal: booking.status === 'new_dates' ? datesView(booking.proposal, day) : null,
     new_date_choice: booking.new_date_choice?.date || null, route_position: booking.route_position,
     problem: booking.problem_kind && !lateAndFine(booking) ? { status: booking.problem_status, kind_label: problems.labelOf(booking), note: works ? booking.problem_note : null } : null,
@@ -570,7 +575,7 @@ async function crewDay(dayId, userId) {
   const rows = await debits.mark(rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)));
   const known = reader.seesMoney ? await money.sharesOf(day, rows) : null;
   const off = pilot.calledOff(day);
-  const homes = await Promise.all(rows.map((b, i) => crewHome(b, i, day, reader, { share: known?.shares.get(String(b.id)) })));
+  const homes = await Promise.all(rows.map((b, i) => crewHome(b, i, day, reader, { share: known?.shares.get(String(b.id)), paid: known?.payments.get(String(b.id)) })));
   const homeOf = new Map(homes.map((h) => [h.id, { ...h, state: require('./reported').asFinished(h.state) }]));
   const dates = [...new Set([day.service_date, ...rows.filter((b) => isCommitted(b) && b.status !== 'new_dates').map((b) => b.service_date)])].sort();
   const answers = day.proposed_dates ? rows.filter((b) => b.proposal?.id === day.proposed_dates.id) : [];
@@ -667,8 +672,9 @@ async function crewHomePage(bookingId, userId) {
   const [asked, done, problem] = await Promise.all([photos.signedUrls(booking.request_photo_paths), photos.signedUrls(booking.photo_paths), photos.signedUrls(booking.problem_photo_paths)]);
   await messages.markRead(booking, 'crew');
   await debits.mark([booking]);
-  const share = reader.seesMoney ? (await money.sharesOf(day, [booking])).shares.get(String(booking.id)) : null;
-  const [page, managerPhone] = await Promise.all([crewHome(booking, index, day, reader, { withPhotos: true, alone: true, share }), reader.onRoute ? store.managerPhone(day.business_user_id) : null]);
+  const known = reader.seesMoney ? await money.sharesOf(day, [booking]) : null;
+  const share = known?.shares.get(String(booking.id)) ?? null;
+  const [page, managerPhone] = await Promise.all([crewHome(booking, index, day, reader, { withPhotos: true, alone: true, share, paid: known?.payments.get(String(booking.id)) }), reader.onRoute ? store.managerPhone(day.business_user_id) : null]);
   Object.assign(page, packages.proofView(booking, day, events, done));
   if (reader.canEdit) {
     const minutes = lengths.saidFor(booking) ?? day.price_options?.find(option => option.id === booking.option_id)?.minutes;
