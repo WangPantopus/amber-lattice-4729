@@ -112,6 +112,8 @@ function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePc
  * stored it, the fee it took, in proportion). Where the business pays the card fee, its share follows what was paid:
  * round(fee × paid ÷ charged); where Pantopus pays the sale's fee, the business keeps paying only the tip's share,
  * round(fee × tip ÷ charged). Pantopus absorbs the rest.
+ * An order whose tax Pantopus collects gives the tax of a part back too, out of what is held (shared.heldOrderTax), and the card fee never comes
+ * out of the tax.
  */
 function repricedShare(payment) {
   const charged = payment.amount_total;
@@ -130,8 +132,9 @@ function repricedShare(payment) {
     }
     return priced;
   }
+  const held = shared.heldOrderTax(payment);
   const tip = Math.min(payment.tip_cents || 0, paidEnd);
-  const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
+  const tax = held ? held.heldCents : Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
   const { total: fulfillment } = shared.orderFulfillment(payment);
   const sent = Math.min(fulfillment, paidEnd - tip - tax);
   const saleEnd = paidEnd - tip - tax - sent;
@@ -148,9 +151,11 @@ function repricedShare(payment) {
   let businessCardFeeCents = 0;
   if (payment.metadata?.card_fee_by === 'business') businessCardFeeCents = Math.round((cardFee * paidEnd) / charged);
   else if (payment.metadata?.tip_card_fee_by === 'business' && tip > 0) businessCardFeeCents = Math.round((cardFee * tip) / charged);
-  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents;
+  if (held) businessCardFeeCents = Math.min(businessCardFeeCents, paidEnd - platformFeeCents - held.heldCents);
+  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents - (held ? held.heldCents : 0);
   if (toPayeeCents < 0) throw new Error('The re-priced share is below zero');
-  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents };
+  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents,
+    ...(held ? { taxEndCents: held.heldCents, withheldTaxCents: held.heldCents } : {}) };
 }
 
 function cardFeeOwedByBusiness(payment) {
