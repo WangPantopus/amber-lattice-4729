@@ -1297,7 +1297,7 @@ private fun DetailDock(
                     if (data.canBookAgain) {
                         DockPrimaryButton(
                             label = "Rebook",
-                            leadingIcon = PantopusIcon.RotateCcw,
+                            leadingIcon = PantopusIcon.RefreshCw,
                             onClick = onRebook,
                             modifier = Modifier.weight(1f).testTag(BookingDetailTags.REBOOK),
                         )
