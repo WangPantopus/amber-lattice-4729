@@ -216,6 +216,9 @@ function lineOfHold(day, booking) {
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
   if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
+  if (rules.unknownCard(booking)) {
+    return `We don't know yet whether ${sum} is held on ${label(booking)}. We're asking your bank what it did. Please don't try again yet. Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}.`;
+  }
   if (rules.waitsForBank(booking)) {
     return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
       + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
