@@ -565,7 +565,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. Left out by an older server. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
-  /** What the form for editing started from; it goes back with the save. Only for whoever may edit. Left out by an older server. */ form_version?: string; /** This server does `client_request_id` once, so the same press may be sent again. Left out by an older server. */ once_numbers?: boolean; /** As in the crew's list. */ tax_note?: string | null;
+  /** This server does `client_request_id` once, so the same press may be sent again. Left out by an older server. */ once_numbers?: boolean; /** As in the crew's list. */ tax_note?: string | null;
   can: { confirm_early: boolean; open: boolean; move: boolean; message_all: boolean; cancel: boolean; repeat: boolean; share: boolean }; cancel_text: string | null; past_customers: number; invitations_opened: number;
   paid_routes?: CrewDayPaidRoutes;
   /** Whether the crew is free on the rain date, read now. It is never held. */
