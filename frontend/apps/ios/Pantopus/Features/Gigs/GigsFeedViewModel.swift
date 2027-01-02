@@ -78,9 +78,14 @@ public final class GigsFeedViewModel {
     /// MyBids). The view clears it after the toast expires.
     public var toast: ToastMessage?
 
+    /// The button of the `toast` it was set with.
+    var draftToast: DraftToast?
+    /// A draft that was sent, got no answer, and may be there already: the person is asked before it goes out again.
+    var draftMaybeThere: String?
+
     /// P6c — true while a queued offline draft is being re-posted from
     /// the banner's "Post now" (disables the button against double-taps).
-    public private(set) var isPostingDraft = false
+    public internal(set) var isPostingDraft = false
 
     /// Flat-list pagination — true while the next page is in flight.
     /// Drives the list's loading-more footer.
@@ -102,13 +107,13 @@ public final class GigsFeedViewModel {
         isReadToTheEnd && supportTrainsNotice == nil && loadedTrains.count < Self.supportTrainsPageSize
     }
 
-    private let api: APIClient
+    let api: APIClient
     private let latitude: Double?
     private let longitude: Double?
     private let location: any LocationProviding
     private let currentUserId: @MainActor () -> String?
     private let gigEventsProvider: @MainActor () -> AsyncStream<GigNewEvent>
-    private let draftQueue: any GigDraftQueueing
+    let draftQueue: any GigDraftQueueing
     private let widgetStore: any WidgetSnapshotStoring
     private let isOnlineProvider: @MainActor () -> Bool
     private var loadedItems: [GigDTO] = []
@@ -275,38 +280,6 @@ public final class GigsFeedViewModel {
         pendingDraftCount > 0 && isOnlineProvider()
     }
 
-    /// "Post now" — replay the oldest draft through the same magic-post
-    /// path the composer uses. Success removes it (+ refreshes the feed
-    /// so the new task shows); failure keeps it queued.
-    public func postPendingDraft() async {
-        guard !isPostingDraft, let draft = draftQueue.drafts.first else { return }
-        guard let body = GigMagicPostBuilder.body(from: draft.form) else {
-            // A "Save draft" stash can be mid-wizard incomplete — it
-            // can't ride magic-post until the composer finishes it.
-            toast = ToastMessage(
-                text: "That draft is missing details — finish it in Post a task.",
-                kind: .error
-            )
-            return
-        }
-        isPostingDraft = true
-        defer { isPostingDraft = false }
-        do {
-            _ = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api, as: MagicPostResponse.self)
-            draftQueue.remove(id: draft.id)
-            toast = ToastMessage(text: "Draft posted", kind: .success)
-            await fetch()
-        } catch {
-            // A refusal says what to fix (a card that expired since); the draft stays either way.
-            var refusal: String?
-            switch error as? APIError {
-            case .clientError, .forbidden: refusal = (error as? APIError)?.errorDescription
-            default: break
-            }
-            toast = ToastMessage(text: refusal ?? "Couldn't post your draft — it's still saved.", kind: .error)
-        }
-    }
-
     /// "Discard" — drop the oldest pending draft.
     public func discardPendingDraft() {
         guard let draft = draftQueue.drafts.first else { return }
@@ -356,7 +329,7 @@ public final class GigsFeedViewModel {
 
     // MARK: - Fetch
 
-    private func fetch() async {
+    func fetch() async {
         fetchGeneration += 1
         let generation = fetchGeneration
         isLoading = true
