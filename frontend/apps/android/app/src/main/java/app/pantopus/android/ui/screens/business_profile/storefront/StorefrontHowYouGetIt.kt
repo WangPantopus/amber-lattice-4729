@@ -162,7 +162,7 @@ private fun FreeDelivery(said: BagFulfillmentDto) {
             PantopusIconImage(icon = PantopusIcon.CheckCircle, contentDescription = null, size = 16.dp, tint = palette.up)
             Text(
                 if (shipped) {
-                    "Free shipping: your items are ${MoneyText.money(said.eligibleCents ?: from)}"
+                    "Free shipping: your items are ${MoneyText.money(from)} or more"
                 } else {
                     "Free delivery: your items are ${MoneyText.money(from)} or more"
                 },
