@@ -86,7 +86,8 @@ async function shippedItems({ businessUserId, read, rows }) {
     const big = item.big_item_cents > 0 ? `${text(item.big_item_cents)} more for each, as a big item` : null;
     return { ...cost, text: [leaves, big, ...rest].filter(Boolean).join(' \u00b7 ') };
   };
-  return Object.assign(say, { shop: line('Shipping', cost, [leaves, ...rest]) });
+  const bigOnes = rows.some((item) => goes(item) && item.big_item_cents > 0) && 'Big items cost more';
+  return Object.assign(say, { shop: line('Shipping', cost, [leaves, ...rest, bigOnes]) });
 }
 
 /**
