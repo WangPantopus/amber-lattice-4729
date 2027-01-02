@@ -417,6 +417,7 @@ async function waitingFor(businessUserId) {
   // For each offer of its own that still runs: how many homes of that street and around it really fit it (./fits.js).
   const [works, inPool] = [await offersOf.worksFor([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), await paidRoutes.view('crew')), pool().takesPart(businessUserId)];
   const groupOf = await require('./tripGroups').forCrew([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), new Map(everyone.map((r) => [String(r.id), r])));
+  const aheadOf = await require('./yesAhead').forCrew([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), new Map(everyone.map((r) => [String(r.id), r])));
   const answered = await offersOf.answeredByOthers(everyone, businessUserId, offers);
   const fitting = await offersOf.fitting([...offers.values()].flat().filter((o) => String(o.business_user_id) === String(businessUserId)), everyone, rows, keys);
   return [...named.data.map((request) => [{ request, meters: null }]), ...byStreet(open).slice(0, 30), ...beside.map((one) => [one])].map((street) => {
@@ -432,7 +433,7 @@ async function waitingFor(businessUserId) {
     const running = own_.filter(offersOf.isLive);
     const mine = running[running.length - 1] || own_[own_.length - 1] || null;
     const placeFor = (o) => asked.find((one) => one.id === o.request_id) || street[0].request;
-    const seen = (o) => ({ ...offersOf.forItsCrew(o, placeFor(o), { answered: answered.get(String(o.request_id)) }), fits_text: fitting.get(String(o.id)) || null, ...(works.get(String(o.id)) || {}), ...(require('./tripGroups').isOn() ? { group: null } : {}), ...(groupOf.get(String(o.id)) || {}) });
+    const seen = (o) => ({ ...offersOf.forItsCrew(o, placeFor(o), { answered: answered.get(String(o.request_id)) }), fits_text: fitting.get(String(o.id)) || null, ...(works.get(String(o.id)) || {}), ...(require('./tripGroups').isOn() ? { group: null } : {}), ...(groupOf.get(String(o.id)) || {}), ...(aheadOf.get(String(o.id)) || {}) });
     const live = theirs.filter(offersOf.isLive);
     const months = [...new Set(asked.flatMap((o) => o.request_months || []))];
     const notes = [...new Set(asked.map((o) => rules.withoutContact(o.request_note)).filter(Boolean))].join('\u201D \u201C') || null;
