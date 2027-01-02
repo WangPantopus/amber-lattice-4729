@@ -384,6 +384,12 @@ val NetworkError.crewDayField: String?
 val NetworkError.crewDayNext: String?
     get() = crewDayBody()?.takeUnless { it.isNull("next") }?.optString("next")?.takeIf { it.isNotBlank() }
 
+/** From the refusal of a card that came after the visit was paid: which payment went through, in the server's words. */
+val NetworkError.crewDayFirstPayment: String?
+    get() =
+        crewDayBody()?.optJSONObject("first_payment")
+            ?.takeUnless { it.isNull("text") }?.optString("text")?.takeIf { it.isNotBlank() }
+
 /** What a refusal says of the tap with a number. */
 private val NetworkError.crewDayTry: CrewDayTryDto?
     get() =

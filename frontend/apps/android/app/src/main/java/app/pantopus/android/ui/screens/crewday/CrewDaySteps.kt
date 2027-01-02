@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What a Crew Day page shows: a skeleton, why it can't be read, or what the server says now. */
@@ -109,7 +110,13 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun hide() {
         if (accessLost) return
         shown = ++asked
+        exits++
         _state.value = CrewDayUiState.Loading
+    }
+
+    /** Takes a part off the page that this person may not see any more, also while nothing else may change it. */
+    protected fun without(part: (T) -> T) {
+        _state.update { now -> (now as? CrewDayUiState.Loaded)?.let { CrewDayUiState.Loaded(part(it.data)) } ?: now }
     }
 
     fun load() {

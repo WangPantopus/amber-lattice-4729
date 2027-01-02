@@ -59,6 +59,11 @@ class CrewDayResultsViewModel
         override val leavesWhenClosed: Boolean get() = true
 
         override fun hasLeft() {
+            forget()
+            loss.tell(businessId)
+        }
+
+        private fun forget() {
             seasons = null
             guests = null
         }
@@ -66,9 +71,9 @@ class CrewDayResultsViewModel
         init {
             viewModelScope.launch {
                 loss.refused.collect { refused ->
-                    if (refused != businessId) return@collect
+                    if (refused != businessId || state.value.loaded == null) return@collect
                     hide()
-                    hasLeft()
+                    forget()
                     refresh(quiet = false)
                 }
             }
@@ -77,6 +82,8 @@ class CrewDayResultsViewModel
         override suspend fun read(): NetworkResult<CrewDayResultsUi> {
             readSeasons()
             guests = repository.guestRatings(businessId).orKept(guests)
+            // Refused alone they go at once, also while costs are typed.
+            if (guests == null) without { it.copy(guests = null) }
             val list =
                 when (val result = repository.results(businessId, null)) {
                     is NetworkResult.Success -> result.data
@@ -130,7 +137,7 @@ class CrewDayResultsViewModel
                     is NetworkResult.Success -> {
                         val had = now.days.map { it.id }.toSet()
                         val more = result.data.days.filter { it.id !in had }
-                        NetworkResult.Success(now.copy(days = now.days + more, next = result.data.nextBefore))
+                        NetworkResult.Success(now.copy(days = now.days + more, next = result.data.nextBefore, guests = guests))
                     }
                     is NetworkResult.Failure -> result
                 }
@@ -159,7 +166,7 @@ class CrewDayResultsViewModel
                     is NetworkResult.Success -> {
                         // What a day cost is in its season too.
                         if (key == SAVE) readSeasons()
-                        NetworkResult.Success(now.with(result.data).copy(seasons = seasons))
+                        NetworkResult.Success(now.with(result.data).copy(seasons = seasons, guests = guests))
                     }
                     is NetworkResult.Failure -> result
                 }

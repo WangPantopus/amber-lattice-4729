@@ -1,8 +1,9 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
-import androidx.lifecycle.SavedStateHandle
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
+import app.pantopus.android.data.crewday.CrewDayBankNote
+import app.pantopus.android.data.crewday.CrewDayBankWord
 import app.pantopus.android.data.crewday.CrewDayPayNote
 import app.pantopus.android.data.crewday.CrewDayPayNotes
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,65 +11,113 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The bank's page closed with a yes, and the word about it, which took no number, hasn't ended it. [about]: the server's code for the card,
- * [cents] the sum it was asked for. [answered]: the server did answer, and the visit still waits for that card. [text]: its own sentence, where it
- * refused; only in memory.
+ * The bank's page has closed, or the app went away behind it, and the visit hasn't moved on. [about]: the server's code for the card, [cents] the
+ * sum the bank was asked for. [text]: the server's own sentence, where it refused; only in memory.
  */
 internal data class CrewDayApproved(
     val about: String,
     val cents: Int,
-    val answered: Boolean = false,
+    val word: CrewDayBankWord,
     val text: String? = null,
-)
+) {
+    /** The bank is known to have said yes. */
+    val sure: Boolean get() = word == CrewDayBankWord.Yes || word == CrewDayBankWord.Heard
+
+    /** Looked at since, so that it can be finished on a press. */
+    val seen: Boolean get() = word != CrewDayBankWord.Unheard
+
+    /** Nothing about it is on its way or lost: another card may stand beside it. */
+    val answered: Boolean get() = word == CrewDayBankWord.Maybe || word == CrewDayBankWord.Heard
+}
 
 /**
- * What the bank's own page was opened for: whose tap, by which note, and for which card. [kept] also over a restart. Another view may have
- * closed that tap meanwhile and begun another one, or another person may be signed in: then what the bank says is none of theirs.
+ * What the bank's own page was opened for, and what came of it. On the disk beside the taps, so that it outlives Back and a closed app, and
+ * goes at sign-out. Its word to the server can take the payment or hold the card: after the one check when that page closes with a yes, it only
+ * goes out on a press that says so.
  */
 internal class CrewDayBankPage(
-    private val kept: SavedStateHandle,
     private val notes: CrewDayPayNotes,
     private val visitId: String,
 ) {
-    val isOpen: Boolean get() = kept.get<Boolean>(OPEN) == true
+    private val kept: CrewDayBankNote? get() = notes.bank(visitId)
+
+    /** This very page opened it. */
+    private var here = false
+
+    /** Open on this phone right now. */
+    val isOpen: Boolean get() = notes.isAtBank(visitId)
 
     /** The server's code for the card. */
-    val about: String? get() = kept[ABOUT]
+    val about: String? get() = kept?.about
 
     /** The note it was opened for, as it was then; null where the server takes no number. */
     val opening: CrewDayPayNote?
-        get() {
-            val who = kept.get<String>(WHO) ?: return null
-            return kept.get<String>(NOTE)?.let { CrewDayPayNote(who, CrewDayPayTap.Check.name, it, numbered = true, about = about) }
-        }
+        get() = kept?.let { was -> was.noteId?.let { CrewDayPayNote(was.accountId, CrewDayPayTap.Check.name, it, numbered = true, about = was.about) } }
 
     /** That very note, where it still stands. */
     val own: CrewDayPayNote? get() = notes.of(visitId)?.takeIf { it.isSame(opening) && it.about == about }
 
     /** The same person, and no tap at all is noted. */
-    val nothingStands: Boolean get() = kept.get<String>(WHO).let { it != null && it == notes.person() } && notes.of(visitId) == null
+    val nothingStands: Boolean get() = kept != null && notes.of(visitId) == null
 
     private val _approved = MutableStateFlow(restored())
     val approved: StateFlow<CrewDayApproved?> = _approved.asStateFlow()
 
-    private fun restored(): CrewDayApproved? {
-        val code = about ?: return null
-        val cents = kept.get<Int>(CENTS) ?: return null
-        return kept.get<Boolean>(ANSWERED)?.let { CrewDayApproved(code, cents, it) }
+    /** Without a code or a sum nobody can tell what it was for. */
+    private fun CrewDayBankNote.shown(text: String? = null): CrewDayApproved? {
+        val (code, sum) = (about ?: return null) to (cents ?: return null)
+        return if (word == CrewDayBankWord.Open) null else CrewDayApproved(code, sum, word, text)
     }
 
-    /** The bank said yes, and its word goes out or went out. Without a code or a sum nobody could tell later what it was for. */
+    private fun restored(): CrewDayApproved? = kept?.shown()
+
+    /** What another page of this visit has learned meanwhile. */
+    fun catchUp() {
+        val now = restored()
+        if (now?.word != _approved.value?.word || now?.about != _approved.value?.about) _approved.value = now
+    }
+
     fun said(
-        answered: Boolean,
+        word: CrewDayBankWord,
         text: String? = null,
+        noteId: String? = kept?.noteId,
     ) {
-        kept[ANSWERED] = answered
-        _approved.value = restored()?.copy(text = text)
+        val now = kept?.copy(word = word, noteId = noteId) ?: return
+        val shown = now.shown(text) ?: return settled()
+        notes.keepBank(visitId, now)
+        _approved.value = shown
+    }
+
+    /** It goes out now, by the number in [note]. Until its answer is there nothing else is offered beside it, also after a restart. */
+    fun sent(note: CrewDayPayNote?) {
+        val sure = _approved.value?.sure == true
+        said(if (sure) CrewDayBankWord.Yes else CrewDayBankWord.MaybeSent, noteId = note?.id)
+    }
+
+    /** The server answered, and still asks for that card. */
+    fun heard(text: String? = null) = said(if (_approved.value?.sure == true) CrewDayBankWord.Heard else CrewDayBankWord.Maybe, text)
+
+    /** The app went away behind the bank's page, and nobody heard what the bank said. True: just found out. */
+    fun cutOff(): Boolean {
+        if (isOpen || kept?.word != CrewDayBankWord.Open) return false
+        said(CrewDayBankWord.Unheard)
+        return true
+    }
+
+    /** The server has closed the number in [note] before the word arrived, so a new one may follow: on a press. */
+    fun neverArrived(note: CrewDayPayNote) {
+        val was = kept?.takeIf { it.noteId == note.id && !isOpen } ?: return
+        if (was.word == CrewDayBankWord.Open || was.word == CrewDayBankWord.Unheard) said(CrewDayBankWord.Maybe)
+    }
+
+    /** Read anew on a press, and the visit still asks for it. */
+    fun lookedAt() {
+        if (_approved.value?.seen == false) said(CrewDayBankWord.Maybe)
     }
 
     /** Its word has ended, or the visit doesn't wait for that card any more. */
     fun settled() {
-        kept[ANSWERED] = null
+        notes.forgetBank(visitId)
         _approved.value = null
     }
 
@@ -78,24 +127,32 @@ internal class CrewDayBankPage(
 
     /** Somebody else is signed in: what the bank said is none of theirs. */
     fun followPerson(person: String?) {
-        if (person != null && person != kept.get<String>(WHO)) settled()
+        if (person != null && kept == null) _approved.value = null
     }
 
+    /** False: it couldn't be written down, so the page may not open. */
     fun opened(
         note: CrewDayPayNote?,
         about: String?,
         cents: Int?,
-    ) {
+    ): Boolean {
         settled()
-        kept[CENTS] = cents
-        kept[OPEN] = true
-        kept[NOTE] = note?.id
-        kept[WHO] = notes.person()
-        kept[ABOUT] = about
+        val who = notes.person() ?: return false
+        here = true
+        notes.goesToBank(visitId)
+        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open))) return true
+        closed()
+        return false
     }
 
     fun closed() {
-        kept[OPEN] = false
+        here = false
+        notes.leftBank(visitId)
+    }
+
+    /** The visit's page is gone, and with it whoever would hear the bank. */
+    fun gone() {
+        if (here) closed()
     }
 
     /**
@@ -115,14 +172,5 @@ internal class CrewDayBankPage(
         if (ask.who != notes.person()) return false
         val note = ask.note ?: return notes.of(visitId) == null
         return note.isSame(notes.of(visitId))
-    }
-
-    private companion object {
-        const val OPEN = "crewDay.card.atBank"
-        const val NOTE = "crewDay.card.bankNote"
-        const val WHO = "crewDay.card.bankWho"
-        const val ABOUT = "crewDay.card.bankFor"
-        const val CENTS = "crewDay.card.bankCents"
-        const val ANSWERED = "crewDay.card.bankAnswered"
     }
 }

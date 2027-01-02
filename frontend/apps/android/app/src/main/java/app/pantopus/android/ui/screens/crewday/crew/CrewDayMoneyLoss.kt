@@ -6,7 +6,11 @@ import kotlinx.coroutines.flow.asSharedFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** One page with money was refused: the pages with money under it may not be this person's any more either, also without signal. */
+/**
+ * One page with money was refused: the others that stand open under it may not be this person's any more either, also without signal. A statement
+ * and the results can lie on each other in any order, so each tells it and each hears it, but only while it shows something: one that is
+ * empty already has nothing to lose, and the two would ask each other forever. The season plan empties itself whenever another page covers it.
+ */
 @Singleton
 class CrewDayMoneyLoss
     @Inject

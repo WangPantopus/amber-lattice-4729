@@ -72,7 +72,46 @@ internal fun CrewDayPayNote.isOver(answer: NetworkResult<CrewDayVisitResponse>):
     when {
         strictCard -> ofMine(answer)?.completeCardResult == true
         tryId != null -> ofMine(answer)?.known == true
-        else -> answer !is NetworkResult.Failure || !answer.error.gotNoAnswer
+        answer !is NetworkResult.Failure -> true
+        // Too busy or too slow to look at it is no answer to a payment either.
+        isPlainPay -> !answer.error.missingCardReply
+        else -> !answer.error.gotNoAnswer
+    }
+
+private val CrewDayPayNote.tap: CrewDayPayTap? get() = CrewDayPayTap.entries.firstOrNull { it.name == kind }
+
+/** A payment of finished work that went out without a number. */
+internal val CrewDayPayNote.isPlainPay: Boolean get() = tryId == null && (tap == CrewDayPayTap.Pay || tap == CrewDayPayTap.Card)
+
+/** Without a number, and it may have taken the payment: only the server's word on the visit ends it, never a press. */
+internal val CrewDayPayNote.waitsForWord: Boolean get() = tryId == null && tap in PAYS
+
+private val PAYS = setOf(CrewDayPayTap.Pay, CrewDayPayTap.Card, CrewDayPayTap.LooksGood, CrewDayPayTap.Settle, CrewDayPayTap.Extra)
+
+/**
+ * Whether this visit, read after the tap in [note] was over on its way, says that nothing of it is left. That a failed payment is asked for again,
+ * or that its button is there, never says it: only that no payment is open, or that the bank still waits for the home to approve this very one,
+ * which the same "Pay" finishes.
+ */
+internal fun CrewDayVisitDto.endsPlain(note: CrewDayPayNote): Boolean {
+    val tap = note.tap
+    return when {
+        note.tryId != null || tap == null -> false
+        noPaymentOpen == true -> true
+        status == "payment_failed" -> note.isPlainPay && paymentNeedsApproval == true && pay != null
+        else -> !offers(tap)
+    }
+}
+
+private fun CrewDayVisitDto.offers(tap: CrewDayPayTap): Boolean =
+    when (tap) {
+        CrewDayPayTap.Pay, CrewDayPayTap.Card -> pay != null || waitsForCard
+        CrewDayPayTap.LooksGood -> actions.any { it.key == "looks_good" }
+        CrewDayPayTap.Settle -> problem?.can?.answer == true
+        CrewDayPayTap.Extra -> actions.any { it.key == "approve_extra" }
+        CrewDayPayTap.AskAnswer -> asks.any { it.holdsCard }
+        CrewDayPayTap.NewDate -> actions.any { it.key == "pick_date" }
+        CrewDayPayTap.Check -> offersPaying
     }
 
 internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
@@ -134,8 +173,8 @@ internal val CrewDayVisitDto.holdsAhead: Boolean get() = status != "payment_fail
  */
 internal fun CrewDayVisitDto.sumToFinish(approved: CrewDayApproved): Int? = if (holdsAhead) approved.cents else pay?.totalCents
 
-/** A hold whose word got no answer may stand already: then no other card is offered beside it. */
-internal fun CrewDayVisitDto.finishesAlone(approved: CrewDayApproved): Boolean = holdsAhead && !approved.answered
+/** A word that got no answer may have taken the payment or held the card already: then no other card is offered beside it. */
+internal fun CrewDayVisitDto.finishesAlone(approved: CrewDayApproved): Boolean = !approved.answered && sumToFinish(approved) != null
 
 /** Everything an approval of the bank came with: the card's code and sum, the sums agreed and waiting, and extra work. Null: never the same. */
 internal fun CrewDayVisitDto.approvalTerms(): List<Any?>? {
