@@ -18,6 +18,11 @@ anything Pantopus can do, in the chat, with links, photos and videos shown prope
 - A request's card names who asks, says "Needs your answer" to the one whose turn it is, and ends in words that fit the
   question ("Ben can help", "Agreed"). Nothing in the + menu goes on the first tap: a list has a Send button on each row,
   and a request says what the other person gets.
+- A business, its booking page or a person can go with why: the sender's own words (up to 300 characters), and "Maria had a
+  finished job with them" when the sender ticks it and the server finds a job that is finished and paid. The message keeps the
+  words and a yes, never which job, when, where or what it cost. Both are on the card only: not in the chat list, notifications
+  or search, and not for a reader with a block between them and the sender. Deleting the message removes them. No review,
+  reward or place in a list comes of it.
 - Both people must be connected, checked on the server. A person and a business may use the chat they already have. Group and
   task chats take things from anyone in them. Tasks and listings can go to anyone, as they always could.
 
@@ -28,13 +33,13 @@ anything Pantopus can do, in the chat, with links, photos and videos shown prope
 | Pulse post | yes | | who may read the post |
 | Moment | yes | | who may watch it, while it lasts |
 | Plan | yes | invite to a plan; "I'm in" or "Can't make it" on the card | who the plan is shown to |
-| Business, its items | yes | a recommendation | anyone, while published, with no block |
+| Business, its items | yes, a business also with why | a recommendation | anyone, while published, with no block |
 | Quote, invoice, money request | their own cards | a quote, money | the two sides |
 | Order, booking | to the business it is with | a time that suits both | the two sides |
 | Booking page, time poll | yes | | anyone with the link |
 | Support Train | yes | | anyone, while published, with no block |
 | Task, listing | yes, behind their launch flags | help | anyone, with no block |
-| Person, Beacon | yes | | anyone, with no block |
+| Person, Beacon | yes, a person also with why | | a person: who may open their profile; a Beacon: anyone, with no block |
 | Around you story | by its link | | anyone |
 | Household | an invitation only | join my household | the two people |
 | One job at home, once (the bins) | | only from Your week, after the asker's tap there; closed at a stated time | the two people |

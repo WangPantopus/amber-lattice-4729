@@ -15,9 +15,10 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const registerHomeTaskMediaRoutes = require('./homeTaskMediaRoutes');
 const { S3_BUCKET } = require('../config/aws');
 const verifyToken = require('../middleware/verifyToken');
+const optionalAuth = require('../middleware/optionalAuth');
 const logger = require('../utils/logger');
 const s3 = require('../services/s3Service');
-const { getGigOwnerAccess } = require('../services/gigSides');
+const { getGigOwnerAccess, gigForViewer } = require('../services/gigSides');
 const { minorRefusal } = require('../services/gigEligibility');
 // Letters' enclosures are kept privately (Mail tab, SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
@@ -692,25 +693,22 @@ const GIG_MEDIA_COLUMNS = 'id, gig_id, file_url, file_key, file_name, file_type,
 
 /**
  * GET /api/upload/gig-media/:gigId
- * Get all media for a gig. Answered as the task itself is (GET /api/gigs/:id): to anyone, for a task that exists.
+ * Get all media for a gig. Answered as the task itself is (GET /api/gigs/:id): to whoever may open the task.
  */
-router.get('/gig-media/:gigId', async (req, res) => {
+router.get('/gig-media/:gigId', optionalAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
   try {
     const { gigId } = req.params;
     // One read: the task with its media embedded, so a task that doesn't exist answers 404 as its page does.
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .select(`id, media:GigMedia(${GIG_MEDIA_COLUMNS})`)
-      .eq('id', gigId)
-      .order('display_order', { referencedTable: 'media', ascending: true })
-      .maybeSingle();
+    const { data: gig, error } = await gigForViewer(
+      gigId, `id, user_id, accepted_by, media:GigMedia(${GIG_MEDIA_COLUMNS})`, req.user?.id || null);
 
     // An id that isn't a UUID is "not found", as on the task page; a failed read is not.
     if (error && error.code !== '22P02') {
       return res.status(500).json({ error: 'Failed to fetch gig media' });
     }
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
-    const media = (gig.media || []).map(({ file_key: fileKey, ...row }) => ({
+    const media = (gig.media || []).sort((a, b) => a.display_order - b.display_order).map(({ file_key: fileKey, ...row }) => ({
       ...row,
       file_url: resolveStoredMediaUrl(row.file_url, fileKey),
       thumbnail_url: row.thumbnail_url
@@ -1018,11 +1016,7 @@ router.post('/chat-media/:roomId', verifyToken, chatUploadLimiter, authorizeChat
 async function authorizeGigQuestionUpload(req, res, next) {
   try {
     const userId = req.user.id;
-    const { data: gig, error: gigErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, status')
-      .eq('id', req.params.gigId)
-      .maybeSingle();
+    const { data: gig, error: gigErr } = await gigForViewer(req.params.gigId, 'id, user_id, accepted_by, status', userId);
     if (gigErr) return res.status(503).json({ error: 'Question uploads are temporarily unavailable. Please retry.' });
     if (!gig) return res.status(404).json({ error: 'Gig not found' });
     const [blocked, canAct] = await Promise.all([

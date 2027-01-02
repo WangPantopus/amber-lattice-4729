@@ -145,6 +145,7 @@ const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
 const { sweep: gigNewTimes } = require('../services/gigNewTime');
+const { sweep: gigCases } = require('../services/gigCases');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -1042,8 +1043,8 @@ function startJobs(options = {}) {
 
   // ─── Task endings ───
   // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
-  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
-  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them, or a case is late.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes(), gigCases()])), {
     scheduled: true,
     timezone: 'UTC',
   });

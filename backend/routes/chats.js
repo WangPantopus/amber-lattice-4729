@@ -1026,6 +1026,8 @@ function serializeChatMessageForViewer(message, options = {}) {
   const card = safe.id ? options.cards?.get(safe.id) : null;
   return {
     ...safe,
+    // What someone wrote with a recommendation is on its card, for who may read it (services/chatItems/recommend.js).
+    ...(safe.metadata === undefined ? {} : { metadata: chatItems.withoutWords(safe.metadata) }),
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
     message: toThem ?? safe.message ?? bodyText,
     message_text: bodyText,
@@ -2960,7 +2962,7 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     const { data: message, error: messageErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
+      .select('id, user_id, actor_user_id, room_id, deleted, attachments, metadata, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
       .eq('id', messageId)
       .maybeSingle();
 
@@ -2996,13 +2998,21 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
       return res.json({ message: 'Message deleted successfully' });
     }
 
-    const { data: deletedMessage, error: softDeleteErr } = await supabaseAdmin
+    // What they wrote with a recommendation goes at once, and isn't kept with the deleted message.
+    const kept = chatItems.withoutWords(message.metadata);
+    const softDelete = (changes) => supabaseAdmin
       .from('ChatMessage')
       .update({
         deleted: true,
-        deleted_at: new Date().toISOString()
+        deleted_at: new Date().toISOString(),
+        ...changes
       })
       .eq('id', messageId).select('sync_version').single();
+    let { data: deletedMessage, error: softDeleteErr } = await softDelete(kept === message.metadata ? {} : { metadata: kept });
+    // A chat that has closed takes no change to what a message says, only the delete itself. Nobody is served it after that.
+    if (softDeleteErr?.code === 'PT403' && kept !== message.metadata) {
+      ({ data: deletedMessage, error: softDeleteErr } = await softDelete({}));
+    }
 
     if (softDeleteErr) {
       logger.error('Chat message soft-delete failed', { requestId: req.requestId, userId: req.user?.id, messageId, error: softDeleteErr.message });
