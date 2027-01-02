@@ -299,7 +299,7 @@ async function householdPage(booking, given = null, who = null) {
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
   // Nothing to pay with is offered while nobody knows: an app that was signed out, or on a second phone, has no note of a tap whose answer got lost.
-  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
+  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null && !again.backFirst(booking), openNow === 'approved']; // eslint-disable-line no-param-reassign
   // Paid in parts: which card paid what, as its button said it before.
   const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
   const state = words.household(booking, day, crewName, { closing: !open, paid });
@@ -366,7 +366,7 @@ function payView(booking) {
 /** A visit in a list: Your Crew Days and Today. */
 function visitCard(booking, day, facts, routes) {
   // A list asks no bank. What the record alone leaves open is enough to offer nothing to pay with here; the visit's own page asks.
-  if (booking.status === 'payment_failed' && booking.problem_status !== 'open' && again.unfinished(booking)) booking.payment_unknown = true; // eslint-disable-line no-param-reassign
+  if (booking.status === 'payment_failed' && booking.problem_status !== 'open' && again.unfinished(booking) && !again.backFirst(booking)) booking.payment_unknown = true; // eslint-disable-line no-param-reassign
   const paid = pilot.within(routes, 'household', day, booking);
   const state = words.household(booking, day, facts?.name || 'The crew', { paid, closing: !bookings.isTaking(day) && !walkUp.applies(day) });
   return { id: booking.id, title: day.title, service: day.service, service_label: serviceLabel(day.service), crew_name: facts?.name || null, visit_text: words.visitText(booking, false),

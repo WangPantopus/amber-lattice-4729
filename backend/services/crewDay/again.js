@@ -47,10 +47,13 @@ const gaveBack = (b) => Boolean(b?.proposal?.gave_back);
 /** No money of this visit was ever taken, and nothing of it is unknown: only of such visits anybody may read that nobody was charged. */
 const untouched = (b) => !['paid', 'refunded'].includes(b.status) && !unfinished(b) && !bankTook(b) && !gaveBack(b) && !rules.extraHolds(b).some((hold) => hold.paid);
 const BACK = 'The money that your bank took for this visit went back. Your bank can take a few days to show it.';
+/** What was paid for extra work and is back, in cents: `gave_back.extras`, by its bill (./money.js, toldBack). */
+const extrasBack = (b) => Object.values(b?.proposal?.gave_back?.extras || {}).reduce((sum, cents) => sum + cents, 0);
+const backText = (b) => (extrasBack(b) ? `${m(extrasBack(b))} was charged for extra work and went back to you. Your bank can take a few days to show it.` : BACK);
 /** The visit couldn't be read again after its hold was let go (./bookings.js, readAfter). */
 const UNREAD = 'We couldn\'t see yet what your bank did with the hold on your card. Your visit\'s page shows it as soon as we know.';
 /** What a visit that ended says of money. */
-const owes = (b) => (b.unread ? UNREAD : tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${BACK}` : 'You owe nothing.');
+const owes = (b) => (b.unread ? UNREAD : tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${backText(b)}` : 'You owe nothing.');
 
 // Words that say that no money moved, or that none will: a sentence of their own up to its full stop, or the end of another one.
 /**
@@ -95,9 +98,9 @@ function checked(b, text, who) {
   const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
   const left = took || b.unread ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
   if (left === text || who === 'crew') return left;
-  const said = b.unread ? left.includes(UNREAD) : took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(BACK);
+  const said = b.unread ? left.includes(UNREAD) : took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(backText(b));
   if (said) return left;
-  const fact = who === 'short' ? SHORT[took ? 'took' : asksBank(b) || b.unread ? 'asks' : 'back'] : b.unread ? UNREAD : took ? (tookEarly(b) ? tookText(b) : tookInCase(b)) : asksBank(b) ? nothing(b) : BACK;
+  const fact = who === 'short' ? SHORT[took ? 'took' : asksBank(b) || b.unread ? 'asks' : 'back'] : b.unread ? UNREAD : took ? (tookEarly(b) ? tookText(b) : tookInCase(b)) : asksBank(b) ? nothing(b) : backText(b);
   return `${left} ${fact}`.trim();
 }
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
@@ -153,6 +156,8 @@ const paidExtras = (b) => rules.extraHolds(b).filter((hold) => hold.paid);
 const centsOf = (holds) => holds.reduce((sum, hold) => sum + hold.amount_cents, 0);
 /** Paid extra work that a lower price gives back: `pay.gives_back`, its bills, written with that price. Not one whose bank has refused that for good (`pay.stays`, ./money.js, letGo). Nothing else sends it back. */
 const goesBack = (b) => paidExtras(b).filter((hold) => (payOf(b)?.gives_back || []).includes(hold.invoice_id) && !(payOf(b)?.stays || []).includes(hold.invoice_id));
+/** Its home's yes, or only a new price, waits for nothing but that: no card was asked since that price, so no payment of it is unknown. */
+const backFirst = (b) => goesBack(b).length > 0 && payOf(b)?.unasked === true && !unfinished({ ...b, proposal: withPay(b, { approved: null }) });
 /** What of it stays paid at this price, in cents. A new lower price gives back all but what its bank has refused. */
 const staysPaid = (b, total = b.price_cents) => centsOf(total === b.price_cents ? paidExtras(b).filter((hold) => !goesBack(b).includes(hold)) : paidExtras(b).filter((hold) => (payOf(b)?.stays || []).includes(hold.invoice_id)));
 // A card can't be charged less.
@@ -244,7 +249,7 @@ const OFFER_WAITS = `${SILENT} You can accept this offer once we know. It stays 
 const apart = (b) => b.price_cents - rules.dueCents(b);
 /** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
 const CARD_ASKED = 'Being checked';
-const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, ${rules.ENDED.includes(b.status) ? 'and it goes back to you.' : 'and nothing else.'}` : gaveBack(b) ? BACK : 'Nothing was charged.');
+const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work${rules.ENDED.includes(b.status) ? ', and it goes back to you.' : gaveBack(b) ? '.' : ', and nothing else.'}${gaveBack(b) ? ` ${extrasBack(b) ? `${m(extrasBack(b))} went back to you already.` : BACK}` : ''}` : gaveBack(b) ? backText(b) : 'Nothing was charged.');
 
 /** What its card is asked for at this price, once all that goes back is back. */
 const dueFor = (b, total) => total - staysPaid(b, total);
@@ -336,4 +341,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LEAST, dueNow, dueFor, goesBack, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LEAST, dueNow, dueFor, goesBack, backFirst, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

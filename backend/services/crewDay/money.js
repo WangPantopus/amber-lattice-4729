@@ -912,6 +912,9 @@ async function letGo(booking) {
     // An extra already charged (the visit's own card was refused after it) is given back in full, once.
     const end = async (invoiceId) => {
       const paid = await closeInvoice(invoiceId);
+      const payment = paid?.payment_id ? await rail().readPayment(paid.payment_id) : null;
+      // All of it is back already, by a dispute that its home won for one: no refund is asked for, it would never go out.
+      if (payment && (payment.refunded_amount || 0) >= payment.amount_total) return;
       if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: backId(paid.id), description: 'Crew Day extra work given back' });
     };
     /* eslint-disable no-await-in-loop -- a few, one after the other */
@@ -967,8 +970,6 @@ async function refusedForGood(invoiceId) {
   if (error) throw store.unavailable('extra_back', error);
   return ['failed', 'canceled'].includes(data?.status);
 }
-/** Told once, whoever finds it: the visit names that payment no longer. */
-const toldBack = (booking, invoiceId, cents) => store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${invoiceId}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: cents, total_cents: cents }, visibleTo: 'both' });
 /** Written on the visit as it is now, again when something else was written in between. `change` answers null to leave it. */
 async function writeOn(bookingId, change) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -982,6 +983,16 @@ async function writeOn(bookingId, change) {
   }
   throw store.unavailable('visit_write', new Error('it kept changing'));
 }
+/** Told once, whoever finds it: the visit names that payment no longer, and remembers that it was paid and went back, so that nobody reads that nothing was ever charged (./again.js, gaveBack). */
+async function toldBack(booking, invoiceId, cents, said = { id: invoiceId, cents }) {
+  await writeOn(booking.id, (now) => {
+    const before = now.proposal?.gave_back;
+    // Its bank took money too early as well: that has words for all of it.
+    if ((before && !before.extras) || before?.extras?.[invoiceId] >= cents) return null;
+    return { proposal: { ...(now.proposal || {}), gave_back: { at: nowIso(), extras: { ...before?.extras, [invoiceId]: cents } } } };
+  });
+  await store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${said.id}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: said.cents, total_cents: cents }, visibleTo: 'both' });
+}
 /** Its bank doesn't give these back: from here on they count as paid toward the price (./again.js, dueNow). The decision to give them back comes off in the same write, so no later turn begins anew. */
 const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal: again.withPay(now, { stays: [...new Set([...(again.payOf(now)?.stays || []), ...bills])],
   gives_back: (again.payOf(now)?.gives_back || []).filter((bill) => !bills.includes(bill)) }) }));
@@ -992,7 +1003,7 @@ async function extraCameBack(booking, payment) {
   const left = payment.amount_total - (payment.refunded_amount || 0);
   if (!hold || left >= hold.amount_cents) return;
   if (left <= 0) await toldBack(booking, bill, payment.amount_total);
-  else await store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${bill}:${payment.refunded_amount}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: hold.amount_cents - left, total_cents: payment.refunded_amount }, visibleTo: 'both' });
+  else await toldBack(booking, bill, payment.refunded_amount, { id: `${bill}:${payment.refunded_amount}`, cents: hold.amount_cents - left });
   await writeOn(booking.id, (now) => {
     const holds = rules.extraHolds(now).flatMap((one) => (one.invoice_id !== bill ? [one] : left <= 0 ? [] : [{ ...one, amount_cents: left, tax_cents: Math.round((one.tax_cents * left) / one.amount_cents) }]));
     return { extra: { ...now.extra, holds }, ...(['done', 'payment_failed'].includes(now.status) && !again.payOf(now)?.approved ? { proposal: again.withPay(now, { unasked: true }) } : {}) };
