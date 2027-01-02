@@ -9132,6 +9132,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
+                        onEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
@@ -10906,6 +10907,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.DISPATCH) { inclusive = true } }
                         },
                         onOpenCrewDay = { group, business -> navController.navigate(ChildRoutes.crewDay(group, business)) },
+                        onEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
                         onOpenRoom = { roomId, name, asBusiness ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(

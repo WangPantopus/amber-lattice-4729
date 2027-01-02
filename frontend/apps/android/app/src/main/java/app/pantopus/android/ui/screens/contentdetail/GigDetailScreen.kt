@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.security.SensitiveClipboard
 import app.pantopus.android.data.api.models.offers.BidDto
+import app.pantopus.android.data.homes.FinishedJob
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.keepsKeyboard
@@ -72,6 +73,7 @@ import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquiryPanel
 import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquirySource
 import app.pantopus.android.ui.screens.gigs.inquiry.withBusinessQuotes
 import app.pantopus.android.ui.screens.gigs.offerWord
+import app.pantopus.android.ui.screens.homes.finishedjob.FinishedJobHomeSave
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
 import app.pantopus.android.ui.screens.my_bids.EditBidFailure
@@ -90,7 +92,7 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongParameterList")
 @Composable
 fun GigDetailScreen(
     onBack: () -> Unit = {},
@@ -105,6 +107,8 @@ fun GigDetailScreen(
     people: GigPersonRoutes = GigPersonRoutes(),
     /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
     onCreateBusiness: () -> Unit = {},
+    /** Your own profile, when "Save to my home" misses your date of birth. */
+    onEditProfile: () -> Unit = {},
     /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
     deals: GigDealRoutes? = null,
     viewModel: GigDetailViewModel = hiltViewModel(),
@@ -486,6 +490,11 @@ fun GigDetailScreen(
                     }
                     if (viewModel.isCompletedOwner()) {
                         shownTask?.id?.let { BookAgainEntry(it, people.onVisit, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                        FinishedJobHomeSave(
+                            FinishedJob.Task(viewModel.currentGigId()),
+                            onEditProfile,
+                            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
                         app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
                             workerName = null,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
