@@ -253,11 +253,6 @@ final class CrewDayReservationModel {
         wantsOtherCard = false
     }
 
-    /// Nothing changes: the page shows what stands.
-    func stopChanging() {
-        (isPicking, preview, hasAgreed, problem) = (page?.mine == nil, nil, false, nil)
-    }
-
     // MARK: The words, the card and the yes
 
     private var body: CrewDayReservationBody {
@@ -311,7 +306,9 @@ final class CrewDayReservationModel {
         (yes.version, yes.consent) = (preview.version, true)
         if !keeps {
             guard let setup = await card.save(
-                CrewDayEndpoints.reservationCard(request: requestId), isWanted: { self.isCurrent && self.preview == preview }
+                for: requestId,
+                CrewDayEndpoints.reservationCard(request: requestId),
+                isWanted: { self.isCurrent && self.preview == preview }
             ) else {
                 problem = card.problem
                 return
@@ -342,7 +339,10 @@ final class CrewDayReservationModel {
         }
         let code = CrewDayErrors.code(error)
         problem = CrewDayErrors.message(error)
-        if code == "PAYMENT_METHOD_INVALID" { card.forget() }
+        // A form that was open too long is over as well: the next press opens a fresh one.
+        if ["PAYMENT_METHOD_INVALID", "WALLET_FORM_OLD"].contains(code ?? "") { card.forget() }
+        // That card is never sent again, and the next form takes a typed one only.
+        if code == "WALLET_NOT_HERE" { card.requireTypedReview() }
         hasAgreed = false
         // Other words now: they are shown and asked again. Never a yes to words that weren't on the page.
         if code == "CHANGED" {
@@ -439,6 +439,11 @@ extension CrewDayReservationModel {
 }
 
 extension CrewDayReservationModel {
+    /// Nothing changes: the page shows what stands.
+    func stopChanging() {
+        (isPicking, preview, hasAgreed, problem) = (page?.mine == nil, nil, false, nil)
+    }
+
     var isBackToMine: Bool {
         isPicking && page?.mine != nil
     }

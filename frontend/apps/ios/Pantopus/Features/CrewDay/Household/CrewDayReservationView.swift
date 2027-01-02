@@ -79,6 +79,7 @@ struct CrewDayReservationView: View {
         CrewDayDock {
             let isUnticked = pressed && !model.hasAgreed && model.preview != nil && model.unsure == nil && model.problem == nil
             CrewDayProblemNote(text: isUnticked ? "Tick this first, so that we know you read it." : model.problem)
+            if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
             if model.unsure != nil {
                 // Nothing is sent a second time before the first one's end is known.
                 PrimaryButton(title: "Check again", isLoading: model.busy == "check") { await model.checkAgain() }
