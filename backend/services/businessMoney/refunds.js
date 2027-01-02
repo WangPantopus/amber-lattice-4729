@@ -640,7 +640,8 @@ async function onRefundRecorded(payment) {
   await require('../businessCommerce/loyalty').afterPaymentRefund(payment, { kind: kindOf(payment), businessUserId: businessOf(payment) });
   // What the business keeps of the rest is shown at once, whoever gave the money back (a customer who cancels late, too).
   // A share already paid out never changes; one that can't be priced yet is priced before its payout.
-  if (REFUNDABLE_KINDS.includes(kindOf(payment)) && payment.payment_status === 'refunded_partial' && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
+  // For every kind that the payout job prices, a plan's spot and bill too, so that nobody reads the old share meanwhile.
+  if (payment.payment_status === 'refunded_partial' && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
     await repriceAfterPartialRefund(payment.id)
       .catch((err) => logger.warn('businessRefunds.reprice_later', { paymentId: payment.id, error: err.message }));
   }

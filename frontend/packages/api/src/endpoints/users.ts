@@ -321,6 +321,11 @@ export function sendSignals(signals: Array<{
   return post<{ processed: number }>('/api/users/me/signals', { signals });
 }
 
+/** What deleting the account ends at once (a paid membership), one sentence each, for the dialog that asks. */
+export async function getAccountLeaving(): Promise<{ notices: string[] }> {
+  return get('/api/users/account/leaving');
+}
+
 /**
  * Permanently delete the authenticated user's account and all associated data.
  * This cannot be undone.

@@ -1001,6 +1001,35 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
+/** A paid membership that couldn't be ended at Stripe and so keeps somebody from deleting their account. Never who the member is. */
+export interface UnendedMembership {
+  id: string;
+  /** The Beacon's name. */
+  name: string;
+  /** False: it is over here, but it may still run at Stripe. */
+  paid: boolean;
+  price_cents: number | null;
+  interval: string | null;
+  subscription_id: string;
+  /** The creator's account at Stripe, when it is known. */
+  account_id: string | null;
+  /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
+  no_access: boolean;
+  over: boolean;
+  /** The member has heard that it has ended. */
+  told: boolean;
+}
+
+/** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */
+export async function getUnendedMembership(id: string, subscription: string): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription });
+}
+
+/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. The member hears of it. */
+export async function membershipEnded(id: string, subscription: string, note: string): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
+}
+
 /**
  * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
  * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
