@@ -157,7 +157,9 @@ internal class WalkInLineViewModel
                         onDone()
                     }
                     is NetworkResult.Failure -> {
-                        _ui.update { it.copy(busy = false, problem = LineProblem(answer.error.message, part)) }
+                        // The app keeps no words of a 404; here it is somebody who left the line, or was taken off it.
+                        val words = if (answer.error == NetworkError.NotFound) NOT_IN_LINE else answer.error.message
+                        _ui.update { it.copy(busy = false, problem = LineProblem(words, part)) }
                         read()
                     }
                 }
@@ -203,5 +205,6 @@ internal class WalkInLineViewModel
         private companion object {
             const val PLACE = "walkInLinePlace"
             const val FORBIDDEN = 403
+            const val NOT_IN_LINE = "They aren’t in the line any more."
         }
     }

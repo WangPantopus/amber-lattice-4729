@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,11 +48,14 @@ internal fun LinePersonSheet(
     onClose: () -> Unit,
 ) {
     val people = ui.line?.people.orEmpty()
-    val person = people.firstOrNull { it.id == id }
+    val inLine = people.firstOrNull { it.id == id }
+    var known by remember { mutableStateOf(inLine) }
+    if (inLine != null && inLine != known) known = inLine
     var removing by rememberSaveable { mutableStateOf(false) }
-    // Called or taken off meanwhile, here or on another device.
-    LaunchedEffect(person == null) { if (person == null) onClose() }
-    if (person == null) return
+    // Called or taken off on another device. A refusal is read first.
+    val isOver = inLine == null && !ui.busy && ui.problemAt(LinePart.Sheet) == null
+    LaunchedEffect(isOver) { if (isOver) onClose() }
+    val person = known ?: return
     LineSheet(person.name, ui, onClose) {
         LineNote(person.line)
         CareButton(
