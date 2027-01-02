@@ -50,6 +50,7 @@ import { addressComes, lengthText, whenText } from '@/components/deals/times';
 import OffersPanelV2Comp from '@/components/gig-detail-v2/OffersPanelV2';
 import InstantAcceptButtonComp from '@/components/gig-detail-v2/InstantAcceptButton';
 import NewTime from '@/components/gig-detail/NewTime';
+import { NobodyTook, untilText, useReadAt } from '@/components/gig-detail/NeedNowEnd';
 import ETATrackerComp from '@/components/gig-detail-v2/ETATracker';
 import ActiveTaskPanel from '@/components/gig-detail-v2/ActiveTaskPanel';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -633,6 +634,7 @@ function GigDetailV2Content() {
   }, [gigId, socket, loadGig, loadPayment, loadOffers, isSessionCurrent, session.active]);
 
   // Handlers
+  useReadAt(gig?.price_style === 'need_now' && gig.status === 'open' ? gig.deadline : null, loadGig);
   const handleStatusChange = () => { loadGig(); loadPayment(); loadOffers(); };
   const handleOpenChat = async () => {
     if (!gigId || !isSessionCurrent()) return;
@@ -714,6 +716,7 @@ function GigDetailV2Content() {
 
           {/* Booked by Pantopus itself: at the top at every size, so that whoever opens the notice about it reads it. */}
           {(isMyGig || iAmWorker) && gig.automatic_booking && gigStatus !== 'cancelled' ? <AutomaticBooking gigId={gigId!} booking={gig.automatic_booking} isPoster={isMyGig} actorId={currentUserId} onChanged={handleStatusChange} /> : null}
+          {isMyGig && gig.nobody_took ? <NobodyTook gigId={gigId!} view={gig.nobody_took} /> : null}
           {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId!} view={gig.new_time} onChanged={handleStatusChange} />}
 
           {/* ── Gig info card ── */}
@@ -755,6 +758,7 @@ function GigDetailV2Content() {
             {scope && gig.time_window_start && (gig.time_window_end || gig.estimated_duration) ? (
               <p className="text-sm text-app-text-secondary">{[whenText(new Date(gig.time_window_start), gig.time_window_end ? new Date(gig.time_window_end) : null, gig.time_zone), lengthText(Number(gig.estimated_duration))].filter(Boolean).join(' · ')}</p>
             ) : null}
+            {gig.price_style === 'need_now' && gigStatus === 'open' && gig.deadline ? <p className="text-sm text-app-text-secondary">Open until {untilText(gig.deadline)}</p> : null}
             {(gig.exact_city || gig.exact_state || gig.approx_address) && (
               <p className="text-sm text-gray-500">
                 📍 {[gig.exact_city, gig.exact_state].filter(Boolean).join(', ') || gig.approx_address}

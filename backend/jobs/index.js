@@ -44,6 +44,7 @@
 //   - verifyFlaggedListings      → daily at 09:20 UTC, staging 13:20 (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
+//   - needNowRound               → every minute (Need now: nobody took it in time, or its money couldn't be held in time)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
 //   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
 //   - crewDaySeasons             → hourly (opted-in reminders for next season)
@@ -88,6 +89,7 @@ const computeReputation = require('./computeReputation');
 const refreshDiscoveryCache = require('./refreshDiscoveryCache');
 // Gig expiry jobs
 const expireGigs = require('./expireGigs');
+const needNowRound = require('./needNowRound');
 // Payment retry jobs
 const retryCaptureFailures = require('./retryCaptureFailures');
 // Home ownership jobs
@@ -603,6 +605,10 @@ function startJobs(options = {}) {
   // Cancels open gigs whose deadline has passed so they
   // no longer appear in browse or map results.
   scheduleCron('8,23,38,53 * * * *', wrapJob('expireGigs', expireGigs), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+  scheduleCron('* * * * *', wrapJob('needNowRound', needNowRound), {
     scheduled: true,
     timezone: 'UTC',
   });

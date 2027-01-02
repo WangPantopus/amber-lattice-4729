@@ -46,6 +46,7 @@ import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import ToYourBid from '@/components/deals/ToYourBid';
 import { addressComes, whenText } from '@/components/deals/times';
+import { NobodyTook, untilText, useReadAt } from '@/components/gig-detail/NeedNowEnd';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
@@ -301,6 +302,8 @@ function GigDetails({ gigId }: { gigId: string }) {
 
   const budget = gig?.price || gig?.budget_min || 0;
   const setPrice = gig?.price_style === 'set_price';
+  const needNow = gig?.price_style === 'need_now';
+  useReadAt(needNow && gigStatus === 'open' ? gig?.deadline : null, loadGigDetails);
   const newPriceHere = setPrice || gig?.price_style === 'need_now';
   // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
   const scope = useGigScope().on;
@@ -596,6 +599,7 @@ function GigDetails({ gigId }: { gigId: string }) {
 
             {/* Booked by Pantopus itself: at the top at every size, so that whoever opens the notice about it reads it. */}
             {(isMyGig || iAmWorker) && gig.automatic_booking && gigStatus !== 'cancelled' ? <AutomaticBooking gigId={gigId} booking={gig.automatic_booking} isPoster={isMyGig} actorId={currentUserId} onChanged={handleRefresh} /> : null}
+            {isMyGig && gig.nobody_took ? <NobodyTook gigId={gigId} view={gig.nobody_took} /> : null}
             {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
             {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
@@ -713,7 +717,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   // by the backend's resolveGigPrecision when assignment happens).
                   // Booked by Pantopus itself, the helper reads the address a little later.
                   const comesAt = !isMyGig && gig.automatic_booking?.address_from;
-                  const canSeeExactAddress = isPoster || (iAmWorker && !comesAt) || Boolean(gig.locationUnlocked);
+                  const canSeeExactAddress = isPoster || (iAmWorker && !comesAt && gig.locationUnlocked !== false) || Boolean(gig.locationUnlocked);
                   const exactParts = [
                     gig.exact_address,
                     gig.exact_city,
@@ -759,7 +763,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                         <span className="text-sm font-medium text-app-text text-right">{originLabel}</span>
                       </div>
                       <p className="mt-1 text-xs text-app-text-secondary">
-                        {comesAt ? addressComes(comesAt, gig.time_zone as string) : '🔒 Exact address hidden — revealed to the helper once the poster accepts.'}
+                        {comesAt ? addressComes(comesAt, gig.time_zone as string) : iAmWorker && gig.answers_note ? gig.answers_note : '🔒 Exact address hidden — revealed to the helper once the poster accepts.'}
                       </p>
                     </div>
                   );
@@ -802,7 +806,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   />
                 )}
 
-                {gig.deadline && (
+                {needNow ? (gig.deadline && gigStatus === 'open' ? <DetailRow label="Open until" value={untilText(gig.deadline)} /> : null) : gig.deadline && (
                   <DetailRow
                     label="Deadline"
                     value={new Date(gig.deadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}

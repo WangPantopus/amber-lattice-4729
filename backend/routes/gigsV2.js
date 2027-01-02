@@ -376,7 +376,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, urgent_details, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from')
+      .select('id, user_id, accepted_by, status, accepted_at, started_at, updated_at, urgent_details, exact_location, helper_last_location, helper_location_updated_at, helper_eta_minutes, address_from, engagement_mode')
       .eq('id', gigId)
       .maybeSingle();
     if (gigErr) return res.status(503).json({ error: 'Unable to verify the current task' });
@@ -394,6 +394,7 @@ router.post('/:gigId/update-location', verifyToken, async (req, res) => {
     }
 
     const target = parsePostGISPoint(gig.exact_location);
+    await taskAddress.fill([gig], helperId);
     // The minutes from wherever they say they are would give the place away before the address is theirs to read.
     const etaMinutes = !taskAddress.isHeldBack(gig, helperId) && target && Number.isFinite(target.latitude) && Number.isFinite(target.longitude)
       && Math.abs(target.latitude) <= 90 && Math.abs(target.longitude) <= 180

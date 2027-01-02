@@ -1,7 +1,8 @@
 // ============================================================
 // JOB: Expire Past-Deadline Gigs
 // Cancels open gigs whose deadline has passed.
-// Runs every 15 minutes.
+// Runs every 15 minutes. A Need now task is closed to the minute, and its
+// poster is told (jobs/needNowRound.js).
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -18,6 +19,7 @@ async function expireGigs() {
       updated_at: now,
     })
     .eq('status', 'open')
+    .or('engagement_mode.is.null,engagement_mode.neq.instant_accept')
     .not('deadline', 'is', null)
     .lt('deadline', now)
     .select('id, user_id, title');

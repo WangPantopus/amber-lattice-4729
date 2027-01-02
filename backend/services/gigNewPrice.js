@@ -7,7 +7,7 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const gigStop = require('./gigStopService');
-const { priceStyle, offerExpiry, money, cents, refuse, WAITING } = require('./gigPriceRules');
+const { PICK_HOURS, priceStyle, offerExpiry, money, cents, refuse, WAITING } = require('./gigPriceRules');
 
 const ORDER = 'price_increase';
 const MAX_PRICE = 999999.99;
@@ -66,6 +66,12 @@ async function agree(gig, order, { actorId, sessionScope }) {
         { statusCode: 409, code: 'ASSIGNMENT_CHANGED', untouched: true });
     }
     try {
+      // The end of a Need now task was for finding somebody, and somebody is here: it must not stop the offer from coming back at the new price.
+      if (priceStyle(gig) === 'need_now' && Date.parse(gig.deadline) < Date.now() + PICK_HOURS * 60 * 60 * 1000) {
+        const { error } = await supabaseAdmin.from('Gig').update({ deadline: null }).eq('id', gig.id).eq('status', 'assigned').eq('accepted_by', gig.accepted_by);
+        if (error) throw new Error(error.message);
+        gig = { ...gig, deadline: null };
+      }
       const { terms } = await gigStop.preview({ gigId: gig.id, actorId, action: 'reopen_bidding' });
       stop = await gigStop.execute({ ...command, expectedTerms: terms });
     } catch (error) {

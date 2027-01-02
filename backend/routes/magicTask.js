@@ -657,6 +657,8 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     if (draft.time_window_end) {
       gigData.deadline = draft.time_window_end;
     }
+    // (People see it once the time to undo it is over.)
+    gigData.deadline = require('../services/needNow').closesAt(gigData, Date.parse(undoExpiresAt));
 
     const posted = 'id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version';
     // Sent twice, it is one task: the alerts went out with the first, and it was counted once.
