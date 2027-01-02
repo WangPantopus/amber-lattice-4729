@@ -31,9 +31,11 @@ public struct GigSavedSearchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let notify: Bool?
     public let createdAt: String?
     public let lastNotifiedAt: String?
+    /// Only from a review (`/several`): what a later save has to name.
+    public var version: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, category, search, latitude, longitude, notify
+        case id, name, category, search, latitude, longitude, notify, version
         case userId = "user_id"
         case minPrice = "min_price"
         case maxPrice = "max_price"
@@ -56,4 +58,64 @@ public struct GigSavedSearchListResponse: Decodable, Sendable {
 public struct GigSavedSearchSaveResponse: Decodable, Sendable {
     public let search: GigSavedSearchDTO
     public let deduped: Bool?
+}
+
+/// One area, distance and notification setting for up to eight kinds of work, or any task.
+struct SeveralTaskSearchesBody: Encodable {
+    /// A kind as it was when it was read. The server saves nothing when it is another one by now.
+    struct Previous: Encodable {
+        let id: String
+        let version: String
+        let category: String?
+        let latitude: Double
+        let longitude: Double
+        let radiusMiles: Double
+        let notify: Bool
+
+        enum CodingKeys: String, CodingKey {
+            case id, version, category, latitude, longitude, notify
+            case radiusMiles = "radius_miles"
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            try fields.encode(id, forKey: .id)
+            try fields.encode(version, forKey: .version)
+            // Any task is said as null.
+            try fields.encode(category, forKey: .category)
+            try fields.encode(latitude, forKey: .latitude)
+            try fields.encode(longitude, forKey: .longitude)
+            try fields.encode(radiusMiles, forKey: .radiusMiles)
+            try fields.encode(notify, forKey: .notify)
+        }
+    }
+
+    /// Nil: any task.
+    let categories: [String]?
+    let latitude: Double
+    let longitude: Double
+    let radiusMiles: Double
+    let notify: Bool
+    /// Nil only reads.
+    var previous: [Previous]?
+
+    enum CodingKeys: String, CodingKey {
+        case categories, latitude, longitude, notify, previous
+        case radiusMiles = "radius_miles"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(categories, forKey: .categories)
+        try fields.encode(latitude, forKey: .latitude)
+        try fields.encode(longitude, forKey: .longitude)
+        try fields.encode(radiusMiles, forKey: .radiusMiles)
+        try fields.encode(notify, forKey: .notify)
+        try fields.encodeIfPresent(previous, forKey: .previous)
+    }
+}
+
+/// Each kind in the order it was sent; null where nothing is saved yet.
+struct SeveralTaskSearchesResponse: Decodable {
+    let searches: [GigSavedSearchDTO?]
 }

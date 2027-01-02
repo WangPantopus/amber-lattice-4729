@@ -40,6 +40,8 @@ public struct GigsFeedView: View {
     @State private var leaving: (@MainActor () -> Void)?
     /// "Find work for me" (`deal_agent`).
     @State private var work: OpenedPage?
+    /// "Task alerts": one alert for several kinds of work.
+    @State private var alerts: OpenedPage?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appSceneID) private var sceneID
     private let onOpenGig: @MainActor (String) -> Void
@@ -149,6 +151,15 @@ public struct GigsFeedView: View {
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 .pushedPage("work")
+        }
+        .navigationDestination(item: $alerts) { _ in
+            TaskAlertsView { saved in
+                alerts = nil
+                if let saved { viewModel.toast = saved }
+            }
+            .readableColumn()
+            .toolbar(.hidden, for: .navigationBar)
+            .pushedPage("alerts")
         }
         .task {
             await viewModel.load()
@@ -541,51 +552,48 @@ public struct GigsFeedView: View {
         .accessibilityIdentifier("gigsFeed.scopeChips")
     }
 
-    /// "My Tasks · My Support Trains" quick links (RN `gigs.tsx:433-441`).
-    @ViewBuilder private var quickLinksRow: some View {
-        if onOpenMyTasks != nil || onOpenMySupportTrains != nil {
-            HStack(spacing: Spacing.s2) {
-                quickLinks
-                Spacer(minLength: Spacing.s0)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .accessibilityIdentifier("gigsFeed.quickLinks")
+    /// "My Tasks · My Support Trains · Task alerts".
+    private var quickLinksRow: some View {
+        HStack(spacing: Spacing.s2) {
+            quickLinks
+            Spacer(minLength: Spacing.s0)
         }
+        .padding(.horizontal, Spacing.s4)
+        .accessibilityIdentifier("gigsFeed.quickLinks")
     }
 
-    /// The two links, under the scope chips or in the top bar of a big screen.
+    /// The links, under the scope chips or in the top bar of a big screen.
     @ViewBuilder private var quickLinks: some View {
         if let onOpenMyTasks {
-            Button(action: onOpenMyTasks) {
-                Text("My Tasks")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .lineLimit(1)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-                    .pointerHighlightsWords()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("gigsFeed.quickLink.myTasks")
-        }
-        if onOpenMyTasks != nil, onOpenMySupportTrains != nil {
-            Text("·")
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.Color.appTextMuted)
+            quickLink("My Tasks", identifier: "myTasks", action: onOpenMyTasks)
+            quickLinkDot
         }
         if let onOpenMySupportTrains {
-            Button(action: onOpenMySupportTrains) {
-                Text("My Support Trains")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .lineLimit(1)
-                    .frame(minHeight: 32)
-                    .contentShape(Rectangle())
-                    .pointerHighlightsWords()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("gigsFeed.quickLink.mySupportTrains")
+            quickLink("My Support Trains", identifier: "mySupportTrains", action: onOpenMySupportTrains)
+            quickLinkDot
         }
+        quickLink("Task alerts", identifier: "taskAlerts") { alerts = OpenedPage() }
+    }
+
+    private var quickLinkDot: some View {
+        Text("·")
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .accessibilityHidden(true)
+    }
+
+    private func quickLink(_ title: String, identifier: String, action: @escaping @MainActor () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
+                .lineLimit(1)
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+                .pointerHighlightsWords()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("gigsFeed.quickLink.\(identifier)")
     }
 
     /// "Find work for me": Pantopus looks for jobs that fit, and the person chooses which bids to send.
