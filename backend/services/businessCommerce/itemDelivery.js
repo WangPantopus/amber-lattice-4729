@@ -68,8 +68,9 @@ async function shippedItems({ businessUserId, read, rows }) {
   const orderShipping = require('./orderShipping');
   const ctx = { business: { id: businessUserId }, profile: read.profile, settings: read.settings, payoutReady: read.payoutReady };
   const goes = (item) => item.is_orderable === true && (item.fulfillment_modes || []).includes(orderShipping.MODE) && !batches.batchOf(item);
-  if (!rows.some(goes) || settingsOf.pausedUntil(read.settings) || !orderShipping.isOpen(ctx)) return none;
-  const state = await require('./shipping').homeState(businessUserId);
+  const shipping = require('./shipping');
+  if (!rows.some(goes) || settingsOf.pausedUntil(read.settings) || !orderShipping.isOpen(ctx) || shipping.stillMissing().length) return none;
+  const state = await shipping.homeState(businessUserId);
   // An order would be refused while the shop's own state isn't known.
   if (!state) return none;
   const way = orderShipping.wayOf(ctx);
