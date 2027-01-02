@@ -620,6 +620,8 @@ export type {
   BusinessResourceInput,
   ServiceNeeds,
   VisitInTheWay,
+  WalkInLine,
+  WalkInPerson,
 } from './scheduling';
 
 export type {
