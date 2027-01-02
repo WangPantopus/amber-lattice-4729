@@ -5,10 +5,10 @@
 // ============================================================
 
 import { get, post } from '../client';
-import type { ServiceNeeds } from '@pantopus/types';
+import type { ServiceAddOn, ServiceNeeds } from '@pantopus/types';
 
-const path = (businessId: string, itemId: string) =>
-  `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/booking`;
+const path = (businessId: string, itemId: string, what: 'booking' | 'add-ons' = 'booking') =>
+  `/api/businesses/${encodeURIComponent(businessId)}/catalog/items/${encodeURIComponent(itemId)}/${what}`;
 
 /** One of a few ways to do it, drawn as it comes; an unavailable one says why. */
 export interface ServiceChoice {
@@ -25,6 +25,11 @@ export interface ServicePayChoice extends ServiceChoice {
   max_cents?: number;
   /** Something is paid to book, so "If they cancel" is asked too. */
   asks_cancel?: boolean;
+}
+
+/** One of the business's add-ons; a paused one isn't offered. */
+export interface SheetAddOn extends ServiceAddOn {
+  paused: boolean;
 }
 
 export interface ServiceBooking {
@@ -62,6 +67,8 @@ export interface ServiceBooking {
   event_type_slug?: string | null;
   /** What it needs of the business's rooms and equipment. Absent from older servers. */
   needs?: ServiceNeeds;
+  /** What customers can add to it when they book. Null or absent while this isn't available. */
+  add_ons?: { can_change: boolean; why_not: string | null; most: number; most_minutes: number; list: SheetAddOn[] } | null;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }
@@ -81,3 +88,16 @@ export const setServiceBooking = (businessId: string, itemId: string, data: {
   where?: string;
   needs?: ServiceNeeds['needs'];
 }) => post<{ booking: ServiceBooking; note?: string | null }>(path(businessId, itemId), data);
+
+/** An add-on as it is saved; a new one has no id yet. */
+export interface AddOnDraft {
+  id: string | null;
+  name: string;
+  minutes: number;
+  price_cents: number;
+  paused: boolean;
+}
+
+/** Saves the whole list. `seen`: the one this sheet opened with. 409 ADD_ONS_CHANGED when somebody else saved another meanwhile. */
+export const setServiceAddOns = (businessId: string, itemId: string, add_ons: AddOnDraft[], seen: AddOnDraft[]) =>
+  post<{ booking: ServiceBooking }>(path(businessId, itemId, 'add-ons'), { add_ons, seen });

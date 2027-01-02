@@ -114,6 +114,7 @@ const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chat
 const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
 const serviceWays = require('../services/scheduling/serviceWays');
+const addOns = require('../services/scheduling/addOns');
 const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
@@ -3310,6 +3311,20 @@ router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(
     return { ...await serviceBooking.readServiceBooking({ businessId, itemId, canChange: true }), note };
   }));
 
+const addOnList = () => Joi.array().max(addOns.MOST).required().items(Joi.object({
+  id: Joi.string().max(64).allow(null), name: Joi.string().trim().min(1).max(60).required(), paused: Joi.boolean(),
+  minutes: Joi.number().integer().min(0).max(addOns.MOST_MINUTES).required(), price_cents: Joi.number().integer().min(0).max(addOns.MOST_CENTS).required(),
+}));
+/**
+ * POST /:businessId/catalog/items/:itemId/add-ons — what customers can add to the service (services/scheduling/addOns.js): `add_ons`, the whole
+ * list as it is wanted, and `seen`, the one the sheet opened with.
+ */
+router.post('/:businessId/catalog/items/:itemId/add-ons', verifyToken, validate(Joi.object({ add_ons: addOnList(), seen: addOnList() })), (req, res) => withServiceBooking(req, res, 'catalog.edit',
+  async ({ businessId, itemId, actorUserId }) => {
+    await addOns.setAddOns({ businessId, itemId, actorUserId, list: req.body.add_ons, seen: req.body.seen });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: true });
+  }));
+
 const wayKeys = () => Joi.array().items(Joi.string().valid(...serviceWays.WAYS)).unique().required();
 /**
  * POST /:businessId/catalog/items/:itemId/ways — what else customers can do with the service (services/scheduling/serviceWays.js):
@@ -3665,8 +3680,9 @@ router.get('/:businessId/bookings', verifyToken, async (req, res) => {
         requester_id: b.invitee_user_id,
         requester_name: b.invitee_name,
         catalog_item_id: b.event_type?.catalog_item_id || null,
-        item_name: b.event_type?.name || null,
-        price_cents: b.event_type?.price_cents ?? null,
+        item_name: addOns.withNames(b.event_type?.name, addOns.chosenOf(b)) || null,
+        // With add-ons, the booking's own price: the service's would not fit its name.
+        price_cents: (addOns.chosenOf(b).length ? b.policy_snapshot.total_cents : b.event_type?.price_cents) ?? null,
         status: b.status === 'confirmed' ? 'accepted' : b.status,
         start_at: b.start_at,
         end_at: b.end_at,

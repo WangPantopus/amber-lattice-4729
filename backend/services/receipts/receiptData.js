@@ -16,6 +16,7 @@ const returnedRefunds = require('../returnedRefunds');
 const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../businessAddressService');
 const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 const { validTimezone } = require('../../utils/timezone');
+const { priceLines } = require('../scheduling/addOns');
 
 const { money } = shared;
 const KINDS = ['invoice', 'booking', 'package', 'plan', 'order'];
@@ -149,11 +150,14 @@ async function forBooking(id) {
   const full = price + Number(coupon?.discount_cents || 0);
   const when = new Date(booking.start_at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit', timeZone: seller.time_zone });
+  // Each add-on on a line of its own; the coupon keeps its line below.
+  const parts = priceLines(booking.policy_snapshot, service?.name || 'Appointment').filter(({ key }) => key !== 'coupon');
   return {
     kind: 'booking', row: booking, payment, seller, reference: referenceOf(booking.id),
     title: deposit ? 'Deposit' : null,
     payer: await payerName(payment.payer_id, booking.invitee_name),
-    items: [{ text: `${service?.name || 'Appointment'}, ${when}`, amount: money(full) }],
+    items: parts.length ? parts.map(({ key, label, text }) => ({ text: key === 'service' ? `${label}, ${when}` : label, amount: text }))
+      : [{ text: `${service?.name || 'Appointment'}, ${when}`, amount: money(full) }],
     lines: [
       ...(coupon?.discount_cents ? [{ label: `Pantopus coupon${coupon.label ? `, ${coupon.label}` : ''}`, text: money(-coupon.discount_cents) }] : []),
       ...(deposit ? [{ label: 'Price', text: money(price) }, { label: 'Left to pay after the visit', text: money(price - payment.amount_total) }] : []),

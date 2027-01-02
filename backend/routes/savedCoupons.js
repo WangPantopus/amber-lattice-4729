@@ -48,6 +48,8 @@ router.post('/check', verifyToken, couponCodeLimiter, validate(Joi.object({
   // The service being booked with it, when it is a booking: the answer then carries `booking`.
   page_slug: Joi.string().max(100),
   event_type_slug: Joi.string().max(100),
+  // What the customer added to that service: the subtotal is for all of it (services/scheduling/addOns.js).
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(12),
 }).xor('offer_code', 'offer_redemption_id').and('page_slug', 'event_type_slug')), async (req, res) => {
   try {
     const { business_id: businessUserId } = req.body;
@@ -55,7 +57,7 @@ router.post('/check', verifyToken, couponCodeLimiter, validate(Joi.object({
     res.set('Cache-Control', 'private, no-store');
     res.json(await redemptions.previewSale({
       redemptionId, buyerId: req.user.id, businessUserId, subtotalCents: req.body.subtotal_cents, taxCents: req.body.tax_cents,
-      pageSlug: req.body.page_slug || null, eventTypeSlug: req.body.event_type_slug || null,
+      pageSlug: req.body.page_slug || null, eventTypeSlug: req.body.event_type_slug || null, addOnIds: req.body.add_on_ids || [],
     }));
   } catch (err) {
     sendError(res, err, "Couldn't check this coupon");

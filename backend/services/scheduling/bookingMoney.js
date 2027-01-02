@@ -13,6 +13,7 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessClock, money, payerShortName, readByIds } = require('../businessMoney/shared');
 const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
+const { chosenOf, inFull, priceLines, withNames } = require('./addOns');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
 const invoicePayments = () => require('../businessMoney/invoicePayments');
@@ -127,6 +128,8 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
     pay_url: !mine && balanceState === 'billed' && bill.pay_link_token ? payLinks().payLinkUrl(bill.pay_link_token) : null,
     // "Pay $60.00": there only while the one reading it can.
     pay_now_text: !mine && canPayNow(booking, payment, viewerId) ? money(charged) : null,
+    // With add-ons, what the price is made of: whoever bills the rest sees they are in it.
+    ...(chosenOf(booking).length ? { lines: priceLines(booking.policy_snapshot) } : {}),
     text: parts.join(' · '),
   };
 }
@@ -240,7 +243,7 @@ async function payLinkFor(booking, described, serviceName) {
   if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;
   const [on, zone] = await Promise.all([isFeatureEnabled('business_pay_links', String(booking.owner_id)), businessClock(booking.owner_id)]);
   if (!on) return null;
-  return { booking_id: booking.id, amount_cents: cents, label: `${(serviceName || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
+  return { booking_id: booking.id, amount_cents: cents, label: `${(withNames(serviceName, chosenOf(booking)) || 'Visit').slice(0, 200)}, ${DateTime.fromISO(booking.start_at, { zone }).toFormat('LLL d')}` };
 }
 
 /** The bill of a booking that isn't cancelled, or null. */
@@ -345,6 +348,13 @@ async function billTerms(booking) {
   return { described: describe(booking, payment, invoice, 'business'), basis, paid: payment?.amount_total ?? 0 };
 }
 
+/** Under a bill for a visit with add-ons: what its price is made of, and the deposit already paid, down to what is billed. */
+function madeOf(booking, described, serviceName) {
+  const parts = priceLines(booking.policy_snapshot, serviceName).map(({ label, text }) => `${label} ${text}`);
+  const before = described.price_cents - described.balance_cents;
+  return parts.length ? [...parts, ...(before > 0 ? [`Deposit ${money(-before)}`] : [])].join(', ') : null;
+}
+
 /**
  * "Collect the balance": an invoice to the guest for what their booking still costs. One bill stands for a booking at a
  * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message },
@@ -365,7 +375,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
     supabaseAdmin.from('EventType').select('name').eq('id', booking.event_type_id).maybeSingle(),
     tipsFor(booking.owner_id, body.tips_on),
   ]);
-  const service = eventType?.name || 'your visit';
+  const service = inFull(eventType?.name, chosenOf(booking)) || 'your visit';
   const { id, standing } = await billIdFor(booking);
   if (standing) return resumeBill(booking, standing, terms);
   // A deposit joined the booking while they were asked "Collect $70.00?": nothing goes out until they saw the new sum.
@@ -382,7 +392,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
         ...(body.extra_lines || []),
       ],
       dueDate: body.due_date || null,
-      memo: null,
+      memo: madeOf(booking, described, eventType?.name),
       tipsOn,
       taxCents: body.tax_cents || 0,
       ...depositSale(basis),

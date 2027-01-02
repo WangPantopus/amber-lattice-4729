@@ -18,6 +18,7 @@ const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
 const guestCheckout = require('../guestCheckout');
+const addOns = require('./addOns');
 const serviceWays = require('./serviceWays');
 const resources = require('./businessResources');
 
@@ -237,6 +238,7 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     event_type_slug: link?.slug || null,
     event_type_id: link?.id || null,
     ways,
+    add_ons: addOns.inSheet(item, { link, price, canChange }),
     needs,
   };
 }
@@ -485,10 +487,15 @@ function serviceFields(item, { pay, deposit = 0, duration, link }) {
 
 /** Keeps (or forgets) which bookings a hidden service had on, in the item's own details; its page never carries those. */
 async function keepPaused(item, linkIds) {
-  const { booking_paused: before, ...rest } = item.details || {};
-  if (JSON.stringify(before || []) === JSON.stringify(linkIds)) return;
-  const details = linkIds.length ? { ...rest, booking_paused: linkIds } : rest;
-  const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ details }).eq('id', item.id);
+  if (JSON.stringify(item.details?.booking_paused || []) === JSON.stringify(linkIds)) return;
+  // Written on the details as they are by now: its ways or add-ons may have been saved since it was read.
+  const { error } = await require('../businessCommerce/itemSaves').saveUnchanged({
+    businessUserId: item.business_user_id, itemId: item.id, select: 'id', columns: 'details',
+    write: ({ details }) => {
+      const { booking_paused: _before, ...rest } = details || {};
+      return { details: linkIds.length ? { ...rest, booking_paused: linkIds } : rest };
+    },
+  });
   if (error) throw error;
 }
 

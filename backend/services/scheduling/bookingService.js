@@ -15,6 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
+const { sameAddOns, withAddOns } = require('./addOns');
 const { whereOf } = require('./bookingPlace');
 const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
@@ -48,6 +49,8 @@ function buildPolicySnapshot(et) {
     ...(et.owner_type === 'business' ? {
       total_cents: et.price_cents, requires_approval: et.requires_approval === true, allow_invitee_cancel: et.allow_invitee_cancel !== false,
     } : {}),
+    // What the customer added, as it was when they booked. The prices above hold it already (addOns.withAddOns).
+    ...(et.added ? { add_ons: et.added.list } : {}),
   };
 }
 
@@ -576,13 +579,14 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, shown = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
   // clamped to the discounted net price so policy_snapshot matches what Stripe actually charges.
   const coupon = offerRedemptionId ? await couponForBooking(eventType, invitee, offerRedemptionId) : null;
   if (coupon) eventType = pricedWithCoupon(eventType, coupon.netSaleCents);
+  assertSumsShown(eventType, shown);
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
     throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
@@ -785,9 +789,11 @@ async function rollbackCheckout(booking) {
     .is('payment_id', null).is('package_credit_id', null);
 }
 
+const CREDIT_ALONE = 'A session from your package is for the service alone. Take the add-ons off, or pay for this visit.';
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */
 async function assertCreditPays(eventType, { invitee, creditId, offerRedemptionId }) {
   if (!invitee?.user_id) throw new BookingError('Sign in to use a session from your package.', 403, 'SIGNIN_FOR_CREDIT');
+  if (eventType.added) throw new BookingError(CREDIT_ALONE, 422, 'CREDIT_WITH_ADD_ONS');
   if (offerRedemptionId) throw new BookingError('Use a session from your package or a coupon, not both.', 422, 'CREDIT_WITH_COUPON');
   if (!(eventType.price_cents > 0)) throw new BookingError("There's nothing to pay for this, so your package keeps its session.", 422, 'CREDIT_NOT_NEEDED');
   const refusal = await packages.creditRefusal({ creditId, userId: invitee.user_id,
@@ -924,9 +930,16 @@ const checkoutChanged = () => new BookingError(
   'This checkout no longer matches. Check your original booking before trying again.', 409, 'BOOKING_CHANGED',
 );
 
+// Nor one with other add-ons, paid now or after: nothing is added to a booking, or taken off it, by booking again.
+function assertSameAddOns(booking, eventType) {
+  if (sameAddOns(booking, eventType)) return;
+  throw new BookingError('You already booked this time with other add-ons. Check that booking first.', 409, 'BOOKING_CHANGED');
+}
+
 // A retry can find the same service and start but a different visit length.
 // Never return that receipt as confirmation of the newly requested time.
 function assertSameInterval(booking, eventType, startMs, requested) {
+  assertSameAddOns(booking, eventType);
   const minutes = requested?.durationMin ?? eventType.default_duration;
   if (!Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isFinite(startMs)
     || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS) {
@@ -951,7 +964,7 @@ function originalCharge(eventType, policy, requested) {
     priced = pricedWithCoupon(eventType, policy.total_cents);
   }
   const expected = buildPolicySnapshot(priced);
-  if (Object.entries(expected).some(([key, value]) => value == null || policy[key] !== value)) throw checkoutChanged();
+  if (Object.entries(expected).some(([key, value]) => value == null || !isDeepStrictEqual(policy[key], value))) throw checkoutChanged();
   const payable = payments.chargeNowCents(priced);
   if (!Number.isSafeInteger(payable) || payable <= 0) throw checkoutChanged();
   return payable;
@@ -1473,6 +1486,12 @@ async function recordBookingContact(booking) {
   }
 }
 
+/** The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing. */
+function assertSumsShown(eventType, shown) {
+  if (!shown || (shown.now === payments.chargeNowCents(eventType) && shown.total === eventType.price_cents)) return;
+  throw new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');
+}
+
 /** The service as a coupon books it: its price less the coupon, and any deposit no more than that. */
 function pricedWithCoupon(eventType, netCents) {
   const deposit = eventType.deposit_cents != null ? Math.min(eventType.deposit_cents, netCents) : eventType.deposit_cents;
@@ -1485,15 +1504,16 @@ function pricedWithCoupon(eventType, netCents) {
  * full price. Null when this isn't that business's service at that price, or a coupon doesn't go on its booking
  * (couponForBooking's rules).
  */
-async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents }) {
+async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents, addOnIds = [] }) {
   // As the public booking routes: these lookups use ilike, so only a real slug's characters get that far.
   const slugLike = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(slug);
   if (!schedulingOn() || !slugLike(pageSlug) || !slugLike(eventTypeSlug)) return null;
   const { data: page } = await supabaseAdmin.from('BookingPage').select('id, owner_type, owner_id, is_live')
     .ilike('slug', pageSlug).maybeSingle();
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
-  const { data: eventType } = await supabaseAdmin.from('EventType').select('*')
+  const { data: service } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
+  const eventType = service && await withAddOns(service, addOnIds);
   if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
     || !payments.isPriced(eventType) || eventType.requires_approval
     || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;

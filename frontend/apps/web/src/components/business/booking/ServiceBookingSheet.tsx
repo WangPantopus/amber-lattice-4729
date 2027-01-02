@@ -15,6 +15,8 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { decodeError } from '@/components/scheduling/decodeError';
 import { chosenNeeds, NeedsPicker, VisitsInTheWay, visitsOf, type NeedsChoice } from '@/components/scheduling/business/needs';
 
+import AddOnsEditor, { draftsOf, rowsOf, type AddOnRow } from './AddOnsEditor';
+
 export const serviceBookingKey = (businessId: string, itemId?: string) => ['service-booking', businessId, ...(itemId ? [itemId] : [])] as const;
 
 // On, but the page customers book on is off or paused: the switch still works, and one press opens the page.
@@ -46,12 +48,15 @@ interface Draft {
   staff: string[];
   where: string | null;
   needs: NeedsChoice;
+  addOns: AddOnRow[];
+  /** The list this was changed from: somebody else's save meanwhile is never written over. */
+  addOnsSeen: AddOnRow[];
 }
 
 const dollars = (cents: number | null | undefined) => (cents ? (cents % 100 ? (cents / 100).toFixed(2) : String(cents / 100)) : '');
 
 function draftOf(booking: serviceBooking.ServiceBooking): Draft {
-  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null, needs: chosenNeeds(booking.needs) };
+  return { on: booking.on, pay: booking.pay, deposit: dollars(booking.deposit_cents), cancel: booking.cancel ?? null, minutes: booking.duration_min, approve: booking.requires_approval, staff: booking.staff_user_ids, where: booking.where ?? null, needs: chosenNeeds(booking.needs), addOns: rowsOf(booking.add_ons), addOnsSeen: rowsOf(booking.add_ons) };
 }
 
 /** A few ways to do it, as the server sends them: one that isn't possible says why. */
@@ -140,6 +145,9 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
 
   const save = async () => {
     if (!draft || !booking) return;
+    // What they can add is saved by itself, after the rest: only when it was changed here, and only over the list this opened with.
+    const addOns = draft.on && booking.add_ons?.can_change && JSON.stringify(draft.addOns) !== JSON.stringify(draft.addOnsSeen) ? draftsOf(draft.addOns) : null;
+    if (addOns?.problem) { setProblem({ message: addOns.problem }); return; }
     let deposit: number | null = null;
     if (draft.on && draft.pay === 'deposit') {
       deposit = parseDollars(draft.deposit);
@@ -148,7 +156,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
     setBusy(true);
     setProblem(null);
     try {
-      const result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
+      let result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
         on: true, pay: draft.pay, ...(draft.pay === 'deposit' ? { deposit_cents: deposit } : {}),
         ...(cancelChoices.length && draft.cancel ? { cancel: draft.cancel } : {}),
         duration_min: draft.minutes, requires_approval: draft.approve, staff_user_ids: draft.staff,
@@ -157,6 +165,13 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
         ...(booking.needs?.available && draft.needs && JSON.stringify(draft.needs) !== JSON.stringify(chosenNeeds(booking.needs)) ? { needs: draft.needs } : {}),
       } : { on: false });
       queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
+      if (addOns?.list) {
+        // The rest is saved by now. If this isn't, only this is left to save again.
+        setDraft({ ...draftOf(result.booking), addOns: draft.addOns, addOnsSeen: draft.addOnsSeen });
+        const seen = draftsOf(draft.addOnsSeen).list ?? [];
+        result = { ...result, booking: (await api.serviceBooking.setServiceAddOns(businessId, item.id, addOns.list, seen)).booking };
+        queryClient.setQueryData(serviceBookingKey(businessId, item.id), result.booking);
+      }
       setDraft(null);
       onChanged?.();
       toast.success(result.booking.on ? (booking.on ? 'Saved.' : 'Online booking is on.') : 'Online booking is off.');
@@ -165,6 +180,11 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
       if (!result.booking.on) onClose();
     } catch (error) {
       const refused = apiError(error);
+      if (refused.code === 'ADD_ONS_CHANGED') {
+        // The list as it is now, to change again.
+        const now = (await query.refetch()).data;
+        if (now) setDraft((was) => (was ? { ...was, addOns: rowsOf(now.add_ons), addOnsSeen: rowsOf(now.add_ons) } : was));
+      }
       setProblem({ message: refused.message, fix: (error as { data?: { fix?: string } } | null)?.data?.fix, visits: visitsOf(error) });
     } finally {
       setBusy(false);
@@ -281,6 +301,8 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                     owner={{ ownerType: 'business', ownerId: businessId }} disabled={readOnly || busy} />
                 </fieldset>
               )}
+
+              {booking.add_ons && <AddOnsEditor sheet={booking.add_ons} rows={draft.addOns} onChange={(addOns) => patch({ addOns })} />}
 
               {needsStaff && (
                 <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">

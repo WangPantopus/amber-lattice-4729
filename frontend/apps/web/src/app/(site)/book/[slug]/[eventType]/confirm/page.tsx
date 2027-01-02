@@ -17,11 +17,12 @@ import {
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
 import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
+import { addOnsIn } from "@/components/scheduling/AddOns";
 import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
-type Search = FinishParams & { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string };
+type Search = FinishParams & { start?: string; end?: string; tz?: string; duration?: string; coupon?: string; offer?: string; host?: string; source?: string; add_ons?: string };
 
 function hostName(
   title: string | null | undefined,
@@ -61,7 +62,8 @@ export default async function ConfirmPage({
 }) {
   const { slug, eventType } = await params;
   const sp = await searchParams;
-  const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType)]);
+  const added = addOnsIn(typeof sp.add_ons === "string" ? sp.add_ons : null);
+  const [result, asked] = await Promise.all([fetchPublicBooking(slug), fetchPublicEventType(slug, eventType, added.join(","))]);
   const data = result.data as PublicBookingPage | null;
 
   if (!data?.page || data.page.slug !== slug) {
@@ -98,6 +100,8 @@ export default async function ConfirmPage({
     );
   }
 
+  // Something they added isn't offered any more: the page of times says so and shows what is.
+  if (added.length && asked.status === 409) redirect(`${buildBookingEventPath(slug, eventType)}?add_ons=${encodeURIComponent(added.join(","))}`);
   // Read the terms, questions and staff together. The menu omits link-only
   // services and must never stand in for a failed or removed service.
   if (readFailed(asked.status)) return <PublicErrorState status={asked.status} />;
@@ -137,7 +141,9 @@ export default async function ConfirmPage({
   const finish = readFinishBy(sp);
   const start = Date.parse(sp.start ?? "");
   const end = Date.parse(sp.end ?? "");
-  const outsideLimit = finish && (end - start !== duration * 60_000 || !fitsFinishBy(start, end, finish));
+  // `duration` is the service's own length; what they added comes on top.
+  const longer = (et.total_duration_min ?? et.default_duration) - et.default_duration;
+  const outsideLimit = finish && (end - start !== (duration + longer) * 60_000 || !fitsFinishBy(start, end, finish));
   if (outsideLimit || (sp.host !== undefined && !selected?.name?.trim())) {
     const params = new URLSearchParams();
     writeFinishBy(params, finish);
@@ -147,6 +153,7 @@ export default async function ConfirmPage({
       params.set("offer", sp.offer);
     }
     if (sp.source === "mcp_agent") params.set("source", sp.source);
+    if (added.length) params.set("add_ons", added.join(","));
     const path = buildBookingEventPath(slug, eventType);
     redirect(params.size ? path + "?" + params.toString() : path);
   }
@@ -166,6 +173,7 @@ export default async function ConfirmPage({
       host={selected ? { id: selected.id, name: selected.name } : null}
       coupon={sp.coupon && sp.offer ? { redemptionId: sp.coupon, deliveryId: sp.offer } : null}
       source={sp.source === "mcp_agent" ? "mcp_agent" : null}
+      addOnIds={added}
     />
   );
 }

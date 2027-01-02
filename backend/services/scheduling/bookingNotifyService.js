@@ -15,6 +15,7 @@ const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
 const { customerZone, isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
+const { chosenOf, namesText } = require('./addOns');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
 const { nameFor } = require('../chatPeople');
@@ -184,7 +185,7 @@ async function laterInSeries(booking, kind) {
   return Boolean(data?.length);
 }
 
-function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl, footerNote }) {
+function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, withLabel, manageUrl, footerNote }) {
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="margin:0;padding:0;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -198,6 +199,7 @@ function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl,
       <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:0 0 18px;">
         <div style="font-size:15px;font-weight:600;color:#111827;">⏰ ${escapeHtml(whenLabel)}</div>
         ${locationLabel ? `<div style="font-size:13px;color:#6b7280;margin-top:6px;">📍 ${escapeHtml(locationLabel)}</div>` : ''}
+        ${withLabel ? `<div style="font-size:13px;color:#6b7280;margin-top:6px;">${escapeHtml(withLabel)}</div>` : ''}
       </div>
       ${manageUrl ? `<div style="text-align:center;margin:24px 0;">
         <a href="${manageUrl}" style="display:inline-block;background:#111827;color:#fff;font-size:15px;font-weight:600;padding:13px 30px;border-radius:10px;text-decoration:none;">Manage booking</a>
@@ -211,6 +213,12 @@ function bookingEmailHtml({ heading, intro, whenLabel, locationLabel, manageUrl,
 </body></html>`;
 }
 
+/** "With Beard trim and Hot towel": all that was added, where a title only counts them. Null for none. */
+function withAdded(booking) {
+  const names = namesText(chosenOf(booking));
+  return names && `With ${names}`;
+}
+
 /**
  * Build an .ics attachment for a booking.
  */
@@ -220,7 +228,7 @@ async function buildBookingIcs({ booking, eventType, method, organizer, location
     start: booking.start_at,
     end: booking.end_at,
     summary: serviceNameOf(booking, eventType) || 'Appointment',
-    description: eventType ? eventType.description || '' : '',
+    description: [withAdded(booking), eventType?.description].filter(Boolean).join('\n\n'),
     location: location || '',
     organizerEmail: organizer ? organizer.email : undefined,
     organizerName: organizer ? organizer.name : undefined,
@@ -440,6 +448,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         intro: words ? escapeHtml(`${words.title.replace(/\.$/, '')}. ${words.more}`.trim()) : copy.invIntro,
         whenLabel: whenInvitee,
         locationLabel: place.text,
+        withLabel: withAdded(booking),
         manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : manageUrl,
         footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.'
           : "If you didn't make this booking, you can ignore this email.",
@@ -695,6 +704,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
         : `You are hosting <strong>${escapeHtml(eventName)}</strong>, ${label}.`,
       whenLabel: whenHost,
       locationLabel: placeForHost(booking),
+      withLabel: withAdded(booking),
       manageUrl: `${APP_URL}${link}`,
       footerNote: standIns.length ? 'You enabled email reminders for bookings.' : 'You enabled email reminders for your hosted bookings.',
     });
@@ -728,6 +738,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
       intro: `This is a reminder for your upcoming <strong>${escapeHtml(what)}</strong>, ${label}.`,
       whenLabel: whenInvitee,
       locationLabel: place.text,
+      withLabel: withAdded(booking),
       manageUrl: accountEmail ? `${APP_URL}/app/scheduling/my-bookings` : (guestToken ? `${APP_URL}/booking/${guestToken}` : null),
       footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.' : 'You are receiving this because you have an upcoming booking.',
     });

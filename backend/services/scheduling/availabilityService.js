@@ -32,6 +32,7 @@ const { userFacing } = require('../../utils/userFacingError');
 const { isUuid } = require('../../utils/pagingValues');
 const { readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, openWindows } = require('./businessHours');
+const { chosenOf } = require('./addOns');
 const { crewDayBusyIntervals } = require('../crewDay/busy');
 
 const MIN_MS = 60 * 1000;
@@ -1268,6 +1269,15 @@ async function isSlotAvailable({ ownerType, ownerId, eventType, startIso, endIso
   return { available: true, eligibleHosts: match.eligibleHosts };
 }
 
+/**
+ * What was added to these visits, by name: the business's own catalog words, for whoever does them. Of a booking's snapshot
+ * only that list is read, and nothing but the names leaves here. One that can't be read has none.
+ */
+async function addedNames(ids) {
+  const rows = await readByIds(ids, (some) => supabaseAdmin.from('Booking').select('id, add_ons:policy_snapshot->add_ons').in('id', some)).catch(() => []);
+  return new Map(rows.map((row) => [row.id, chosenOf({ policy_snapshot: { add_ons: row.add_ons } }).map((one) => one.name)]).filter(([, names]) => names.length));
+}
+
 // Only confirmed visits assigned to this worker here can be named. A collective
 // reservation is evidence of busy time even if its primary has moved or closed.
 async function dayVisits(businessId, workerId, fromMs, toMs) {
@@ -1283,6 +1293,7 @@ async function dayVisits(businessId, workerId, fromMs, toMs) {
       .eq('owner_type', 'business').eq('owner_id', businessId).eq('is_active', true)
       .eq('visibility', 'public').in('id', ids)),
   ]);
+  const added = await addedNames(mine.map((b) => b.cohost_of_booking_id || b.id));
   const primary = new Map(primaries.map((b) => [b.id, b]));
   const labels = new Map(services.map((s) => [s.id, s.name]));
   const visits = new Map();
@@ -1291,7 +1302,8 @@ async function dayVisits(businessId, workerId, fromMs, toMs) {
     if (!visit || visit.event_type_id !== row.event_type_id || visit.start_at !== row.start_at || visit.end_at !== row.end_at) continue;
     visits.set(visit.id, {
       id: visit.id,
-      service_name: labels.get(visit.event_type_id) || 'Visit',
+      // Only with a service they may see by name.
+      service_name: [labels.get(visit.event_type_id) || 'Visit', ...(labels.has(visit.event_type_id) ? added.get(visit.id) || [] : [])].join(' + '),
       start_at: new Date(visit.start_at).toISOString(),
       end_at: new Date(visit.end_at).toISOString(),
     });

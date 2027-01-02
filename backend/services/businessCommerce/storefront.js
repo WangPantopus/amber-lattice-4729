@@ -266,8 +266,8 @@ function itemWrites(body, current = {}) {
 function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
-  // Which ways a service has is read and changed in its own sheet alone.
-  if (rest.details?.service_ways) rest.details = Object.fromEntries(Object.entries(rest.details).filter(([key]) => key !== 'service_ways'));
+  // Which ways and add-ons a service has is read and changed in its own sheet alone.
+  if (rest.details?.service_ways || rest.details?.add_ons) rest.details = Object.fromEntries(Object.entries(rest.details).filter(([key]) => !['service_ways', 'add_ons'].includes(key)));
   const batch = batches.teamView(rest);
   const old = oldCountNote(rest);
   const counts = stockSplit.teamView(rest);

@@ -149,6 +149,10 @@ export default function BookingDetailView({
         <h1 className="text-xl font-bold leading-tight text-app-text-strong">
           {title}
         </h1>
+        {/* The name counts them from two on; whoever does it needs to know which. */}
+        {(booking.add_ons?.length ?? 0) > 1 && (
+          <p className="mt-1 break-words text-sm text-app-text" data-testid="booking-add-ons">With {booking.add_ons?.map((one) => one.name).join(", ")}</p>
+        )}
         <p className="mt-1 text-sm font-medium text-app-text-secondary">
           {formatRange(booking.start_at, booking.end_at, tz)}
         </p>
