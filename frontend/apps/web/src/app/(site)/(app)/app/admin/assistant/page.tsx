@@ -143,7 +143,7 @@ export default function AdminAssistantPage() {
             {one ? (
               <Table first="Week" least={card.min_distinct_people} rows={[{ key: 'all', label: one.total_of === card.weeks.length ? `All ${card.weeks.length} weeks` : `${one.total_of} of ${card.weeks.length} weeks`, cell: one.total, strong: true }, ...card.weeks.map((each, i) => ({ key: each, label: weekText(each), cell: one.weeks[i] }))]} />
             ) : (
-              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), strong: true }, ...card.products.map((each) => ({ key: each.key, label: each.label, cell: pick(each), open: () => setProduct(each.key) }))]} />
+              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), strong: true }, ...card.products.map((each) => ({ key: each.key, label: at < 0 && !each.total.few && each.total_of < card.weeks.length ? `${each.label}, ${each.total_of} of ${card.weeks.length} weeks` : each.label, cell: pick(each), open: () => setProduct(each.key) }))]} />
             )}
             {top && !top.few && PARTS.some((each) => partsText(top, each.parts)) ? (
               <ul className="space-y-1 text-sm text-app-text" data-testid="admin-assistant-parts">
