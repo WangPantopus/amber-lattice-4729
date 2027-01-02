@@ -1,3 +1,5 @@
+import { AUTH_SESSION_CHANGE_KEY } from '@pantopus/api';
+
 // What a person saved to go on with later, on this device alone: a task or a listing that isn't posted, a bid that isn't sent. Nothing
 // here ever starts, posts or sends anything. Each is kept under its owner's account, holds what only they may see (a limit,
 // their travel numbers), and goes when they sign out (lib/signOut.ts), when it is posted or sent, and after a month.
@@ -48,6 +50,24 @@ export function takeOver<T>(id: unknown, user: string): T | null {
   if (typeof window === 'undefined' || typeof id !== 'string') return null;
   const kept = read<{ id: string; data: T }>(sessionStorage, HANDOVER, user)?.data;
   return kept?.id === id ? kept.data : null;
+}
+
+/** A question being written in Ask, in this tab alone: the person's own (`business` null) or inside one business. It ends with the sign-in it was written in, in whichever tab that ended. */
+const questionAt = (business: string | null) => `${PREFIX}ask.${business ?? 'own'}`;
+const signInNow = () => localStorage.getItem(AUTH_SESSION_CHANGE_KEY) ?? '';
+export function readQuestion(user: string, business: string | null): string {
+  try {
+    const kept = read<{ signIn: string; text: string }>(sessionStorage, questionAt(business), user)?.data;
+    if (kept?.signIn === signInNow()) return kept.text;
+    sessionStorage.removeItem(questionAt(business));
+  } catch { /* storage refused: nothing was kept */ }
+  return '';
+}
+export function keepQuestion(user: string, business: string | null, text: string): void {
+  try {
+    if (text.trim()) write(sessionStorage, questionAt(business), user, { signIn: signInNow(), text });
+    else sessionStorage.removeItem(questionAt(business));
+  } catch { /* storage refused: it stays on the page alone */ }
 }
 
 /** Someone is signed in: what another account left here (its session ran out, without signing out) goes now, not when a composer opens. */

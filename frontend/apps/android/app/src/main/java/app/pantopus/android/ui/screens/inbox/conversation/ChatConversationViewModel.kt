@@ -1491,6 +1491,8 @@ class ChatConversationViewModel
                 _composerText.value = ""
                 _aiStarters.value = emptyList()
                 startAiStream(trimmed)
+                // Sent: no draft any more. One that gets no answer gives the words back.
+                composerChanged()
                 return
             }
             val mutationTarget = sendTarget()
@@ -1597,6 +1599,13 @@ class ChatConversationViewModel
                 is ChatThreadMode.Person -> ChatSendTarget(currentUserId, "person", target.otherUserId)
                 ChatThreadMode.Ai -> null
             }
+
+        /**
+         * Whose unsent words these are. Ask keeps them as a chat does, though it never goes through the outbox: what is being
+         * written for one business is never in the box of another, or of the person's own assistant.
+         */
+        private fun draftTarget(): ChatSendTarget? =
+            if (mode is ChatThreadMode.Ai) ChatSendTarget(currentUserId, "ai", aiBusinessId.orEmpty()) else sendTarget()
 
         private fun observeOutbox() {
             val queue = outbox ?: return
@@ -2893,7 +2902,7 @@ class ChatConversationViewModel
         private fun persistComposerDraft() {
             draftSaveJob?.cancel()
             draftSaveJob = null
-            val target = sendTarget() ?: return
+            val target = draftTarget() ?: return
             val topic = _selectedTopicId.value
             if (draftScope != (target to topic) || (!draftReady && composerRevision == draftLoadRevision)) return
             val attachments = _queuedAttachments.value.filter { it.bytes != null }
@@ -2902,7 +2911,7 @@ class ChatConversationViewModel
             val files = attachments.map { UploadFile(it.filename, it.mimeType, requireNotNull(it.bytes), poster = it.poster) }
             val untouched = draft.text == offeredDraft && attachments.isEmpty()
             outbox?.saveDraft(if (untouched) draft.copy(text = "") else draft, files) { message ->
-                if (sendTarget() == target && !draftSaveFailed) {
+                if (draftTarget() == target && !draftSaveFailed) {
                     draftSaveFailed = true
                     _actionFailure.value = message
                 }
@@ -2929,7 +2938,7 @@ class ChatConversationViewModel
         }
 
         private fun restoreComposerDraft() {
-            val target = sendTarget() ?: return
+            val target = draftTarget() ?: return
             val topic = _selectedTopicId.value
             val scope = target to topic
             if (draftScope == scope) return
@@ -2942,7 +2951,7 @@ class ChatConversationViewModel
             draftLoadJob =
                 viewModelScope.launch {
                     val saved = outbox?.loadDraft(target, topic)
-                    if (sendTarget() != target || _selectedTopicId.value != topic) return@launch
+                    if (draftTarget() != target || _selectedTopicId.value != topic) return@launch
                     draftReady = true
                     if (composerRevision != revision || saved == null) return@launch
                     val (draft, files) = saved

@@ -699,6 +699,18 @@ function publicDetails(plan) {
   return out;
 }
 
+/** The time and place of a PlanCard, as an assistant's card shows them (services/ai/actionCards.js) and sends them along with the ask. */
+const shownTerms = (card) => ({
+  ...(card.starts_at ? { starts_at: card.starts_at, ends_at: card.ends_at || null } : { starts_on: card.starts_on, day_part: card.day_part }),
+  place: card.area?.label || null,
+});
+/** Which of them aren't as they were shown: { when, place }. */
+function changedTerms(shown, card) {
+  const now = shownTerms(card);
+  const same = (key) => shown[key] === undefined || (shown[key] ?? null) === (now[key] ?? null) || Date.parse(shown[key]) === Date.parse(now[key]);
+  return { when: !['starts_at', 'ends_at', 'starts_on', 'day_part'].every(same), place: !same('place') };
+}
+
 /** PlanCard: what anyone allowed to see the plan gets. */
 function buildCard(plan, viewer, ctx) {
   const now = Date.now();
@@ -1573,6 +1585,8 @@ module.exports = {
   loadPlanRow,
   loadPlanRows,
   loadCardContext,
+  shownTerms,
+  changedTerms,
   buildCard,
   buildDetail,
   seatsTaken,

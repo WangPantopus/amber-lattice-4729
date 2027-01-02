@@ -41,6 +41,12 @@ export function safeRedirectPath(redirectTo: string | null | undefined, fallback
       /^\/book\/[a-zA-Z0-9_-]{1,128}(?:\/[a-zA-Z0-9_-]{1,128}(?:\/confirm)?)?$/.test(path) ||
       // A session package's own page.
       /^\/book\/[a-zA-Z0-9_-]{1,128}\/packages\/[a-fA-F0-9-]{36}$/.test(path) ||
+      // An order's own page (/order/<order id>). A guest's receipt link (/order/<token>) is never a target.
+      /^\/order\/[a-fA-F0-9-]{36}$/.test(path) ||
+      // Finding a business: everywhere, in a town, or one kind of business there.
+      /^\/businesses\/explore(?:\/[a-z0-9-]{1,100}){0,2}$/.test(path) ||
+      // A local news story: sign in or join from it to answer, and come back to it.
+      /^\/news(?:\/[a-z0-9-]{1,120}){3}$/.test(path) ||
       // "List your business": make an account from a customer's invitation and come back to it.
       path === '/list-your-business' ||
       // A Crew Day's invitation: sign in to reserve and come back to it. (A visit's private link is never a target.)

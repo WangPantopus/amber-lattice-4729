@@ -23,9 +23,9 @@ const monthly = (days, length, plan) => ({ cents: length > 0 ? Math.round(((sum(
 
 /**
  * `results`: days of ./results.js of the time looked at. `cycles`: paid months, each { starts_on, ends_on, price_cents, refunded_cents, over }.
- * `from`, `to`: dates of the time looked at. `planned`: Crew Days ahead in the next thirty days.
+ * `from`, `to`: dates of the time looked at. `planned`: Crew Days ahead in the next thirty days. `running`: there is a plan that can be paused.
  */
-function compare({ results, cycles, from, to, planned = 0 }) {
+function compare({ results, cycles, from, to, planned = 0, running = false }) {
   const usable = results.filter((d) => d.settled && d.left_cents !== null);
   const without = results.length - usable.length;
   const lengthOf = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1;
@@ -66,9 +66,9 @@ function compare({ results, cycles, from, to, planned = 0 }) {
   const quiet = planned === 0;
   return {
     options, recommended, quiet,
-    text: recommended === 'keep' ? `Your months with the plan left about ${m(better)} more than those without it, after its price. ${NOT_PROOF}` : recommended === 'pause' ? `Your months with the plan left about ${m(-better)} less than those without it. Pausing costs nothing. ${NOT_PROOF}`
+    text: recommended === 'keep' ? `Your months with the plan left about ${m(better)} more than those without it, after its price. ${NOT_PROOF}` : recommended === 'pause' ? `Your months with the plan left about ${m(-better)} less than those without it.${running ? ' Pausing costs nothing.' : ''} ${NOT_PROOF}`
       : strong ? `There was no difference between months with the plan and without it. ${NOT_PROOF}` : `Too little to recommend anything yet. That takes ${RULES.cycles} finished months of the plan and ${RULES.days} settled Crew Days with your costs on each side.`,
-    quiet_text: quiet ? 'You have no Crew Day planned in the next 30 days. You can pause the plan until you need it.' : null,
+    quiet_text: quiet ? `You have no Crew Day planned in the next 30 days.${running ? ' You can pause the plan until you need it.' : ''}` : null,
     left_out: without ? `${count(without, 'Crew Day')} ${without === 1 ? 'isn\'t' : 'aren\'t'} counted: the money hasn't settled or you didn't say what the day cost you.` : null,
   };
 }

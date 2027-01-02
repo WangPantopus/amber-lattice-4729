@@ -183,8 +183,8 @@ enum AIActionRunner {
     private enum Sent {
         case reply(Any?)
         /// `isOver`: what the card was made of was used, is too old, or changed. Nothing it holds can start any more.
-        /// `code`: the server's own, when it answered with one.
-        case failed(String, isOver: Bool = false, code: String? = nil)
+        /// `status`: the server's, when it refused.
+        case failed(String, isOver: Bool = false, status: Int? = nil)
     }
 
     static func run(_ action: AIActionCardDTO.Action, api: APIClient = .shared) async -> Outcome {
@@ -226,8 +226,8 @@ enum AIActionRunner {
         case let .reply(reply):
             return AIActionConfirmation.holds(target.kind, id: target.id, body: endpoint.body as? JSONValue, reply: reply)
                 ? .reply(reply) : .failed(AIActionConfirmation.unconfirmed(target.kind))
-        case let .failed(message, isOver, code):
-            return code.map(AIActionConfirmation.plainRefusals.contains) == true
+        case let .failed(message, isOver, status):
+            return AIActionConfirmation.isRefusal(status)
                 ? .failed(message, isOver: isOver) : .failed(AIActionConfirmation.unconfirmed(target.kind))
         }
     }
@@ -253,7 +253,7 @@ enum AIActionRunner {
     }
 
     private static func refused(_ status: Int, _ body: Data?) -> Sent {
-        .failed(message(status: status, body: body), isOver: isOver(status: status, body: body), code: code(in: body))
+        .failed(message(status: status, body: body), isOver: isOver(status: status, body: body), status: status)
     }
 
     /// Not every refusal: "Everything is paused. Resume first." leaves the card as good as it was.

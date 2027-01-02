@@ -157,13 +157,15 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
   if (!await stands(buyerId, homeId, memberId) || !await wantsReminders(memberId)) throw new PartnerError(409, 'TERMS_CHANGED', "Pantopus can't ask them to remind you any more. Ask again and choose somebody of your household.");
   const [told, name] = await Promise.all([tellable([order]).then((map) => map.get(order.id)), rules.firstName(memberId)]);
   const id = idOf(buyerId, orderId);
+  // Paused by one of them, no reminder goes out: then the word of who asked isn't one either.
+  const paused = (await pauses.pausedAmong([memberId, buyerId])).size > 0;
   for (let round = 0; round < 3; round += 1) {
     const row = await rowOf(id); // eslint-disable-line no-await-in-loop -- again only when somebody else wrote it
     if (row?.status === 'waiting' && String(row.user_id) === String(memberId)) return { status: 200, name, id };
     if (saidNo(row, memberId)) throw new PartnerError(409, 'PARTNER_SAID_NO', `${name} said no to this one. You can ask somebody else at home.`);
     const since = new Date().toISOString();
     // So soon that the word of who asked is the reminder too: one notice, not two within minutes. The job looks later, should that one not get out.
-    const soon = isTime(order, Date.now());
+    const soon = !paused && isTime(order, Date.now());
     const next = {
       user_id: memberId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'waiting', summary: 'A pickup to be reminded of',
       subject: { type: 'order', id: order.id, by: buyerId, since }, due_at: soon ? new Date(Date.now() + READY_LOOK_MS).toISOString() : nextLook(order, Date.now()),
@@ -271,9 +273,15 @@ async function visit(row, now) {
     if (await over(row, 'couldnt', { error: why })) await tellBuyer(row, words, { title: "Your pickup reminder didn't go out", body: `Pantopus couldn't remind anybody else of your pickup at ${shop}: ${when}.`, key: 'not-sent' });
     return false;
   };
-  if (!await stands(by, row.home_id, row.user_id)) return cant('left');
-  // Not yet, or told of this very pickup when they were asked: it only waits for the order to end, or to move to another time.
+  // Told of this very pickup when they were asked: that notice was the reminder.
   const told = row.outcome?.told === markOf(order);
+  if (!await stands(by, row.home_id, row.user_id)) {
+    if (!told) return cant('left');
+    // It did go out: it ends without a word.
+    await over(row, 'done', { ended: 'left' });
+    return false;
+  }
+  // Not yet, or told already: it only waits for the order to end, or to move to another time.
   if (told || !isTime(order, now)) {
     await write(row, { due_at: told ? new Date(now + LOOK_MS).toISOString() : nextLook(order, now) });
     return false;
