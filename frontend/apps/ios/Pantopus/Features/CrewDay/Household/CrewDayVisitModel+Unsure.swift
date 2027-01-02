@@ -274,7 +274,8 @@ extension CrewDayVisitModel {
         guard !mark.isNumbered else { return }
         if visit.noPaymentOpen == true {
             answered(mark)
-            if mark.isPlainPay { problem = "That payment didn't go through. You can try again." }
+            let again = CrewDayUnsure.asks(visit) ? " You can try again." : ""
+            if mark.isPlainPay { problem = "That payment didn't go through.\(again)" }
         } else if visit.status == "payment_failed", mark.isPlainPay || (mark.isApproval && !mark.isHold) {
             // That the visit asks for the payment, or doesn't, says nothing of this tap. Where the bank wants the home's approval,
             // the same "Pay" finishes it: the server looks for the bank's yes first.
