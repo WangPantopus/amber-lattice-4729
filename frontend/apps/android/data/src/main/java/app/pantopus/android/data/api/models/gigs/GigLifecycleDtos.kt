@@ -166,6 +166,47 @@ data class AnswerEndingBody(val answer: String)
 @JsonClass(generateAdapter = true)
 data class ReportProblemBody(val message: String)
 
+/** `gig.support_cases`: the cases of a task as one of its two people may read them, in the server's words. */
+@JsonClass(generateAdapter = true)
+data class GigCasesDto(
+    val items: List<GigCaseDto>? = null,
+    @Json(name = "can_open") val canOpen: Boolean? = null,
+) {
+    /** One open case of their own at a time. */
+    val takesAnother: Boolean get() = canOpen == true && items.orEmpty().none { it.mine == true && it.state == "open" }
+}
+
+@JsonClass(generateAdapter = true)
+data class GigCaseDto(
+    val id: String,
+    /** "TC-1F2E-3D4C" */
+    @Json(name = "case_no") val caseNo: String,
+    val mine: Boolean? = null,
+    @Json(name = "leg_text") val legText: String? = null,
+    /** open or closed. */
+    val state: String? = null,
+    @Json(name = "state_text") val stateText: String? = null,
+    /** By when support answers, or how it ended. */
+    val line: String? = null,
+    /** What they wrote, for whoever opened it alone. */
+    val said: String? = null,
+)
+
+/** Body for `POST /api/gigs/:gigId/problem/case`. */
+@JsonClass(generateAdapter = true)
+data class OpenCaseBody(
+    val message: String,
+    /** The stop it is about: pickup or dropoff. */
+    val leg: String? = null,
+    @Json(name = "request_id") val requestId: String,
+)
+
+/** The case that is open now. */
+@JsonClass(generateAdapter = true)
+data class GigCaseOpenedResponse(
+    @Json(name = "case") val now: GigCaseDto? = null,
+)
+
 /** What a step on a task answers: where it stands now. The page is read again after it. */
 @JsonClass(generateAdapter = true)
 data class GigStepResponse(val gig: GigStepDto? = null)

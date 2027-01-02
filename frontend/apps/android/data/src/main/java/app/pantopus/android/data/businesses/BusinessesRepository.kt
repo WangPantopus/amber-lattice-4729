@@ -1,5 +1,7 @@
 package app.pantopus.android.data.businesses
 
+import app.pantopus.android.data.api.models.businesses.AssistantPauseDto
+import app.pantopus.android.data.api.models.businesses.AssistantPauseRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
@@ -115,6 +117,15 @@ open class BusinessesRepository
             businessId: String,
             choice: String,
         ): NetworkResult<OwnerLetterDto> = safeApiCall { api.setOwnerLetter(businessId, OwnerLetterRequest(choice)) }
+
+        /** Whether what Pantopus does for the business by itself is paused; 403 for who may not pause it. */
+        open suspend fun assistantPause(businessId: String): NetworkResult<AssistantPauseDto> =
+            safeApiCall { api.assistantPause(businessId) }
+
+        open suspend fun setAssistantPause(
+            businessId: String,
+            paused: Boolean,
+        ): NetworkResult<AssistantPauseDto> = safeApiCall { api.setAssistantPause(businessId, AssistantPauseRequest(paused)) }
 
         /** P1-C — owner reviews list behind the reply composer, newest first, [limit] to a page (50 at most). */
         open suspend fun reviews(
