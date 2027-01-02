@@ -178,7 +178,7 @@ extension CrewDayVisitModel {
 
     func mayAccept(_ offer: CrewDayProblemDTO.Offer) -> Bool {
         guard isAboutOffer(offer), let word = offer.canAccept else { return unsure == nil }
-        // The bank has said that the tap before took nothing: a lower price may be agreed to, under its own sum.
+        // The bank has answered for the tap before: a lower price may be agreed to, under its own sum.
         if word, unsure?.bankAnswered == true, offer.kind == "lower_price" { return true }
         // No yes that asks the card goes out beside a payment whose end this phone doesn't know.
         return word && (unsure == nil || (unsure?.key != "case_accept" && costsNothing(offer, offer.pay)))

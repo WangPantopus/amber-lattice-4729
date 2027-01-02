@@ -145,6 +145,15 @@ struct CrewDayPayWords: View {
     }
 }
 
+extension CrewDayVisitModel {
+    /// The tap isn't over, but its bank has answered for it, and nothing is charged while the report is open. Extra work may have
+    /// been paid with the same tap, so this is said of the visit itself alone.
+    var hasBankAnswered: Bool {
+        guard let unsure, unsure.bankAnswered == true, !unsure.isOver, !unsure.needsCardStatus else { return false }
+        return visit?.problem?.status == "open"
+    }
+}
+
 /// Nobody knows yet whether it went through: it is looked up before anything can be pressed again.
 struct CrewDayUnsurePanel: View {
     let model: CrewDayVisitModel
@@ -153,8 +162,9 @@ struct CrewDayUnsurePanel: View {
         if let unsure = model.unsure {
             CrewDayStateCard(
                 tone: "warn",
-                title: unsure.title,
-                words: unsure.saying(model.pendingWords)
+                title: model.hasBankAnswered ? "Your bank has answered" : unsure.title,
+                words: model.hasBankAnswered ? "Nothing was taken for the visit itself. Your bank may still show a hold."
+                    : unsure.saying(model.pendingWords)
             ) {
                 let isLooking = model.busy == "check"
                 if let cents = model.finishCents {

@@ -214,7 +214,7 @@ final class CrewDayVisitModel {
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
         let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
-        // Only a yes to a lower price follows an older tap, and only one that took nothing.
+        // Only a yes to a lower price follows an older tap, and only one its bank has answered for.
         let older = key == "case_accept" && unsure?.bankAnswered == true ? unsure?.id : nil
         guard mayRun(key), !pays || unsure == nil || older != nil else { return false }
         let before = visit

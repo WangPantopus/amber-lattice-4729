@@ -138,10 +138,13 @@ extension CrewDayVisitModel {
         if pending?.id == mark.id { (pending, pendingWords) = (nil, nil) }
     }
 
-    /// The tap has no end yet, and its bank has said since that it took nothing. Kept only as it stands on the device.
+    /// The tap has no end yet, and its bank has answered for it since, or not any more: once the report is closed it may be charged.
+    /// Kept only as it stands on the device.
     private func heardFromBank(_ attempt: CrewDayTryDTO?) {
-        guard attempt?.bankAnswered == true, var mark = pending, attempt?.isOf(mark.id) == true, mark.bankAnswered != true else { return }
-        mark.bankAnswered = true
+        guard let attempt, var mark = pending, attempt.isOf(mark.id) else { return }
+        let hasAnswered = attempt.bankAnswered == true
+        guard hasAnswered != (mark.bankAnswered == true) else { return }
+        mark.bankAnswered = hasAnswered
         mark.update(for: id)
         if let there = CrewDayUnsure.kept(for: id), there.id == mark.id { pending = there }
     }
