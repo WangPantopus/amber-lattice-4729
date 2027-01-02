@@ -474,7 +474,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
-      throw fail(status, code, message);
+      throw fail(status, code, message, { refundRequest: err.refundRequest });
     }
     throw fail(503, 'refund_pending', err.code === 'refund_refused' ? "Stripe refused it for now. Nothing went back yet. We'll try again, and you can too."
       : "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.", { refundRequest: err.refundRequest });
