@@ -46,13 +46,13 @@ function decided(booking, amount, fields) {
   return { id: require('../businessMoney/invoicePayments').uuidFrom(`crew-day-refund-decided:${booking.id}:${from}:${to}`), from_cents: from, to_cents: to, at: nowIso(), tries: 0, done_at: null, ...fields };
 }
 
-/** One request for this decision on this payment, the same on every try. */
+/** One request for this decision on this payment, the same on every try. One that a lost dispute ended stays the one: if we win later, a person gives it back. */
 async function requestId(refundId, paymentId) {
   const { uuidFrom } = require('../businessMoney/invoicePayments');
   const ids = Array.from({ length: REQUESTS }, (_, n) => uuidFrom(`crew-day-refund:v2:${refundId}:${paymentId}:${n}`));
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, provider_status').in('id', ids);
   if (error) throw store.unavailable('refund_requests', error);
-  const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status)).map((r) => r.id));
+  const refused = new Set(data.filter((r) => ['failed', 'canceled'].includes(r.status) && !require('../paymentRefundService').endedByBank(r)).map((r) => r.id));
   const id = ids.find((one) => !refused.has(one));
   if (!id) throw new CrewDayError(409, 'REFUND_REFUSED', 'The bank refused this refund several times.');
   return id;

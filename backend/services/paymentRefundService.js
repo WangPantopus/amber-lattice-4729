@@ -708,8 +708,10 @@ const madeSince = (found, request) => found.some(r => r.requestId !== request.id
 // The request stays open and is tried again, so this is no final answer: whoever asked keeps their request (a 4xx would end it).
 const refusedForNow = message => fail(message, 503, 'refund_refused');
 const MADE_SINCE = 'Pantopus is looking at this refund: another one of the same payment was made at Stripe after this one was asked for, so nothing more was sent.';
+/** A refund that a lost dispute ended. Nothing asks for it again by itself, under another key either, also when that dispute is won later: the admins read then that it is theirs to give (disputeDesk, late win). */
+const endedByBank = request => request?.status === 'canceled' && request.provider_status === BANK_TOOK_IT;
 /** A refund that ended because the customer's bank gave them as much. Not once that dispute was won: then they have nothing of it. */
-const bankGave = (request, payment) => request?.status === 'canceled' && request.provider_status === BANK_TOOK_IT && tookOf(payment, request).since >= request.amount_cents;
+const bankGave = (request, payment) => endedByBank(request) && tookOf(payment, request).since >= request.amount_cents;
 const BY_THE_BANK = "Pantopus is looking at this refund: the customer's bank gave them a part of it after a dispute, so nothing more is sent by itself.";
 const isAllThatIsLeft = (found, request, intent) => cents(found.filter(r => !unpaid(r.status))) + request.amount_cents === intent.amount_received;
 // Whether it is the refund of a task being called off (the two requests have the same id). Such a task ends only with our own refund of
@@ -1086,15 +1088,15 @@ async function partToTell(paymentId, requestId) {
 }
 /**
  * A dispute that we had lost was won: the refunds that the loss had ended, had made smaller, or that wait because of it, where the customer doesn't
- * have all of it now, and one that belongs to calling off a task (`task`), which a loss doesn't end. [{ id, amountCents, hasCents, open, task }]
+ * have all of it now, and one that belongs to calling off a task (`task`), which a loss doesn't end. [{ id, amountCents, hasCents, open, task, goesOut }]: `goesOut`, the recovery job sends that one by itself.
  */
 async function missingAfterWin(payment) {
   const { requests, receipts } = await localRecords(payment);
   const open = requests.find(one => one.operation === 'refund' && one.status === 'pending' && !one.provider_refund_id && !tookPart(one));
   const task = open && await endsATask(open) ? open.id : null;
-  return requests.filter(one => one.operation === 'refund' && ((one.status === 'canceled' && one.provider_status === BANK_TOOK_IT) || settledBy(one) || tookPart(one) || one.id === task)).map((one) => {
+  return requests.filter(one => one.operation === 'refund' && (endedByBank(one) || settledBy(one) || tookPart(one) || one.id === task)).map((one) => {
     const given = Math.max(settledBy(one)?.givenCents || 0, givenSince(receipts.filter(row => row.status === 'succeeded'), one));
-    return { id: one.id, amountCents: one.amount_cents, hasCents: Math.min(one.amount_cents, given + tookOf(payment, one).since), open: one.status === 'pending', ...(one.id === task ? { task: true } : {}) };
+    return { id: one.id, amountCents: one.amount_cents, hasCents: Math.min(one.amount_cents, given + tookOf(payment, one).since), open: one.status === 'pending', ...(one.id === task ? { task: true, goesOut: payment.dispute_status === 'won' && !waitsForPerson(one) } : {}) };
   }).filter(one => one.hasCents < one.amountCents);
 }
 /**
@@ -1185,6 +1187,6 @@ async function halfClosed(limit = 50) {
   if (error) throw new Error(`Closed refunds read failed: ${error.message}`);
   return data || [];
 }
-module.exports = { ADMINS_TOLD, inDispute, tookPart, tookOf, missingByRequest, missingAfterWin, bankGave, partOpen, partToTell, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
+module.exports = { ADMINS_TOLD, inDispute, tookPart, tookOf, missingByRequest, missingAfterWin, endedByBank, bankGave, partOpen, partToTell, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };
