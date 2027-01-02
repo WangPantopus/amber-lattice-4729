@@ -621,16 +621,22 @@ function legacyRequestId(paymentId, amount, reason, actorId, actorMode) {
   const h = createHash('sha256').update(JSON.stringify(['refund-v1', paymentId, amount ?? null, reason, actorId, actorMode])).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-// A part that staff gives back (support, or a business for a check at a plan) names its sum only, so the same press arriving
+// What staff gives back (support, or a business for a check at a plan). A part names its sum only, so the same press arriving
 // again after the first was done would give it a second time. It is asked together with what had been given back before
 // (`refundedBefore`), and that is its id: at each such point a payment has room for one of them, whoever asks and however often.
-// An attempt Stripe turned down gives room again.
-function staffPartId(paymentId, refundedBefore, requests) {
+// Who doesn't say what went before (an app from before this rule) has seen nothing given back, as far as we know.
+// A refund the bank turned down gives room again, for a part and for all that is left.
+const turnedDown = r => ['failed', 'canceled'].includes(r?.status);
+function staffId(base, requests) {
   for (let attempt = 0; ; attempt += 1) {
-    const id = legacyRequestId(paymentId, refundedBefore, `staff-part:${attempt}`, null, 'admin');
-    if (!['failed', 'canceled'].includes(requests.find(r => r.id === id)?.status)) return id;
+    const id = base(attempt);
+    if (!turnedDown(requests.find(r => r.id === id))) return id;
   }
 }
+const staffPartId = (paymentId, before, requests) => staffId(n => legacyRequestId(paymentId, before, `staff-part:${n}`, null, 'admin'), requests);
+const staffRestId = (paymentId, first, requests) => staffId(n => (n ? legacyRequestId(paymentId, null, `staff-rest:${first}:${n}`, null, 'admin') : first), requests);
+// How long the same part, from somebody who doesn't say what went before, can be the first press arriving again.
+const SAME_PRESS_MS = 5 * 60 * 1000;
 const ALREADY_BACK = new Set(['REFUNDED_SINCE', 'REQUEST_CONFLICT', 'REFUND_ACTIVE']);
 async function alreadyBack(paymentId, amount) {
   const { money } = require('./businessMoney/shared');
@@ -638,13 +644,13 @@ async function alreadyBack(paymentId, amount) {
   const before = payment.refunded_amount || 0;
   const active = (await localRecords(payment)).requests.find(r => ['pending', 'requires_action'].includes(r.status));
   const message = active ? `A refund of ${money(active.amount_cents)} for this payment is still on its way. Nothing more was given back. Look at it again in a few minutes.`
-    : `${money(before)} of this payment was already given back. Nothing more was given back now.${before + amount <= payment.amount_total ? ` To give back ${money(amount)} on top of it, send already_refunded_cents: ${before}.` : ''}`;
+    : `${money(before)} of this payment was already given back. Nothing more was given back now.${amount && before + amount <= payment.amount_total ? ` To give back ${money(amount)} on top of it, send already_refunded_cents: ${before}.` : ''}`;
   return Object.assign(fail(message, 409, active ? 'REFUND_ACTIVE' : 'ALREADY_REFUNDED'), { refundedCents: before });
 }
 async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false,
-  businessPartial = false, beforePayout = false, refundedBefore = null }) {
+  businessPartial = false, beforePayout = false, refundedBefore = null, staff = false }) {
   let request;
-  const staffPart = !beforePayout && amount !== null && refundedBefore !== null;
+  const staffPart = staff && amount !== null;
   try {
     if (amount !== null && (!Number.isSafeInteger(amount) || amount <= 0)) throw fail('Refund amount must be a positive integer.', 400);
     if (!REASONS.has(reason)) throw fail('Invalid refund reason.', 400);
@@ -663,12 +669,15 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     let records = await localRecords(payment);
     request = records.requests.find(r => r.id === id);
-    if (staffPart && !request) {
-      id = staffPartId(payment.id, refundedBefore, records.requests);
-      request = records.requests.find(r => r.id === id);
-    }
+    // What was given back before decides; a request by its old id counts only for who doesn't say it.
+    if (staffPart && (refundedBefore !== null || !request || turnedDown(request))) id = staffPartId(payment.id, refundedBefore ?? 0, records.requests);
+    else if (staff && !staffPart) id = staffRestId(payment.id, id, records.requests);
+    request = records.requests.find(r => r.id === id);
     if (staffPart && request?.status === 'succeeded' && request.actor_id === actorId && request.requested_amount === amount
-      && request.reason === reason && request.description === description) return { ...await response(paymentId, id, { id: actorId, mode: actorMode }), repeated: true };
+      && request.reason === reason && request.description === description) {
+      if (refundedBefore === null && Date.now() - Date.parse(request.created_at) > SAME_PRESS_MS) throw await alreadyBack(payment.id, amount);
+      return { ...await response(paymentId, id, { id: actorId, mode: actorMode }), repeated: true };
+    }
     // An invoice is refunded in full (which voids it) everywhere but the business's own refund (Wave A,
     // businessMoney/refunds, `businessPartial`), which re-prices the share it leaves and has its own payout
     // (business_payment_release_after_partial_refund); elsewhere a part would leave the rest stuck in the hold.
@@ -693,15 +702,15 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     else await verifyProvider(payment, release);
     // A business's own refund (Wave A) is reserved only while the payment is still held, under its row lock, so it can
     // never race the payout (reserve_business_payment_refund); every other refund reserves as before.
-    const reserve = (held) => rpc(held ? 'reserve_business_payment_refund' : 'reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
+    const locked = beforePayout || staffPart;
+    const reserved = await rpc(locked ? 'reserve_business_payment_refund' : 'reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
       p_actor_id: actorId, p_actor_mode: actorMode, p_amount: amount, p_reason: reason, p_description: description,
-      // What was refunded when whoever asks looked at it, for a business's own refund and a part by staff: compared under the same lock.
-      p_expected: held && refundedBefore !== null ? { ...snapshot(payment), refunded_before: refundedBefore } : snapshot(payment),
-      p_operation: release ? 'release' : 'refund' });
-    const reserved = !staffPart ? await reserve(beforePayout) : await reserve(true)
-      // Staff gives back a part after the payout too; its id still admits one of them.
-      .catch((err) => { if (err.code !== 'PAID_OUT') throw err; return reserve(false); })
-      .catch(async (err) => { throw ALREADY_BACK.has(err.code) ? await alreadyBack(paymentId, amount) : err; });
+      // What was refunded when whoever asks looked at it, for a business's own refund and a part by staff: compared under the same
+      // lock. Staff gives back a part after the payout too.
+      p_expected: { ...snapshot(payment), ...(staffPart ? { refunded_before: refundedBefore ?? 0, after_payout: true }
+        : locked && refundedBefore !== null ? { refunded_before: refundedBefore } : {}) },
+      p_operation: release ? 'release' : 'refund' })
+      .catch(async (err) => { throw staff && ALREADY_BACK.has(err.code) ? await alreadyBack(paymentId, amount) : err; });
     request = reserved.request; payment = reserved.payment;
     if (!['pending', 'requires_action'].includes(request.status)) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (!release) {

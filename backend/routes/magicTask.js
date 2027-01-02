@@ -661,9 +661,10 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     const posted = 'id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version';
     // Sent twice, it is one task: the alerts went out with the first, and it was counted once.
     const { data: gig, error, repeated = false } = await addOnce(['gig', userId, req.body], {
-      add: (id) => supabaseAdmin.from('Gig').insert({ ...(id ? { id } : {}), ...gigData }).select(posted).single(),
-      read: (id) => supabaseAdmin.from('Gig').select(posted).eq('id', id).maybeSingle(),
-      same: (row) => row.status === 'open',
+      add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(posted).single(),
+      read: (ids) => supabaseAdmin.from('Gig').select(posted).in('id', ids),
+      // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+      same: (row) => row.status !== 'cancelled',
     });
 
     if (error) {
@@ -769,7 +770,7 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       gig: {
         ...postedGig,
         undo_window_ms: UNDO_WINDOW_MS,
-        can_undo: true,
+        can_undo: !repeated || Date.parse(gig.undo_expires_at) > Date.now(),
       },
       nearby_helpers: nearbyHelpers,
       // No notification has been confirmed while the post can still be undone.

@@ -708,8 +708,10 @@ async function refund(user, postId, checkId, body = {}) {
   const back = amount ?? left;
   const result = await require('../paymentRefundService').create({
     paymentId: payment.id, amount, reason: 'requested_by_customer', description: 'Plans: check_refund', actorId: viewer.id, actorMode: 'policy',
-    ...(amount === null ? { requestId: planPaid().uuidFrom(`plan-check-refund:${check.id}:${before}:${back}`) } : { refundedBefore: before }),
+    staff: true,
+    ...(amount === null ? { requestId: planPaid().uuidFrom(`plan-check-refund:${check.id}:${before}:${back}`) } : { refundedBefore: body.already_refunded_cents === undefined ? null : before }),
   }).catch((err) => {
+    if (err.code === 'REFUND_ACTIVE') return fail(409, 'refund_active', err.message.replace('this payment', 'this check'));
     if (err.code !== 'ALREADY_REFUNDED') throw err;
     return fail(409, 'already_refunded', `${money(err.refundedCents)} of this check was already refunded, and nothing more was refunded now. ${body.already_refunded_cents === undefined
       ? 'To refund more, update the app or open this plan on pantopus.com.' : 'Look at it again before you refund more.'}`);

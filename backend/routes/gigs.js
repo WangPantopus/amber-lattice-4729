@@ -1443,9 +1443,10 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       ? await homeTaskGigService.publish({ actorId: userId, source: homeTaskSource, command: req.body, gigData })
         .then(result => { conversion = result; return { data: result.gig, error: null }; })
       : await addOnce(['gig', userId, req.body], {
-        add: (id) => supabaseAdmin.from('Gig').insert({ ...(id ? { id } : {}), ...gigData }).select(GIG_CREATED).single(),
-        read: (id) => supabaseAdmin.from('Gig').select(GIG_CREATED).eq('id', id).maybeSingle(),
-        same: (row) => row.status === 'open',
+        add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(GIG_CREATED).single(),
+        read: (ids) => supabaseAdmin.from('Gig').select(GIG_CREATED).in('id', ids),
+        // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+        same: (row) => row.status !== 'cancelled',
       });
 
     const { data: gig, error } = created;
@@ -7107,50 +7108,39 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Cannot ask questions on this task' });
     }
 
-    // The same question of the same person on a task is one, however often it is sent.
-    const sameId = idFrom('gig-question', gigId, userId, question, normalizedAttachments);
     const asked = `
       id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
       asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
     `;
-    const askedBefore = async () => {
-      const { data: first } = await supabaseAdmin.from('GigQuestion').select(asked).eq('id', sameId).maybeSingle();
-      if (!first) return false;
-      await hydrateTaskPeople([first], ['asker']);
-      res.json({ question: serializeGigQuestionForViewer(first) });
-      return true;
-    };
-    if (await askedBefore()) return undefined;
-
-    // Friendly preflight; the database also serializes admission with task changes.
-    // Rate limit: max 5 questions per user per gig
-    const { count, error: countErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .select('id', { count: 'exact', head: true })
-      .eq('gig_id', gigId)
-      .eq('asked_by', userId);
-
-    if (countErr) {
-      return res.status(500).json({ error: 'Failed to check question limit' });
-    }
-    if ((count || 0) >= 5) {
-      return res.status(429).json({ error: 'You can ask up to 5 questions per gig' });
-    }
-
-    const { data: q, error: insertErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .insert({
-        id: sameId,
-        gig_id: gigId,
-        asked_by: userId,
-        question: question.trim(),
-        question_attachments: normalizedAttachments,
-      })
-      .select(asked)
-      .single();
+    // Sent twice, it is one question. Once it was answered, asking the same again is new.
+    const { data: q, error: insertErr, repeated = false } = await addOnce(['gig-question', gigId, userId, question, normalizedAttachments], {
+      read: (ids) => supabaseAdmin.from('GigQuestion').select(asked).in('id', ids),
+      same: (row) => row.status === 'open',
+      add: async (id) => {
+        // Friendly preflight; the database also serializes admission with task changes.
+        // Rate limit: max 5 questions per user per gig
+        const { count, error: countErr } = await supabaseAdmin
+          .from('GigQuestion')
+          .select('id', { count: 'exact', head: true })
+          .eq('gig_id', gigId)
+          .eq('asked_by', userId);
+        if (countErr) return { data: null, error: countErr };
+        if ((count || 0) >= 5) return { data: null, error: { message: 'GIG_QUESTION_LIMIT' } };
+        return supabaseAdmin
+          .from('GigQuestion')
+          .insert({
+            id,
+            gig_id: gigId,
+            asked_by: userId,
+            question: question.trim(),
+            question_attachments: normalizedAttachments,
+          })
+          .select(asked)
+          .single();
+      },
+    });
 
     if (insertErr) {
-      if (['23505', '23514'].includes(insertErr.code) && await askedBefore()) return undefined;
       const admission = {
         GIG_QUESTION_CLOSED: [409, 'This task is closed to new questions'],
         GIG_QUESTION_BLOCKED: [403, 'Cannot ask questions on this task'],
@@ -7163,7 +7153,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
 
     // Notify gig poster, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
-    if (String(gig.user_id) !== String(userId)) {
+    if (!repeated && String(gig.user_id) !== String(userId)) {
       const askerName = await namingFor(gig.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       tellPoster(gig, {

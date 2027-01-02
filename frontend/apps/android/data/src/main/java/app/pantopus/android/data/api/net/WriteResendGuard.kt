@@ -8,7 +8,8 @@ import okhttp3.internal.http2.ConnectionShutdownException
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
 import java.io.IOException
-import java.io.InterruptedIOException
+import java.net.HttpURLConnection.HTTP_CLIENT_TIMEOUT
+import java.net.HttpURLConnection.HTTP_UNAVAILABLE
 import java.net.ProtocolException
 import java.net.SocketTimeoutException
 
@@ -22,7 +23,8 @@ import java.net.SocketTimeoutException
  * only once a connection stands: a failure from here on means the request may
  * have arrived, and for anything but GET and HEAD it becomes a
  * [WriteMayHaveArrivedException], which OkHttp doesn't recover from and the app
- * shows as any other network failure. Turning `retryOnConnectionFailure` off
+ * shows with words of its own ([NetworkError.Transport]). OkHttp also re-sends after the answers 408 and 503 when they name
+no wait; [withAWait] ends that for a write. Turning `retryOnConnectionFailure` off
  * would also end the safe retries: a connection that never stood, the server's
  * other addresses, the HTTP/2 refusals in [provenUnprocessed], and a kept
  * connection the server has closed since ([closedByServer]).
@@ -38,14 +40,18 @@ class WriteResendGuard : Interceptor {
             return chain.proceed(request)
         }
         return try {
-            chain.proceed(request)
-        } catch (timeout: InterruptedIOException) {
-            // OkHttp never re-sends after a timeout once the request went out, and it keeps its own kind.
-            throw timeout
+            withAWait(chain.proceed(request))
         } catch (error: IOException) {
             if (provenUnprocessed(error) || chain.call().isCanceled()) throw error
             throw WriteMayHaveArrivedException(error)
         }
+    }
+
+    /** OkHttp sends a request again after a 408 without a wait, and after a 503 with `Retry-After: 0`. With a wait it hands the answer on. */
+    private fun withAWait(response: Response): Response {
+        val wait = response.header(RETRY_AFTER)
+        val sentAgain = (response.code == HTTP_CLIENT_TIMEOUT && wait == null) || (response.code in TRY_AGAIN && wait?.trim() == "0")
+        return if (sentAgain) response.newBuilder().header(RETRY_AFTER, "1").build() else response
     }
 
     /**
@@ -75,9 +81,14 @@ class WriteResendGuard : Interceptor {
     /** HTTP/2 says so itself: the server refused the stream, or the connection had closed before this request. */
     private fun provenUnprocessed(error: IOException): Boolean =
         error is ConnectionShutdownException || (error is StreamResetException && error.errorCode == ErrorCode.REFUSED_STREAM)
+
+    private companion object {
+        const val RETRY_AFTER = "Retry-After"
+        val TRY_AGAIN = setOf(HTTP_CLIENT_TIMEOUT, HTTP_UNAVAILABLE)
+    }
 }
 
-/** The connection failed after a write went out. A [ProtocolException], because OkHttp never re-sends after one. */
+/** The connection failed, or no answer came, after a write went out. A [ProtocolException], because OkHttp never re-sends after one. */
 class WriteMayHaveArrivedException(
     cause: IOException,
 ) : ProtocolException(cause.message) {
