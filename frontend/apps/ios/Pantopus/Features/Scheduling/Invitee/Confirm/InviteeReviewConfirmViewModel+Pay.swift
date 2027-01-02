@@ -59,7 +59,7 @@ extension InviteeReviewConfirmViewModel {
     func pay(manageToken: String, clientSecret: String? = nil) async {
         guard attempt.current, let visit = paymentScreen.visit, let id = unpaidBookingId, unpaidToken == manageToken else { return }
         state = .confirming
-        // Being paid from here on: only a card form closed without paying lets the coupon go again.
+        // Being paid from here on: leaving tells where the booking is. Only a card form closed unpaid lets the coupon go.
         let couponHold = BookingCoupon.shared.startPaying(pageSlug: slug, eventTypeSlug: eventTypeSlug)
         let payment = BookingPayment(manageToken: manageToken, client: client, bookingId: id) { [weak self] in
             guard let self else { return false }
@@ -119,6 +119,7 @@ extension InviteeReviewConfirmViewModel {
     }
 
     private func forgetUnpaid() {
+        BookingCoupon.shared.settled(pageSlug: slug, eventTypeSlug: eventTypeSlug)
         unpaidBookingId = nil
         unpaidToken = nil
         unpaidSecret = nil
