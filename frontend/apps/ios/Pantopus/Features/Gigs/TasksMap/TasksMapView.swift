@@ -724,7 +724,7 @@ private struct TaskRailCard: View {
     private var accessibilityText: String {
         var parts = [item.title, item.price, item.distanceLabel]
         if item.bidCount > 0 {
-            parts.append("\(item.bidCount) bids")
+            parts.append("\(item.bidCount) \(item.bidCount == 1 ? "bid" : "bids")")
         }
         return parts.joined(separator: ", ")
     }
