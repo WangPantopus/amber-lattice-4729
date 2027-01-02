@@ -25,7 +25,7 @@ const {
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
 const { addOnce, idFrom } = require('../utils/sentTwice');
-const { postedOnce } = require('../services/gig/postedOnce');
+const { postedOnce, wasPosted } = require('../services/gig/postedOnce');
 const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
@@ -1239,6 +1239,12 @@ function createdGig(gig, location) {
   return response;
 }
 const gigPostedOnce = postedOnce({ columns: GIG_CREATED, answer: (gig) => ({ gig: createdGig(gig, parsePostGISPoint(gig.exact_location)) }) });
+
+/**
+ * GET /api/gigs/posted/:clientRequestId
+ * Whether this person's form with that id was posted: { posted: false }, or { posted: true, gig: { id, status }, already_posted }.
+ */
+router.get('/posted/:clientRequestId', verifyToken, wasPosted);
 
 /**
  * POST /api/gigs
