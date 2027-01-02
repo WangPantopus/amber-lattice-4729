@@ -345,7 +345,9 @@ public struct EditBusinessPageView: View {
             .padding(.top, Spacing.s4)
         }
     }
+}
 
+extension EditBusinessPageView {
     private var editableHours: Bool {
         viewModel.canEditProfile && viewModel.canEditHours && viewModel.hasLoadedHours && !viewModel.isLoadingHours
             && viewModel.hoursError == nil
