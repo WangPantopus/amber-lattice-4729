@@ -31,6 +31,7 @@ const acceptance = require('../gigPaymentAcceptance');
 const stripeService = require('../../stripe/stripeService');
 const eligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
+const holds = require('../gigHold');
 const flags = require('../featureFlagService');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { isBlocked } = require('../blockService');
@@ -158,16 +159,23 @@ async function paid(posterId) {
   return { allowed: true, until: null, cards, line: usable ? 'The money is held on your card when both of you have said yes. For a visit further ahead it is held the day before.'
     : 'Add a card first: the money for the visit is held on it.' };
 }
-/** What both read about the money of a booked visit while nothing is held yet, or any more; null once it is, and for a free one. */
-async function notHeld(gig, helper) {
-  if (!gig.direct_invite_details?.later || gig.status !== 'assigned' || !gig.payment_id || gig.payment_status === 'authorized') return null;
+/** What both read about the money of a booked visit while none is held, yet or any more; null while it is, and for a free one. */
+async function notHeld(gig, helper, otherName) {
+  if (gig.status !== 'assigned' || !gig.payment_id) return null;
+  const { data: payment, error } = await db.from('Payment').select('payment_status, authorization_expires_at, amount_total').eq('id', gig.payment_id).maybeSingle();
+  if (error) throw unread('payment', error);
+  // A hold that has ended says so in the words of the task's own page.
+  const gone = payment && holds.holdGone(gig, payment);
+  if (gone) return { state: 'failed', hold_at: null, line: holds.holdNote(gig, payment, { worker: helper, other: otherName || 'the other person' }) };
+  if (!payment || !holds.NOT_HELD.includes(payment.payment_status)) return null;
   const amount = gigPriceRules.money(Number(gig.price));
-  if (gig.payment_status !== 'ready_to_authorize') {
+  const at = Date.parse(gig.scheduled_start) - DAY_MS;
+  if (payment.payment_status !== 'ready_to_authorize' || at <= Date.now()) {
     return { state: 'failed', hold_at: null, line: helper ? 'The money isn’t held. Don’t set off before it is.' : `${amount} isn’t held. Hold it on the task’s page, or the visit is called off two hours before it starts.` };
   }
-  const { card_id: cardId, brand, last4 } = gig.direct_invite_details.permission || {};
+  const { card_id: cardId, brand, last4 } = gig.direct_invite_details?.permission || {};
   const card = !helper && cardId ? ` on ${cardName({ card_brand: brand, card_last4: last4 })}` : '';
-  return { state: 'later', hold_at: new Date(Date.parse(gig.scheduled_start) - DAY_MS).toISOString(),
+  return { state: 'later', hold_at: new Date(at).toISOString(),
     line: `Nothing is held yet. ${helper ? `${amount} is held on their card` : `We hold ${amount}${card}`} the day before.` };
 }
 
@@ -224,7 +232,7 @@ async function view(gig, readerId) {
     // Booked: the ordinary task, for as long as they are part of it.
     agreed: state === 'booked' ? { start: gig.scheduled_start, minutes: minutesOf(gig), price: Number(gig.price) } : null,
     task_id: state === 'booked' && (!helper || same(gig.accepted_by, readerId)) ? gig.id : null,
-    sums: money, not_held: state === 'booked' ? await notHeld(gig, helper) : null,
+    sums: money, not_held: state === 'booked' ? await notHeld(gig, helper, other?.name) : null,
     // The poster's alone: which card it is held on, and what was wrong with it.
     card: card ? cardView(card) : null, unpaid: state === 'unpaid' ? { why: helper ? null : details.unpaid || 'declined' } : null,
     other, source, same_place: true, your_time: hours,
