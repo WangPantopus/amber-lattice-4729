@@ -82,7 +82,7 @@ struct CrewDayCardSheet: View {
         } else {
             PrimaryButton(title: "Choose a card", isLoading: isBusy) { await choose() }
                 .accessibilityIdentifier("crewDay.card.choose")
-            CrewDayWords(text: "Nothing is held or charged yet. You say yes in the next step.", isQuiet: true)
+            CrewDayWords(text: "This card isn't used until you say yes in the next step.", isQuiet: true)
         }
     }
 

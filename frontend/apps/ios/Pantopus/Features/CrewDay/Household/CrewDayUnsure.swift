@@ -28,7 +28,8 @@ struct CrewDayUnsure: Codable, Equatable {
     var statusOnly = false
     /// An approval whose bank page closed with a yes. Without one nobody knows of a yes, and the visit is only read.
     var bankSaidYes = false
-    /// The server has answered the finishing check of a hold or a payment, and the visit still asks: another card may be used too.
+    /// The server has answered the finishing check of a hold or a payment, or the visit was read where nobody heard of the bank's
+    /// yes, and it still asks: another card may be used too.
     var isHeard = false
     /// Older numbered notes also set isOver on a neutral refusal. Only a matched terminal result can distinguish them.
     var checkedCardResult: Bool?
@@ -129,9 +130,10 @@ struct CrewDayUnsure: Codable, Equatable {
         isApproval && !isNumbered && bankSaidYes && card != nil
     }
 
-    /// A hold or a payment whose finishing check was answered leaves the home both ways. An extra keeps its own two answers.
+    /// A hold or a payment whose finishing check was answered leaves the home both ways, and so does one of whose bank nobody heard,
+    /// once the visit was read and still asks for the same. An extra keeps its own two answers.
     var leavesOtherCard: Bool {
-        finishes && key != "approve_extra" && isHeard
+        isApproval && !isNumbered && card != nil && key != "approve_extra" && isHeard
     }
 
     /// Nothing of the visit's price is taken by it: the card is held, for a date too.
@@ -140,7 +142,8 @@ struct CrewDayUnsure: Codable, Equatable {
     }
 
     var finishTitle: String {
-        isHold ? "Finish approving the card" : "Finish the approved payment"
+        if !bankSaidYes { return isHold ? "Finish with this card" : "Finish this payment" }
+        return isHold ? "Finish approving the card" : "Finish the approved payment"
     }
 
     func finishLine(_ cents: Int) -> String {
@@ -152,6 +155,12 @@ struct CrewDayUnsure: Codable, Equatable {
         }
         return isHold ? "Your bank approved this card for \(sum). This may hold it now."
             : "Your bank said yes. This may take your payment of \(sum) now."
+    }
+
+    /// Above that line.
+    var onceMoreWords: String {
+        guard bankSaidYes else { return "We didn't hear what your bank said." }
+        return isHold ? "Your card isn't held yet." : "Your payment isn't through yet."
     }
 
     static let cardStatus = "We can't confirm this card change. Check the visit before doing anything else."
@@ -173,6 +182,7 @@ struct CrewDayUnsure: Codable, Equatable {
         }
         if waitsForPage { return "This page is from before your last tap. Check again to see how it stands now." }
         if leavesOtherCard {
+            guard bankSaidYes else { return "\(onceMoreWords) You can use another card." }
             return isHold ? "Your bank approved this card, but the hold isn't there yet. Finish approving it, or use another card."
                 : "Your bank approved this payment, but it isn't there yet. Finish it, or use another card."
         }
@@ -379,5 +389,43 @@ struct CrewDayUnsure: Codable, Equatable {
 
     private func isSame(_ other: CrewDayUnsure?) -> Bool {
         other?.id == id && other?.account == account
+    }
+}
+
+/// A new card for a hold that went out without a number. Its lost answer closes nothing, but the next card reads the visit first,
+/// also once the page or the app was closed meanwhile. It stands beside the visit's own note, and goes at sign-out like that one.
+@MainActor
+extension CrewDayUnsure {
+    private static func plainCard(_ visit: String) -> String {
+        "card \(visit)"
+    }
+
+    static func keepPlainCard(for visit: CrewDayVisitDTO) {
+        var mark = CrewDayUnsure(key: "hold", visit: visit, isPlain: true)
+        mark.card = print(visit)
+        guard mark.isMine else { return }
+        change { notes in
+            notes[plainCard(visit.id)] = mark
+            return true
+        }
+    }
+
+    /// True as well where the device can't say.
+    static func hasPlainCard(for visit: String) -> Bool {
+        all.map { $0[plainCard(visit)]?.isMine == true } ?? true
+    }
+
+    static func forgetPlainCard(for visit: String) {
+        change { notes in
+            guard notes[plainCard(visit)]?.isMine == true else { return false }
+            notes[plainCard(visit)] = nil
+            return true
+        }
+    }
+
+    /// It arrived, or nothing of the visit asks for a card any more.
+    static func forgetPlainCard(on visit: CrewDayVisitDTO) {
+        guard let mark = all?[plainCard(visit.id)], mark.canTell(visit) ? !mark.isAbout(visit) : !asks(visit) else { return }
+        forgetPlainCard(for: visit.id)
     }
 }

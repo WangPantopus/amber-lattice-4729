@@ -129,7 +129,7 @@ extension CrewDayVisitModel {
             self.leaveOlderCard()
             let request = isDue || isNumbered ? try self.noted(key, tap, isPlain: !isNumbered) : tap
             self.card.sentChange(setupId, isPlain: !isNumbered)
-            return try await self.told(APIClient.shared.request(request, expectedSessionGeneration: self.identity.session))
+            return try await self.told(self.sendCard(request, for: presented, isPlainHold: !isDue && !isNumbered))
         }
         guard identity.isCurrent else {
             noted = nil
@@ -173,6 +173,14 @@ extension CrewDayVisitModel {
         }
     }
 
+    /// A hold's card without a number leaves a mark on the device first, which goes with its answer.
+    private func sendCard(_ tap: Endpoint, for shown: CrewDayVisitDTO, isPlainHold: Bool) async throws -> CrewDayVisitAnswer {
+        if isPlainHold { CrewDayUnsure.keepPlainCard(for: shown) }
+        let answer: CrewDayVisitAnswer = try await APIClient.shared.request(tap, expectedSessionGeneration: identity.session)
+        if isPlainHold { CrewDayUnsure.forgetPlainCard(for: shown.id) }
+        return answer
+    }
+
     /// The home chose another card instead of finishing the one before: that one's note goes first.
     private func leaveOlderCard() {
         if let older = pending, older.leavesOtherCard { answered(older) }
@@ -180,7 +188,9 @@ extension CrewDayVisitModel {
 
     private func readyToChangeCard(_ yes: CrewDayYes?) async -> Bool {
         guard let shown = visit, canReviewCard(shown) else { return false }
-        if card.sentPlain || pending?.leavesOtherCard == true { return await readBeforeAnother(yes, shown) }
+        if card.sentPlain || CrewDayUnsure.hasPlainCard(for: id) || pending?.leavesOtherCard == true {
+            return await readBeforeAnother(yes, shown)
+        }
         guard card.needsTypedReview else { return true }
         guard card.isChosen, let yes, CrewDayYes(shown.yes?.card) == yes else {
             closeCardReview()

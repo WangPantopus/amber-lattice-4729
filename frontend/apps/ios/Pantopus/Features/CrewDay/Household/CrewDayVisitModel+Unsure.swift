@@ -120,7 +120,9 @@ extension CrewDayVisitModel {
         guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
         // Gone from this device says nothing of why. Another word goes out only where the server closed this very number.
         if mark.isNumbered, await !serverClosed(mark) { throw CrewDayNotStarted.overtaken }
-        return try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id, shown: visit.yes?.card?.shown), isApproval: true)
+        let next = try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id, shown: visit.yes?.card?.shown), isApproval: true)
+        if let noted { bankAnswered(noted) }
+        return next
     }
 
     /// Nothing is left to wait for: this tap's note goes, here and on the device. Any other one stays.
@@ -254,6 +256,7 @@ extension CrewDayVisitModel {
 
     /// Other steps may finish when the visit no longer asks for them. A card change needs its own answer.
     func clearUnsure(_ visit: CrewDayVisitDTO) {
+        CrewDayUnsure.forgetPlainCard(on: visit)
         // One that another page has just sent keeps its note until its own answer.
         guard let mark = pending, !mark.isUnreadable, !mark.isUnderWay else { return }
         if mark.isNumbered, mark.isCardChange {
@@ -262,7 +265,7 @@ extension CrewDayVisitModel {
         }
         let isPaid = ["paid", "refunded"].contains(visit.status)
         // The hold that the bank approved is there, or the visit has another card: nothing is left to finish.
-        let isSettled = mark.finishes && (mark.key == "hold" || mark.isHeard) && mark.canTell(visit) && !mark.isAbout(visit)
+        let isSettled = (mark.leavesOtherCard || (mark.finishes && mark.key == "hold")) && mark.canTell(visit) && !mark.isAbout(visit)
         if mark.waitsForPage || isPaid || isSettled || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
@@ -292,7 +295,7 @@ extension CrewDayVisitModel {
         let isSaid = mark.isOver && attempt.known && attempt.again && problem != nil
         if mark.asksBankAgain(attempt, answer.booking) {
             // The bank may have the approval all the same: it is asked only on the person's press, beside what that may take.
-            (asksOnceMore, pendingWords) = (mark.id, attempt.text)
+            (asksOnceMore, pendingWords) = (mark.id, mark.onceMoreWords)
         } else if !attempt.known {
             pendingWords = attempt.text
         } else if attempt.again {
@@ -330,7 +333,7 @@ extension CrewDayVisitModel {
             pendingWords = "It's still on its way. \(mark.please) Check again in a moment."
             return
         }
-        if mark.isApproval, !mark.isNumbered { return await checking { await finish(mark) } }
+        if mark.isApproval, !mark.isNumbered { return await checking { await finish(mark, agreed: agreed) } }
         await checking {
             let asked = turn
             let endpoint = mark.isNumbered ? CrewDayEndpoints.settle(visit: id, number: mark.id)
@@ -369,7 +372,7 @@ extension CrewDayVisitModel {
     private func onceMore(_ mark: CrewDayUnsure, _ answer: CrewDayVisitAnswer, _ agreed: Int?) async {
         show(answer.booking)
         guard pending == mark else { return }
-        (asksOnceMore, pendingWords) = (mark.id, answer.attempt?.text)
+        (asksOnceMore, pendingWords) = (mark.id, mark.onceMoreWords)
         // With no sum left to name, its closed number is all there is, and the server allows the next tap.
         guard let now = finishCents else { return answered(mark) }
         if agreed == now { await checkApproval(mark) }
@@ -379,6 +382,11 @@ extension CrewDayVisitModel {
         do {
             let endpoint = CrewDayEndpoints.cardCheck(visit: id, shown: visit?.yes?.card?.shown)
             let check = try noted(older.key, endpoint, isApproval: true, after: older.id)
+            if older.bankSaidYes, var sure = noted {
+                sure.bankSaidYes = true
+                sure.update(for: id)
+                noted = sure
+            }
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(check)
             guard let mark = noted else { return }
             pending = mark

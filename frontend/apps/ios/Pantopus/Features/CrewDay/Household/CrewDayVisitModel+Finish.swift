@@ -113,7 +113,8 @@ extension CrewDayVisitModel {
     }
 
     /// "Finish": the visit is read first. One that is paid or held by then, or asks for another card, ends it, and nothing is sent.
-    func finish(_ old: CrewDayUnsure) async {
+    /// `agreed` is the sum that stood beside the press. Without one it was only a look, and the sum is shown before anything is sent.
+    func finish(_ old: CrewDayUnsure, agreed: Int?) async {
         var mark = old
         // A read that fails sends nothing, and leaves both ways as they were.
         (pending, pendingWords) = (mark, nil)
@@ -121,16 +122,17 @@ extension CrewDayVisitModel {
             if pending == nil { stepped += 1 }
             return
         }
-        guard let visit, cents(of: mark) != nil else {
+        guard let visit, let now = cents(of: mark) else {
             if mark.canTell(visit), !mark.isAbout(visit) {
                 // The bank's word was about another card or hold: nothing of it is left to ask.
                 answered(mark)
                 stepped += 1
             } else if !mark.finishes {
-                pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
+                unheard(mark)
             }
             return
         }
+        guard agreed == now else { return }
         if mark.isHeard {
             // No other card beside it until this press has its answer.
             mark.isHeard = false
@@ -153,6 +155,25 @@ extension CrewDayVisitModel {
             guard !denied(error), pending?.id == mark.id else { return }
             await finishRefused(mark, error)
         }
+    }
+
+    /// Nobody heard of a yes from the bank, and the visit was just read. Where it still asks for the same card and sum, another
+    /// card is a way on, and so is the same one once more.
+    private func unheard(_ mark: CrewDayUnsure) {
+        guard let visit, mark.isAbout(visit), CrewDayUnsure.asks(visit) else {
+            pendingWords = "We still don't know. \(mark.please) Check again in a few minutes."
+            return
+        }
+        // "Finish" beside it: this line alone.
+        asksOnceMore = mark.id
+        guard mark.key != "approve_extra" else {
+            pendingWords = mark.onceMoreWords
+            return
+        }
+        var mark = mark
+        mark.isHeard = true
+        mark.update(for: id)
+        (pending, pendingWords) = (mark, nil)
     }
 
     /// The server's no to it. Without one the note stays as it is, and "Finish" alone.
