@@ -377,6 +377,8 @@ async function closesSoon(checkout) {
   if (error) throw unread('request', error);
   return Boolean(gig?.direct_invite_source_id);
 }
+/** That this yes came to nothing, and why, as the first server that knew it wrote it down (refuse_gig_request_hold); null while nobody has. */
+const refusalOf = (gig) => (gig.direct_invite_details?.refused?.version === gig.direct_invite_version ? gig.direct_invite_details.refused : null);
 /** Why these two can't be booked any more, whatever the bank says: its time has come, one blocked the other, an account or the home changed. Null: they can. */
 async function overFor(gig) {
   if (!(Date.parse(gig.scheduled_start) > Date.now())) return 'passed';
@@ -397,7 +399,8 @@ async function hold(gig) {
   let why = 'declined';
   let refused = false;
   let over = null;
-  if (bid) {
+  let said = refusalOf(gig);
+  if (bid && !said) {
     try {
       over = await overFor(gig);
       const card = !over && (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
@@ -408,16 +411,16 @@ async function hold(gig) {
       else if (!card) why = 'CARD_REQUIRED';
       else if (!may || expired(card)) why = may ? 'CARD_EXPIRED' : 'CARD_CHANGED';
       else {
-        const said = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
+        const bank = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
         // The bank may have taken its time.
-        if (said.authorizationReady) over = await overFor(gig);
-        if (said.authorizationReady && !over) {
+        if (bank.authorizationReady) over = await overFor(gig);
+        if (bank.authorizationReady && !over) {
           const { data: paying, error: lost } = await db.from('GigBid').select('*').eq('id', bid.id).maybeSingle();
           if (lost || !paying) throw unread('offer', lost || new Error('gone'));
           await acceptance.finalize(gig, paying, gig.user_id);
           return load(gig.id, gig.user_id);
         }
-        if (said.providerStatus === 'requires_action') why = WANTS_PERSON;
+        if (bank.providerStatus === 'requires_action') why = WANTS_PERSON;
       }
     } catch (err) {
       const bank = err.type === 'StripeCardError' || err.code === WANTS_PERSON;
@@ -426,24 +429,34 @@ async function hold(gig) {
       // Booked after all, or changed by another server: what stands there says it.
       const now = await load(gig.id, gig.user_id);
       if (now.direct_invite_status !== 'holding') return now;
-      refused = turnedDown(err);
-      if (!bank) why = refused ? 'declined' : 'unknown';
+      said = refusalOf(now);
+      // The card went with a customer that Stripe has deleted. Stripe turned it down and made nothing: a no like any other, in an error of ours.
+      const gone = err.code === 'SAVED_CARD_GONE';
+      refused = gone || turnedDown(err);
+      if (!bank) why = gone ? 'CARD_REQUIRED' : refused ? 'declined' : 'unknown';
       // No answer yet: it may be held. It stays as it is, and the clock asks Stripe again under the same key. A conflict of ours is an answer: the time for
       // asking is over, or the booking was refused. So is a block that came meanwhile: what is held is let go of now.
-      if (!bank && !refused && !ourConflict(err)) {
+      if (!said && !bank && !refused && !ourConflict(err)) {
         over = await overFor(now).catch(() => null);
         if (!over && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
       }
     }
   }
+  // A no is written down before anything is let go of: whoever comes from here on, also after a server that stopped in between, lets go and asks nobody again. An
+  // outcome that isn't known is no such no; its checkout is closed first, and begin_paid_gig_acceptance opens no second one for the same yes.
+  if (!said && (over || why !== 'unknown')) {
+    const written = await rpc('refuse_gig_request_hold', { p_id: gig.id, p_version: gig.direct_invite_version, p_why: over || why, p_nothing_made: refused });
+    if (written.error) return load(gig.id, gig.user_id);
+    said = written.refused;
+  }
   // Also when the offer is gone, as with the account of whoever made it.
   try {
-    await letGo(gig, bid, refused);
+    await letGo(gig, bid, said?.nothing_made ?? refused);
   } catch (err) {
     logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
     return load(gig.id, gig.user_id);
   }
-  await rpc('gig_request_not_held', { p_id: gig.id, p_why: over || why });
+  await rpc('gig_request_not_held', { p_id: gig.id, p_why: said?.why || why });
   return load(gig.id, gig.user_id);
 }
 /** After the last yes: the hold, and what the two hear of it. `by`: who said it. */
