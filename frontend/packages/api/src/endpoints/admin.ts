@@ -1023,6 +1023,7 @@ export async function getUnendedMembership(id: string): Promise<{ membership: Un
 /** Staff say that it is over. Without a `note`, 409 NOTE_NEEDED when Stripe doesn't let us end it. The member hears that they can delete their account. */
 export async function membershipEnded(id: string, note: string): Promise<{ membership: UnendedMembership }> {
   return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { note });
+}
 
 /**
  * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
