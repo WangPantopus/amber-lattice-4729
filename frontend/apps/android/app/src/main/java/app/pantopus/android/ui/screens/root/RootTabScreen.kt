@@ -299,6 +299,8 @@ import app.pantopus.android.ui.screens.gigs.GigAdultAskHost
 import app.pantopus.android.ui.screens.gigs.GigSearchScreen
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import app.pantopus.android.ui.screens.gigs.GigsFeedScreen
+import app.pantopus.android.ui.screens.gigs.alerts.rememberTaskAlertsLink
+import app.pantopus.android.ui.screens.gigs.alerts.taskAlertsRoute
 import app.pantopus.android.ui.screens.gigs.quickpost.PostGigV1Screen
 import app.pantopus.android.ui.screens.gigs.quickpost.PostGigV1ViewModel
 import app.pantopus.android.ui.screens.gigs.tasks_map.TasksMapScreen
@@ -5750,7 +5752,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onQuotePost = { postId -> navController.navigate(ChildRoutes.quotePost(postId)) },
                     )
                 }
-                composable(PantopusRoute.Tasks.path) {
+                composable(PantopusRoute.Tasks.path) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Open tasks", navController)
                     GigsFeedScreen(
@@ -5765,6 +5767,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
                         onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
+                        alerts = rememberTaskAlertsLink(navController, entry),
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8969,7 +8972,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         )
                     }
                 }
-                composable(ChildRoutes.GIGS_FEED) {
+                taskAlertsRoute(navController)
+                composable(ChildRoutes.GIGS_FEED) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("Open tasks", navController)
                     GigsFeedScreen(
@@ -8985,6 +8989,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
                         onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
+                        alerts = rememberTaskAlertsLink(navController, entry),
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->

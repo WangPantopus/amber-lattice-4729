@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.gigs.alerts.TaskAlertsLink
 import app.pantopus.android.ui.screens.shared.feed.FeedComposeFAB
 import app.pantopus.android.ui.screens.shared.feed.FeedSkeletonCard
 import app.pantopus.android.ui.theme.PantopusColors
@@ -87,6 +90,8 @@ fun GigsFeedScreen(
     onFindWork: (() -> Unit)? = null,
     /** Goes on with a saved draft, up to its review; null while `gig_scope` is off, and it can only be posted as it is. */
     onOpenDraft: ((draftId: String) -> Unit)? = null,
+    /** "Task alerts": one alert for several kinds of work. */
+    alerts: TaskAlertsLink? = null,
     viewModel: GigsFeedViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -108,6 +113,14 @@ fun GigsFeedScreen(
     var showSavedSearches by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.load() }
+
+    // What "Task alerts" saved.
+    LaunchedEffect(alerts?.said) {
+        alerts?.said?.let {
+            viewModel.say(it.text, it.isError)
+            alerts.onRead()
+        }
+    }
 
     // P6a — refetch the saved-search list each time the manage sheet opens.
     LaunchedEffect(showSavedSearches) {
@@ -144,6 +157,7 @@ fun GigsFeedScreen(
             GigsFeedQuickLinksRow(
                 onOpenMyTasks = onOpenMyTasks,
                 onOpenMySupportTrains = onOpenMySupportTrains,
+                onOpenAlerts = alerts?.onOpen,
             )
             onFindWork?.let { FindWorkRow(it) }
             GigsCategoryChipRow(
@@ -613,49 +627,43 @@ private fun GigsFeedScopeChipRow(
     }
 }
 
-/** "My Tasks · My Support Trains" quick links (RN `gigs.tsx:433-441`). */
+/** "My Tasks · My Support Trains · Task alerts". */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GigsFeedQuickLinksRow(
     onOpenMyTasks: (() -> Unit)?,
     onOpenMySupportTrains: (() -> Unit)?,
+    onOpenAlerts: (() -> Unit)?,
 ) {
-    if (onOpenMyTasks == null && onOpenMySupportTrains == null) return
-    Row(
+    val links =
+        listOfNotNull(
+            onOpenMyTasks?.let { Triple("My Tasks", "myTasks", it) },
+            onOpenMySupportTrains?.let { Triple("My Support Trains", "mySupportTrains", it) },
+            onOpenAlerts?.let { Triple("Task alerts", "taskAlerts", it) },
+        )
+    if (links.isEmpty()) return
+    FlowRow(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Spacing.s4)
                 .testTag("gigsFeed.quickLinks"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onOpenMyTasks != null) {
+        links.forEachIndexed { index, (label, tag, onOpen) ->
+            if (index > 0) {
+                Text(text = "·", fontSize = 12.5.sp, color = PantopusColors.appTextMuted)
+            }
             Text(
-                text = "My Tasks",
+                text = label,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PantopusColors.primary600,
                 modifier =
                     Modifier
-                        .clickable(onClick = onOpenMyTasks)
+                        .clickable(onClick = onOpen)
                         .heightIn(min = 32.dp)
-                        .testTag("gigsFeed.quickLink.myTasks"),
-            )
-        }
-        if (onOpenMyTasks != null && onOpenMySupportTrains != null) {
-            Text(text = "·", fontSize = 12.5.sp, color = PantopusColors.appTextMuted)
-        }
-        if (onOpenMySupportTrains != null) {
-            Text(
-                text = "My Support Trains",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = PantopusColors.primary600,
-                modifier =
-                    Modifier
-                        .clickable(onClick = onOpenMySupportTrains)
-                        .heightIn(min = 32.dp)
-                        .testTag("gigsFeed.quickLink.mySupportTrains"),
+                        .testTag("gigsFeed.quickLink.$tag"),
             )
         }
     }
