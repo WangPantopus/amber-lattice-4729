@@ -99,30 +99,31 @@ const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: $
 /**
  * What the crew has of one payment that was taken, after everything that went back: { left, net, platform }. A share worked out
  * anew for exactly this refund is what is paid out. Money that went back after the payout is owed by the crew, as the wallet
- * counts it (PaymentRefundRecovery). In the moment before the share is worked out anew, what it will be (refunds.repricedShare).
+ * counts it (walletSettlementService.payeeKeeps). In the moment before the share is worked out anew, what it will be
+ * (refunds.repricedShare). What a bank had taken and gave back later is the crew's again (shared.feesNow).
  */
-function keptOf(payment, recovery) {
-  const { amount_total: total, amount_to_payee: payee, amount_platform_fee: fee } = payment;
+function keptOf(row) {
+  const payment = require('../businessMoney/shared').feesNow(row);
+  const { amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
-  const left = total - back;
+  const left = payment.amount_total - back;
   if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
     return { left, net: next.toPayeeCents, platform: next.platformFeeCents };
   }
-  const part = (cents) => cents - Math.floor((back * cents) / total);
-  return { left, net: Math.min(left, recovery ? payee - recovery.target_amount : part(payee)), platform: part(fee || 0) };
+  return { left, net: Math.min(left, require('../walletSettlementService').payeeKeeps(row)), platform: require('../businessStatement').lineOf(row).fee };
 }
 /**
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its
  * first invoice was agreed at or that it would be agreed at today: { basis, fee_pct, pays_cents, fee_cents, card_fee_cents, net_cents, text, taken }.
  */
-async function shareOfHome(day, b, paid, recoveries) {
+async function shareOfHome(day, b, paid) {
   const taken = b.status === 'paid' && paid.length > 0 && paid.every((payment) => TAKEN.includes(payment.payment_status));
   const basis = taken ? paid[0].fee_basis || 'pantopus' : await agreedBasis(day, b);
   let share;
   if (taken) {
-    const kept = paid.map((payment) => keptOf(payment, recoveries.get(payment.id)));
+    const kept = paid.map(keptOf);
     const sum = (key) => kept.reduce((total, one) => total + one[key], 0);
     const withheld = Math.min(paid.reduce((total, payment) => total + taxKept(payment), 0), sum('left') - sum('net'));
     share = { pays_cents: sum('left'), net_cents: sum('net'), tax_withheld_cents: withheld, tax_by: taxBy(paid[0]), fee_cents: sum('left') - sum('net') - withheld, card_fee_cents: Math.max(0, sum('left') - sum('net') - withheld - sum('platform')), fee_pct: Number(paid[0].fee_pct) };
@@ -132,19 +133,15 @@ async function shareOfHome(day, b, paid, recoveries) {
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
 async function sharesOf(day, rows) {
   const payments = await paymentsOf(rows);
-  const owed = [...payments.values()].flat().filter((payment) => payment.refunded_amount > 0 && payment.transfer_completed_at).map((payment) => payment.id);
-  const { data, error } = owed.length ? await supabaseAdmin.from('PaymentRefundRecovery').select('payment_id, target_amount').in('payment_id', owed) : { data: [] };
-  if (error) throw store.unavailable('money_recoveries', error);
-  const recoveries = new Map(data.map((row) => [row.payment_id, row]));
   const homes = rows.filter((b) => b.price_cents && !rules.ENDED.includes(b.status));
-  return { payments, recoveries, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], recoveries)]))) };
+  return { payments, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [])]))) };
 }
 
 /** A day's money, projected and real kept apart. A home whose card was refused is in no projection until it is fixed: it stands in `card_problem_cents` alone. One that moved to another date stands in `moved` alone, whatever its card says (./moved.js). `rates`: one line for each rate its homes pay. */
 async function summary(day, rows, known = null) {
   const moved = require('./moved');
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
-  const { payments, recoveries, shares } = known || await sharesOf(day, rows);
+  const { payments, shares } = known || await sharesOf(day, rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, tax_withheld_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, rates: [] };
   for (const b of homes) {
@@ -171,7 +168,7 @@ async function summary(day, rows, known = null) {
     else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, commission_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents });
     if (taken) {
       out.collected_cents += sum((payment) => payment.amount_total - (payment.refunded_amount || 0));
-      const gone = sum((payment) => (payment.payment_status === 'transferred' || payment.transfer_completed_at ? keptOf(payment, recoveries.get(payment.id)).net : 0));
+      const gone = sum((payment) => (payment.payment_status === 'transferred' || payment.transfer_completed_at ? keptOf(payment).net : 0));
       out.paid_out_cents += gone;
       out.awaiting_payout_cents += share.net_cents - gone;
     }

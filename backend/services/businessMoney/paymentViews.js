@@ -12,7 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { businessCardFee, disputeHolds, markInWallet } = require('../businessStatement');
+const { lineOf, disputeHolds, markInWallet } = require('../businessStatement');
 const shared = require('./shared');
 const refunds = require('./refunds');
 
@@ -61,18 +61,12 @@ function payoutText(p, timeZone = 'UTC') {
 }
 
 /** The figures of one payment, as the business sees them. Pure over the row. */
-function figures(payment) {
-  const p = shared.feesNow(payment);
-  const full = p.payment_status === 'refunded_full';
+function figures(p) {
   const tip = p.tip_cents || 0;
   const tax = Number(p.metadata?.tax_cents || 0);
   const { total: sent, itemCharges: charges } = shared.orderFulfillment(p);
-  const refunded = p.refunded_amount || 0;
-  const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
-  const cardFee = businessCardFee(p);
-  // Sales tax that Pantopus collects and sends in is not the business's.
-  const taxHeld = shared.taxHeld(p);
-  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee - taxHeld;
+  // The fees, the tax that Pantopus sends in and the share are the statement's own, also after a refund that came once it was paid out.
+  const { refunded, fee: pantopusFee, card: cardFee, taxHeld = 0, share } = lineOf(p);
   return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, share };
 }
 
