@@ -205,7 +205,7 @@ async function startWork(bookingId, userId) {
   return updated;
 }
 
-/** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
+/** POST /:id/running-late { minutes, date, client_request_id? }: every home still waiting that date moves back and is told. With the app's own number, once however often it's sent. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireRoute(day, userId);
@@ -215,14 +215,27 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
-  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
+  const press = store.pressOf(body);
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press });
+  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark });
+  return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
+}
+
+/** `mark`: the press, when the app gave it a number. It is written on the visit with the new time, so the same press never moves a home twice and its repeat finishes what a stopped server left. */
+async function moveBack(day, rows, { userId, minutes, date, mark }) {
+  const did = (b) => Boolean(mark) && b.proposal?.late_press?.id === mark;
+  const tell = async (b) => {
+    const first = await store.addEvent({ id: mark && store.idOfPress(mark, b.id), day, booking: b, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, window_start: b.window_start, window_end: b.window_end }, visibleTo: 'both' });
+    if (first) await notices.etaChanged(day, b).catch(() => {});
+  };
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
-  if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
+  if (rows.some((b) => !did(b) && shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
   const moved = [];
-  for (const b of rows || []) {
-    const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
+  let missed = 0;
+  const moveOne = async (b) => {
+    const fields = { ...(mark ? { proposal: { ...b.proposal, late_press: { id: mark, kind: 'told' } } } : {}), window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
     if (b.eta_start) {
       Object.assign(fields, {
         eta_start: DateTime.fromISO(b.eta_start).plus({ minutes }).toUTC().toISO(),
@@ -230,13 +243,28 @@ async function runningLate(dayId, userId, body = {}) {
         eta_updated_at: new Date().toISOString(),
       });
     }
-    const updated = await bookings.transition(b, ON_ROUTE, fields).catch(() => null);
+    return bookings.transition(b, ON_ROUTE, fields, mark ? asRead(b) : undefined);
+  };
+  for (const row of rows) {
+    let [b, updated, over] = [row, null, false];
+    for (let left = 4; left > 0 && !updated; left -= 1) {
+      /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
+      try {
+        if (left < 4) b = await bookings.loadBooking(row.id);
+        if (left < 4 && (!ON_ROUTE.includes(b.status) || b.started_at || b.service_date !== date)) { over = true; break; }
+        updated = did(b) ? b : await moveOne(b);
+      } catch (err) {
+        over = err.code !== 'CHANGED' && err.status < 500;
+        if (!mark || err.code !== 'CHANGED') break;
+      }
+      /* eslint-enable no-await-in-loop */
+    }
+    if (!updated && !over) missed += 1;
     if (!updated) continue;
     moved.push(updated.id);
-    await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed',
-      data: { minutes, window_start: updated.window_start, window_end: updated.window_end }, visibleTo: 'both' });
-    await notices.etaChanged(day, updated).catch(() => {});
+    await tell(updated); // eslint-disable-line no-await-in-loop -- one home after the other
   }
+  if (mark && missed) throw require('./late').NOT_ALL();
   return { date, moved: moved.length };
 }
 

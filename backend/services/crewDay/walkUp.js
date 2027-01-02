@@ -205,14 +205,17 @@ const thisTry = (booking) => (q) => {
 };
 
 /** Back to its price, as if nothing had been tapped. `unsure`: the bank hasn't said what became of its card. */
-async function undo(booking, { ended = null, unsure = false } = {}) {
-  if (!mark(booking)) return false;
+async function undo(given, { ended = null, unsure = false, turns = 5 } = {}) {
+  if (!mark(given)) return false;
+  // As it is now: whatever else was written on it since stays. Another try is somebody else's to end.
+  const read = await money.readBooking(given.id);
+  const booking = mark(read) && mark(read).try === mark(given).try ? { ...read, invoice_id: read.invoice_id || given.invoice_id } : given;
   const { walk_up: _gone, ...rest } = booking.proposal || {};
   // Its room is free only once the bank says that nothing is held (./claims.js): until then it counts, also after the visit ended.
   const proposal = unsure || booking.invoice_id ? { ...rest, walk_unsure: rest.walk_unsure || { since: nowIso() } } : rest;
   const fields = ended ? { status: 'cancelled', cancelled_by: 'system', cancelled_at: nowIso(), cancel_reason: ended, access_note: null } : { status: 'price_offered', quote_accepted_at: null, consent_at: null, payment_method_id: null, card_brand: null, card_last4: null };
-  const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, thisTry(booking));
-  if (!back) return false;
+  const back = await money.patch(booking.id, { ...fields, proposal: Object.keys(proposal).length ? proposal : null, route_position: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, hold_claimed_at: null, invoice_id: null }, (q) => money.asRead(booking)(thisTry(booking)(q)));
+  if (!back) return turns > 1 && booking !== given ? undo(given, { ended, unsure, turns: turns - 1 }) : false;
   if (booking.invoice_id) await money.closeInvoice(booking.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: booking.id, error: err.message }));
   return (!unsure && back.proposal?.walk_unsure && await money.allKnown(back).catch(() => false) && await cleared(back)) || back;
 }
@@ -233,11 +236,20 @@ async function keep(booking, now = Date.now()) {
     return { ...(fresh.pilot || {}), walk_ups: { ...(fresh.pilot?.walk_ups || {}), kept: [...kept, String(booking.id)] } };
   });
   if (!day || !place) return { taken: true };
-  const held = await money.patch(booking.id, { route_position: LAST_ON_ROUTE, proposal: { ...(booking.proposal || {}), walk_up: { ...mark(booking), state: 'joined', held_at: nowIso(), ...arrival({ at: place.at }, day) } } },
-    (q) => thisTry(booking)(q).eq('hold_state', 'placed').eq('invoice_id', booking.invoice_id));
-  if (held) return { booking: held, day };
-  const current = await money.readBooking(booking.id);
-  return current.status === 'booked' && mark(current)?.state === 'joined' ? { booking: current, day, before: true } : { gone: true };
+  let current = booking;
+  for (let attempt = 0; attempt < 5 && mark(current)?.try === mark(booking).try; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
+    const read = current;
+    const held = await money.patch(read.id, { route_position: LAST_ON_ROUTE, proposal: { ...(read.proposal || {}), walk_up: { ...mark(read), state: 'joined', held_at: nowIso(), ...arrival({ at: place.at }, day) } } },
+      (q) => money.asRead(read)(thisTry(booking)(q).eq('hold_state', 'placed').eq('invoice_id', booking.invoice_id)));
+    if (held) return { booking: held, day };
+    current = await money.readBooking(booking.id);
+    if (mark(current)?.state === 'joined' || current.hold_state !== 'placed') break;
+    /* eslint-enable no-await-in-loop */
+  }
+  if (current.status === 'booked' && mark(current)?.state === 'joined') return { booking: current, day, before: true };
+  // Still this try, and its card holds: only the write didn't get through. The clock finishes it (run).
+  return current.hold_state === 'placed' && mark(current)?.try === mark(booking).try ? { later: true } : { gone: true };
 }
 
 /** The crew and the home hear, once, when it has joined. */
@@ -248,6 +260,7 @@ async function tell(day, booking, who = {}) {
   await notices.homeJoined(day, booking).catch(() => {});
 }
 
+const LATER = () => new CrewDayError(503, 'HOLD_UNSURE', 'Your card holds, but we couldn\'t finish your visit just now. We try again by ourselves in a few minutes. Refresh to see where it stands.');
 const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank. There\'s no visit yet. Try again in a moment.');
 
 /**
@@ -308,7 +321,14 @@ async function finish(reserved, day, who) {
  */
 async function anotherCard(booking, day, card, who) {
   if (money.claimLive(booking.hold_claimed_at)) throw new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
-  const next = await money.patch(booking.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...booking.proposal, walk_up: { ...mark(booking), try: crypto.randomUUID(), since: nowIso() } } }, (q) => thisTry(booking)(q).eq('hold_attempts', booking.hold_attempts || 0));
+  let next = null;
+  for (let attempt = 0, now = booking; attempt < 5 && !next && mark(now)?.try === mark(booking).try && (now.hold_attempts || 0) === (booking.hold_attempts || 0); attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
+    const read = now;
+    next = await money.patch(read.id, { ...card, invoice_id: null, hold_state: null, hold_failure: null, hold_fix_by: null, hold_expires_at: null, consent_at: nowIso(), proposal: { ...read.proposal, walk_up: { ...mark(read), try: crypto.randomUUID(), since: nowIso() } } }, (q) => money.asRead(read)(thisTry(booking)(q)));
+    if (!next) now = await money.readBooking(booking.id);
+    /* eslint-enable no-await-in-loop */
+  }
   if (!next) return { booking: await checked(await money.readBooking(booking.id), who), approve: null };
   if (!await money.allKnown(next).catch(() => false)) {
     await undo(next, { unsure: true });
@@ -324,6 +344,7 @@ async function settle(held, who = {}) {
     await undo(held);
     throw TAKEN();
   }
+  if (became.later) throw LATER();
   if (became.gone) throw UNSURE();
   if (!became.before) await tell(became.day, became.booking, who);
   return became.booking;

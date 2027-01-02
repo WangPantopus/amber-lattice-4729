@@ -32,6 +32,7 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { DateTime } = require('luxon');
 const logger = require('../../utils/logger');
+const orderPayment = require('../businessMoney/orderPayment');
 const shared = require('../businessMoney/shared');
 const guestCheckout = require('../guestCheckout');
 const accountPhone = require('../accountPhone');
@@ -438,10 +439,16 @@ async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
 // ── Moving an order ──────────────────────────────────────────
 
 /** One move of an order under its row lock. Answers the function's own answer; throws only when it can't be asked. */
-async function transition(orderId, from, to, patch = {}) {
+async function transition(orderId, from, to, patch = {}, again = false) {
   const { data, error } = await orderRpc('transition_business_order', {
     p_order_id: orderId, p_from_statuses: from, p_to_status: to, p_patch: patch,
   });
+  // Its customer's card is being charged, or let go (orderPayment.js): that is brought to its end, and the move asked once more.
+  if (orderPayment.UNDER_WAY.includes(data?.error) && data.order?.payment_mode === 'pay_at_pickup' && !again) {
+    await orderPayment.finish(orderId);
+    return transition(orderId, from, to, patch, true);
+  }
+  if (data?.closed_invoices?.length) void orderPayment.letGo(data.closed_invoices);
   if (error || !data) {
     logger.error('businessOrders.transition_failed', { orderId, to, error: error?.message });
     throw unavailable();
@@ -473,7 +480,7 @@ const counterPaid = (order) => fail(409, 'COUNTER_PAID', `You recorded ${shared.
  */
 async function close(order, to, { from, patch = {}, by }) {
   const moved = await transition(order.id, from, to, patch);
-  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
+  if (!moved.ok) throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : await orderPayment.endingRefusal(moved) || closedError(moved.current_status);
   if (moved.changed) {
     const settled = await payments.settleEnded(moved.order);
     await events.calledOffOnTheWay(moved.order);
@@ -1236,7 +1243,7 @@ async function updateStatus(order, to, { actorId = null } = {}) {
   const moved = await transition(current.id, from, to, to === 'completed' && actorId ? { handed_over_by_user_id: actorId } : {});
   if (!moved.ok) {
     throw moved.error === 'ORDER_NOT_FOUND' ? notFound() : moved.error === 'PICKUP_CODE_REQUIRED' ? pickupCode.codeNeeded(moved.order)
-      : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : closedError(moved.current_status);
+      : moved.error === 'COUNTER_PAID' ? counterPaid(moved.order) : await orderPayment.endingRefusal(moved) || closedError(moved.current_status);
   }
   if (moved.changed) {
     if (actorId && ['completed', 'no_show'].includes(to)) {
@@ -2443,11 +2450,13 @@ async function sweepStale({ limit = 50 } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').in('status', ['accepted', 'preparing', 'ready']).is('fulfillment_terms', null)
     .lte('accepted_at', dayAgo).or(`pickup_window_end_at.is.null,pickup_window_end_at.lte."${dayAgo}"`).order('accepted_at').limit(limit);
   if (error) throw new Error(error.message);
+  const own = await orderPayment.paymentsOf(data || []);
+  const paidByCard = new Set([...own].filter(([, rows]) => rows.some((one) => one.state === 'paid')).map(([id]) => id));
   let ended = 0;
   for (const order of data || []) {
     try {
       const through = order.status === 'ready' ? { ok: true } : await transition(order.id, ['accepted', 'preparing'], 'ready', {});
-      const moved = through.ok ? await transition(order.id, ['ready'], order.pickup_code_required && order.payment_mode === 'pay_at_pickup' && !order.counter_paid_at ? 'no_show' : 'completed',
+      const moved = through.ok ? await transition(order.id, ['ready'], order.pickup_code_required && order.payment_mode === 'pay_at_pickup' && !order.counter_paid_at && !paidByCard.has(order.id) ? 'no_show' : 'completed',
         order.pickup_code_required ? { nobody_closed_it: true } : {}) : through;
       if (!moved.ok || !moved.changed) continue;
       ended += 1;

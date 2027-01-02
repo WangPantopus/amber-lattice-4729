@@ -24,6 +24,9 @@ function releasedGig(id, columns) {
   return releasedGigs(columns).eq('id', id).maybeSingle();
 }
 
+/** Whether two people agreed on this task in private: asked of one helper, or a visit of a repeat. It never opens for offers. */
+const isPrivateVisit = (gig) => Boolean(gig.direct_invite_status) || gig.series_occurrence_index != null;
+
 // A task for one helper, by invitation or as a visit of a repeat, is never in a list. That stays so after the invitation
 // has ended or the repeat is gone.
 function withoutPrivateVisits(query) {
@@ -167,4 +170,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries, withoutRequests };
+module.exports = { isPrivateVisit, getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries, withoutRequests };
