@@ -11,6 +11,7 @@ data class MyWaitlistEntryDto(
     val id: String,
     @Json(name = "service_name") val serviceName: String? = null,
     @Json(name = "business_name") val businessName: String? = null,
+    @Json(name = "provider_request") val provider: MyWaitlistProvider? = null,
     @Json(name = "desired_from") val desiredFrom: String? = null,
     @Json(name = "desired_to") val desiredTo: String? = null,
     @Json(name = "created_at") val createdAt: String,
@@ -18,6 +19,25 @@ data class MyWaitlistEntryDto(
 
 @JsonClass(generateAdapter = true)
 data class MyWaitlistResponse(val waitlist: List<MyWaitlistEntryDto>)
+
+@JsonClass(generateAdapter = true)
+data class MyWaitlistProvider(
+    val name: String? = null,
+    @Json(name = "duration_min") val durationMin: Int? = null,
+)
+
+/** A provider request is account-only. It never forwards a name or an email address. */
+@JsonClass(generateAdapter = true)
+data class ProviderWaitlistRequest(
+    @Json(name = "expected_actor_id") val actorId: String,
+    @Json(name = "expected_event_type_id") val eventId: String,
+    @Json(name = "requested_host_id") val hostId: String,
+    @Json(name = "duration_min") val durationMin: Int,
+    @Json(name = "terms_revision") val termsRevision: String,
+    @Json(name = "desired_from") val from: String,
+    @Json(name = "desired_to") val to: String,
+    @Json(name = "client_request_id") val clientRequestId: String,
+)
 
 @JsonClass(generateAdapter = true)
 data class MyWaitlistLeaveResponse(val waitlist: MyWaitlistReceipt)
@@ -45,4 +65,22 @@ data class WaitlistEntryDto(
 @JsonClass(generateAdapter = true)
 data class GetWaitlistResponse(
     val waitlist: List<WaitlistEntryDto> = emptyList(),
+)
+
+/** A public opening has no customer or request token in its URL. Only its recipient can see the private cutoff. */
+@JsonClass(generateAdapter = true)
+data class WaitlistOfferQuery(
+    @Json(name = "expected_actor_id") val actorId: String,
+    @Json(name = "event_type_id") val serviceId: String,
+    @Json(name = "requested_host_id") val providerId: String,
+    @Json(name = "start_at") val start: String,
+    @Json(name = "duration_min") val minutes: Int,
+    @Json(name = "terms_revision") val revision: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WaitlistOfferReceipt(
+    val waiting: Boolean,
+    @Json(name = "desired_from") val from: String,
+    @Json(name = "desired_to") val to: String,
 )

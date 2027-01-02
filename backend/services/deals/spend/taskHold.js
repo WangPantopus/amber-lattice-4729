@@ -313,13 +313,14 @@ async function letItGo(attempt) {
   if (may.why !== 'BOOKED') await rpc('close_task_checkout', { p_acceptance_id: attempt.terms_snapshot.acceptance_id });
 }
 
-/** Both have their notice from the step that booked (materialize_paid_gig_acceptance); here open pages read it again, and it stands in what Pantopus did today. Once. */
+/** Both have their notice from the step that booked (materialize_paid_gig_acceptance); here open pages read it again, and it stands in what Pantopus did today. Once, and never of one that was stopped since (taskWatchman.js): nobody had allowed it. */
 async function tellBooked(attempt) {
   const { gig_id: gigId, bid_id: bidId, helper_name: name, title, why } = attempt.terms_snapshot;
   const { emitGigChanged } = require('../../notificationService');
   for (const event of ['bid-accepted', 'status-change']) emitGigChanged(gigId, event);
-  if (did(attempt, 'told')) return;
-  const row = await rowOf(attempt);
+  const now = await readAttempt(attempt.id);
+  if (!now || did(now, 'told')) return;
+  const row = did(now, 'stopped') ? null : await rowOf(attempt);
   if (row) await standing.recordRun({ ...row, kind: BOOKED_RUN }, { ok: true, name: BOOKED_RUN, summary: `Booked ${name} for ${words.dollars(attempt.reserved_cents)}`, outcome: { gig_id: gigId, bid_id: bidId, about: title, name, why, line: `I booked ${name} for ${words.dollars(attempt.reserved_cents)}, as you allowed.` } });
   await note(attempt, 'told');
 }

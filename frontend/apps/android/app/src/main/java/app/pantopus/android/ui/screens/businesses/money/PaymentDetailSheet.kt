@@ -129,6 +129,7 @@ private fun PaymentBody(
             MoneyLineRow(line)
         }
     }
+    payment.feeQuestion?.let { FeeQuestionCard(it, viewModel) }
     payment.payoutText?.let {
         Text(it, color = PantopusColors.appTextSecondary, fontSize = 13.sp, modifier = Modifier.testTag("paymentDetail.payout"))
     }
