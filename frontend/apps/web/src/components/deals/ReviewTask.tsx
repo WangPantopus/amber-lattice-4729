@@ -107,10 +107,12 @@ export function useStartAfterPosting() {
   const [now, setNow] = useState<Starting | null>(null);
   /** The page that comes next, for whoever goes on right after `start`. */
   const next = useRef<string | null>(null);
-  const start = useCallback(async (gigId: string, terms: deals.PosterTerms): Promise<boolean> => {
+  /** `maybeOn`: the task was there already, so its instructions may be too. They are never given twice. */
+  const start = useCallback(async (gigId: string, terms: deals.PosterTerms, maybeOn = false): Promise<boolean> => {
     next.current = null;
     setNow({ gigId, terms, state: 'working', why: null });
     try {
+      if (maybeOn && (await deals.previewForTask(gigId, {})).rule_id) { setNow(null); return true; }
       const preview = await previewAsking(() => deals.previewForTask(gigId, terms));
       if (!preview.card_id) { setNow({ gigId, terms, state: 'failed', why: preview.problems[0]?.line ?? null }); return false; }
       const saved = await deals.startDeal(preview.card_id);
@@ -149,10 +151,10 @@ export function StartingCard({ starting, category, asked, onRetry, onOpenTask }:
 export const mayReplaceDraft = (): Promise<boolean> => askFirst({ title: 'Replace your saved draft?', description: 'This device keeps one draft here. The one that is there now goes.', confirmLabel: 'Replace it', cancelLabel: 'Not now', variant: 'destructive' });
 
 /** A draft kept on this device, offered when the composer opens. */
-export function DraftOffer({ title, savedAt, onOpen, onDelete }: { title: string; savedAt: number; onOpen: () => void; onDelete: () => void }) {
+export function DraftOffer({ title, savedAt, tried = false, onOpen, onDelete }: { title: string; savedAt: number; /** It went out once, and no answer came. */ tried?: boolean; onOpen: () => void; onDelete: () => void }) {
   const at = new Date(savedAt).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
-    <InfoCard tone="plain" title={`Your draft: ${title || 'a task'}`} line={`Saved ${at}, on this device. It isn’t posted.`} testId="draftOffer">
+    <InfoCard tone="plain" title={`Your draft: ${title || 'a task'}`} line={`Saved ${at}, on this device. ${tried ? 'We couldn’t confirm whether it was posted.' : 'It isn’t posted.'}`} testId="draftOffer">
       <span className="mt-3 flex flex-wrap gap-2.5">
         <button type="button" onClick={onOpen} className={`flex-1 basis-32 ${FILLED_BUTTON}`}>Go on with it</button>
         <button type="button" onClick={() => { void askFirst({ title: 'Delete this draft?', description: 'It can’t be brought back.', confirmLabel: 'Delete draft', cancelLabel: 'Keep it', variant: 'destructive' }).then((yes) => { if (yes) onDelete(); }); }} className={`flex-1 basis-32 ${QUIET_BUTTON}`}>Delete draft</button>

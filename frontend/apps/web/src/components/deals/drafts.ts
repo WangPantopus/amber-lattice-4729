@@ -31,6 +31,12 @@ function write<T>(store: Storage, key: string, user: string, data: T): boolean {
 export const readDraft = <T>(name: string, user: string) => (typeof window === 'undefined' ? null : read<T>(localStorage, PREFIX + name, user));
 /** False when this browser refuses to keep it (a private window). */
 export const saveDraft = <T>(name: string, user: string, data: T): boolean => write(localStorage, PREFIX + name, user, data);
+/** Something about the draft that was saved then, beside its words: when it was saved stays. Another tab's newer one is left alone. */
+export function noteOnDraft<T>(name: string, user: string, savedAt: number, more: Partial<T>): void {
+  const kept = readDraft<T>(name, user);
+  if (kept?.savedAt !== savedAt) return;
+  try { localStorage.setItem(PREFIX + name, JSON.stringify({ v: 1, user, savedAt, data: { ...kept.data, ...more } } satisfies Kept<T>)); } catch { /* storage refused: it stays as it was */ }
+}
 /** When what is kept was saved, or null: another tab may have saved since. */
 export const draftStamp = (name: string, user: string): number | null => readDraft(name, user)?.savedAt ?? null;
 export function dropDraft(name: string): void {

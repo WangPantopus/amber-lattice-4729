@@ -6,10 +6,12 @@ import { Building2, X } from 'lucide-react';
 import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import * as api from '@pantopus/api';
 import { codeOf, isRefusal, wordsIn } from '@/components/deals/words';
+import { askPosted, mustAsk, newForm, sameAgain, type FormTry, type Known } from '@/components/gigs/PostedOnce';
 import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import type {
+  AlreadyPosted,
   MagicDraftResponse,
   MagicPostResponse,
   ScheduleType,
@@ -24,7 +26,7 @@ import PostConfirmation from './PostConfirmation';
 const REMOTE_LOCATION: SelectedLocation = { mode: 'remote' };
 
 // No ID means the request may have gone through but we haven't received a usable receipt.
-type Receipt = { gig: MagicPostResponse['gig'] | null; sentAt: number };
+type Receipt = { gig: MagicPostResponse['gig'] | null; sentAt: number; said?: AlreadyPosted; known?: Known };
 
 interface MagicTaskComposerV2Props {
   isOpen: boolean;
@@ -50,6 +52,8 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  /** One task for this form, however often it is sent. Another one once the window was closed. */
+  const form = useRef<FormTry | null>(null);
   const close = () => { if (!busy && !sending.current) onClose(); };
   const dialog = useDialogFocusTrap<HTMLDivElement>(close, null, isOpen);
 
@@ -66,13 +70,15 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
   // ── Derived state ───────────────────────────────────────
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
-  const canPost = !notice && wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
-    && !!selectedLocation && !busy && !receipt;
+  const ready = !notice && wordCount >= 3 && !!draft?.draft.title?.trim() && !!draft.draft.description?.trim()
+    && !!selectedLocation && !busy;
+  const canPost = ready && !receipt;
   const showInspiration = text.trim().length === 0;
 
   // ── Reset on close ──────────────────────────────────────
   useEffect(() => {
     if (!isOpen) {
+      form.current = null;
       // Delay reset so animation completes
       const t = setTimeout(() => {
         setText('');
@@ -95,8 +101,25 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     setPreview({ source, response });
   }, []);
 
+  /** Right after a lost answer, and on "Check again". True: it isn't there, and may go out with the same id. */
+  const settle = async (mine: FormTry, sentAt: number): Promise<boolean> => {
+    const { found, known } = await askPosted(mine);
+    mine.known = known;
+    setReceipt(found ? { gig: found.gig as MagicPostResponse['gig'], sentAt, said: found.already_posted } : { gig: null, sentAt, known });
+    return !found && known === 'safe';
+  };
+  const checkAgain = async () => {
+    if (!form.current || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    try { await settle(form.current, receipt?.sentAt ?? Date.now()); } finally { sending.current = false; setBusy(false); }
+  };
+
   const handlePost = async () => {
-    if (!draft || !selectedLocation || !canPost || sending.current) return;
+    // Also from "Try again", over a try whose answer never came.
+    if (!draft || !selectedLocation || !ready || receipt?.gig || sending.current) return;
+    const mine = (form.current ??= newForm());
+    const triedBefore = mine.tried;
 
     // Build location payload. Remote tasks have no physical location, so we send null and the
     // backend skips all geo processing. For physical tasks, backend's normalizeMagicPostLocation()
@@ -124,7 +147,7 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     // Otherwise, 'asap'/'today' should leave time_window_start empty.
     if (scheduleType === 'scheduled') {
       const start = new Date(scheduledDate);
-      if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+      if (!Number.isFinite(start.getTime()) || (start.getTime() <= Date.now() && !sameAgain(mine))) {
         toast.error('Check the day and time before posting.');
         return;
       }
@@ -145,10 +168,13 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
     setBusy(true);
     let sentAt = 0;
     try {
+      if (mustAsk(mine) && !(await settle(mine, Date.now()))) return;
       const result = await askingAdult(() => {
         // The age confirmation can delay the actual submission.
         sentAt = Date.now();
+        mine.tried = true;
         return api.magicTask.magicPost({
+          client_request_id: mine.requestId,
           text: text.trim(),
           draft: finalDraft,
           location,
@@ -159,11 +185,14 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
         });
       });
       const gig = result?.gig;
-      setReceipt({ gig: typeof gig?.id === 'string' && gig.id.trim() ? gig : null, sentAt });
+      if (typeof gig?.id !== 'string' || !gig.id.trim()) { await settle(mine, sentAt); return; }
+      const said = result.already_posted;
+      // "Undo" belongs to the try that posted it.
+      setReceipt({ gig: said ? { ...gig, can_undo: false } : gig, sentAt, said });
     } catch (err: unknown) {
       if (codeOf(err) === 'AUTH_SESSION_CHANGED') onClose();
-      else if (isRefusal(err)) toast.error(wordsIn(err));
-      else setReceipt({ gig: null, sentAt });
+      else if (isRefusal(err)) { mine.tried = triedBefore; setReceipt(null); toast.error(wordsIn(err)); }
+      else await settle(mine, sentAt);
     } finally {
       sending.current = false;
       setBusy(false);
@@ -258,11 +287,17 @@ export default function MagicTaskComposerV2({ isOpen, onClose }: MagicTaskCompos
 
         {receipt && (
           <PostConfirmation
+            key={receipt.gig?.id ?? 'unconfirmed'}
+            said={receipt.said}
+            trying={busy && !receipt.gig}
+            known={receipt.known}
+            onAgain={() => { void handlePost(); }}
+            onCheck={() => { void checkAgain(); }}
             gig={receipt.gig}
             sentAt={receipt.sentAt}
             draftTitle={draft?.draft.title}
             onClose={onClose}
-            onEdit={() => setReceipt(null)}
+            onEdit={() => { if (form.current) form.current.tried = false; setReceipt(null); }}
             onUndoingChange={setBusy}
           />
         )}

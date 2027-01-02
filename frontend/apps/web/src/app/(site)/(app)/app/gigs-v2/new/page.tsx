@@ -11,12 +11,13 @@ import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { money } from '@/components/gigs/priceWords';
+import { AlreadyPosted, NotConfirmed, askPosted, formOf, mustAsk, newForm, sameAgain, type FormTry, type Found, type Known } from '@/components/gigs/PostedOnce';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
-import { draftStamp, dropDraft, handOver, readDraft, saveDraft } from '@/components/deals/drafts';
+import { draftStamp, dropDraft, handOver, noteOnDraft, readDraft, saveDraft } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
 import { DraftInstructions, HandleItCard, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import { draftSubject, levelOf } from '@/components/deals/negotiate';
@@ -124,10 +125,10 @@ function UndoToast({
 
 // ─── Main Content ────────────────────────────────────────────────────
 
-type Screen = 'composer' | 'posted' | 'unknown';
+type Screen = 'composer' | 'posted' | 'unknown' | 'already';
 
 /** What "Save draft" keeps, on this device alone. */
-interface QuickDraft {
+interface QuickDraft extends Partial<FormTry> {
   text: string; scheduleType: ScheduleType; scheduledDate: string; until: string; choice: PriceChoice; location: SelectedLocation | null;
   response: MagicDraftResponse | null; category: string; archetype: TaskArchetype | null; modules: Record<string, unknown>; taps: JobTaps; terms: DraftTerms | null;
 }
@@ -206,6 +207,16 @@ function QuickComposerContent() {
   const { starting: latestStart, start } = useStartAfterPosting();
   /** When the draft this page holds was saved. */
   const knownDraft = useRef<number | null>(null);
+  const form = useRef<FormTry | null>(null);
+  const thisForm = () => (form.current ??= newForm());
+  /** Written into its draft before it goes out, so that the draft can be posted later as the same task. */
+  const noteTry = (tried: boolean, known = thisForm().known) => {
+    form.current = { ...thisForm(), tried, known };
+    if (me && knownDraft.current !== null) noteOnDraft<QuickDraft>(DRAFT, me, knownDraft.current, form.current);
+  };
+  /** Of a form whose answer never came: what the server said when it was asked. */
+  const [known, setKnown] = useState<Known | undefined>();
+  const [before, setBefore] = useState<Found | null>(null);
   useEffect(() => { if (scope && me) setOffered(readDraft<QuickDraft>(DRAFT, me)); }, [scope, me]);
 
   // ── Archetype & module state ──
@@ -308,17 +319,48 @@ function QuickComposerContent() {
   const handled = canHandle && terms ? asItIs(terms, negotiable) : null;
   const mine = canHandle ? (handled ? draftLines(handled, job.asked, compareAt) : null) : undefined;
   const modules = { deliveryData, proServicesData, careData, logisticsData, remoteData, eventData, urgentData };
+  const asDraft = (): QuickDraft => ({ text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms, ...thisForm() });
   const keepDraft = async () => {
     // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
     if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
-    const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, { text, scheduleType, scheduledDate, until, choice, location: selectedLocation, response: draftResponse, category: draftCategory, archetype: archetypeOverride, modules, taps, terms });
+    const kept = !!me && saveDraft<QuickDraft>(DRAFT, me, asDraft());
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
     knownDraft.current = me ? draftStamp(DRAFT, me) : null;
     setSheet(null);
     setOffered(null);
-    toast.success('Draft saved on this device. Nothing is posted.');
+    toast.success(thisForm().tried ? 'Draft saved on this device.' : 'Draft saved on this device. Nothing is posted.');
+  };
+  /** No answer came. The form stays here, and as a draft unless another one is kept there. */
+  const notConfirmed = () => {
+    if (scope && me && draftStamp(DRAFT, me) === knownDraft.current && saveDraft<QuickDraft>(DRAFT, me, asDraft())) knownDraft.current = draftStamp(DRAFT, me);
+    sending.current = false;
+    setPosting(false);
+    setKnown(thisForm().known);
+    setScreen('unknown');
+  };
+  /** It is there already: the draft goes, and its instructions are given only if it has none. */
+  const alreadyThere = (found: Found) => {
+    sending.current = false;
+    setPosting(false);
+    setBefore(found);
+    setSheet(null);
+    setScreen('already');
+    if (scope && me && knownDraft.current !== null && draftStamp(DRAFT, me) === knownDraft.current) dropDraft(DRAFT);
+    if (canHandle && terms && found.gig.status === 'open') void start(found.gig.id, termsFor(asItIs(terms, negotiable), job.asked, compareAt), true);
+  };
+  /** Right after a lost answer, and on "Check again". True: it isn't there, and may go out with the same id. */
+  const settle = async (): Promise<boolean> => {
+    sending.current = true;
+    setPosting(true);
+    const answer = await askPosted(thisForm());
+    if (!session.isCurrent()) return false;
+    noteTry(true, answer.known);
+    if (answer.found) { alreadyThere(answer.found); return false; }
+    notConfirmed();
+    return answer.known === 'safe';
   };
   const openDraft = (draft: QuickDraft) => {
+    form.current = formOf(draft, thisForm());
     pickedWhen.current = true;
     pickedWay.current = ownWay(draft.choice, draft.category);
     pickedCategory.current = !!draft.category && draft.category !== draft.response?.draft.category;
@@ -328,9 +370,12 @@ function QuickComposerContent() {
     setDeliveryData(kept.deliveryData); setProServicesData(kept.proServicesData); setCareData(kept.careData); setLogisticsData(kept.logisticsData);
     setRemoteData(kept.remoteData); setEventData(kept.eventData); setUrgentData(kept.urgentData);
     setOffered(null);
+    // Whether it was posted isn't known: that comes before its words.
+    if (thisForm().tried && !sameAgain(thisForm())) { setKnown(thisForm().known); setScreen('unknown'); }
   };
   const missing = (): string | null => (activeArchetype !== 'remote_task' && !selectedLocation?.address ? 'Please select a location before posting.'
-    : scope && scheduleType === 'scheduled' && (!startsAt || startsAt <= new Date()) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle ? untilProblem(terms, startsAt) : null));
+    // One that may be posted already goes out again although its day has passed: the server knows.
+    : scope && scheduleType === 'scheduled' && (!startsAt || (startsAt <= new Date() && !sameAgain(thisForm()))) ? 'Choose a day and time that hasn’t passed.' : priceProblem(choice) ?? (canHandle && !sameAgain(thisForm()) ? untilProblem(terms, startsAt) : null));
   const review = () => { const problem = missing(); setPostError(problem ?? ''); if (!problem) setSheet('review'); };
   const publicTask: PublicTask | null = draftResponse ? {
     title: draftResponse.draft.title, words: draftResponse.draft.description,
@@ -345,14 +390,17 @@ function QuickComposerContent() {
     const locationOptional = activeArchetype === 'remote_task';
     if (!locationOptional && !selectedLocation?.address) {
       setPostError('Please select a location before posting.');
+      setScreen('composer');
       return;
     }
     const problem = priceProblem(choice);
-    if (problem) { setPostError(problem); return; }
+    if (problem) { setPostError(problem); setScreen('composer'); return; }
+    if (mustAsk(thisForm()) && !(await settle())) return;
     const priced = priceFields(choice);
 
     sending.current = true;
     let sentAt = 0;
+    const triedBefore = thisForm().tried;
     setPosting(true);
     setPostError('');
     try {
@@ -406,6 +454,7 @@ function QuickComposerContent() {
       }
 
       const post = () => api.magicTask.magicPost({
+        client_request_id: thisForm().requestId,
         text,
         draft: mergedDraft as any,
         location: selectedLocation ? {
@@ -429,13 +478,15 @@ function QuickComposerContent() {
         // An age confirmation may come before the actual request.
         if (!session.isCurrent()) throw new Error('Your sign-in changed.');
         sentAt = Date.now();
+        noteTry(true);
         return post();
       });
       if (!session.isCurrent()) return;
       if (typeof result?.gig?.id !== 'string' || !result.gig.id.trim()) {
-        setScreen('unknown');
+        await settle();
         return;
       }
+      if (result.already_posted) { alreadyThere({ gig: result.gig, already_posted: result.already_posted }); return; }
       setPostResult({ ...result, sentAt });
       setScreen('posted');
       if (scope) {
@@ -446,10 +497,12 @@ function QuickComposerContent() {
     } catch (err: any) {
       if (!session.isCurrent()) return;
       if (sentAt && !isRefusal(err)) {
-        setScreen('unknown');
+        await settle();
         return;
       }
+      if (sentAt) noteTry(triedBefore);
       sending.current = false;
+      setScreen('composer');
       setPostError(err?.message || 'Failed to post task. Please try again.');
       setPosting(false);
     }
@@ -467,7 +520,7 @@ function QuickComposerContent() {
       category: draftCategory,
       tags: draft.tags?.join(',') || '',
       // What only they see never stands in the address: it waits in this tab.
-      ...(scope && me ? { handover: handOver(me, { taps, terms, from: startsAt ? scheduledDate : '', until }) } : {}),
+      ...(scope && me ? { handover: handOver(me, { taps, terms, from: startsAt ? scheduledDate : '', until, form: thisForm() }) } : {}),
       ...(selectedLocation ? {
         latitude: selectedLocation.latitude,
         longitude: selectedLocation.longitude,
@@ -491,6 +544,7 @@ function QuickComposerContent() {
   const handleUndone = useCallback(() => {
     // Keep the poster’s words, price and time here for editing. Never repost on their behalf.
     sending.current = false;
+    form.current = { ...thisForm(), tried: false };
     setPostResult(null);
     setPosting(false);
     setScreen('composer');
@@ -504,11 +558,30 @@ function QuickComposerContent() {
     ? SCHEDULE_OPTIONS.find(s => s.value === scheduleType)
     : null;
 
-  if (session.retired || screen === 'unknown') {
+  if (!session.retired && screen === 'unknown') {
+    return (
+      <div className="mx-auto max-w-md px-4 py-8">
+        <NotConfirmed known={known} busy={posting} onAgain={() => { void handlePost(); }} onCheck={() => { void settle(); }} onBack={scope ? () => { setSheet(null); setScreen('composer'); } : undefined} onMine={() => router.push('/app/my-gigs')} />
+      </div>
+    );
+  }
+
+  if (session.retired) {
     return (
       <div className="mx-auto max-w-md px-4 py-8 text-app-text">
-        <p role="alert">{session.retired ? 'Your sign-in changed.' : 'We couldn’t confirm the post.'} Check My tasks before posting again.</p>
+        <p role="alert">Your sign-in changed. Check My tasks before posting again.</p>
         <button type="button" className={TEXT_BUTTON} onClick={() => router.push('/app/my-gigs')}>Go to My tasks</button>
+      </div>
+    );
+  }
+
+  // ── It was posted before ──
+  if (screen === 'already' && before) {
+    const starting = latestStart?.gigId === before.gig.id ? latestStart : null;
+    return (
+      <div className="mx-auto max-w-md space-y-3 px-4 py-8">
+        <AlreadyPosted gigId={before.gig.id} said={before.already_posted} />
+        {starting ? <StartingCard starting={starting} category={draftCategory} asked={job.asked} onRetry={() => { void start(starting.gigId, starting.terms, true); }} onOpenTask={() => router.push(`/app/gigs-v2/${starting.gigId}`)} /> : null}
       </div>
     );
   }
@@ -548,7 +621,7 @@ function QuickComposerContent() {
         {/* ── Left: Composer (~60%) ── */}
         <div className="flex-1 lg:max-w-[60%] space-y-5">
           {scope && offered ? (
-            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }}
+            <DraftOffer title={offered.data.response?.draft.title || offered.data.text.slice(0, 80)} savedAt={offered.savedAt} tried={offered.data.tried} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }}
               onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
           {/* Template chips */}

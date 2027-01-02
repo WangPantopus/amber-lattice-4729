@@ -16,7 +16,9 @@ import type {
   GigListItem,
   GigWithDetails,
   GigCreateForm,
+  AlreadyPosted,
   GigCreateRequest,
+  PostedAnswer,
   GigFilters,
   ApiResponse,
   BrowseResponse,
@@ -292,11 +294,16 @@ export async function createGig(data: GigCreateForm): Promise<{ gig: Gig }> {
   return post<{ gig: Gig }>('/api/gigs', data);
 }
 
+/** For a form whose answer never came. It changes nothing. An older server answers 404. */
+export async function wasPosted(clientRequestId: string): Promise<PostedAnswer> {
+  return get<PostedAnswer>(`/api/gigs/posted/${encodeURIComponent(clientRequestId)}`);
+}
+
 /**
  * Create a new gig (Web MVP DTO aligned to current backend route)
  */
-export async function createGigV2(data: GigCreateRequest): Promise<{ gig: Gig }> {
-  return post<{ gig: Gig }>('/api/gigs', data as any);
+export async function createGigV2(data: GigCreateRequest): Promise<{ gig: Gig; already_posted?: AlreadyPosted }> {
+  return post<{ gig: Gig; already_posted?: AlreadyPosted }>('/api/gigs', data as any);
 }
 
 /**

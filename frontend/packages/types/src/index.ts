@@ -1516,10 +1516,23 @@ export interface GigCreateForm {
   estimated_duration?: string;
 }
 
+/** The same form was sent before: the task that is there, and the server's sentence about it. Nothing new was posted. */
+export interface AlreadyPosted {
+  notice: string;
+  can_edit: boolean;
+}
+
+/** Was the form with this id posted? Only from a server that keeps the ids; an older one has no such answer. */
+export type PostedAnswer =
+  | { posted: false }
+  | { posted: true; gig: { id: string; status: string }; already_posted: AlreadyPosted };
+
 /**
  * Web MVP request shape for creating a gig (matches current backend + DB schema in backend/database/schema.sql)
  */
 export interface GigCreateRequest {
+  /** One for each form, the same with every try: the server posts it once. */
+  client_request_id?: string;
   title: string;
   description: string;
   price: number;
@@ -1646,6 +1659,8 @@ export interface TaskItem {
 }
 
 export interface MagicPostRequest {
+  /** One for each form, the same with every try: the server posts it once. */
+  client_request_id?: string;
   text: string;
   draft: MagicTaskDraft;
   location?: {
@@ -1691,6 +1706,8 @@ export interface MagicPostResponse {
   };
   nearby_helpers?: number | null;
   notified_count?: number | null;
+  /** Only when this form had been posted before. */
+  already_posted?: AlreadyPosted;
 }
 
 export interface SmartTemplate {
