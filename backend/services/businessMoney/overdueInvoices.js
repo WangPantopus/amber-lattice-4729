@@ -6,7 +6,7 @@
  *   1. It is marked 'overdue'. The status only says so: it is paid, voided and refunded exactly as before.
  *   2. Its customer gets one polite reminder (a notice in the app and an email; a pay-link, its email again), and the
  *      business's money people are told it is overdue. Once per invoice, ever: `overdue_notified_at` is claimed before
- *      anything is sent, and let go only when nothing could be.
+ *      anything is sent, and let go only when nothing could be. Somebody who deleted their account gets none (`forget`).
  *
  * Only a bill a business sent someone: a named invoice (a booking's or a quote's final bill included) or a pay-link. Never
  * a counter payment or a deposit the customer started and left, a check at a plan, or a person's request.
@@ -29,6 +29,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // A due day is kept as midnight UTC of that day. Ten hours into the next day it has ended everywhere in the US.
 const DAY_ENDED_MS = 10 * 60 * 60 * 1000;
 const PAGE = 200;
+// In place of the time it was told: its customer is never reminded (forget), and its business is still told.
+const NO_REMINDER = '1970-01-01T00:00:00.000Z';
+// A reminder that is on its way right now: one that fails is released, and must not open what `forget` closed.
+const CLAIM_MS = 10 * 60 * 1000;
 const COLUMNS = 'id, business_user_id, recipient_user_id, recipient_email, total_cents, line_items, memo, due_date, status, way_in, '
   + 'pay_link_token, payment_id, overdue_notified_at';
 
@@ -116,16 +120,19 @@ async function tellBusiness(invoice, reminded) {
 async function tell(invoice) {
   if (!(await shared.payoutAccountReady(invoice.business_user_id))) return null;
   if (await beingPaid(invoice)) return null;
-  const who = await whoToRemind(invoice);
+  const closed = Boolean(invoice.overdue_notified_at);
+  const who = closed ? null : await whoToRemind(invoice);
   if (who?.later) return null;
-  const { data: claimed, error } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: new Date().toISOString() })
-    .eq('id', invoice.id).eq('status', 'overdue').is('overdue_notified_at', null).select('id');
+  const mark = new Date().toISOString();
+  const claim = supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: mark }).eq('id', invoice.id).eq('status', 'overdue');
+  const { data: claimed, error } = await (closed ? claim.eq('overdue_notified_at', NO_REMINDER) : claim.is('overdue_notified_at', null)).select('id');
   if (error) throw new Error(error.message);
   if (!claimed?.length) return null;
   const reminded = who ? await remindCustomer(invoice, who, await invoicePayments.businessNameOf(invoice.business_user_id)) : false;
   if (who && !reminded) {
     // Nothing reached them (the mail server is down): tomorrow's run tries again, until the cut-off.
-    const { error: releaseError } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: null }).eq('id', invoice.id);
+    const { error: releaseError } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: null })
+      .eq('id', invoice.id).eq('overdue_notified_at', mark);
     if (releaseError) logger.warn('overdueInvoices.claim_not_released', { invoiceId: invoice.id, error: releaseError.message });
     return null;
   }
@@ -140,7 +147,7 @@ async function sweep({ now = new Date() } = {}) {
   const since = new Date(before.getTime() - REMIND_WITHIN_DAYS * DAY_MS).toISOString();
   let after = null;
   for (;;) {
-    let query = sentByBusiness(supabaseAdmin.from('BusinessInvoice').select(COLUMNS).eq('status', 'overdue').is('overdue_notified_at', null)
+    let query = sentByBusiness(supabaseAdmin.from('BusinessInvoice').select(COLUMNS).eq('status', 'overdue').or(`overdue_notified_at.is.null,overdue_notified_at.eq.${NO_REMINDER}`)
       .gte('due_date', since).lt('due_date', before.toISOString()).lt('created_at', before.toISOString())).order('id').limit(PAGE);
     if (after) query = query.gt('id', after);
     const { data, error } = await query;
@@ -158,4 +165,17 @@ async function sweep({ now = new Date() } = {}) {
   }
 }
 
-module.exports = { sweep, pastDueBefore, REMIND_WITHIN_DAYS };
+/**
+ * Somebody deletes their account: the payment links emailed to this address of theirs send it no reminder any more. The business typed the address,
+ * so it stays on the link, and the business still hears that it is overdue. Throws when that can't be written.
+ */
+async function forget(email) {
+  if (!email) return;
+  const justClaimed = new Date(Date.now() - CLAIM_MS).toISOString();
+  const { error } = await supabaseAdmin.from('BusinessInvoice').update({ overdue_notified_at: NO_REMINDER })
+    .eq('recipient_email', String(email).trim().toLowerCase()).not('pay_link_token', 'is', null).in('status', ['sent', 'viewed', 'overdue'])
+    .or(`overdue_notified_at.is.null,overdue_notified_at.gt.${justClaimed}`);
+  if (error) throw error;
+}
+
+module.exports = { sweep, forget, pastDueBefore, REMIND_WITHIN_DAYS };

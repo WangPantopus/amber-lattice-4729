@@ -119,10 +119,16 @@ const CLOSED_WORDS = {
   done: ['This day is finished', 'Ask the crew when they\'re coming back.'],
 };
 
+/** [title, text] of a day that takes nobody. Called off while a bank still has the money of one of its homes, it doesn't say that nobody was charged, to anybody, until that went back: then the mark is gone (./money.js, finishLost). */
+function closedWords(status, rows) {
+  const [title, body] = CLOSED_WORDS[status] || [];
+  return [title, ['cancelled', 'fell_through'].includes(status) && rows.some(again.bankTook) ? body.replace(/ ?Nobody was charged\.$/, '') || CLOSED_WORDS.closed[1] : body];
+}
+
 /** What whoever isn't on the day yet reads of it: on the invitation, and in the crew's preview of it. */
 function standingForNew(day, rows) {
   const status = availability(day, rows);
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, body] = closedWords(status, rows);
   return status === 'open' ? publicly.forNew(day, rows) : { key: status, label: title, text: body };
 }
 function cardForNew(day, rows) {
@@ -161,7 +167,7 @@ async function invitation(code, user = null) {
     // Ask Pantopus is offered only where it may read this day for this person. What can't be told now is left out, like a no.
     if (await require('./namedReads').mayExplain(user.id, { day, rows, crew }).catch(() => false)) viewer.may_ask = true;
   }
-  const [title, body] = CLOSED_WORDS[status] || [];
+  const [title, body] = closedWords(status, rows);
   const both = await compare.forInvitation(day, { facts, viewer: { userId: user?.id, ofCrew: viewer?.role === 'crew' }, taking: status === 'open' && publicly.forNew(day, rows).key !== 'closed', lowest: priceFrom(day), rows });
   const priced = lengths.kept(day) ? (o) => ({ ...(both.seen ? both.seen(o) : {}), open: status === 'open' && publicly.isOpenFor(day, rows, o.id) }) : both.seen;
   return {
@@ -287,6 +293,12 @@ async function householdPage(booking, given = null, who = null) {
   const holdsOf = (visit) => holdLines(visit, paidWith);
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
+  const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
+  // Nothing to pay with is offered while nobody knows: an app that was signed out, or on a second phone, has no note of a tap whose answer got lost.
+  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
+  // Paid in parts: which card paid what, as its button said it before.
+  const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
+  const state = words.household(booking, day, crewName, { closing: !open, paid });
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
@@ -296,7 +308,7 @@ async function householdPage(booking, given = null, who = null) {
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     // Other open days of this crew it could take in place of this one: [] mostly, and always while that is off.
     instead: hidden ? [] : await anotherDay.offered({ booking, day }).catch((err) => { logger.warn('crewDay.other_days_unread', { bookingId: booking.id, error: err.message }); return []; }),
-    state: words.household(booking, day, crewName, { closing: !open, paid }),
+    state: parts && state.key === 'paid' ? { ...state, body: `${parts} ${state.body}` } : state,
     paid_routes: paid,
     ...await inLine(booking, day, crewName),
     actions: words.householdActions(booking, day, { near, taking: open, reserving: paid.open, reportable: problems.reportable(booking, day) }),
@@ -311,7 +323,7 @@ async function householdPage(booking, given = null, who = null) {
     steps: hidden || rules.asking(booking) ? null : steps.visit(booking, day), who_sees: reserved && !rules.workDone(booking) ? steps.whoSees(booking, day, crewName) : null,
     quote: quoteView(booking, day, crewName, both), by_itself: both.by_itself, walk_up: walking,
     agreement: reserved && !hidden ? { total_cents: booking.price_cents, tax_cents: booking.tax_cents, items: lengths.forHome(booking.line_items), scope: booking.quote_scope, accepted_at: booking.quote_accepted_at,
-      consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
+      consent_text: booking.consent_text, card_text: line.card_text, card_status: ['paid', 'refunded'].includes(booking.status) ? 'Charged' : again.asksBank(booking) || rules.betweenCards(booking) ? again.CARD_ASKED : again.asking(booking) ? 'Being checked' : line.card_status ? line.card_status : booking.hold_state === 'failed' ? 'Needs attention' : 'Saved, not charged', card_change_text: words.cardChange(booking), holds: holdsOf(booking) } : null,
     extra: extra && { ...extra, hold_text: cards.extraConsent(booking, booking.extra) }, extra_last: extras.last(booking, 'household'),
     // Picking a date is also the yes to hold the card again for it.
     credit: await require('./funds').ofVisit(booking) || (booking.status === 'price_offered' && taking ? await require('./funds').offerOn(day, { booking }) : null),
@@ -323,7 +335,7 @@ async function householdPage(booking, given = null, who = null) {
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
-    pay: bankWait ? null : payView(booking), bank: await debits.view(booking, day, booking.bank_debit, who),
+    pay: bankWait ? null : payView(booking), ...(!hidden && (again.firstPaid(booking) || booking.first_told) ? { first_payment: again.firstView(booking) } : {}), ...(['none', 'held'].includes(openNow) ? { no_payment_open: true } : openNow === 'approval' ? { payment_needs_approval: true } : openNow === 'approved' ? { payment_approved: true } : {}), bank: await debits.view(booking, day, booking.bank_debit, who),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
     yes: bankWait || again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
@@ -349,6 +361,8 @@ function payView(booking) {
 
 /** A visit in a list: Your Crew Days and Today. */
 function visitCard(booking, day, facts, routes) {
+  // A list asks no bank. What the record alone leaves open is enough to offer nothing to pay with here; the visit's own page asks.
+  if (booking.status === 'payment_failed' && booking.problem_status !== 'open' && again.unfinished(booking)) booking.payment_unknown = true; // eslint-disable-line no-param-reassign
   const paid = pilot.within(routes, 'household', day, booking);
   const state = words.household(booking, day, facts?.name || 'The crew', { paid, closing: !bookings.isTaking(day) && !walkUp.applies(day) });
   return { id: booking.id, title: day.title, service: day.service, service_label: serviceLabel(day.service), crew_name: facts?.name || null, visit_text: words.visitText(booking, false),
@@ -553,7 +567,7 @@ async function crewDay(dayId, userId) {
     ...offer(day), ...dayCard(day, rows, reader), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
     // Pantopus called this day off: there is nothing left to share, change or call off.
     editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
-    show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, places: reader.canEdit ? require('./places').view(day) : null, mix: reader.canEdit ? lengths.view(day, rows) : null, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
+    show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, places: reader.canEdit ? await require('./places').view(day) : null, mix: reader.canEdit ? lengths.view(day, rows) : null, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
     assigned_user_ids: day.assigned_user_ids, price_options: priced, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => (h.moved_text && h.state.label === h.moved_text ? 'moved' : h.state.group) === key) })).filter((g) => g.homes.length),

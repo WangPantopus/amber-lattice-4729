@@ -93,4 +93,4 @@ router.post('/:orderId/pickup-recovery', async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { stillAdmin });

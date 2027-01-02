@@ -140,7 +140,7 @@ const currentVisit = async (id, who) => (await require('./bookings').householdBo
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
 const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
-  || (b.proposal?.try && b.proposal.try.id !== id) || (b.status === 'payment_failed' && again.approved(b))
+  || (b.proposal?.try && b.proposal.try.id !== id) || again.unanswered(b)
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
 
 /**
@@ -308,6 +308,17 @@ async function look(bookingId, line, patient = 0) {
   return await turn(bookingId, await read(bookingId, line.try_id), end, { ended_at: nowIso() }) || await read(bookingId, line.try_id);
 }
 
+/**
+ * Finished work whose visit still notes a tap that nobody asks about any more: its server stopped, or couldn't write the end, and the app that had the number is gone. While the note stands
+ * nothing is offered to pay with (./money.js, openPayment), so the clock finds its end, in the same way as the next tap would (noted). True once the note is off.
+ */
+async function settleLeft(booking) {
+  const note = booking.proposal?.try;
+  const line = await read(booking.id, note.id);
+  if (line && !ENDED.includes(line.state) && !ENDED.includes((await look(booking.id, line, LEFT_ALONE_MS.other)).state)) return false;
+  return (await unnoted(booking.id, note.id))?.proposal?.try?.id !== note.id;
+}
+
 /** POST /visits/:id/tries/:try_id/settle: { booking, try }. */
 async function settle(bookingId, who, raw) {
   const id = idOf(raw);
@@ -417,7 +428,9 @@ async function run(way, { bookingId, who, body }, act) {
     if (end) last = await turn(booking.id, ctx.line, end, { ended_at: nowIso(), ...(failure ? { error: { status: failure.status, code: failure.code, message: failure.message } } : {}) }) || await read(booking.id, id);
     else if (failure) last = await look(booking.id, ctx.line);
     const after = ENDED.includes(last.state) ? await unnoted(booking.id, id) : now;
-    if (failure) Object.assign(failure, { try: await inWords(last, after) }, failure.code === 'CARD_STATUS_ONLY' ? { now: after } : {});
+    if (failure) Object.assign(failure, { try: await inWords(last, after) }, failure.code === 'CARD_STATUS_ONLY' ? { now: after }
+      // The visit that goes with a refusal was read while this tap was noted on it. That note is off by now, so its page says where it really stands.
+      : failure.now?.id === after.id && ENDED.includes(last.state) ? { now: { ...after, ...(failure.now.first_told ? { first_told: true } : {}) } } : {});
     else result = { ...(result?.booking ? result : { booking: result }), booking: after, try: await inWords(last, after) };
   } catch (err) {
     // What it did stands. Only its end isn't written down, and whoever asks finds it.
@@ -512,4 +525,4 @@ async function halfDone(userId, reservationId) {
   return data.map((one) => ({ request_id: one.crew_day_id, try_id: one.data.try_id }));
 }
 
-module.exports = { WAYS, offered, fenced, tell, run, settle, pending, placeOf, runAt, settleAt, halfDone };
+module.exports = { WAYS, offered, fenced, tell, run, settle, settleLeft, pending, placeOf, runAt, settleAt, halfDone };

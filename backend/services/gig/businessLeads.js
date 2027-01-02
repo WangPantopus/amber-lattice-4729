@@ -5,7 +5,8 @@
  *
  * publication.js decides whether the task is an ordinary public one. The database decides, under locks, who is written
  * down and how many (reserve_task_leads): at most 12 businesses for a task and 3 tasks a day for a business. Nobody is
- * told by this: the task is in the business's own list when its team looks. Never throws, and never holds up a post.
+ * told by this: the task is in the business's own list when its team looks. A business that paused Pantopus's help
+ * (ai/businessPause.js) is shown nothing new, and nothing is made up for afterwards. Never throws, and never holds up a post.
  */
 
 const { setTimeout: delay } = require('node:timers/promises');
@@ -13,6 +14,7 @@ const db = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const local = require('./localRequests');
 const { distanceOf } = require('../dispatch/candidates');
+const { businessPaused } = require('../ai/businessPause');
 
 const MOST = 12;
 const LOOKED_AT = 60;
@@ -23,7 +25,7 @@ async function fits({ business_user_id: id, rev, on_by: onBy }, task, work, post
   const profile = await local.profileOf(id);
   const choice = local.choiceOf(profile);
   return choice.on && choice.rev === rev && !local.pausedNow(choice) && local.wants(choice, work, task)
-    && await local.isOn(onBy) && await local.stillAllowed(id, choice)
+    && await local.isOn(onBy) && !(await businessPaused(id)) && await local.stillAllowed(id, choice)
     && local.mayHave(id, profile, task, work, posterId);
 }
 

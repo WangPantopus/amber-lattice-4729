@@ -38,6 +38,33 @@ sealed interface PaymentDetailState {
 /** Full or part, as the refund sheet's segmented control offers them. */
 enum class RefundMode { Full, Part }
 
+/** The payment a link asked Money to open (`?tab=money&payment=`): Money takes it once it is there and has loaded. */
+object BusinessPaymentWanted {
+    private val _wanted = MutableStateFlow<Wanted?>(null)
+    val wanted: StateFlow<Wanted?> = _wanted.asStateFlow()
+
+    data class Wanted(val businessId: String, val paymentId: String)
+
+    fun want(
+        businessId: String,
+        paymentId: String,
+    ) {
+        _wanted.value = Wanted(businessId, paymentId)
+    }
+
+    /** The payment wanted at [businessId], once. */
+    fun take(businessId: String): String? {
+        val now = _wanted.value?.takeIf { it.businessId.equals(businessId, ignoreCase = true) } ?: return null
+        _wanted.value = null
+        return now.paymentId
+    }
+
+    /** The person may not see the money, or signed out: it must not open later, nor for the next person on this phone. */
+    fun clear() {
+        _wanted.value = null
+    }
+}
+
 /** The refund form under a payment. */
 data class RefundForm(
     val mode: RefundMode = RefundMode.Full,
@@ -107,6 +134,11 @@ class BusinessPaymentDetailViewModel
             if (_hub.value == null) {
                 viewModelScope.launch { (money.hub(businessId) as? NetworkResult.Success)?.let { _hub.value = it.data } }
             }
+        }
+
+        /** Opens the payment a link named here, if one did. */
+        fun openWanted() {
+            BusinessPaymentWanted.take(businessId)?.let(::open)
         }
 
         fun close() {

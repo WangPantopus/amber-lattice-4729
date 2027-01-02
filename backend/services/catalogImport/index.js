@@ -9,7 +9,7 @@
  * server went away is found out when it is next read.
  *
  * AI reads only for photos, PDFs and pages that declare nothing, at most 5 times in 24 hours and 15 in 30 days for a
- * business; the other lanes never use it and keep working past the limit. Uploads are held in memory for the read and
+ * business, and never while the business has paused Pantopus's help; the other lanes never use it and keep working past the limit. Uploads are held in memory for the read and
  * never stored; a job keeps the items, the site's host and path or the file's name, and nothing else of the source.
  */
 
@@ -29,6 +29,7 @@ const { existingItems, matcher } = require('./duplicates');
 const { readReview } = require('./review');
 const { publishCatalog } = require('./autoWire');
 const ai = require('./aiReading');
+const { businessPaused } = require('../ai/businessPause');
 const { ImportError, failure, invalid, asImportError, suggestedFor } = require('./errors');
 
 const WAIT_MS = 4000;
@@ -197,6 +198,7 @@ const isEarlier = (a, b) => a.created_at < b.created_at || (a.created_at === b.c
  * other: the one made first looks again until the other has stepped back, so one of them reads, and never both.
  */
 async function takeAiTurn(job) {
+  if (await businessPaused(job.business_user_id)) throw failure('AI_PAUSED', { lane: job.lane });
   if (!ai.available()) throw failure('AI_UNAVAILABLE', { lane: job.lane });
   const mark = async (tokens) => {
     const { error } = await supabaseAdmin.from(TABLE).update({ ai_tokens_used: tokens }).eq('id', job.id);
@@ -255,6 +257,8 @@ async function withAi(job, read) {
 // ── The lanes ────────────────────────────────────────────────
 
 const FOREIGN = "Some prices weren't in US dollars, so we left them blank.";
+/** What the review says when only the part that needs no AI was read, because the business paused Pantopus's help. */
+const pausedNote = (err) => (err.code === 'AI_PAUSED' ? ['Pantopus’s help is paused for this business, so the rest wasn’t read. Check for anything missing.'] : []);
 
 /** Lane 1: a website. */
 async function startUrlImport({ businessId, actorUserId, url: typed, hint }) {
@@ -292,7 +296,7 @@ async function startUrlImport({ businessId, actorUserId, url: typed, hint }) {
       };
     } catch (err) {
       if (!(err instanceof ImportError) || !found.lines.length) throw err;
-      return exact;
+      return { ...exact, notes: [...notes, ...pausedNote(err)] };
     }
   });
 }
@@ -321,7 +325,7 @@ async function startVisionImport({ businessId, actorUserId, files, hint }) {
     } catch (err) {
       // A plain price list is read without AI when AI isn't there for it.
       if (!(err instanceof ImportError) || !opened.plain) throw err;
-      return { ...base, lines: opened.plain };
+      return { ...base, lines: opened.plain, notes: pausedNote(err) };
     }
   });
 }
