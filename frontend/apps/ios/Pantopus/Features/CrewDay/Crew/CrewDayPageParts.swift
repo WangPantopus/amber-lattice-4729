@@ -368,7 +368,10 @@ struct CrewDayMoneyCard: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            CrewDayRows(rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))] + CrewDayFees.rows(money))
+            CrewDayRows(
+                rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))]
+                    + CrewDayFees.rows(money) + CrewDayRows.Row.collectedTax(money.taxWithheldCents)
+            )
             // Each rate in the server's words: who pays the card's fee goes with it.
             ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
             if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }

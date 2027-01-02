@@ -136,6 +136,7 @@ struct CrewDayStatementView: View {
         if home.refundedCents != 0 { rows.append(.init(label: "Went back", value: CrewDayMoney.text(-home.refundedCents))) }
         if let fee = home.feeCents, fee != 0 { rows.append(.init(label: "Pantopus fee", value: CrewDayMoney.text(-fee))) }
         if let card = home.cardFeeCents, card != 0 { rows.append(.init(label: "Card fee", value: CrewDayMoney.text(-card))) }
+        rows += CrewDayRows.Row.collectedTax(home.taxWithheldCents)
         let waits = ["paused", "disputed"].contains(home.payout.key)
         rows.append(.init(
             label: waits ? "Waits" : home.final ? "You get" : "You'd get",

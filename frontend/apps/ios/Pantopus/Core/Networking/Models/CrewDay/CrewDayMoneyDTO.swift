@@ -19,6 +19,8 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     /// The two apart; nil from a server that adds them up.
     @KeptPart var commissionCents: Int?
     @KeptPart var cardFeeCents: Int?
+    /// Sales tax that Pantopus collects and pays itself: in what homes pay, no fee, and not the crew's.
+    @Kept var taxWithheldCents: Int
     /// One for each rate that these homes pay.
     @KeptList var rates: [CrewDayFeeDTO]
     @Kept var projectedNetCents: Int
@@ -52,6 +54,7 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
         case feeCents = "fee_cents"
         case commissionCents = "commission_cents"
         case cardFeeCents = "card_fee_cents"
+        case taxWithheldCents = "tax_withheld_cents"
         case projectedNetCents = "projected_net_cents"
         case collectedCents = "collected_cents"
         case awaitingPayoutCents = "awaiting_payout_cents"

@@ -170,6 +170,8 @@ struct CrewDayStatementDTO: Decodable, Hashable {
         @Kept var refundedCents: Int
         @KeptPart var feeCents: Int?
         @KeptPart var cardFeeCents: Int?
+        /// Sales tax that Pantopus collects itself.
+        @Kept var taxWithheldCents: Int
         @KeptPart var netCents: Int?
         /// False: an estimate.
         @Kept var final: Bool
@@ -185,6 +187,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
             case refundedCents = "refunded_cents"
             case feeCents = "fee_cents"
             case cardFeeCents = "card_fee_cents"
+            case taxWithheldCents = "tax_withheld_cents"
             case netCents = "net_cents"
         }
     }

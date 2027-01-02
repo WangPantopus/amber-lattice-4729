@@ -49,6 +49,13 @@ enum CrewDayMoney {
     }
 }
 
+extension CrewDayRows.Row {
+    /// What of a price is neither the crew's nor a fee. None where Pantopus collects no tax.
+    static func collectedTax(_ cents: Int) -> [CrewDayRows.Row] {
+        cents > 0 ? [.init(label: "Sales tax, collected by Pantopus", value: CrewDayMoney.text(-cents))] : []
+    }
+}
+
 enum CrewDayErrors {
     static func message(_ error: any Error) -> String {
         if let error = error as? CrewDayNotStarted { return error.words }
