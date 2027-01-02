@@ -100,7 +100,7 @@ async function checkUnmatched(inputs, { counted, charges }) {
   const ids = [...new Set(inVisit.map(hold => hold.booking))];
   // Every hold of these visits that may still take something, also those that the visit points at: they have their lines too.
   const [visits, payments] = await Promise.all([
-    readByIds(ids, some => db.from('CrewDayBooking').select('id, quote_accepted_at, hold_attempts, charge_attempts, extra').in('id', some)),
+    readByIds(ids, some => db.from('CrewDayBooking').select('id, quote_accepted_at, hold_attempts, charge_attempts, invoice_id, proposal, extra').in('id', some)),
     readByIds(ids, some => db.from('Payment').select('id, amount_total, payment_status, metadata').in('metadata->>crew_day_booking_id', some).is('captured_at', null)),
   ]);
   const live = payments.filter(one => !GONE.includes(one.payment_status));
@@ -115,7 +115,8 @@ async function checkUnmatched(inputs, { counted, charges }) {
   }
 }
 
-// The line that `bill` stands under, as paidRoutes.standing writes it: extra work that was approved or is being approved, or the visit itself.
+// The line that `bill` stands under, as paidRoutes.standing writes it: extra work that was approved or is being approved, or the visit itself where
+// something says that the bill is its own. Null for any other: that hold is in no line.
 function lineOf(visit, bill) {
   if (!bill) return null;
   const { billOf } = require('../crewDay/money');
@@ -123,7 +124,8 @@ function lineOf(visit, bill) {
   if (held) return `extra:${held.id}`;
   const claim = visit.extra?.claim;
   if (claim && [claim.mark, ...(claim.marks || [])].some(mark => billOf(visit, 'extra', mark) === bill)) return `extra:${visit.extra.id}`;
-  return `home:${visit.id}`;
+  const own = [visit.invoice_id, visit.proposal?.letting_go?.invoice_id, billOf(visit, 'hold'), billOf(visit, 'charge')];
+  return own.includes(bill) ? `home:${visit.id}` : null;
 }
 
 /** One check. Answers the mark, or OTHERS where the database wrote nothing because another visit moved meanwhile. */
