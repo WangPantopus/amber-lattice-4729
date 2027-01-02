@@ -121,7 +121,7 @@ const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...
  */
 const firstOpen = (b) => Boolean(b.invoice_id) && payOf(b)?.first?.invoice_id === b.invoice_id;
 /** How often a bank was asked since the yes, or the other card, that waits for its answer now. `charge_attempts` counts every charge the visit ever had. */
-const triesSince = (b) => (b.charge_attempts || 0) - ((firstOpen(b) ? payOf(b).first.tries : payOf(b)?.approved?.tries) || 0);
+const triesSince = (b) => (b.charge_attempts || 0) - ((firstOpen(b) ? payOf(b).first.tries : payOf(b)?.approved?.tries ?? payOf(b)?.tries) || 0);
 /** That earlier payment has paid the visit, and the card that was given after it wasn't used. */
 const firstPaid = (b) => b.status === 'paid' && firstOpen(b);
 /** The same for the home's page: { card_brand, card_last4, text }. */
@@ -149,8 +149,32 @@ const held = (b, now = Date.now()) => b.hold_state === 'placed' && Date.parse(b.
 /** What is or was held for what is still due, in cents; null when nothing ever was. */
 const heldCents = (b) => (b.hold_state === 'placed' ? rules.dueCents(b) : payOf(b)?.held_cents ?? null);
 
-/** What was paid for extra work is all that is due by now, or more, and its bank refused to give it back (./money.js, charge): nothing more is charged. The yes stays, so nothing is offered to pay. */
-const paidMore = (b) => payOf(b)?.paid_more === true;
+const paidExtras = (b) => rules.extraHolds(b).filter((hold) => hold.paid);
+const centsOf = (holds) => holds.reduce((sum, hold) => sum + hold.amount_cents, 0);
+/** Paid extra work that a lower price gives back: `pay.gives_back`, its bills, written with that price. Not one whose bank has refused that for good (`pay.stays`, ./money.js, letGo). Nothing else sends it back. */
+const goesBack = (b) => paidExtras(b).filter((hold) => (payOf(b)?.gives_back || []).includes(hold.invoice_id) && !(payOf(b)?.stays || []).includes(hold.invoice_id));
+/** What of it stays paid at this price, in cents. A new lower price gives back all but what its bank has refused. */
+const staysPaid = (b, total = b.price_cents) => centsOf(total === b.price_cents ? paidExtras(b).filter((hold) => !goesBack(b).includes(hold)) : paidExtras(b).filter((hold) => (payOf(b)?.stays || []).includes(hold.invoice_id)));
+// A card can't be charged less.
+const LEAST = 50;
+/**
+ * What is due now for finished work, the one answer for its page, a tap that pays, another card, the clock and support:
+ *   { state: 'unread' }                      the record or the bank can't be read: it waits
+ *   { state: 'back', back_cents }            extra work that was paid goes back first: it waits, with or without a yes
+ *   { state: 'nothing', paid_cents, over_cents }   what stays paid is all of the price but for less than a card can be asked for, or `over_cents` more than it
+ *   { state: 'amount', cents }               this is asked
+ * It reads the visit's own row alone. Only 'amount' is ever offered to pay.
+ */
+function dueNow(b) {
+  if (b.payment_unknown === true) return { state: 'unread' };
+  const back = goesBack(b);
+  if (back.length) return { state: 'back', back_cents: centsOf(back) };
+  const paid = staysPaid(b);
+  const cents = b.price_cents - paid;
+  return paid && cents < LEAST ? { state: 'nothing', paid_cents: paid, over_cents: Math.max(0, -cents) } : { state: 'amount', cents };
+}
+/** Its home has money coming back of what it paid for extra work, or paid more of it than the visit costs by now: until that is settled the crew isn't paid out for it. */
+const owesBack = (b) => paidExtras(b).length > 0 && !['paid', 'refunded'].includes(b.status) && (!['done', 'payment_failed'].includes(b.status) || dueNow(b).state === 'back' || dueNow(b).over_cents > 0);
 /** The bank wants the household's approval, and hasn't had it. */
 const bankAsks = (b) => b.status === 'payment_failed' && b.charge_failure === BANK;
 
@@ -171,9 +195,9 @@ function asks(b, total = b.price_cents) {
 function approved(b) {
   const yes = payOf(b)?.approved;
   if (!yes || yes.payment_method_id !== b.payment_method_id) return false;
-  // Extra work that this very yes has paid since is no new sum: the rest is still what its home said yes to.
-  const since = yes.apart_cents === undefined ? 0 : apart(b) - yes.apart_cents;
-  return since >= 0 && yes.total_cents - since === rules.dueCents(b);
+  // Extra work that this very yes has paid since, or that stays paid since its bank didn't take it back, is no new sum: the rest is still what its home said yes to.
+  const since = yes.apart_cents === undefined ? 0 : staysPaid(b) - yes.apart_cents;
+  return since >= 0 && yes.total_cents - since === dueFor(b, b.price_cents);
 }
 
 /** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
@@ -197,15 +221,16 @@ const SILENT_CASE = 'We\'re still asking your bank whether your last payment wen
 const begun = (b) => b.status === 'done' && b.problem_status !== 'open' && (Boolean(b.charge_claimed_at) || Boolean(payOf(b)?.approved)
   || (b.charge_attempts > 0 && (Boolean(b.household_confirmed_at) || Date.parse(b.charge_due_at) <= Date.now())));
 /** `payment_unknown`: set where the page is built, when the record and the bank together leave it open whether a payment stands (./money.js, openPayment). Nothing is offered to pay then. */
-const checking = (b) => (b.status === 'done' && (asksBank(b) || begun(b))) || (b.status === 'payment_failed' && (asksBank(b) || (unanswered(b) && !answered(b)) || b.payment_unknown === true));
+const checking = (b) => (['done', 'payment_failed'].includes(b.status) && b.problem_status !== 'open' && ['back', 'nothing'].includes(dueNow(b).state)) || (b.status === 'done' && (asksBank(b) || begun(b))) || (b.status === 'payment_failed' && (asksBank(b) || (unanswered(b) && !answered(b)) || b.payment_unknown === true));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
 
-/** What is written with a new price, or with a yes, when the card has to be asked anew for it. Null when the hold that stands is taken. */
+/** What is written with a new price, or with a yes, when the card has to be asked anew for it. Null when the hold that stands is taken. A lower price says which paid extra work it gives back, whoever lowers it: made anew each time, of what is still paid. */
 function mark(b, total, { by, said = null }) {
   const why = asks(b, total);
-  return why && { why, by, held_cents: heldCents(b), approved: yesFrom(b, said, total) };
+  const lower = total < b.price_cents ? { gives_back: paidExtras(b).map((hold) => hold.invoice_id).filter((bill) => !(payOf(b)?.stays || []).includes(bill)), tries: b.charge_attempts || 0, unasked: true, over_told: null } : {};
+  return why && { why, by, held_cents: heldCents(b), approved: yesFrom(b, said, total), ...lower };
 }
 
 /** Why an answer that needs a card, or a new sum, waits: a payment of this visit was pressed and its bank hasn't said what it did with it. */
@@ -221,7 +246,8 @@ const apart = (b) => b.price_cents - rules.dueCents(b);
 const CARD_ASKED = 'Being checked';
 const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : gaveBack(b) ? BACK : 'Nothing was charged.');
 
-const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
+/** What its card is asked for at this price, once all that goes back is back. */
+const dueFor = (b, total) => total - staysPaid(b, total);
 
 /** The card that pays for extra work once its own hold is gone: after a refused payment the visit's, before that the one the home approved it with, if it was another one. Null: the visit's. */
 const askedAnew = (b, hold) => (b.status === 'payment_failed' ? null : hold.card || null);
@@ -255,6 +281,8 @@ function words(b, total = b.price_cents, { accepting = false } = {}) {
   const why = asks(b, total);
   if (!why || !b.payment_method_id || checking(b)) return null;
   const due = dueFor(b, total);
+  // What stays paid is all of it: there is nothing to say yes to.
+  if (due < LEAST && staysPaid(b, total)) return null;
   const button = `${accepting ? 'Accept and pay' : 'Pay'} ${m(due)}`;
   const was = heldCents(b);
   // What a payment that waits says of its hold stands above the button already.
@@ -273,19 +301,20 @@ function yesFrom(b, said, total = b.price_cents) {
   if (said.total_cents !== shown.total_cents || String(said.card_last4 ?? '') !== String(shown.card_last4 ?? '')) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
   }
-  // A lower price gives back what was paid for extra work and asks for all of it in one: nothing of it is paid by then. `gives_back`: those bills (./money.js, goingBack).
-  const back = total === b.price_cents ? [] : rules.extraHolds(b).filter((hold) => hold.paid).map((hold) => hold.invoice_id);
-  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0,
-    apart_cents: total === b.price_cents ? apart(b) : 0, ...(back.length ? { gives_back: back } : {}) };
+  return yesTo(b, b.payment_method_id, total);
 }
+/** A yes to what the page of this visit, as it is here, asks for on this card. A lower price gives back what was paid for extra work and asks for all of it in one. */
+const yesTo = (b, card, total = b.price_cents) => ({ total_cents: dueFor(b, total), payment_method_id: card, at: new Date().toISOString(), tries: b.charge_attempts || 0, apart_cents: staysPaid(b, total) });
 
 /** What a visit that waits, or whose new card was refused, says to its household. `gone`: the payment company let the earlier hold go. */
 function household(b, crewName, gone) {
   const pay = payOf(b);
-  const due = m(rules.dueCents(b));
+  const due = m(dueFor(b, b.price_cents));
+  const now = dueNow(b);
   const hold = !pay?.held_cents ? '' : gone ? ` The earlier hold of ${m(pay.held_cents)} is gone.` : ` The earlier hold of ${m(pay.held_cents)} is being let go.`;
   if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
-  if (checking(b) && paidMore(b)) return { title: 'Nothing more is charged', body: `You already paid ${m(apart(b))} for extra work, and ${m(b.price_cents)} is the price now. Our team looks at what goes back to you. You don't have to do anything.` };
+  if (checking(b) && now.state === 'back') return { title: 'Your money for extra work goes back first', body: `The price is lower now, so the ${m(now.back_cents)} you paid for extra work goes back to you.${dueFor(b, b.price_cents) < LEAST ? '' : approved(b) ? ` Then we charge ${due} to ${cards.label(b)}, as you agreed.` : ` Then we ask you to approve ${due}.`} Please don't pay in another way.` };
+  if (checking(b) && now.state === 'nothing') return { title: 'Nothing more is charged', body: `You already paid ${m(now.paid_cents)} for extra work, and ${m(b.price_cents)} is the price now.${now.over_cents ? ' Our team looks at what goes back to you.' : ''} You don't have to do anything.` };
   if (checking(b)) return { title: 'We\'re still checking with your bank', body: `We find out what happened before any card is asked again, so please don't pay a second time. We'll tell you how it went. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.` };
   // Its title, button and terms stay as they were before the bank's page: an app compares them before it sends its check. That the bank said yes is said here.
   if (bankAsks(b) && b.payment_approved) return { title: 'Your bank wants your approval', body: `${rules.extraHolds(b).some((hold) => !hold.paid) ? `Your bank approved what it asked you about. Your payment of ${due} to ${crewName} isn't taken yet.` : `Your bank approved this payment of ${due} to ${crewName}. It isn't taken yet.`} Pay with ${cards.label(b)} to finish it now. If you don't, it's taken by itself, usually within ten minutes.` };
@@ -300,10 +329,11 @@ function household(b, crewName, gone) {
 /** Where the money of a payment that waits stands, in one line. The crew reads no reason. */
 function line(b, side) {
   if (side === 'crew') return `${CREW.title}.`;
-  const due = `${m(rules.dueCents(b))} is due.`;
-  return checking(b) && paidMore(b) ? 'Nothing more is charged.' : checking(b) ? 'We\'re checking the payment.' : waits(b) ? `${due} It waits for approval.` : bankAsks(b) ? `${due} The bank wants it approved.` : `${due} The card was refused.`;
+  const due = `${m(dueFor(b, b.price_cents))} is due.`;
+  const now = dueNow(b);
+  return checking(b) && now.state === 'back' ? `${m(now.back_cents)} paid for extra work goes back first.` : checking(b) && now.state === 'nothing' ? 'Nothing more is charged.' : checking(b) ? 'We\'re checking the payment.' : waits(b) ? `${due} It waits for approval.` : bankAsks(b) ? `${due} The bank wants it approved.` : `${due} The card was refused.`;
 }
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { paidMore, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LEAST, dueNow, dueFor, goesBack, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

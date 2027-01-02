@@ -41,10 +41,16 @@ function holdEnds(b, day, now = Date.now()) {
 }
 /** A payment that waits for its household: { text, since_text, unanswered }. */
 function paymentWaits(b, day, now = Date.now()) {
-  if (!again.waits(b) || b.problem_status === 'open') return null;
+  if (b.problem_status === 'open') return null;
+  const state = again.dueNow(b);
+  if (b.status === 'cancelled' && again.owesBack(b)) return { unanswered: false, since_text: null, text: `The visit was called off, and ${rules.formatReceipt(rules.extraHolds(b).reduce((sum, hold) => sum + (hold.paid ? hold.amount_cents : 0), 0))} paid for extra work isn't back yet.` };
+  if (['done', 'payment_failed'].includes(b.status) && ['back', 'nothing'].includes(state.state)) {
+    return { unanswered: Boolean(state.over_cents), since_text: null, text: state.over_cents ? `The household paid ${rules.formatReceipt(state.paid_cents)} for extra work, and ${rules.formatReceipt(b.price_cents)} is the price now. ${rules.formatReceipt(state.over_cents)} is too much and didn't go back. The crew's share waits.` : again.line(b, 'operator') };
+  }
+  if (!again.waits(b)) return null;
   const { asked_at: asked } = again.payOf(b);
   const unanswered = now - Date.parse(asked) >= 24 * 60 * 60 * 1000;
-  const due = `${rules.formatReceipt(rules.dueCents(b))} is due.`;
+  const due = `${rules.formatReceipt(again.dueFor(b, b.price_cents))} is due.`;
   return { unanswered, text: unanswered ? `${b.charge_failure === again.WHY.ended ? 'Hold ended, not' : 'Not'} paid for 24 hours. ${due}` : `The household was asked. ${due}`, since_text: `Asked ${rules.formatDeadline(asked, day.timezone)}` };
 }
 
@@ -107,13 +113,17 @@ async function whole(b, day, person, { userId, staff }) {
 
 /** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */
 async function list(tab, { userId, find = null } = {}) {
-  const [waiting, open, done, troubled, unpaid, asked, risky, lost] = await Promise.all([
+  const [waiting, open, done, troubled, unpaid, asked, risky, lost, paidMore] = await Promise.all([
     offers(['pending_review', 'awaiting_crew']), offers(['open', 'in_progress']), offers(['done', 'cancelled']),
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('problem_status', 'open').order('problem_due_at').limit(200), 'admin_problems'),
     read(supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)).or('problem_status.is.null,problem_status.neq.open').order('proposal->pay->>asked_at').limit(200), 'admin_payments'),
     read(supabaseAdmin.from('CrewDay').select('*').eq('kind', 'request').is('business_user_id', null).order('created_at', { ascending: false }).limit(200), 'admin_requests'),
     proof.queue(), lostHolds.unsettled(),
+    // Paid more for extra work than the visit costs by now, or called off with that money not back yet: it waits for somebody here, whatever became of its card.
+    read(supabaseAdmin.from('CrewDayBooking').select('*').or('and(status.in.(done,payment_failed),proposal->pay->>over_told.not.is.null),and(status.eq.cancelled,extra->holds->0->>id.not.is.null)').or('problem_status.is.null,problem_status.neq.open').order('updated_at').limit(200), 'admin_paid_more'),
   ]);
+  const over = paidMore.filter((b) => (b.status === 'cancelled' ? again.owesBack(b) : again.dueNow(b).over_cents > 0));
+  unpaid.unshift(...over.filter((b) => !unpaid.some((one) => one.id === b.id)));
   // Urgent stops that arrived when their visit couldn't be stopped any more wait here too, whatever became of the visit.
   const lateStops = await require('./stops').lateOpen();
   const missing = [...lateStops.keys()].filter((id) => !troubled.some((b) => String(b.id) === id));

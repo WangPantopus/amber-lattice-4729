@@ -901,22 +901,35 @@ async function finishRelease(booking, written) {
 async function letGo(booking) {
   try {
     const settled = ['paid', 'refunded'].includes(booking.status);
-    const apart = settled ? [] : rules.extraHolds(booking);
+    // Of a visit that goes on, what was paid goes back only where its lower price says so (./again.js, goesBack). One that is over gives back all of it.
+    const goesOn = ['done', 'payment_failed'].includes(booking.status);
+    const apart = settled ? [] : rules.extraHolds(booking).filter((hold) => !hold.paid || !goesOn || again.goesBack(booking).includes(hold));
     const held = apart.filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
     // One that was paid stays on the visit until its money is back: taken off before that, its home would pay it beside the whole.
     const kept = [];
+    const stays = [];
     const without = (extra) => ({ ...extra, holds: (extra?.holds || []).filter((h) => kept.includes(h.invoice_id) || !apart.some((one) => one.invoice_id === h.invoice_id)) });
     // An extra already charged (the visit's own card was refused after it) is given back in full, once.
     const end = async (invoiceId) => {
       const paid = await closeInvoice(invoiceId);
       if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: backId(paid.id), description: 'Crew Day extra work given back' });
     };
+    /* eslint-disable no-await-in-loop -- a few, one after the other */
     for (const hold of apart.filter((one) => one.paid)) {
-      await end(hold.invoice_id); // eslint-disable-line no-await-in-loop -- a few
-      if (!await isBack(hold.invoice_id)) kept.push(hold.invoice_id); // eslint-disable-line no-await-in-loop
-      // Told once, whoever finds it: the visit names that payment no longer.
-      else await store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${hold.invoice_id}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: hold.amount_cents, total_cents: hold.amount_cents }, visibleTo: 'both' }); // eslint-disable-line no-await-in-loop
+      kept.push(hold.invoice_id);
+      // One that fails, or can't be read, keeps no other from starting, and waits itself.
+      try {
+        const turnedAway = await end(hold.invoice_id).then(() => false, (err) => { if (err.code !== TURNED_AWAY) throw err; return true; });
+        if (await isBack(hold.invoice_id)) {
+          kept.pop();
+          await toldBack(booking, hold.invoice_id, hold.amount_cents);
+        } else if (turnedAway || await refusedForGood(hold.invoice_id)) stays.push(hold.invoice_id);
+      } catch (err) {
+        logger.warn('crewDay.extra_back_waits', { bookingId: booking.id, error: err.message });
+      }
     }
+    /* eslint-enable no-await-in-loop */
+    if (stays.length && goesOn) await staysPaid(booking.id, stays);
     const stands = !settled && booking.hold_state === 'placed' && Boolean(booking.invoice_id || booking.proposal?.letting_go?.lost);
     // Paid for its work, and the visit doesn't know yet: that is no hold any more, and the charge finds it.
     const charged = stands && booking.invoice_id && !unworked(booking) && (await rail().readInvoice(booking.invoice_id))?.status === 'paid';
@@ -946,15 +959,43 @@ async function isBack(invoiceId) {
   const payment = invoice?.payment_id ? await rail().readPayment(invoice.payment_id) : null;
   return !payment || (payment.refunded_amount || 0) >= payment.amount_total;
 }
-/** Of extra work that the visit still counts as paid: 'coming' while its money is on its way back (letGo), or is back and the visit doesn't say so yet, or where its home's yes gives it back and a silent bank kept that from starting; 'refused' where its bank refused that for good, so it stays paid; else null. */
-async function goingBack(booking) {
-  const paid = rules.extraHolds(booking).filter((hold) => hold.paid);
-  if (!paid.length) return null;
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', paid.map((hold) => backId(hold.invoice_id)));
+/** A payment that its home's bank disputes is turned away before there is any record of a refund. */
+const TURNED_AWAY = 'DISPUTED';
+/** The one refund of this bill has ended without giving anything back: nothing tries it again. One that Stripe refuses for now stays open, and isn't that. */
+async function refusedForGood(invoiceId) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('status').eq('id', backId(invoiceId)).maybeSingle();
   if (error) throw store.unavailable('extra_back', error);
-  const begun = new Set(data.map((one) => one.id));
-  const meant = again.payOf(booking)?.approved?.gives_back || [];
-  return data.some((one) => ['pending', 'requires_action', 'succeeded'].includes(one.status)) || paid.some((hold) => meant.includes(hold.invoice_id) && !begun.has(backId(hold.invoice_id))) ? 'coming' : data.length ? 'refused' : null;
+  return ['failed', 'canceled'].includes(data?.status);
+}
+/** Told once, whoever finds it: the visit names that payment no longer. */
+const toldBack = (booking, invoiceId, cents) => store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${invoiceId}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: cents, total_cents: cents }, visibleTo: 'both' });
+/** Written on the visit as it is now, again when something else was written in between. `change` answers null to leave it. */
+async function writeOn(bookingId, change) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
+    const now = await readBooking(bookingId);
+    const fields = now && change(now);
+    if (!fields) return null;
+    const done = await patch(bookingId, fields, asRead(now));
+    if (done) return done;
+    /* eslint-enable no-await-in-loop */
+  }
+  throw store.unavailable('visit_write', new Error('it kept changing'));
+}
+/** Its bank doesn't give these back: from here on they count as paid toward the price (./again.js, dueNow). */
+const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal: again.withPay(now, { stays: [...new Set([...(again.payOf(now)?.stays || []), ...bills])] }) }));
+/** What came back of one paid extra of a visit that isn't paid, whoever gave it back: it counts for so much less, and once all of it is back the visit names it no longer. What is due has changed, so its home is asked anew. */
+async function extraCameBack(booking, payment) {
+  const bill = payment.metadata.invoice_id;
+  const hold = rules.extraHolds(booking).find((one) => one.invoice_id === bill && one.paid);
+  const left = payment.amount_total - (payment.refunded_amount || 0);
+  if (!hold || left >= hold.amount_cents) return;
+  if (left <= 0) await toldBack(booking, bill, payment.amount_total);
+  else await store.addEvent({ id: rail().uuidFrom(`crew-day-extra-back-told:${bill}:${payment.refunded_amount}`), day: { id: booking.crew_day_id }, booking, actorRole: 'system', kind: 'refunded', data: { amount_cents: hold.amount_cents - left, total_cents: payment.refunded_amount }, visibleTo: 'both' });
+  await writeOn(booking.id, (now) => {
+    const holds = rules.extraHolds(now).flatMap((one) => (one.invoice_id !== bill ? [one] : left <= 0 ? [] : [{ ...one, amount_cents: left, tax_cents: Math.round((one.tax_cents * left) / one.amount_cents) }]));
+    return { extra: { ...now.extra, holds }, ...(['done', 'payment_failed'].includes(now.status) && !again.payOf(now)?.approved ? { proposal: again.withPay(now, { unasked: true }) } : {}) };
+  });
 }
 
 /** A visit that names no hold. */
@@ -1064,6 +1105,7 @@ async function holdExtra(booking, day, { hold, card, fields, guard }) {
 async function useCard(given, day, card, { checked = false, agreed = true } = {}) {
   let booking = given;
   if (claimLive(booking.hold_claimed_at) || claimLive(booking.charge_claimed_at)) throw busyNow();
+  if (booking.status === 'payment_failed') nothingToPay(booking);
   // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
   if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking, { asRead: true });
   if (!booking) throw busyNow();
@@ -1083,9 +1125,9 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   }
   if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return swapCard(booking, day, card, checked, agreed);
   // Finished work with an earlier payment still open: its bank is asked about that one first, and this card only takes its place once that one is gone (charge).
-  if (booking.status === 'payment_failed' && booking.invoice_id && booking.payment_method_id !== card.payment_method_id) return afterCharge(await charge(booking, { reason: 'new_card', quiet: true, card }), day);
+  if (booking.status === 'payment_failed' && booking.invoice_id && booking.payment_method_id !== card.payment_method_id) return afterCharge(await charge(booking, { reason: 'new_card', quiet: true, card: { ...card, yes: again.yesTo(booking, card.payment_method_id) } }), day);
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
-  const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso(), tries: booking.charge_attempts || 0, apart_cents: booking.price_cents - rules.dueCents(booking) } }) } : {};
+  const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: again.yesTo(booking, card.payment_method_id) }) } : {};
   // Only on the visit as it was when its home said yes: another card may have taken its place since (./paymentYes.js, take).
   // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
   const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
@@ -1210,6 +1252,8 @@ async function mayCapture(invoice) {
   const booking = await readBooking(invoice.crew_day_booking_id);
   if (!booking || !['done', 'payment_failed'].includes(booking.status)) return false;
   if (booking.problem_status === 'open') return false;
+  // What was paid goes back first, or is all of it: no hold is taken beside that.
+  if (again.dueNow(booking).state !== 'amount') return false;
   const extra = rules.extraHolds(booking).find((h) => h.invoice_id === invoice.id);
   if (!extra) {
     // The visit's own hold, after every extra's: the home is paid with it. Never an earlier total: the charge lets such a
@@ -1251,28 +1295,42 @@ async function paidFirst(row) {
   throw busyNow();
 }
 
-/** Its bank has said that the earlier payment is gone: only now is the other card the visit's, with its home's yes to be charged what is due. That stays on record until the bank has answered. */
-async function newCard(booking, card) {
+/** Its bank has said that the earlier payment is gone: only now is the other card the visit's, with its home's yes, to the sum its page showed at that tap. That stays on record until the bank has answered. */
+async function newCard(booking, { yes, ...card }) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
     const now = await readBooking(booking.id);
     if (now?.status !== 'payment_failed' || now.charge_claimed_at !== booking.charge_claimed_at || now.price_cents !== booking.price_cents) break;
     const ours = await patch(now.id, { ...card, invoice_id: null, hold_state: null, hold_expires_at: null,
-      proposal: again.withPay(now, { first: null, approved: { total_cents: rules.dueCents(now), payment_method_id: card.payment_method_id, at: nowIso(), tries: (now.charge_attempts || 1) - 1, apart_cents: now.price_cents - rules.dueCents(now) } }) }, asRead(now));
+      proposal: again.withPay(now, { first: null, approved: { ...yes, tries: (now.charge_attempts || 1) - 1 } }) }, asRead(now));
     if (ours) return ours;
     /* eslint-enable no-await-in-loop */
   }
   throw new Error('the visit changed before its new card was written');
 }
 
-// Their own tap, on a card given or approved this moment.
-// A bank's yes (`approved`) is for the one payment it was asked about, and no permission to ask for another.
-const JUST_GIVEN = ['new_card'];
 /** What the household agreed to when it reserved is exactly what is due. */
 async function reservedFor(booking) {
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('booking_id', booking.id).eq('kind', 'quote_accepted').order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('reserved_for', error);
   return data?.data?.total_cents === booking.price_cents;
+}
+/**
+ * The one check right before any card is asked for finished work, for the visit's own part and for an extra's: the visit as it is this moment asks for exactly the sum its home said yes to,
+ * on this very card, or for the one it reserved for. Whatever changed since, and whatever the charge began as: otherwise no card is asked, and its home is, with the sum of now (waitForYes).
+ */
+async function agreedNow(booking) {
+  const now = await readBooking(booking.id);
+  if (now?.charge_claimed_at !== booking.charge_claimed_at) throw new Error('somebody else is charging this visit by now');
+  if (now.payment_method_id !== booking.payment_method_id || now.price_cents !== booking.price_cents || rules.basePart(now).price_cents !== rules.basePart(booking).price_cents) return false;
+  if (again.firstOpen(now) || again.dueNow(now).state !== 'amount') return false;
+  return again.approved(now) || (now.status === 'done' && again.asReserved(now) && reservedFor(now));
+}
+/** Something has to go before anything is taken: what its lower price gives back, or a hold that is more than what is left to pay. */
+function mustLetGo(b) {
+  const { state } = again.dueNow(b);
+  const held = rules.extraHolds(b).some((hold) => !hold.paid);
+  return state === 'back' || (held && rules.basePart(b).price_cents < again.LEAST) || (state === 'nothing' && (held || Boolean(b.invoice_id)));
 }
 /** Still being taken when we last looked: finished as that before anything else is asked. */
 const beingTaken = async (invoice) => Boolean(invoice?.payment_id) && (await rail().readPayment(invoice.payment_id))?.payment_status === 'capture_pending';
@@ -1281,34 +1339,28 @@ const beingTaken = async (invoice) => Boolean(invoice?.payment_id) && (await rai
  * Charges a finished home now: its hold, or its saved card when that was never held and the sum is the one it reserved for. A card that was held once is asked anew
  * only with its household's yes (./again.js); without it the visit waits. Answers the booking as it is after.
  */
-async function charge(row, { reason = 'due', quiet = false, card = null } = {}) {
+async function charge(row, { reason = 'due', quiet = false, card = null, once = true } = {}) {
   let booking = await claimCharge(row, card);
   if (!booking) return card ? paidFirst(row) : readBooking(row.id);
   const day = await store.getDay(booking.crew_day_id);
   const freed = () => patch(booking.id, { charge_claimed_at: null });
   // The clock read it a while ago: a problem or a later time since then goes first.
   if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
-  // The price went down below what is held for extra work, or to what was paid for it, and letting that go failed: it is done now, before anything is taken. Then the charge begins anew.
-  // Where its bank refused to give it back, it stays paid, and what is left is nothing, or less than a card can be asked for.
-  const little = (b) => rules.basePart(b).price_cents < (rules.extraHolds(b).some((hold) => hold.paid) ? 50 : 0);
-  if (little(booking)) {
+  // Done now, before anything is taken, and then the charge begins anew, once. What can't be done, or read, yet waits for the clock: nothing is offered to pay meanwhile (./again.js, dueNow).
+  if (mustLetGo(booking)) {
     await freed();
-    await letGo(booking);
-    const now = await readBooking(booking.id);
-    return little(now) ? ((await goingBack(now).catch(() => null)) === 'refused' ? paidEnough(day, now) : stuck(day, now, 'more is held for extra work than is due')) : charge(now, { reason, quiet, card });
+    // A price that was lowered this moment has let go already (chargeLower).
+    if (reason !== 'lowered') await letGo(booking);
+    let now = await readBooking(booking.id);
+    if (again.dueNow(now).state !== 'back') now = await settled(now);
+    if (!['done', 'payment_failed'].includes(now?.status)) return now;
+    if (once && !mustLetGo(now)) return charge(now, { reason, quiet, card, once: false });
+    return stuck(day, now, again.dueNow(now).state === 'back' ? 'what was paid for extra work is still on its way back' : 'more is held than is due');
   }
-  // Extra work was paid before the price went down, and that money is still on its way back: nothing is charged until it is, or less than agreed would be taken.
-  // Nobody can read whether it is: the same.
-  const unread = (err) => { logger.warn('crewDay.extra_back_unread', { bookingId: booking.id, error: err.message }); return 'coming'; };
-  if (await goingBack(booking).catch(unread) === 'coming') {
-    await freed();
-    await letGo(booking);
-    const now = await readBooking(booking.id);
-    return await goingBack(now).catch(unread) === 'coming' ? stuck(day, now, 'what was paid for extra work is still on its way back') : charge(now, { reason, quiet, card });
-  }
-  // While an earlier payment is looked at no card is asked: the new one takes its place first (newCard), or its home is asked again.
-  // `card` came with this charge and isn't the visit's yet: whatever else is said, the card that stands on the visit isn't asked in its place.
-  let mayAsk = !card && !again.firstOpen(booking) && (JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking)));
+  if (again.dueNow(booking).state === 'nothing') return paidByExtras(day, booking);
+  // `card` came with this charge and isn't the visit's yet: while an earlier payment is looked at no card is asked. The new one takes its place first (newCard), or its home is asked again.
+  let waiting = Boolean(card);
+  const mayAsk = async () => !waiting && agreedNow(booking);
   const held = again.heldCents(booking);
   try {
     for (const hold of rules.extraHolds(booking).filter((h) => !h.paid)) {
@@ -1318,9 +1370,9 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
         await closeInvoice(booking.invoice_id);
         await mustBeGone(booking, booking.invoice_id);
         await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.filter((h) => h.id !== hold.id) }));
-        if (card && !mayAsk) {
+        if (waiting) {
           booking = await newCard(booking, card); // eslint-disable-line no-await-in-loop
-          mayAsk = true;
+          waiting = false;
           continue; // eslint-disable-line no-continue
         }
         if (refused === again.WHY.ended) return await waitForYes(day, booking, held);
@@ -1342,11 +1394,11 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
       const paid = await closeInvoice(booking.invoice_id);
       if (paid) return (await onInvoicePaid(paid)) || readBooking(booking.id);
       await mustBeGone(booking, booking.invoice_id);
-      if (card && !mayAsk) {
+      if (waiting) {
         booking = await newCard(booking, card);
-        mayAsk = true;
+        waiting = false;
       }
-      if (!mayAsk) return await waitForYes(day, booking, held);
+      if (!await mayAsk()) return await waitForYes(day, booking, held);
       const asked = await authorize(day, booking);
       if (asked.failure) return await chargeFailed(day, booking, asked.failure, { reason, quiet });
       if (!await patch(booking.id, { invoice_id: asked.invoice.id, hold_state: 'placed', hold_expires_at: asked.payment.authorization_expires_at },
@@ -1387,7 +1439,7 @@ async function chargeExtra(day, booking, hold, mayAsk) {
     const paid = await closeInvoice(hold.invoice_id);
     if (!paid) await mustBeGone(booking, hold.invoice_id);
     if (paid) result = { outcome: 'paid', invoice: paid };
-    else if (!mayAsk) return again.WHY.ended;
+    else if (!await mayAsk()) return again.WHY.ended;
     else {
       // A card given since the charge failed pays for all of it; until then the extra's own card is the one agreed to.
       const part = extraPart(booking, booking.status === 'payment_failed' ? { ...hold, card: null } : hold);
@@ -1414,7 +1466,6 @@ const waitWritten = (booking, day) => require('./payouts').writeWait(booking, da
 
 // A charge that fails for something other than the card: this many tries ten minutes apart, then a person hears of it.
 const QUIET_TRIES = 3;
-const PAID_MORE = 'extra work was paid and its refund refused; that is all that is due now, or more. Nothing is charged, and what is too much goes back by hand';
 
 /** Not the card's fault: tried again later, and Pantopus is told once it keeps failing. */
 async function stuck(day, booking, why) {
@@ -1422,10 +1473,29 @@ async function stuck(day, booking, why) {
   return patch(booking.id, { charge_claimed_at: null });
 }
 
-/** Extra work was paid, its bank refused to give that back, and it is all that is due by now, or more. The page says so, and staff give back what is too much. */
-async function paidEnough(day, booking) {
-  if (!again.paidMore(booking)) await patch(booking.id, { proposal: again.withPay(booking, { paid_more: true }) }, asRead(booking));
-  return stuck(day, booking, PAID_MORE);
+/**
+ * What was paid for extra work stays paid and is all of the price, under this charge's claim: no card is asked. Exactly that, or less than a card can be asked for below it: the visit is paid, and its
+ * price is what was paid. More than it: the crew's share waits (payable) and staff hear once, until what is too much has gone back.
+ */
+async function paidByExtras(day, booking) {
+  const { paid_cents: paid, over_cents: over } = again.dueNow(booking);
+  const mine = (now) => now.charge_claimed_at === booking.charge_claimed_at && ['done', 'payment_failed'].includes(now.status) && now.problem_status !== 'open' && now.price_cents === booking.price_cents;
+  if (over > 0) {
+    const first = !again.payOf(booking)?.over_told;
+    const told = await writeOn(booking.id, (now) => (mine(now) ? { charge_claimed_at: null, proposal: again.withPay(now, { over_told: nowIso(), unasked: null, approved: null }) } : null));
+    if (told && first) await notices.paidByExtra(day, paid, booking.price_cents, false).catch(() => {});
+    return told || readBooking(booking.id);
+  }
+  const short = booking.price_cents - paid;
+  const done = await writeOn(booking.id, (now) => (mine(now) ? { status: 'paid', paid_at: nowIso(), charge_claimed_at: null, charge_failure: null, invoice_id: null, hold_state: null, hold_expires_at: null,
+    price_cents: paid, tax_cents: rules.extraHolds(now).reduce((sum, hold) => sum + hold.tax_cents, 0), proposal: again.withPay(now, { approved: null, first: null, unasked: null }),
+    ...(short ? { line_items: [...now.line_items, { kind: 'credit', id: rail().uuidFrom(`crew-day-short:${now.id}:${now.price_cents}`), label: 'Less than a card can be charged', price_cents: -short }] } : {}) } : null));
+  if (!done) return readBooking(booking.id);
+  await waitWritten(done, day);
+  await store.addEvent({ day, booking: done, actorRole: 'system', kind: 'charged', data: { amount_cents: paid }, visibleTo: 'both' });
+  await notices.charged(day, done).catch(() => {});
+  if (short) await notices.paidByExtra(day, paid, booking.price_cents, true).catch(() => {});
+  return done;
 }
 
 /** The home as it stands after any payment of its own that already went through. */
@@ -1446,9 +1516,9 @@ async function waitForYes(day, booking, held) {
     const was = pay?.held_cents ?? held;
     const gone = was === null ? null : was - (again.apart(now) - again.apart(booking));
     const waiting = await patch(now.id, { status: 'payment_failed', charge_failure: pay?.why || (again.neverHeld(booking) ? again.WHY.changed : again.WHY.ended), charge_claimed_at: null, invoice_id: null, hold_state: null, hold_expires_at: null,
-      proposal: again.withPay(now, { held_cents: gone, asked_at: nowIso(), approved: null, first: null, reminded_at: null, support_at: null }) }, asRead(now));
+      proposal: again.withPay(now, { held_cents: gone, asked_at: nowIso(), unasked: null, approved: null, first: null, reminded_at: null, support_at: null }) }, asRead(now));
     if (waiting) {
-      await store.addEvent({ day, booking: waiting, actorRole: 'system', kind: 'payment_waits', data: { why: waiting.charge_failure, due_cents: rules.dueCents(waiting) }, visibleTo: 'operator' });
+      await store.addEvent({ day, booking: waiting, actorRole: 'system', kind: 'payment_waits', data: { why: waiting.charge_failure, due_cents: again.dueFor(waiting, waiting.price_cents) }, visibleTo: 'operator' });
       await notices.paymentWaits(day, waiting, await holdsGone(waiting.id).catch(() => false)).catch(() => {});
       return waiting;
     }
@@ -1467,7 +1537,7 @@ async function holdsGone(bookingId) {
 /** Charges a price that went down after the card was held. The transition that lowered it wrote why and whose yes there is (again.mark). */
 async function chargeLower(booking) {
   if (!again.takesLess()) await letGo(booking);
-  return charge(await readBooking(booking.id), { reason: 'lowered' });
+  return charge(await readBooking(booking.id), { reason: 'lowered', once: false });
 }
 
 /** The household approves what is due, on the card it sees. Answers as useCard does. */
@@ -1475,7 +1545,9 @@ async function payAgain(booking, day, said) {
   if (booking.status === 'paid') return { booking, approve: null };
   if (!again.waits(booking) && !again.bankAsks(booking)) throw new CrewDayError(409, 'NOTHING_TO_PAY', 'Nothing waits to be paid here. Refresh to see where it stands.');
   if (booking.problem_status === 'open') throw new CrewDayError(409, 'PROBLEM_OPEN', again.truly(booking, 'Your report is still open, and nothing is charged until it is sorted.'));
-  if (claimLive(booking.charge_claimed_at) || again.checking(booking)) throw busyNow();
+  if (claimLive(booking.charge_claimed_at)) throw busyNow();
+  nothingToPay(booking);
+  if (again.checking(booking)) throw busyNow();
   const yes = again.yesFrom(booking, said);
   if (!yes) throw new CrewDayError(422, 'VALIDATION', 'Check the amount and the card, then approve them.', { field: 'charge_ok' });
   if (again.bankAsks(booking)) {
@@ -1488,12 +1560,19 @@ async function payAgain(booking, day, said) {
   return afterCharge(await charge(current, { reason: 'yes', quiet: true }), day);
 }
 
+/** Nothing is asked of any card now, and why, in its home's words: what it paid for extra work goes back first, or is all of it. */
+function nothingToPay(booking) {
+  if (again.dueNow(booking).state !== 'amount') throw new CrewDayError(409, 'CHANGED', again.household(booking, 'your crew', false).body);
+}
 /** What a tap that pays comes to: paid; the bank's own approval; or why not. */
 async function afterCharge(current, day) {
   if (current.status !== 'payment_failed') return { booking: current, approve: null };
   if (claimLive(current.hold_claimed_at) || claimLive(current.charge_claimed_at)) throw busyNow();
   // A yes that wasn't used up: the bank hasn't answered, and nobody says "declined" or "nothing was charged".
+  nothingToPay(current);
   if (again.unanswered(current)) throw new CrewDayError(503, 'UNAVAILABLE', again.household(current, 'your crew', false).body);
+  // No card was asked: the sum is another one than they said yes to.
+  if (again.waits(current)) throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount changed, and nothing was charged for it. Check it, then approve it again.');
   if (!again.bankAsks(current)) throw new CrewDayError(402, 'CARD_DECLINED', `${cards.label(current)} was declined. ${again.nothing(current)} Try another card.`);
   return approval(current, day);
 }
@@ -1506,7 +1585,7 @@ async function chargeFailed(day, booking, failure, { reason, quiet }) {
     const now = await readBooking(booking.id);
     if (!['done', 'payment_failed'].includes(now?.status)) return now;
     // The bank has answered, so the yes is used up: in the same write, or a server that stops in between leaves a refused card with a yes to ask it again.
-    failed = await patch(now.id, { ...refused, ...(again.payOf(now)?.approved ? { proposal: again.withPay(now, { approved: null }) } : {}) }, asRead(now));
+    failed = await patch(now.id, { ...refused, ...(again.payOf(now)?.approved || again.payOf(now)?.unasked ? { proposal: again.withPay(now, { approved: null, unasked: null }) } : {}) }, asRead(now));
     /* eslint-enable no-await-in-loop */
   }
   // Somebody who is paying on the page reads it there; the clock's own try is told.
@@ -1555,7 +1634,8 @@ async function onRefundRecorded(payment) {
   const bookingId = payment?.metadata?.crew_day_booking_id;
   if (!bookingId) return;
   const booking = await readBooking(bookingId);
-  if (!booking || !['paid', 'refunded'].includes(booking.status)) return;
+  if (booking && !['paid', 'refunded'].includes(booking.status)) return extraCameBack(booking, payment); // eslint-disable-line consistent-return
+  if (!booking) return;
   // What was paid for extra work and went back before the whole was charged anew (letGo) is no part of what the visit has paid, however late the bank tells of it.
   const bill = payment.metadata.invoice_id;
   if (bill && !invoicesOf(booking).includes(bill)) {
@@ -1618,7 +1698,8 @@ async function pausePayout(booking) {
 /** Asked just before a crew is paid for a home: never while its household's report is open. */
 async function payable(bookingId) {
   const booking = await readBooking(bookingId);
-  return Boolean(booking) && booking.problem_status !== 'open' && require('./payouts').ready(booking);
+  // Nor while its home has money coming back of it, or paid more than the visit costs by now.
+  return Boolean(booking) && booking.problem_status !== 'open' && !again.owesBack(booking) && require('./payouts').ready(booking);
 }
 
 async function resumePayout(booking) {
@@ -1758,6 +1839,8 @@ async function nothingStands(invoice, booking, written) {
 /** What the bank has taken of this payment and not given back, in cents; null when it took nothing. */
 async function takenAtBank(intentId) {
   const intent = await stripeService().retrievePaymentIntent(intentId);
+  // Neither taken nor untaken yet: whoever asks leaves everything as it is, and looks again at its next turn.
+  if (intent?.status === 'processing') throw new Error('its bank is still working on this payment');
   if (intent?.status !== 'succeeded') return null;
   const id = intent.latest_charge?.id || intent.latest_charge;
   const one = id ? await require('../../stripe/getStripeClient').getStripeClient().charges.retrieve(id) : null;
@@ -2139,16 +2222,23 @@ async function askWhileReported(given) {
  * Every ten minutes: finished homes whose 24 hours passed, or that the household confirmed, with no open problem. The one
  * due longest first; one that was tried before waits behind those nobody has tried yet.
  */
+const CHARGED_BY = `id, status, problem_status, extra, charge_due_at, updated_at, proposal, ${MEANT.join(', ')}`;
 async function runCharges({ now = new Date() } = {}) {
-  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, proposal, ${MEANT.join(', ')}`).eq('status', 'done')
+  const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(CHARGED_BY).eq('status', 'done')
     .or('problem_status.is.null,problem_status.neq.open').or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`), 'charges_due');
   // And a household's yes, or an earlier payment, that its bank hasn't answered.
-  rows.push(...(await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, proposal, ${MEANT.join(', ')}`).eq('status', 'payment_failed')
+  rows.push(...(await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(CHARGED_BY).eq('status', 'payment_failed')
     .or('problem_status.is.null,problem_status.neq.open').or('proposal->pay->approved->>at.not.is.null,proposal->pay->first->>at.not.is.null').lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'yes_unfinished')));
+  // And, with no yes: where what was paid for extra work goes back first, or is all of it, and where that has changed what is due and its home wasn't asked yet.
+  const known = new Set(rows.map((b) => String(b.id)));
+  rows.push(...(await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(CHARGED_BY).eq('status', 'payment_failed')
+    .or('problem_status.is.null,problem_status.neq.open').or('proposal->pay->>unasked.eq.true,extra->holds->0->>id.not.is.null').lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'extras_back'))
+    .filter((b) => !known.has(String(b.id)) && (again.payOf(b)?.unasked || again.dueNow(b).state !== 'amount')));
   // Those whose bank account is paying wait for the bank, not for a card.
   const debits = await require('./debits').ofMany(rows.map((b) => b.id));
   // One that keeps failing for something other than its card waits half an hour between tries; Pantopus was told. Nobody can pay before its bank has answered (./again.js, checking), so never longer.
-  const due = rows.filter((b) => !require('./debits').busy(debits.get(String(b.id)))).filter((b) => !(again.triesSince(b) > QUIET_TRIES && now - Date.parse(b.updated_at) < 30 * 60 * 1000))
+  // One that paid too much waits for staff, who know.
+  const due = rows.filter((b) => !require('./debits').busy(debits.get(String(b.id))) && !(again.dueNow(b).over_cents > 0 && again.payOf(b)?.over_told)).filter((b) => !(again.triesSince(b) > QUIET_TRIES && now - Date.parse(b.updated_at) < 30 * 60 * 1000))
     .sort(by((b) => Number(b.charge_attempts > 0), (b) => Date.parse(b.charge_due_at) || 0));
   const result = { due: rows.length, paid: 0, failed: 0, asked: 0, waiting: 0, left: 0 };
   // Each is claimed by the tries it had when it was read: whoever comes second, in this run or on another server, finds that changed and asks no card.

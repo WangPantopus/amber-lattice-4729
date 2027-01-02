@@ -116,7 +116,8 @@ function visit(booking, day) {
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
       : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
         : bankWait ? step('paid', 'Payment is waiting', 'Your card is not charged meanwhile.', 'now')
-        : again.checking(booking) && again.paidMore(booking) ? step('paid', 'Nothing more is charged', 'You paid for extra work already. Our team looks at what goes back to you.', 'now')
+        : again.checking(booking) && again.dueNow(booking).state === 'back' ? step('paid', 'Your money for extra work goes back first', 'Please don\'t pay a second time.', 'now')
+        : again.checking(booking) && again.dueNow(booking).state === 'nothing' ? step('paid', 'Nothing more is charged', `You paid for extra work already.${again.dueNow(booking).over_cents ? ' Our team looks at what goes back to you.' : ''}`, 'now')
         : again.checking(booking) ? step('paid', 'We\'re checking your payment', 'Please don\'t pay a second time.', 'now')
           : failed && (again.waits(booking) || again.bankAsks(booking)) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
           : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
