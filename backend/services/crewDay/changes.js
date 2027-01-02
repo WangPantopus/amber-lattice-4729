@@ -162,6 +162,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
+  for (const [i, to] of dates.entries()) await require('./pilotWeek').mayMoveTo(day, booking, to.date, `dates.${i}.date`); // eslint-disable-line no-restricted-syntax, no-await-in-loop -- three at most
   await require('./insured').mustToMove(day, dates.map((to) => to.date));
   if (pilot.binds(day)) for (const to of dates) await require('./duty').mayMove(day, to.date); // eslint-disable-line no-await-in-loop -- three at most
   for (const to of dates) if (!await require('./moved').hasPlace(day, booking, to.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(to.date)} is full by now. Offer another date.`, { field: 'dates' }); // eslint-disable-line no-restricted-syntax, no-await-in-loop
@@ -198,6 +199,7 @@ async function answerDate(bookingId, who, body = {}) {
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
   pilot.mustFit(day, pick, { field: 'choice' });
+  if (proposal.reason !== 'rain') await require('./pilotWeek').mayMoveTo(day, booking, pick.date, 'choice', { offered: !proposal.dates.some((d) => pilot.isFirstWeekday(d.date)) });
   if (!await require('./moved').hasPlace(day, booking, pick.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
   if (pilot.binds(day)) await require('./duty').mayMove(day, pick.date, 'household');
   await require('./paidRoutes').mustNotBeStopped('picking');

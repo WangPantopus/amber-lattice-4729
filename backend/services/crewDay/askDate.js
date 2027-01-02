@@ -129,6 +129,7 @@ async function ask(booking, day, who, body = {}) {
   // Nobody could agree to it now.
   await require('./paidRoutes').mustNotBeStopped('household');
   const dates = datesFrom(booking, day, body.dates);
+  for (const [i, { date }] of dates.entries()) await require('./pilotWeek').mayMoveTo(day, booking, date, `dates.${i}.date`); // eslint-disable-line no-restricted-syntax, no-await-in-loop -- three at most
   const paymentYes = require('./paymentYes');
   // Asked meanwhile from another device, or nothing to ask for any more: that is said, and not that a sum changed.
   const agreed = body.yes ? await paymentYes.take('date', { booking, day, who, body }).catch((err) => { if (err.now) mustAsk(err.now, day); throw err; }) : null;
@@ -251,6 +252,7 @@ async function answerCrew(booking, day, userId, body = {}) {
   const to = { date, window_start: start, window_end: end };
   if (!await require('./moved').hasPlace(day, booking, date)) throw new CrewDayError(409, 'TIME_TAKEN', `${dayText(date)} is full by now. Pick another day.`, { field: 'date' });
   pilot.mustFit(day, to, { field: 'date' });
+  await require('./pilotWeek').mayMoveTo(day, booking, to.date, 'date');
   if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${dayText(date)}. Pick another time.`, { field: 'window_start' });
   await require('./insured').mustToMove(day, to.date);
   await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
@@ -298,6 +300,7 @@ async function answerHome(booking, day, who, body = {}) {
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'Answer the extra work first. Then you can move your visit.');
   if (!await require('./moved').hasPlace(day, booking, asked.offer.date)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   pilot.mustFit(day, asked.offer);
+  await require('./pilotWeek').mayMoveTo(day, booking, asked.offer.date, 'answer', { offered: true });
   if (!await lengths.hasRoom(day, booking, asked.offer)) throw new CrewDayError(409, 'TIME_TAKEN', FULL);
   if (pilot.binds(day)) await require('./duty').mayMove(day, asked.offer.date, 'household');
   const taken = () => new CrewDayError(409, 'TIME_TAKEN', 'The crew has something else at that time by now. Your visit stays as it is.');

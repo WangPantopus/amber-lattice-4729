@@ -805,6 +805,8 @@ async function offerForCrew(request, offer, what) {
     chosen: [`They chose you for ${day}`, `Check your calendar for ${request.street_label}, phone jobs too, and answer by ${by(offer.confirm_by, request)}. The day isn't open and nobody is booked.`, true],
     chosen_waits: [`They chose you for ${day}`, `Pantopus still looks for somebody on duty that day. Your time to answer for ${request.street_label} begins once somebody is there, and we tell you.`, true],
     ready: [`${day} can go ahead now`, `Somebody at Pantopus is on duty. Check your calendar for ${request.street_label}, and answer by ${by(offer.confirm_by, request)}.`, true],
+    no_room: [`${day} couldn't open`, `New paid visits were paused at Pantopus, so your yes couldn't be taken. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
+    went_wrong: [`${day} couldn't open`, `Something went wrong at Pantopus, so your yes couldn't be taken. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
