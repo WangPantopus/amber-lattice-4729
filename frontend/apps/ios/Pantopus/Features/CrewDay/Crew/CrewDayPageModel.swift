@@ -211,16 +211,9 @@ final class CrewDayPageModel {
             isOutdated = key == "confirm" || code == "TIME_TAKEN" || isLost
         }
         busy = nil
-        if isOutdated { await load() }
-        if isLost { lookAfter(key, since: before) }
-    }
-
-    /// Read again after a lost answer. Where the step arrived, its sheet closes, and the page says the rest.
-    private func lookAfter(_ key: String, since before: CrewDayDetailDTO) {
-        guard busy == nil, problemKey == key, let day, CrewDayArrived.day(key, before, day) else { return }
-        problem = nil
-        sheet = nil
-        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+        guard isOutdated else { return }
+        await load()
+        lookAfter(key, since: isLost ? before : nil)
     }
 
     /// A step at the next stop, straight from the route.

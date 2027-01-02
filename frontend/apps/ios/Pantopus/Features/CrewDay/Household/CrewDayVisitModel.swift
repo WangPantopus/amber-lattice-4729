@@ -338,8 +338,7 @@ final class CrewDayVisitModel {
             if leavesOpen(error) { return await lost(error) }
             refused(error)
             problem = CrewDayErrors.message(error)
-            await readAgain()
-            if error is CrewDayNotStarted { problem = afterBank(problem) }
+            if await readAgain(), error is CrewDayNotStarted { problem = afterBank(problem) }
             if visit?.status == "paid" || problem?.isEmpty == true { problem = nil }
         }
     }

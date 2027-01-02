@@ -171,7 +171,6 @@ extension CrewDayVisitModel {
             cardTerms.isOld = pending != nil || !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
-            if card.lastError is CrewDayNotStarted { card.problem = afterBank(card.problem) }
         }
     }
 
@@ -354,6 +353,7 @@ extension CrewDayVisitModel {
         cardTerms.isReading = true
         let isRead = await readAgain()
         cardTerms.isReading = false
+        if isRead, card.lastError is CrewDayNotStarted { card.problem = afterBank(card.problem) }
         guard isRead, !cardTerms.isShut, sheet == .card else { return }
         (cardTerms.now, cardTerms.isOld) = (visit?.yes?.card, false)
         // Another card isn't offered any more, or a visit today isn't asked for any more: the page says why.

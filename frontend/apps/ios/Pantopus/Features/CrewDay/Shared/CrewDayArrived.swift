@@ -102,6 +102,16 @@ enum CrewDayArrived {
     }
 }
 
+extension CrewDayPageModel {
+    /// Read again after a lost answer. Where the step arrived, its sheet closes, and the page says the rest.
+    func lookAfter(_ key: String, since before: CrewDayDetailDTO?) {
+        guard let before, busy == nil, problemKey == key, let day, CrewDayArrived.day(key, before, day) else { return }
+        problem = nil
+        sheet = nil
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+}
+
 extension CrewDayVisitModel {
     /// After a step that wasn't confirmed: the visit is read again where the page may be wrong by now. True where the step
     /// arrived and only its answer was lost. Then its sheet closes, no fault is left behind, and the page says the rest.
