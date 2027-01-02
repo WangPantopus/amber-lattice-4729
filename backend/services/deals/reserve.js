@@ -14,7 +14,6 @@ const { createNotification, emitGigChanged } = require('../notificationService')
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { userTimeZone } = require('../ai/chatContext');
 const { isFeatureEnabled } = require('../featureFlagService');
-const stripeService = require('../../stripe/stripeService');
 const taskFee = require('../taskFee');
 const { DealError, scopeOn, itemsOn } = require('./switches');
 const compare = require('./compare');
@@ -66,6 +65,27 @@ async function keptAmong(bids, now = Date.now()) {
   const { data, error } = await supabaseAdmin.from('DealClaim').select(CLAIM).eq('kind', 'item').eq('subject_kind', 'gig').eq('state', 'held').not('reserved_until', 'is', null).in('bid_id', ids);
   if (error) logger.warn('reserve.bids_unread', { error: error.message });
   return new Set((data || []).filter((claim) => isLive(claim, now)).map((claim) => claim.bid_id));
+}
+
+/** Which of these payments belong to a reservation: Set of bid ids. That one's own clock ends them (endLeftCheckouts), and the payment's doesn't. */
+async function payingReserved(bidIds) {
+  if (!bidIds.length) return new Set();
+  const { data, error } = await ANY(supabaseAdmin.from('DealClaim').select('bid_id')).in('bid_id', bidIds);
+  if (error) throw new Error(`Reservations read failed: ${error.message}`);
+  return new Set(data.map((claim) => claim.bid_id));
+}
+/**
+ * Until when a payment that was begun can be finished, for its payer's page. Null where a reservation says it, or it can't be read: then the page says nothing. Null as well
+ * once the bank holds the money, or that time is over and only the clock knows what the bank says: a hold isn't canceled by time (gigPaymentAcceptance.endLeft).
+ */
+async function payUntil(bidId) {
+  try {
+    const [{ data: bid }, kept] = await Promise.all([supabaseAdmin.from('GigBid').select('status, pending_payment_expires_at, pending_payment_intent_id').eq('id', bidId).maybeSingle(), payingReserved([bidId])]);
+    if (bid?.status !== 'pending_payment' || kept.size || !(Date.parse(bid.pending_payment_expires_at) > Date.now())) return null;
+    if (!bid.pending_payment_intent_id) return bid.pending_payment_expires_at;
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', bid.pending_payment_intent_id).maybeSingle();
+    return error || payment?.payment_status === 'authorized' ? null : bid.pending_payment_expires_at;
+  } catch (err) { logger.warn('reserve.pay_until_unread', { bidId, error: err.message }); return null; }
 }
 
 const REFUSED = {
@@ -289,6 +309,38 @@ function endedWords(reason, side, { name, poster, title, open, stays }) {
   return { title: head, line: open ? line : line.replace(' Your offer still stands.', '') };
 }
 
+/** Both sides hear why it ended, each once (`key`), and nobody does once the task is over. */
+async function tellEnded({ gigId, bidId, helperId, reason, key }) {
+  const [gig, { data: bid }] = await Promise.all([compare.readGig(gigId), supabaseAdmin.from('GigBid').select('status, expires_at').eq('id', bidId).maybeSingle()]);
+  if (gig.status !== 'open') return;
+  const [name, poster] = [first(await loadTaskPersonName(helperId, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
+  const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > Date.now() + MINUTE;
+  const send = async (userId, side) => { const said = endedWords(reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId, key: `${key}:${side}`, title: said.title, body: said.line }); };
+  if (ENDED[reason].helper) await send(helperId, 'helper');
+  if (ENDED[reason].poster) await send(gig.user_id, 'poster');
+}
+/** A payment by hand that was left has ended (jobs/expirePendingPaymentBids.js): to both it is what a reservation that ran out is. */
+async function tellLeft(attempt) {
+  changed(attempt.gig_id);
+  await tellEnded({ gigId: attempt.gig_id, bidId: attempt.bid_id, helperId: attempt.payee_id, reason: 'expired', key: `left:${attempt.id}` });
+}
+
+/** Its payer answered the bank and never came back: the money is held, and only their tap books. Once for each payment. */
+async function tellHeld(attempt) {
+  const [{ data: bid }, name] = await Promise.all([supabaseAdmin.from('GigBid').select('status').eq('id', attempt.bid_id).maybeSingle(), loadTaskPersonName(attempt.payee_id, 'your helper')]);
+  if (bid?.status !== 'pending_payment') return;
+  const who = first(name, 'your helper');
+  await createNotification({ userId: attempt.payer_id, type: 'payment_action_required', icon: '⏳', link: `/gigs/${attempt.gig_id}`, title: `One more tap to book ${who}`,
+    body: `Your bank is holding ${words.dollars(attempt.amount)}, and ${who} isn’t booked yet. Open the task and tap “Resume payment” to book, or cancel the payment there.`,
+    metadata: { gig_id: attempt.gig_id, bid_id: attempt.bid_id }, idempotencyKey: `held:${attempt.id}` });
+}
+/** Which of these attempts was a reservation's: those are told by sweepEnded. */
+async function wasReserved(attempt) {
+  const { data, error } = await supabaseAdmin.from('DealClaim').select('id').eq('kind', 'item').eq('bid_id', attempt.bid_id).not('reserved_until', 'is', null).gte('updated_at', attempt.created_at).limit(1);
+  if (error) throw new Error(`Reservations read failed: ${error.message}`);
+  return data.length > 0;
+}
+
 /** Reservations that ended and nobody was told of yet. Marked first, so that a stop in between costs a notice and never repeats one. */
 async function sweepEnded({ gigId = null } = {}) {
   let query = supabaseAdmin.from('DealClaim').select(CLAIM).eq('kind', 'item').not('reserved_until', 'is', null).eq('state', 'released').not('reserved_told', 'is', true).gte('updated_at', new Date(Date.now() - 24 * 60 * MINUTE).toISOString()).order('updated_at', { ascending: true }).limit(200);
@@ -300,16 +352,9 @@ async function sweepEnded({ gigId = null } = {}) {
     if (markError) throw new Error(`Reservation not marked: ${markError.message}`);
     if (!mine?.length) continue;
     changed(claim.subject_id);
-    const lines = ENDED[claim.released_reason];
-    if (!lines) continue;
+    if (!ENDED[claim.released_reason]) continue;
     try {
-      const [gig, { data: bid }] = await Promise.all([compare.readGig(claim.subject_id), supabaseAdmin.from('GigBid').select('status, expires_at').eq('id', claim.bid_id).maybeSingle()]);
-      if (gig.status !== 'open') continue;
-      const [name, poster] = [first(await loadTaskPersonName(claim.claimant_id, 'Your helper'), 'Your helper'), first(await loadTaskPersonName(gig.user_id, 'The poster'), 'The poster')];
-      const open = bid?.status === 'pending' && Date.parse(bid.expires_at) > Date.now() + MINUTE;
-      const send = async (userId, side) => { const said = endedWords(claim.released_reason, side, { name, poster, title: gig.title, open, stays: open && side === 'poster' ? await byTheirClock(userId, bid.expires_at) : null }); await say(userId, side, { gigId: gig.id, key: `reserved:${claim.id}:ended:${side}`, title: said.title, body: said.line }); };
-      if (lines.helper) await send(claim.claimant_id, 'helper');
-      if (lines.poster) await send(gig.user_id, 'poster');
+      await tellEnded({ gigId: claim.subject_id, bidId: claim.bid_id, helperId: claim.claimant_id, reason: claim.released_reason, key: `reserved:${claim.id}:ended` });
     } catch (err) {
       if (!(err instanceof DealError)) logger.warn('reserve.end_not_told', { claimId: claim.id, error: err.message });
     }
@@ -356,7 +401,6 @@ async function letGoBlocked({ between = null } = {}) {
 }
 
 const LEFT_MS = 15 * MINUTE;
-const NEVER_PAID = ['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled'];
 /**
  * A payment that the poster began and left: past the end of the reservation the helper isn't kept waiting for it (contract 09, section 4). Whoever began in the
  * last minute has a quarter of an hour. Is the money held already, only the app didn't come back to say so: that booking is theirs to finish, and stays.
@@ -371,13 +415,10 @@ async function endLeftCheckouts(now = Date.now()) {
       const gig = gigs.get(claim.subject_id);
       const { data: bid } = await supabaseAdmin.from('GigBid').select('id, user_id, status, bid_amount, pending_payment_intent_id').eq('id', claim.bid_id).maybeSingle();
       if (gig?.status !== 'open' || bid?.status !== 'pending_payment') continue;
-      if (bid.pending_payment_intent_id) {
-        const { data: payment, error: paymentError } = await supabaseAdmin.from('Payment').select('stripe_payment_intent_id').eq('id', bid.pending_payment_intent_id).maybeSingle();
-        if (paymentError) throw new Error(paymentError.message);
-        // Only what the bank says was never paid. Held, on its way, or no answer: looked at again in two minutes.
-        if (payment?.stripe_payment_intent_id && !NEVER_PAID.includes((await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id)).status)) continue;
-      }
-      await require('../gigPaymentAcceptance').abort(gig, bid);
+      const acceptance = require('../gigPaymentAcceptance');
+      // Only what the bank says was never paid. Held, on its way, or no answer: looked at again in two minutes. Before there is a payment nobody can have paid.
+      if (!bid.pending_payment_intent_id) await acceptance.abort(gig, bid);
+      else if (!(await acceptance.endLeft(gig, bid))) continue;
       await sweepEnded({ gigId: gig.id });
       ended += 1;
     } catch (err) {
@@ -400,4 +441,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { keptAmong, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, letGoBlocked, endLeftCheckouts, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { keptAmong, payingReserved, payUntil, tellLeft, tellHeld, wasReserved, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, letGoBlocked, endLeftCheckouts, standing, viewForPoster, viewForHelper, clock, isLive };

@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { withOrigins } = require('./walletOrigins');
+const { payeeKeeps, KEPT_COLUMNS } = require('./walletSettlementService');
 const { isNoAnswer } = require('../stripe/noAnswer');
 
 function getStripeClient() {
@@ -476,7 +477,7 @@ class WalletService {
     const { disputed, held } = await this.getDisputedPayments(userId);
     let cents = 0;
     for (const payment of disputed) {
-      cents += held.has(payment.id) ? held.get(payment.id) : Number(payment.amount_to_payee || 0);
+      cents += held.has(payment.id) ? held.get(payment.id) : Math.max(0, payeeKeeps(payment));
     }
     return { cents, count: disputed.length };
   }
@@ -489,7 +490,7 @@ class WalletService {
   async getDisputedPayments(userId) {
     const { data, error } = await supabaseAdmin
       .from('Payment')
-      .select('id, amount_to_payee')
+      .select(`id, ${KEPT_COLUMNS}`)
       .eq('payee_id', userId)
       .eq('payment_status', 'disputed');
     if (error) {

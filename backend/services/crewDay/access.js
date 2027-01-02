@@ -34,7 +34,7 @@ const shared = (booking) => pricedByCrew(booking) && booking.proposal?.share_add
 
 /** Reserved, on a day that is going ahead, still on the route and still to be done. */
 function awaited(booking, day) {
-  return rules.ON_ROUTE.includes(booking.status) && Boolean(day.confirmed_at) && !booking.missed_at && booking.hold_state !== 'failed';
+  return rules.ON_ROUTE.includes(booking.status) && Boolean(day.confirmed_at) && !booking.missed_at && booking.hold_state !== 'failed' && !rules.offRoute(booking);
 }
 
 /** The return visit agreed to put a problem right, still to be made. */

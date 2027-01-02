@@ -72,8 +72,10 @@ describe('Payment analytics RPC integration', () => {
       {
         id: 'p2',
         payee_id: 'user-earnings-1',
+        amount_total: 12500,
         amount_to_payee: 10000,
-        refunded_amount: 1000,
+        // Of the $12.50 that went back, the payee's part is $10.00.
+        refunded_amount: 1250,
         payment_status: 'transferred',
         is_escrowed: true,
         escrow_released_at: '2026-03-12T00:00:00.000Z',
