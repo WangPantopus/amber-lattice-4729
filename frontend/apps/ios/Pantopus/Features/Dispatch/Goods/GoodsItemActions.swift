@@ -78,7 +78,7 @@ final class GoodsItemActions {
     }
 
     func refund() async {
-        await run("refund", done: "Refunded in full.") {
+        await run("refund", done: "The refund was sent to the bank.") {
             let _: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.refund(id: dispatchId))
         }
     }
