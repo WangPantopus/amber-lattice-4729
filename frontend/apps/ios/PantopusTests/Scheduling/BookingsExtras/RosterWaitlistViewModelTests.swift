@@ -89,11 +89,20 @@ final class RosterWaitlistViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.waitingCount, 3)
     }
 
-    func testWaitlistPromoteRefreshes() async {
+    func testWaitlistPromoteRefreshes() async throws {
+        let waiting = #"""
+        {"waitlist":[{"id":"w1","event_type_id":"et1","invitee_user_id":"u1","status":"waiting"},{"id":"w2","status":"waiting"}]}
+        """#
         SequencedURLProtocol.sequence = [
             // initial load
             .status(200, body: #"{"eventType":{"id":"et1","name":"Class","slug":"c","durations":[60],"seat_cap":12}}"#),
-            .status(200, body: #"{"waitlist":[{"id":"w1","status":"waiting"},{"id":"w2","status":"waiting"}]}"#),
+            .status(200, body: waiting),
+            // Review the exact offering before the host sends the notice.
+            .status(200, body: #"""
+            {"opening":{"event_type_id":"et1","start_at":"2099-06-18T21:00:00.000Z","end_at":"2099-06-18T22:00:00.000Z",
+            "service_name":"Class","price_cents":17500,"currency":"USD","timezone":"America/Los_Angeles"}}
+            """#),
+            .status(200, body: waiting),
             // promote
             .status(200, body: #"{"ok":true}"#),
             // refresh
@@ -103,8 +112,12 @@ final class RosterWaitlistViewModelTests: XCTestCase {
         let viewModel = WaitlistManagementViewModel(owner: .personal, eventTypeId: "et1", push: { _ in }, client: makeClient())
         await viewModel.load()
         XCTAssertEqual(viewModel.waitingCount, 2)
-        await viewModel.promote(entryId: "w1")
-        XCTAssertNil(viewModel.actionError)
+        try viewModel.reviewOpening(for: XCTUnwrap(viewModel.entries.first))
+        let notice = try XCTUnwrap(viewModel.notice)
+        await notice.check()
+        XCTAssertNotNil(notice.review)
+        await notice.send()
+        XCTAssertTrue(notice.sent)
         XCTAssertEqual(viewModel.waitingCount, 1)
     }
 

@@ -32,10 +32,10 @@ final class GroupRosterStubViewModel {
 }
 
 struct GroupRosterStubView: View {
-    @State private var viewModel: GroupRosterStubViewModel
+    private let viewModel: GroupRosterStubViewModel
 
     init(viewModel: GroupRosterStubViewModel) {
-        _viewModel = State(wrappedValue: viewModel)
+        self.viewModel = viewModel
     }
 
     var body: some View {
@@ -47,6 +47,8 @@ struct GroupRosterStubView: View {
                 client: .shared
             )
         )
+        .id(SchedulingRoute.groupRoster(owner: viewModel.owner, bookingId: viewModel.bookingId))
+        .id(AuthManager.shared.requestSessionGeneration)
     }
 }
 
