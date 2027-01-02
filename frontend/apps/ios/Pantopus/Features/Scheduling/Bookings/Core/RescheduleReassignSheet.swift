@@ -2,12 +2,9 @@
 //  RescheduleReassignSheet.swift
 //  Pantopus
 //
-//  E4 Reschedule / Reassign Sheet (Stream I8). Wraps the Foundation `SlotPicker`
-//  for the host: a strikethrough current-time → new-time header, the tz-aware
-//  picker, and — for home/business owners — a reassign-to-an-available-teammate
-//  option. Moving a booking moves it at once and tells the guest. A 409
-//  `SLOT_CONFLICT` recovers through the Foundation `SlotTakenSheet`. The
-//  view-model lives in `RescheduleReassignViewModel.swift`.
+//  E4 Reschedule / Reassign Sheet (Stream I8), for the host: current time → new time, the tz-aware days and times, and,
+//  for a home or a business, who takes it. Moving a booking moves it at once and tells the guest. A 409 `SLOT_CONFLICT`
+//  recovers through the Foundation `SlotTakenSheet`. The view-model lives in `RescheduleReassignViewModel.swift`.
 //
 
 import SwiftUI
@@ -17,10 +14,12 @@ struct RescheduleReassignSheet: View {
     @State private var viewModel: RescheduleReassignViewModel
     @State private var showTimezone = false
     let onCompleted: () async -> Void
+    let onSaid: (String) async -> Void
 
-    init(viewModel: RescheduleReassignViewModel, onCompleted: @escaping () async -> Void) {
+    init(viewModel: RescheduleReassignViewModel, onCompleted: @escaping () async -> Void, onSaid: @escaping (String) async -> Void) {
         _viewModel = State(wrappedValue: viewModel)
         self.onCompleted = onCompleted
+        self.onSaid = onSaid
     }
 
     var body: some View {
@@ -50,8 +49,7 @@ struct RescheduleReassignSheet: View {
                     takenTimeLabel: viewModel.newTimeLabel,
                     timeZoneIdentifier: viewModel.timezoneId,
                     accent: viewModel.accent,
-                    // Moved: the sheet closes and the booking is read again, as after the button below.
-                    onSelect: { alt in Task { if await viewModel.chooseAlternative(alt) { await onCompleted() } } },
+                    onSelect: { alt in Task { await close(viewModel.chooseAlternative(alt)) } },
                     onPickAnotherTime: { viewModel.dismissSlotTaken() }
                 )
                 .dismissesOnEscape()
@@ -451,7 +449,7 @@ struct RescheduleReassignSheet: View {
                 isLoading: viewModel.submitting,
                 isEnabled: viewModel.canSubmit
             ) {
-                if await viewModel.submit() { await onCompleted() }
+                await close(viewModel.submit())
             }
         }
         .padding(.horizontal, Spacing.s4)
@@ -459,6 +457,10 @@ struct RescheduleReassignSheet: View {
         .padding(.bottom, Spacing.s5)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+
+    private func close(_ moved: Bool) async {
+        if let said = viewModel.said { await onSaid(said) } else if moved { await onCompleted() }
     }
 
     private func inlineError(_ message: String) -> some View {
@@ -488,8 +490,10 @@ struct RescheduleReassignSheet: View {
                 booking: .preview(status: "confirmed", ownerType: "business"),
                 actions: BookingActions(owner: .business(id: "b")),
                 tz: "America/Los_Angeles"
-            )
-        ) {}
+            ),
+            onCompleted: {},
+            onSaid: { _ in }
+        )
     }
 }
 #endif

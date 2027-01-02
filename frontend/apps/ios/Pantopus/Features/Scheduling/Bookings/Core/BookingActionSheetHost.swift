@@ -58,6 +58,9 @@ struct BookingActionSheetView: View {
     var knowsDetail = false
     var quoteVisit: QuoteVisitDTO?
     let onCompleted: () async -> Void
+    /// Closes the sheet too, reads the booking again and shows this beside it: someone else changed it first, or only
+    /// part of what was asked could be done.
+    let onSaid: (String) async -> Void
     var onSwitchToReschedule: ((BookingDTO) -> Void)?
 
     private var actions: BookingActions {
@@ -76,6 +79,7 @@ struct BookingActionSheetView: View {
                     actions: actions
                 ),
                 onCompleted: onCompleted,
+                onSaid: onSaid,
                 onProposeTime: onSwitchToReschedule.map { handler in { handler(booking) } }
             )
         case let .decline(booking):
@@ -88,6 +92,7 @@ struct BookingActionSheetView: View {
                     actions: actions
                 ),
                 onCompleted: onCompleted,
+                onSaid: onSaid,
                 onProposeTime: onSwitchToReschedule.map { handler in { handler(booking) } }
             )
         case let .reschedule(booking):
@@ -95,7 +100,8 @@ struct BookingActionSheetView: View {
                 viewModel: RescheduleReassignViewModel(
                     owner: owner, booking: booking, actions: actions, tz: BookingsTime.displayTimeZone
                 ),
-                onCompleted: onCompleted
+                onCompleted: onCompleted,
+                onSaid: onSaid
             )
         case let .reassign(booking):
             ReassignSheet(
@@ -106,7 +112,8 @@ struct BookingActionSheetView: View {
                     eventName: eventName,
                     actions: actions
                 ),
-                onCompleted: onCompleted
+                onCompleted: onCompleted,
+                onSaid: onSaid
             )
         case let .cancel(booking):
             CancelRefundSheet(
@@ -119,8 +126,26 @@ struct BookingActionSheetView: View {
                     knowsQuoteVisit: knowsDetail,
                     actions: actions
                 ),
-                onCompleted: onCompleted
+                onCompleted: onCompleted,
+                onSaid: onSaid
             )
         }
+    }
+}
+
+extension BookingDetailViewModel {
+    /// `BookingActionSheetView.onSaid`: the booking as it is now, with what the sheet had to say above it.
+    func handleSheetSaid(_ words: String) async {
+        await handleSheetCompleted()
+        actionError = words
+    }
+}
+
+extension BookingsInboxViewModel {
+    /// `BookingActionSheetView.onSaid`: the list as it is now, and the booking open beside it, under what the sheet had to say.
+    func handleSheetSaid(_ words: String, by sheet: BookingActionSheet) async {
+        rowChanged(sheet.booking)
+        await handleSheetCompleted(sheet)
+        actionError = words
     }
 }

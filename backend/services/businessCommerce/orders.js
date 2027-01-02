@@ -1113,7 +1113,7 @@ async function accept(order, { actorId = null, prepMinutes = null, source = 'bus
       logger.warn('businessOrders.capture_failed', { orderId: order.id, error: err.message });
       throw fail(409, 'PAYMENT_CAPTURE_FAILED', "The card couldn't be charged. Try again, or decline the order.");
     }
-    if (!payments.wasTaken(status)) {
+    if (!payments.TAKEN.has(status)) {
       if (status === 'canceled') {
         // The hold is gone (it lapsed, or was let go): there is nothing to charge, so the order ends.
         const ended = await expire(order, { source: 'accept' });
@@ -1356,7 +1356,7 @@ async function cancelPaid(order, words, actorId) {
   }
   const payment = await payments.readPayment(order.payment_id);
   if (!payment) throw unavailable();
-  if (!payments.wasTaken(payment.payment_status)) {
+  if (!payments.wasTaken(payment)) {
     // Never charged (a capture that did not finish): there is a hold to let go, not a refund to make.
     return close(order, 'cancelled', { from: ['accepted', 'preparing', 'ready'], patch: { decline_reason: words }, by: 'business' });
   }
@@ -1574,7 +1574,7 @@ async function refundIt(order, { amountCents = null, reason = null, note = null,
     return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents, rewardBack });
   }
   const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
-  if (!payment || !payments.wasTaken(payment.payment_status)) {
+  if (!payment || !payments.wasTaken(payment)) {
     throw fail(409, 'NOT_REFUNDABLE', order.payment_mode === 'prepaid' ? "This order's card was never charged, so there is nothing to refund."
       : 'This order was paid at pickup, so there is nothing to refund here.');
   }
@@ -1625,7 +1625,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const all = amountCents === null || amountCents === undefined;
   if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
   const payment = order.payment_id ? await payments.readPayment(order.payment_id) : null;
-  const cardTaken = Boolean(payment) && payments.wasTaken(payment.payment_status);
+  const cardTaken = Boolean(payment) && payments.wasTaken(payment);
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   // Names the order too: the same id sent for another order on the same gift card is another refund.
   const giftKey = `refund:${order.id}:${String(clientRequestId).toLowerCase()}`;

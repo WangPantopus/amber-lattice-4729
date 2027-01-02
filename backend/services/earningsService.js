@@ -7,6 +7,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { payeeKeeps } = require('./walletSettlementService');
+const { isHoldGoingBack } = require('../stripe/paymentStateMachine');
 
 const INCLUDABLE_STATUSES = [
   'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred',
@@ -60,7 +61,7 @@ function aggregateEarningsRows(rows, startDate = null, endDate = null) {
     if (endMs && createdAtMs && createdAtMs > endMs) continue;
 
     const status = String(row?.payment_status || '');
-    if (!INCLUDABLE_STATUS_SET.has(status)) continue;
+    if (!INCLUDABLE_STATUS_SET.has(status) || isHoldGoingBack(row)) continue;
 
     // What their wallet keeps of it: of a late fee its share, and after a refund what wasn't taken back.
     const net = Math.max(0, payeeKeeps(row));
@@ -119,7 +120,7 @@ async function getEarningsForUser(userId, startDate = null, endDate = null) {
 
   const { data: rows, error } = await supabaseAdmin
     .from('Payment')
-    .select('gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, transfer_completed_at, is_escrowed, escrow_released_at, created_at, metadata')
+    .select('gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, captured_at, transfer_completed_at, is_escrowed, escrow_released_at, created_at, metadata')
     .eq('payee_id', userId)
     .order('created_at', { ascending: false });
 
