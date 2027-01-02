@@ -1016,18 +1016,22 @@ export interface UnendedMembership {
   /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
   no_access: boolean;
   over: boolean;
-  /** The member has heard that it has ended. */
+  /** Who leaves has heard. A creator with several hears once, with the last one. */
   told: boolean;
+  /** The creator deletes their account, not the member, who gets the days they don't use back. */
+  creator: boolean;
+  /** It has ended, and this wasn't given back to the member. Only for a creator's. */
+  refund_cents: number | null;
 }
 
 /** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */
-export async function getUnendedMembership(id: string, subscription: string): Promise<{ membership: UnendedMembership }> {
-  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription });
+export async function getUnendedMembership(id: string, subscription: string, creator = false): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription, ...(creator ? { creator: '1' } : {}) });
 }
 
-/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. The member hears of it. */
-export async function membershipEnded(id: string, subscription: string, note: string): Promise<{ membership: UnendedMembership }> {
-  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
+/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. Who leaves hears of it. */
+export async function membershipEnded(id: string, subscription: string, note: string, creator = false): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note, creator });
 }
 
 /**
