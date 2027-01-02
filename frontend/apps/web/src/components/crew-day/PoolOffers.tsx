@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Check, Star } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { OfferTerms } from './Offers';
-import { Busy, Card, Chip, CrewLine, StateCard, When, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Chip, CrewLine, StateCard, When, aboutPrice, dollars, isEstimate, primaryButton, quietButton, secondaryButton } from './parts';
 
 /** Said, and still a thing one can take back: calmer than a button that waits to be pressed. */
 const saidButton = `${secondaryButton} !border-primary-600 !bg-app-info-bg`;
@@ -35,7 +35,7 @@ export default function PoolOffers({ offers, reasons, busy, onWorks, onFirst, on
             {(open || offer.recommended_text) && <div className="flex flex-wrap items-center gap-2">{open && <Chip tone="good">{open.booking_id ? 'Reserved' : 'Open for booking'}</Chip>}{offer.recommended_text && <Chip>Works for other homes too</Chip>}</div>}
             <div className="space-y-1">
               {/* A visit may have extras: its own page says its total. */}
-              {!open?.booking_id && <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : cents === null ? 'Private quote' : <>{own === undefined && offer.price_options.length > 1 ? 'From ' : ''}{dollars(cents)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>}
+              {!open?.booking_id && <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : cents === null ? 'Private quote' : isEstimate(own === undefined ? offer.price_options.find((o) => o.price_cents === cents) : works ?? offer.price_for_me) ? aboutPrice(cents, own === undefined && offer.price_options.length > 1) : <>{own === undefined && offer.price_options.length > 1 ? 'From ' : ''}{dollars(cents)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>}
               {fits && !open?.booking_id && <p className="text-sm leading-5 text-app-text-secondary">For a home like yours: {fits}</p>}
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>

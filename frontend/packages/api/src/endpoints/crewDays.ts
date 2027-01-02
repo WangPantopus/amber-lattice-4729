@@ -253,7 +253,7 @@ export interface CrewDayOfferTerms {
 }
 /** An offer as a home compares it. Choosing one asks that crew to check its calendar: it opens nothing and ends no other offer. */
 /** A home's own yes to one offer in a street's pool. It books nothing, holds nothing and is no promise. `asked`: the crew has no listed price for a home like this. */
-export interface CrewDayWorks { yes: boolean; first: boolean; price_state: 'listed' | 'asked' | 'quoted' | 'approved'; price_cents: number | null; option_label: string | null; since: string; text: string }
+export interface CrewDayWorks { /** `tax_added`: an estimate, as in the offer itself. */ price_convention?: CrewDayPriceConvention; pretax_cents?: number | null; yes: boolean; first: boolean; price_state: 'listed' | 'asked' | 'quoted' | 'approved'; price_cents: number | null; option_label: string | null; since: string; text: string }
 /** What a crew reads of its offer in a pool: "5+ homes say this works", never fewer and never who. All left out where there is no pool. */
 export interface CrewDayPooled { pooled?: boolean; works_text?: string | null; /** Enough said yes for this trip. */ enough?: boolean; booking_open?: boolean; can_open?: boolean; open_text?: string; /** "2+ homes have reserved"; one home alone is never told. */ reserved_text?: string | null; /** The homes that are ready for this trip, without a name or an address. */ group?: CrewDayGroup | null }
 export interface CrewDayGroup {
@@ -262,7 +262,7 @@ export interface CrewDayGroup {
 }
 export interface CrewDayOffered extends CrewDayOfferTerms {
   // In a pool only: every home says for itself what works, and nobody chooses for the others.
-  works?: CrewDayWorks | null; /** What it costs this home before it says anything; null: the crew prices it. */ price_for_me?: { cents: number; label: string } | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
+  works?: CrewDayWorks | null; /** What it costs this home before it says anything; null: the crew prices it. */ price_for_me?: { cents: number; label: string; price_convention?: CrewDayPriceConvention; pretax_cents?: number | null } | null; /** Whether this crew's days can be booked yet, and what that means for a yes. */ booking_open?: boolean; booking_text?: string; /** Its day is open: this home confirms there for itself. */ open_day?: { code: string; title: string; /** This home's own visit there, once it has one. Left out by a server that doesn't say. */ booking_id?: string | null } | null;
   /** What it costs this home, tax said, or "Private quote". Left out by an older server. */ price_text?: string;
   status: 'pending' | 'chosen' | 'expired'; crew: CrewDayCrew | null; fits_my_home: boolean; recommended_text: string | null; recommended_by_me: boolean; choose_text: string | null; asked_again: boolean;
   can: { /** In a pool: this home may say whether the offer works for it. */ works?: boolean; /** It may reserve this one before the crew has said yes. */ reserve?: boolean; choose: boolean; recommend: boolean; change_mind: boolean; ask_again: boolean };
@@ -334,6 +334,8 @@ export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => ge
 export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
 export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
+/** The tax couldn't be looked up a moment ago: asks for it once more. Books and charges nothing. */
+export const priceAgain = (bookingId: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/price-again`, {}, as(who));
 /** `revision`: the version of a price before tax, as it goes with the yes: no card is asked for a price nobody can agree to. */
 export const cardSetup = (bookingId: string, who: CrewDayHousehold = null, device?: CrewDayWalletDevice, revision?: string) =>
   post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, { ...(device ? { device } : {}), ...(revision ? { package_revision: revision } : {}) }, as(who));

@@ -2,7 +2,7 @@
 
 import { ThumbsUp } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
-import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, dollars, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, aboutPrice, dollars, isEstimate, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Offered = crewDays.CrewDayOffered;
 
@@ -11,7 +11,7 @@ type Offered = crewDays.CrewDayOffered;
 export function OfferTerms({ offer, noPrices = false }: { noPrices?: boolean; offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
   const line = (list: string[]) => list.join(', ');
   return (
-    <Rows rows={[...(noPrices ? [] : offer.price_options).map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...(noPrices ? [] : offer.add_ons).map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
+    <Rows rows={[...(noPrices ? [] : offer.price_options).map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : isEstimate(o) ? aboutPrice(o.price_cents) : dollars(o.price_cents) })), ...(noPrices ? [] : offer.add_ons).map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
       { label: 'Trip', value: offer.needs_text }, { label: 'Included', value: line(offer.included) || 'Not said' }, ...(offer.excluded.length ? [{ label: 'Not included', value: line(offer.excluded) }] : []),
       ...(offer.outside_only ? [{ label: 'At home', value: "You don't need to be there" }] : []), ...(offer.prep_note ? [{ label: 'Before the visit', value: offer.prep_note }] : []), ...(offer.rain_date ? [{ label: 'Rain date', value: `${offer.rain_date.date_text}, ${offer.rain_date.window_text}` }] : [])]} />
   );
@@ -39,7 +39,7 @@ export default function Offers({ offers, reasons, waiting = false, closed = fals
               {offer.status === 'chosen' && <Chip tone="info">Checking its calendar</Chip>}{ended && <Chip>Ended</Chip>}{offer.recommended_text && <Chip tone="good">{offer.recommended_text}</Chip>}
             </div>
             <div className="space-y-1">
-              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
+              <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : offer.price_options.some(isEstimate) ? aboutPrice(from, offer.price_options.length > 1) : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
             {reason && <p className="break-words text-sm leading-5 text-app-text">{reason}</p>}

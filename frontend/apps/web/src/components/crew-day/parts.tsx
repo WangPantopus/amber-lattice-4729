@@ -305,7 +305,7 @@ export const TAX_BY_ADDRESS = 'Sales tax depends on your address. You see your e
 export const estimateNote = ({ quote, request, day }: Pick<crewDays.CrewDayVisit, 'quote' | 'request' | 'day'>) => {
   const listed = day.price_options.find((option) => option.id === request?.option_id);
   return quote && isPriced(quote) && isEstimate(quote) && listed && isEstimate(listed) && listed.price_cents !== null && listed.price_cents !== quote.total_cents
-    ? `Your exact total is ${dollars(quote.total_cents)}. The price on the invitation was an estimate.` : null;
+    ? `Your exact total is ${toTheCent(quote.total_cents)}. The price on the invitation was an estimate.` : null;
 };
 
 /** "$200.00": three sums under each other, each with its cents. */

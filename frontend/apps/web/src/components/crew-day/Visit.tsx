@@ -992,6 +992,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     check_price: () => open('details'), edit_details: () => open('details'), reserve: () => open('reserve'), fix_card: () => { setCardTitle(visit.actions.find((action) => action.key === 'fix_card')?.label ?? ''); open(extraOpen ? 'extra_card' : 'card'); }, access: () => open('access'), pick_date: () => open('dates'),
     report: () => void reportNow(), add_to_report: () => open('report'), leave: () => open('leave'), receipt: () => void receipt(),
     cancel_dates: () => open('drop'),
+    price_again: () => void run('price_again', () => ours(() => crewDays.priceAgain(id, who))),
     gate_ready: () => void run('gate_ready', () => ours(() => crewDays.gateReady(id, who)), 'We told the crew.'),
     looks_good: () => void run('looks_good', (tryId) => ours(() => crewDays.looksGood(id, who, besideGood ? chargeOk(besideGood) : undefined, tryId)), undefined, { way: 'looks-good', about: 'pay' }),
     approve_extra: () => visit.extra && void run('approve_extra', (tryId) => ours(() => crewDays.answerExtra(id, { id: visit.extra!.id, approve: true, total_cents: visit.extra!.total_cents }, who, tryId)), undefined, { way: 'extra-answer', about: 'extra' }),
