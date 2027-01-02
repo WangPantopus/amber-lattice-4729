@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.businesses.money
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.businesses.BusinessFeeQuestionRequest
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentDto
 import app.pantopus.android.data.api.models.businesses.BusinessRefundRequest
@@ -76,6 +77,22 @@ data class RefundForm(
     val needsSupport: Boolean = false,
 )
 
+/** "This was already my customer": how they knew them and why, as picked and typed. */
+data class FeeQuestionForm(
+    val isOpen: Boolean = false,
+    val way: String? = null,
+    val reason: String = "",
+    val isSending: Boolean = false,
+    val error: String? = null,
+) {
+    /** A way is picked and the reason has the five characters the server asks for. */
+    val canSend: Boolean get() = way != null && !isSending && reason.trim().length >= MIN_REASON
+
+    private companion object {
+        const val MIN_REASON = 5
+    }
+}
+
 /**
  * One payment, as the business sees it, and its refund (Wave A). Every line, the payout text and what can be refunded
  * come from the server; the sheet only lets the business choose all or part. A refund attempt keeps one
@@ -103,6 +120,9 @@ class BusinessPaymentDetailViewModel
         private val _form = MutableStateFlow(RefundForm())
         val form: StateFlow<RefundForm> = _form.asStateFlow()
 
+        private val _feeForm = MutableStateFlow(FeeQuestionForm())
+        val feeForm: StateFlow<FeeQuestionForm> = _feeForm.asStateFlow()
+
         /** "Refunded." once a refund lands, for the host's toast and list refresh. */
         private val _refunded = MutableSharedFlow<String>(extraBufferCapacity = 2)
         val refunded: SharedFlow<String> = _refunded.asSharedFlow()
@@ -128,6 +148,7 @@ class BusinessPaymentDetailViewModel
 
         fun open(paymentId: String) {
             _form.value = RefundForm()
+            _feeForm.value = FeeQuestionForm()
             // Another payment's open attempt can't be this one's; the same payment keeps its attempt.
             if (attempt?.first?.startsWith("$paymentId:") != true) attempt = null
             fetch(paymentId)
@@ -262,6 +283,46 @@ class BusinessPaymentDetailViewModel
             }
         }
 
+        fun openFeeQuestion(open: Boolean) {
+            _feeForm.value = _feeForm.value.copy(isOpen = open, error = null)
+        }
+
+        fun setFeeWay(way: String) {
+            _feeForm.value = _feeForm.value.copy(way = way, error = null)
+        }
+
+        fun setFeeReason(reason: String) {
+            _feeForm.value = _feeForm.value.copy(reason = reason.take(MAX_FEE_REASON), error = null)
+        }
+
+        /** Sends the question. A lost answer can be sent again: the server reads the first question back. */
+        fun askAboutFee() {
+            val payment = (_state.value as? PaymentDetailState.Loaded)?.payment ?: return
+            val form = _feeForm.value
+            val way = form.way ?: return
+            if (!form.canSend) return
+            _feeForm.value = form.copy(isSending = true, error = null)
+            viewModelScope.launch {
+                when (val result = money.askAboutFee(businessId, payment.id, BusinessFeeQuestionRequest(form.reason.trim(), way))) {
+                    is NetworkResult.Success -> {
+                        if ((_state.value as? PaymentDetailState.Loaded)?.payment?.id != payment.id) return@launch
+                        _feeForm.value = FeeQuestionForm()
+                        _state.value = PaymentDetailState.Loaded(result.data.payment)
+                    }
+                    is NetworkResult.Failure -> {
+                        if ((_state.value as? PaymentDetailState.Loaded)?.payment?.id != payment.id) return@launch
+                        _feeForm.value =
+                            _feeForm.value.copy(
+                                isSending = false,
+                                error = result.error.moneyMessage("Couldn't send this. Please try again."),
+                            )
+                        // Something changed meanwhile: the payment as it is now, under the server's words.
+                        refetch(payment.id)
+                    }
+                }
+            }
+        }
+
         /** Reloads the payment under the form, keeping the form's message. */
         private fun refetch(paymentId: String) {
             load?.cancel()
@@ -276,6 +337,7 @@ class BusinessPaymentDetailViewModel
         private companion object {
             const val ATTEMPT_PAYMENT_KEY = "money.refund.attemptPayment"
             const val ATTEMPT_ID_KEY = "money.refund.attemptId"
+            const val MAX_FEE_REASON = 500
             val CLIENT_REFUSALS = 400..499
             val SUPPORT_CODES = setOf("refund_window_closed", "refund_failed", "disputed")
         }
