@@ -11,8 +11,10 @@ const { PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation } = require('../servic
 const { PANTOPUS_VERIFIED_STATUSES } = require('../utils/businessConstants');
 const { publicHours } = require('../services/scheduling/businessHours');
 const { readByIds } = require('../services/businessMoney/shared');
+const { pickupAt } = require('../services/businessCommerce/soldAt');
 const { trustFor } = require('../services/businessClaim/trust');
-const { text } = require('./sanitize');
+const { isInternalBusinessEmail } = require('../services/businessClaim/internalEmail');
+const { text, website } = require('./sanitize');
 const { toolError } = require('./results');
 
 const USERNAME = /^[a-zA-Z0-9._-]{2,60}$/;
@@ -32,7 +34,7 @@ async function publishedBusiness(username) {
   const user = (users || []).find((row) => row.username === username) || (users || [])[0];
   if (!user) throw missing();
   const { data: profile, error: profileError } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_type, categories, description, website, verification_status, primary_location_id')
+    .select('business_type, categories, description, website, public_phone, public_email, verification_status, primary_location_id')
     .eq('business_user_id', user.id).eq('is_published', true).maybeSingle();
   if (profileError) throw new Error(profileError.message);
   if (!profile) throw missing();
@@ -40,6 +42,20 @@ async function publishedBusiness(username) {
 }
 
 const verified = (status) => PANTOPUS_VERIFIED_STATUSES.has(status);
+
+/**
+ * How a person reaches the business, as its public page shows it to anyone: the phone, email and website its owner put there,
+ * each null where there is none or the owner took it off. Never the account's own email, an address of ours that stands in
+ * for one, or a location's or staff member's number.
+ */
+function publicContact(profile) {
+  const email = text(profile.public_email, 254);
+  return {
+    call: text(profile.public_phone, 30),
+    write: email && !isInternalBusinessEmail(email) ? email : null,
+    website: website(profile.website),
+  };
+}
 
 /** The categories a business chose, as plain words. */
 const categoriesOf = (list) => (Array.isArray(list) ? list : []).map((entry) => text(entry, 40)).filter(Boolean).slice(0, 8);
@@ -70,9 +86,10 @@ async function locationRows(locationIds) {
 }
 
 /**
- * A business's main location with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
+ * A business's main location, or the one place its orders are picked up at where that is somebody's home (soldAt.pickupAt), with its hours: { row, shown, hours, special } where `shown` carries `is_open_now`.
  * `row` is the stored row (for publicAddress); null when the business has no active location. `itemIds`: a bag's items; where the
- * main location doesn't sell all of them and another does, that one. `several`: whether it has more than one.
+ * main location isn't offered by the bag or doesn't sell all of them, the one eligible alternative.
+ * `needsChoice`: the shopper must choose on the store page. `several`: the business has more than one location.
  */
 async function mainLocation(businessUserId, primaryLocationId = null, itemIds = []) {
   const [{ data, error }, { data: items, error: unread }] = await Promise.all([
@@ -82,9 +99,21 @@ async function mainLocation(businessUserId, primaryLocationId = null, itemIds = 
   ]);
   if (error || unread) throw new Error((error || unread).message);
   const rows = data || [];
-  const main = rows.find((l) => l.id === primaryLocationId) || rows.find((l) => l.is_primary) || rows[0] || null;
+  const main = pickupAt(rows, primaryLocationId);
   const sellsAll = (row) => (items || []).every(({ available_at_location_ids: at }) => !at?.length || at.includes(row.id));
-  const row = main && !sellsAll(main) ? rows.find(sellsAll) || main : main;
+  let row = main;
+  if (main && itemIds.length) {
+    // Match the store's pickupPlaces. A hidden primary is only offered when there are no customer-facing locations.
+    const places = rows.filter((candidate) => {
+      const shown = toPublicBusinessLocation(candidate);
+      return shown.address && !shown.is_home_based;
+    });
+    const eligible = (places.length ? places : [main]).filter(sellsAll);
+    if (!eligible.includes(main)) {
+      if (eligible.length !== 1) return { needsChoice: true };
+      row = eligible[0];
+    }
+  }
   if (!row) return { row: null, shown: null, hours: [], special: [] };
   const read = await publicHours([toPublicBusinessLocation(row)]);
   return { row, shown: read.locations[0], hours: read.hours || [], special: read.special_hours || [], several: rows.length > 1 };
@@ -107,4 +136,4 @@ async function trustLines(businessUserId) {
   }
 }
 
-module.exports = { USERNAME, publishedBusiness, verified, categoriesOf, areaLabel, publicAddress, locationRows, mainLocation, trustLines };
+module.exports = { USERNAME, publishedBusiness, publicContact, verified, categoriesOf, areaLabel, publicAddress, locationRows, mainLocation, trustLines };

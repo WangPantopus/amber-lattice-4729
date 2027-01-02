@@ -3984,9 +3984,9 @@ router.get('/me/activity', verifyToken, async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
 
     // 1. Gigs posted by user
-    const { data: gigsPosted } = await supabaseAdmin
+    const { data: gigsPosted } = await require('../services/gigSides').withoutRequests(supabaseAdmin
       .from('Gig')
-      .select('id, title, status, created_at')
+      .select('id, title, status, created_at'))
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -4164,7 +4164,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   // Compute live gig counts + fetch skills in parallel
   const [postedRes, skillsRes] = await Promise.allSettled([
-    supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userData.id),
+    require('../services/gigSides').openToAll(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userData.id),
     supabaseAdmin.from('UserSkill').select('skill_name').eq('user_id', userData.id).order('display_order', { ascending: true }),
   ]);
 
@@ -4343,7 +4343,7 @@ router.get('/:id/stats', verifyToken, async (req, res) => {
     const earningsService = require('../services/earningsService');
 
     const [postedRes, userRow, earningsResult, walletRes] = await Promise.allSettled([
-      supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+      require('../services/gigSides').withoutRequests(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userId),
       supabaseAdmin.from('User').select('average_rating, review_count, gigs_completed').eq('id', userId).single(),
       earningsService.getEarningsForUser(userId, null, null),
       supabaseAdmin.from('Wallet').select('lifetime_received').eq('user_id', userId).maybeSingle(),
@@ -6259,6 +6259,7 @@ const ACCOUNT_DELETE_NULLIFY = [
   { table: 'GigIncident', column: 'reported_by' },
   { table: 'GigIncident', column: 'reported_against' },
   { table: 'GigIncident', column: 'resolved_by' },
+  { table: 'GigIncident', column: 'owner_user_id' },
   { table: 'GigQuestion', column: 'asked_by' },
   { table: 'GigQuestion', column: 'answered_by' },
   // Home audit columns
@@ -6448,7 +6449,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (openOrdersError) throw openOrdersError;
     if (openOrders > 0) {
       return res.status(409).json({
-        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        error: 'Cannot delete account while you have an order in progress. Please wait for the order to finish or cancel it first.',
         code: 'ORDER_IN_PROGRESS',
         openOrderCount: openOrders,
       });
@@ -6651,6 +6652,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     };
 
+    // Do this before removing the buyer link. Unresolved holds stay on the
+    // order for the retention worker. A failed cleanup must be retryable.
+    try {
+      await require('../services/businessCommerce/orderAddress').forget(userId);
+    } catch (error) {
+      return stopDeletion('orderAddresses', 'BusinessOrder', error);
+    }
+
     // The notes they wrote on past storefront orders are their own words: blanked before the account goes. The order
     // rows stay for the businesses, naming nobody (their customer column empties itself when the account is deleted).
     const { error: orderNotesError } = await supabaseAdmin.from('BusinessOrder').update({ customer_note: null })
@@ -6793,19 +6802,42 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
-    // ── 3f. Bookings: the address a business was to come to ──────
-    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
-    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
-    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
-    // sign-up may be someone else's, whose bookings keep where to go.
-    let restoreBookingAddresses = null;
+    // ── 3e2. Payment links a business emailed to their confirmed address ──
+    // The link stays the business's, and sends that address no reminder any more.
     try {
-      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
-      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
-      restoreBookingAddresses = forgotten.restore;
-      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
     } catch (err) {
-      return stopDeletion('booking_addresses', 'Booking', err);
+      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
+    }
+
+    // ── 3f. Bookings and waiting requests ───────────────────────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so while they
+    // still name the account, those to come end as if the person had cancelled them (the seat, the room and the time are
+    // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
+    // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
+    // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
+    const restores = [];
+    let theirQuotes = null;
+    let theirBills = null;
+    const restoreBookings = async () => {
+      for (const restore of restores) {
+        await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
+      }
+    };
+    try {
+      const leavingCustomer = require('../services/scheduling/leavingCustomer');
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
+      const ended = await leavingCustomer.endComing(userId);
+      restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
+      const forgotten = await leavingCustomer.forgetCustomer(userId, email);
+      restores.push(forgotten.restore);
+      restores.push((await leavingCustomer.forgetVotes(userId)).restore);
+      theirBills = await require('../services/businessMoney/leavingBills').ofLeaving(userId);
+      if (forgotten.count) logger.info('Account deletion cleared the bookings', { userId, count: forgotten.count, ended });
+    } catch (err) {
+      await restoreBookings();
+      return stopDeletion('bookings', 'Booking', err);
     }
 
     // Whom the last email goes to, once the account is gone (4c).
@@ -6826,10 +6858,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
-      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
-      if (restoreBookingAddresses) {
-        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
-      }
+      // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
+      await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
@@ -6854,6 +6884,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
+
+    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
+    // once of a job and of a bill that ended this way.
+    const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
+    await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

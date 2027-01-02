@@ -11,6 +11,7 @@ const { createHash } = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const stripeService = require('../../stripe/stripeService');
+const { getStripeClient } = require('../../stripe/getStripeClient');
 const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 
 // A retried purchase offers a priced pack's checkout again only while the buyer still owes it.
@@ -94,6 +95,63 @@ async function answerRetry(credit, pkg, buyerUserId, guest = null, expectedPrice
   return { success: true, credit, clientSecret, paymentId: credit.payment_id };
 }
 
+// An unfinished checkout answers a purchase without a key for this long; the newest one only.
+const OPEN_CHECKOUT_MS = 24 * 60 * 60 * 1000;
+// Somebody who paid, or got a free one, this moment ago didn't ask for a second package: it is the same press, arriving late.
+const JUST_PAID_MS = 5 * 1000;
+
+const idFrom = (text) => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+/** What an account bought last of this package, whatever became of it, with its payment; or null. Throws when unread. */
+async function lastPurchase(pkg, buyerUserId) {
+  const { data, error } = await supabaseAdmin.from('PackageCredit')
+    .select('*, Payment:payment_id ( id, payee_id, payment_status, stripe_payment_intent_id, amount_total, amount_platform_fee, amount_to_payee, fee_pct, fee_basis, metadata, captured_at )')
+    .eq('package_id', pkg.id).eq('buyer_user_id', buyerUserId)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1);
+  if (error) throw error;
+  return data?.[0] || null;
+}
+
+/**
+ * The id of a purchase without a key: from who buys what on which terms, and what they bought before it. Two presses at
+ * the same moment come to the same id, so the primary key lets one in and Stripe gets one key; the next purchase is another.
+ */
+const nextId = (pkg, buyerUserId, last, terms) => idFrom(JSON.stringify(['pantopus:package-credit:v2', pkg.id, buyerUserId, last?.id || null, ...terms]));
+
+/** Whether an unpaid checkout is for exactly what is sold now: the price, the sessions, who is paid, the fee and the way in. */
+function sameOffer({ Payment: payment, total }, pkg, { payeeId, way, priced }) {
+  return total === pkg.sessions_count && payment.payee_id === payeeId && payment.metadata?.way_in === way
+    && payment.amount_total === pkg.price_cents && payment.fee_basis === priced.feeBasis && Number(payment.fee_pct) === Number(priced.feePct)
+    && payment.amount_platform_fee === priced.platformFeeCents && payment.amount_to_payee === priced.amountToPayeeCents;
+}
+
+/**
+ * The answer for a purchase without a key when the buyer's last one is still it: an unpaid checkout for the same offer, or
+ * one paid at this moment. Null: a new one is made. Stripe says where the checkout stands, so a dead one is never offered
+ * again and a paid one never gets a second sheet. Throws when that can't be read.
+ */
+async function answerOpen(last, pkg, terms) {
+  const { Payment: payment, ...credit } = last || {};
+  if (!payment) return null;
+  const age = (at) => Date.now() - Date.parse(at);
+  const paid = { success: true, credit, clientSecret: null, paymentId: payment.id };
+  if (PAID_PAYMENT_STATES.includes(payment.payment_status)) {
+    return age(payment.captured_at || credit.created_at) < (payment.captured_at ? JUST_PAID_MS : OPEN_CHECKOUT_MS) ? paid : null;
+  }
+  if (!OWED_PAYMENT_STATES.includes(payment.payment_status) || !payment.stripe_payment_intent_id
+    || age(credit.created_at) > OPEN_CHECKOUT_MS) return null;
+  let intent;
+  try {
+    intent = await getStripeClient().paymentIntents.retrieve(payment.stripe_payment_intent_id);
+  } catch (err) {
+    if (err.code === 'resource_missing') return null;
+    throw err;
+  }
+  if (['requires_capture', 'processing', 'succeeded'].includes(intent.status)) return paid; // the webhook is on its way
+  if (intent.status === 'canceled' || !intent.client_secret || !sameOffer(last, pkg, terms)) return null;
+  return { ...paid, clientSecret: intent.client_secret };
+}
+
 /** Nothing is charged at a price the buyer wasn't shown. */
 function priceChanged(pkg) {
   const { money } = require('../businessMoney/shared');
@@ -108,7 +166,8 @@ function priceChanged(pkg) {
  * A purchase keeps its identity through an uncertain reply: a retry with the same
  * `clientRequestId` answers with the credit the first attempt granted (and a priced pack's
  * unpaid checkout) instead of granting another pack. Scoped to the package and the buyer,
- * using the existing primary key for races.
+ * using the existing primary key for races. Installed apps send no key: then the buyer's own unfinished checkout for
+ * the same offer is the retry (answerOpen).
  * `expectedPriceCents` is the price the buyer was shown: another one answers PRICE_CHANGED and nothing starts.
  * @returns {Promise<{ success, credit?, clientSecret?, paymentId?, error?, message? }>}
  */
@@ -125,9 +184,9 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     return { success: false, error: businessMoney.OWN_BUSINESS.code, message: businessMoney.OWN_BUSINESS.error };
   }
 
-  const creditId = clientRequestId ? createHash('sha256')
-    .update(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${guest ? `guest-${guest.ref}` : buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
-    .digest('hex').slice(0, 32) : null;
+  let creditId = clientRequestId
+    ? idFrom(`pantopus:package-credit:v1:${pkg.id.toLowerCase()}:${guest ? `guest-${guest.ref}` : buyerUserId.toLowerCase()}:${clientRequestId.toLowerCase()}`)
+    : null;
   if (creditId) {
     const existing = await readCredit(creditId);
     if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
@@ -152,6 +211,21 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
 
   // Free package — grant credits directly.
   if (!pkg.price_cents || pkg.price_cents <= 0) {
+    if (!creditId) {
+      let last;
+      try {
+        last = await lastPurchase(pkg, buyerUserId);
+      } catch (err) {
+        logger.warn('[packageService] last purchase not read', { packageId: pkg.id, error: err.message });
+        return { success: false, error: 'GRANT_FAILED', message: 'Could not grant the package.' };
+      }
+      // The free one they got a few seconds ago is this press, arriving twice.
+      if (last && !last.payment_id && last.total === pkg.sessions_count && Date.now() - Date.parse(last.created_at) < JUST_PAID_MS) {
+        const { Payment: _none, ...credit } = last;
+        return { success: true, credit, clientSecret: null };
+      }
+      creditId = nextId(pkg, buyerUserId, last, [0]);
+    }
     const { data: credit, error } = await grantCredit(null);
     if (error) return { success: false, error: 'GRANT_FAILED', message: error.message };
     if (!credit) return answerConcurrentRetry();
@@ -180,6 +254,19 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     } catch (err) {
       return { success: false, status: err.statusCode, error: err.code, message: err.message };
     }
+  }
+  if (!creditId) { // an app from before the key, and never a guest
+    const priced = await stripeService.priceSale({ businessUserId: businessId || payeeId, soldType: 'package', amountCents: pkg.price_cents, basis });
+    let last;
+    try {
+      last = await lastPurchase(pkg, buyerUserId);
+      const open = await answerOpen(last, pkg, { payeeId, way, priced });
+      if (open) return open;
+    } catch (err) {
+      logger.warn('[packageService] open purchase not read', { packageId: pkg.id, error: err.message });
+      return { success: false, status: 503, error: 'PAYMENT_UNAVAILABLE', message: 'Could not load this purchase. Please try again.' };
+    }
+    creditId = nextId(pkg, buyerUserId, last, [pkg.price_cents, pkg.sessions_count, payeeId, way, priced.feeBasis, priced.feePct, priced.amountToPayeeCents]);
   }
   const res = await stripeService.createPaymentIntentForGig({
     payerId: buyerUserId || null,
@@ -393,7 +480,8 @@ async function describeCredits(credits) {
       owners.length ? supabaseAdmin.from('User').select('id, name').in('id', owners) : none,
       owners.length && schedulingOn() ? supabaseAdmin.from('BookingPage').select('id, slug, owner_id').eq('owner_type', 'business').eq('is_live', true)
         .in('owner_id', owners).order('created_at', { ascending: true }) : none,
-      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id').eq('is_active', true).in('id', services) : none,
+      services.length ? supabaseAdmin.from('EventType').select('id, slug, page_id, owner_id')
+        .eq('owner_type', 'business').eq('is_active', true).in('id', services) : none,
       Promise.all(owners.map(async (id) => ((await isUnpublishedBusiness(id)) ? id : null))),
     ]);
     for (const { error } of [users, live, types]) if (error) throw error;
@@ -408,7 +496,7 @@ async function describeCredits(credits) {
     const service = owner ? offered.get(credit.BookingPackage.event_type_id) : null;
     const open = pages.get(owner) || [];
     // A package for one service opens the page that service is on.
-    const page = service ? open.find((p) => p.id === service.page_id) : open[0];
+    const page = credit.BookingPackage?.event_type_id ? open.find((p) => p.id === service?.page_id && service.owner_id === owner) : open[0];
     return {
       ...credit,
       usable: credit.remaining > 0 && !(credit.expires_at && Date.parse(credit.expires_at) <= Date.now()),

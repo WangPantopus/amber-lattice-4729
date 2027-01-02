@@ -14,6 +14,7 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
 import { CLOSED_STATUSES, dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch, windowText } from '@/lib/dispatch';
+import CancelRequestSheet from './CancelRequestSheet';
 import DispatchPicker from './DispatchPicker';
 import QuoteCompare, { AccessFields } from './QuoteCompare';
 import ScopeSummary, { BusinessFace } from './ScopeSummary';
@@ -435,10 +436,86 @@ function Proof({ value }: { value: dispatch.DispatchDTO }) {
   );
 }
 
+function SaveToHome({ value }: { value: dispatch.DispatchDTO }) {
+  const queryClient = useQueryClient();
+  const [preview, setPreview] = useState<dispatch.DispatchHomePreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [saved, setSaved] = useState(false);
+  const address = addressText(value.address);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: dispatchKeys.one(value.id) });
+  if (!address || !value.home_id) return null;
+
+  const choose = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = preview
+        ? await api.dispatch.saveToHome(value.id, preview.review)
+        : await api.dispatch.previewHomeSave(value.id);
+      if (result.saved) {
+        setSaved(true);
+        setPreview(null);
+        toast.success('Saved to your Home’s maintenance history.');
+        void refresh();
+      } else if (result.home_id === value.home_id) {
+        setPreview(result);
+      } else {
+        setMessage('The Home changed. Check the job again.');
+        void refresh();
+      }
+    } catch (error) {
+      setPreview(null);
+      const { code } = apiError(error);
+      if (code === 'HOME_REVIEW_CHANGED') {
+        setMessage('Who can see this entry may have changed. Review it again before saving.');
+      } else if (code === 'HOME_RECORD_DENIED' || code === 'NOT_FOUND') {
+        toast.error('This Home entry is unavailable. Your receipt is still private.');
+      } else {
+        setMessage('We couldn’t confirm the Home entry. Check again before retrying.');
+      }
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (saved) return null;
+  const count = preview?.other_readers ?? 0;
+  return (
+    <div className="space-y-2 text-sm text-app-text-secondary" data-testid="dispatch.homeSave">
+      {preview ? (
+        <div className="space-y-2 rounded-xl border border-app-border p-3" aria-live="polite">
+          <h3 className="font-semibold text-app-text">Add to this Home’s maintenance history?</h3>
+          <p>{address}</p>
+          <p className="font-medium text-app-text">{preview.service} · Confirmed {new Date(preview.confirmed_at).toLocaleDateString()}</p>
+          <p>{count === 0 ? 'Only you can read it now.' : `You and ${count} other ${count === 1 ? 'person' : 'people'} can read it now.`} People who gain access to this Home’s history later can read it too.</p>
+          <p>Only the service and date are shared. Your receipt, price, notes, photos and entry instructions stay private.</p>
+        </div>
+      ) : <p>Your receipt is private.</p>}
+      {message ? <p role="status">{message}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void choose()}
+          className="min-h-[44px] rounded-xl border border-app-border px-4 font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">
+          {busy ? (preview ? 'Saving…' : 'Checking…') : preview ? 'Save to this Home' : 'Review Home entry'}
+        </button>
+        {preview ? (
+          <button type="button" disabled={busy} onClick={() => setPreview(null)}
+            className="min-h-[44px] rounded-xl px-4 font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">
+            Keep private
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 /** The person who asked: Confirm complete, Something's wrong, Cancel; each only when the server offers it. */
 function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<'confirm' | 'attention' | 'cancel' | 'revoke' | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   // A paid deposit: the business calls the job off and refunds it. The server's own words, and its two doors.
   const [depositPaid, setDepositPaid] = useState<{ message: string; roomId: string | null } | null>(null);
   const actions = value.actions ?? {};
@@ -467,26 +544,22 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
     // What confirming does depends on who did it: a favor moves no money, paid help charges the card hold, a business bills.
     const held = api.dispatch.pricePayment(value.payment);
     const description = value.route_mode === 'favor'
-      ? 'It’s saved to your home’s record. Nothing is paid: it was a favor.'
+      ? 'This was a favor. No payment is due.'
       : value.route_mode === 'individual_paid'
-        ? `It’s saved to your home’s record, and the ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
-        : `It’s saved to your home’s record. ${name} sends the final bill as agreed.`;
+        ? `The ${held?.amount_text || value.price_text || 'amount'} held on your card goes to ${name}${name.endsWith('.') ? '' : '.'}`
+        : `${name} sends the final bill as agreed.`;
     if (!(await confirmStore.open({
       title: value.route_mode === 'favor' || value.route_mode === 'individual_paid' ? 'Is it done?' : 'Is the job done?',
       description,
       confirmLabel: 'Confirm complete', cancelLabel: 'Not yet',
     }))) return;
-    await run('confirm', () => api.dispatch.confirm(value.id), 'Saved to your home’s record.');
+    await run('confirm', () => api.dispatch.confirm(value.id), 'Work confirmed.');
   };
   // One tap (addendum, 13:47): the job pauses and the team is told; the words go by the support link it then shows.
   const somethingWrong = () => run('attention', () => api.dispatch.attention(value.id), 'The job is paused and the Pantopus team is told.');
-  const cancel = async () => {
-    if (!(await confirmStore.open({
-      title: 'Cancel this request?',
-      description: value.fulfiller ? `${name} is told.` : 'Nobody is asked anything more.',
-      confirmLabel: 'Cancel request', cancelLabel: 'Keep it', variant: 'destructive',
-    }))) return;
-    await run('cancel', () => api.dispatch.cancel(value.id), 'Request cancelled.');
+  const cancel = (reason: dispatch.DispatchCancelReason | null) => {
+    setCancelling(false);
+    void run('cancel', () => api.dispatch.cancel(value.id, null, reason), 'Request cancelled.');
   };
 
   const revoke = async () => {
@@ -504,7 +577,10 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   return (
     <div className="space-y-2" data-testid="dispatch.requesterActions">
       {done ? (
-        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done. It’s on your home’s record.</p>
+        <p data-testid="dispatch.done" className="flex items-center gap-2 text-[15px] text-app-text"><CheckCircle2 aria-hidden className="h-5 w-5 text-app-success" />Done.{value.home_log_id ? ' It’s on your home’s record.' : ''}</p>
+      ) : null}
+      {done && !value.home_log_id && actions.review_home_save ? (
+        <SaveToHome key={`${value.id}:${value.home_id}`} value={value} />
       ) : null}
       {supportUrl ? (
         <p className="text-sm text-app-text">
@@ -527,12 +603,15 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
             </button>
           ) : null}
           {actions.cancel ? (
-            <button type="button" data-testid="dispatch.cancel" disabled={!!busy} onClick={() => void cancel()}
+            <button type="button" data-testid="dispatch.cancel" disabled={!!busy} onClick={() => setCancelling(true)}
               className="min-h-[44px] flex-1 rounded-xl px-4 text-[15px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:hover:bg-red-950/30">
               {busy === 'cancel' ? 'Cancelling…' : 'Cancel request'}
             </button>
           ) : null}
         </div>
+      ) : null}
+      {cancelling && actions.cancel ? (
+        <CancelRequestSheet line={value.fulfiller ? `${name} is told.` : 'Nobody is asked anything more.'} onClose={() => setCancelling(false)} onCancel={cancel} />
       ) : null}
       {accessOpen ? (
         <button type="button" data-testid="dispatch.access.revoke" disabled={!!busy} onClick={() => void revoke()}

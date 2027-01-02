@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -27,6 +27,7 @@ import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
 import { businessDashboardPath } from "@/components/business/workspaceTabs";
@@ -39,6 +40,7 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import MyDay from "@/components/scheduling/bookings/MyDay";
+import { WalkInLineLink } from "@/components/scheduling/business/WalkInLine";
 import BookingRow, {
   type InboxRow,
 } from "@/components/scheduling/bookings/BookingRow";
@@ -185,6 +187,11 @@ function BookingsInbox() {
   const failed = new Set(businessIds.filter((id, i) => unread.has(id) && access[i].isError));
   const of = (ids: Set<string>) => (row: Row) => row.ownerRef.ownerType === "business" && ids.has(row.ownerRef.ownerId ?? "");
 
+  // Asking a whole day's customers for another time: for whoever runs this business's bookings, once customers can answer.
+  const canAnswer = useFeatureFlag("booking_new_time", { enabled: Boolean(focus) });
+  const { data: mine } = useQuery({ ...businessAccessQuery(focusId ?? ""), enabled: Boolean(focus) && canAnswer });
+  const movesDays = canAnswer && Boolean(mine?.hasAccess && (mine.isOwner || mine.permissions?.includes("bookings.manage")));
+
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
   const activePillar: Pillar | null = scope === "all" ? null : scope;
@@ -326,11 +333,16 @@ function BookingsInbox() {
       if (Date.now() - answeredAt.current < DOUBLE_CLICK_MS) return;
       setBusyId(row.booking.id);
       try {
-        await api.scheduling.approveBooking(row.booking.id, row.ownerRef);
+        await api.scheduling.approveBooking(row.booking.id, row.ownerRef, {
+          start_at: row.booking.start_at, host_user_id: row.booking.host_user_id ?? null,
+        });
         toast.success("Booking approved.");
         answered(row);
       } catch (err) {
-        toast.error(decodeError(err).message);
+        const d = decodeError(err);
+        toast.error(d.message);
+        // The guest moved it meanwhile: the list shows the new time before anyone says yes again.
+        if (d.kind === "error" && d.code === "BOOKING_CHANGED") setReloadKey((k) => k + 1);
       } finally {
         setBusyId(null);
       }
@@ -387,6 +399,7 @@ function BookingsInbox() {
               My day
             </Link>
           )}
+          {focus && <WalkInLineLink owner={focus.owner} className="hidden sm:block" />}
           {!lost && <button
             type="button"
             onClick={() => {
@@ -406,6 +419,16 @@ function BookingsInbox() {
             )}
           </button>}
         </div>
+        {/* On a phone a row of its own: beside the others it leaves the heading no room. */}
+        {focus && <WalkInLineLink owner={focus.owner} className="mt-3 block text-center sm:hidden" />}
+
+        {focus && movesDays && (
+          <Link href={`/app/scheduling/bookings/move-day${ownerQueryString(focus.owner)}`}
+            className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-600 hover:underline">
+            <CalendarClock className="h-4 w-4" aria-hidden />
+            Move a day&rsquo;s visits
+          </Link>
+        )}
 
         {searchOpen && !lost && (
           <div className="mt-3">

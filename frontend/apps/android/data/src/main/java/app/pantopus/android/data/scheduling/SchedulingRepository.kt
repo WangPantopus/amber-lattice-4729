@@ -57,6 +57,8 @@ import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
@@ -87,6 +89,7 @@ import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
 import app.pantopus.android.data.api.models.scheduling.ResourceResponse
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
 import app.pantopus.android.data.api.models.scheduling.RulesRequest
 import app.pantopus.android.data.api.models.scheduling.RulesResponse
@@ -108,8 +111,15 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.SchedulingApi
 import app.pantopus.android.data.api.services.SchedulingPublicApi
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
+import com.squareup.moshi.Moshi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import java.io.IOException
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -131,6 +141,7 @@ open class SchedulingRepository
     constructor(
         private val api: SchedulingApi,
         private val publicApi: SchedulingPublicApi,
+        private val moshi: Moshi = Moshi.Builder().build(),
     ) {
         // ─── Booking page ──────────────────────────────────────────────────
 
@@ -388,13 +399,25 @@ open class SchedulingRepository
         open suspend fun approveBooking(
             owner: SchedulingOwner,
             bookingId: String,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.approveBooking(owner.basePath, bookingId, owner.ownerType, owner.ownerId) }
+            reviewed: ReviewedBooking? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall {
+                api.approveBooking(
+                    owner.basePath,
+                    bookingId,
+                    BookingReasonRequest(reviewed = reviewed),
+                    owner.ownerType,
+                    owner.ownerId,
+                )
+            }
 
         open suspend fun declineBooking(
             owner: SchedulingOwner,
             bookingId: String,
             reason: String? = null,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.declineBooking(owner.basePath, bookingId, BookingReasonRequest(reason)) }
+            reviewed: ReviewedBooking? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall { api.declineBooking(owner.basePath, bookingId, BookingReasonRequest(reason, reviewed = reviewed)) }
 
         open suspend fun cancelBooking(
             owner: SchedulingOwner,
@@ -402,8 +425,9 @@ open class SchedulingRepository
             reason: String? = null,
             /** On a quote's visit: `unschedule` or `cancel_job`. */
             intent: String? = null,
+            reviewed: ReviewedBooking? = null,
         ): NetworkResult<BookingResponse> =
-            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent)) }
+            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent, reviewed)) }
 
         open suspend fun rescheduleBooking(
             owner: SchedulingOwner,
@@ -515,6 +539,10 @@ open class SchedulingRepository
         open suspend fun getMyPackages(): NetworkResult<MyPackagesResponse> = safeApiCall { api.getMyPackages() }
 
         open suspend fun getMyBookings(): NetworkResult<GetBookingsResponse> = safeApiCall { api.getMyBookings() }
+
+        open suspend fun getMyWaitlist(): NetworkResult<MyWaitlistResponse> = safeApiCall { api.getMyWaitlist() }
+
+        open suspend fun leaveMyWaitlist(id: String): NetworkResult<MyWaitlistLeaveResponse> = safeApiCall { api.leaveMyWaitlist(id) }
 
         /** Yes or no to a time a business suggested; the list, read again, says how the booking stands. */
         open suspend fun answerNewTime(
@@ -646,7 +674,8 @@ open class SchedulingRepository
             to: String,
             tz: String? = null,
             asked: String? = null,
-        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked) }
+            durationMin: Int? = null,
+        ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked, durationMin) }
 
         open suspend fun publicCreateBooking(
             slug: String,
@@ -669,7 +698,43 @@ open class SchedulingRepository
             slug: String,
             eventTypeSlug: String,
             body: PublicWaitlistJoinRequest,
-        ): NetworkResult<PublicWaitlistJoinResponse> = safeApiCall { publicApi.joinWaitlist(slug, eventTypeSlug, body) }
+            current: () -> Boolean = { true },
+        ): NetworkResult<PublicWaitlistJoinResponse> =
+            safeApiCall {
+                publicApi.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = null), current))
+            }
+
+        open suspend fun joinWaitlistSignedIn(
+            slug: String,
+            eventTypeSlug: String,
+            body: PublicWaitlistJoinRequest,
+            guard: AuthenticatedDispatchGuard,
+            current: () -> Boolean,
+        ): NetworkResult<PublicWaitlistJoinResponse> =
+            safeApiCall {
+                api.joinWaitlist(slug, eventTypeSlug, waitlistBody(body.copy(accountOnly = true), current), guard)
+            }
+
+        /** Older servers ignore the request ID. Keep every join one-shot, even with a key. */
+        private fun waitlistBody(
+            request: PublicWaitlistJoinRequest,
+            current: () -> Boolean,
+        ): RequestBody {
+            val json = moshi.adapter(PublicWaitlistJoinRequest::class.java).toJson(request)
+            val body = json.toRequestBody("application/json; charset=utf-8".toMediaType())
+            return object : RequestBody() {
+                override fun contentType() = body.contentType()
+
+                override fun contentLength() = body.contentLength()
+
+                override fun isOneShot() = true
+
+                override fun writeTo(sink: BufferedSink) {
+                    if (!current()) throw IOException("Waitlist account changed")
+                    body.writeTo(sink)
+                }
+            }
+        }
 
         open suspend fun publicGetOneOff(
             token: String,

@@ -32,7 +32,13 @@ final class StorefrontCheckoutModel {
     let offersLater: Bool
     /// The items that are offered as a batch, as the page knew them (`+When`).
     let batches: [String: ItemBatchDTO]
+    /// Where to park, while the shop brings orders out (`+Car`).
+    let parkAt: String?
+    /// The server says it doesn't any more: the page can be minutes old.
+    var carOff = false
     let times: PickupTimes
+    /// Brought instead of picked up, where the shop does that (`+Delivery`).
+    let delivery = BagDelivery()
     var preview: StorefrontPreviewDTO?
     private(set) var isPricing = false
     var isPlacing = false
@@ -49,9 +55,14 @@ final class StorefrontCheckoutModel {
     var isAddingGiftCard = false
     @ObservationIgnored var askedForGiftCards = false
     /// The bag couldn't be priced at all (offline, a server fault): Try again.
-    private(set) var pricingFailed: String?
+    var pricingFailed: String?
     private(set) var coupons: [SavedCouponDTO] = []
-    private(set) var mode: StorefrontPaymentMode
+    /// A bag that is brought is paid by card; how they would pay at pickup stands meanwhile.
+    var mode: StorefrontPaymentMode {
+        delivery.isOn ? .prepaid : pickupMode
+    }
+
+    private var pickupMode: StorefrontPaymentMode
     var tip: Tip = .none
     /// The code they typed wasn't taken: it stays in its box to be corrected.
     private(set) var codeRefused = false
@@ -71,6 +82,9 @@ final class StorefrontCheckoutModel {
     /// Nil: a sheet of its own for each order, so that its button names the amount.
     let checkout: CheckoutCoordinator?
     private var pricing: Task<Void, Never>?
+    @ObservationIgnored var homesTask: Task<Void, Never>?
+    /// Only the answer to what was asked last counts.
+    @ObservationIgnored private var asks = 0
     /// The one read of what can be verified; let go when the bag changes, so an old answer is never written back.
     @ObservationIgnored private var proofTask: Task<Void, Never>?
     private var chosenMode = false
@@ -89,6 +103,7 @@ final class StorefrontCheckoutModel {
         startsWith mode: StorefrontPaymentMode = .prepaid,
         takesSchedule: Bool = false,
         batches: [String: ItemBatchDTO] = [:],
+        parkAt: String? = nil,
         pickupAt: Date? = nil,
         api: APIClient = .shared,
         bags: StorefrontBags = .shared,
@@ -98,15 +113,18 @@ final class StorefrontCheckoutModel {
         self.businessName = businessName
         self.places = places
         self.soldAt = soldAt
-        self.mode = mode
+        pickupMode = mode
         offersLater = takesSchedule
         self.batches = batches
+        self.parkAt = parkAt
         wantedPickup = pickupAt
         times = PickupTimes(businessId: businessId, api: api)
         self.api = api
         self.bags = bags
         owner = bags.account
         self.checkout = checkout
+        // A link that names a pickup time is for a pickup.
+        delivery.isOn = pickupAt == nil && bags.bag(businessId)?.delivers == true
     }
 
     var bag: StorefrontBag? {
@@ -114,8 +132,9 @@ final class StorefrontCheckoutModel {
     }
 
     var canPlace: Bool {
-        guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, linesNotHere.isEmpty else { return false }
-        return preview.valid && problem == nil && !isPricing && !isPlacing
+        guard let preview, bag != nil, !needsTime, !timeGone, !asksForNewTotal, !carGone, linesNotHere.isEmpty,
+              isReadyToBring(preview) else { return false }
+        return preview.valid && problem == nil && pricingFailed == nil && !isPricing && !isPlacing
     }
 
     /// The coupons that could go on: not the one already there, nor one for the counter only.
@@ -152,16 +171,6 @@ final class StorefrontCheckoutModel {
         changed()
     }
 
-    func takeOutSoldOut() {
-        guard let problem, !problem.short.isEmpty else { return }
-        // As many as there are stay in; what there is none of leaves.
-        for line in bag?.lines ?? [] {
-            guard let left = problem.short[line.itemId] else { continue }
-            bags.setQuantity(min(left, line.quantity), of: line.id, businessId: businessId)
-        }
-        changed()
-    }
-
     func setNote(_ note: String) {
         bags.setNote(String(note.prefix(300)), businessId: businessId)
     }
@@ -172,13 +181,15 @@ final class StorefrontCheckoutModel {
             closedChoseSchedule = false
             isScheduling = false
         }
+        // The other place has hours of its own.
+        if bag?.owesTime == true, takesSchedule { (isScheduling, timeLost) = (true, "Choose your pickup time again.") }
         changed()
     }
 
     func pay(_ mode: StorefrontPaymentMode) {
-        guard mode != self.mode else { return }
+        guard mode != pickupMode else { return }
         chosenMode = true
-        self.mode = mode
+        pickupMode = mode
         changed()
     }
 
@@ -213,6 +224,7 @@ final class StorefrontCheckoutModel {
 
     /// The bag isn't what was priced: the old refusal says nothing about it any more.
     func changed(after delay: Duration = .milliseconds(300)) {
+        asks += 1
         notice = nil
         goodNews = nil
         problem = nil
@@ -230,10 +242,6 @@ final class StorefrontCheckoutModel {
             guard !Task.isCancelled else { return }
             await self?.price()
         }
-    }
-
-    func retryPricing() async {
-        await price()
     }
 
     // MARK: - Pricing
@@ -255,11 +263,14 @@ final class StorefrontCheckoutModel {
             couponCode: mode == .prepaid && bag.coupon?.deliveryId == nil ? bag.coupon?.code : nil,
             offerDeliveryId: mode == .prepaid ? bag.coupon?.deliveryId : nil,
             wayIn: bag.wayIn,
-            scheduledForAt: timeGone ? nil : bag.pickup?.startAt,
-            pickupWindowEndAt: timeGone ? nil : bag.pickup?.endAt,
+            scheduledForAt: isBringing ? delivery.time?.startAt : timeGone ? nil : bag.pickup?.startAt,
+            pickupWindowEndAt: isBringing ? delivery.time?.endAt : timeGone ? nil : bag.pickup?.endAt,
             appliesReward: mode == .prepaid ? bag.usesReward : nil,
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
+        body.toCar = goesToCar
+        body.delivers = isBringing
+        body.address = isBringing ? delivery.address : nil
         body.originMarks = bag.originMarks
         return body
     }
@@ -282,24 +293,26 @@ final class StorefrontCheckoutModel {
             isPricing = false
             return
         }
-        request.seenTotalCents = seenCents
+        request.seenTotalCents = isBringing ? nil : seenCents
         isPricing = true
-        defer { if !Task.isCancelled { isPricing = false } }
+        asks += 1
+        let mine = asks
+        defer { if isLast(mine) { isPricing = false } }
         do {
             var answer: StorefrontPreviewDTO = try await StorefrontAPI.send(
                 StorefrontEndpoints.preview(businessId: businessId, body: request), api: api
             )
-            guard !Task.isCancelled, bag != nil else { return }
+            guard isLast(mine), bag != nil else { return }
             // A percent is of the new subtotal, which is only known now.
             let tip = tipCents(on: answer)
             if mode == .prepaid, tip != request.tipCents, var again = body(tipCents: tip) {
                 again.seenTotalCents = request.seenTotalCents
                 answer = try await StorefrontAPI.send(StorefrontEndpoints.preview(businessId: businessId, body: again), api: api)
-                guard !Task.isCancelled, bag != nil else { return }
+                guard isLast(mine), bag != nil else { return }
             }
             take(answer, saying: note)
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled else { return }
+            guard isLast(mine) else { return }
             if failure.refusal?.field == "tip_cents", tip != .none {
                 // Only the tip was too much: the order is priced without it, and the sentence says so.
                 tip = .none
@@ -314,11 +327,13 @@ final class StorefrontCheckoutModel {
         pricingFailed = nil
         notice = note
         // The way to pay this shop really takes, unless the person picked one themselves.
-        if !chosenMode, mode == .prepaid, !answer.modes.prepaid, answer.modes.payAtPickup {
-            mode = .payAtPickup
+        if !chosenMode, mode == .prepaid, !answer.modes.prepaid, answer.modes.payAtPickup, !isBringing {
+            pickupMode = .payAtPickup
             changed(after: .zero)
             return
         }
+        // It can't be brought after all, or is asked about anew.
+        guard takeWays(answer) else { return }
         preview = answer
         if let coupon = answer.coupon, !coupon.applied, let said = coupon.error, bag?.coupon != nil {
             // Off the bag, so it doesn't stand in the way; the sentence says why. One they count on is asked about (`asksForNewTotal`).
@@ -336,7 +351,8 @@ final class StorefrontCheckoutModel {
         takeGiftCard(answer)
         // What is wrong with the bag itself comes before the shop's being closed, which a later time gets around.
         let codes: [StorefrontRefusalCode] = [.noSharedPickupTime, .outOfStock]
-        let first = codes.lazy.compactMap { code in answer.warnings.first { $0.code == code.rawValue } }.first ?? answer.warnings.first
+        let warnings = warningsBesideDelivery(warningsBesideCar(answer))
+        let first = codes.lazy.compactMap { code in warnings.first { $0.code == code.rawValue } }.first ?? warnings.first
         problem = first.map {
             StorefrontProblem.reading(
                 code: $0.code,
@@ -357,6 +373,7 @@ final class StorefrontCheckoutModel {
             return
         }
         pricingFailed = nil
+        if isRefusedDelivery(refusal) { return }
         preview = nil
         problem = StorefrontProblem.reading(
             code: refusal.code,
@@ -368,7 +385,17 @@ final class StorefrontCheckoutModel {
     }
 }
 
-// MARK: - Options chosen again
+extension StorefrontCheckoutModel {
+    func retryPricing() async {
+        await price()
+    }
+
+    private func isLast(_ ask: Int) -> Bool {
+        ask == asks && !Task.isCancelled
+    }
+}
+
+// MARK: - Options chosen again, and what can't be had
 
 extension StorefrontCheckoutModel {
     /// Why a line's options can't be chosen again now, said on the line.
@@ -393,6 +420,16 @@ extension StorefrontCheckoutModel {
     func change(_ line: StorefrontBagLine, to new: StorefrontBagLine) {
         bags.change(line.id, to: new, businessId: businessId)
         changed(after: .zero)
+    }
+
+    func takeOutSoldOut() {
+        guard let problem, !problem.short.isEmpty else { return }
+        // As many as there are stay in; what there is none of leaves.
+        for line in bag?.lines ?? [] {
+            guard let left = problem.left(of: line) else { continue }
+            bags.setQuantity(min(left, line.quantity), of: line.id, businessId: businessId)
+        }
+        changed()
     }
 }
 

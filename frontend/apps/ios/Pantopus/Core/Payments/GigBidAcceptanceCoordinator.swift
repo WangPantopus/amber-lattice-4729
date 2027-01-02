@@ -45,7 +45,9 @@ final class GigBidAcceptanceCoordinator {
     }
 
     /// Answers that come before any payment began: the bid moved, or has to be answered first. The server's sentence says why.
-    private static let refusals: Set<String> = ["BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE", "RESERVED"]
+    private static let refusals: Set<String> = [
+        "BID_CHANGED", "BID_OUTDATED", "COUNTER_WAITING", "BIDDER_NOT_ELIGIBLE", "RESERVED", "BEING_BOOKED"
+    ]
 
     /// `expected`: the bid as it was on the screen, so nothing is booked that the poster didn't see (Compare bids).
     func accept(gigId: String, bidId: String, expected: GigExpectedBid? = nil) async -> Outcome {
@@ -84,23 +86,32 @@ final class GigBidAcceptanceCoordinator {
                 return .failed("\(said)\(ends ? "" : ".") Finish the booking, or cancel the payment setup.")
             }
         } catch {
-            // Only where the bid was sent along: the older way in keeps its words.
-            let refused = expected == nil ? nil : Self.refusal(in: error)
+            let refused = Self.refusal(in: error, compared: expected != nil)
             return await settle(refused, gigId: gigId, bidId: bidId, scope: scope)
         }
     }
 
     /// A yes that didn't go through: refused before anything began, booked all the same, or not known.
     private func settle(_ refused: String?, gigId: String, bidId: String, scope: String) async -> Outcome {
+        guard isCurrentAccount else { return .failed("Sign in to check this payment.") }
         if let refused { return .failed(refused) }
         if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
         return .failed("Payment progress is unconfirmed. Resume this same offer to check it.")
     }
 
     /// The server's sentence for a yes that was refused before anything began.
-    private static func refusal(in error: any Error) -> String? {
-        guard case let APIError.clientError(_, body) = error, let code = APIError.code(in: body) else { return nil }
-        return refusals.contains(code) ? APIError.friendlyClientMessage(body) : nil
+    private static func refusal(in error: any Error, compared: Bool) -> String? {
+        guard case let APIError.clientError(status, body) = error, let code = APIError.code(in: body),
+              refusals.contains(code) else { return nil }
+        // Pick can omit the comparison. Only the calendar refusal, and Pantopus booking
+        // somebody itself, prove this attempt stopped before payment setup. Other changes
+        // still need recovery.
+        if !compared, code != "BEING_BOOKED" {
+            guard status == 409, code == "BID_CHANGED", let data = body?.data(using: .utf8),
+                  let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  reply["reason"] as? String == "SCHEDULE_CHANGED" else { return nil }
+        }
+        return APIError.friendlyClientMessage(body)
     }
 
     func cancel(gigId: String, bidId: String) async -> Outcome {
@@ -147,8 +158,15 @@ final class GigBidAcceptanceCoordinator {
             return .canceled
         } catch {
             if let recovered = await recoverAccepted(gigId: gigId, bidId: bidId, scope: scope) { return recovered }
+            // It was Pantopus that booked: stopped, and the bank still has to answer.
+            if isCurrentAccount, let said = Self.stopped(error) { return .failed(said) }
             return .failed("Cancellation is unconfirmed. Retry canceling this same payment.")
         }
+    }
+
+    private static func stopped(_ error: any Error) -> String? {
+        guard case let APIError.clientError(_, body) = error, APIError.code(in: body) == "BEING_BOOKED" else { return nil }
+        return APIError.friendlyClientMessage(body)
     }
 
     private func requireIdentity(_ scope: String) throws {

@@ -24,6 +24,7 @@ const logger = require('../../utils/logger');
 const tokenCrypto = require('./tokenCrypto');
 const connections = require('./connections');
 const engine = require('./syncEngine');
+const registerPlace = require('./registerPlace');
 const square = require('./squareProvider');
 const shopify = require('./shopifyProvider');
 const stripeProducts = require('./stripeProductsProvider');
@@ -151,11 +152,15 @@ async function listFor(businessUserId) {
   return Promise.all(PROVIDERS.map(async (provider) => {
     const row = byProvider.get(provider) || null;
     const configured = provider === 'stripe_products' ? Boolean(account) : OAUTH[provider].configured();
-    return connections.view(provider, row, {
-      configured,
-      unavailableReason: provider === 'stripe_products' ? 'payouts_not_ready' : 'not_configured',
-      syncedItemsCount: connections.isLive(row) ? await engine.syncedCount(businessUserId, provider) : 0,
-    });
+    const place = await registerPlace.view(row);
+    return {
+      ...connections.view(provider, row, {
+        configured,
+        unavailableReason: provider === 'stripe_products' ? 'payouts_not_ready' : 'not_configured',
+        syncedItemsCount: connections.isLive(row) ? await engine.syncedCount(businessUserId, provider) : 0,
+      }),
+      ...(place ? { place } : {}),
+    };
   }));
 }
 
@@ -168,7 +173,9 @@ async function summaryFor(businessUserId) {
   const rows = (await connections.list(businessUserId)).filter(connections.isLive);
   return Promise.all(PROVIDERS.filter((p) => rows.some((r) => r.provider === p)).map(async (provider) => {
     const row = rows.find((r) => r.provider === provider);
-    return { provider, status: row.status, last_synced_at: connections.isoTime(row.last_synced_at), synced_items_count: await engine.syncedCount(businessUserId, provider) };
+    const [count, place] = await Promise.all([engine.syncedCount(businessUserId, provider), registerPlace.view(row)]);
+    return { provider, status: row.status, last_synced_at: connections.isoTime(row.last_synced_at), synced_items_count: count,
+      ...(place?.problem ? { place_problem: place.problem } : {}) };
   }));
 }
 
@@ -210,17 +217,16 @@ async function runSync(row, { mode = 'full' } = {}) {
     }
     const counts = await engine.applySnapshot({
       businessUserId: row.business_user_id, provider: row.provider, snapshot: got.snapshot,
-      settings: { sync_catalog: current.sync_catalog, sync_inventory: current.sync_inventory },
+      settings: { sync_catalog: current.sync_catalog, sync_inventory: current.sync_inventory, place: registerPlace.placeOf(current) },
     });
     const syncedAt = new Date().toISOString();
-    // The row as it is now: a token refreshed during the run is already on it.
-    const fresh = await connections.read(row.business_user_id, row.provider);
-    if (fresh && connections.isLive(fresh)) {
-      // The owner is told when the register holds more than one sync brings over.
-      const cut = counts.cut_off || (got.snapshot.full === false && !(mode === 'delta' && state.cursor));
-      await connections.patch(fresh, { last_synced_at: syncedAt, last_sync_status: cut ? 'error' : 'ok',
-        last_sync_error: cut ? `${LABELS[row.provider]} has more items than one sync brings over, so some are missing here.` : null, state: { ...connections.stateOf(fresh), cursor: got.cursor, ...(mode === 'full' ? { full_at: syncedAt } : {}) } });
-    }
+    // The owner is told when the register holds more than one sync brings over.
+    const cut = counts.cut_off || (got.snapshot.full === false && !(mode === 'delta' && state.cursor));
+    // The row as it is now: a token refreshed during the run is already on it, and so is a place chosen meanwhile.
+    const done = await connections.patchState(row.business_user_id, row.provider, (fresh) => (connections.isLive(fresh) ? { last_synced_at: syncedAt, last_sync_status: cut ? 'error' : 'ok',
+      last_sync_error: cut ? `${LABELS[row.provider]} has more items than one sync brings over, so some are missing here.` : null, state: { ...connections.stateOf(fresh), cursor: got.cursor, ...(mode === 'full' ? { full_at: syncedAt } : {}) } } : null));
+    // Every item at the register's place as it is now, whatever this run began with.
+    await registerPlace.settle(done);
     return { created_count: counts.created_count, updated_count: counts.updated_count, archived_count: counts.archived_count, synced_items_count: counts.synced_items_count, synced_at: syncedAt };
   } catch (err) {
     if (!(err instanceof PosError && ['POS_SYNC_IN_PROGRESS', 'POS_LOCATION_REQUIRED'].includes(err.code))) {
@@ -434,6 +440,8 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
   const sameMerchant = String(row.merchant_external_id) === String(pending.merchant_id);
   const location = locations.length === 1 ? locations[0].id
     : (sameMerchant && locations.some((l) => l.id === row.external_location_id) ? row.external_location_id : null);
+  // The same register again is still at the same place, and at another of its locations it is asked again. Another account is asked about anew.
+  const place = sameMerchant && state.place_id ? (location && location === row.external_location_id ? state.place_id : registerPlace.movedAnswer(state.place_id)) : null;
   // The ticket is used up in the same write that makes the connection live, and only one caller's write goes through.
   let live = await connections.patchIfUnchanged(row, {
     status: 'active', merchant_external_id: String(pending.merchant_id), shop_domain: pending.shop || null,
@@ -441,7 +449,7 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
     ...connections.sealed(row, { accessToken, refreshToken, expiresAt: pending.expires_at }),
     ...(wasLive ? {} : { sync_catalog: true, sync_inventory: true, push_orders: false, last_synced_at: null }),
     last_sync_status: provider === 'square' && !location ? null : 'syncing', last_sync_error: null,
-    state: { merchant_label: pending.label, locations, cursor: null },
+    state: { merchant_label: pending.label, locations, cursor: null, ...(place ? { place_id: place } : {}) },
   });
   if (!live) throw expired();
   // Another account than the one that was connected before: its items stay, as the business's own, and don't mix with
@@ -470,8 +478,8 @@ async function finishConnect({ businessUserId, actorUserId, provider, ticket }) 
 
 // ── Settings and disconnecting ───────────────────────────────
 
-async function updateSettings(businessUserId, provider, body) {
-  const row = await connections.read(businessUserId, providerOf(provider));
+/** What a request changes on the connection as it is: the columns to write. Throws the refusal. */
+async function settingsChange(row, provider, body) {
   if (!connections.isLive(row)) throw notConnected();
   const change = {};
   for (const key of ['sync_catalog', 'sync_inventory', 'push_orders']) {
@@ -482,22 +490,39 @@ async function updateSettings(businessUserId, provider, body) {
   if (provider === 'stripe_products' && change.push_orders === true) {
     throw new PosError('VALIDATION', "Orders can't be sent to Stripe Products.", { status: 400, field: 'push_orders' });
   }
-  let locationChanged = false;
   if (body.external_location_id !== undefined) {
     const locations = connections.stateOf(row).locations || [];
     if (!locations.some((l) => l.id === body.external_location_id)) {
       throw new PosError('VALIDATION', 'Choose one of the locations listed.', { status: 400, field: 'external_location_id' });
     }
-    locationChanged = body.external_location_id !== row.external_location_id;
     change.external_location_id = body.external_location_id;
   }
-  if (!Object.keys(change).length) throw new PosError('VALIDATION', 'Nothing to change.', { status: 400 });
+  const locationChanged = change.external_location_id !== undefined && change.external_location_id !== row.external_location_id;
   if (locationChanged) {
-    change.state = { ...connections.stateOf(row), cursor: null };
+    // Another of Square's locations can be at another of the business's places: that is asked again.
+    const { place_id: was, ...kept } = connections.stateOf(row);
+    change.state = { ...kept, cursor: null, ...(was ? { place_id: registerPlace.movedAnswer(was) } : {}) };
     if (row.status === 'active') change.last_sync_status = 'syncing';
   }
-  const next = await connections.patch(row, change);
-  if (locationChanged && next.status === 'active') syncInBackground(next, { mode: 'full' });
+  if (body.place_id !== undefined) {
+    await registerPlace.check(row, body.place_id, body.replace_places);
+    change.state = { ...(change.state || connections.stateOf(row)), place_id: body.place_id };
+  }
+  if (!Object.keys(change).length) throw new PosError('VALIDATION', 'Nothing to change.', { status: 400 });
+  return change;
+}
+
+/**
+ * Saves the settings. `place_id`: which of the business's places the register is at, or 'all'; `replace_places`: how many items set to other
+ * places the shop said may be moved there (409 POS_PLACES_SET says how many there are).
+ */
+async function updateSettings(businessUserId, provider, body) {
+  let was = null;
+  const next = await connections.patchState(businessUserId, providerOf(provider), async (row) => { was = row; return settingsChange(row, provider, body); });
+  if (!next) throw notConnected();
+  // Also where the answer is the one there was: what stopped half-way goes on.
+  if (body.place_id !== undefined) await registerPlace.follows(next, registerPlace.placeOf(was));
+  if (next.external_location_id !== was.external_location_id && next.status === 'active') syncInBackground(next, { mode: 'full' });
   return viewOf(businessUserId, provider);
 }
 
@@ -551,12 +576,11 @@ async function handleWebhook(providerKey, event, headers) {
     for (const row of await connections.byMerchant(providerKey, asked.merchantId)) {
       if (asked.kind === 'revoked') {
         // The provider ended it: the tokens are dead, so they go, and the owner is asked to reconnect.
-        const { pending: _dead, ...kept } = connections.stateOf(row);
-        await connections.patch(row, {
-          state: kept,
+        await connections.patchState(row.business_user_id, providerKey, (now) => (String(now.merchant_external_id) !== String(asked.merchantId) ? null : {
+          state: { ...connections.stateOf(now), pending: undefined },
           status: 'needs_reauth', access_token_enc: null, refresh_token_enc: null, token_expires_at: null, webhook_id: null,
           last_sync_status: 'error', last_sync_error: `Reconnect ${LABELS[providerKey]} to keep it in sync.`,
-        });
+        }));
         continue;
       }
       if (row.status !== 'active') continue;
@@ -566,7 +590,8 @@ async function handleWebhook(providerKey, event, headers) {
         await engine.applySnapshot({ businessUserId: row.business_user_id, provider: providerKey, snapshot: { full: false, items: [], categories: [], removed: asked.removed }, settings: row });
       } else if (asked.kind === 'stock' && row.sync_inventory !== false) {
         const here = asked.stock.filter((change) => !change.location_id || change.location_id === row.external_location_id);
-        if (here.length) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: here });
+        const askNow = async (late) => api.stockNow(await tokenFor(row), row, late.map((change) => change.external_variation_id));
+        if (here.length) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: here, askNow });
       } else if (asked.kind === 'stock_item' && row.sync_inventory !== false) {
         const change = await shopify.stockOfInventoryItem(await tokenFor(row), row, asked.inventoryItemId);
         if (change) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: [change] });

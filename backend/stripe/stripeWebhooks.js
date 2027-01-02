@@ -30,6 +30,7 @@ const walletSettlement = require('../services/walletSettlementService');
 const { paymentSubject } = require('../services/paymentSubject');
 const { capturedFeeCents } = require('./gigPaymentProof');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
+const shapes = require('./subscriptionShapes');
 const {
   getAudienceIdentityById,
   getOrCreateAudienceIdentityForUser,
@@ -246,15 +247,9 @@ router.post('/', async (req, res) => {
       // ============ PAYOUT EVENTS ============
 
       case 'payout.created':
-        await handlePayoutCreated(event.data.object, event.account);
-        break;
-
       case 'payout.paid':
-        await handlePayoutPaid(event.data.object, event.account);
-        break;
-
       case 'payout.failed':
-        await handlePayoutFailed(event.data.object, event.account);
+        await handlePayout(event.data.object, event.account);
         break;
 
       // ============ REFUND EVENTS ============
@@ -331,6 +326,9 @@ router.post('/', async (req, res) => {
       default:
         logger.info('Unhandled webhook event type', { type: event.type });
     }
+    // Money at Stripe that no payment of ours knows goes on the staff's list, and leaves it once Stripe lets it go. Neither throws.
+    if (['payment_intent.succeeded', 'payment_intent.amount_capturable_updated'].includes(event.type)) await require('../services/moneyCases').noteUnknown(event.data.object);
+    if (event.type === 'payment_intent.canceled') await require('../services/moneyCases').noteGone(event.data.object);
 
     // Mark event as processed and release the concurrency lease
     const { error: processedError } = await supabaseAdmin
@@ -444,6 +442,8 @@ async function reconcileLegacyAuthorization(payment, req) {
         body: `Your payment for "${currentGig?.title || 'a gig'}" needs your attention. Please open payment details to ${action ? 'complete verification' : 'update your payment method'}.`,
         icon: action ? '🔐' : '⚠️', link: `/gigs/${gig.id}`,
         metadata: { gig_id: gig.id, payment_id: payment.id },
+        // The hourly job tells the same of the same attempt (legacyGigAuthorization.tellDeclined).
+        idempotencyKey: require('../services/legacyGigAuthorization').declinedKey(result.authorizationAttemptId),
       });
     }
   }
@@ -803,11 +803,13 @@ async function handlePaymentIntentSucceeded(paymentIntent) {
         amount: payment.amount_total,
       });
     } else if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && !payment.gig_id) {
-      // Stripe took the money, and the capture was never saved here (the process stopped, or the save failed). It is
-      // recorded now from Stripe's own reading, and what the capture pays for is finished the way its confirm would:
-      // otherwise the payment stayed 'being captured' for good, never paid out and never refunded. A task's payment
-      // (gig_id set) keeps its own capture path.
-      await stripeService.resumeStalledCapture(payment.id);
+      // Recover an interrupted capture from Stripe's current reading. Only the ordinary
+      // invoice path may retry a hold, after checking the current quote, booking or coupon.
+      const invoice = isInvoicePayment(payment);
+      const status = await stripeService.resumeStalledCapture(payment.id, invoice ? { beforeCapture: () => false } : {});
+      if (invoice && status === PAYMENT_STATES.CAPTURE_PENDING) {
+        throw Object.assign(new Error('Invoice payment capture still in progress'), { statusCode: 503 });
+      }
       const recorded = await findPaymentByField('id', payment.id);
       if (isInvoicePayment(recorded)) {
         await require('../services/businessMoney/invoicePayments').finalize(recorded.metadata.invoice_id, { paymentId: recorded.id, source: 'webhook' });
@@ -1119,6 +1121,14 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (gigId) req?.app.get('io')?.to(`gig:${gigId}`).emit('gig:payment-update', { gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // A hold for a task whose answer was lost, or that came after its attempt had ended.
+  if (!payment && paymentIntent.metadata?.legacy_authorization_id) {
+    const held = await require('../services/legacyGigAuthorization').turnedUp(paymentIntent);
+    if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
+    return;
+  }
+  // The bank said yes only after the checkout was closed.
+  if (!payment && paymentIntent.metadata?.acceptance_attempt_id) return require('../services/gigPaymentAcceptance').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
@@ -1405,6 +1415,8 @@ async function stateAfterWonDispute(payment) {
       && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
     return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
   }
+  // An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share).
+  if (payment.sold_type === 'catalog_order' && payment.amount_to_payee === 0 && payment.transfer_completed_at) return PAYMENT_STATES.TRANSFERRED;
   if (payment.stripe_transfer_id
     || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
     return PAYMENT_STATES.TRANSFERRED;
@@ -2028,19 +2040,21 @@ async function handleTransferReversed(transfer) {
 }
 
 // ============================================================
-// PAYOUT HANDLERS (unchanged)
+// PAYOUT HANDLERS
 // ============================================================
 
-async function handlePayoutCreated(payout, connectedAccountId) {
-  logger.info('Payout created', {
-    payoutId: payout.id,
-    amount: payout.amount,
-    connectedAccountId,
-  });
+// How far a payout has come. It only goes forward: one that was paid can still come back as failed, and nothing follows
+// after failed or canceled.
+const PAYOUT_ORDER = { pending: 0, in_transit: 1, paid: 2, failed: 3, canceled: 3 };
 
-  // Look up StripeAccount — prefer event.account (works for all payout types),
-  // fall back to payout.destination (only works for automatic payouts where
-  // destination is the Connect account ID, not a bank account ID like ba_xxx).
+/**
+ * payout.created, payout.paid and payout.failed. Stripe promises no order, and may send each more than once, also two at
+ * the same moment. So a message only says which payout to look at: how it stands is what the bank answers now, asked with
+ * the payee's own account. The row is made by whichever message comes first, and only ever moves forward.
+ */
+async function handlePayout(message, connectedAccountId) {
+  // The account the message names. Only a message that names none goes by payout.destination (an automatic payout to a
+  // Connect account ID, not a bank account ID like ba_xxx): never one account's news on another's row.
   // A failed read is not "no account": acknowledging it would leave the payout out
   // of the payee's history for good.
   const findAccount = async (stripeAccountId) => {
@@ -2050,57 +2064,64 @@ async function handlePayoutCreated(payout, connectedAccountId) {
       .select('id, user_id')
       .eq('stripe_account_id', stripeAccountId)
       .maybeSingle();
-    if (error) throw lookupUnavailable('Payout account lookup failed', { payoutId: payout.id }, error);
+    if (error) throw lookupUnavailable('Payout account lookup failed', { payoutId: message.id }, error);
     return data;
   };
-  let account = await findAccount(connectedAccountId);
-  if (!account) account = await findAccount(payout.destination);
+  const stripeAccount = connectedAccountId || message.destination;
+  const account = await findAccount(stripeAccount);
+  // Not a payee of ours: there is nothing to record.
+  if (!account) return;
 
-  if (account) {
+  // Not answered, or older than its own message: the event stays unprocessed, and Stripe sends it again.
+  const payout = await stripe.payouts.retrieve(message.id, {}, { stripeAccount })
+    .catch((err) => { throw lookupUnavailable('Payout could not be read at the bank', { payoutId: message.id }, err); });
+  if (payout?.id !== message.id) throw lookupUnavailable('The bank answered about another payout', { payoutId: message.id }, new Error(`answered ${payout?.id}`));
+  const rank = PAYOUT_ORDER[payout.status];
+  if (rank === undefined || rank < (PAYOUT_ORDER[message.status] ?? 0)) {
+    throw lookupUnavailable('Payout is not up to date at the bank', { payoutId: message.id }, new Error(`message ${message.status}, bank ${payout.status}`));
+  }
+  logger[payout.status === 'failed' ? 'warn' : 'info']('Payout recorded', { payoutId: payout.id, connectedAccountId, status: payout.status, error: payout.failure_message || undefined });
+
+  const stands = { payout_status: payout.status, ...(payout.status === 'failed' ? { failure_code: payout.failure_code, failure_message: payout.failure_message } : {}) };
+  // One row for this payout, and only as this account's and this payee's.
+  const itsRow = (query) => query.eq('stripe_payout_id', payout.id).eq('stripe_account_id', account.id).eq('user_id', account.user_id);
+  const earlier = Object.keys(PAYOUT_ORDER).filter((status) => PAYOUT_ORDER[status] < rank);
+  // Another message may make the row in between: then the second round moves that one forward.
+  for (let round = 0; round < 2; round += 1) {
+    /* eslint-disable no-await-in-loop -- the second round only when another message was quicker */
+    if (earlier.length) {
+      const moved = await itsRow(supabaseAdmin
+        .from('Payout')
+        .update({ ...stands, updated_at: new Date().toISOString() }))
+        .or(`payout_status.is.null,payout_status.in.(${earlier.join(',')})`)
+        .select('id');
+      assertSupabaseOk(moved, 'Payout state record failed', { payoutId: payout.id });
+      if (moved.data.length) break;
+    }
     const inserted = await supabaseAdmin.from('Payout').insert({
       stripe_account_id: account.id,
       user_id: account.user_id,
       stripe_payout_id: payout.id,
       amount: payout.amount,
       currency: payout.currency,
-      payout_status: payout.status,
       destination_type: payout.type,
       destination_last4: (typeof payout.destination === 'object' && payout.destination?.last4) || null,
       arrival_date: new Date(payout.arrival_date * 1000).toISOString().split('T')[0],
+      ...stands,
     });
-    // A redelivered event may find this payout already recorded.
-    if (inserted.error?.code !== '23505') assertSupabaseOk(inserted, 'Payout record failed', { payoutId: payout.id });
+    if (!inserted.error) break;
+    // Recorded already: by another message, or as far as this. Whose it is, is read below.
+    if (inserted.error.code !== '23505') assertSupabaseOk(inserted, 'Payout record failed', { payoutId: payout.id });
+    /* eslint-enable no-await-in-loop */
   }
-}
 
-async function handlePayoutPaid(payout, connectedAccountId) {
-  logger.info('Payout paid', { payoutId: payout.id, connectedAccountId });
-
-  assertSupabaseOk(await supabaseAdmin
-    .from('Payout')
-    .update({
-      payout_status: 'paid',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('stripe_payout_id', payout.id), 'Payout paid record failed', { payoutId: payout.id });
-}
-
-async function handlePayoutFailed(payout, connectedAccountId) {
-  logger.warn('Payout failed', {
-    payoutId: payout.id,
-    connectedAccountId,
-    error: payout.failure_message,
-  });
-
-  assertSupabaseOk(await supabaseAdmin
-    .from('Payout')
-    .update({
-      payout_status: 'failed',
-      failure_code: payout.failure_code,
-      failure_message: payout.failure_message,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('stripe_payout_id', payout.id), 'Payout failure record failed', { payoutId: payout.id });
+  // Read back, before anybody is told: it is there, and this account's and this payee's. Else the event stays unprocessed.
+  const kept = await itsRow(supabaseAdmin.from('Payout').select('payout_status')).maybeSingle();
+  assertSupabaseOk(kept, 'Payout read-back failed', { payoutId: payout.id });
+  if (!kept.data) throw lookupUnavailable('Payout is recorded for another account', { payoutId: payout.id, accountId: account.id }, new Error('not this payee\'s'));
+  // A business that runs Crew Days hears once that a payout was refused, whichever message says so first. Staff read it in
+  // the money check.
+  if (kept.data.payout_status === 'failed') await require('../services/crewDay/notices').payoutRefused(account.user_id, payout.id);
 }
 
 // ============================================================
@@ -2187,6 +2208,12 @@ function mapSubscriptionStatus(stripeStatus) {
 function tsToIso(ts) {
   if (ts == null) return null;
   return new Date(ts * 1000).toISOString();
+}
+
+// A membership's dates for a period of Stripe's; none when it isn't known, so
+// that what is stored stays.
+function periodColumns(period) {
+  return period ? { current_period_start: tsToIso(period.start), current_period_end: tsToIso(period.end) } : {};
 }
 
 function stripeAccountOpts(stripeAccountId) {
@@ -2506,8 +2533,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     status: mapSubscriptionStatus(subscription.status),
     stripe_customer_id: subscription.customer || null,
     stripe_subscription_id: subscription.id,
-    current_period_start: tsToIso(subscription.current_period_start),
-    current_period_end: tsToIso(subscription.current_period_end),
+    ...periodColumns(shapes.periodOf(subscription)),
     cancel_at_period_end: !!subscription.cancel_at_period_end,
     trial_end: tsToIso(subscription.trial_end),
     updated_at: new Date().toISOString(),
@@ -2599,8 +2625,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
     cancel_at_period_end: !!subscription.cancel_at_period_end,
-    current_period_start: tsToIso(subscription.current_period_start),
-    current_period_end: tsToIso(subscription.current_period_end),
+    ...periodColumns(shapes.periodOf(subscription)),
     updated_at: new Date().toISOString(),
   };
   if (subscription.canceled_at) {
@@ -2668,9 +2693,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
-  const periodEndIso = subscription.current_period_end
-    ? tsToIso(subscription.current_period_end)
-    : null;
+  const periodEndIso = tsToIso(shapes.periodOf(subscription)?.end);
   const deletedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
@@ -2723,15 +2746,16 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
 // usage-counting query (P1.5 / P1.11 / P1.12) returns 0 used in the
 // new period without deleting any rows. Audience-profile §7.3 step 1.
 async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
-  if (!invoice?.subscription) return;
+  const subscriptionId = shapes.subscriptionOf(invoice);
+  if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id')
-    .eq('stripe_subscription_id', invoice.subscription)
+    .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
     invoiceId: invoice.id,
-    subscriptionId: invoice.subscription,
+    subscriptionId,
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
@@ -2739,7 +2763,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.
   if (await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
-    await cancelPersonaSubscription(invoice.subscription, stripeAccountId, membership.persona_id);
+    await cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id);
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
@@ -2749,8 +2773,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
     .update({
-      current_period_start: tsToIso(invoice.period_start),
-      current_period_end: tsToIso(invoice.period_end),
+      ...periodColumns(shapes.periodPaid(invoice)),
       status: 'active',
       updated_at: new Date().toISOString(),
     })
@@ -2766,15 +2789,16 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
 // §7.3: capabilities still work for a few days while Stripe retries;
 // after retry exhaustion subscription.deleted fires.
 async function handlePersonaInvoicePaymentFailed(invoice) {
-  if (!invoice?.subscription) return;
+  const subscriptionId = shapes.subscriptionOf(invoice);
+  if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id, fan_handle')
-    .eq('stripe_subscription_id', invoice.subscription)
+    .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_payment_failed.lookup_error', {
     invoiceId: invoice.id,
-    subscriptionId: invoice.subscription,
+    subscriptionId,
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
@@ -2796,7 +2820,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   // can fire this multiple times. Flagged as a follow-up in
   // docs/email-firewall-audit-2026-05-08.md §6.
   const ctx = await resolvePersonaEmailContext({
-    subscriptionId: invoice.subscription,
+    subscriptionId,
     personaId: membership.persona_id,
     fanUserId: membership.user_id,
     tierId: membership.tier_id,
@@ -2807,37 +2831,45 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
       toEmail: ctx.toEmail,
       fanHandle: ctx.fanHandle,
       personaDisplayName: ctx.personaDisplayName,
-    }, { subscriptionId: invoice.subscription, personaId: membership.persona_id });
+    }, { subscriptionId, personaId: membership.persona_id });
+  }
+}
+
+// The membership's subscription behind a charge an event names, or null. No
+// answer from Stripe throws, so that the event comes again; what Stripe doesn't
+// know is logged and passed over. The platform's own charges aren't looked up.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata) {
+  if (!stripeAccountId) return null;
+  const opts = stripeAccountOpts(stripeAccountId);
+  try {
+    return await shapes.subscriptionOfCharge(stripe,
+      typeof charge === 'string' ? await stripe.charges.retrieve(charge, opts) : charge, opts);
+  } catch (err) {
+    logger.warn(operation, { ...metadata, error: err.message });
+    if (err?.code === 'resource_missing') return null;
+    throw err;
   }
 }
 
 // charge.refunded — co-called from the existing case branch. The
 // branch chases charge → invoice → subscription to find a persona
 // membership; if none, this is a gig/marketplace refund and we leave
-// it to the existing handler.
+// it to the existing handler. Only a charge given back whole ends the
+// membership, and only one of the running period: after a part (unused days for
+// a missed reply) the fan keeps the access they paid for, and the subscription
+// says when it ends.
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
-  if (!charge?.refunds?.data?.length) return;
-  if (!charge.invoice) return;
-  let invoice = null;
-  let subscription = null;
-  try {
-    invoice = await stripe.invoices.retrieve(charge.invoice, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.charge_refunded.invoice_lookup_failed', {
-      chargeId: charge.id, error: err.message,
-    });
-    return;
-  }
-  if (!invoice?.subscription) return;
-  try {
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.charge_refunded.subscription_lookup_failed', {
-      chargeId: charge.id, error: err.message,
-    });
-    return;
-  }
+  if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
+  const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
+    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
   if (!subscription?.metadata?.persona_id) return;
+  // An earlier month given back whole leaves this one, which is paid for. (The
+  // first payment may be a little older than the period it begins.)
+  const period = shapes.periodOf(subscription);
+  if (period && charge.created < period.start - 60 * 60) {
+    logger.info('persona.charge_refunded.earlier_period', { chargeId: charge.id, subscriptionId: subscription.id });
+    return;
+  }
 
   const refundedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
@@ -2860,6 +2892,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     return;
   }
 
+  // Stripe would go on billing, and the next paid invoice would make the
+  // membership active again. A failure throws, so the event comes again:
+  // unlike after a chargeback, no block catches it later.
+  if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id);
+  }
+
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
   });
@@ -2876,10 +2915,7 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
   let subscription = null;
   try {
     const charge = await stripe.charges.retrieve(chargeId, opts);
-    if (!charge?.invoice) return;
-    const invoice = await stripe.invoices.retrieve(charge.invoice, opts);
-    if (!invoice?.subscription) return;
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, opts);
+    subscription = await shapes.subscriptionOfCharge(stripe, charge, opts);
   } catch (err) {
     logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
     return;
@@ -2904,35 +2940,8 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
 // refunds: charge → invoice → subscription.
 async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null) {
   if (!dispute?.charge) return;
-  let charge = null;
-  let invoice = null;
-  let subscription = null;
-  try {
-    charge = await stripe.charges.retrieve(dispute.charge, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.charge_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
-  if (!charge?.invoice) return;
-  try {
-    invoice = await stripe.invoices.retrieve(charge.invoice, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.invoice_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
-  if (!invoice?.subscription) return;
-  try {
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.subscription_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
+  const subscription = await subscriptionOfEventCharge(dispute.charge, stripeAccountId,
+    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id });
   let personaId = subscription?.metadata?.persona_id;
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
@@ -3042,6 +3051,7 @@ module.exports.personaWebhookHandlers = {
   handlePersonaInvoicePaid,
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,
+  handlePersonaRefundFailed,
   handlePersonaChargeDisputeCreated,
   mapSubscriptionStatus,
 };

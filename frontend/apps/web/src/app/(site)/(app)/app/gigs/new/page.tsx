@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
+import Link from 'next/link';
 import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
@@ -10,6 +11,7 @@ import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
@@ -18,13 +20,16 @@ import { HomeTaskGigComposer } from '@/components/home/tasks/HomeTaskGigComposer
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
 import { useMe } from '@/lib/me';
+import { useGigListSession } from '@/hooks/useGigListSession';
+import { stopId } from '@/components/gig-detail/gigStopRecovery';
+import ErrorState from '@/components/ui/ErrorState';
 import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
 import { takeAskedTask } from '@/components/deals/asked';
 import { DraftInstructions, HandleItCard, NO_TERMS, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import { draftSubject, levelOf } from '@/components/deals/negotiate';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
-import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
+import { compareUntil, endOf, fromField, lengthText, momentText, toField, whenText } from '@/components/deals/times';
 
 interface TaskItem {
   name: string;
@@ -42,11 +47,45 @@ interface FullDraft {
 }
 const DRAFT = 'task.full';
 
-function PostTaskPageContent() {
+type EditingTask = Awaited<ReturnType<typeof api.gigs.getGigById>> & {
+  price_style?: string; scope_version?: number; time_zone?: string; accepted_by?: string; bid_count?: number;
+  time_window_start?: string; time_window_end?: string; requirements?: Parameters<typeof tapsOf>[0];
+};
+
+// Detail is public. The bid list checks the same owner or business permission as editing.
+// An open task's bid_count leaves out withdrawn, rejected and expired offers, which the list keeps.
+async function readForEdit(id: string, quiet: boolean) {
+  const [task, response] = await Promise.all([api.gigs.getGigById(id), api.gigs.getGigBids(id)]);
+  const gig = task as EditingTask;
+  if (gig?.id !== id || gig.status !== 'open' || gig.accepted_by || !gig.user_id || !gig.updated_at
+    || !['set_price', 'open_bids', 'quotes', 'need_now'].includes(gig.price_style ?? '')
+    || !Array.isArray(response?.bids) || !Number.isFinite(Date.parse(gig.updated_at))
+    || (gig.bid_count != null && gig.bid_count > response.bids.length)
+    || (quiet && (gig.price_style === 'need_now' || (gig.deadline && Date.parse(gig.deadline) <= Date.now())))) {
+    throw new Error('Reopen this task to check whether it can still be edited.');
+  }
+  const waiting: string[] = [];
+  for (const bid of response.bids) {
+    if (bid?.gig_id !== id || !bid.id || !bid.status) throw new Error('Couldn’t check the latest offers. Try again.');
+    if (['withdrawn', 'expired', 'rejected'].includes(bid.status)) continue;
+    if (quiet || !['pending', 'countered'].includes(bid.status)) throw new Error('Open the task and review the latest offers first.');
+    waiting.push(JSON.stringify([bid.id, bid.status, bid.updated_at]));
+  }
+  return { gig, bids: waiting.length, version: JSON.stringify([gig.user_id, gig.updated_at, gig.scope_version, gig.price_style, waiting.sort()]) };
+}
+
+function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const editGigId = searchParams.get('editGigId');
   const isEditMode = !!editGigId;
+  const quiet = isEditMode && searchParams.get('quiet') === '1';
+  const [edit, setEdit] = useState<Awaited<ReturnType<typeof readForEdit>> | null>(null);
+  const [changedLocation, setChangedLocation] = useState(false);
+  const editPending = useRef(false);
+  const zone = edit?.gig.time_zone;
+  const savedItems = useRef('[]');
+  const taskPath = `/app/gigs/${encodeURIComponent(editGigId ?? '')}`;
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -86,7 +125,7 @@ function PostTaskPageContent() {
   const [uploadProgress, setUploadProgress] = useState('');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [initialLoading, setInitialLoading] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(isEditMode);
 
   // ── What the job includes, and the poster's instructions (`gig_scope`, `deal_agent`) ──
   const scope = useGigScope().on;
@@ -103,7 +142,7 @@ function PostTaskPageContent() {
   const [offered, setOffered] = useState<{ savedAt: number; data: FullDraft } | null>(null);
   /** The edited task as it is saved, and how many bids wait on it. */
   const [saved, setSaved] = useState<{ bids: number; taps: string; when: string }>({ bids: 0, taps: '', when: '' });
-  const { starting, start } = useStartAfterPosting();
+  const { starting, start, next: nextPage } = useStartAfterPosting();
   /** When the draft this page holds was saved. */
   const knownDraft = useRef<number | null>(null);
   /** Where to go once the instructions are on, or the poster has seen that they aren't. */
@@ -130,13 +169,14 @@ function PostTaskPageContent() {
   }, [scope, me, isEditMode, handover, searchParams]);
 
   // First-gig share prompt
-  const [shareModal, setShareModal] = useState<{ gigId: string; title: string } | null>(null);
+  const [shareModal, setShareModal] = useState<{ gigId: string; title: string; /** Whether Pantopus may also book is asked next. */ next: string | null } | null>(null);
 
   // "Post as business" — proxy posting
   const [myBusinesses, setMyBusinesses] = useState<BusinessMembership[]>([]);
   const [selectedBeneficiary, setSelectedBeneficiary] = useState<string>(''); // '' = personal
 
   useEffect(() => {
+    if (isEditMode) return;
     const loadBusinesses = async () => {
       const token = getAuthToken();
       if (!token) return;
@@ -160,14 +200,17 @@ function PostTaskPageContent() {
       }
     };
     loadBusinesses();
-  }, [searchParams]);
+  }, [searchParams, isEditMode]);
 
   useEffect(() => {
-    if (!isEditMode || !editGigId) return;
+    if (!editGigId || !currentEdit) return;
+    let active = true;
     const loadGigForEdit = async () => {
       setInitialLoading(true);
       try {
-        const g = await api.gigs.getGigById(editGigId) as any;
+        const loaded = await readForEdit(editGigId, quiet);
+        if (!active || !currentEdit()) return;
+        const g = loaded.gig;
         setTitle(g.title || '');
         setDescription(g.description || '');
         setCategory(g.category || 'General');
@@ -177,23 +220,21 @@ function PostTaskPageContent() {
         setIsUrgent(Boolean(g.is_urgent));
         setTags(Array.isArray(g.tags) ? g.tags.join(', ') : '');
         if (g.estimated_duration != null) { setEstimatedDur(String(g.estimated_duration)); setHours(Number(g.estimated_duration)); }
-        if (g.deadline) {
-          const d = new Date(g.deadline);
-          if (!isNaN(d.getTime())) {
-            setDeadline(d.toISOString().slice(0, 10));
-            setDeadlineTime(d.toISOString().slice(11, 16));
-          }
-        }
+        const closing = toField(g.deadline, g.time_zone);
+        setDeadline(closing.slice(0, 10));
+        setDeadlineTime(closing.slice(11));
         setCancellationPolicy(g.cancellation_policy || 'standard');
         const start = g.time_window_start || g.scheduled_start || null;
         const kept = tapsOf(Array.isArray(g.requirements) ? g.requirements : []);
         setTaps(kept);
-        setFrom(toField(start));
-        setUntil(g.time_window_end ? timeField(g.time_window_end) : '');
-        setSaved({ bids: Number(g.bid_count ?? g.bids_count ?? 0) || 0, taps: JSON.stringify(kept), when: `${toField(start)}|${g.time_window_end ? timeField(g.time_window_end) : ''}` });
+        const first = toField(start, g.time_zone);
+        const last = toField(g.time_window_end, g.time_zone);
+        setFrom(first);
+        setUntil(last);
+        setSaved({ bids: loaded.bids, taps: JSON.stringify(kept), when: `${first}|${last}` });
         if (Array.isArray(g.items)) {
           const mapped = g.items.map((it: unknown) => {
-            const item = (it || {}) as Record<string, any>;
+            const item = (it || {}) as Record<string, unknown>;
             return {
               name: String(item.name || ''),
               notes: String(item.notes || ''),
@@ -201,10 +242,11 @@ function PostTaskPageContent() {
               preferredStore: String(item.preferredStore || ''),
             };
           }).filter((it: TaskItem) => it.name || it.notes || it.budgetCap || it.preferredStore);
+          savedItems.current = JSON.stringify(mapped);
           setItems(mapped);
         }
 
-        if (g.location?.latitude && g.location?.longitude) {
+        if (g.location?.latitude != null && g.location.longitude != null && g.exact_address) {
           setSelectedLocation({
             latitude: g.location.latitude,
             longitude: g.location.longitude,
@@ -218,17 +260,20 @@ function PostTaskPageContent() {
             label: g.exact_address || 'Gig location',
           });
         }
+        setEdit(loaded);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Failed to load task for editing');
+        if (active && currentEdit()) setError(e instanceof Error ? e.message : 'Failed to load task for editing');
       } finally {
-        setInitialLoading(false);
+        if (active && currentEdit()) setInitialLoading(false);
       }
     };
     void loadGigForEdit();
-  }, [isEditMode, editGigId]);
+    return () => { active = false; };
+  }, [editGigId, quiet, currentEdit, setPrice, setHours]);
 
   // ── Prefill from URL params ──
   useEffect(() => {
+    if (isEditMode) return;
     const prefillParam = searchParams.get('prefill');
     if (!prefillParam) return;
     try {
@@ -290,10 +335,11 @@ function PostTaskPageContent() {
       const link = new RegExp(`^(${uuid}):(${uuid})$`, 'i').exec(searchParams.get('homeChecklist') ?? '');
       if (link && !searchParams.get('editGigId')) setChecklistLink({ homeId: link[1], itemId: link[2] });
     } catch { /* invalid prefill JSON */ }
-  }, [searchParams]);
+  }, [searchParams, isEditMode, chooseCategory, setPrice, setHours]);
 
   // ── SessionStorage prefill from AI Assistant ──
   useEffect(() => {
+    if (isEditMode) return;
     try {
       const raw = sessionStorage.getItem('ai_gig_draft');
       if (!raw) return;
@@ -308,7 +354,7 @@ function PostTaskPageContent() {
       if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
     } catch { /* ignore */ }
-  }, []);
+  }, [isEditMode, chooseCategory, setPrice, setHours]);
 
   // ── Item helpers ──
   const addItem = () => setItems((prev) => [...prev, { name: '', notes: '', budgetCap: '', preferredStore: '' }]);
@@ -328,10 +374,29 @@ function PostTaskPageContent() {
   }, [estimatedDur]);
 
   // ── What the task says, and what only the poster sees ──
-  const startsAt = scope ? fromField(from) : null;
-  const endsAt = scope ? endOf(startsAt, until) : null;
+  const showWhen = (scope || isEditMode) && choice.way !== 'need_now';
+  const startsAt = scope || isEditMode ? fromField(from, zone) : null;
+  const endsAt = isEditMode ? fromField(until, zone) : endOf(startsAt, until);
+  const scopeChanged = isEditMode && saved.taps !== JSON.stringify(taps);
+  const changedTime = isEditMode && showWhen && saved.when !== `${from}|${until}`;
+  const closing = deadline ? `${deadline}T${deadlineTime || '00:00'}` : '';
+  const deadlineEdited = useRef(false);
+  const changeBound = (bound: 'from' | 'until', value: string) => {
+    if (bound === 'from') setFrom(value);
+    else setUntil(value);
+
+    // Keep an attached deadline visible in the form as its original bound moves.
+    // An independent deadline, including one the poster just typed, stays put.
+    const task = edit?.gig;
+    if (!task?.deadline || deadlineEdited.current) return;
+    const original = bound === 'from' ? task.time_window_start || task.scheduled_start : task.time_window_end;
+    if (!original || Date.parse(original) !== Date.parse(task.deadline)) return;
+    setDeadline(value.slice(0, 10));
+    setDeadlineTime(value.slice(11));
+  };
+  const changedDeadline = isEditMode && closing !== toField(edit?.gig.deadline, zone);
   const job = useJobIncludes({ on: scope, category, text: `${title}\n${description}`, taps, onTaps: setTaps, own: isEditMode });
-  const closesAt = deadline ? new Date(`${deadline}T${deadlineTime || '00:00'}:00`) : null;
+  const closesAt = fromField(closing, zone);
   const compareAt = compareUntil(startsAt, closesAt && closesAt > new Date() ? closesAt : null);
   const canHandle = dealsOn && !isEditMode && choice.way !== 'need_now';
   // Only where helpers name a price is there anything to negotiate.
@@ -370,6 +435,7 @@ function PostTaskPageContent() {
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (isEditMode && (!edit || !currentEdit?.() || editPending.current)) return;
     const confirmed = reviewed.current;
     reviewed.current = false;
     setError('');
@@ -391,17 +457,19 @@ function PostTaskPageContent() {
       setError('Please fix the highlighted fields.');
       return;
     }
-    if (!description.trim()) {
+    const sameDescription = !!edit && description === (edit.gig.description ?? '');
+    if (!sameDescription && !description.trim()) {
       setFieldErrors({ description: 'Description is required.' });
       setError('Please fix the highlighted fields.');
       return;
     }
-    if (description.trim().length < 10) {
+    if (!sameDescription && description.trim().length < 10) {
       setFieldErrors({ description: 'Description must be at least 10 characters.' });
       setError('Please fix the highlighted fields.');
       return;
     }
-    const problem = isEditMode ? (choice.way !== 'quotes' && parsedPrice <= 0 ? 'Set a price first.' : null) : priceProblem(choice);
+    const needsPrice = choice.way !== 'quotes' && !(olderPricing && !Number(edit?.gig.price));
+    const problem = isEditMode ? (needsPrice && parsedPrice <= 0 ? 'Set a price first.' : null) : priceProblem(choice);
     if (problem) {
       setFieldErrors({ price: problem });
       setError('Please fix the highlighted fields.');
@@ -413,13 +481,27 @@ function PostTaskPageContent() {
       return;
     }
 
-    if (!selectedLocation || !selectedLocation.address) {
+    if ((!isEditMode || changedLocation) && !selectedLocation?.address) {
       setFieldErrors({ location: 'Please choose an exact address (Home, Address, or Current).' });
       setError('Please fix the highlighted fields.');
       return;
     }
 
-    if (scope && from && (!startsAt || startsAt <= new Date()) && (!isEditMode || saved.when !== `${from}|${until}`)) {
+    if (scopeChanged && (!scope || !job.requirements)) {
+      setError('We couldn’t check what this task includes. Reopen the task before saving.');
+      return;
+    }
+    if (changedTime && until && (!startsAt || !endsAt || endsAt <= startsAt || toField(endsAt, zone) !== until)) {
+      setFieldErrors({ when: 'Choose a start and a later end, or clear both to make the time flexible.' });
+      setError('Please fix the highlighted fields.');
+      return;
+    }
+    if (changedDeadline && deadline && (!closesAt || closesAt <= new Date() || toField(closesAt, zone) !== closing)) {
+      setFieldErrors({ deadline: 'Choose a future date and time.' });
+      setError('Please fix the highlighted fields.');
+      return;
+    }
+    if ((isEditMode ? changedTime : scope) && from && (!startsAt || startsAt <= new Date() || (isEditMode && toField(startsAt, zone) !== from))) {
       setFieldErrors({ when: 'Choose a day and time that hasn’t passed.' });
       setError('Please fix the highlighted fields.');
       return;
@@ -430,7 +512,9 @@ function PostTaskPageContent() {
 
     // Combine date + optional time for deadline
     let deadlineIso: string | null = null;
-    if (deadline) {
+    if (isEditMode) {
+      deadlineIso = closesAt?.toISOString() ?? null;
+    } else if (deadline) {
       if (deadlineTime) {
         deadlineIso = new Date(`${deadline}T${deadlineTime}:00`).toISOString();
       } else {
@@ -447,18 +531,18 @@ function PostTaskPageContent() {
       // A new task says how it was priced; an edit changes only the price and the length.
       ...(isEditMode ? { price: parsedPrice, estimated_duration: olderPricing ? parsedEstimatedDur : choice.hours ?? null } : priceFields(choice)),
       category: category?.trim() || null,
-      deadline: deadlineIso,
+      ...(!isEditMode || changedDeadline ? { deadline: deadlineIso } : {}),
       attachments: [] as string[],
       beneficiary_user_id: selectedBeneficiary || null,
       cancellation_policy: cancellationPolicy,
-      is_urgent: isUrgent || undefined,
-      ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
-      ...(validItems.length > 0 ? { items: validItems } : {}),
+      is_urgent: isEditMode ? isUrgent : isUrgent || undefined,
+      ...(isEditMode || parsedTags.length > 0 ? { tags: parsedTags } : {}),
+      ...(isEditMode || validItems.length > 0 ? { items: validItems } : {}),
       ...(prefillSource ? { source_type: prefillSource.sourceType, source_id: prefillSource.sourceId } : {}),
       // An edit sends its time and what it includes only when they changed: each of them asks everyone who bid to look again.
-      ...(scope && (isEditMode ? saved.when !== `${from}|${until}` : !!startsAt && choice.way !== 'need_now')
+      ...((isEditMode ? changedTime : showWhen && !!startsAt)
         ? { schedule_type: startsAt ? 'scheduled' : 'flexible', scheduled_start: startsAt?.toISOString() ?? null, time_window_start: startsAt?.toISOString() ?? null, time_window_end: endsAt?.toISOString() ?? null } : {}),
-      ...(scope && job.requirements && (!isEditMode || saved.taps !== JSON.stringify(taps)) ? { requirements: job.requirements } : {}),
+      ...(scope && job.requirements && (!isEditMode || scopeChanged) ? { requirements: job.requirements } : {}),
       location: selectedLocation
         ? {
             mode: selectedLocation.mode === 'address' ? 'address' : selectedLocation.mode,
@@ -481,6 +565,28 @@ function PostTaskPageContent() {
     } else {
       // This form never shows a task's saved photos, so an edit must not send a list that replaces them.
       delete payload.attachments;
+      // Reposting a location would replace its exact point and geocoding data.
+      if (!changedLocation) delete payload.location;
+      const original = edit?.gig;
+      // Keep the exact instant, including seconds and the clock-change offset, on a side they left alone.
+      if (changedTime && original) {
+        if (from === toField(original.time_window_start || original.scheduled_start, zone)) {
+          delete payload.time_window_start;
+          delete payload.scheduled_start;
+          delete payload.schedule_type;
+        }
+        if (until === toField(original.time_window_end, zone)) delete payload.time_window_end;
+      }
+      if (sameDescription) delete payload.description;
+      if (title === original?.title) delete payload.title;
+      if (Number(original?.price ?? 0) === parsedPrice) delete payload.price;
+      if (Number(original?.estimated_duration ?? 0) === Number(payload.estimated_duration)) delete payload.estimated_duration;
+      if (category === (original?.category || 'General')) delete payload.category;
+      if (cancellationPolicy === (original?.cancellation_policy || 'standard')) delete payload.cancellation_policy;
+      if (isUrgent === Boolean(original?.is_urgent)) delete payload.is_urgent;
+      if (tags === (original?.tags || []).join(', ')) delete payload.tags;
+      if (JSON.stringify(items) === savedItems.current) delete payload.items;
+      delete payload.beneficiary_user_id;
     }
 
     setSubmitting(true);
@@ -488,11 +594,25 @@ function PostTaskPageContent() {
     try {
       let targetGigId = '';
       if (isEditMode && editGigId) {
+        editPending.current = true;
+        setUploadProgress('Checking the task and latest offers…');
+        const latest = await readForEdit(editGigId, quiet);
+        if (!currentEdit?.()) return;
+        if (latest.version !== edit?.version) throw new Error('The task or its offers changed. Reopen it before saving.');
         setUploadProgress('Saving changes...');
-        const updatePayload = { ...payload };
-        delete (updatePayload as Record<string, any>).beneficiary_user_id;
-        const res = await api.gigs.updateGig(editGigId, updatePayload as Parameters<typeof api.gigs.updateGig>[1]);
-        targetGigId = String(res?.gig?.id || editGigId);
+        if (Object.keys(payload).length) {
+          const res = await api.gigs.updateGig(editGigId, {
+            ...payload,
+            expected_updated_at: latest.gig.updated_at,
+            ...(quiet ? { quiet_edit: true } : {}),
+          });
+          if (!currentEdit()) return;
+          if (res?.gig?.id !== editGigId) throw new Error('Couldn’t confirm this change. Reopen the task to check it.');
+        } else if (!mediaFiles.length) {
+          router.push(taskPath);
+          return;
+        }
+        targetGigId = editGigId;
       } else {
         // Step 1: Create the gig
         setUploadProgress('Creating task...');
@@ -510,17 +630,19 @@ function PostTaskPageContent() {
       }
 
       // Step 2: Upload media files if any
-      if (mediaFiles.length > 0) {
+      if (!quiet && mediaFiles.length > 0) {
         setUploadProgress(`Uploading ${mediaFiles.length} file(s)...`);
         try {
           await api.upload.uploadGigMedia(targetGigId, mediaFiles);
         } catch (uploadErr: unknown) {
+          if (currentEdit && !currentEdit()) return;
           console.error('Media upload failed:', uploadErr);
           // Task was created, just media failed — still redirect
           toast.warning(`${isEditMode ? 'Task updated' : 'Task posted'}, but some media failed to upload: ${uploadErr instanceof Error ? uploadErr.message : 'Unknown error'}`);
         }
       }
 
+      if (currentEdit && !currentEdit()) return;
       setUploadProgress('');
 
       if (scope && !isEditMode) {
@@ -537,15 +659,16 @@ function PostTaskPageContent() {
           const flag = localStorage.getItem(FIRST_GIG_KEY);
           localStorage.setItem(FIRST_GIG_KEY, '1');
           if (!flag) {
-            setShareModal({ gigId: targetGigId, title: title.trim() });
+            setShareModal({ gigId: targetGigId, title: title.trim(), next: nextPage.current });
             return;
           }
         } catch { /* non-critical */ }
       }
 
       toast.success(isEditMode ? 'Task updated' : 'Task posted');
-      router.push(`/app/gigs/${targetGigId}`);
+      router.push((!isEditMode && nextPage.current) || `/app/gigs/${targetGigId}`);
     } catch (err: unknown) {
+      if (currentEdit && !currentEdit()) return;
       const errData = err && typeof err === 'object' ? (err as Record<string, any>) : null;
       const details = Array.isArray(errData?.validationDetails) ? (errData.validationDetails as Record<string, any>[]) : [];
       if (details.length > 0) {
@@ -560,11 +683,15 @@ function PostTaskPageContent() {
         setFieldErrors(nextFieldErrors);
         setError('Please fix the highlighted fields.');
         setSheet(null);
+      } else if (isEditMode && (errData?.statusCode === 404 || errData?.statusCode === 405)) {
+        setError('Editing is unavailable right now. Your changes are still here. Try saving again later.');
       } else {
         setError(err instanceof Error ? err.message : isEditMode ? 'Failed to update task' : 'Failed to post task');
       }
-      console.error('Failed to create gig:', err);
+      if (isEditMode) window.scrollTo({ top: 0 });
+      else console.error('Failed to create gig:', err);
     } finally {
+      editPending.current = false;
       setSubmitting(false);
       setUploadProgress('');
     }
@@ -588,13 +715,13 @@ function PostTaskPageContent() {
       } catch { /* fallback */ }
     }
     toast.success('Task posted');
-    router.push(`/app/gigs/${shareModal.gigId}`);
+    router.push(shareModal.next ?? `/app/gigs/${shareModal.gigId}`);
   }, [shareModal, router]);
 
   const handleSkipShare = useCallback(() => {
     if (!shareModal) return;
     toast.success('Task posted');
-    router.push(`/app/gigs/${shareModal.gigId}`);
+    router.push(shareModal.next ?? `/app/gigs/${shareModal.gigId}`);
   }, [shareModal, router]);
 
   const handleCopyGigLink = useCallback(async () => {
@@ -610,12 +737,21 @@ function PostTaskPageContent() {
       fieldErrors[field] ? 'border-red-300 dark:border-red-700 bg-red-50/40 dark:bg-red-950/40' : 'border-app-border'
     }`;
 
+  if (isEditMode && !initialLoading && !edit) {
+    return (
+      <div className="text-center">
+        <ErrorState title="Can’t edit this task" message={error} onRetry={() => window.location.reload()} />
+        <Link href={taskPath} className={TEXT_BUTTON}>Open task</Link>
+      </div>
+    );
+  }
+
   // ── The task is up, its instructions aren't ──
   if (posted && starting) {
     return (
       <div className="mx-auto max-w-md px-4 py-10">
         <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
-          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(`/app/gigs/${posted}`); } }); }} />
+          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(nextPage.current ?? `/app/gigs/${posted}`); } }); }} />
       </div>
     );
   }
@@ -665,8 +801,9 @@ function PostTaskPageContent() {
         ) : (
         <form onSubmit={handleSubmit} className="bg-app-surface rounded-xl border border-app-border p-6 space-y-5">
           {error ? (
-            <div className="rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+            <div role="alert" className="rounded-lg bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-300">
               {error}
+              {isEditMode && <Link href={taskPath} className="ml-2 font-medium underline">Open task</Link>}
             </div>
           ) : null}
 
@@ -792,14 +929,14 @@ function PostTaskPageContent() {
               placeholder="Describe what you need, when, where, and any important details..."
               rows={6}
               className={`${inputClass('description')} resize-none`}
-              required
+              required={!edit || !!edit.gig.description}
             />
             {fieldErrors.description ? <p className="mt-1 text-xs text-red-600">{fieldErrors.description}</p> : null}
           </div>
 
           <div>
             <label className="block text-sm font-medium text-app-text-strong mb-2">Location</label>
-            <LocationPicker value={selectedLocation} onChange={setSelectedLocation} />
+            <LocationPicker value={selectedLocation} onChange={(value) => { setChangedLocation(true); setSelectedLocation(value); }} />
             {fieldErrors.location ? <p className="mt-1 text-xs text-red-600">{fieldErrors.location}</p> : null}
           </div>
 
@@ -865,13 +1002,19 @@ function PostTaskPageContent() {
           <JobIncludes job={job} own={isEditMode} bids={saved.taps !== JSON.stringify(taps) ? saved.bids : 0} />
 
           {/* When it is: what a helper's time has to fit, and what "Compare until" starts from. */}
-          {scope && choice.way !== 'need_now' && (
+          {showWhen && (
             <div>
               <span id="gig-when" className="mb-2 block text-sm font-medium text-app-text-strong">When (optional)</span>
+              {isEditMode && (
+                <p className="mb-2 text-sm text-app-text-secondary">
+                  Times in {zone || 'your local time zone'}. Changing this window replaces the current time.
+                  {saved.bids > 0 && <Link href={taskPath} className="ml-1 font-medium underline">Review waiting offers</Link>}
+                </p>
+              )}
               <div role="group" aria-labelledby="gig-when" className="flex flex-wrap items-center gap-2">
-                <input type="datetime-local" aria-label="Day and time" value={from} onChange={(e) => setFrom(e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text`} data-testid="gig.from" />
-                <label className="inline-flex items-center gap-2 text-sm text-app-text-secondary">until
-                  <input type="time" value={until} disabled={!from} onChange={(e) => setUntil(e.target.value)} className={`${inputClass('when')} !w-auto bg-app-surface text-app-text disabled:opacity-60`} data-testid="gig.until" /></label>
+                <input type="datetime-local" aria-label="Day and time" autoFocus={isEditMode && quiet} value={from} onChange={(e) => changeBound('from', e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text`} data-testid="gig.from" />
+                <label className="inline-flex max-w-full flex-wrap items-center gap-2 text-sm text-app-text-secondary">until
+                  <input type={isEditMode ? 'datetime-local' : 'time'} aria-label={isEditMode ? 'End day and time' : undefined} value={until} disabled={!from && !isEditMode} onChange={(e) => changeBound('until', e.target.value)} className={`${inputClass('when')} !w-auto max-w-full bg-app-surface text-app-text disabled:opacity-60`} data-testid="gig.until" /></label>
               </div>
               {fieldErrors.when ? <p className="mt-1 text-xs text-red-600">{fieldErrors.when}</p> : null}
             </div>
@@ -944,21 +1087,28 @@ function PostTaskPageContent() {
 
           <div className="grid sm:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Deadline date (optional)</label>
+              <label htmlFor="gig-deadline-date" className="block text-sm font-medium text-app-text-strong mb-2">Deadline date (optional)</label>
               <input
+                id="gig-deadline-date"
                 type="date"
                 value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
+                onChange={(e) => {
+                  deadlineEdited.current = true;
+                  setDeadline(e.target.value);
+                  if (isEditMode && !e.target.value) setDeadlineTime('');
+                }}
                 className={inputClass('deadline')}
               />
               {fieldErrors.deadline ? <p className="mt-1 text-xs text-red-600">{fieldErrors.deadline}</p> : null}
             </div>
             <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Add time (optional)</label>
+              <label htmlFor="gig-deadline-time" className="block text-sm font-medium text-app-text-strong mb-2">Add time (optional)</label>
               <input
+                id="gig-deadline-time"
                 type="time"
                 value={deadlineTime}
-                onChange={(e) => setDeadlineTime(e.target.value)}
+                disabled={isEditMode && !deadline}
+                onChange={(e) => { deadlineEdited.current = true; setDeadlineTime(e.target.value); }}
                 className={inputClass('deadlineTime')}
               />
             </div>
@@ -1071,8 +1221,10 @@ function PostTaskPageContent() {
             </div>
           </div>
 
-          {/* Media Upload */}
-          <FileUpload
+          {/* Media attaches in a separate request outside the quiet edit's offer check. */}
+          {quiet ? (
+            <p className="text-sm text-app-text-secondary">Your existing attachments will stay on the task. You can add files from the regular task editor.</p>
+          ) : <FileUpload
             label="Attachments (optional)"
             accept={['image', 'video', 'document']}
             maxFiles={10}
@@ -1080,7 +1232,7 @@ function PostTaskPageContent() {
             files={mediaFiles}
             onFilesSelected={setMediaFiles}
             helperText="Upload photos, videos, or documents to help describe your task. Max 10 files."
-          />
+          />}
 
           {/* Upload progress */}
           {uploadProgress && (
@@ -1091,6 +1243,7 @@ function PostTaskPageContent() {
           )}
 
           <div className="pt-2">
+            {!isEditMode && !scope && <BusinessesMayAnswer className="mb-3" />}
             <button
               type="submit"
               disabled={submitting}
@@ -1121,8 +1274,18 @@ function GigComposerEntry() {
   const task = params.get('sourceTaskId');
   return home !== null || task !== null
     ? <HomeTaskGigComposer key={`${home}:${task}`} homeId={home || ''} taskId={task || ''}
-        invalid={!!params.get('editGigId') || !!params.get('beneficiary') || !!params.get('prefill')} />
-    : <PostTaskPageContent />;
+        invalid={params.has('editGigId') || !!params.get('beneficiary') || !!params.get('prefill')} />
+    : params.has('editGigId')
+      ? <EditTask key={params.toString()} id={params.get('editGigId')} />
+      : <PostTaskPageContent />;
+}
+
+function EditTask({ id }: { id: string | null }) {
+  const session = useGigListSession();
+  if (!stopId(id)) return <ErrorState message="Open the task you want to edit." />;
+  if (session.retired) return <ErrorState message="Your session changed. Reopen the task to edit it." onRetry={() => window.location.reload()} />;
+  if (!session.active) return null;
+  return <PostTaskPageContent currentEdit={session.isCurrent} />;
 }
 
 export default function PostTaskPage() {

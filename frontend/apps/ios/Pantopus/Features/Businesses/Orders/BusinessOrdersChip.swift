@@ -11,6 +11,8 @@ import SwiftUI
 struct BusinessOrdersChip: View {
     let title: String
     let number: Int
+    /// After the count: " · 1 in a car".
+    var note = ""
     let isOn: Bool
     let identifier: String
     let action: () -> Void
@@ -30,7 +32,14 @@ struct BusinessOrdersChip: View {
                             Capsule().fill(isOn ? Theme.Color.appTextInverse.opacity(0.22) : Theme.Color.businessBg)
                         )
                 }
+                if !note.isEmpty {
+                    Text(note)
+                        .scaledFont(13.5, weight: .semibold)
+                }
             }
+            // "Now 447" stays on one line: the row scrolls, or the bar below takes it.
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appTextSecondary)
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 36)
@@ -40,8 +49,21 @@ struct BusinessOrdersChip: View {
             .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(number > 0 ? "\(title), \(number)" : title)
+        .accessibilityLabel((number > 0 ? "\(title), \(number)" : title) + note)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
+    }
+}
+
+extension BusinessOrdersChip {
+    /// One status of the queue, with how many are in it.
+    init(_ title: String, of tab: BusinessOrdersTab, in viewModel: BusinessOrdersViewModel) {
+        self.init(
+            title: title,
+            number: viewModel.count(tab) ?? 0,
+            note: viewModel.inCarWords(tab),
+            isOn: viewModel.tab == tab,
+            identifier: "businessOrders.tab.\(tab.rawValue)"
+        ) { viewModel.tab = tab }
     }
 }

@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import * as api from '@pantopus/api';
-import type { AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
+import type { AIAskBusiness, AIChatMessage, AIChatDraft, AIChatContext, AIHistoryItem, IdeaAnswer } from '@pantopus/types';
 import { ideaIsOver } from '@/lib/findingThings';
 import { clinicalDirectoryMessage } from '@/lib/clinicalDirectory';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -23,12 +23,13 @@ import { dealAgentOn, findingThingsOn, itemDealsOn, takenCareOfOn } from '@/lib/
 // "ask_bar" (with `taken_care_of` on): Today has the one Ask bar in place of the four quick buttons, so directions name
 // the right place. "memory", "follow_up", "rules" come with it: the web then has the pages those cards' things live on.
 // "deals" (with `deal_agent` on as well): "Find work for me" is a page here (/app/deals/find-work).
-// "idea" (with `finding_things` on as well): one idea nearby, or the question of where they are (findingThings/IdeaCard).
+// "idea" and "order" use IdeaCard for nearby suggestions, pickup orders and the location question.
 const BASE_CARDS = [
   'pickup_schedule',
   'action',
   'state',
   'link',
+  'pickup_search',
   'moment',
   ...(launchFeatures.mailbox && launchFeatures.mailExtras ? ['letter'] : []),
   ...(launchFeatures.mailbox && launchFeatures.holidayCards ? ['christmas_card'] : []),
@@ -38,6 +39,17 @@ const BASE_CARDS = [
   'dispatch',
 ];
 const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : []), ...(dealAgentOn() || itemDealsOn() ? ['deal_card'] : [])] : BASE_CARDS);
+
+// Inside a business: its own pages behind "business_page", and a card only while the server has one to offer.
+const BUSINESS_CARDS = ['action', 'state', 'link', 'business_page'];
+
+/** Ask inside a business: who it is for as the server says it, or why nothing can be asked there now. */
+export type AskPlace =
+  | { state: 'own' }
+  | { state: 'reading' }
+  | { state: 'open'; business: AIAskBusiness }
+  | { state: 'closed'; message: string; /** A new one may be started (a right changed, not the place on the team). */ again: boolean }
+  | { state: 'unread'; message: string };
 
 /** A message of the person's from history: their words, or a line for photos or documents sent alone. */
 function sentText(item: AIHistoryItem): string {
@@ -72,8 +84,9 @@ function messagesFromHistory(items: AIHistoryItem[]): AIChatMessage[] {
     }
     const current: AIChatMessage = reply;
     if (item.text) current.content = current.content ? `${current.content}\n\n${item.text}` : item.text;
-    // An idea that isn't true any more (the café has closed) doesn't come back.
-    const passed = item.draft?.type === 'idea' && ideaIsOver(item.draft.draft as IdeaAnswer);
+    // Keep expired suggestions, prices and pickup times out of restored conversations.
+    const passed = (item.draft?.type === 'idea' || item.draft?.type === 'order')
+      && ideaIsOver(item.draft.draft as IdeaAnswer);
     if (item.draft && !passed) current.drafts = [...(current.drafts || []), { type: item.draft.type, draft: item.draft.draft, valid: true, state: item.state ?? null }];
     if (item.links?.length) current.links = [...(current.links || []), ...item.links];
   });
@@ -89,8 +102,13 @@ function messagesFromHistory(items: AIHistoryItem[]): AIChatMessage[] {
  *   - isStreaming     — Whether tokens are currently arriving
  *   - sendMessage()  — Sends a message and processes the stream
  *   - startNew()     — Starts a fresh conversation
+ *
+ * With `businessId` everything is that business's: its conversations of this person, and nothing of their own. One
+ * hook serves one of the two for its whole life (the page is keyed by the business).
  */
-export function useAIChat({ context = null }: { context?: AIChatContext | null } = {}) {
+export function useAIChat({ context = null, businessId = null }: { context?: AIChatContext | null; businessId?: string | null } = {}) {
+  const [place, setPlace] = useState<AskPlace>(businessId ? { state: 'reading' } : { state: 'own' });
+  const [round, setRound] = useState(0);
   // The screen the assistant was opened from ("Ask Pantopus about your home"): sent with each message of this
   // visit, so "this" and "here" mean that place. The server reads it with that screen's own access checks.
   const contextRef = useRef<AIChatContext | null>(context);
@@ -114,15 +132,28 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     let cancelled = false;
     (async () => {
       try {
-        const { conversations } = await api.ai.getConversations();
+        if (businessId && !(await api.ai.supportsBusinessAsk())) {
+          if (!cancelled) setPlace({ state: 'unread', message: 'Asking inside a business isn’t available just now. Please try again later.' });
+          return;
+        }
+        const { conversations, business } = await api.ai.getConversations(businessId ? { business_id: businessId } : undefined);
+        if (businessId) {
+          if (cancelled) return;
+          if (business?.id !== businessId) throw new Error('Not this business');
+          setPlace({ state: 'open', business });
+        }
         const latest = conversations?.[0];
         if (!latest || cancelled || touchedRef.current) return;
-        const history = await api.ai.getConversationMessages(latest.id, aiCards());
-        if (cancelled || touchedRef.current) return;
+        const history = await api.ai.getConversationMessages(latest.id, businessId ? BUSINESS_CARDS : aiCards(), businessId);
+        if (cancelled || touchedRef.current || (businessId && history.business?.id !== businessId)) return;
         setConversationId(latest.id);
         setMessages(messagesFromHistory(history.messages || []));
-      } catch {
-        // Nothing to restore: the page starts empty.
+      } catch (err) {
+        // Nothing to restore: the page starts empty. Inside a business nothing can be asked until the server said for which.
+        if (!businessId || cancelled) return;
+        const { code, message } = (err ?? {}) as { code?: string; message?: string };
+        setPlace((now) => (code === 'BUSINESS_CLOSED' ? { state: 'closed', message: message || 'You can’t ask about this business any more.', again: now.state === 'open' }
+          : now.state === 'open' ? now : { state: 'unread', message: 'We couldn’t open this just now. Please try again.' }));
       } finally {
         if (!cancelled) setIsRestoring(false);
       }
@@ -130,13 +161,26 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [businessId, round]);
+
+  /** Read again whether and as whom they may ask in this business, after it was closed or couldn't be read. */
+  const openPlace = useCallback(() => {
+    if (!businessId) return;
+    touchedRef.current = false;
+    setError(null);
+    setMessages([]);
+    setConversationId(null);
+    setPlace({ state: 'reading' });
+    setIsRestoring(true);
+    setRound((n) => n + 1);
+  }, [businessId]);
 
   /**
    * Send a message to the AI agent and stream the response.
    */
   const sendMessage = useCallback(
     (text: string, coarseLocation?: { city?: string; state?: string }) => {
+      if (businessId && place.state !== 'open') return false;
       const guidance = clinicalDirectoryMessage(text);
       if (guidance) {
         setError(guidance);
@@ -175,24 +219,41 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
 
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
 
+      // Set once the server answered for anybody but this business: nothing of that answer is shown or kept.
+      let notHere = false;
       const handle = api.ai.streamChat(
         {
           message: text,
           conversationId: conversationId || undefined,
-          coarseLocation,
-          cards: aiCards(),
-          ...(contextRef.current ? { context: contextRef.current } : {}),
+          ...(businessId
+            ? { business_id: businessId, cards: BUSINESS_CARDS }
+            : { coarseLocation, cards: aiCards(), ...(contextRef.current ? { context: contextRef.current } : {}) }),
         },
         {
           onConversation: (data) => {
+            if (businessId) {
+              // An answer for anybody else is never shown here.
+              if (data.business?.id !== businessId) {
+                notHere = true;
+                handle.abort();
+                abortRef.current = null;
+                setIsStreaming(false);
+                setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+                setError('This business can’t be asked about right now. Please try again later.');
+                return;
+              }
+              setPlace({ state: 'open', business: data.business });
+            }
             setConversationId(data.conversationId);
           },
 
           onStatus: (data) => {
+            if (notHere) return;
             setStatusText(data.message || null);
           },
 
           onTextDelta: (delta) => {
+            if (notHere) return;
             setStatusText(null);
             streamTextRef.current += delta;
             const currentText = streamTextRef.current;
@@ -204,6 +265,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
           },
 
           onDraft: (data) => {
+            if (notHere) return;
             setStatusText(null);
             const draft: AIChatDraft = {
               type: data.type as AIChatDraft['type'],
@@ -221,7 +283,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
 
           // A button under this reply. It arrives after the words it belongs to.
           onLink: (data) => {
-            if (!data || typeof data.label !== 'string' || typeof data.url !== 'string') return;
+            if (notHere || !data || typeof data.label !== 'string' || typeof data.url !== 'string') return;
             const link = { label: data.label, url: data.url };
             setMessages((prev) =>
               prev.map((m) =>
@@ -231,9 +293,18 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
           },
 
           onError: (data) => {
-            setError(data.message || data.error);
+            if (notHere) return;
             setStatusText(null);
             setIsStreaming(false);
+            if (businessId && (data.error === 'BUSINESS_CLOSED' || data.error === 'OTHER_WORKSPACE')) {
+              // What was said may be more than they may see now.
+              abortRef.current = null;
+              setMessages([]);
+              setConversationId(null);
+              setPlace({ state: 'closed', message: data.message, again: true });
+              return;
+            }
+            setError(data.message || data.error);
           },
 
           onDone: () => {
@@ -247,7 +318,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
       abortRef.current = handle;
       return true;
     },
-    [conversationId]
+    [conversationId, businessId, place.state]
   );
 
   /**
@@ -269,7 +340,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
   }, []);
 
   /**
-   * "Delete conversation": every conversation the assistant keeps for this
+   * "Delete conversation": every conversation of their own the assistant keeps for this
    * person goes (DELETE /api/ai/conversations/:id), this one and any earlier
    * one (other visits, the apps), which the apps would otherwise show again.
    * Then the thread starts over. If something is left, the thread stays and
@@ -288,6 +359,13 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     const deleted = new Set<string>();
     const activeId = conversationId;
     try {
+      // Inside a business in one request: closed conversations there are never listed, and they go too.
+      if (businessId) {
+        await api.ai.deleteBusinessConversations(businessId);
+        startNewConversation();
+        setPlace((now) => (now.state === 'closed' ? { ...now, message: 'Your chats inside this business are deleted.' } : now));
+        return true;
+      }
       // Read oldest first across every page, keeping the displayed thread until it is the only one left.
       for (let round = 0; round < 20; round += 1) {
         const { conversations } = await api.ai.getConversations({ order: 'oldest' });
@@ -316,7 +394,7 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
         : "Couldn't delete the conversation. Try again.");
     }
     return false;
-  }, [conversationId, startNewConversation]);
+  }, [conversationId, businessId, startNewConversation]);
 
   /**
    * Open one of the person's conversations: it is continued by the next message, and its history shows.
@@ -332,10 +410,10 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
     setIsStreaming(false);
     setError(null);
     streamTextRef.current = '';
-    api.ai.getConversationMessages(id, aiCards())
+    api.ai.getConversationMessages(id, businessId ? BUSINESS_CARDS : aiCards(), businessId)
       .then((history) => setMessages((current) => (current.length ? current : messagesFromHistory(history.messages || []))))
       .catch(() => {});
-  }, []);
+  }, [businessId]);
 
   /**
    * Abort any in-flight stream.
@@ -350,6 +428,8 @@ export function useAIChat({ context = null }: { context?: AIChatContext | null }
   }, []);
 
   return {
+    place,
+    openPlace,
     messages,
     conversationId,
     isRestoring,

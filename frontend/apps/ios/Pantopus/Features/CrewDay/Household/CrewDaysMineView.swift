@@ -165,13 +165,26 @@ struct CrewDaysMineView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .fixedSize(horizontal: false, vertical: true)
             CrewDayWords(text: request.crew?.name ?? "Any local crew", isQuiet: true)
-            CrewDayChip(text: request.statusText, tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info")
-            if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
+            // Reserved: that is what stands, and the street's own words ask for a yes to a day.
+            if let reservation = request.reservation, reservation.isWaiting {
+                CrewDayWords(text: reservation.title)
+            } else {
+                CrewDayChip(
+                    text: request.statusText,
+                    tone: request.offer != nil ? "good" : request.status == "no_crew" ? "neutral" : "info"
+                )
+                if let note = request.answerNote, !note.isEmpty { CrewDayWords(text: note) }
+            }
             if let word = request.nextWord, !word.text.isEmpty { CrewDayWords(text: word.text, isQuiet: true) }
             // A server that has a page for it keeps every step there.
             if request.can != nil, request.offer == nil, request.status != "no_crew" {
                 let live = request.offers.filter { $0.status == "pending" }.count
-                if live > 0 {
+                if request.reservation?.isWaiting == true {
+                    GhostButton(title: "Open this request") { openRequest(request.id) }.accessibilityIdentifier("crewDay.request.open")
+                } else if let opened = request.openDaysTitle {
+                    PrimaryButton(title: opened) { openRequest(request.id) }
+                        .accessibilityIdentifier("crewDay.request.open")
+                } else if live > 0 {
                     PrimaryButton(title: live == 1 ? "See the offer" : "Compare \(live) offers") { openRequest(request.id) }
                         .accessibilityIdentifier("crewDay.request.open")
                 } else {

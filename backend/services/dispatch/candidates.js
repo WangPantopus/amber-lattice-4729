@@ -45,11 +45,14 @@ function distanceOf(metres) {
 
 const refOf = (row) => ({ id: row.business_user_id, name: row.name || row.username, username: row.username, avatar_url: row.profile_picture_url || null });
 
-/** Published businesses with a place within `miles` of the point, nearest first as the database lists them. */
-async function nearby({ lat, lon }, miles, limit = NEARBY_READ) {
+/**
+ * Published businesses with a place within `miles` of the point, nearest first as the database lists them, each by its nearest
+ * place. `mainOnly`: by their main place alone, so that those with only a branch here use up none of `limit`.
+ */
+async function nearby({ lat, lon }, miles, limit = NEARBY_READ, { mainOnly = false } = {}) {
   const { data, error } = await supabaseAdmin.rpc('find_businesses_nearby', {
     p_center_lat: lat, p_center_lon: lon, p_radius_meters: Math.round(miles * MILE), p_viewer_home_id: null,
-    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null,
+    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null, ...(mainOnly ? { p_main_only: true } : {}),
   });
   if (error) {
     logger.warn('dispatch.candidates_unread', { error: error.message });
@@ -196,10 +199,11 @@ async function lastPaid(userId, businessId, record) {
  * @param {boolean} args.licenseRequired
  * @param {string|null} [args.rebookBusinessId]  a business they asked to rebook: kept whatever its category, if eligible
  * @param {string[]|null} [args.only]     only these ids (to check a selection at route time); no limit on the count then
+ * @param {string} [args.cleaningPrompt]  the original task wording, independent of an edited question
  * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
  *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
  */
-async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [] }) {
+async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [], cleaningPrompt = words[0] }) {
   const trade = trades.tradeOf(category);
   if (!trade || trade.key === 'buy_item' || !Number.isFinite(home?.lat) || !Number.isFinite(home?.lon)) return { candidates: [], rebook: null };
   const wanted = only ? new Set(only.map((id) => String(id).toLowerCase())) : null;
@@ -217,14 +221,20 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const here = await workedHere(home.id, rows.filter((row) => paid.has(idOf(row))).map((row) => row.business_user_id), trade);
 
   // What a business says it does: its categories, its name and the start of its description.
-  const says = (row) => trades.businessDoes(trade.key, [...(row.categories || []), row.name, String(row.description || '').slice(0, 300)]);
+  const household = trade.key === 'cleaning' && trades.asksForHouseCleaning(cleaningPrompt);
   const far = (row) => Number(row.distance_meters) > RADIUS_MILES * MILE;
-  let matches = rows.map((row) => {
+  // Apply the same fit before ranking and on the selected-id recheck. Previous
+  // work alone isn't consent to rebook a specialist for a household clean.
+  let matches = rows.flatMap((row) => {
     const id = idOf(row);
-    const rebook = id === asked ? Boolean(paid.get(id)) : false;
-    return { row, id, paid: paid.get(id) || null, rebookAsked: rebook, fits: says(row) || here.has(id) };
-  // A business farther than the usual range is only there because they asked to rebook it (and have paid it before).
-  }).filter((entry) => entry.rebookAsked || (!far(entry.row) && (entry.fits || (wanted && !licenseRequired && entry.paid))));
+    const history = paid.get(id) || null;
+    const rebookAsked = id === asked && Boolean(history);
+    const listing = [...(row.categories || []), row.name, String(row.description || '').slice(0, 300)];
+    if (!rebookAsked && household && !trades.offersHouseCleaning(listing)) return [];
+    const fits = trades.businessDoes(trade.key, listing) || here.has(id);
+    if (!rebookAsked && (far(row) || !(fits || (wanted && !licenseRequired && history)))) return [];
+    return [{ row, id, paid: history, rebookAsked, fits }];
+  });
 
   // The licence: read for every match of a job that needs one (the nearest, to keep the work bounded), and for the
   // ones about to be shown otherwise (the badge).

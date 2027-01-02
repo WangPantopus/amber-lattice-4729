@@ -27,6 +27,8 @@ struct BusinessCatalogItemEditorView: View {
     let places: [Storefront.Place]
     let isSaving: Bool
     let errorMessage: String?
+    /// The count as the server has it now, after it refused a save over an older one.
+    var countNow: CatalogCountNow?
     /// Whose item it is: "Online booking" shows on a saved service (business Wave C, behind `public_scheduling`).
     var businessId: String?
     let isUploadingPhoto: Bool
@@ -49,6 +51,7 @@ struct BusinessCatalogItemEditorView: View {
         places: [Storefront.Place] = [],
         isSaving: Bool,
         errorMessage: String? = nil,
+        countNow: CatalogCountNow? = nil,
         businessId: String? = nil,
         offersOrdering: Bool = false,
         takesOrders: Bool = false,
@@ -63,6 +66,7 @@ struct BusinessCatalogItemEditorView: View {
         self.places = places
         self.isSaving = isSaving
         self.errorMessage = errorMessage
+        self.countNow = countNow
         self.businessId = businessId
         self.isUploadingPhoto = isUploadingPhoto
         self.onUploadPhoto = onUploadPhoto
@@ -112,6 +116,7 @@ struct BusinessCatalogItemEditorView: View {
                     .pantopusTextStyle(.small)
                     .foregroundStyle(Theme.Color.error)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s4)
                     .accessibilityIdentifier("businessCatalog.editor.error")
             }
             itemGroup
@@ -126,6 +131,11 @@ struct BusinessCatalogItemEditorView: View {
         .accessibilityIdentifier("businessCatalog.editor")
         .hasUnsavedChanges(draft != original)
         .onChange(of: listed) { _, listed in if let listed { show(listed) } }
+        .onChange(of: countNow) { _, now in
+            guard let now, case let .edit(row) = target, row.id == now.itemId else { return }
+            draft.saw(now)
+            original.saw(now)
+        }
         .sheet(isPresented: $showsBooking) {
             if let businessId, let bookableId {
                 ServiceBookingSheet(businessId: businessId, itemId: bookableId, serviceName: original.name) { showsBooking = false }
@@ -160,34 +170,6 @@ struct BusinessCatalogItemEditorView: View {
         var draft = item
         draft.keepSoldAt(among: places)
         return (draft, draft.soldAt?.isEmpty == true ? item : draft)
-    }
-
-    // MARK: - Online booking
-
-    /// A saved service, class or rental, with online booking in this build.
-    private var bookableId: String? {
-        guard LaunchFeatures.publicScheduling, businessId != nil, case let .edit(row) = target,
-              [.service, .classSession, .rental].contains(original.kind) else { return nil }
-        return row.id
-    }
-
-    private var bookingGroup: some View {
-        FormFieldGroup("Online booking") {
-            Button { showsBooking = true } label: {
-                HStack {
-                    Text("Let customers pick a time")
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer(minLength: Spacing.s2)
-                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .pointerRowHover(outset: Spacing.s2)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("businessCatalog.editor.booking")
-        }
     }
 
     // MARK: - Groups
@@ -300,14 +282,17 @@ struct BusinessCatalogItemEditorView: View {
                 if let till {
                     fieldLabel("\(till): what's left is counted there.")
                 } else {
-                    PantopusTextField(
-                        "How many are left (optional)",
-                        text: $draft.stock,
-                        placeholder: "Leave empty if you don't count",
-                        state: draft.stockError.map { .error($0) } ?? .default,
-                        keyboardType: .numberPad,
-                        identifier: "businessCatalog.editor.stock"
-                    )
+                    if draft.countedGroup == nil {
+                        PantopusTextField(
+                            "How many are left (optional)",
+                            text: $draft.stock,
+                            placeholder: "Leave empty if you don't count",
+                            state: draft.stockError.map { .error($0) } ?? .default,
+                            keyboardType: .numberPad,
+                            identifier: "businessCatalog.editor.stock"
+                        )
+                    }
+                    CatalogSizeCountsSection(draft: $draft)
                     PantopusTextField(
                         "Minutes to make it (optional)",
                         text: $draft.prepMinutes,
@@ -316,7 +301,7 @@ struct BusinessCatalogItemEditorView: View {
                         keyboardType: .numberPad,
                         identifier: "businessCatalog.editor.prep"
                     )
-                    CatalogOptionsEditor(groups: $draft.options)
+                    CatalogOptionsEditor(groups: $draft.options, counted: draft.countedGroup?.id)
                 }
             }
         }
@@ -349,6 +334,36 @@ struct BusinessCatalogItemEditorView: View {
                 isOn: $draft.isDraft,
                 identifier: "businessCatalog.editor.draft"
             )
+        }
+    }
+}
+
+extension BusinessCatalogItemEditorView {
+    // MARK: - Online booking
+
+    /// A saved service, class or rental, with online booking in this build.
+    private var bookableId: String? {
+        guard LaunchFeatures.publicScheduling, businessId != nil, case let .edit(row) = target,
+              [.service, .classSession, .rental].contains(original.kind) else { return nil }
+        return row.id
+    }
+
+    private var bookingGroup: some View {
+        FormFieldGroup("Online booking") {
+            Button { showsBooking = true } label: {
+                HStack {
+                    Text("Let customers pick a time")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appText)
+                    Spacer(minLength: Spacing.s2)
+                    Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("businessCatalog.editor.booking")
         }
     }
 }

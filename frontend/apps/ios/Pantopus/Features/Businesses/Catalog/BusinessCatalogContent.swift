@@ -108,6 +108,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let inStock: Bool
     /// How many are left, when someone counts.
     public let stockQuantity: Int?
+    /// Only when each size is counted.
+    public let optionCounts: CatalogOptionCounts?
     public let prepMinutes: Int?
     /// Its choices: sizes, milks, extras.
     public let modifiers: [StorefrontModifierGroupDTO]
@@ -119,6 +121,8 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
     public let soldAt: [String]
     /// Offered as one batch, open or over.
     public let batch: ItemBatchDTO?
+    /// Its count is old, or nobody has said when it was made; nil for one to go by, and for a register's.
+    public let countAsk: CountAsk?
 
     public init(
         id: String,
@@ -144,8 +148,12 @@ public struct BusinessCatalogItemRow: Sendable, Hashable, Identifiable {
         imageUrl: String? = nil,
         imageFileId: String? = nil,
         soldAt: [String] = [],
-        batch: ItemBatchDTO? = nil
+        batch: ItemBatchDTO? = nil,
+        countAsk: CountAsk? = nil,
+        optionCounts: CatalogOptionCounts? = nil
     ) {
+        self.optionCounts = optionCounts
+        self.countAsk = countAsk
         self.soldAt = soldAt
         self.batch = batch
         self.imageUrl = imageUrl
@@ -225,7 +233,9 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
     /// How many are left, as typed; empty when nobody counts.
     public var stock = ""
     /// What `stock` was when the editor opened: only a change is sent.
-    private var seededStock = ""
+    var seededStock = ""
+    /// A count for each size, instead of the one count.
+    var sizes = CatalogSizesDraft()
     /// How long one takes to make, in minutes, as typed; empty for the business's usual time.
     public var prepMinutes = ""
     /// Its choices: sizes, milks, extras.
@@ -284,6 +294,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         isOrderable = row.isOrderable
         stock = row.stockQuantity.map(String.init) ?? ""
         seededStock = stock
+        sizes = CatalogSizesDraft(row: row)
         prepMinutes = row.prepMinutes.map(String.init) ?? ""
         seededPrep = prepMinutes
         options = row.modifiers.map(CatalogOptionGroupDraft.init)
@@ -303,6 +314,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         stock = ""
         // Nothing of it is on the new item yet, so all of it is sent.
         seededStock = ""
+        sizes = CatalogSizesDraft()
         seededPrep = ""
         seededOptions = []
         seededImageUrl = nil
@@ -339,7 +351,7 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
 
     public var stockError: String? {
         let typed = stock.trimmingCharacters(in: .whitespaces)
-        guard canBeOrdered, isOrderable, !typed.isEmpty else { return nil }
+        guard canBeOrdered, isOrderable, countedGroup == nil, !typed.isEmpty else { return nil }
         guard let count = Int(typed), (0...100_000).contains(count) else { return "Enter a whole number, or leave it empty." }
         return nil
     }
@@ -356,22 +368,24 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
         guard hasOnePrice else {
             return "To order it for pickup, give it one price of at least $0.50."
         }
-        return stockError ?? prepError ?? CatalogOptionGroupDraft.problem(in: options)
+        return stockError ?? prepError ?? CatalogOptionGroupDraft.problem(in: options) ?? sizeError
     }
 
     private var ordering: BusinessCatalogItemRequest.Ordering? {
         guard offersOrdering else { return nil }
         let typed = stock.trimmingCharacters(in: .whitespaces)
-        let count: BusinessCatalogItemRequest.Ordering.Stock = typed == seededStock ? .unchanged
-            : Int(typed).map { .counted($0) } ?? .notCounted
         let orderable = canBeOrdered && isOrderable && !waitsForPrice
+        // Counted by size, the total is the server's: nothing of the one count goes along.
+        let count: BusinessCatalogItemRequest.Ordering.Stock = countedGroup != nil || typed == seededStock ? .unchanged
+            : Int(typed).map { .counted($0) } ?? .notCounted
         // Only a change is sent.
         let changed = options != seededOptions || prepMinutes != seededPrep
         let making = orderable && changed ? BusinessCatalogItemRequest.Ordering.Making(
             prepMinutes: Int(prepMinutes.trimmingCharacters(in: .whitespaces)),
             modifiers: options.compactMap(\.asGroup)
         ) : nil
-        return .init(isOrderable: orderable, stock: count, making: making)
+        let each = orderable ? sizesToSend : .unchanged
+        return .init(isOrderable: orderable, stock: count, seen: Int(seededStock), making: making, sizes: each)
     }
 
     public var isValid: Bool {
@@ -437,45 +451,6 @@ public struct BusinessCatalogItemDraft: Sendable, Hashable {
             photo: photo,
             soldAt: soldAt == seededSoldAt ? nil : soldAt ?? []
         )
-    }
-}
-
-/// A catalog price as the owner types it: dollars, saved as cents. Shared by the catalog editor and the
-/// claim flow's starter services, so both read "15" or "15.50" the same way.
-public enum CatalogPrice {
-    /// The most a price may be: the `price_cents` column is a PostgreSQL integer.
-    static let maxCents = Int(Int32.max)
-
-    /// `1500` → `"15"`, `1550` → `"15.50"`: what the owner sees in the box.
-    public static func dollarsText(_ cents: Int) -> String {
-        cents % 100 == 0
-            ? String(cents / 100)
-            : String(format: "%d.%02d", cents / 100, cents % 100)
-    }
-
-    /// `"15"`, `"$15.50"` or `"1,200"` → cents; nil when empty or not an amount.
-    public static func cents(_ typed: String) -> Int? {
-        var cleaned = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.hasPrefix("$") { cleaned = String(cleaned.dropFirst()).trimmingCharacters(in: .whitespaces) }
-        let pattern = #"^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)?(?:\.[0-9]{1,2})?$"#
-        guard !cleaned.isEmpty, cleaned != ".", cleaned.range(of: pattern, options: .regularExpression) != nil
-        else { return nil }
-        let parts = cleaned.replacingOccurrences(of: ",", with: "").split(separator: ".", omittingEmptySubsequences: false)
-        let wholeText = parts.first.map(String.init) ?? ""
-        guard wholeText.count <= 8 else { return nil }
-        let dollars = Int(wholeText.isEmpty ? "0" : wholeText) ?? 0
-        let fraction = parts.count == 2 ? String(parts[1]) : ""
-        let cents = dollars * 100 + (Int(fraction.padding(toLength: 2, withPad: "0", startingAt: 0)) ?? 0)
-        return cents <= maxCents ? cents : nil
-    }
-
-    /// The sentence a price box shows when what's typed isn't an amount; nil when it's empty or fine.
-    static func error(_ typed: String, label: String) -> String? {
-        guard !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        guard cents(typed) == nil else { return nil }
-        return label == "price"
-            ? "Enter the price in dollars, like 15 or 15.50."
-            : "Enter the \(label) in dollars, like 20 or 20.50."
     }
 }
 

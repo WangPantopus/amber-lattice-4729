@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -2102,6 +2103,47 @@ private fun PricingPart(
             fieldTestTag = "listingCompose_priceAmount",
         )
         state.leaves?.let { DealNote(it.line, Modifier.alpha(if (it.settled) 1f else OLDER_SUM).testTag("listingCompose.leaves")) }
+    }
+    if (vm.isEditMode && state.form.asksTrades && !state.isPrivate) TradesPart(state.form, vm)
+}
+
+/** "Open to trades", and what they would like, on Edit listing. */
+@Composable
+private fun TradesPart(
+    form: ListingComposeFormState,
+    vm: ListingComposeWizardViewModel,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.appSurface)
+                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                .toggleable(value = form.openToTrades, role = Role.Switch, onValueChange = vm::setOpenToTrades)
+                .padding(Spacing.s4)
+                .testTag("listingCompose_openToTrades"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+            Text("Open to trades", style = PantopusTextStyle.body, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+            Text(
+                "People can offer you something of theirs instead of money. You always choose.",
+                style = PantopusTextStyle.caption,
+                color = PantopusColors.appTextSecondary,
+            )
+        }
+        TogglePill(isOn = form.openToTrades)
+    }
+    if (form.openToTrades) {
+        PantopusTextField(
+            label = "What would you like? (optional)",
+            value = form.tradeWish,
+            onValueChange = vm::setTradeWish,
+            placeholder = "A sturdy stool, plants, kitchen things",
+            fieldTestTag = "listingCompose_tradePreferences",
+        )
     }
 }
 

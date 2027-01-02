@@ -127,6 +127,7 @@ fun BusinessCatalogScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val isMutating by viewModel.isMutating.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val countNow by viewModel.countNow.collectAsStateWithLifecycle()
     val access by viewModel.access.collectAsStateWithLifecycle()
     // A check too slow to go unnoticed counts as no access: its controls go, and the notice says why.
     val isSlowCheck = rememberSlowAccessCheck(access.isChecking)
@@ -156,6 +157,7 @@ fun BusinessCatalogScreen(
     }
     var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
+    var restocking by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var showsBooking by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var droppingReview by remember { mutableStateOf(false) }
@@ -240,6 +242,8 @@ fun BusinessCatalogScreen(
                     isEditing = target is CatalogEditorTarget.Edit,
                     categories = state.categoryRows,
                     isSaving = isMutating,
+                    countNow = countNow?.takeIf { it.itemId == (target as? CatalogEditorTarget.Edit)?.row?.id },
+                    onCountTaken = viewModel::countTaken,
                     onClose = closeSubview,
                     onSave = { draft ->
                         when (target) {
@@ -293,6 +297,18 @@ fun BusinessCatalogScreen(
                             connected = posUi.connected,
                             stockWorking = stockWorking,
                             onSetInStock = viewModel::setInStock,
+                            onCountSize = viewModel::countSize,
+                            onRestock = { restocking = it },
+                            editsItems = canEditItems,
+                            counts =
+                                OldCountActions(
+                                    waits = commerce?.autoAcceptPrepaid == true && commerce?.prepaidEnabled == true,
+                                    onKeep = viewModel::keepCounts,
+                                    // Counted by size, its numbers are changed in the item.
+                                    onChange =
+                                        ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Edit(row) })
+                                            .takeIf { canEditItems },
+                                ).takeIf { commerce?.orderingEnabled == true },
                         ).takeIf { (importing.available || commerce != null) && access.canSetStock && !isSlowCheck },
                     onRetry = viewModel::refresh,
                     more =
@@ -322,6 +338,14 @@ fun BusinessCatalogScreen(
                 toast = it,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp),
             )
+        }
+    }
+
+    restocking?.let { row ->
+        row.optionCounts?.let { counts ->
+            CatalogSizeRestockDialog(row.name, counts, onDismiss = { restocking = null }) { sizes, done ->
+                viewModel.restock(row.id, counts.groupId, sizes, done)
+            }
         }
     }
 
@@ -577,7 +601,13 @@ private fun CatalogList(
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
-        if (!isArchive) storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+        if (!isArchive) {
+            storefront?.let { item(key = "storefront") { CatalogStorefrontHead(it) } }
+            storefront?.counts?.let { counts ->
+                val asked = items.filter { it.countIsAsked(counts.waits) }
+                if (asked.isNotEmpty()) item(key = "oldCounts") { BusinessCatalogOldCounts(asked, counts, storefront.stockWorking) }
+            }
+        }
         item(key = "filters") { BusinessCatalogFilterBar(filter, more.onFilter, source.size, categories) }
         when {
             isArchive && more.archived is BusinessCatalogArchive.Loading -> item(key = "loading") { CatalogLoadingRows() }

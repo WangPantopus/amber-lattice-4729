@@ -14,11 +14,13 @@ import { useRouter } from 'next/navigation';
 import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
 import EndTask from './EndTask';
 import NewTime from './NewTime';
+import TaskCases from './TaskCases';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
+import SaveTaskToHome from './SaveTaskToHome';
 import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
 import NoShowModal from './NoShowModal';
@@ -39,9 +41,13 @@ interface CompletionGigData extends WorkerAcknowledgement {
   worker_completed_at?: string | null;
   owner_confirmed_at?: string | null;
   confirm_note?: string | null;
+  /** Pantopus booked the helper by itself: what each of the two reads about it. */
+  automatic_booking?: api.deals.AutomaticBooking | null;
   completion_problem_at?: string | null;
   /** Ending it by agreement, once work has started. */
   ending?: api.gigs.GigEnding | null;
+  /** Something went wrong, and support looks at it. */
+  support_cases?: api.gigs.TaskCases | null;
   /** A new time that was suggested, or the way to suggest one, before the start. */
   new_time?: api.gigs.GigNewTime | null;
   [key: string]: unknown;
@@ -103,9 +109,13 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const acceptedBy = gig?.accepted_by ?? null;
   const completionPhotos = gig.completion_photos ?? [];
   const completionChecklist = gig.completion_checklist ?? [];
+  const booking = gig.automatic_booking ?? null;
+  /** Not yet: the server says from when. */
+  const startsLater = Date.parse(booking?.start_from ?? '') > Date.now();
   const iAmWorkerAssigned = isWorker && isAssigned;
   const iAmWorkerInProgress = isWorker && isInProgress;
   const iAmWorkerCompleted = isWorker && isCompleted;
+  const isDelivery = gig.task_archetype === 'delivery_errand' || Boolean(gig.pickup_address && gig.dropoff_address);
   const workerBlockedByPaymentAuth = iAmWorkerAssigned && isPaidGig && paymentLifecycleStatus !== 'authorized';
 
   const [stopAction, setStopAction] = useState<GigStopAction | null>(null);
@@ -229,7 +239,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
   const openCancelModal = () => {
     // Work has started: it ends by agreement, on its own card.
     if (gig?.ending) { setEndingAsked((n) => n + 1); return; }
-    if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : 'cancel');
+    // A helper whom Pantopus booked can't make it: "cancel" would count as the poster's.
+    if (canCancel) setStopAction(isOwner && gigStatus === 'open' ? 'close' : !isOwner && booking?.cancel ? 'worker_release' : 'cancel');
   };
 
   const handleReportNoShow = async () => {
@@ -431,7 +442,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             >
               Edit this task
             </button>}
-            {launchFeatures.openGigs && isAssigned && (
+            {/* On the card of an automatic booking it is "Cancel this booking". */}
+            {launchFeatures.openGigs && isAssigned && !booking?.cancel && (
               <button
                 onClick={handleReopenBidding}
                 className="w-full bg-app-surface text-amber-700 py-2 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
@@ -464,6 +476,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* While one waits for its answer it stands at the top of the page. */}
       {(isOwner || isWorker) && gig?.new_time && gig.new_time.state !== 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={onStatusChange} />}
       {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
+      {/* Finished work that waits for its poster has "Report a problem" below: it opens the same case. */}
+      {(isOwner || isWorker) && gig?.support_cases && <TaskCases gigId={gigId} cases={gig.support_cases} delivery={isDelivery} onChanged={onStatusChange}
+        canOpen={!(isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !gig?.owner_confirmed_at)} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
@@ -518,9 +533,18 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             {/* An instant-accept task goes to the first helper who accepts; nobody selected them. */}
             {gigStatus === 'cancelled' ? 'This task was called off. There is nothing left to do.'
               : gig?.owner_confirmed_at ? 'The poster confirmed your work.'
-                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : 'The poster picked you.'} ${isCompleted
+                : `${gig?.engagement_mode === 'instant_accept' ? 'You accepted this task.' : booking ? '' : 'The poster picked you.'} ${isCompleted
                   ? 'You marked it as done, and the poster confirms it next.' : 'Coordinate timing and complete the task.'}`}
           </p>
+          {isDelivery && (iAmWorkerAssigned || iAmWorkerInProgress) && (
+            <details className="mb-4 rounded-lg bg-app-surface p-3 text-sm text-app-text">
+              <summary className="cursor-pointer font-semibold">Trouble with pickup or drop-off?</summary>
+              <p className="mt-2">If the item is wrong or damaged, ask the poster before taking it.</p>
+              <p className="mt-2">If nobody answers, keep the item safe. Only leave it where the poster agreed.
+                Message the poster before changing the plan. Mark the task done only after drop-off.</p>
+              <p className="mt-2">Leave right away if you feel unsafe.</p>
+            </details>
+          )}
           <div className="flex gap-2">
             <button
               onClick={onOpenChat}
@@ -528,7 +552,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
             >
               Message the poster
             </button>
-            {iAmWorkerAssigned ? (
+            {iAmWorkerAssigned && !startsLater ? (
               <button
                 onClick={() => {
                   if (workerBlockedByPaymentAuth) return;
@@ -566,10 +590,10 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               Waiting for requester payment authorization before you can start.
             </p>
           )}
-          {iAmWorkerAssigned && <button type="button" onClick={() => setStopAction('worker_release')}
+          {iAmWorkerAssigned && !booking?.cancel && <button type="button" onClick={() => setStopAction('worker_release')}
             className="w-full mt-3 text-sm text-amber-700 hover:underline">Can’t make it? Leave assignment</button>}
           {/* Worker cancel option */}
-          {(gig?.ending ? canSuggestEnding : iAmWorkerAssigned || iAmWorkerInProgress) && (
+          {(gig?.ending ? canSuggestEnding : (iAmWorkerAssigned && !booking?.cancel) || iAmWorkerInProgress) && (
             <button
               onClick={openCancelModal}
               className="w-full mt-3 text-sm text-red-600 hover:text-red-800 hover:underline"
@@ -589,6 +613,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
+      {/* The poster's own choice: the finished task in their home's record. */}
+      {isOwner && !asBusiness && isCompleted && Boolean(gig?.owner_confirmed_at) && <SaveTaskToHome key={`${currentUserId}:${gigId}`} gigId={gigId} />}
       {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}
 
       {/* Not open notice */}
@@ -643,7 +669,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                 <p className="text-xs text-blue-700">
-                  Photos and a note help the poster confirm faster. If they don’t answer or report a problem within three days, your work counts as confirmed.
+                  {/* For an automatic booking that depends on whether they have opened it: the server says what counts. */}
+                  Photos and a note help the poster confirm faster.{booking ? '' : ' If they don’t answer or report a problem within three days, your work counts as confirmed.'}
                 </p>
               </div>
             </div>

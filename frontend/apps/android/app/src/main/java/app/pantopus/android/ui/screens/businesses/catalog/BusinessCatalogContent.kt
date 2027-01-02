@@ -5,6 +5,8 @@ package app.pantopus.android.ui.screens.businesses.catalog
 import app.pantopus.android.core.search.TypedWords
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedItemDto
+import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizesToSend
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontPlace
@@ -93,6 +95,8 @@ data class BusinessCatalogItemRow(
     val inStock: Boolean = true,
     /** How many are left, while the business counts them. */
     val stockLeft: Int? = null,
+    /** Only when each size is counted. */
+    val optionCounts: CatalogOptionCountsDto? = null,
     /** The POS that keeps it in step (`square`, `shopify`, `stripe_products`). */
     val syncedBy: String? = null,
     val imageUrl: String? = null,
@@ -104,6 +108,8 @@ data class BusinessCatalogItemRow(
     val soldAt: List<String> = emptyList(),
     /** Offered as one batch, open or over. */
     val batch: ItemBatchDto? = null,
+    /** Its count is old, or nobody has said when it was made; null for one to go by, and for a register's. */
+    val countAsk: CountAsk? = null,
 ) {
     /** Online booking is for services, classes and rentals that are on the page. */
     val canBeBooked: Boolean
@@ -163,6 +169,8 @@ data class BusinessCatalogItemDraft(
     val stockLeft: String = "",
     /** What the form opened with: a count nobody touched isn't sent, so it never undoes what sold meanwhile. */
     val stockWas: String = "",
+    /** A count for each size, instead of the one count. */
+    val counting: CatalogSizesDraft = CatalogSizesDraft(),
     /** Its photo, already uploaded; null for none. [imageWas] is the one the item came with: only a change is sent. */
     val imageUrl: String? = null,
     val imageFileId: String? = null,
@@ -198,7 +206,7 @@ data class BusinessCatalogItemDraft(
                 .takeIf { isNew && orderable == true && isBought && !canBeOrdered && (orderableByHand || hasOrderingDetails) }
 
     val stockError: String?
-        get() = if (orderable == true && canBeOrdered) wholeNumberError(stockLeft) else null
+        get() = if (orderable == true && canBeOrdered && countedGroup == null) wholeNumberError(stockLeft) else null
 
     val prepError: String?
         get() {
@@ -234,7 +242,8 @@ data class BusinessCatalogItemDraft(
             if (name.isBlank()) {
                 "Name is required"
             } else {
-                priceError ?: maxPriceError ?: durationError ?: orderingError ?: stockError ?: prepError ?: optionsError ?: soldAtError
+                priceError ?: maxPriceError ?: durationError ?: orderingError ?: stockError ?: prepError ?: optionsError ?: sizeError
+                    ?: soldAtError
             }
 
     val isValid: Boolean get() = validationError == null
@@ -275,7 +284,10 @@ data class BusinessCatalogItemDraft(
             categoryId = categoryId,
             isOrderable = orderable?.let { it && canBeOrdered },
             stockQuantity = stockLeft.trim().toIntOrNull()?.takeIf { orderable == true && canBeOrdered },
-            sendsStock = orderable != null && stockLeft.trim() != stockWas.trim(),
+            // Counted by size, the total is the server's: nothing of the one count goes along.
+            sendsStock = orderable != null && countedGroup == null && stockLeft.trim() != stockWas.trim(),
+            sizes = if (orderable == true && canBeOrdered) sizesToSend else CatalogSizesToSend.Unchanged,
+            seenQuantity = stockWas.trim().toIntOrNull(),
             imageUrl = imageUrl,
             imageFileId = imageFileId.takeIf { imageUrl != null },
             sendsPhoto = imageUrl != imageWas,
@@ -303,6 +315,7 @@ data class BusinessCatalogItemDraft(
                 orderable = row.orderable,
                 stockLeft = row.stockLeft?.toString().orEmpty(),
                 stockWas = row.stockLeft?.toString().orEmpty(),
+                counting = CatalogSizesDraft.from(row),
                 imageUrl = row.imageUrl,
                 imageFileId = row.imageFileId,
                 imageWas = row.imageUrl,
@@ -321,6 +334,7 @@ data class BusinessCatalogItemDraft(
                 isFeatured = false,
                 stockLeft = "",
                 stockWas = "",
+                counting = CatalogSizesDraft(),
                 imageWas = null,
                 prepWas = "",
                 optionsWas = emptyList(),
@@ -459,6 +473,7 @@ internal fun BusinessCatalogManagedItemDto.asRow(): BusinessCatalogItemRow =
         orderable = isOrderable,
         inStock = inStock != false,
         stockLeft = stockQuantity.takeIf { trackInventory == true },
+        optionCounts = optionCounts,
         syncedBy = externalProvider,
         imageUrl = imageUrl,
         imageFileId = imageFileId,
@@ -466,4 +481,10 @@ internal fun BusinessCatalogManagedItemDto.asRow(): BusinessCatalogItemRow =
         options = modifiers.orEmpty(),
         soldAt = soldAt.orEmpty(),
         batch = batch,
+        countAsk =
+            when {
+                oldCount?.byHand == true -> CountAsk.Old(details?.countedAt)
+                countUndated == true -> CountAsk.Undated
+                else -> null
+            },
     )

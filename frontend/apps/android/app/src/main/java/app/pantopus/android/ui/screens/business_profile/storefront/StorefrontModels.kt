@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
+import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -34,8 +35,12 @@ data class StorefrontItem(
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
     val stockUnsure: Boolean = false,
+    /** Where orders are accepted right away, one with this waits for the shop. */
+    val looksFirst: Boolean = false,
     /** Its pickup window and last moment to order, where it is offered as a batch. */
     val batch: ItemBatchDto? = null,
+    /** What it costs brought, and when it can come first; null unless the shop brings it. */
+    val delivery: ItemDeliveryDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -44,6 +49,9 @@ data class StorefrontItem(
 
     /** Its link opens its sheet: it can be had, or it is a batch, whose sheet says why it can't. */
     val opensByLink: Boolean get() = canAdd || (orderable && batch != null)
+
+    /** Its delivery as its page says it: nothing while the shop takes no orders ([paused]), or while this can't be had. */
+    fun shownDelivery(paused: Boolean): ItemDeliveryDto? = delivery.takeIf { !paused && orderable && whyNot == null }
 
     /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
     val whyNot: String?
@@ -162,7 +170,9 @@ data class StorefrontItem(
             onlyAt = onlyAt,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
+            looksFirst = dto.looksFirst == true,
             batch = dto.batch,
+            delivery = dto.delivery,
         )
     }
 }
@@ -170,6 +180,8 @@ data class StorefrontItem(
 /** What a link, a coupon, a Moment or "Order again" opened a business's page for. */
 data class StorefrontOpening(
     val itemId: String? = null,
+    /** The public pickup location named by the search result. */
+    val searchPlaceId: String? = null,
     /** Saved opened it at [itemId]: that is marked in its place, and nothing opens over the page. */
     val marksItem: Boolean = false,
     /** Straight to the bag; to the menu while there is nothing in it. */
@@ -202,6 +214,10 @@ data class StorefrontContent(
 
     fun item(id: String?): StorefrontItem? = id?.let { wanted -> items.firstOrNull { it.id == wanted } }
 
+    /** Something on the menu has a pickup time of its own and can be ordered for it, whether the shop is open or not. */
+    private val batchOpen: Boolean
+        get() = (commerce.prepaidAvailable || commerce.payAtPickupAvailable) && items.any { it.batch != null && it.canAdd }
+
     /** Why nothing can be ordered at this moment, in plain words; null while it can. */
     val closedText: String?
         get() =
@@ -210,7 +226,11 @@ data class StorefrontContent(
                 commerce.pausedUntil != null ->
                     clockWords(commerce.pausedUntil)?.let { "Not taking orders right now — back at $it." }
                         ?: "Not taking orders right now."
+                places.places.size > 1 && (commerce.prepaidAvailable || commerce.payAtPickupAvailable) &&
+                    places.places.any { places.openNow[it.id] != commerce.openForOrdersNow } ->
+                    "Pickup hours vary by location. Check your pickup location in the bag."
                 !commerce.openForOrdersNow && commerce.scheduledPickupEnabled == true -> "Closed right now. You can still order for later."
+                !commerce.openForOrdersNow && batchOpen -> "Closed right now. You can still order what shows a pickup time."
                 !commerce.openForOrdersNow -> "Closed for pickup orders right now. You can still fill your bag."
                 else -> null
             }

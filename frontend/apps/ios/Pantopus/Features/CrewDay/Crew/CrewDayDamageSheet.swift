@@ -18,7 +18,7 @@ struct CrewDayDamageSheet: View {
     init(page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
         self.page = page
         self.model = model
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8) { await model.heardNo($0) })
     }
 
     var body: some View {
@@ -26,8 +26,8 @@ struct CrewDayDamageSheet: View {
         CrewDaySheet(
             title: "Damage already here",
             line: "Note it before you go on. The household can read it.",
-            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
-            isBusy: model.busy != nil || tray.isBusy,
+            holdsWork: !words.isEmpty || !tray.isEmpty,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

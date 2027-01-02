@@ -40,14 +40,21 @@ function payoutText(p, timeZone = 'UTC') {
   const state = payoutState(p);
   if (state === 'refunded') return 'Refunded in full; nothing is paid out.';
   if (state === 'disputed') return 'Held while the customer\'s bank reviews a dispute.';
+  if (p.amount_to_payee === 0 && shared.taxHeld(p) > 0) {
+    const { pantopusFee, cardFee } = figures(p);
+    return pantopusFee + cardFee > 0 ? 'Nothing to pay out: sales tax, which Pantopus sends in, and fees take what is left of this payment.'
+      : 'Nothing to pay out: what is left of this payment is sales tax, which Pantopus sends in.';
+  }
   if (state === 'paid_out') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
   }
   // Released, and still in its wallet (businessStatement.markInWallet).
   if (p.in_wallet) return 'On its way to your payout account.';
-  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
-  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
+  if (p.payout_after === 'infinity' || p.payout_after === Infinity) {
+    // The delivery sets the earliest payout date. A visit without a date waits for a new booking.
+    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : 'Held until a new visit is booked.';
+  }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';
@@ -58,17 +65,22 @@ function figures(p) {
   const full = p.payment_status === 'refunded_full';
   const tip = p.tip_cents || 0;
   const tax = Number(p.metadata?.tax_cents || 0);
+  const { total: sent, itemCharges: charges } = shared.orderFulfillment(p);
   const refunded = p.refunded_amount || 0;
   const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
   const cardFee = businessCardFee(p);
-  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee;
-  return { subtotal: p.amount_total - tip - tax, tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
+  // Sales tax that Pantopus collects and sends in is not the business's.
+  const taxHeld = shared.taxHeld(p);
+  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee - taxHeld;
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, share };
 }
 
 function lines(p) {
   const f = figures(p);
   const out = [{ key: 'subtotal', label: 'Subtotal', cents: f.subtotal, text: shared.money(f.subtotal) }];
-  if (f.tax) out.push({ key: 'tax', label: 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
+  if (f.sentFee) out.push({ key: 'fulfillment_fee', label: p.metadata.fulfillment_mode === 'shipping' ? 'Shipping' : 'Delivery', cents: f.sentFee, text: shared.money(f.sentFee) });
+  if (f.charges) out.push({ key: 'item_charges', label: 'Big item charges', cents: f.charges, text: shared.money(f.charges) });
+  if (f.tax) out.push({ key: 'tax', label: f.taxHeld || p.metadata?.tax_collected_by === 'pantopus' ? 'Sales tax' : 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
   if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
   out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
   if (f.refunded) out.push({ key: 'refunded', label: 'Refunded', cents: -f.refunded, text: `−${shared.money(f.refunded)}` });
@@ -78,6 +90,7 @@ function lines(p) {
     const tipOnly = p.metadata?.card_fee_by !== 'business';
     out.push({ key: 'card_fee', label: tipOnly ? 'Card fee on the tip' : 'Card fee', cents: -f.cardFee, text: `−${shared.money(f.cardFee)}` });
   }
+  if (f.taxHeld) out.push({ key: 'tax_held', label: 'Sales tax Pantopus sends in', cents: -f.taxHeld, text: `−${shared.money(f.taxHeld)}` });
   out.push({ key: 'yours', label: 'Yours', cents: f.share, text: shared.money(f.share) });
   return out;
 }

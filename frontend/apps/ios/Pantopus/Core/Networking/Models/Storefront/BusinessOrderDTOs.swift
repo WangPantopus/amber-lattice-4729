@@ -35,6 +35,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let returnedNote: String?
     /// Until when it can't be handed over, after five wrong codes.
     public let pickupCodeLockedUntil: String?
+    /// It goes out to a car; nil for one picked up inside.
+    public let carSide: TicketCarSideDTO?
 
     public enum Action: String, Sendable, Hashable {
         case accept, decline, preparing, ready, completed, cancel, refund
@@ -43,6 +45,13 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case recordPayment = "record_payment"
         case removePayment = "remove_payment"
         case handOver = "hand_over"
+        // One the shop brings.
+        case deliveryLeave = "delivery_leave"
+        case deliveryHandOn = "delivery_hand_on"
+        case deliveryDone = "delivery_done"
+        case deliveryBack = "delivery_back"
+        case deliveryCollected = "delivery_collected"
+        case deliveryLeaveOut = "delivery_leave_out"
     }
 
     public func allows(_ action: Action) -> Bool {
@@ -101,9 +110,11 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         public let provider: String
         public let externalOrderId: String?
         public let error: String?
+        /// The order ended, and somebody has to cancel it in the register too.
+        public let todo: String?
 
         private enum CodingKeys: String, CodingKey {
-            case provider, error
+            case provider, error, todo
             case externalOrderId = "external_order_id"
         }
     }
@@ -121,6 +132,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case refundAsk = "refund_ask"
         case returnedNote = "returned_note"
         case pickupCodeLockedUntil = "pickup_code_locked_until"
+        case carSide = "car_side"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -138,6 +150,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
         pickupCodeLockedUntil = c.lenient(String.self, forKey: .pickupCodeLockedUntil)
+        carSide = c.lenient(TicketCarSideDTO.self, forKey: .carSide)
     }
 }
 
@@ -148,6 +161,8 @@ public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case scheduled
     case inProgress = "in_progress"
     case ready
+    /// Left the shop to be brought, or came back from it.
+    case onTheWay = "on_the_way"
     case completed
     /// What waits for the shop's answer about money, whatever stage the order is in (`order_help`).
     case refundAsks = "refund_asks"
@@ -164,6 +179,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
     public let counts: Counts?
     public let nextCursor: String?
     public let settings: CommerceSettingsDTO?
+    public let serverTime: String?
 
     public struct Counts: Decodable, Sendable, Hashable {
         public let placed: Int
@@ -194,6 +210,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         case orders, counts
         case nextCursor = "next_cursor"
         case settings = "commerce_settings"
+        case serverTime = "server_time"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -202,6 +219,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         counts = c.lenient(Counts.self, forKey: .counts)
         nextCursor = c.lenient(String.self, forKey: .nextCursor)
         settings = c.lenient(CommerceSettingsDTO.self, forKey: .settings)
+        serverTime = c.lenient(String.self, forKey: .serverTime)
     }
 }
 
@@ -342,13 +360,18 @@ public struct CatalogItemStockResponse: Decodable, Sendable, Hashable {
         public let id: String
         public let inStock: Bool
         public let stockQuantity: Int?
+        public let trackInventory: Bool?
         /// Its choices, as they are marked now; nil from an older server.
         public let modifiers: [StorefrontModifierGroupDTO]?
+        /// Only when each size is counted.
+        public let optionCounts: CatalogOptionCounts?
 
         private enum CodingKeys: String, CodingKey {
             case id, modifiers
             case inStock = "in_stock"
             case stockQuantity = "stock_quantity"
+            case trackInventory = "track_inventory"
+            case optionCounts = "option_counts"
         }
     }
 }
@@ -357,6 +380,17 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     public let inStock: Bool
     /// Only this size or extra; nil is the whole item.
     public let option: Option?
+    /// How many there are, typed in or said to be still right; nil leaves the count.
+    public var stockQuantity: Int?
+    /// The number they saw: the server refuses (409 `COUNT_CHANGED`) when something was sold since.
+    public var seenQuantity: Int?
+
+    public init(inStock: Bool, option: Option? = nil, stockQuantity: Int? = nil, seenQuantity: Int? = nil) {
+        self.inStock = inStock
+        self.option = option
+        self.stockQuantity = stockQuantity
+        self.seenQuantity = seenQuantity
+    }
 
     public struct Option: Encodable, Sendable, Hashable {
         public let groupId: String
@@ -371,5 +405,7 @@ public struct CatalogItemStockBody: Encodable, Sendable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case option
         case inStock = "in_stock"
+        case stockQuantity = "stock_quantity"
+        case seenQuantity = "seen_quantity"
     }
 }

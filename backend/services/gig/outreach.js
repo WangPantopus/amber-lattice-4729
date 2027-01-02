@@ -25,14 +25,14 @@ async function eligibleBusiness(task, actorId, entry, licensed) {
 }
 
 // A room, a draft, or a matching text is not evidence that this Task was
-// sent. Read only receipts for businesses the poster could still contact.
-async function sentTimes(gigId, actorId, version, businesses) {
+// sent. Read only the receipts of these businesses.
+async function sentTimes(gigId, actorId, version, businessIds) {
   const times = new Map();
-  if (businesses.length === 0) return times;
+  if (businessIds.length === 0) return times;
   const { data: receipts, error } = await db.from('BusinessAuditLog')
     .select('business_user_id, target_id, metadata, created_at')
     .eq('actor_user_id', actorId).eq('action', 'quote.request_sent').eq('target_type', 'ChatMessage')
-    .in('business_user_id', businesses.map(entry => entry.businessId))
+    .in('business_user_id', businessIds)
     .eq('metadata->>gig_id', gigId).eq('metadata->>scope_version', String(version));
   if (error) throw error;
   const linked = receipts.filter(row => isUuid(row.target_id) && row.metadata.gig_id === gigId
@@ -53,8 +53,8 @@ async function sentTimes(gigId, actorId, version, businesses) {
 
 // The shortlist for a personal inquiry uses the Task's shown point. It isn't
 // an appointment search and cannot promise a provider is free.
-async function shortlist(gigId, actorId, scopeVersion, question) {
-  const task = await inquiryTask(gigId, actorId, scopeVersion, question);
+async function shortlist(gigId, actorId, scopeVersion, question, access) {
+  const task = await inquiryTask(gigId, actorId, scopeVersion, question, access);
   if (!task) return null;
   const kind = trades.classify([task.category, task.title, task.description].join(' '));
   if (kind.dispatchKind !== 'service' || kind.category === 'home_other'
@@ -63,22 +63,43 @@ async function shortlist(gigId, actorId, scopeVersion, question) {
   if (question && trades.regulatedTradesNamed(question).some(key =>
     key !== kind.category && !task.licences?.includes(key))) return null;
   const licensed = Boolean(task.licences?.length || trades.licenseRequiredFor(kind.category, task.work));
-  const { candidates } = await poolC({
-    userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
-    category: kind.category, licenseRequired: licensed, words: [task.work],
-  });
-  const entries = await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)));
-  return { task, service: kind.categoryLabel, businesses: entries.filter(Boolean) };
+  // The nearest few, or exactly these by the same rules.
+  const suggest = async (only = null) => {
+    const { candidates } = await poolC({
+      userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
+      category: kind.category, licenseRequired: licensed, words: [task.work], only,
+      // An edited message still counts for licence checks, but cannot widen the original cleaning search.
+      cleaningPrompt: [task.title, task.description].join(' '),
+    });
+    return (await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)))).filter(Boolean);
+  };
+  return { task, service: kind.categoryLabel, businesses: await suggest(), suggest };
 }
 
+// Who has an open quote with this person, for any work. The receipts say which of them were asked about this Task.
+async function quotedBy(actorId) {
+  const { data, error } = await db.from('BusinessQuote').select('business_user_id')
+    .eq('customer_user_id', actorId).eq('status', 'sent').order('created_at', { ascending: false }).limit(200);
+  if (error) throw error;
+  return data.map(row => row.business_user_id);
+}
+
+// Once someone has offered, nobody new is suggested. A business already asked stays, and with it the quote it sent, also
+// when others have come before it in the list. None asked: an empty list with `asking` false, which the route answers as
+// nothing to show, with the reason.
 async function businessChoices(gigId, actorId) {
-  const state = await shortlist(gigId, actorId);
+  const state = await shortlist(gigId, actorId, undefined, undefined, { toRead: true });
   if (!state) return null;
-  const { task, businesses, service } = state;
-  const sent = await sentTimes(gigId, actorId, task.scopeVersion, businesses);
+  const { task, service, suggest } = state;
+  const listed = new Set(state.businesses.map(entry => entry.businessId));
+  const quoted = (await quotedBy(actorId)).filter(id => !listed.has(id));
+  const sent = await sentTimes(gigId, actorId, task.scopeVersion, [...listed, ...new Set(quoted)]);
+  const left = [...sent.keys()].filter(id => !listed.has(id));
+  const businesses = [...state.businesses, ...(left.length ? await suggest(left) : [])]
+    .filter(entry => task.asking || sent.has(entry.businessId));
   if (!(await task.current())) return null;
   return {
-    scopeVersion: task.scopeVersion, updatedAt: task.updatedAt, service,
+    scopeVersion: task.scopeVersion, updatedAt: task.updatedAt, service, asking: task.asking,
     businesses: businesses.map(entry => ({ ...entry, sentAt: sent.get(entry.businessId) || null })),
   };
 }

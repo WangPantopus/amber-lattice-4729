@@ -27,6 +27,8 @@ interface BidPanelProps {
   quotes?: boolean;
   isOwner: boolean;
   currentUserId: string | undefined;
+  /** Which version of the task the page shows. */
+  readKey?: string;
   onBidChange?: () => void;
   onOpenChat: () => void;
 }
@@ -38,12 +40,16 @@ export default function BidPanel({
   quotes = false,
   isOwner,
   currentUserId,
+  readKey,
   onBidChange,
   onOpenChat,
 }: BidPanelProps) {
   const [bidAmount, setBidAmount] = useState('');
   const [bidMessage, setBidMessage] = useState('');
   const [submittingBid, setSubmittingBid] = useState(false);
+  /** What they had read when they began to write: the page can read the task again behind the form. Until then it is what stands there now. */
+  const [readThen, setReadThen] = useState<{ key?: string } | null>(null);
+  const wrote = () => setReadThen((then) => then ?? { key: readKey });
   const [myBid, setMyBid] = useState<AnyObj | null>(null);
   const [, setLoadingMyBid] = useState(false);
 
@@ -80,19 +86,21 @@ export default function BidPanel({
 
   const placeBidMutation = useMutation({
     mutationFn: async ({ amount, message }: { amount: number; message: string }) => {
+      const key = (readThen ?? { key: readKey }).key;
       if (canEditMyBid) {
         if (!myBid?.id) throw new Error('No editable bid found');
         const bidsApi = api.gigs as unknown as GigsBidApiExt;
         if (typeof bidsApi.updateBid === 'function') {
-          await bidsApi.updateBid(gigId, String(myBid.id), { amount, message: message || null });
+          await bidsApi.updateBid(gigId, String(myBid.id), { amount, message: message || null, ...(key ? { read_key: key } : {}) });
           return;
         }
       }
-      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined }));
+      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined, ...(key ? { read_key: key } : {}) }));
     },
     onMutate: () => setSubmittingBid(true),
     onSuccess: async () => {
       await loadMyBid();
+      setReadThen(null);
       toast.success(canEditMyBid ? 'Bid updated' : 'Bid submitted');
       onBidChange?.();
     },
@@ -153,6 +161,7 @@ export default function BidPanel({
       }
 
       setMyBid(null);
+      setReadThen(null);
       setBidAmount('');
       setBidMessage('');
       toast.success('Bid cancelled');
@@ -166,7 +175,7 @@ export default function BidPanel({
   const handleAcceptCounter = async () => {
     if (!myBid?.id) return;
     try {
-      await api.gigs.acceptCounter(gigId, String(myBid.id));
+      await api.gigs.acceptCounter(gigId, String(myBid.id), undefined, readKey);
       toast.success('Counter offer accepted!');
       await loadMyBid();
       onBidChange?.();
@@ -252,7 +261,7 @@ export default function BidPanel({
               step="0.01"
               required
               value={bidAmount}
-              onChange={(e) => setBidAmount(e.target.value)}
+              onChange={(e) => { wrote(); setBidAmount(e.target.value); }}
               className="w-full px-4 py-2 border border-app-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
           </div>
@@ -260,7 +269,7 @@ export default function BidPanel({
             <label className="block text-sm font-medium text-app-text-strong mb-2">Message</label>
             <textarea
               value={bidMessage}
-              onChange={(e) => setBidMessage(e.target.value)}
+              onChange={(e) => { wrote(); setBidMessage(e.target.value); }}
               rows={3}
               className="w-full px-4 py-2 border border-app-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"
             />
@@ -311,6 +320,9 @@ export default function BidPanel({
               Open Chat
             </button>
           )}
+          {isOpen && myBidStatus === 'pending_payment' && myBid?.can_withdraw && (
+            <button type="button" onClick={() => void handleCancelMyBid()} className="flex-1 bg-app-surface-sunken text-red-600 py-2 rounded-lg hover:bg-app-hover font-medium">Withdraw</button>
+          )}
           <button
             onClick={onBidChange}
             className="flex-1 bg-app-surface-sunken text-app-text py-2 rounded-lg hover:bg-app-hover font-medium"
@@ -339,7 +351,7 @@ export default function BidPanel({
               step="0.01"
               required
               value={bidAmount}
-              onChange={(e) => setBidAmount(e.target.value)}
+              onChange={(e) => { wrote(); setBidAmount(e.target.value); }}
               placeholder={quotes ? 'Your price' : `Min: $${gigPrice}`}
               className="w-full px-4 py-2 border border-app-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
             />
@@ -348,7 +360,7 @@ export default function BidPanel({
             <label className="block text-sm font-medium text-app-text-strong mb-2">Message (Optional)</label>
             <textarea
               value={bidMessage}
-              onChange={(e) => setBidMessage(e.target.value)}
+              onChange={(e) => { wrote(); setBidMessage(e.target.value); }}
               rows={3}
               placeholder="Tell them why you're the best choice..."
               className="w-full px-4 py-2 border border-app-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 resize-none"

@@ -14,7 +14,7 @@ interface OfferCardV2Props {
 }
 
 export default function OfferCardV2({ offer, onAccept, onDecline, gig, acceptLabel = 'Accept' }: OfferCardV2Props) {
-  const user = offer.user || offer.bidder || {};
+  const user = offer.bidder || offer.user || {};
   const trust = offer.trust_capsule || {};
   const canAccept = gig?.status === 'open' && offer.status === 'pending';
   const canDecline = gig?.status === 'open' && ['pending', 'countered'].includes(offer.status);
@@ -60,11 +60,9 @@ export default function OfferCardV2({ offer, onAccept, onDecline, gig, acceptLab
 
       {/* Trust capsule */}
       <TrustCapsule
-        verified={trust.verified ?? user.verified ?? false}
-        rating={trust.average_rating ?? user.average_rating ?? null}
-        reviewCount={trust.review_count ?? user.review_count ?? 0}
-        reliabilityScore={trust.reliability_score ?? user.reliability_score ?? 0}
-        gigsCompleted={trust.gigs_completed ?? user.gigs_completed ?? 0}
+        verifiedHome={offer.bidder_verified_home === true}
+        bidder={offer.bidder}
+        isNew={offer.bidder_is_new}
         distanceMiles={trust.distance_miles ?? offer.distance_miles}
         isRecommended={isRecommended}
         isLicensed={trust.is_licensed ?? user.is_licensed}

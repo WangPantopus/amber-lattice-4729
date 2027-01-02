@@ -12,6 +12,13 @@ export const HOLD_GOES = "If your bank still shows a hold, it's being let go.";
 
 /** Whether there is something to reserve: the ordinary way, or joining on the day while it still fits. */
 export const canReserve = (visit: Visit) => Boolean(visit.quote) && visit.paid_routes?.open !== false && (visit.walk_up ? visit.walk_up.state === 'price' : visit.actions.some((action) => action.key === 'reserve'));
+/** The crew has changed its price for this package since. The server refuses the old one every time, so the way on is today's price. */
+export const packageRepriced = (visit: Visit) => {
+  if (!visit.package || visit.status !== 'price_offered' || !visit.actions.some((action) => action.key === 'edit_details')) return false;
+  const had = visit.quote?.items.find((item) => item.kind === 'option');
+  const now = had && visit.day.price_options.find((option) => option.id === had.id);
+  return Boolean(now && now.price_cents !== null && now.price_cents !== had.price_cents);
+};
 
 /** Joining on the day itself, at the top of the visit's page: what the price is for, that nothing fits any more, that the card is still being asked, or when the crew comes. */
 export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.CrewDayWalkUp; visit: Visit; crewName: string }) {
@@ -21,11 +28,11 @@ export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.
   const when = walk.arrives_text && !moved ? `${crewName} arrives ${lower(walk.arrives_text)}${walk.done_by_text ? ` and is done by ${lower(walk.done_by_text)}` : ''}. ` : '';
   if (walk.state === 'price') return <StateCard tone="good" title={quote ? `A visit fits today for ${dollars(quote.total_cents)}` : state.title} body={`${when}There's no visit until your card is held.`} deadline={state.deadline_line} />;
   if (walk.state === 'closed') return walk.title ? <NothingToReserve title={walk.title} why={walk.text} /> : <NothingToReserve title={walk.text.replace(/\.$/, '')} />;
-  if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes. Nothing was charged.`} />;
+  if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes.`} />;
   return <StateCard tone="good" title={walk.title ?? state.title} body={`${when}${state.body}`}><p className="text-sm leading-5 text-app-text-strong">{moved ? 'The crew has your address now.' : walk.text}</p></StateCard>;
 }
 
 /** A price that still stands, on a day that takes nobody any more. */
 export function NothingToReserve({ title = "This visit can't be reserved any more", why = '' }: { title?: string; why?: string }) {
-  return <StateCard tone="warn" title={title} body={`${why && `${why} `}You don't have a visit, and nothing was charged. Write to the crew below about another day.`} />;
+  return <StateCard tone="warn" title={title} body={`${why && `${why} `}You don't have a visit. Write to the crew below about another day.`} />;
 }

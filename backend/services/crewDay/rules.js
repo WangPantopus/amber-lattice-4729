@@ -60,12 +60,20 @@ const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
 const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'on_the_way'];
 // The work is still to do on the home's day.
 const ON_ROUTE = ['booked', 'on_the_way'];
+/** Its card was refused and isn't fixed yet: off the route until it is, and nobody counts on it. */
+const cardRefused = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'failed';
+/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. crew_day_confirm_early counts again when the crew confirms, and from 20261231130397 on in this very way: before it, a home that is changing its card still counted there. */
+const sure = (b) => COMMITTED.includes(b.status) && !notHeld(b);
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
 /** A home at the truck whose card is being asked (./walkUp.js): its place is taken, and nobody at the crew knows of it yet. */
 const asking = (b) => b.status === 'booked' && b.proposal?.walk_up?.state === 'asking';
 const workDone = (b) => WORK_DONE.includes(b.status) || doneFree(b);
+/** Somebody's own words inside a sentence of ours: without the mark they end in, which ours would follow. */
+const inLine = (words) => String(words ?? '').replace(/[\s.,;:!?\u2026]+$/, '') || String(words ?? '');
+/** "Cedar's", and "Cedar Gutters'". */
+const whose = (name) => `${name}${/s$/i.test(name) ? '\'' : '\'s'}`;
 /** Stopped before it was finished (./stops.js), and not yet on its way to another price. */
 const stopped = (b) => ON_ROUTE.includes(b.status) && !b.missed_at && Boolean(b.proposal?.stop);
 /** Passed over for now, before any work: it waits at the end of today's route until there is a way in. */
@@ -82,13 +90,49 @@ const CAPACITY = { min: 1, max: 8 };
 const RADIUS_M = { min: 100, max: 1600 };
 // A day can be set up at most this far ahead.
 const HORIZON_DAYS = 30;
-// The card is held once the visit is this near (or at once, for a nearer one).
+// The card is held once the visit is this near (or at once, for a nearer one), on days opened before the dates below.
 const HOLD_WITHIN_HOURS = 48;
+// On days opened since: a trip that goes anyway holds cards a day before. One with a minimum holds them 36 hours before and is
+// decided at 24, by cards that hold.
+const HOLD_HOURS = { guaranteed: 24, conditional: 36 };
+const DECIDE_HELD_HOURS = 24;
+/** What a day carries from the moment it opens, so that a change of the rule never reaches a day people already joined. */
+const holdRule = (commitment) => ({ hold_hours: HOLD_HOURS[commitment], ...(commitment === 'conditional' ? { minimum: 'held' } : {}) });
+/** Whether the minimum of this day is counted in cards that hold, not in saved ones. */
+const byHeldCards = (day) => day.commitment === 'conditional' && day.pilot?.minimum === 'held';
+/** How many hours before a visit its card is asked. A crew that chose to go anyway holds as for any trip that does. */
+const holdHours = (day) => (byHeldCards(day) && day.confirmed_by === 'crew' ? HOLD_HOURS.guaranteed : day.pilot?.hold_hours || HOLD_WITHIN_HOURS);
+/** Until when a visit that changed cards was told that it keeps its place, for the date it has now (./money.js, swapped). */
+const swapTime = (b) => b.proposal?.swap?.[b.service_date] || null;
+/** Its earlier hold ended for another card, and that one doesn't hold yet: nobody has refused it, and nobody can say that it holds. `hold_fix_by` and `proposal.swap` of this very date stand beside no hold at all only then (./money.js, swapped). */
+const betweenCards = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.hold_state && Boolean(b.hold_fix_by && swapTime(b));
+/** Another card waits until the bank has let the first hold go, and it hasn't said so yet. */
+const changingCard = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'placed' && Boolean(b.proposal?.letting_go && b.proposal.new_card);
+/** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
+const notHeld = (b) => cardRefused(b) || betweenCards(b) || changingCard(b);
+/** Its bank owes an answer about a change of cards: whether the earlier hold is gone, or whether the new card is held. Nothing of it is the home's fault, and no other card is offered or taken. */
+const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go));
+/**
+ * How long it keeps its place while its bank says nothing (the owner of payments, January 1): until the crew's route is made, 6 PM the evening before. A change made later than that has an hour. Only
+ * for silence: once a card was refused, `hold_fix_by` counts.
+ */
+function bankUntil(b, day) {
+  const route = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
+  const since = b.proposal?.letting_go?.since || b.proposal?.swap_at;
+  return (since ? DateTime.max(route, DateTime.fromISO(since).plus({ hours: 1 })) : route).toUTC().toISO();
+}
+/** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
+const holdsCards = (day) => Boolean(day.confirmed_at) || byHeldCards(day);
+/** "24 hours", or as before the "24 to 48 hours", for a sentence that goes on with "before". */
+const holdWords = (day) => (day.pilot?.hold_hours ? `${holdHours(day)} hours` : '24 to 48 hours');
 // A conditional day is decided before any card is held.
 const DECIDE_BEFORE_HOURS = 48;
 const CHARGE_DELAY_HOURS = 24;
 // A report may come this long after the visit's hours, and only then the household's 24 hours begin.
 const LATE_REPORT_HOURS = 12;
+// A visit that moves keeps its hold only where this much is left after a late report and the home's full time to look; else the home says yes to a new one. Proposed in the
+// plan (D14) and careful either way: the time to look is never made shorter. With 0 it is as before.
+const MOVED_SPARE_HOURS = 6;
 
 class CrewDayError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -282,7 +326,7 @@ function inArea(day, point) {
   if (!point || !Number.isFinite(Number(point.latitude)) || !Number.isFinite(Number(point.longitude))) return false;
   const center = { latitude: Number(day.center_latitude), longitude: Number(day.center_longitude) };
   return distanceMeters(center, { latitude: Number(point.latitude), longitude: Number(point.longitude) })
-    <= Number(day.radius_m);
+    <= Number(day.radius_m) && !(day.pilot?.barriers || []).some((line) => require('./travel').crosses(line, center, point));
 }
 
 function timezoneFor(latitude, longitude) {
@@ -300,7 +344,12 @@ function webUrl(pathname) {
   return `${base}${pathname}`;
 }
 
-module.exports = {
+/** Pure: whether a bank account paid the visit, also where its bank took it back later. One taken back before the visit was paid never did (./debits.js, decide). */
+const bankPaid = (debit) => ['settled', 'returned'].includes(debit?.state) && !/^taken_back_/.test(debit.reason || '');
+/** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
+const backTo = (b) => (!bankPaid(b.bank_debit) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
+
+module.exports = { backTo, bankPaid,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,
@@ -312,6 +361,10 @@ module.exports = {
   LIVE,
   LEAVABLE,
   ON_ROUTE,
+  cardRefused,
+  changingCard,
+  notHeld,
+  sure,
   WORK_DONE,
   doneFree,
   workDone,
@@ -325,9 +378,16 @@ module.exports = {
   RADIUS_M,
   HORIZON_DAYS,
   HOLD_WITHIN_HOURS,
+  DECIDE_HELD_HOURS,
+  holdRule,
+  byHeldCards, betweenCards, swapTime, waitsForBank, bankUntil,
+  holdHours,
+  holdsCards,
+  holdWords,
   DECIDE_BEFORE_HOURS,
   CHARGE_DELAY_HOURS,
   LATE_REPORT_HOURS,
+  MOVED_SPARE_HOURS,
   CrewDayError,
   newShareCode,
   SHARE_CODE_PATTERN,
@@ -346,6 +406,8 @@ module.exports = {
   withoutAmounts,
   basePart,
   dueCents,
+  inLine,
+  whose,
   todayIn,
   formatDay,
   formatMonth,

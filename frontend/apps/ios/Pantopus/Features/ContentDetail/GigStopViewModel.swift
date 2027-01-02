@@ -21,6 +21,8 @@ final class GigStopViewModel: Identifiable {
     var asksAboutFee = false
     /// The reason `preview` was read for: one that changes the late fee has terms of its own.
     @ObservationIgnored var previewReason: GigStopReason?
+    /// Leaving now counts as late unless the reason says otherwise, so every reason is asked about.
+    @ObservationIgnored var lateWithoutReason = false
     private(set) var busy = false
     private(set) var error: String?
     private(set) var preview: GigStopPreview?
@@ -232,8 +234,15 @@ final class GigStopViewModel: Identifiable {
                 // Keep the original request until another receipt is verified.
                 retireIfDenied(error)
             }
-            fail("The result is not confirmed. Check status to recover this request before trying another action.")
+            fail(Self.waiting(error) ?? "The result is not confirmed. Check status to recover this request before trying another action.")
         }
+    }
+
+    /// The bank hasn't answered yet: the server says what becomes of the task meanwhile.
+    private static func waiting(_ error: any Error) -> String? {
+        guard case let APIError.server(_, body) = error, APIError.code(in: body) == "STOP_PROVIDER_PENDING",
+              let said = APIError.friendlyClientMessage(body) else { return nil }
+        return "\(said) Check status before trying another action."
     }
 
     func readPreview(action: GigStopAction, reason: GigStopReason?) async throws -> GigStopPreview {

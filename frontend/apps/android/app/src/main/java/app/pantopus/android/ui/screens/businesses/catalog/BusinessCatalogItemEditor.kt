@@ -80,6 +80,9 @@ internal fun BusinessCatalogItemEditor(
     places: List<StorefrontPlace> = emptyList(),
     /** Opens online booking for this service (Wave C, launch cut #5); null leaves it out. */
     onOnlineBooking: (() -> Unit)? = null,
+    /** The count as the server has it now, after it refused a save over an older one. */
+    countNow: CatalogCountNow? = null,
+    onCountTaken: () -> Unit = {},
 ) {
     val original = initialDraft
     // A location removed since is a change to save, or to put right when it was the only one.
@@ -87,6 +90,13 @@ internal fun BusinessCatalogItemEditor(
     // The business's settings can come after the form opened: they fill the switch in, and what was typed stays.
     LaunchedEffect(initialDraft, orderableAtFirst) {
         if (draft.orderable == null && orderableAtFirst != null) draft = draft.copy(orderable = orderableAtFirst)
+    }
+    // What is typed stays, and the next save is over the counts as they are now.
+    LaunchedEffect(countNow) {
+        if (countNow != null) {
+            draft = draft.saw(countNow)
+            onCountTaken()
+        }
     }
     // Once a new item's pickup part has shown, it stays while the price is changed: a field never goes while it is typed in.
     var showedOrdering by remember(initialDraft) { mutableStateOf(false) }
@@ -203,15 +213,18 @@ internal fun BusinessCatalogItemEditor(
                     )
                     draft.orderingError?.let { FieldError(it, "businessCatalog.editor.orderable.error") }
                     if (draft.orderable == true) {
-                        PantopusTextField(
-                            label = "How many you have (optional)",
-                            value = draft.stockLeft,
-                            state = draft.stockError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
-                            onValueChange = { draft = draft.copy(stockLeft = it) },
-                            placeholder = "Leave blank if you don't count",
-                            keyboardType = KeyboardType.Number,
-                            fieldTestTag = "businessCatalog.editor.stock",
-                        )
+                        if (draft.countedGroup == null) {
+                            PantopusTextField(
+                                label = "How many you have (optional)",
+                                value = draft.stockLeft,
+                                state = draft.stockError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+                                onValueChange = { draft = draft.copy(stockLeft = it) },
+                                placeholder = "Leave blank if you don't count",
+                                keyboardType = KeyboardType.Number,
+                                fieldTestTag = "businessCatalog.editor.stock",
+                            )
+                        }
+                        CatalogSizeCountsSection(draft) { draft = draft.copy(counting = it) }
                         PantopusTextField(
                             label = "Minutes to make it (optional)",
                             value = draft.prepMinutes,
@@ -221,7 +234,7 @@ internal fun BusinessCatalogItemEditor(
                             keyboardType = KeyboardType.Number,
                             fieldTestTag = "businessCatalog.editor.prep",
                         )
-                        CatalogOptionsEditor(draft.options) { draft = draft.copy(options = it) }
+                        CatalogOptionsEditor(draft.options, counted = draft.countedGroup?.id) { draft = draft.copy(options = it) }
                         draft.optionsError?.let { FieldError(it, "businessCatalog.editor.options.error") }
                     }
                 }

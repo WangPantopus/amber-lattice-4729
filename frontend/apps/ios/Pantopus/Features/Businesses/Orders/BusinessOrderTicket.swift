@@ -21,6 +21,8 @@ struct BusinessOrderTicket: View {
         let onDeclineRefund: @MainActor () -> Void
         /// An order with a pickup code: the counter's money and the code.
         let handOver: BusinessOrderHandOver.Actions
+        /// One the shop brings.
+        let delivery: BusinessOrderDeliveryActions
         /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
         let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
     }
@@ -38,6 +40,10 @@ struct BusinessOrderTicket: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             head
+            if let side = order.carSide, order.status.isOpen {
+                BusinessOrderCarSide(side: side, firstName: order.customer.firstName)
+            }
+            BusinessOrderDeliveryHead(order: order, loadPhoto: actions.delivery.photo, loadSeal: actions.delivery.sealPhoto)
             lines
             if let note = order.customerNote, !note.isEmpty {
                 Text("\u{201C}\(note)\u{201D}")
@@ -61,8 +67,9 @@ struct BusinessOrderTicket: View {
                     .accessibilityIdentifier("businessOrders.returnedNote")
             }
             if let ask = order.refundAsk { BusinessRefundAsk(ask: ask, isBusy: isBusy, actions: actions) }
-            if let sync = order.externalSync, sync.error != nil {
-                Text("It didn't reach \(sync.provider == "shopify" ? "Shopify" : "Square"). Enter it there by hand.")
+            // The register may have it all the same: the server says whether to look there first.
+            if let words = order.externalSync?.todo ?? order.externalSync?.error {
+                Text(words)
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.warningStrong)
                     .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +105,7 @@ struct BusinessOrderTicket: View {
                 }
             }
             if let pickup = order.scheduledPickupText, order.scheduledForAt != nil {
-                StatusChip("Pickup \(pickup)", variant: .business, icon: .calendarClock)
+                StatusChip("\(order.delivery == nil ? "Pickup" : "Deliver") \(pickup)", variant: .business, icon: .calendarClock)
                     .accessibilityIdentifier("businessOrders.pickupTime")
             }
             if let place = order.pickupPlace {
@@ -111,7 +118,7 @@ struct BusinessOrderTicket: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Pickup at \(place)")
+                .accessibilityLabel("\(order.delivery == nil ? "Pickup at" : "From") \(place)")
                 .accessibilityIdentifier("businessOrders.pickupPlace")
             }
             Text(customer)
@@ -157,14 +164,15 @@ struct BusinessOrderTicket: View {
         } else if order.status == .accepted || order.status == .preparing, let ready = StorefrontTime.date(order.readyByAt) {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 StatusChip(
-                    "Ready by \(StorefrontTime.clock(ready, in: shopZone))",
+                    "\(order.delivery == nil ? "Ready" : "Pack") by \(StorefrontTime.clock(ready, in: shopZone))",
                     variant: ready > context.date ? .business : .warning,
                     icon: .clock
                 )
             }
         } else if !order.status.isOpen {
             StatusChip(
-                order.isUnconfirmed ? "Closed after a day" : Self.ended(order.status),
+                order.isUnconfirmed ? "Closed after a day" : order.delivery == nil ? Self.ended(order.status) : order.statusText ?? Self
+                    .ended(order.status),
                 variant: order.status == .completed && !order.isUnconfirmed ? .success : .neutral
             )
         }
@@ -178,22 +186,12 @@ struct BusinessOrderTicket: View {
 
     // MARK: - What
 
-    /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
-    private var paidWith: [String] {
-        var words: [String] = []
-        if order.usedReward { words.append("Punch card reward used" + (order.discountText.map { ": \($0)" } ?? "")) }
-        if let gift = order.giftCard, let paid = gift.appliedText {
-            let card = "Gift card \(StorefrontCheckoutSheet.ending(gift.last4)) \(order.status == .placed ? "pays" : "paid") \(paid)"
-            words.append(card + (order.needsNoCard ? "" : order.amountDueText.map { ", their card \($0)" } ?? ""))
-        }
-        return words
-    }
-
     private var lines: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(order.items) { line in
+            // What was left out of one that is brought isn't packed.
+            ForEach(order.items.filter { quantity(of: $0) > 0 }) { line in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(line.quantity)\u{00D7} \(line.name)")
+                    Text("\(quantity(of: line))\u{00D7} \(line.name)")
                         .scaledFont(15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                     if let made = line.modifiersSummary, !made.isEmpty {
@@ -232,7 +230,13 @@ struct BusinessOrderTicket: View {
                 }
                 .accessibilityIdentifier("businessOrders.accept")
             }
-            if order.allows(.ready), !order.isHeldForLater {
+            if let delivery = order.delivery {
+                if order.status.isOpen, !isNew {
+                    BusinessOrderDeliverySteps(order: order, delivery: delivery, isBusy: isBusy, actions: actions.delivery) {
+                        actions.onMove(.ready)
+                    }
+                }
+            } else if order.allows(.ready), !order.isHeldForLater {
                 main("Ready for pickup", fill: Theme.Color.successSolid) { actions.onMove(.ready) }
                     .accessibilityIdentifier("businessOrders.ready")
             } else if order.needsPickupCode {
@@ -258,7 +262,7 @@ struct BusinessOrderTicket: View {
     @ViewBuilder private var smallButtons: some View {
         // Its time is still to come, so saying it's ready is there, but not in the way.
         if order.allows(.ready), order.isHeldForLater {
-            plain("Mark ready early", ink: Theme.Color.business) { actions.onMove(.ready) }
+            plain(order.delivery == nil ? "Mark ready early" : "Mark packed early", ink: Theme.Color.business) { actions.onMove(.ready) }
                 .accessibilityIdentifier("businessOrders.ready")
         }
         if order.status == .ready, order.allows(.noShow) {
@@ -270,7 +274,7 @@ struct BusinessOrderTicket: View {
             plain("Decline or sold out") { actions.onDecline() }
                 .accessibilityIdentifier("businessOrders.decline")
         } else if order.allows(.cancel) {
-            plain("Cancel order") { actions.onDecline() }
+            plain(order.delivery?.isCalledOff == true ? "Finish cancelling" : "Cancel order") { actions.onDecline() }
                 .accessibilityIdentifier("businessOrders.cancel")
         }
         // While the customer asks for it, the refund's own button is in what they ask.
@@ -344,6 +348,21 @@ struct BusinessOrderTicket: View {
 // MARK: - Words
 
 private extension BusinessOrderTicket {
+    /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
+    var paidWith: [String] {
+        var words: [String] = []
+        if order.usedReward { words.append("Punch card reward used" + (order.discountText.map { ": \($0)" } ?? "")) }
+        if let gift = order.giftCard, let paid = gift.appliedText {
+            let card = "Gift card \(StorefrontCheckoutSheet.ending(gift.last4)) \(order.status == .placed ? "pays" : "paid") \(paid)"
+            words.append(card + (order.needsNoCard ? "" : order.amountDueText.map { ", their card \($0)" } ?? ""))
+        }
+        return words
+    }
+
+    func quantity(of line: StorefrontOrderLineDTO) -> Int {
+        order.delivery?.left(of: line) ?? line.quantity
+    }
+
     /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".
     static func acceptWords(_ left: TimeInterval, until deadline: Date, zone: TimeZone?) -> String {
         if left <= 60 { return "Accept now" }

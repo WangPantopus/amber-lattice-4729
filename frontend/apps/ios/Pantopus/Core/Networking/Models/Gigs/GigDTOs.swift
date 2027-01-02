@@ -32,6 +32,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scheduledStart: String?
     public let paymentId: String?
     public let paymentStatus: String?
+    let repeatReceipt: GigRepeatReceipt?
     public let engagementMode: String?
     public let scheduleType: String?
     public let payType: String?
@@ -101,6 +102,15 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     public let scopeVersion: Int?
     /// What the server says about a task under way, for its two sides.
     public let words: GigTaskWords?
+    /// Pantopus booked the helper by itself: for the two of them alone.
+    public private(set) var automaticBooking: AutomaticBooking?
+    /// Which version of the task this is, for a helper who answers it: sent back unchanged with what they answer.
+    public private(set) var readKey: String?
+
+    private enum BookingKeys: String, CodingKey {
+        case automaticBooking = "automatic_booking"
+        case readKey = "read_key"
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -175,6 +185,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         scheduledStart = try c.decodeIfPresent(String.self, forKey: .scheduledStart)
         paymentId = try c.decodeIfPresent(String.self, forKey: .paymentId)
         paymentStatus = try c.decodeIfPresent(String.self, forKey: .paymentStatus)
+        repeatReceipt = status == "completed" && ownerConfirmedAt != nil ? try? GigRepeatReceipt(from: decoder) : nil
         engagementMode = try c.decodeIfPresent(String.self, forKey: .engagementMode)
         scheduleType = try c.decodeIfPresent(String.self, forKey: .scheduleType)
         payType = try c.decodeIfPresent(String.self, forKey: .payType)
@@ -217,6 +228,9 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         requirements = try? c.decodeIfPresent([GigRequirementRow].self, forKey: .requirements)
         scopeVersion = try? c.decodeIfPresent(Int.self, forKey: .scopeVersion)
         words = try? GigTaskWords(from: decoder)
+        let booking = try? decoder.container(keyedBy: BookingKeys.self)
+        automaticBooking = try? booking?.decodeIfPresent(AutomaticBooking.self, forKey: .automaticBooking)
+        readKey = try? booking?.decodeIfPresent(String.self, forKey: .readKey)
     }
 
     public init(
@@ -292,6 +306,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.scheduledStart = scheduledStart
         self.paymentId = paymentId
         self.paymentStatus = paymentStatus
+        repeatReceipt = nil
         self.engagementMode = engagementMode
         self.scheduleType = scheduleType
         self.payType = payType
@@ -337,6 +352,28 @@ public struct GigCoordinate: Decodable, Sendable, Hashable {
     public let longitude: Double?
 }
 
+/// The detail response names the assigned person separately from the assignment ID.
+/// Older receipts can still open even if they lack the fields for planning a repeat.
+struct GigRepeatReceipt: Decodable, Hashable {
+    struct Party: Decodable, Hashable {
+        let id: String
+        let type: String
+        let displayName: String?
+    }
+
+    let creator: Party
+    let acceptedBy: Party?
+    let workerCompletedAt: String?
+    let completionProblemAt: String?
+    let blocked: GigBlockedDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case creator, acceptedBy, blocked
+        case workerCompletedAt = "worker_completed_at"
+        case completionProblemAt = "completion_problem_at"
+    }
+}
+
 /// Privacy-safe coarse location surfaced on map / in-bounds responses.
 public struct GigApproxLocation: Decodable, Sendable, Hashable {
     public let latitude: Double?
@@ -361,6 +398,8 @@ public struct GigCreator: Decodable, Sendable, Hashable {
     public let averageRating: Double?
     public let reviewCount: Int?
     public let gigsCompleted: Int?
+    /// Checked separately from the lifetime counter sent by older servers.
+    public let paidTaskCount: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, username, name, displayName, handle, badges
@@ -370,6 +409,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         case averageRating = "average_rating"
         case reviewCount = "review_count"
         case gigsCompleted = "gigs_completed"
+        case paidTaskCount = "paid_task_count"
     }
 
     public init(
@@ -384,7 +424,8 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         badges: [String]? = nil,
         averageRating: Double? = nil,
         reviewCount: Int? = nil,
-        gigsCompleted: Int? = nil
+        gigsCompleted: Int? = nil,
+        paidTaskCount: Int? = nil
     ) {
         self.id = id
         self.username = username
@@ -398,6 +439,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         self.averageRating = averageRating
         self.reviewCount = reviewCount
         self.gigsCompleted = gigsCompleted
+        self.paidTaskCount = paidTaskCount
     }
 
     public init(from decoder: any Decoder) throws {
@@ -415,6 +457,7 @@ public struct GigCreator: Decodable, Sendable, Hashable {
         averageRating = try? c.decodeIfPresent(Double.self, forKey: .averageRating)
         reviewCount = try? c.decodeIfPresent(Int.self, forKey: .reviewCount)
         gigsCompleted = try? c.decodeIfPresent(Int.self, forKey: .gigsCompleted)
+        paidTaskCount = try? c.decodeIfPresent(Int.self, forKey: .paidTaskCount)
     }
 
     /// Best-effort public name across identity-serializer and legacy User shapes.
@@ -614,7 +657,7 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         postedPrice = try c.decodeIfPresent(Double.self, forKey: .postedPrice)
         isSuggestedPrice = try c.decodeIfPresent(Bool.self, forKey: .isSuggestedPrice)
         bidderVerifiedHome = try c.decodeIfPresent(Bool.self, forKey: .bidderVerifiedHome)
-        bidderIsNew = try c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
+        bidderIsNew = try? c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
         bidderDistanceMiles = try c.decodeIfPresent(Double.self, forKey: .bidderDistanceMiles)
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }

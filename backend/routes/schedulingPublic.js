@@ -14,6 +14,7 @@
 // guest-reserve precedent: dedicated write limiter, optionalAuth, and email-match identity binding.
 // ============================================================
 
+const { createHash } = require('node:crypto');
 const express = require('express');
 const Joi = require('joi');
 
@@ -21,14 +22,15 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
+const { samePress, sameMoment, forgetPresses, forgetPressesOf } = require('../middleware/samePress');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
-const { DateTime } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
+const { otherWays } = require('../services/scheduling/serviceWays');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -39,7 +41,7 @@ const { businessNameOf } = require('../services/scheduling/bookingNotifyService'
 const { isBlocked } = require('../services/blockService');
 const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
 const { money: moneyText } = require('../services/businessMoney/shared');
-const { hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { customerZone, hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -98,19 +100,26 @@ function pagePolicy(page) {
   return page.owner_type === 'business' && schedulingOn() ? null : page.cancellation_policy || null;
 }
 
-/**
- * Attach the host's intake questions to a public event-type payload. Custom questions are a
- * real feature (B3 editor, PUT /event-types/:id/questions) but the public flow never sent
- * them, so invitees only ever saw the built-in name/email/phone fields and every custom
- * (even required) question was silently skipped. Clients read `eventType.questions`.
- */
-async function withQuestions(etView, eventTypeId) {
-  const { data: questions } = await supabaseAdmin
+// Use the same question set for the form and its review. A provider can
+// replace questions without editing the service itself. Never treat a failed
+// or incomplete read as a form with no required answers.
+async function bookingQuestions(eventTypes) {
+  const byService = new Map();
+  if (!eventTypes.length) return byService;
+  const { data, error, count } = await supabaseAdmin
     .from('EventTypeQuestion')
-    .select('id, label, field_type, options, required, sort_order')
-    .eq('event_type_id', eventTypeId)
-    .order('sort_order');
-  return { ...etView, questions: questions || [] };
+    .select('event_type_id, id, label, field_type, options, required, sort_order', { count: 'exact' })
+    .in('event_type_id', eventTypes.map((et) => et.id))
+    .order('sort_order')
+    .order('id');
+  if (error || !data || data.length !== count) {
+    throw new bookingService.BookingError('Could not check the booking questions. Please try again.', 503, 'UNAVAILABLE');
+  }
+  for (const { event_type_id: id, ...question } of data) {
+    if (!byService.has(id)) byService.set(id, []);
+    byService.get(id).push(question);
+  }
+  return byService;
 }
 
 function publicEventTypeView(et) {
@@ -135,19 +144,36 @@ function publicEventTypeView(et) {
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
     ...(et.owner_type === 'business' && schedulingOn() ? { ...payTerms(et),
+      allow_invitee_cancel: et.allow_invitee_cancel !== false,
+      allow_invitee_reschedule: et.allow_invitee_reschedule !== false,
       guest_checkout: { available: payments.isPriced(et) && guestCheckout.available() } } : {}),
   };
 }
 
 /** Event types as customers see them; a business's, while scheduling is on, with where each is done. */
-async function publicEventTypeViews(eventTypes) {
-  const places = await placesFor(eventTypes);
-  return eventTypes.map((et) => ({
-    ...publicEventTypeView(et),
-    ...(et.owner_type === 'business' && schedulingOn() ? eventTypeWhere(et, places) : {}),
-  }));
+async function publicEventTypeViews(eventTypes, { review = false, detail = false } = {}) {
+  const [places, questions] = await Promise.all([
+    placesFor(eventTypes),
+    review ? bookingQuestions(eventTypes) : null,
+  ]);
+  return eventTypes.map((et) => {
+    const view = publicEventTypeView(et);
+    const intake = questions?.get(et.id) || [];
+    const business = et.owner_type === 'business' && schedulingOn();
+    if (business) Object.assign(view, eventTypeWhere(et, places));
+    if (business && review) {
+      // Compare the customer-facing offer, including price_text for pay-at-visit services
+      // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
+      const offer = [et.visibility, et.no_show_fee_cents, view];
+      if (intake.length) offer.push(intake);
+      const terms = JSON.stringify(offer);
+      view.terms_revision = createHash('sha256').update(terms).digest('hex');
+    }
+    if (detail) view.questions = intake;
+    return view;
+  });
 }
-const publicEventType = async (et) => (await publicEventTypeViews([et]))[0];
+const publicEventType = async (et, review = false) => (await publicEventTypeViews([et], { review, detail: review }))[0];
 
 /** What a business's customer pays when they book and after, worked out here and drawn as it is. */
 function payTerms(et) {
@@ -193,8 +219,18 @@ async function bookingActionState(booking, eventType, payment) {
   return state;
 }
 
-const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type:event_type_id(id, name, slug)';
-const publicPackage = (pkg) => ({ ...pkg, price_cents: pkg.price_cents || 0, currency: pkg.currency || 'USD', event_type: pkg.event_type || null });
+const PUBLIC_PACKAGE = 'id, name, sessions_count, price_cents, currency, event_type_id, event_type:event_type_id(id, name, slug, owner_type, owner_id, page_id)';
+
+function publicPackage(pkg, page) {
+  if (!pkg) return null;
+  const { id, name, sessions_count, price_cents, currency, event_type: service } = pkg;
+  if (pkg.event_type_id && (!service || service.page_id !== page.id
+    || service.owner_type !== page.owner_type || service.owner_id !== page.owner_id)) return null;
+  return {
+    id, name, sessions_count, price_cents: price_cents || 0, currency: currency || 'USD',
+    event_type: service ? { id: service.id, name: service.name, slug: service.slug } : null,
+  };
+}
 
 /**
  * The session packages a business's page has on sale, lowest price first: for any of its services, or for one it lists.
@@ -206,7 +242,7 @@ async function packagesOnSale(page, listed) {
     .eq('owner_type', 'business').eq('owner_id', page.owner_id).eq('is_active', true).order('price_cents').order('created_at').limit(50);
   if (error) logger.warn('[schedulingPublic] packages read failed', { pageId: page.id, error: error.message });
   const services = new Set(listed.map((et) => et.id));
-  const shown = (data || []).map(publicPackage).filter((p) => !p.event_type || services.has(p.event_type.id));
+  const shown = (data || []).map((pkg) => publicPackage(pkg, page)).filter((p) => p && (!p.event_type || services.has(p.event_type.id)));
   if (!shown.some((p) => p.price_cents > 0)) return shown;
   const ready = await require('../services/businessMoney/shared').payoutAccountReady(page.owner_id).catch(() => false);
   return shown.filter((p) => !p.price_cents || (ready && p.currency.toUpperCase() === 'USD'));
@@ -226,7 +262,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
   const { data: eventTypes } = await supabaseAdmin
     .from('EventType')
     .select('*')
-    .eq('page_id', page.id)
+    .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .eq('is_active', true)
     .eq('visibility', 'public')
     .order('sort_order');
@@ -235,7 +271,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
       // Whether its packages can be bought without an account.
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
-    eventTypes: await publicEventTypeViews(eventTypes || []),
+    eventTypes: await publicEventTypeViews(eventTypes || [], { review: page.owner_type === 'business' && schedulingOn() }),
     packages: await packagesOnSale(page, eventTypes || []),
   });
 }));
@@ -249,9 +285,10 @@ router.get('/book/:slug/packages/:packageId', previewLimiter, asyncHandler(async
     .select(PUBLIC_PACKAGE)
     .eq('id', req.params.packageId).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id).eq('is_active', true).maybeSingle() : { data: null };
   if (error) return res.status(503).json({ error: 'UNAVAILABLE', message: "We couldn't load this package. Please try again." });
-  if (!pkg) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
+  const shown = publicPackage(pkg, page);
+  if (!shown) return res.status(404).json({ error: 'PACKAGE_NOT_FOUND', message: "This package isn't available." });
   res.set('Cache-Control', 'no-store');
-  res.json({ package: publicPackage(pkg) });
+  res.json({ package: shown });
 }));
 
 async function loadPageEventType(slug, eventTypeSlug) {
@@ -261,7 +298,7 @@ async function loadPageEventType(slug, eventTypeSlug) {
   const { data: et } = await supabaseAdmin
     .from('EventType')
     .select('*')
-    .eq('page_id', page.id)
+    .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .ilike('slug', eventTypeSlug)
     .eq('is_active', true)
     .maybeSingle();
@@ -272,14 +309,21 @@ async function loadPageEventType(slug, eventTypeSlug) {
 
 router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
-  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  // Switched off or paused: the answer older apps know, with what else the business offers for this service, if anything.
+  const instead = async () => {
+    const other = isValidSlug(req.params.slug) && isValidSlug(req.params.eventTypeSlug)
+      ? await otherWays({ slug: req.params.slug, eventTypeSlug: req.params.eventTypeSlug, viewerId: req.user?.id }) : null;
+    if (other) res.set('Cache-Control', 'private, no-store');
+    return other ? { other_ways: other } : {};
+  };
+  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND', ...await instead() });
   const from = req.query.from;
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   const tz = req.query.tz || page.timezone;
   // Paused page: no bookable times, surface the paused state instead of an empty grid.
   if (page.is_paused) {
-    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [] });
+    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [], ...await instead() });
   }
   // Multi-duration event types: the grid must be generated at the length the invitee picked,
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
@@ -294,11 +338,11 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
     viewerTimezone: tz,
     durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
   });
-  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType)]);
+  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType, true)]);
   noteNoTimes(req, { eventType, slots, tz, times });
   // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
-    eventType: await withQuestions(view, eventType.id),
+    eventType: view,
     timezone: tz,
     status: 'active',
     ...await withHosts(eventType, slots),
@@ -308,6 +352,8 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
 // ---------- POST /book/:slug/:eventTypeSlug ----------
 
 const createSchema = Joi.object({
+  expected_actor_id: Joi.string().uuid().lowercase().allow(null),
+  terms_revision: Joi.string().hex().length(64),
   start_at: Joi.string().isoDate().required(),
   duration_min: Joi.number().integer().min(5).max(1440),
   name: Joi.string().trim().min(1).max(200).required(),
@@ -330,6 +376,7 @@ const createSchema = Joi.object({
   // The `?source=` of the link the customer came by. Only 'mcp_agent' means anything here (wayInOf).
   source: Joi.string().max(40).allow('', null),
 }).or('email', 'guest_email');
+const validateBooking = validate(createSchema, { hide: ['expected_actor_id'] });
 
 /** How a booking's customer found the business, when their link said: a link from Pantopus's MCP server, or nothing. */
 const wayInOf = (req) => (req.body.source === 'mcp_agent' ? 'mcp_agent' : null);
@@ -369,10 +416,13 @@ function inviteeUserIdFor(eventType, req) {
 }
 
 /** What the answer says besides the booking: who was chosen (while they still do it), and what is left of the package used. */
-const extrasOf = (result, host, guest = null) => ({
+const extrasOf = (result, host, guest, inviteeUserId) => ({
   ...(guest ? { guest_receipt_token: guest.receipt.token } : {}),
   ...(host && result.booking.policy_snapshot?.selected_host_only && result.booking.host_user_id === host.userId ? { host_name: host.name } : {}),
   ...(result.credit ? { credit: result.credit } : {}),
+  ...(!guest && inviteeUserId && result.booking.invitee_user_id === inviteeUserId
+    && !result.again && result.clientSecret && result.coupon_reservation_version
+    ? { coupon_reservation_version: result.coupon_reservation_version } : {}),
 });
 
 /** A guest's checkout counts towards their network's limit on guest payments; any other booking doesn't. */
@@ -403,6 +453,7 @@ function takenWords(err, eventType, inviteeUserId) {
 /** What a customer sent to book with. Throws { statusCode, code, message } when its address won't do. */
 function bookingDetails(eventType, req, inviteeUserId, host = null) {
   return {
+    startIso: req.body.start_at,
     chosenHost: host,
     creditId: req.body.credit_id || null,
     durationMin: req.body.duration_min,
@@ -465,10 +516,49 @@ async function loadByOneOffToken(rawToken, { used = false } = {}) {
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   // Used up, unless the booking that used it was never paid for and has been let go.
   if (tok.single_use && tok.consumed_at && !used && !(await bookingService.linkIsFree(tok))) return null;
-  const { data: et } = await supabaseAdmin.from('EventType').select('*').eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
+  const { data: service } = await supabaseAdmin.from('EventType').select('*, page:page_id(owner_type, owner_id)')
+    .eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
+  if (!service) return null;
+  const { page, ...et } = service;
+  if (!page || page.owner_type !== et.owner_type || page.owner_id !== et.owner_id) return null;
   // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
-  if (!et || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return null;
+  if (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id)) return null;
   return { tok, eventType: et };
+}
+
+// A link limits the calendar to the times offered. It does not reserve them.
+// Check each length against the ordinary grid, including buffers and seats.
+// Group nearby offers so a list of times doesn't require a read per time.
+async function availableOffers(eventType, offers, viewerTimezone) {
+  const now = Date.now();
+  const durations = eventType.durations || [eventType.default_duration];
+  const groups = new Map();
+  for (const offer of offers) {
+    const start = Date.parse(offer.start);
+    const end = Date.parse(offer.end);
+    const minutes = (end - start) / 60000;
+    if (!(start > now) || !durations.includes(minutes)) continue;
+    const key = minutes + '/' + new Date(start).toISOString().slice(0, 7);
+    if (!groups.has(key)) groups.set(key, { minutes, starts: new Set() });
+    groups.get(key).starts.add(start);
+  }
+
+  const available = [];
+  for (const { minutes, starts } of groups.values()) {
+    const slots = await availabilityService.computeSlots({
+      ownerType: eventType.owner_type, ownerId: eventType.owner_id, eventType,
+      from: new Date(Math.min(...starts)).toISOString(),
+      to: new Date(Math.max(...starts) + minutes * 60000).toISOString(),
+      durationMin: minutes, viewerTimezone,
+    });
+    for (const { start, end, startLocal } of slots) {
+      // A staff identifier or an unoffered time must never leave the calendar.
+      if (starts.has(Date.parse(start)) && Date.parse(end) - Date.parse(start) === minutes * 60000) {
+        available.push({ start, end, startLocal });
+      }
+    }
+  }
+  return available.sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || Date.parse(a.end) - Date.parse(b.end));
 }
 
 router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(async (req, res) => {
@@ -478,10 +568,7 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
   const tz = req.query.tz || 'UTC';
   let slots;
   if (tok.offered_slots && tok.offered_slots.length) {
-    const now = Date.now();
-    slots = tok.offered_slots
-      .filter((s) => Date.parse(s.start) > now)
-      .map((s) => ({ start: new Date(s.start).toISOString(), end: new Date(s.end).toISOString(), startLocal: DateTime.fromISO(s.start, { zone: tz }).toISO() }));
+    slots = await availableOffers(eventType, tok.offered_slots, tz);
   } else {
     const from = req.query.from || new Date().toISOString();
     const to = req.query.to || new Date(Date.now() + (eventType.max_horizon_days || 60) * 24 * 60 * 60 * 1000).toISOString();
@@ -489,23 +576,67 @@ router.get('/book/o/:token', requireSchedulingOn, previewLimiter, asyncHandler(a
     slots = computed;
   }
   const offered = Boolean(tok.offered_slots && tok.offered_slots.length);
-  res.json({ eventType: await withQuestions(await publicEventType(eventType), eventType.id), single_use: tok.single_use,
+  res.json({ eventType: await publicEventType(eventType, true), single_use: tok.single_use,
     // Times the business picked itself say nothing of who is free, so there is nobody to choose.
     ...(offered ? { hosts: [], slots } : await withHosts(eventType, slots)) });
 }));
+
+// A signed-in customer must never become an anonymous booking if their session expires
+// between choosing a provider and confirming. A guest with no session can still book.
+function checkBookingSession(req, eventType) {
+  // This is the reviewer, not the invitee. A signed-in person may still book for someone else.
+  // Older callers omit it. Explicit null means the review was signed out.
+  const expected = req.body.expected_actor_id;
+  if (expected === undefined && eventType.owner_type !== 'business') return;
+  if (req.authUnavailable) {
+    throw new bookingService.BookingError("We couldn't check your sign-in. Please try again in a moment.", 503, 'UNAVAILABLE');
+  }
+  const ended = !req.user && (req.authRejected || req.cookies?.pantopus_session === '1');
+  if (expected !== undefined && (ended || expected !== (req.user?.id ?? null))) {
+    throw new bookingService.BookingError('Your sign-in changed. Review the booking again.', 409, 'BOOKING_SESSION_CHANGED');
+  }
+  if (ended) {
+    throw new bookingService.BookingError('Sign in again to confirm this booking.', 401, 'SESSION_REFRESH_REQUIRED');
+  }
+}
+
+// The review cannot grant permission or hold a slot. Recheck it before a
+// checkout retry, a coupon, or the claim on a single-use invitation.
+async function assertBookingReview(req, eventType) {
+  checkBookingSession(req, eventType);
+  await bookingService.assertMayBook(eventType, req.user);
+  const reviewed = req.body.terms_revision;
+  if (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision) {
+    throw new bookingService.BookingError(
+      'The service changed. Review the current price, terms and available times before booking.',
+      409, 'BOOKING_TERMS_CHANGED',
+    );
+  }
+}
 
 // optionalAuth must run BEFORE bookingWriteLimiter on these write chains: the limiter keys on
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
   if (tok.offered_slots && tok.offered_slots.length) {
     const requested = Date.parse(req.body.start_at);
-    if (!tok.offered_slots.some((s) => Date.parse(s.start) === requested)) {
+    const offered = tok.offered_slots.filter((s) => Date.parse(s.start) === requested);
+    if (!offered.length) {
       return res.status(400).json({ error: 'SLOT_NOT_OFFERED', message: 'Please choose one of the offered times.' });
+    }
+    // A different service length, including a new default, is a different offer.
+    // Check before replaying a checkout or claiming a single-use link.
+    const minutes = req.body.duration_min ?? eventType.default_duration;
+    if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) {
+      return res.status(400).json({ error: 'BAD_DURATION', message: 'Unsupported duration.' });
+    }
+    const ends = new Set(offered.map((s) => Date.parse(s.end)));
+    if ((!req.body.duration_min && ends.size > 1) || !ends.has(requested + minutes * 60000)) {
+      return res.status(409).json({ error: 'SLOT_NOT_OFFERED', message: 'That visit length does not match the offer. Please check the time with the provider.' });
     }
   }
   const inviteeEmail = emailOf(req);
@@ -518,12 +649,13 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     eventType: await publicEventType(eventType),
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
-    ...extrasOf(result, host, guest),
+    ...extrasOf(result, host, guest, inviteeUserId),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
-    await bookingService.assertMayBook(eventType, req.user);
+    await assertBookingReview(req, eventType);
     host = await chosenHost(eventType, req.body.requested_host_id);
+    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
     guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
@@ -608,19 +740,20 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validate(createSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
-  const address = addressOr422(eventType, req, res);
-  if (address === undefined) return undefined;
   const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
 
   let host = null;
   try {
-    await bookingService.assertMayBook(eventType, req.user);
+    await assertBookingReview(req, eventType);
+    const address = addressOr422(eventType, req, res);
+    if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
+    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
     const guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     const args = {
@@ -659,7 +792,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
-      ...extrasOf(result, host, guest),
+      ...extrasOf(result, host, guest, inviteeUserId),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
@@ -784,14 +917,14 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       start_at: booking.start_at,
       end_at: booking.end_at,
       invitee_name: booking.invitee_name,
-      invitee_timezone: booking.invitee_timezone,
+      invitee_timezone: await customerZone(booking),
       location_mode: booking.location_mode,
       location_detail: booking.location_detail,
       previous_start_at: booking.previous_start_at,
       ...(booking.policy_snapshot?.selected_host_only === true
         ? { selected_host_name: await selectedHostName(ctx, req.user?.id) } : {}),
       cancel_reason: booking.cancel_reason,
-      policy_snapshot: booking.policy_snapshot || null,
+      policy_snapshot: booking.policy_snapshot ? { ...booking.policy_snapshot, walk_in: undefined } : null, // that the shop called them in is the shop's own
       // The new time the business suggested, and the two answers to it (14-ordering-contract.md, section 9).
       ...await newTime.forLink(ctx.booking, page),
     },
@@ -824,7 +957,7 @@ router.get('/booking/:token/available-slots', previewLimiter, asyncHandler(async
     eventType: bookingService.eventTypeFor(booking, eventType),
     from: req.query.from,
     to: req.query.to,
-    viewerTimezone: req.query.tz || booking.invitee_timezone,
+    viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
@@ -843,7 +976,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: (await placeForGuest(booking, eventType)).calendar,
-    attendeeEmail: booking.invitee_email || undefined,
+    // Not the guest's email: the link may have been passed on. The file in their own email names them.
     method: cancelled ? 'CANCEL' : 'REQUEST',
     sequence: booking.ics_sequence || 0, // monotonic iTIP revision (migration 167)
   });
@@ -851,6 +984,12 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
   res.setHeader('Content-Disposition', 'attachment; filename="invite.ics"');
   res.send(ics);
 }));
+
+/** Its checkout ended this booking: the same request sent again books afresh, and isn't given the old booking's answer. */
+function forgetBooking(req, res, booking) {
+  forgetPresses(req, res, () => {});
+  if (booking.invitee_user_id) forgetPressesOf(booking.invitee_user_id);
+}
 
 // The guest's payment sheet closed: only Stripe says whether it was paid. A business's booking is charged and confirmed
 // here (or by the webhook, or the sweep, whichever is first); asking again is harmless.
@@ -865,8 +1004,9 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
     return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't confirm this payment yet. Please try again in a moment." });
   }
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
-  if (settled ? !settled.paid : ctx.booking.owner_type === 'business') {
+  if (settled ? !settled.paid : ctx.booking.owner_type === 'business' || bookingService.hasNoPayment(ctx.booking)) {
     const open = ['pending', 'confirmed'].includes(booking.status);
+    if (!open) forgetBooking(req, res, ctx.booking);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
@@ -889,6 +1029,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
     if (err.code === 'BOOKING_IN_PROGRESS') {
       return res.status(409).json({ error: 'PAYMENT_IN_PROGRESS', message: 'Your payment is still going through. Please try again in a moment.' });
     }
+    if (err.code === 'BOOKING_CLOSED') forgetBooking(req, res, ctx.booking);
     if (err instanceof bookingService.BookingError && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.code, message: err.message });
     logger.warn('[schedulingPublic] way to pay unchecked', { bookingId: ctx.booking.id, error: err.message });
     return res.status(503).json(unchecked);
@@ -897,7 +1038,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });
 
-router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/reschedule', bookingWriteLimiter, sameMoment, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   try {
@@ -911,7 +1052,7 @@ router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRes
 
 const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', null) });
 
-router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/cancel', bookingWriteLimiter, sameMoment, forgetPresses, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
@@ -921,6 +1062,7 @@ router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelS
   }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
+    if (ctx.booking.invitee_user_id) forgetPressesOf(ctx.booking.invitee_user_id);
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
@@ -953,6 +1095,7 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
 
 // ---------- waitlist join (public) ----------
 const waitlistSchema = Joi.object({
+  terms_revision: Joi.string().hex().length(64),
   expected_event_type_id: Joi.string().uuid(),
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
@@ -961,7 +1104,7 @@ const waitlistSchema = Joi.object({
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses, validate(waitlistSchema), asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
@@ -986,8 +1129,12 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   // Either slug can be reassigned while the customer is deciding. Never give
   // their contact details to a different service or an unlisted quote visit.
   const expected = req.body.expected_event_type_id;
+  // The same service can change price or policy while the waitlist sheet is open.
+  // Use the same public terms the customer reviewed when choosing a time.
+  const reviewed = req.body.terms_revision;
   if (eventType.visibility !== 'public' || eventType.owner_type !== page.owner_type
-    || eventType.owner_id !== page.owner_id || (expected && expected.toLowerCase() !== eventType.id)) {
+    || eventType.owner_id !== page.owner_id || (expected && expected.toLowerCase() !== eventType.id)
+    || (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision)) {
     return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Refresh the page and check the service before joining.' });
   }
   // Older clients took any opening and sent neither bound. A finish-by is
@@ -1016,6 +1163,24 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     desired_to: to || null,
   };
   res.set('Cache-Control', 'private, no-store');
+  // Somebody who already has every booking this service allows them would wait for nothing: no opening can be booked. Said
+  // only to the account itself; for an email alone it would tell a stranger about somebody's booking. A request that was
+  // saved before gets its receipt below.
+  if (inviteeUserId) {
+    const { data: saved, error: savedError } = id
+      ? await supabaseAdmin.from('SchedulingWaitlist').select('id').eq('id', id).maybeSingle() : { data: null };
+    if (savedError) throw savedError;
+    try {
+      if (!saved) await bookingService.assertWaitlistInvitee(eventType, { user_id: inviteeUserId, email });
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      const full = err.code === 'PER_BOOKER_CAP_REACHED';
+      return res.status(full ? 422 : err.statusCode).json({
+        error: err.code,
+        message: full ? 'You already have as many bookings as this service allows at a time. See them in My bookings.' : err.message,
+      });
+    }
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
     .insert(id ? { ...entry, id } : entry).select('id, status').single();
   if (!error) return res.status(201).json({ waitlist: data });
@@ -1070,10 +1235,16 @@ router.post('/booking/:token/new-time', bookingWriteLimiter, validate(Joi.object
   res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
 }));
 
-// The two older answers name no time: they are for the one suggested now.
+// The two older answers name no time: they are for the one suggested now, and only while no other was suggested before it.
+async function refuseUnclear(res, ctx) {
+  if (!newTime.isUnclear(ctx.booking)) return false;
+  res.status(409).json({ error: 'NEW_TIME_CHANGED', message: newTime.UNCLEAR, booking: await answeredBooking(ctx.booking.id) });
+  return true;
+}
 router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: true })) return;
   try {
     const updated = await bookingService.acceptProposedReschedule(ctx.booking.id, ctx.booking.invitee_user_id);
@@ -1086,6 +1257,7 @@ router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandl
 router.post('/booking/:token/decline-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: false })) return;
   const updated = await bookingService.declineProposedReschedule(ctx.booking.id);
   res.json({ booking: { id: updated.id, status: updated.status } });

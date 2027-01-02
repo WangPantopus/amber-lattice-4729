@@ -62,11 +62,13 @@ struct BusinessOrdersView: View {
             }
         }
         .onChange(of: BusinessRefundAsksWanted.shared.businessId) { _, _ in viewModel.showWantedAsks() }
+        .looksAfterDeliveries(viewModel)
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .onChange(of: missedHasLeft) { _, hasLeft in
             if hasLeft { missed = nil }
         }
+        .onChange(of: viewModel.state) { _, state in if state != .loaded { (sheet, missed) = (nil, nil) } }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
     }
@@ -102,13 +104,15 @@ struct BusinessOrdersView: View {
             BusinessOrderRefundSheet(opened: order, viewModel: viewModel)
         case let .declineRefund(order):
             BusinessRefundDeclineSheet(order: order, viewModel: viewModel)
+        case .deliveryPeople, .leaveOut, .doorPhoto, .seal:
+            BusinessDeliverySheet(sheet: sheet, viewModel: viewModel)
         case .stock:
             StorefrontStockSheet(businessId: viewModel.businessId)
         case .orderable:
             StorefrontOrderableSheet(businessId: viewModel.businessId) { viewModel.nowOrderable($0) }
         case .settings:
             if let settings = viewModel.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { patch in
+                StorefrontSettingsSheet(businessId: viewModel.businessId, settings: settings, onOpenPayments: onOpenPayments) { patch in
                     await viewModel.change(patch, done: "Saved.")
                 }
                 // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
@@ -181,12 +185,13 @@ struct BusinessOrdersView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
             .refreshable { await viewModel.refresh() }
-            .task(id: viewModel.focused.map { "\($0)-\(viewModel.tab)" }) {
+            .task(id: viewModel.focusedAt) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
-                try? await Task.sleep(for: .milliseconds(150))
-                withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
-                // Lit for a moment, so the eye finds it.
-                try? await Task.sleep(for: .seconds(4))
+                guard await (try? Task.sleep(for: .milliseconds(150))) != nil else { return }
+                if !board || viewModel.tab.isApart {
+                    withAnimation(.easeInOut(duration: 0.25)) { scroller.scrollTo(focused, anchor: .top) }
+                }
+                guard await (try? Task.sleep(for: .seconds(4))) != nil else { return }
                 viewModel.focusShown()
             }
         }
@@ -266,7 +271,7 @@ private extension BusinessOrdersView {
     func unlockCard(_ unlock: BusinessOrdersViewModel.Unlock, _ open: @escaping @MainActor () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(alignment: .top) {
-                Text("You just took \(unlock.totalText) at the counter.")
+                Text("You just took \(unlock.totalText).")
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -340,25 +345,9 @@ private extension BusinessOrdersView {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Spacing.s2) {
                 ForEach(viewModel.tabs, id: \.self) { tab in
-                    BusinessOrdersChip(
-                        title: Self.title(tab),
-                        number: viewModel.count(tab) ?? 0,
-                        isOn: viewModel.tab == tab,
-                        identifier: "businessOrders.tab.\(tab.rawValue)"
-                    ) { viewModel.tab = tab }
+                    BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
                 }
             }
-        }
-    }
-
-    static func title(_ tab: BusinessOrdersTab) -> String {
-        switch tab {
-        case .placed: "New"
-        case .scheduled: "Scheduled"
-        case .inProgress: "In progress"
-        case .ready: "Ready"
-        case .completed: "Completed"
-        case .refundAsks: "Refunds asked for"
         }
     }
 
@@ -387,28 +376,23 @@ private extension BusinessOrdersView {
         HStack(spacing: Spacing.s2) {
             BusinessOrdersChip(
                 title: "Now",
-                number: liveTabs.reduce(0) { $0 + orders($1).count },
+                number: liveTabs.reduce(0) { $0 + number($1) },
                 isOn: !viewModel.tab.isApart,
                 identifier: "businessOrders.board.now"
             ) {
                 if viewModel.tab.isApart, let first = liveTabs.first { viewModel.tab = first }
             }
             ForEach(viewModel.tabs.filter(\.isApart), id: \.self) { tab in
-                BusinessOrdersChip(
-                    title: Self.title(tab),
-                    number: viewModel.count(tab) ?? 0,
-                    isOn: viewModel.tab == tab,
-                    identifier: "businessOrders.tab.\(tab.rawValue)"
-                ) { viewModel.tab = tab }
+                BusinessOrdersChip(Self.title(tab), of: tab, in: viewModel)
             }
         }
     }
 
     /// One status on the board: its name with how many, over its tickets.
     func boardStatus(_ tab: BusinessOrdersTab) -> some View {
-        let count = orders(tab).count
+        let count = number(tab)
         return VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab))
+            Text((count > 0 ? "\(Self.title(tab)) \u{00B7} \(count)" : Self.title(tab)) + viewModel.inCarWords(tab))
                 .scaledFont(14, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
@@ -416,6 +400,13 @@ private extension BusinessOrdersView {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessOrders.column.\(tab.rawValue)")
+    }
+
+    /// A status's number as its column says it: the server's, without what stands in another column.
+    func number(_ tab: BusinessOrdersTab) -> Int {
+        let number = viewModel.count(tab) ?? 0
+        guard showsBoard, tab == .scheduled else { return number }
+        return max(number - viewModel.orders(tab).filter { $0.status == .placed }.count, 0)
     }
 
     // MARK: - The tickets
@@ -428,6 +419,7 @@ private extension BusinessOrdersView {
 
     @ViewBuilder func tickets(_ tab: BusinessOrdersTab) -> some View {
         let orders = orders(tab)
+        if tab == .completed { BusinessDayCount(queue: viewModel, widest: showsBoard ? min(560, hinge?.minX ?? 560) : .infinity) }
         if tab == .completed, !viewModel.finishedLoaded, orders.isEmpty {
             if viewModel.finishedFailed {
                 GhostButton(title: "Couldn't load them. Try again") { await viewModel.loadFinished() }
@@ -447,6 +439,8 @@ private extension BusinessOrdersView {
             FoldClearGrid(phone: 1, minimum: BusinessOrdersBoardLayout.minimumOfTwo, spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)
             }
+        } else if showsBoard {
+            BusinessOrderColumnTickets(orders: orders, focused: viewModel.focused) { ticketRows($0, tab: tab) }
         } else {
             LazyVStack(spacing: Spacing.s3) {
                 ticketRows(orders, tab: tab)
@@ -483,6 +477,7 @@ private extension BusinessOrdersView {
             onRefund: { sheet = .refund(order) },
             onDeclineRefund: { sheet = .declineRefund(order) },
             handOver: viewModel.handOverActions(for: order),
+            delivery: viewModel.deliveryActions(for: order) { sheet = $0 },
             missedQuestion: missedQuestion
         )
     }

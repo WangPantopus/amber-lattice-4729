@@ -72,6 +72,61 @@ data class BusinessCatalogItemCategoryRefDto(
     val slug: String? = null,
 )
 
+/** A count for each size (or flavor, or color) of an item counted one by one (`docs/product/stock-by-size/api.md`). */
+@JsonClass(generateAdapter = true)
+data class CatalogOptionCountsDto(
+    @Json(name = "group_id") val groupId: String,
+    /** The shop's own word: "Size", "Flavor". */
+    @Json(name = "group_name") val groupName: String = "",
+    val total: Int = 0,
+    val options: List<CatalogSizeDto> = emptyList(),
+    /** An older version of Pantopus wrote another total beside the sizes: each one is counted again. */
+    val doubtful: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CatalogSizeDto(
+    @Json(name = "option_id") val optionId: String,
+    val name: String = "",
+    val left: Int = 0,
+    /** None is left, or the shop marked it. */
+    @Json(name = "sold_out") val soldOut: Boolean = false,
+)
+
+/** One size's count as it is sent. [seen]: the number it showed; [left] equal to it means "not touched". */
+@JsonClass(generateAdapter = true)
+data class CatalogSizeCountRequest(
+    @Json(name = "option_id") val optionId: String,
+    val left: Int,
+    val seen: Int? = null,
+)
+
+/** `PATCH …/catalog/items/:itemId` with only the counts by size. */
+@JsonClass(generateAdapter = true)
+data class CatalogItemCountsRequest(
+    @Json(name = "option_counts") val optionCounts: CatalogSizeCountsRequest,
+)
+
+@JsonClass(generateAdapter = true)
+data class CatalogSizeCountsRequest(
+    @Json(name = "group_id") val groupId: String,
+    val counts: List<CatalogSizeCountRequest>,
+)
+
+/** What the item's form says of the sizes (`option_counts`). */
+sealed interface CatalogSizesToSend {
+    /** As they are: nothing about them changed. */
+    data object Unchanged : CatalogSizesToSend
+
+    /** Back to one count for the item. */
+    data object Ended : CatalogSizesToSend
+
+    data class Counted(
+        val groupId: String,
+        val counts: List<CatalogSizeCountRequest>,
+    ) : CatalogSizesToSend
+}
+
 /** The owner-editable projection of a `BusinessCatalogItem` row. */
 @JsonClass(generateAdapter = true)
 data class BusinessCatalogManagedItemDto(
@@ -95,9 +150,13 @@ data class BusinessCatalogManagedItemDto(
     val booking: BusinessCatalogItemBookingDto? = null,
     /** Wave D: it can be ordered for pickup, and whether there is any now; null from an older server. */
     @Json(name = "is_orderable") val isOrderable: Boolean? = null,
+    /** How it can be had: `pickup`, `local_delivery`. */
+    @Json(name = "fulfillment_modes") val fulfillmentModes: List<String>? = null,
     @Json(name = "in_stock") val inStock: Boolean? = null,
     @Json(name = "track_inventory") val trackInventory: Boolean? = null,
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
+    /** Only when each size is counted. */
+    @Json(name = "option_counts") val optionCounts: CatalogOptionCountsDto? = null,
     /** `square`, `shopify` or `stripe_products` when a POS keeps this item in step. */
     @Json(name = "external_provider") val externalProvider: String? = null,
     @Json(name = "image_url") val imageUrl: String? = null,
@@ -110,6 +169,16 @@ data class BusinessCatalogManagedItemDto(
     val details: BusinessCatalogItemDetailsDto? = null,
     /** Its batch, open or over; null for an item that has none. */
     val batch: ItemBatchDto? = null,
+    /** Its count is too old to go by; null while it isn't, and from an older server. */
+    @Json(name = "old_count") val oldCount: OldCountDto? = null,
+    /** Counted by hand, and nobody has said when. */
+    @Json(name = "count_undated") val countUndated: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OldCountDto(
+    /** The business can say itself that it is still right; a register's count is the register's. */
+    @Json(name = "by_hand") val byHand: Boolean? = null,
 )
 
 /** What an import kept beside the item. */
@@ -117,6 +186,8 @@ data class BusinessCatalogManagedItemDto(
 data class BusinessCatalogItemDetailsDto(
     /** Its sizes or colors couldn't be imported. */
     @Json(name = "choices_left_out") val choicesLeftOut: Boolean? = null,
+    /** When somebody typed its count, or said that it is still right. */
+    @Json(name = "counted_at") val countedAt: String? = null,
 )
 
 /** `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back: all of them or none. */
@@ -186,6 +257,8 @@ data class BusinessCatalogItemRequest(
     /** How many are left, sent only while [sendsStock]; null then stops counting them. */
     val stockQuantity: Int? = null,
     val sendsStock: Boolean = false,
+    /** The count the editor opened with, written beside a changed one; null where nobody counted. */
+    val seenQuantity: Int? = null,
     /** Its photo, sent only while [sendsPhoto]; null then takes it off. */
     val imageUrl: String? = null,
     val imageFileId: String? = null,
@@ -196,6 +269,8 @@ data class BusinessCatalogItemRequest(
     val sendsMaking: Boolean = false,
     /** Where it is sold, empty being every location; null leaves it as it is. */
     val soldAt: List<String>? = null,
+    /** A count for each size. */
+    val sizes: CatalogSizesToSend = CatalogSizesToSend.Unchanged,
 )
 
 /** One `{ id, sort_order }` pair in the reorder body. */

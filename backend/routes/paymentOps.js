@@ -598,6 +598,55 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // The late fee of a task that somebody canceled for an emergency and asked us to look at (services/gigLateFee.js): it waits until somebody decides here, and
 // is never charged when nobody does in time.
 // ============================================================
+// ============================================================
+// Money whose owner or outcome nobody knows (services/moneyCases.js): what, how much, since when, who has it, and how it ended. No money moves from here.
+// GET  /open-money?subject=…       all of them, or one
+// GET  /open-money/bank?subject=…  what Stripe says about one, asked at this moment
+// POST /open-money                 { subject, action: 'take', from } | { subject, action: 'resolve', note, kind } | { subject, action: 'reopen' }
+// ============================================================
+const openMoney = (act) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await act(req, require('../services/moneyCases')));
+  } catch (err) {
+    if (err.statusCode && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops open money error', { error: err.message });
+    return res.status(503).json({ error: req.method === 'GET' ? 'We couldn’t read these. Please try again.' : 'That wasn’t saved. Please try again.', code: 'UNAVAILABLE' });
+  }
+};
+router.get('/open-money', openMoney((req, cases) => cases.list({ adminId: req.user.id, find: typeof req.query.subject === 'string' && req.query.subject ? req.query.subject : null })));
+router.get('/open-money/bank', openMoney((req, cases) => cases.bank(String(req.query.subject || ''))));
+router.post('/open-money', openMoney(async (req, cases) => {
+  const { subject, action, from, note, kind } = req.body || {};
+  if (!['take', 'resolve', 'reopen'].includes(action) || typeof subject !== 'string') throw Object.assign(new Error('Look at this again.'), { statusCode: 400, code: 'INVALID_REQUEST' });
+  const row = await cases[action]({ subject, adminId: req.user.id, from: typeof from === 'string' ? from : null, note, kind });
+  auditLog(`open_money_${action}`, req.user.id, { subject, case_id: row.id });
+  return { item: await cases.oneOf(subject, req.user.id) };
+}));
+
+// ─── Helpers that Pantopus booked by mistake, on work that has begun (21-hiring-hold-contract.md, section 11) ───
+router.get('/task-bookings', async (req, res) => {
+  try {
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task bookings', { error: err.message });
+    res.status(500).json({ error: 'The bookings could not be read' });
+  }
+});
+// Looked at, with a sentence for our record. What the helper is paid beyond the task is the founder's own payment.
+router.post('/task-bookings/:attemptId', async (req, res) => {
+  const note = String(req.body?.note || '').trim();
+  if (!note) return res.status(400).json({ error: 'Write a sentence about what you decided.' });
+  try {
+    if (!(await require('../services/deals/spend/taskWatchman').lookedAt(req.params.attemptId, req.user.id, note))) return res.status(404).json({ error: 'This isn’t here any more.' });
+    auditLog('task_booking_looked_at', req.user.id, { attempt_id: req.params.attemptId });
+    res.json({ bookings: await require('../services/deals/spend/taskWatchman').list() });
+  } catch (err) {
+    logger.error('[payment-ops] task booking', { error: err.message });
+    res.status(500).json({ error: 'This could not be saved' });
+  }
+});
+
 router.get('/task-fees', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = req.query.request ? String(req.query.request) : null;

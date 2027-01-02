@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayPhoneDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.crewday.CrewDayKeptStop
 import app.pantopus.android.data.crewday.CrewDayMorningHome
+import app.pantopus.android.data.crewday.CrewDayStopSaving
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayCard
@@ -92,6 +93,17 @@ private fun CallManager(phone: CrewDayPhoneDto?) {
     )
 }
 
+/** A stop's card says to call the manager. Where this phone has no number for them, it says that, so nobody looks for one. */
+@Composable
+private fun StopManager(phone: CrewDayPhoneDto?) {
+    if (!phone?.number.isNullOrBlank()) return CallManager(phone)
+    Text(
+        "No number for them is kept here. Call them the way you usually do.",
+        style = PantopusTextStyle.small,
+        color = PantopusColors.appTextStrong,
+    )
+}
+
 @Composable
 internal fun StopWorkSheet(
     step: String,
@@ -126,7 +138,7 @@ private fun StopReason.choice() = StopChoice(key, title, detail, icon)
 internal fun CrewDayMorningHome.stopChoices(): List<StopChoice> =
     onDay.stop.filter { it.beforeStart || started }.map { reason ->
         StopReason.entries.firstOrNull { it.key == reason.key }?.choice() ?: StopChoice(reason.key, reason.text)
-    }
+    }.filter { it.title.isNotBlank() }
 
 @Composable
 @Suppress("LongParameterList")
@@ -221,6 +233,9 @@ private fun WrongHome(started: Boolean) {
     )
 }
 
+/** What was stopped; [named]: and at which home. */
+private fun CrewDayKeptStop.line(named: Boolean) = if (named) "$label: ${title.replaceFirstChar(Char::lowercase)}" else title
+
 /**
  * A stop the server hasn't confirmed. It never says that anyone was told: call 911 and the manager first, and it goes by
  * itself. Until then the person can add to it or take it back.
@@ -229,12 +244,19 @@ private fun WrongHome(started: Boolean) {
 internal fun UnsentStop(
     stop: CrewDayKeptStop,
     viewModel: CrewDayUnsentReportsViewModel,
+    named: Boolean,
 ) {
     val sending by viewModel.sending.collectAsStateWithLifecycle()
     var adding by rememberSaveable(stop.homeId) { mutableStateOf(false) }
     var asking by rememberSaveable(stop.homeId) { mutableStateOf(false) }
+    val issues by viewModel.saving.collectAsStateWithLifecycle()
+    val issue = issues[stop.homeId]
+    if (issue != null) {
+        SaveStop(stop, issue, viewModel)
+        return
+    }
     if (stop.problem != null) {
-        StopRefused(stop) { viewModel.takeBackStop(stop.homeId) }
+        StopRefused(stop, named) { viewModel.acknowledgeStop(stop) }
         return
     }
     val trying = stop.homeId in sending
@@ -258,15 +280,15 @@ internal fun UnsentStop(
                     if (stop.isHurt) CrewDayButtonStyle.Danger else CrewDayButtonStyle.Secondary,
                     PantopusIcon.Phone,
                 )
-                CallManager(stop.manager)
+                StopManager(stop.manager)
                 Text(
-                    "Nobody is known to have been told. It goes by itself once there is signal, also if you close the app.",
+                    "Nobody is known to have been told. The stop goes by itself once there is signal. Your report waits for review.",
                     style = PantopusTextStyle.small,
                     color = PantopusColors.appTextStrong,
                 )
                 CrewDayIconLine(
                     PantopusIcon.Clock,
-                    "${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}, ${clock(stop.pressedAt)}",
+                    "${stop.line(named)}, ${clock(stop.pressedAt)}",
                     style = smallBold,
                 )
                 CrewDayButton(
@@ -283,16 +305,17 @@ internal fun UnsentStop(
             }
         }
     }
-    if (adding) AddToStop(stop, { adding = false }) { viewModel.addToStop(stop.homeId, it) }
+    if (adding) AddToStop(stop, named, { adding = false }) { viewModel.addToStop(stop.homeId, it) }
     if (asking) {
         CrewPane {
             CrewDaySheet("Take this back?", { asking = false }, "crewDay.unsentStop.takeBack") {
                 CrewDayQuiet("Then this phone doesn't send it any more. If it already got through, Pantopus has it all the same.")
+                CrewDayQuiet("Any report waiting here stays a draft. Open it to review and send it.")
                 CrewDayButton(
                     "Take it back",
                     {
                         asking = false
-                        viewModel.takeBackStop(stop.homeId)
+                        viewModel.takeBackStop(stop)
                     },
                     Modifier.testTag("crewDay.unsentStop.takeBack.button"),
                     CrewDayButtonStyle.Danger,
@@ -303,10 +326,51 @@ internal fun UnsentStop(
     }
 }
 
+/** This stays until the saves work, even after the server has replied. No acknowledgment can hide it. */
+@Composable
+private fun SaveStop(
+    stop: CrewDayKeptStop,
+    issue: CrewDayStopSaving,
+    viewModel: CrewDayUnsentReportsViewModel,
+) = CrewDayStateCard(
+    "error",
+    "Stay in the app and contact your crew.",
+    null,
+    Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3).testTag("crewDay.stopSaving"),
+    icon = PantopusIcon.TriangleAlert,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        val context = LocalContext.current
+        if (stop.isHurt) {
+            CrewDayButton("Call 911", context::dial911, Modifier.testTag("crewDay.stopSaving.911"), CrewDayButtonStyle.Danger)
+        }
+        CallManager(stop.manager)
+        CrewDayQuiet(
+            when {
+                issue.arrived -> "Pantopus received the stop."
+                stop.problem != null -> "The stop was refused. ${stop.problem}"
+                else -> "We don't know if the stop arrived."
+            },
+        )
+        CrewDayQuiet(
+            if (issue.stopFailed && issue.draftFailed) {
+                "This phone couldn't save the stop or the report change. Closing the app could send the earlier report."
+            } else {
+                "This phone couldn't save all the changes. Retry saving before leaving the app."
+            },
+        )
+        CrewDayButton("Retry saving", { viewModel.retrySaving(stop) }, Modifier.testTag("crewDay.stopSaving.retry"))
+        if (!issue.arrived && stop.problem == null) {
+            CrewDayButton("Try sending the stop now", { viewModel.trySendingStop(stop.homeId) }, style = CrewDayButtonStyle.Secondary)
+        }
+    }
+}
+
 /** The server's no is final: read once, then it goes from the phone. It also means that nobody was told by this stop. */
 @Composable
 private fun StopRefused(
     stop: CrewDayKeptStop,
+    named: Boolean,
     onRead: () -> Unit,
 ) = CrewDayStateCard(
     "error",
@@ -326,13 +390,14 @@ private fun StopRefused(
                 PantopusIcon.Phone,
             )
         }
-        CallManager(stop.manager)
+        StopManager(stop.manager)
         Text(
-            listOfNotNull("${stop.label}: ${stop.title.replaceFirstChar(Char::lowercase)}.", stop.problem, "Nobody was told by this phone.")
+            listOfNotNull("${stop.line(named)}.", stop.problem, "Nobody was told by this phone.")
                 .joinToString(" "),
             style = PantopusTextStyle.small,
             color = PantopusColors.appTextStrong,
         )
+        CrewDayQuiet("Any report waiting here stays on this phone. Open it to review and send it.")
         CrewDayButton("OK, I've read it", onRead, Modifier.testTag("crewDay.stopRefused.ok"), CrewDayButtonStyle.Secondary)
     }
 }
@@ -354,12 +419,14 @@ internal fun StopArrived(
 @Composable
 private fun AddToStop(
     stop: CrewDayKeptStop,
+    named: Boolean,
     onClose: () -> Unit,
     onSave: (String) -> Unit,
 ) {
     var note by rememberSaveable { mutableStateOf(stop.note) }
+    val what = if (named) "${stop.label}: ${stop.title}" else stop.title
     CrewPane {
-        CrewDaySheet("What happened?", onClose, "crewDay.unsentStop.note", subhead = "${stop.label}: ${stop.title}") {
+        CrewDaySheet("What happened?", onClose, "crewDay.unsentStop.note", subhead = what) {
             CrewDayField("Note", note, { note = it }, lines = 3, testTag = "crewDay.unsentStop.note.field")
             if (stop.isHurt) CrewDayQuiet("Only Pantopus support reads this.")
             CrewDayButton(

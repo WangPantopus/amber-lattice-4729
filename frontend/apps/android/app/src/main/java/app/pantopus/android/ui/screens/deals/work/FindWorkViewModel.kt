@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.deals.work
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.deals.DealBlockedDto
 import app.pantopus.android.data.api.models.deals.DealFields
 import app.pantopus.android.data.api.models.deals.DealPageResponse
 import app.pantopus.android.data.api.models.deals.DealPreviewResponse
@@ -91,7 +92,13 @@ data class FindWorkUi(
 
     /** "Handle everything" says yes for pay: how they are paid has to be set up first, and that is said as soon as it is chosen. */
     val noPayouts: String?
-        get() = reading.read?.takeIf { reading.settled }?.found().orEmpty().firstOrNull { it.field == "auto" }?.line
+        get() =
+            reading.read?.takeIf { reading.settled }?.found().orEmpty()
+                .firstOrNull { it.field == "auto" }?.line?.takeIf { unverified == null }
+
+    /** "Handle everything" waits for a verified home and identity: its own card says so, with the way there. */
+    val unverified: DealBlockedDto?
+        get() = reading.understood?.levels.orEmpty().firstNotNullOfOrNull { level -> level.blocked?.takeIf { it.needs.isNotEmpty() } }
 
     val until: String? get() = terms.until ?: untilShown
 

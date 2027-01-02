@@ -55,6 +55,9 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Looked for, not sold, and what they would pay at most (`ListingWanted.swift`).
     public var isWanted: Bool?
     public var budgetMax: Double?
+    /// People can offer a trade for it, and what its seller would like.
+    public var openToTrades: Bool?
+    public var tradePreferences: String?
 
     /// The point that came was moved by the server, as it is for everybody else: it is somewhere near, so it is drawn as an area.
     public var isNearPoint: Bool {
@@ -95,6 +98,8 @@ public struct ListingDTO: Decodable, Sendable, Hashable, Identifiable {
         case locationUnlocked
         case isWanted = "is_wanted"
         case budgetMax = "budget_max"
+        case openToTrades = "open_to_trades"
+        case tradePreferences = "trade_preferences"
     }
 }
 
@@ -321,6 +326,10 @@ public struct UpdateListingRequest: Encodable, Sendable {
     /// Something wanted: what they would pay at most, or nothing said. Its price isn't sent.
     public var asksBudget = false
     public var budgetMax: Double?
+    /// "Open to trades" and the wish; sent only where the form asked (`asksTrades`).
+    public var asksTrades = false
+    public var openToTrades = false
+    public var tradePreferences = ""
 
     public init(
         title: String? = nil,
@@ -400,6 +409,10 @@ public struct UpdateListingRequest: Encodable, Sendable {
         try container.encodeIfPresent(bestByDate, forKey: .bestByDate)
         try container.encodeIfPresent(item, forKey: .item)
         try container.encodeIfPresent(handoff, forKey: .handoff)
+        if asksTrades {
+            try container.encode(openToTrades, forKey: .openToTrades)
+            try container.encode(tradePreferences, forKey: .tradePreferences)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -417,6 +430,7 @@ public struct UpdateListingRequest: Encodable, Sendable {
         case isWanted
         case ingredients, bestByDate, item, handoff
         case budgetMax
+        case openToTrades, tradePreferences
     }
 }
 

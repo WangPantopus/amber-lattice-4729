@@ -150,6 +150,13 @@ async function stockCounts(accessToken, variationIds, locationId) {
   return counts;
 }
 
+/** What Square has of these variations now, as changes for the sync engine. One it says nothing about has none left. */
+async function stockNow(accessToken, row, variationIds) {
+  const ids = [...new Set(variationIds.map(String))];
+  const counts = await stockCounts(accessToken, ids, row.external_location_id);
+  return ids.map((id) => ({ external_variation_id: id, stock_quantity: counts.get(id) ?? 0, in_stock: (counts.get(id) ?? 0) > 0 }));
+}
+
 function modifiersOf(item, lists) {
   const groups = [];
   for (const info of item.item_data?.modifier_list_info || []) {
@@ -261,7 +268,7 @@ function readWebhook(event) {
       const n = Number(count.quantity);
       if (count.catalog_object_type && count.catalog_object_type !== 'ITEM_VARIATION') continue;
       if (count.state !== 'IN_STOCK' || !count.catalog_object_id || !Number.isFinite(n)) continue;
-      stock.push({ external_variation_id: String(count.catalog_object_id), stock_quantity: Math.max(0, Math.floor(n)), in_stock: n > 0, location_id: count.location_id || null });
+      stock.push({ external_variation_id: String(count.catalog_object_id), stock_quantity: Math.max(0, Math.floor(n)), in_stock: n > 0, counted_at: count.calculated_at || null, location_id: count.location_id || null });
     }
     return { merchantId, kind: stock.length ? 'stock' : 'ignore', stock };
   }
@@ -319,5 +326,7 @@ async function pushOrder(accessToken, row, ticket) {
 
 module.exports = {
   key: KEY, SCOPES, usesOAuth: true, configured, webhooksConfigured, authorizeUrl, exchange, refresh, revoke, profile, registerWebhooks,
-  snapshot, verifyWebhook, readWebhook, pushOrder,
+  snapshot, stockNow, verifyWebhook, readWebhook, pushOrder,
+  // Its idempotency key: the same order sent twice is made once.
+  pushesOnce: true,
 };

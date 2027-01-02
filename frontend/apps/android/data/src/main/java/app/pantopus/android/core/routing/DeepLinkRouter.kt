@@ -609,6 +609,9 @@ object DeepLinkRouter {
             val service: String? = null,
             /** `?slot=`: the start of a time to have picked already (Wave 1). */
             val slot: String? = null,
+            val minutes: Int? = null,
+            /** Calendar hint only. The picker checks the business's time zone. */
+            val preferredDay: String? = null,
         ) : Destination
 
         /** `/book/o/:token` — a booking link made for one person. */
@@ -1049,6 +1052,16 @@ object DeepLinkRouter {
         return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
+    /** Whether a link on a business's Home opens something: a page this version doesn't know resolves to that same Home. */
+    fun opensBeyondHome(
+        path: String,
+        businessId: String,
+    ): Boolean {
+        if (!opensInApp(path)) return false
+        val page = resolveString(Paths.normalizeIncoming(path)) as? Destination.BusinessOwner ?: return true
+        return page.section != null || !page.businessId.equals(businessId, ignoreCase = true)
+    }
+
     /** Whether [path] is a page of the deal agent's, whatever this build or the person has switched on. */
     fun isDeal(path: String): Boolean =
         when (resolveString(Paths.normalizeIncoming(path))) {
@@ -1386,16 +1399,49 @@ object DeepLinkRouter {
     private fun bookingPage(
         segments: List<String>,
         query: String,
-    ): Destination? =
-        when {
+    ): Destination? {
+        val fields =
+            runCatching {
+                query.split('&').groupBy(
+                    { URLDecoder.decode(it.substringBefore('='), "UTF-8") },
+                    { URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") },
+                )
+            }.getOrNull() ?: return null
+        if ("opening" in fields || "minutes" in fields) return waitlistOpening(segments, fields)
+        return when {
             Paths.queryParam(query, "coupon") != null -> null
             segments[0] == "booking" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let(Destination::ManageBooking)
             segments.size == 3 && segments[1] == "o" -> Destination.BookOneOff(segments[2])
             segments.size == 2 -> Destination.BookPage(segments[1])
             segments.size == 3 ->
-                Destination.BookPage(segments[1], service = segments[2], slot = Paths.queryParam(query, "slot")?.let(::instantText))
+                Destination.BookPage(
+                    segments[1],
+                    service = segments[2],
+                    slot = Paths.queryParam(query, "slot")?.let(::instantText),
+                    preferredDay =
+                        fields["preferredDay"]?.singleOrNull()?.takeIf {
+                            "slot" !in fields && it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                        },
+                )
             else -> null
         }
+    }
+
+    /** Preserve one start and length together. Conflicting terms cannot select an ordinary slot. */
+    private fun waitlistOpening(
+        segments: List<String>,
+        fields: Map<String, List<String>>,
+    ): Destination? {
+        val servicePage = segments.size == 3 && segments[0] == "book" && segments[1] != "o"
+        val otherTerms = listOf("host", "slot", "coupon", "offer", "source", "start", "end", "duration", "payment_intent")
+        if (!servicePage || segments[2] == "embed" || otherTerms.any { it in fields }) return null
+        val utc = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z""")
+        val start = fields["opening"]?.singleOrNull()?.takeIf(utc::matches)?.let(::instantText)
+        val length = fields["minutes"]?.singleOrNull()?.takeIf { it.matches(Regex("[0-9]{1,4}")) }
+        val minutes = length?.toInt()?.takeIf { it in 5..1440 }
+        if (start == null || minutes == null) return null
+        return Destination.BookPage(segments[1], service = segments[2], slot = start, minutes = minutes)
+    }
 
     /** A time in a link ("2026-12-20T18:00:00Z", its colons escaped or not), as one spelling; null when it isn't one. */
     private fun instantText(raw: String): String? =
@@ -1413,6 +1459,9 @@ object DeepLinkRouter {
         val named = (if (trailing == null || trailing == "dashboard") Paths.queryParam(query, "tab") else trailing)?.lowercase()
         val section = named?.let { BUSINESS_SECTION_ALIASES[it] ?: it }
         if (section == "profile") return Destination.EditBusinessPage(id)
+        // `?tab=orders&order=<id>`: the order queue, at that order, as on iOS.
+        val order = if (section == "orders") Paths.queryParam(query, "order")?.takeIf(MAIL_UUID::matches) else null
+        if (order != null) return Destination.BusinessOrder(id.lowercase(), order.lowercase())
         return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS }, businessOpens(section, query))
     }
 
@@ -1426,6 +1475,7 @@ object DeepLinkRouter {
                 "coupon".takeIf { Paths.queryParam(query, "view") == "new" }
                     ?.let { if (Paths.queryParam(query, "format") == "customer_note") "customer_note" else it }
             "catalog" -> Paths.queryParam(query, "item")?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
+            "money" -> Paths.queryParam(query, "payment")?.takeIf(MAIL_UUID::matches)?.lowercase()
             else -> null
         }
 

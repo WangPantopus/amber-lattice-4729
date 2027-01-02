@@ -19,6 +19,36 @@ extension CrewDayFormModel {
         limits.map { "For now, Crew Days run \($0.daysText), \($0.hoursText), up to \($0.maxRadiusM) meters from the street." }
     }
 
+    /// In the pilot, and for a crew with teams, a day and an offer need the minutes one home takes: no more homes are
+    /// taken than fit.
+    var asksMinutes: Bool {
+        !usesPackages && (limits != nil || teams != nil) && can("minutes_per_home")
+    }
+
+    /// The minutes stand in the form and are sent. Outside the pilot only beside other work.
+    var saysMinutes: Bool {
+        !usesPackages && (draft.hasOtherWork || asksMinutes)
+    }
+
+    /// What goes with the form. In the pilot only what the crew said itself, never a number of ours.
+    var minutes: Int? {
+        draft.minutesPerHome ?? (asksMinutes ? nil : 45)
+    }
+
+    static let minutesAsked = "Say how many minutes one home takes, your way there included. A day never takes more homes than fit."
+
+    var missingMinutes: String? {
+        guard asksMinutes else { return nil }
+        guard let minutes else { return Self.minutesAsked }
+        return (10...600).contains(minutes) ? nil : "Between 10 and 600 minutes for one home."
+    }
+
+    /// How long a home takes was said of one kind of work: another kind starts from its own usual terms, or from nothing.
+    func startMinutes(_ list: CrewDayListDTO) {
+        guard let pilot = list.pilot, pilot.isOn, pilot.takesPart else { return }
+        draft.minutesPerHome = list.templates?.first { $0.service == draft.service }?.minutesPerHome
+    }
+
     /// A blank day starts on the hours it may have.
     func startInsideHours(_ pilot: CrewDayPilotDTO?) {
         guard let pilot, pilot.isOn, pilot.takesPart else { return }
@@ -28,14 +58,16 @@ extension CrewDayFormModel {
         draft.until = CrewDayClock.time(hours.to)
     }
 
-    /// What the pilot asks of the next day. Nil where it asks nothing, for an offer to a street, and for a day that is open already.
+    /// What the pilot asks of the next day. Nil where it asks nothing and for a day that is open already. An offer reads it only
+    /// while the next one may open: it has no draft to keep, and nothing is refused of it before.
     var nextRoute: CrewDayPilotDTO.NextRoute? {
-        isOpenDay || offered != nil ? nil : limits?.nextRoute
+        guard !isOpenDay, let next = limits?.nextRoute, offered == nil || next.isOpen else { return nil }
+        return next
     }
 
     /// A blank day starts with the homes the next one is for. A gap is always guaranteed, and a number the crew picked stays.
     func startAsNextRoute(_ pilot: CrewDayPilotDTO?) {
-        guard let pilot, pilot.isOn, pilot.takesPart, offered == nil, !hasPickedPlaces, let next = pilot.nextRoute else { return }
+        guard let pilot, pilot.isOn, pilot.takesPart, !hasPickedPlaces, let next = pilot.nextRoute else { return }
         if let capacity = next.capacity, capacity > 0 { draft.capacity = capacity }
         if let commitment = next.commitment { draft.isConditional = commitment == "conditional" && !isGap }
         if let least = next.minHomes, least > 1 { draft.minHomes = min(least, max(draft.capacity, 2)) }

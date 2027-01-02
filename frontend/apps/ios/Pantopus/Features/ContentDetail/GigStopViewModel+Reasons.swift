@@ -66,19 +66,22 @@ extension GigStopViewModel {
 
     func choose(_ next: GigStopChoice) async {
         guard mayChoose, next.id != choice?.id else { return }
-        let reason = next.fee == nil ? nil : next.reason
-        // Only a reason that says something about the fee has terms of its own.
+        // Only a reason that says something about the fee has terms of its own, or one that can take "late" away.
+        let isLate = preview?.lateLine != nil || lateWithoutReason
+        let reason = next.fee == nil && !isLate ? nil : next.reason
         guard reason != previewReason else { return keep(next) }
         guard begin() else { return }
         defer { finish() }
         do {
+            if previewReason == nil { lateWithoutReason = isLate }
             _ = try await readPreview(action: action, reason: reason)
             // With its newest words: what is waived can have changed meanwhile.
             keep(privateChoices.first { $0.id == next.id } ?? next)
         } catch {
             choice = nil
             retireIfDenied(error)
-            fail("The fee for that reason couldn\u{2019}t be read. Choose it again.")
+            fail(isLate ? "That reason couldn\u{2019}t be checked. Choose it again."
+                : "The fee for that reason couldn\u{2019}t be read. Choose it again.")
         }
     }
 
@@ -87,8 +90,11 @@ extension GigStopViewModel {
         asksAboutFee = false
     }
 
-    func submit() async {
-        guard let choice else { return }
+    func submit(needsReason: Bool = true) async {
+        guard let choice else {
+            if !needsReason { await submit(reason: nil) }
+            return
+        }
         await submit(reason: choice.reason, asksAboutFee: asksAboutFee && choice.fee?.ask != nil)
     }
 }

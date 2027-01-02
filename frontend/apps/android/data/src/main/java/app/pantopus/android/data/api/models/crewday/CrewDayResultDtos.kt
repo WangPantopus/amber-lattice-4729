@@ -113,6 +113,24 @@ data class CrewDayResultsDto(
     val text: String = "",
 )
 
+/**
+ * `GET /api/crew-days/business/:id/guest-ratings`: what guests without an account said, from three different ones on. In no order that says
+ * anything, and without a home, a day or a name.
+ */
+@JsonClass(generateAdapter = true)
+data class CrewDayGuestRatingsDto(
+    val ratings: List<CrewDayGuestRatingDto> = emptyList(),
+    val text: String = "",
+    /** Why there is none to read. */
+    @Json(name = "empty_text") val emptyText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayGuestRatingDto(
+    val stars: Int = 0,
+    val comment: String? = null,
+)
+
 @JsonClass(generateAdapter = true)
 data class CrewDayResultResponse(
     val result: CrewDayResultDto? = null,
@@ -160,6 +178,8 @@ data class CrewDayStatementHomeDto(
     val id: String = "",
     val label: String = "",
     val state: String? = null,
+    /** Set for a home now on another date: it is in none of this day's estimates. */
+    @Json(name = "moved_text") val movedText: String? = null,
     @Json(name = "basis_text") val basisText: String? = null,
     @Json(name = "paid_cents") val paidCents: Int? = null,
     @Json(name = "refunded_cents") val refundedCents: Int = 0,

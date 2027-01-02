@@ -12,7 +12,7 @@
 const Joi = require('joi');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../../config/supabaseAdmin');
-const stripeService = require('../../../stripe/stripeService');
+const taskFee = require('../../taskFee');
 const { extrasFor } = require('../../../config/gigRequirements');
 const gigPriceRules = require('../../gigPriceRules');
 const words = require('../words');
@@ -26,7 +26,7 @@ const schema = Joi.object({
   weekend_of: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow(null).default(null), target_cents: Joi.number().integer().min(1000).max(1000000).allow(null).default(null), most_jobs: Joi.number().integer().min(1).max(6).default(4),
 });
 const HOURS = [{ days: [6], from: '09:00', to: '17:00' }, { days: [7], from: '09:00', to: '15:00' }];
-const GIG = `id, title, category, status, price, payment_id, accepted_at, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS}, bids:GigBid(user_id, status, bid_amount, scope, starts_at, ends_at)`;
+const GIG = `id, user_id, title, category, status, price, payment_id, accepted_at, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS}, bids:GigBid(user_id, status, bid_amount, scope, starts_at, ends_at)`;
 // A payment in one of these went back or may: it is no earning until that is settled.
 const TROUBLE = ['refund_pending', 'refunded_partial', 'refunded_full', 'disputed', 'canceled'];
 
@@ -56,7 +56,7 @@ const saturdayOf = (terms) => DateTime.fromISO(terms.plan.weekend_of, { zone: te
 /** When a plan's weekend begins, in ms; 0 for any other search. */
 const beginsAt = (terms) => (terms.plan ? hoursOf(saturdayOf(terms), terms.windows)[0]?.from.toMillis() || 0 : 0);
 /** Between two jobs: the time they asked for, and the way there and back. */
-const gapMs = (terms) => (terms.buffer_minutes + (terms.plan ? terms.trip_minutes : 0)) * 60000;
+const gapMs = ({ buffer_minutes = 0, trip_minutes = 0, plan }) => (buffer_minutes + (plan ? trip_minutes : 0)) * 60000;
 
 /** "Jan 2–3", "Jan 31–Feb 1" */
 const weekendText = (saturday) => `${saturday.toFormat('LLL d')}–${saturday.plus({ days: 1 }).toFormat(saturday.day < saturday.daysInMonth ? 'd' : 'LLL d')}`;
@@ -85,45 +85,49 @@ function tripTo(gig, home, terms) {
   const there = places.milesBetween(home, places.shownPoint(gig));
   return { minutes: terms.trip_minutes, miles: there == null ? 0 : Math.ceil(there * 2 * 2) / 2, cents_per_mile: terms.cents_per_mile, other_minutes: 0 };
 }
-/** A job's sums, as the bid form works them out: { total, fee, travel, costs, net, minutes }. */
-function sumsOf(gig, { totalCents, costCents = 0, from, to, home, terms, feePct }) {
+/** A job's sums, as the bid form works them out: { total, fee, travel, costs, net, minutes }. `payment`: the fee that the two agreed on, once there is one. */
+function sumsOf(gig, { totalCents, costCents = 0, from, to, home, terms, rate, payment = null }) {
   const minutes = from && to ? Math.round((to - from) / 60000) : Math.round(Number(gig.estimated_duration) * 60) || null;
-  const found = takeHome.sums({ totalCents, costCents, workMinutes: minutes, trip: tripTo(gig, home, terms), feePct });
-  return { total: totalCents, fee: found.fee, travel: found.travel, costs: found.costs, net: found.net, minutes: found.minutes };
+  const found = takeHome.sums({ totalCents, costCents, workMinutes: minutes, trip: tripTo(gig, home, terms), rate });
+  const fee = payment?.amount_total === totalCents ? payment.amount_platform_fee ?? found.fee : found.fee;
+  return { total: totalCents, fee, travel: found.travel, costs: found.costs, net: found.net + found.fee - fee, minutes: found.minutes };
 }
 
 /**
  * This helper's own jobs in that weekend: booked, done, paid, and bids that wait, each with its hours and sums. One without a day or an hour counts from
  * the moment it was taken while the plan is on: it can't be placed, but it is booked. Throws when unread.
  */
-async function ownJobs(row, terms, { home, feePct, now }) {
+async function ownJobs(row, terms, { home, now }) {
   const userId = row.user_id;
   const since = Date.parse(row.created_at || 0);
   const [first, last] = [saturdayOf(terms).toMillis(), saturdayOf(terms).plus({ days: 2 }).toMillis()];
   const [mine, sent] = await Promise.all([
-    supabaseAdmin.from('Gig').select(GIG).eq('accepted_by', userId).in('status', ['assigned', 'in_progress', 'completed']).order('updated_at', { ascending: false }).limit(200),
-    supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`).eq('user_id', userId).in('status', ['pending', 'countered', 'pending_payment']).limit(100),
+    places.calendarRows(() => supabaseAdmin.from('Gig').select(GIG, { count: 'exact' })
+      .eq('accepted_by', userId).in('status', ['assigned', 'in_progress', 'completed'])
+      .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned', 'completed']), 'Weekend jobs'),
+    places.calendarRows(() => supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, fee_terms, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, user_id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`, { count: 'exact' })
+      .eq('user_id', userId).in('status', ['pending', 'countered', 'pending_payment']), 'Weekend bids'),
   ]);
-  if (mine.error || sent.error) throw new Error(`Jobs of a weekend read failed: ${(mine.error || sent.error).message}`);
   const inside = (at, taken) => (at ? at[1] > first && at[0] < last : Date.parse(taken) >= since);
-  const jobs = (mine.data || []).map((gig) => ({ gig, bid: (gig.bids || []).find((one) => one.user_id === userId && ['accepted', 'assigned', 'completed'].includes(one.status)) || null })).map((one) => ({ ...one, at: places.interval(one.gig, one.bid) })).filter((one) => inside(one.at, one.gig.accepted_at));
-  const waits = (sent.data || []).filter((bid) => bid.gig?.status === 'open' && (bid.status === 'pending_payment' || !(Date.parse(bid.expires_at) <= now))).map((bid) => ({ gig: bid.gig, bid, at: places.interval(bid.gig, bid) })).filter((one) => inside(one.at, one.bid.created_at) && (!one.at || one.at[1] > now));
+  const jobs = mine.map((gig) => ({ gig, bid: gig.bids?.[0] || null })).map((one) => ({ ...one, at: places.interval(one.gig, one.bid) })).filter((one) => inside(one.at, one.gig.accepted_at));
+  const waits = sent.filter((bid) => bid.gig?.status === 'open' && (bid.status === 'pending_payment' || !(Date.parse(bid.expires_at) <= now))).map((bid) => ({ gig: bid.gig, bid, at: places.interval(bid.gig, bid) })).filter((one) => inside(one.at, one.bid.created_at) && (!one.at || one.at[1] > now));
   // The payment a job names. An earlier one that was let go for a new price says nothing.
   const ids = jobs.map((one) => one.gig.payment_id).filter(Boolean);
-  const { data: payments, error } = ids.length ? await supabaseAdmin.from('Payment').select('id, payment_status, amount_to_payee').in('id', ids) : { data: [] };
+  const { data: payments, error } = ids.length ? await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, amount_platform_fee, amount_to_payee').in('id', ids) : { data: [] };
   if (error) throw new Error(`Payments of a weekend read failed: ${error.message}`);
-  const view = ({ gig, bid, at }, state) => {
+  const rateOf = await taskFee.ratesFor(userId, [...jobs, ...waits].map((one) => one.gig.user_id));
+  const view = ({ gig, bid, at }, state, payment = null) => {
     const totalCents = Math.round(Number(bid?.bid_amount ?? gig.price ?? 0) * 100);
     const [from, to] = at || [null, null];
-    return { state, gig_id: gig.id, title: gig.title, from, to, timed: Boolean(at), ...sumsOf(gig, { totalCents, costCents: costsOf(gig, bid), from, to, home, terms, feePct }) };
+    return { state, gig_id: gig.id, title: gig.title, from, to, timed: Boolean(at), ...sumsOf(gig, { totalCents, costCents: costsOf(gig, bid), from, to, home, terms, rate: taskFee.withKept(rateOf(gig.user_id), bid?.fee_terms), payment }) };
   };
   return [
     ...jobs.map((one) => {
       const payment = (payments || []).find((item) => item.id === one.gig.payment_id) || null;
-      if (TROUBLE.includes(payment?.payment_status)) return { ...view(one, 'problem'), net: 0 };
-      if (one.gig.status !== 'completed') return view(one, 'booked');
+      if (TROUBLE.includes(payment?.payment_status)) return { ...view(one, 'problem', payment), net: 0 };
+      if (one.gig.status !== 'completed') return view(one, 'booked', payment);
       const settled = payment?.payment_status === 'transferred' ? payment : null;
-      const job = view(one, settled ? 'paid' : 'done');
+      const job = view(one, settled ? 'paid' : 'done', payment);
       // What arrived, not what was expected.
       return settled ? { ...job, fee: job.total - Number(settled.amount_to_payee), net: Number(settled.amount_to_payee) - job.travel - job.costs } : job;
     }),
@@ -135,9 +139,8 @@ async function ownJobs(row, terms, { home, feePct, now }) {
  * booking, but nothing else is planned into them. `except`: tasks that stand in the schedule already.
  */
 async function heldHours(userId, except, terms, now) {
-  const { data, error } = await supabaseAdmin.from('DealClaim').select('during, by_hand, subject_id, bid_id, expires_at').eq('claimant_id', userId).eq('kind', 'slot').neq('state', 'released').limit(200);
-  if (error) throw new Error(`Held hours read failed: ${error.message}`);
-  return (data || []).filter((row) => !except.has(row.subject_id) && (row.bid_id || !(Date.parse(row.expires_at) <= now))).map((row) => {
+  const held = await places.heldSlots(userId, { now });
+  return held.filter((row) => !except.has(row.subject_id)).map((row) => {
     const [from, to] = row.during.replace(/[[\]()"]/g, '').split(',').map((text) => Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')));
     // What Pantopus holds has the time between jobs in it already.
     return { from, to: row.by_hand ? to : to - terms.buffer_minutes * 60000 };
@@ -213,13 +216,22 @@ function placer(terms, now) {
 }
 
 /** Everything about a plan now: { jobs, picks, stopped, … }. `found`: what work.matchesFor answers for it. */
-async function build(row, found, { now = Date.now() } = {}) {
+async function build(row, found, { now = Date.now(), occupied = [] } = {}) {
+  // Repacking flexible jobs can choose a different time from the initial match.
+  // Private calendar intervals constrain placement only, never jobs or earnings.
+  if (!Array.isArray(occupied)) throw new Error('Incomplete calendar');
+  const busy = occupied.map((interval) => {
+    const { from, to } = interval || {};
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from >= to) throw new Error('Invalid calendar interval');
+    return { from, to };
+  });
   const work = require('../work');
   const terms = row.config;
   const { plan } = terms;
-  const [home, feePct] = await Promise.all([places.homeOf(row.user_id), stripeService.getEffectiveFeeRate(row.user_id)]);
-  const jobs = home ? await ownJobs(row, terms, { home, feePct, now }) : [];
+  const home = await places.homeOf(row.user_id);
+  const jobs = home ? await ownJobs(row, terms, { home, now }) : [];
   const stopped = enough(jobs, plan);
+  const rateOf = stopped || !found ? null : await taskFee.ratesFor(row.user_id, found.fits.map((item) => item.gig.user_id));
   const candidates = stopped || !found ? [] : found.fits.map((item) => {
     const { gig } = item;
     const priced = ['set_price', 'need_now'].includes(gigPriceRules.priceStyle(gig));
@@ -227,7 +239,7 @@ async function build(row, found, { now = Date.now() } = {}) {
     const totalCents = priced ? Math.round(Number(gig.price) * 100) : item.least;
     if (!totalCents) return null;
     const minutes = Math.round(Number(gig.estimated_duration) * 60);
-    return { state: 'suggested', gig_id: gig.id, title: gig.title, bid: !priced, work: minutes, ...work.spanOf(gig, minutes, terms, now), ...sumsOf(gig, { totalCents, home, terms, feePct }) };
+    return { state: 'suggested', gig_id: gig.id, title: gig.title, bid: !priced, work: minutes, ...work.spanOf(gig, minutes, terms, now), ...sumsOf(gig, { totalCents, home, terms, rate: rateOf(gig.user_id) }) };
   }).filter((one) => one && one.net > 0);
   // A bid that waits keeps its hours: a yes to it must not meet another job there.
   const held = [...jobs.filter((one) => one.timed && one.to > now), ...await heldHours(row.user_id, new Set(jobs.map((one) => one.gig_id)), terms, now)];
@@ -236,7 +248,7 @@ async function build(row, found, { now = Date.now() } = {}) {
   const left = Math.max(0, plan.target_cents - sum(mine) - sum(waiting));
   const room = plan.most_jobs - mine.length - waiting.length;
   const picks = left > 0 && room > 0 ? choose(candidates, {
-    taken: held, left, room, place: placer(terms, now),
+    taken: [...held, ...busy], left, room, place: placer(terms, now),
   }).picks : [];
   return { jobs, picks, stopped, plan, mine, waiting };
 }

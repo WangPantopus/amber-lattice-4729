@@ -32,7 +32,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
-import type { BookingActions, BookingDetail } from "@pantopus/types";
+import type { BookingActions, BookingDetail, BookingMoney } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
@@ -43,6 +43,7 @@ import { PRIMARY_BLUE_CLS } from "@/components/scheduling/pillarTokens";
 import BookingStatusPill from "@/components/scheduling/BookingStatusPill";
 import BookingDetailView from "@/components/scheduling/bookings/BookingDetailView";
 import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
+import Dock from "@/components/scheduling/Dock";
 import RescheduleReassignSheet from "@/components/scheduling/bookings/RescheduleReassignSheet";
 import CancelRefundSheet from "@/components/scheduling/bookings/CancelRefundSheet";
 import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet";
@@ -255,22 +256,38 @@ export default function BookingDetailPage() {
   const collect = async () => {
     if (!detail || detail.participant || !detail.money) return;
     setMenuOpen(false);
-    const ok = await confirmStore.open({
-      title: `Collect ${detail.money.balance_text}?`,
-      description: `${detail.booking.invitee_name || "The customer"} gets a bill to pay by card.`,
-      confirmLabel: "Send the bill",
-      cancelLabel: "Not yet",
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner);
-      collectId.current = null;
-      toast.success("Bill sent.");
-      refetch();
-    } catch (err) {
-      toast.error(decodeError(err).message);
-      setBusy(false);
+    let money = detail.money;
+    let changed = false;
+    // Only the sum they said yes to is billed: when it changed meanwhile, they are asked again with the new one.
+    for (;;) {
+      const bill = `${detail.booking.invitee_name || "The customer"} gets a bill to pay by card.`;
+      const ok = await confirmStore.open({
+        title: `Collect ${money.balance_text}?`,
+        description: changed ? `What’s left to pay just changed. Nothing was sent yet. ${bill}` : bill,
+        confirmLabel: "Send the bill",
+        cancelLabel: "Not yet",
+      });
+      if (!ok) {
+        if (changed) refetch();
+        return;
+      }
+      setBusy(true);
+      try {
+        await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner, money.balance_cents);
+        collectId.current = null;
+        toast.success("Bill sent.");
+        refetch();
+        return;
+      } catch (err) {
+        const now = (err as { data?: { error?: string; money?: BookingMoney } } | null)?.data;
+        setBusy(false);
+        if (now?.error !== "BALANCE_CHANGED" || !now.money) {
+          toast.error(decodeError(err).message);
+          return;
+        }
+        money = now.money;
+        changed = true;
+      }
     }
   };
 
@@ -353,7 +370,7 @@ export default function BookingDetailPage() {
   const askForMoney = may("collect_balance", false) && balance
     ? { label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() }
     : booking && detail && !detail.participant && detail.pay_link && may("pay_link", false)
-      ? { label: "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
+      ? { label: detail.pay_link.at_shop ? "Show a payment code" : "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
       : null;
   const canComplete = may("complete", false);
 
@@ -655,6 +672,7 @@ export default function BookingDetailPage() {
             onDone={refetch}
             assigned={detail.assigned_member}
             candidates={detail.reassign_candidates}
+            seats={detail.eventType?.seat_cap}
           />
           <CancelRefundSheet
             open={sheet === "cancel"}
@@ -675,14 +693,6 @@ export default function BookingDetailPage() {
 }
 
 // ── Dock primitives ─────────────────────────────────────────
-
-function Dock({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="sticky bottom-[var(--fab-lift,0px)] z-20 mt-6 flex flex-wrap gap-2.5 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur-md">
-      {children}
-    </div>
-  );
-}
 
 type DockTone = "primary" | "ghost" | "ghost-danger";
 

@@ -10,7 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import SupportLinkedText from '@/components/scheduling/SupportLinkedText';
 import CancelJobButton from './CancelJobButton';
 import { useQuoteDialogs } from './QuoteContext';
-import { quoteProblem, setQuoteCard } from './useBusinessQuote';
+import { businessQuoteDetail, quoteProblem, setQuoteCard } from './useBusinessQuote';
 
 type Busy = 'accept' | 'withdraw' | 'done' | null;
 
@@ -28,7 +28,11 @@ export function hasQuoteActions(card: businessQuotes.BusinessQuoteCard): boolean
  * A quote's buttons, in the chat and in its full view: at most one filled button, the rest quiet, and only what the
  * server says this viewer may do now.
  */
-export default function QuoteActions({ card }: { card: businessQuotes.BusinessQuoteCard }) {
+export default function QuoteActions({ card, termsShown = false }: {
+  card: businessQuotes.BusinessQuoteCard;
+  /** The quote's note is on screen beside these buttons. The card in the chat doesn't have it. */
+  termsShown?: boolean;
+}) {
   const queryClient = useQueryClient();
   const dialogs = useQuoteDialogs();
   const [busy, setBusy] = useState<Busy>(null);
@@ -51,6 +55,17 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
   };
 
   const accept = async () => {
+    // A note can hold what the price leaves out: the first visit only, what's excluded, how to cancel. It is read before
+    // agreeing or paying. One that can't be read opens the quote too, which says so and offers to try again.
+    if (!termsShown) {
+      setBusy('accept');
+      const detail = await queryClient.fetchQuery(businessQuoteDetail(queryClient, card.id)).catch(() => null);
+      setBusy(null);
+      if (!detail || detail.note) {
+        dialogs.open({ kind: 'detail', quoteId: card.id });
+        return;
+      }
+    }
     // With a deposit the payment is the confirmation; without one, ask once.
     if (!actions.pay_deposit && !(await confirmStore.open({
       title: `Accept this quote for ${card.total_text}?`,
@@ -132,7 +147,7 @@ export default function QuoteActions({ card }: { card: businessQuotes.BusinessQu
             </button>
           )}
           {actions.add_to_calendar && (
-            <button type="button" onClick={() => void addToCalendar()} data-testid="quote-calendar" className={QUIET}>
+            <button type="button" onClick={() => void addToCalendar()} data-testid="quote-calendar" className={`${QUIET} whitespace-nowrap`}>
               <CalendarPlus className="h-4 w-4" aria-hidden /> Add to calendar
             </button>
           )}

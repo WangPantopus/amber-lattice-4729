@@ -20,6 +20,8 @@ struct StorefrontItem: Hashable, Identifiable {
     let lowStock: Bool
     /// Counted by hand a while ago: it may have run out since.
     var stockUnsure = false
+    /// Where orders are accepted right away, one with this waits for the shop.
+    var looksFirst = false
     var prepMinutes: Int?
     private(set) var options: [StorefrontModifierGroupDTO]
     /// The locations it is sold at; nil is every one.
@@ -28,6 +30,8 @@ struct StorefrontItem: Hashable, Identifiable {
     var onlyAt: String?
     /// Its pickup window and last moment to order, where it is offered as a batch.
     var batch: ItemBatchDTO?
+    /// What it costs brought, and when it can come first; nil unless the shop brings it.
+    var delivery: ItemDeliveryDTO?
 
     var id: String {
         service.id
@@ -90,6 +94,11 @@ extension StorefrontItem {
         }
     }
 
+    /// Its delivery as its page says it: nothing while the shop takes no orders, or while this can't be had.
+    func shownDelivery(isPaused: Bool) -> ItemDeliveryDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : delivery
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -106,11 +115,13 @@ extension StorefrontItem {
             inStock: fields?.inStock ?? true,
             lowStock: fields?.lowStock ?? false,
             stockUnsure: fields?.stockUnsure ?? false,
+            looksFirst: fields?.looksFirst ?? false,
             prepMinutes: fields?.prepMinutes,
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places),
-            batch: fields?.batch
+            batch: fields?.batch,
+            delivery: fields?.delivery
         )
     }
 }
@@ -122,6 +133,10 @@ struct Storefront: Hashable {
         let address: String?
         /// Where its clock is, when it says so.
         var timezone: String?
+        /// Where an order goes that names no location.
+        var isMain = true
+        /// Where to come and to park there, where one of the shop's locations has words of its own.
+        var words: LocationWordsDTO?
     }
 
     let commerce: StorefrontCommerceDTO
@@ -130,6 +145,8 @@ struct Storefront: Hashable {
     let categories: [String]
     /// Where it can be picked up; more than one only for a business with several places people go to.
     let places: [Place]
+    /// Current hours from the public page, including holiday exceptions.
+    let openNow: [String: Bool]
 
     /// What can be ordered couldn't be read this time: its items may stand here, and nothing can be bought.
     var isUnread: Bool {
@@ -172,12 +189,19 @@ struct Storefront: Hashable {
         takesSchedule && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
     }
 
+    /// Closed by its hours, with something on the menu that has a pickup time of its own and can still be ordered for it.
+    var isOpenForBatch: Bool {
+        !isPaused() && !commerce.openForOrdersNow && (commerce.prepaidAvailable || commerce.payAtPickupAvailable)
+            && items.contains { $0.canOrder && $0.batch != nil && $0.whyNot == nil }
+    }
+
     /// "Not taking orders right now. Back at 2:30 PM." while it is paused or closed; nil while orders are taken.
     func closedLine(now: Date = Date()) -> String? {
         if let back = StorefrontTime.date(commerce.pausedUntil), back > now {
             return "Not taking orders right now \u{2014} back \(StorefrontTime.backWords(back, now: now))."
         }
         if isOpenForLater { return "Closed right now. You can still order and choose when to pick it up." }
+        if isOpenForBatch { return "Closed right now. You can still order what shows a pickup time." }
         return commerce.openForOrdersNow ? nil : "Not taking orders right now. You can fill your bag and order when they open."
     }
 
@@ -188,6 +212,7 @@ struct Storefront: Hashable {
               commerce.catalogUnread || (commerce.orderingEnabled && page.storefrontItems.values.contains(where: \.isOrderable))
         else { return nil }
         self.commerce = commerce
+        openNow = page.openNow
         let everywhere = page.locations.map(Place.init)
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }
         items = page.catalog.compactMap { item in
@@ -199,6 +224,10 @@ struct Storefront: Hashable {
         categories = items.compactMap(\.category).filter { seen.insert($0).inserted }
         let visited = page.locations.filter { !$0.isApproximateHome && $0.streetLine != nil }
         // The main one first: an order goes there unless another is chosen.
-        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map(Place.init)
+        places = (visited.filter { $0.isPrimary == true } + visited.filter { $0.isPrimary != true }).map { location in
+            var place = Place(location)
+            place.words = commerce.locationWords.first { $0.locationId == place.id }
+            return place
+        }
     }
 }

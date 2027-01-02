@@ -30,6 +30,8 @@ public struct BusinessCatalogView: View {
     @State private var linked: BusinessCatalogItemRow?
     /// "Offer a batch" is open (`+Batch`).
     @State var batching: OfferBatchTarget?
+    /// The item whose sizes are asked for, in place of its switch.
+    @State var restocking: BusinessCatalogItemRow?
     @State var filter = BusinessCatalogFilter()
     /// The item Insights' "Update … stock" asked for: its editor opens over the list, once.
     @State private var asked: String?
@@ -149,6 +151,7 @@ public struct BusinessCatalogView: View {
             )
         }
         .sheet(item: $batching) { OfferBatchSheet(catalog: viewModel, target: $0) }
+        .sheet(item: $restocking) { restockSheet($0) }
         .sheet(isPresented: $isImporting) {
             CatalogImportSheet(
                 businessId: viewModel.businessId,
@@ -288,6 +291,7 @@ public struct BusinessCatalogView: View {
         return ScrollView {
             LazyVStack(spacing: Spacing.s2) {
                 if !isArchive { importCard }
+                if !isArchive { oldCounts(onChange: openForCounts(beside: beside)) }
                 BusinessCatalogFilterBar(
                     filter: $filter,
                     itemCount: isArchive ? archivedRows.count : content.items.count,
@@ -327,6 +331,9 @@ public struct BusinessCatalogView: View {
                 isChangingStock: viewModel.changingStock.contains(row.id),
                 places: viewModel.places,
                 onStock: { inStock, option in setStock(inStock, option: option, of: row) },
+                onCount: { count, seen, option in
+                    Task { await viewModel.setInStock(true, itemId: row.id, option: option, count: count, seen: seen) }
+                },
                 canMoveUp: index > 0 && !viewModel.isMutating,
                 canMoveDown: index < shown.count - 1 && !viewModel.isMutating,
                 onEdit: { open(.edit(row), beside: beside) },
@@ -401,6 +408,12 @@ private extension BusinessCatalogView {
 // MARK: - The editor
 
 private extension BusinessCatalogView {
+    /// Where the old counts open an item whose sizes are counted one by one; nil for someone who may not change items.
+    func openForCounts(beside: Bool) -> (@MainActor (BusinessCatalogItemRow) -> Void)? {
+        guard rights.edits else { return nil }
+        return { open(.edit($0), beside: beside) }
+    }
+
     /// An item's tap and Add item: beside the list where both fit, else in a sheet.
     func open(_ target: BusinessCatalogEditorTarget, beside: Bool) {
         if beside {
@@ -424,6 +437,7 @@ private extension BusinessCatalogView {
             places: viewModel.places,
             isSaving: viewModel.isMutating,
             errorMessage: error,
+            countNow: viewModel.countNow,
             businessId: viewModel.businessId,
             offersOrdering: viewModel.importTemplates != nil,
             takesOrders: viewModel.takesOrders,

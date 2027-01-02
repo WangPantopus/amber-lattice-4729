@@ -31,6 +31,9 @@ public final class ListingDetailViewModel {
     /// The viewer's own open (pending or countered) offer; the dock then
     /// shows it in place of "Make offer".
     public private(set) var myOffer: ListingOfferDTO?
+    /// An accepted trade's two buttons.
+    private(set) var tradeDock: ListingTradeDock?
+    private var tradesWaiting = 0
     /// How this item changes hands with a card held, for its buyer or its seller (`deal_reserve`).
     private(set) var handover: ListingOfferDTO?
     /// The seller's own: every offer on it, for how many wait and for the one they accepted (`deal_items`).
@@ -320,9 +323,25 @@ extension ListingDetailViewModel {
             viewerUserId: currentUserId(),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
-            deal: dealLook,
-            isPuttingBack: isPuttingBack
+            deal: tradedLook,
+            isPuttingBack: isPuttingBack,
+            tradeDock: tradeDock?.dock
         ))
+    }
+
+    /// The trade offers count with the offers of money.
+    private var tradedLook: ListingDealLook {
+        var look = dealLook
+        if tradesWaiting > 0 { look.waiting = (look.waiting ?? 0) + tradesWaiting }
+        return look
+    }
+
+    /// What the trades read beside the listing change about its page (`ListingTradesModel`).
+    func tradesRead(_ accepted: ListingTradeDock?, waiting: Int) {
+        guard accepted != tradeDock || waiting != tradesWaiting else { return }
+        tradeDock = accepted
+        tradesWaiting = waiting
+        rebuild()
     }
 
     public enum CheckoutFeedback {

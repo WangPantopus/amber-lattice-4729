@@ -8,6 +8,10 @@
  *     guest_email   the address of an order placed without an account was mistyped: `email` takes its place, and every check made
  *                   with the old one ends. The customer then confirms the new address with six digits, as anyone would.
  *
+ *   GET  /shipped                  parcels nobody confirmed: the shop says they were delivered, they left a week ago, or they are lost
+ *   POST /:orderId/tracking        the carrier's page for one of them; that somebody looked is written down first
+ *   POST /:orderId/arrived         that page says it was delivered. The shop's payout counts from here
+ *
  * Support never sees a code, and can't mark an order picked up. Who did it and why is written down first: no record, no change.
  */
 
@@ -19,6 +23,7 @@ const logger = require('../utils/logger');
 const orders = require('../services/businessCommerce/orders');
 const orderEvents = require('../services/businessCommerce/orderEvents');
 const guestProof = require('../services/guestProof');
+const shippingSteps = require('../services/businessCommerce/shippingSteps');
 
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
@@ -33,6 +38,26 @@ async function stillAdmin(req, res, next) {
 
 const router = express.Router();
 router.use(verifyToken, requireAdmin, stillAdmin);
+
+const answer = (act) => async (req, res) => {
+  try {
+    const order = req.params.orderId === undefined ? null : /^[0-9a-f-]{36}$/i.test(req.params.orderId) ? await orders.readOrder(req.params.orderId) : null;
+    if (req.params.orderId !== undefined && !order) return refuse(res, 404, 'NOT_FOUND', 'Not found');
+    res.set('Cache-Control', 'no-store');
+    return res.json(await act(req, order));
+  } catch (err) {
+    if (err?.statusCode) return refuse(res, err.statusCode, err.code, err.message);
+    logger.error('adminOrders.failed', { error: err.message });
+    return refuse(res, 500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.');
+  }
+};
+router.get('/shipped', answer(async () => ({ orders: await shippingSteps.waiting() })));
+router.post('/:orderId/tracking', answer((req, order) => shippingSteps.trackingFor(order, { userId: req.user.id })));
+router.post('/:orderId/arrived', answer(async (req, order) => {
+  const now = await shippingSteps.arrived(order, { how: 'staff', actorId: req.user.id });
+  logger.info('adminOrders.arrived', { orderId: order.id });
+  return { ok: true, status: now.status };
+}));
 
 router.post('/:orderId/pickup-recovery', async (req, res) => {
   try {
@@ -68,4 +93,4 @@ router.post('/:orderId/pickup-recovery', async (req, res) => {
   }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { stillAdmin });

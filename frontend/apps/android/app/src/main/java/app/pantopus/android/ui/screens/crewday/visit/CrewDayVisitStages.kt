@@ -22,6 +22,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
+import app.pantopus.android.ui.screens.crewday.CrewDayShownPhotos
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.rememberCrewDayLeft
@@ -63,8 +64,10 @@ internal fun FinishedWork(
     onStep: (String) -> Unit,
     onPay: (CrewDayPayDto) -> Unit,
     report: @Composable () -> Unit,
+    /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
+    payUnknown: Boolean,
 ) {
-    CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
@@ -108,7 +111,7 @@ internal fun Work(
 ) {
     val work = visit.work ?: return
     CrewDayCard(title = title) {
-        CrewDayPhotos(work.photos, "Photo of the finished work", lead = true)
+        CrewDayShownPhotos(work.photos, work.proof, work.proofNote, lead = true)
         work.summary?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.body, color = PantopusColors.appTextStrong) }
         work.receivedText?.let { CrewDayQuiet(it) }
     }

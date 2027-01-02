@@ -204,8 +204,8 @@ export interface NeighborhoodPulse {
 export type AIDraftType =
   | 'gig' | 'listing' | 'post' | 'mail_summary' | 'support_train' | 'pickup_schedule'
   | 'moment' | 'letter' | 'christmas_card' | 'action'
-  // One idea nearby (`finding_things`), for an app that lists "idea" in `cards`.
-  | 'idea';
+  // Both use IdeaAnswer. An app advertises each supported card separately.
+  | 'idea' | 'order';
 
 /** A Support Train the assistant has the story for; the start flow drafts the rest. */
 export interface SupportTrainChatDraft {
@@ -481,6 +481,16 @@ export interface AIConversationMessages {
   conversationId: string;
   title?: string | null;
   messages: AIHistoryItem[];
+  /** The business it was started in, on a conversation inside one. */
+  business?: AIAskBusiness;
+}
+
+/** The one business a question is asked for (Business Mode), and the person's role there as the server has it now. */
+export interface AIAskBusiness {
+  id: string;
+  name: string;
+  role: string;
+  role_text: string;
 }
 
 export interface AIConversation {
@@ -518,6 +528,8 @@ export interface AIChatRequest {
   cards?: string[];
   /** The screen the person tapped Ask on; the server reads it with that screen's own access checks. */
   context?: AIChatContext | null;
+  /** Asked inside this business, never for the person. Only to a server that says it can (supportsBusinessAsk). */
+  business_id?: string;
 }
 
 /** Ask from a screen. Crew Day takes only the current day or request ID. */

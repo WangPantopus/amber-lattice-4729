@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import OfferCardV2 from './OfferCardV2';
+import { hasPaidHistory } from './TrustCapsule';
 
 interface OffersPanelV2Props {
   offers: any[];
@@ -48,10 +49,17 @@ export default function OffersPanelV2({
     );
   }
 
-  // Sort by match_rank (lower is better)
-  const sorted = [...offers].sort(
-    (a, b) => (a.match_rank ?? 999) - (b.match_rank ?? 999),
+  // An older scorer can rank using account counters before the bid list
+  // adds paid history. Show a pick only when the scorer used the same
+  // evidence for every offer. Keep manual selection available either way.
+  const canRank = offers.every((offer) =>
+    hasPaidHistory(offer.bidder, offer.bidder_is_new)
+    && hasPaidHistory(offer.trust_capsule, offer.bidder_is_new)
+    && offer.trust_capsule.paid_task_count === offer.bidder.paid_task_count,
   );
+  const sorted = canRank
+    ? [...offers].sort((a, b) => (a.match_rank ?? 999) - (b.match_rank ?? 999))
+    : offers;
 
   const visible = expanded ? sorted : sorted.slice(0, INITIAL_SHOW);
   const remaining = sorted.length - INITIAL_SHOW;
@@ -66,7 +74,7 @@ export default function OffersPanelV2({
         {visible.map((offer) => (
           <OfferCardV2
             key={offer.id}
-            offer={offer}
+            offer={canRank ? offer : { ...offer, is_recommended: false, match_rank: null }}
             gig={gig}
             onAccept={onAcceptOffer}
             onDecline={onDeclineOffer}

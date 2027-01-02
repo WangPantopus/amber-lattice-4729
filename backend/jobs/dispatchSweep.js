@@ -24,6 +24,7 @@
  *   8. Anything left on a dispatch that is cancelled or unfilled: a hold let go, money taken given back in full.
  *   9. A card hold of the dispatch rail that no dispatch names any more (an undo detached it and its release failed
  *      or never ran): found from the payment's side and let go once it has stood a day.
+ *  10. An access note whose time is over: emptied, also while the request still stands.
  *
  * Every step is the same function a person's own tap or read runs, and safe to run again. The money steps run
  * whatever the switch says: turning the feature off must never strand a card hold or a payment.
@@ -72,6 +73,14 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
   const recent = new Date(now - RAIL_WINDOW_MS).toISOString();
   const onRail = (query) => query.in('route_mode', RAIL_MODES).is('linked_quote_id', null).not('payment_id', 'is', null).gte('updated_at', recent);
   const result = {};
+
+  // How to get in is for its time alone. The database empties a note when its request moves on; one that doesn't move loses it here.
+  // Not while another day waits for the home's yes: with that, the note's time moves too.
+  result.notes_gone = await supabaseAdmin.from('Dispatch').update({ access_grant_encrypted: null }).not('access_grant_encrypted', 'is', null)
+    .lte('access_expires_at', nowIso).neq('status', 'changed').select('id').then(({ data, error }) => {
+      if (error) logger.error('dispatchSweep.notes_not_gone', { error: error.message });
+      return data?.length || 0;
+    });
 
   result.pushes = on ? await require('../services/dispatch/people').releaseHeld().then((sent) => sent.sent, () => 0) : 0;
 

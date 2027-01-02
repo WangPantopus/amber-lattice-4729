@@ -8,6 +8,7 @@
 // business/home only; an invalid assignee returns INVALID_HOST.
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowDown,
@@ -34,12 +35,69 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import { toast } from "@/components/ui/toast-store";
-import { canReassign } from "./owners";
-import { formatRange, initials, viewerTz } from "./format";
+import { businessTabHref } from "@/components/business/workspaceTabs";
+import { useMe } from "@/lib/me";
+import { canReassign, ownerQueryString } from "./owners";
+import { formatRange, formatTime, initials, viewerTz } from "./format";
+import { classPeople } from "../bookings-extras/roster";
 
 interface Member {
   id: string;
   name: string;
+}
+
+type HoursMissing = "hours" | "location" | "staff";
+
+/** No day has a time until hours are set: what is missing, and where whoever can set it does that. */
+function NoHours({ missing, businessId, hostId, hostName, owner }: {
+  missing: HoursMissing;
+  businessId: string;
+  hostId: string | null;
+  hostName?: string;
+  owner: SchedulingOwnerRef;
+}) {
+  const me = useMe();
+  // Opening hours are the business's; a person's working hours are only theirs to change.
+  const mine = Boolean(hostId && me.data?.id === hostId);
+  const who = hostName?.split(/\s+/)[0];
+  const locations = businessTabHref(businessId, "locations");
+  const said: { title: string; text: string; label?: string; href?: string } = {
+    hours: {
+      title: "No opening hours yet",
+      text: "A visit can’t be moved while your opening hours aren’t set. Add them, and the times show here.",
+      label: "Add your hours",
+      href: locations,
+    },
+    location: {
+      title: "Your hours need an address",
+      text: "Your opening hours are set, but not where they count. Add the address, and the times show here.",
+      label: "Add your address",
+      href: locations,
+    },
+    staff: mine && hostId ? {
+      title: "You haven’t set your working hours",
+      text: "This service goes by the working hours of whoever does it. Set yours, and the times show here.",
+      label: "Set your hours",
+      href: `/app/scheduling/business/members/${encodeURIComponent(hostId)}/hours${ownerQueryString(owner)}`,
+    } : {
+      title: "No working hours yet",
+      text: who
+        ? `This service goes by the working hours of whoever does it, and ${who} hasn’t set any. Only ${who} can.`
+        : "This service goes by the working hours of whoever does it, and nobody has set any. Each person sets their own.",
+    },
+  }[missing];
+  return (
+    <div role="status" data-testid="reschedule-no-hours"
+      className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">
+      <p className="text-[15px] font-bold leading-5 tracking-tight text-app-text-strong">{said.title}</p>
+      <p className="mt-2 max-w-[290px] text-[13px] leading-[18px] text-app-text-secondary">{said.text}</p>
+      {said.href && (
+        <Link href={said.href} className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border border-app-border bg-app-surface text-sm font-bold text-app-text hover:bg-app-hover">
+          {said.label}
+        </Link>
+      )}
+    </div>
+  );
 }
 
 export default function RescheduleReassignSheet({
@@ -51,6 +109,7 @@ export default function RescheduleReassignSheet({
   onDone,
   assigned,
   candidates,
+  seats = 1,
 }: {
   open: boolean;
   onClose: () => void;
@@ -62,6 +121,8 @@ export default function RescheduleReassignSheet({
   assigned?: BookingTeamPerson | null;
   /** The booking's own answer: who it can be given to. The picker is this list; undefined from a server that doesn't say. */
   candidates?: BookingTeamPerson[];
+  /** How many people can share this booking's start: more than one in a class. */
+  seats?: number;
 }) {
   const tk = pillarTokens(pillar);
   const reassignable = canReassign(owner);
@@ -73,6 +134,7 @@ export default function RescheduleReassignSheet({
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hoursMissing, setHoursMissing] = useState<HoursMissing | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -127,10 +189,35 @@ export default function RescheduleReassignSheet({
         { from: range.from, to: range.to, tz: range.tz },
         owner,
       );
+      setHoursMissing(res.hours_missing ?? null);
       return res.slots ?? [];
     },
     [booking.id, owner],
   );
+
+  // In a class, each person has a booking of their own: this moves one of them, and the class stays for the others.
+  const [others, setOthers] = useState(0);
+  const { id: bookingId, event_type_id, start_at } = booking;
+  useEffect(() => {
+    setOthers(0);
+    if (!open || seats <= 1 || !event_type_id) return;
+    let alive = true;
+    api.scheduling
+      .listBookings({ event_type_id, from: start_at, to: start_at }, owner)
+      .then((res) => {
+        if (alive)
+          setOthers(
+            classPeople(res.bookings).filter(
+              (one) => one.id !== bookingId && one.rsvp_status !== "declined",
+            ).length,
+          );
+      })
+      // Only a note: the times are right without it.
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open, owner, seats, bookingId, event_type_id, start_at]);
 
   const hostChanged = !!host && host !== (booking.host_user_id ?? null);
   const canSubmit = !!selected || hostChanged;
@@ -156,11 +243,13 @@ export default function RescheduleReassignSheet({
     setError(null);
     setConflict(null);
     const hostArg = hostChanged ? host! : undefined;
+    // What this sheet shows as the booking now: the yes is for that one only.
+    const reviewed = { start_at: booking.start_at, host_user_id: booking.host_user_id ?? null };
     try {
       if (selected) {
         const moved = await api.scheduling.rescheduleBooking(
           booking.id,
-          { start_at: selected.start, host_user_id: hostArg },
+          { start_at: selected.start, host_user_id: hostArg, reviewed },
           owner,
         );
         // A move takes the person picked only where the team shares the service round; elsewhere it stays with whoever
@@ -170,7 +259,10 @@ export default function RescheduleReassignSheet({
           try {
             await api.scheduling.reassignBooking(
               booking.id,
-              { host_user_id: hostArg },
+              {
+                host_user_id: hostArg,
+                reviewed: { start_at: moved.booking.start_at, host_user_id: moved.booking.host_user_id ?? null },
+              },
               owner,
             );
           } catch {
@@ -185,7 +277,7 @@ export default function RescheduleReassignSheet({
       } else {
         await api.scheduling.reassignBooking(
           booking.id,
-          { host_user_id: host! },
+          { host_user_id: host!, reviewed },
           owner,
         );
         toast.success("Booking reassigned.");
@@ -194,6 +286,13 @@ export default function RescheduleReassignSheet({
       onClose();
     } catch (err) {
       const d = decodeError(err);
+      if (d.kind === "error" && d.code === "BOOKING_CHANGED") {
+        // Someone else changed it first: back to the booking, read again.
+        toast.error(d.message);
+        onDone();
+        onClose();
+        return;
+      }
       if (d.kind === "conflict") setConflict(d.conflict);
       else setError(d.message);
       setSubmitting(false);
@@ -302,6 +401,12 @@ export default function RescheduleReassignSheet({
             />
           )}
 
+          {others > 0 && !conflict && (
+            <p className="text-[13px] leading-[18px] text-app-text-secondary">
+              {`This moves one person. ${others === 1 ? "The other one stays" : "The others stay"} at ${formatTime(booking.start_at, tz)}, so times that overlap the class aren’t shown.`}
+            </p>
+          )}
+
           {!conflict && (
             <SlotPicker
               fetchSlots={fetchSlots}
@@ -310,6 +415,10 @@ export default function RescheduleReassignSheet({
               onPick={setSelected}
               selected={selected?.start ?? null}
               pillar={pillar}
+              noTimes={hoursMissing && owner.ownerType === "business" && owner.ownerId
+                ? <NoHours missing={hoursMissing} businessId={owner.ownerId} hostId={booking.host_user_id ?? null}
+                    hostName={members.find((m) => m.id === booking.host_user_id && m.name !== "Current")?.name} owner={owner} />
+                : undefined}
             />
           )}
 

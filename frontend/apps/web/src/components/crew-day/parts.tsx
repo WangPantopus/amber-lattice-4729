@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { BadgeCheck, CalendarDays, Check, CircleAlert, CircleCheck, Clock, Info, Loader2, Lock, ShieldCheck, Star, X, type LucideIcon } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
 import { absoluteMediaUrl } from '@/lib/publicShare';
@@ -32,7 +32,7 @@ const TONES: Record<Tone, { box: string; icon: string; chip: string; Icon: Lucid
 };
 
 export function Chip({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={`inline-flex flex-none items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-4 ${TONES[tone].chip}`}>{children}</span>;
+  return <span className={`inline-flex max-w-full flex-none items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold leading-4 ${TONES[tone].chip}`}>{children}</span>;
 }
 
 /** Where things stand, who acts next and by when. */
@@ -51,9 +51,9 @@ export function StateCard({ tone, title, body, deadline, heading: Heading = 'h2'
 }
 
 /** "3 of 5 homes committed", drawn. */
-export function Progress({ committed, needed }: { committed: number; needed: number }) {
+export function Progress({ committed, needed, label }: { committed: number; needed: number; /** What it counts, where that isn't homes. */ label?: string }) {
   return (
-    <div className="flex gap-1.5" role="img" aria-label={`${committed} of ${needed} homes committed`}>
+    <div className="flex gap-1.5" role="img" aria-label={label ?? `${committed} of ${needed} homes committed`}>
       {Array.from({ length: needed }, (_, i) => <i key={i} className={`h-2 flex-1 rounded-full ${i < committed ? 'bg-app-success-solid' : 'bg-app-border-strong'}`} />)}
     </div>
   );
@@ -93,6 +93,41 @@ export function CrewLine({ crew, href }: { crew: crewDays.CrewDayCrew; href?: st
  */
 export const aboveFoot = '[&_:is(input,textarea,button,a,select)]:scroll-mb-40';
 export const footBar = 'sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 border-t border-app-border bg-app-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 [@media(max-height:30rem)]:static';
+/** The same bar in its own place on the page, over nothing else. It takes the same room, so the page doesn't move. */
+export const footBarAtRest = footBar.replace('sticky', 'static');
+
+const typesIn = (el: Element | null) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(el.type));
+
+/**
+ * Somebody types on a touch screen. A bar that pays must not stay in view then: it lands right above the keyboard, over the
+ * field's own button. It is over a moment after the field was left, so the bar doesn't come back under the same tap. Looked
+ * at again and again, because a field that is switched off while it sends loses the keyboard without a word. `unsent`: what
+ * was typed still waits for its own button, also after the field was left.
+ */
+export function useTyping(unsent: boolean): boolean {
+  const [typing, setTyping] = useState(false);
+  const waits = useRef(unsent);
+  useEffect(() => {
+    waits.current = unsent;
+    if (unsent && window.matchMedia('(pointer: coarse)').matches) setTyping(true);
+  }, [unsent]);
+  useEffect(() => {
+    const begin = () => { if (typesIn(document.activeElement) && window.matchMedia('(pointer: coarse)').matches) setTyping(true); };
+    begin();
+    document.addEventListener('focusin', begin);
+    return () => document.removeEventListener('focusin', begin);
+  }, []);
+  useEffect(() => {
+    if (!typing) return;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      if (waits.current || typesIn(document.activeElement)) last = Date.now();
+      else if (Date.now() - last >= 1000) setTyping(false);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [typing]);
+  return typing;
+}
 
 /** In the app the round plus stands over the bar's right end: its buttons stop short of it. */
 export const besidePlus = 'pr-24 lg:pr-0';
@@ -156,7 +191,7 @@ export const totalLabel = (tax: number): ReactNode => <>Total{tax > 0 && <span c
 export function Card({ title, aside, children, className = '' }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`rounded-2xl border border-app-border bg-app-surface p-4 sm:p-5 ${className}`}>
-      {(title || aside) && <div className="mb-3 flex items-center justify-between gap-3">{title && <h2 className="text-base font-bold leading-6 text-app-text">{title}</h2>}{aside}</div>}
+      {(title || aside) && <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">{title && <h2 className="flex-1 text-base font-bold leading-6 text-app-text">{title}</h2>}{aside}</div>}
       {children}
     </section>
   );
@@ -197,12 +232,13 @@ export function DollarInput({ cents, onCents, parse, ...props }: Omit<InputHTMLA
   );
 }
 
-export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false }: {
+export function Choice({ checked, onChange, title, detail, aside, type = 'radio', name, disabled, crew = false, describedBy }: {
+  /** The ids of words elsewhere on the page that this is a yes to. */ describedBy?: string;
   checked: boolean; onChange: () => void; title: ReactNode; detail?: ReactNode; aside?: ReactNode; type?: 'radio' | 'checkbox'; name?: string; disabled?: boolean; /** In the business's own colour. */ crew?: boolean;
 }) {
   return (
     <label className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border p-3 ${checked ? (crew ? 'border-app-business bg-app-business-bg' : 'border-primary-600 bg-app-info-bg') : 'border-app-border-strong bg-app-surface hover:bg-app-hover'} ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
-      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
+      <input type={type} name={name} checked={checked} onChange={onChange} disabled={disabled} aria-describedby={describedBy} className={`mt-0.5 h-5 w-5 flex-none ${crew ? 'accent-app-business' : 'accent-primary-600'}`} />
       <span className="min-w-0 flex-1 text-[0.9375rem] font-medium leading-6 text-app-text">{title}{detail && <span className="block text-[0.8125rem] font-normal leading-5 text-app-text-secondary">{detail}</span>}</span>
       {aside && <span className="flex-none text-[0.9375rem] font-semibold leading-6 tabular-nums text-app-text">{aside}</span>}
     </label>
@@ -214,14 +250,14 @@ export function Problem({ children }: { children: ReactNode }) {
 }
 
 /** Small pictures that open in full. `lead`: the first is shown large. */
-export function Photos({ photos, label, lead = false }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean }) {
+export function Photos({ photos, label, lead = false, under }: { photos: crewDays.CrewDayPhoto[]; label: string; lead?: boolean; /** What stands under one picture. */ under?: (photo: crewDays.CrewDayPhoto, i: number) => ReactNode }) {
   if (!photos.length) return null;
   return (
     <ul className="flex flex-wrap gap-2">
       {photos.map((photo, i) => (
         <li key={photo.path} className={!lead ? undefined : i === 0 ? 'w-full' : 'w-[calc(50%-0.25rem)] sm:w-[calc(33.333%-0.34rem)]'}><a href={photo.url} target="_blank" rel="noreferrer" aria-label={`${label} ${i + 1}, opens in full`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a></li>
+          <img src={photo.url} alt="" className={`rounded-xl border border-app-border object-cover ${!lead ? 'h-20 w-20' : i === 0 ? 'max-h-96 w-full' : 'h-28 w-full'}`} /></a>{under?.(photo, i)}</li>
       ))}
     </ul>
   );
@@ -235,8 +271,8 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
       {steps.map((step, i) => (
         <li key={step.key ?? i} aria-current={step.state === 'now' ? 'step' : undefined} className="relative flex gap-3 pb-4 last:pb-0">
           {i < steps.length - 1 && <span aria-hidden className={`absolute left-[0.6875rem] top-6 h-[calc(100%-1.5rem)] w-0.5 ${step.state === 'done' ? 'bg-app-success-solid' : 'bg-app-border'}`} />}
-          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${DOTS[step.state][0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
-          <span className="min-w-0"><span className="sr-only">{DOTS[step.state][1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
+          <span aria-hidden className={`grid h-6 w-6 flex-none place-items-center rounded-full border-2 ${(DOTS[step.state] ?? DOTS.next)[0]}`}>{step.state === 'done' ? <Check className="h-3.5 w-3.5 text-white" /> : step.state === 'failed' ? <X className="h-3.5 w-3.5 text-app-error" /> : step.state === 'now' ? <span className="h-2 w-2 rounded-full bg-primary-600" /> : null}</span>
+          <span className="min-w-0"><span className="sr-only">{(DOTS[step.state] ?? DOTS.next)[1]}</span><span className={`block text-sm leading-6 ${step.state === 'next' ? 'text-app-text-strong' : 'font-semibold text-app-text'}`}>{step.title}</span>{step.text && <span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{step.text}</span>}</span>
         </li>
       ))}
     </ol>
@@ -247,3 +283,15 @@ export function Steps({ steps }: { steps: crewDays.CrewDayStep[] }) {
 export const WhoSees = ({ lines, className = '', children }: { lines: crewDays.CrewDaySees[]; className?: string; children?: ReactNode }) => (
   <Card title="Who sees your address" className={className}><ul className="space-y-2">{lines.map((line) => <li key={line.key} className="flex items-start gap-2 text-sm leading-5 text-app-text-strong"><Lock className="mt-0.5 h-4 w-4 flex-none text-app-text-secondary" aria-hidden />{line.text}</li>)}</ul>{children}</Card>
 );
+
+/** What a home gets back, beside the price. The words are the server's, and the price above stays the price. */
+export function CreditLine({ credit }: { credit: { text: string; note: string | null; payer_name?: string | null; state?: string } }) {
+  return (
+    <div className="rounded-xl border border-app-border bg-app-surface p-3">
+      <p className="text-sm font-semibold leading-5 text-app-text">{credit.text}</p>
+      {credit.state !== 'none' && credit.payer_name && !credit.text.includes(credit.payer_name) && !credit.note?.includes(credit.payer_name)
+        && <p className="mt-1 break-words text-sm text-app-text-strong">Sponsored by {credit.payer_name}</p>}
+      {credit.note && <p className="mt-1 text-[0.8125rem] leading-5 text-app-text-secondary">{credit.note}</p>}
+    </div>
+  );
+}

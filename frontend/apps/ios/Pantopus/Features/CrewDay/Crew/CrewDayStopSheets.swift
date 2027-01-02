@@ -23,13 +23,13 @@ struct CrewDayStopReportSheet: View {
         before = page.home.stop?.report
         _done = State(initialValue: Set(before?.done ?? []))
         _note = State(initialValue: before?.note ?? "")
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8, kept: before?.photos ?? []))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8, kept: before?.photos ?? []) {
+            await model.heardNo($0)
+        })
     }
 
-    /// What the visit includes, then the extras the home took, each once.
     private var lines: [String] {
-        let all = page.included + page.home.extras.filter { $0.state != "released" }.map(\.label)
-        return all.enumerated().filter { index, line in !line.isEmpty && all.firstIndex(of: line) == index }.map(\.element)
+        CrewDayWork.lines(page.included, with: page.home)
     }
 
     private var words: String {
@@ -51,7 +51,7 @@ struct CrewDayStopReportSheet: View {
             title: "What was done?",
             line: "The price for the finished part goes by this. The household can read it too.",
             holdsWork: isChanged,
-            isBusy: model.busy != nil || tray.isBusy,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {

@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast-store';
 import { useMe } from '@/lib/me';
 import { isServerBehind } from '@/lib/optionalRead';
 import { day, dayOf, useKept } from './adminWords';
+import { ON_CARDS, byKind, nameOfKind } from './moneyCheckWords';
 import { Busy, Card, Chip, DollarInput, Field, Problem, Rows, StateCard, TextArea, primaryButton, quietButton, secondaryButton, toFirstMissing, whenIn } from './parts';
 
 type Check = crewDays.AdminCrewDayMoneyCheck;
@@ -86,7 +87,7 @@ function CauseForm({ one, onWritten, onClose }: { one: Difference; onWritten: ()
 }
 
 /** The founder: reads what somebody else wrote and types both sums again. */
-function Waiting({ one, text, gone, name, mine, onSettled, onChanged }: { one: Written; text: string; /** It isn't what it was any more: there is nothing to confirm. */ gone: boolean; name: string; mine: boolean; onSettled: () => void; onChanged: () => void }) {
+function Waiting({ one, heading, text, gone, name, mine, onSettled, onChanged }: { one: Written; heading: string; /** The sentence, where the heading only names the kind. */ text?: string | null; /** It isn't what it was any more: there is nothing to confirm. */ gone: boolean; name: string; mine: boolean; onSettled: () => void; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [cents, setCents] = useState<number | null>(null);
   const [lost, setLost] = useState<number | null>(null);
@@ -114,7 +115,8 @@ function Waiting({ one, text, gone, name, mine, onSettled, onChanged }: { one: W
   };
   return (
     <li className="space-y-3 py-4 first:pt-0 last:pb-0">
-      <div className="flex items-baseline justify-between gap-3"><p ref={title} tabIndex={-1} className="min-w-0 text-[0.9375rem] font-semibold leading-6 text-app-text">{text}</p><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
+      <div className="flex items-baseline justify-between gap-3"><p ref={title} tabIndex={-1} className="min-w-0 text-[0.9375rem] font-semibold leading-6 text-app-text">{heading}</p><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
+      {text && <p className="text-sm leading-5 text-app-text-strong">{text}</p>}
       <dl className="space-y-2 text-sm leading-5"><div><dt className="font-semibold text-app-text">What happened</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{one.cause}</dd></div><div><dt className="font-semibold text-app-text">What proves it</dt><dd className="whitespace-pre-wrap break-words text-app-text-strong">{one.proof}</dd></div><div><dt className="font-semibold text-app-text">Gone for good</dt><dd className="text-app-text-strong">{formatCents(one.lost_cents)}</dd></div></dl>
       <p className="text-sm leading-5 text-app-text-secondary">Written by {name}, {dayOf(one.written_at)}.</p>
       {gone ? <p className="text-sm leading-5 text-app-text-secondary">This difference isn&apos;t what it was, so there is nothing to confirm. If it is still open below, somebody writes it anew.</p> : mine ? <p className="text-sm leading-5 text-app-text-secondary">You wrote this, so the founder confirms it. Whoever writes can&apos;t confirm.</p> : !open ? <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setOpen(true)}>Confirm it</button> : (
@@ -130,8 +132,8 @@ function Waiting({ one, text, gone, name, mine, onSettled, onChanged }: { one: W
 }
 
 const PART = 20;
-/** Differences that say the same, together: one line, its sum, and each of them below it. */
-function Group({ list, written, onWritten }: { list: Difference[]; /** Marks that somebody wrote about. */ written?: Set<string>; onWritten?: () => void }) {
+/** Differences of one kind together: its name and sum, and each of them below it, with its own sentence where the name doesn't say it all. */
+function Group({ heading, named, list, written, onWritten }: { heading: string; named: boolean; list: Difference[]; /** Marks that somebody wrote about. */ written?: Set<string>; onWritten?: () => void }) {
   const [many, setMany] = useState(PART);
   const [at, setAt] = useState<string | null>(null);
   const cents = list.reduce((sum, one) => sum + one.cents, 0);
@@ -144,11 +146,12 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
   const late = list.filter((one) => one.late).length;
   return (
     <li className="py-3 first:pt-0 last:pb-0"><details className="group" open={list.length === 1 || undefined}>
-      <summary className="flex min-h-11 cursor-pointer list-none items-start gap-2 text-sm leading-5 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden /><span className="min-w-0 flex-1"><span className="font-semibold text-app-text">{list[0].text}</span>{list.length > 1 && <span className="text-app-text-secondary"> {list.length} times.</span>}{late > 0 && <span className="ml-2 inline-block"><Chip tone="warn">{list.length === 1 ? 'Late' : `${late} late`}</Chip></span>}</span><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(cents)}</span></summary>
+      <summary className="flex min-h-11 cursor-pointer list-none items-start gap-2 text-sm leading-5 [&::-webkit-details-marker]:hidden"><ChevronRight className="h-5 w-5 flex-none text-app-text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden /><span className="min-w-0 flex-1"><span className="font-semibold text-app-text">{heading}</span>{list.length > 1 && <span className="text-app-text-secondary">{named ? `, ${list.length} times` : ` ${list.length} times.`}</span>}{late > 0 && <span className="ml-2 inline-block"><Chip tone="warn">{list.length === 1 ? 'Late' : `${late} late`}</Chip></span>}</span><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(cents)}</span></summary>
       <ul className="mt-2 divide-y divide-app-border-subtle border-t border-app-border-subtle">{list.slice(0, many).map((one) => (
         <li key={one.key} className="py-2.5"><div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-5"><span className="text-app-text-strong"><span className="tabular-nums">{formatCents(one.cents)}</span>{one.since ? `, since ${dayOf(one.since)}` : ''}{one.late && list.length > 1 ? ', late' : ''}{one.seen_at ? `. In the bank's record of ${whenIn(one.seen_at, ZONE)}` : ''}</span>
           <span className="flex flex-wrap items-center gap-1">{one.day_id && <Link href={`/app/admin/crew-days/d/${one.day_id}${one.booking_id ? `#visit-${one.booking_id}` : ''}`} className="inline-flex min-h-11 items-center px-2 font-semibold text-app-link hover:underline">Look at it</Link>}
             {onWritten && one.mark && at !== one.key && <>{written?.has(one.mark) && <span className="px-2 text-app-text-secondary">Waits for the founder</span>}<button type="button" id={`crew-day-why-${one.mark}`} className={quietButton} aria-label={`${written?.has(one.mark) ? 'Write it anew' : 'Write why'}: ${formatCents(one.cents)}${one.since ? `, since ${dayOf(one.since)}` : ''}`} onClick={() => setAt(one.key)}>{written?.has(one.mark) ? 'Write it anew' : 'Write why'}</button></>}</span></div>
+          {named && <p className="mt-0.5 text-sm leading-5 text-app-text-secondary">{one.text}</p>}
           {onWritten && at === one.key && <CauseForm one={one} onClose={() => { setAt(null); backTo(one); }} onWritten={() => { setAt(null); backTo(one); onWritten(); }} />}</li>))}</ul>
       {list.length > many && <button type="button" className={`${quietButton} mt-1`} onClick={() => setMany(many + 50)}>Show more, {list.length - many} left</button>}
     </details></li>
@@ -156,11 +159,10 @@ function Group({ list, written, onWritten }: { list: Difference[]; /** Marks tha
 }
 function Differences({ title, note, all, written, onWritten }: { title: string; note: string; all: crewDays.AdminCrewDayDifferences; written?: Set<string>; onWritten?: () => void }) {
   if (!all.total) return null;
-  const groups = [...all.shown.reduce((map, one) => map.set(one.text, [...(map.get(one.text) ?? []), one]), new Map<string, Difference[]>()).values()].sort((a, b) => b.length - a.length);
   return (
     <Card title={title}><p className="mb-3 text-sm leading-5 text-app-text-secondary">{note}</p>
-      <ul className="divide-y divide-app-border-subtle">{groups.map((list) => <Group key={list[0].text} list={list} written={written} onWritten={onWritten} />)}</ul>
-      {all.total > all.shown.length && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{all.shown.length} of {all.total} are listed.</p>}</Card>
+      <ul className="divide-y divide-app-border-subtle">{byKind(all.shown).map((group) => <Group key={group.heading} {...group} written={written} onWritten={onWritten} />)}</ul>
+      {all.total > all.shown.length && <p className="mt-3 text-sm leading-5 text-app-text-secondary">{all.shown.length} of {all.total} are listed. The counts above are of those.</p>}</Card>
   );
 }
 
@@ -206,21 +208,26 @@ export function MoneyCheckPage() {
             {pause.reasons.length > 0 && <><p className="mt-2 text-sm font-semibold leading-5 text-app-text">It asks that nothing new is paid:</p><ul className="mt-1 list-disc space-y-1 pl-5 text-sm leading-5 text-app-text">{pause.reasons.map((one) => <li key={one.key}>{one.text}</li>)}</ul></>}
             {pause.cents > 0 && <p className="mt-2 text-sm leading-5 text-app-text">{formatCents(pause.cents)} in all, each charge once.</p>}
             <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy} onClick={again}><Busy on={busy}>Compare again</Busy></button></StateCard>
-          {waiting.length > 0 && <Card title="Waits for the founder"><ul className="divide-y divide-app-border-subtle">{waiting.map((one) => <Waiting key={one.cause_id} one={one} text={textOf.get(one.mark) ?? "A difference that isn't listed below"} gone={false} name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
+          {waiting.length > 0 && <Card title="Waits for the founder"><ul className="divide-y divide-app-border-subtle">{waiting.map((one) => <Waiting key={one.cause_id} one={one} heading={nameOfKind(one.what) ?? textOf.get(one.mark) ?? "A difference that isn't listed below"} text={nameOfKind(one.what) ? textOf.get(one.mark) ?? "It isn't listed below." : null} gone={false} name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
           <Differences title={`Nobody can explain: ${now.unexplained.total}`} note="Any cent of it keeps new payments waiting. Look at the visit first. When the records will never agree, two people settle it in writing." all={now.unexplained} written={marks} onWritten={again} />
           <Differences title={`Couldn't be compared: ${now.uncompared.total}`} note="Something is missing on one side, so the whole charge counts as unexplained." all={now.uncompared} written={marks} onWritten={again} />
           {byBank ? <StateCard tone="warn" title="Only the bank's record shows it" body="The last run with the bank found something that our own records don't show, so it can't be listed or settled here yet. It stands until a later run finds it gone." /> : open === 0 && <StateCard tone="good" title="Nothing unexplained in our own records" body={now.charges_known_of ? 'Every charge was compared, or two people settled it.' : 'No charge yet.'} />}
           <Differences title={`Still on the way: ${now.waits.total}`} note="A bank, a transfer or a job of ours comes next. It asks for nothing, also when it is late." all={now.waits} />
           <Differences title={`Stays, and the reason is known: ${now.known.total}`} note="A lost dispute, an estimated fee, money a crew owes." all={now.known} />
           {now.settled.total > 0 && <Card title={`Settled by two people: ${now.settled.total}`}><ul className="divide-y divide-app-border-subtle">{now.settled.shown.map((one) => (
-            <li key={one.key} className="py-3 text-sm leading-5 first:pt-0 last:pb-0"><div className="flex items-baseline justify-between gap-3"><p className="min-w-0 font-semibold text-app-text">{one.text}</p><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
+            <li key={one.key} className="py-3 text-sm leading-5 first:pt-0 last:pb-0"><div className="flex items-baseline justify-between gap-3"><p className="min-w-0 font-semibold text-app-text">{nameOfKind(one.what) ?? one.text}</p><span className="flex-none font-semibold tabular-nums text-app-text">{formatCents(one.cents)}</span></div>
+              {nameOfKind(one.what) && <p className="mt-1 text-app-text-secondary">{one.text}</p>}
               {one.settled && <><p className="mt-1 whitespace-pre-wrap break-words text-app-text-strong">{one.settled.cause}</p><p className="whitespace-pre-wrap break-words text-app-text-strong">{one.settled.proof}</p><p className="mt-1 text-app-text-secondary">{one.settled.lost_cents ? `${formatCents(one.settled.lost_cents)} is gone for good. ` : 'Nothing was lost. '}Written by {nameOf(one.settled.written_by)}, confirmed by {nameOf(one.settled.confirmed_by)}, {dayOf(one.settled.confirmed_at)}.</p></>}</li>))}</ul></Card>}
-          {past.length > 0 && <Card title={`Written, and no longer stands: ${past.length}`}><ul className="divide-y divide-app-border-subtle">{past.map((one) => <Waiting key={one.cause_id} one={one} text="A difference that has changed since" gone name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
+          {past.length > 0 && <Card title={`Written, and no longer stands: ${past.length}`}><ul className="divide-y divide-app-border-subtle">{past.map((one) => <Waiting key={one.cause_id} one={one} heading="A difference that has changed since" gone name={nameOf(one.written_by)} mine={one.written_by === me} onSettled={again} onChanged={again} />)}</ul></Card>}
         </div>
         <div className="space-y-5">
           <Card title="The daily run">{last ? <p className="text-sm leading-5 text-app-text"><span className="font-semibold">Last {whenIn(last.at, ZONE)},</span> {BANK[last.bank] ?? last.bank}.{pause.overdue ? ' Not enough to rely on.' : ''}</p> : <p className="text-sm leading-5 text-app-text">It hasn&apos;t run yet.</p>}
             {days.length > 1 && <ul className="mt-3 divide-y divide-app-border-subtle border-t border-app-border-subtle">{days.map((one) => <li key={one.at} className="flex items-baseline justify-between gap-3 py-2 text-sm leading-5"><span className="text-app-text-strong">{day(one.date)}, {BANK[one.bank] ?? one.bank}</span><span className="flex-none text-right text-app-text-secondary">{one.compared === null ? n(one.charges, 'charge') : `${one.compared} of ${one.charges}`}{one.unexplained ? `, ${one.unexplained} open` : ''}</span></li>)}</ul>}
             <p className="mt-3 text-sm leading-5 text-app-text-secondary">The gates go by this run, with the bank&apos;s side, not older than 36 hours.</p></Card>
+          {now.holds && <Card title="On homes' cards">{now.holds.open || now.holds.taken_early ? <><Rows rows={[...ON_CARDS.filter(({ key }) => key === 'held' || now.holds?.[key]).map(({ key, label }) => ({ label, value: formatCents(now.holds?.[key] ?? 0), wide: true })), { label: 'In no charge yet', value: formatCents(now.holds.open), strong: true, wide: true }]} />
+            {now.holds.said !== now.holds.held && <p className="mt-3 text-sm leading-5 text-app-text">The visits say that {formatCents(now.holds.said)} is held for them.</p>}
+            {now.holds.taken_early > 0 && <p className="mt-3 text-sm leading-5 text-app-text">{formatCents(now.holds.taken_early)} was taken before the work was done.</p>}</> : <p className="text-sm leading-5 text-app-text">Nothing is held.</p>}
+            <p className="mt-3 text-sm leading-5 text-app-text-secondary">{n(now.holds.visits, 'visit')} looked at, {now.bank === 'compared' ? "with the bank's word" : 'by our own records alone'}. What is in no charge yet isn&apos;t in the sums below.</p></Card>}
           <Card title="The sums"><Rows rows={SUMS.filter(({ key, of }) => now.sums[key] || !of).map(({ key, label, of, less }) => ({ label: of ? <span className="block pl-4">{label}</span> : label, value: <span className={of ? 'font-normal text-app-text-secondary' : undefined}>{less && now.sums[key] ? '−' : ''}{formatCents(now.sums[key] ?? 0)}</span> }))} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">What was charged, less what went back, is the crews&apos; part, the tax Pantopus reports, the commission and the card fees the crews bear.</p>
             {BESIDE.some(([key]) => now.sums[key]) && <><h3 className="mb-1.5 mt-5 text-sm font-bold leading-5 text-app-text">Beside it</h3><Rows rows={BESIDE.filter(([key]) => now.sums[key]).map(([key, label]) => ({ label, value: formatCents(now.sums[key]) }))} /></>}
             {ACCOUNTS.some(([key]) => now.sums[key]) && <><h3 className="mb-1.5 mt-5 text-sm font-bold leading-5 text-app-text">The crews&apos; accounts</h3><Rows rows={ACCOUNTS.map(([key, label]) => ({ label, value: formatCents(now.sums[key] ?? 0) }))} /><p className="mt-3 text-sm leading-5 text-app-text-secondary">Everything these businesses earn on Pantopus, not Crew Days alone.</p></>}</Card>

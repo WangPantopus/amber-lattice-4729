@@ -5,7 +5,7 @@
  * words are rounded, and an hourly figure is rounded down. Nothing here is stored or shown to anyone else.
  */
 
-const stripeService = require('../../stripe/stripeService');
+const taskFee = require('../taskFee');
 const gigPriceRules = require('../gigPriceRules');
 const words = require('./words');
 const scope = require('./scope');
@@ -15,9 +15,9 @@ const { DealError } = require('./switches');
 const ZERO_TRIP = { minutes: 0, miles: 0, cents_per_mile: 0, other_minutes: 0 };
 const travelCents = (trip) => Math.round(trip.miles * trip.cents_per_mile);
 
-/** The sums of one bid: { fee, receive, travel, costs, net, minutes, perHour } in cents and minutes; perHour null without a length. */
-function sums({ totalCents, costCents = 0, workMinutes, trip, feePct }) {
-  const { platformFee: fee } = stripeService.calculateFees(totalCents, feePct);
+/** The sums of one bid, under the helper's rate for this poster (taskFee.rateFor): { fee, receive, travel, costs, net, minutes, perHour } in cents and minutes; perHour null without a length. */
+function sums({ totalCents, costCents = 0, workMinutes, trip, rate }) {
+  const { platformFee: fee } = taskFee.priceTask(totalCents, rate);
   const travel = travelCents(trip);
   const net = totalCents - fee - travel - costCents;
   const minutes = workMinutes ? workMinutes + trip.minutes + trip.other_minutes : null;
@@ -32,7 +32,7 @@ function leastFor(minimum, given) {
   if (!minimum || !given.workMinutes) return null;
   const minutes = given.workMinutes + given.trip.minutes + given.trip.other_minutes;
   const needed = Math.ceil((minimum * minutes) / 60) + travelCents(given.trip) + (given.costCents || 0);
-  let dollars = Math.max(1, Math.floor(needed / (1 - given.feePct / 100) / 100) - 1);
+  let dollars = Math.max(1, Math.floor(needed / (1 - taskFee.lowestPct(given.rate) / 100) / 100) - 1);
   for (let i = 0; i < 5; i += 1, dollars += 1) if (reaches(sums({ ...given, totalCents: dollars * 100 }), minimum)) return dollars * 100;
   return null;
 }
@@ -42,7 +42,7 @@ async function startingTrip(gig, userId, prefs) {
   const home = await places.homeOf(userId);
   const there = places.milesBetween(home, places.shownPoint(gig));
   return {
-    minutes: prefs?.trip_minutes ?? 0, cents_per_mile: prefs?.cents_per_mile ?? 0, other_minutes: 0,
+    minutes: prefs?.trip_minutes ?? 0, cents_per_mile: prefs?.cents_per_mile ?? 0, other_minutes: prefs?.other_minutes ?? 0,
     miles: there == null ? 0 : Math.ceil(there * 2 * 2) / 2,
   };
 }
@@ -76,10 +76,18 @@ async function warningsFor({ gig, userId, time, zone, now, given, prefs }) {
 
 /** Whether the trip takes anything off: miles alone cost nothing until they have a price or a time. */
 const counted = (trip) => Boolean(trip.minutes || travelCents(trip));
-const noteFor = (trip) => {
+// The search and the private bid review can count travel time and mileage costs independently.
+function travelText(minutes, cents) {
+  if (minutes) return cents ? 'after travel' : 'including travel time, before travel costs';
+  return cents ? 'after travel costs, excluding travel time' : 'before travel';
+}
+
+function noteFor(trip, supplied) {
   if (!counted(trip)) return 'Your travel isn’t counted yet. Add your trip to see what’s left after it.';
-  return travelCents(trip) ? 'Based on straight-line distance and your travel allowances.' : 'Based on your travel allowances.';
-};
+  if (!trip.minutes) return 'Travel costs are deducted. Travel time isn’t included.';
+  if (!travelCents(trip)) return 'Travel time is included. No travel costs are deducted.';
+  return supplied ? 'Based on your round-trip estimate.' : 'Based on straight-line distance and your travel allowances.';
+}
 
 /** On a set price: a yes to it, or another price; elsewhere a bid. */
 function buttonFor(gig, totalCents) {
@@ -95,14 +103,14 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
   const time = scope.cleanTime(gig, body.starts_at, body.ends_at);
   const { scope: given } = scope.cleanAnswers(gig, body.scope, totalCents);
   const trip = body.trip ? { ...ZERO_TRIP, ...body.trip } : await startingTrip(gig, userId, prefs);
-  const feePct = await stripeService.getEffectiveFeeRate(userId);
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: userId, gigId: gig.id });
   const extras = given?.extras || [];
   const offered = new Map(scope.extrasFor(gig.category).map((item) => [item.key, item]));
   const extrasCents = extras.reduce((sum, item) => sum + item.amount_cents, 0);
   const costCents = extras.filter((item) => offered.get(item.key)?.cost).reduce((sum, item) => sum + item.amount_cents, 0);
   const workMinutes = time.starts_at ? Math.round((Date.parse(time.ends_at) - Date.parse(time.starts_at)) / 60000)
     : Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
-  const numbers = { totalCents, costCents, workMinutes, trip, feePct };
+  const numbers = { totalCents, costCents, workMinutes, trip, rate };
   const found = sums(numbers);
   if (found.receive <= 0) throw new DealError(400, 'BID_TOO_SMALL', 'After the fee nothing would be left. Name a higher price.');
   const minimum = prefs?.min_net_cents_per_hour || null;
@@ -134,10 +142,10 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
     ],
     rate: found.perHour == null ? null : {
       title: found.perHour < 0 ? 'You’d pay to do this one' : `Estimated $${Math.floor(found.perHour / 100)} per hour${counted(trip) ? '' : ' before travel'}`,
-      line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ' after travel' : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
+      line: `${words.dollars(found.net)} for ${found.minutes} minutes${counted(trip) ? ` ${travelText(trip.minutes, found.travel)}` : ''}.${!minimum ? '' : enough ? ` Your minimum is ${words.dollars(minimum)} per hour.` : ` That’s under your ${words.dollars(minimum)} minimum.`}`,
       tone: enough && found.perHour >= 0 ? 'info' : 'warn',
     },
-    note: noteFor(trip),
+    note: noteFor(trip, Boolean(body.trip)),
     trip,
     least_cents: enough ? null : leastFor(minimum, numbers),
     warnings: await warningsFor({ gig, userId, time, zone, now, given, prefs }),
@@ -145,4 +153,4 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
   };
 }
 
-module.exports = { preview, sums, reaches, leastFor, startingTrip, ZERO_TRIP };
+module.exports = { preview, sums, reaches, leastFor, startingTrip, travelText, ZERO_TRIP };

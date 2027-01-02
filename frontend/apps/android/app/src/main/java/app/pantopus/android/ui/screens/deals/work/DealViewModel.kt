@@ -16,15 +16,19 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
+import app.pantopus.android.data.deals.HoldsRepository
 import app.pantopus.android.data.deals.TalksRepository
 import app.pantopus.android.data.deals.dealCode
 import app.pantopus.android.data.deals.isUnheard
 import app.pantopus.android.data.network.NetworkMonitor
+import app.pantopus.android.data.realtime.SocketManager
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.found
 import app.pantopus.android.ui.screens.deals.handle.TermsProblem
+import app.pantopus.android.ui.screens.deals.hold.HoursEnd
+import app.pantopus.android.ui.screens.deals.hold.HoursSaid
 import app.pantopus.android.ui.screens.deals.talk.TalkBeginner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -72,6 +76,9 @@ data class DealUi(
     val gone: Boolean = false,
     /** Deleted here: the page closes. */
     val closed: Boolean = false,
+    /** What became of taking the permission back, and of changing its hours, under it. */
+    val permissionSaid: String? = null,
+    val hoursEnd: HoursEnd? = null,
     /** The control that is being saved. */
     val working: String? = null,
     val said: String? = null,
@@ -92,7 +99,9 @@ class DealViewModel
     constructor(
         private val deals: DealsRepository,
         talks: TalksRepository,
+        private val holds: HoldsRepository,
         private val switches: DealSwitches,
+        private val socket: SocketManager,
         private val saved: SavedStateHandle,
         network: NetworkMonitor,
     ) : ViewModel() {
@@ -159,6 +168,48 @@ class DealViewModel
         }
 
         fun talkOpened() = _ui.update { it.copy(openTalk = null) }
+
+        /** The page is in front, also after the hours' sheet over it. */
+        fun shown() {
+            _ui.update { it.copy(hoursEnd = HoursSaid.take()) }
+            load()
+        }
+
+        private var following: Job? = null
+
+        /** While it is open: whatever becomes of a booking that Pantopus tries is told by one event. */
+        fun follow() {
+            if (following?.isActive == true) return
+            following =
+                viewModelScope.launch {
+                    socket.eventsOf(GIG_CHANGED).collect { json ->
+                        val mine = _ui.value.page?.terms?.gigId
+                        if (mine != null && json.optString("gigId") == mine && _ui.value.working == null) read()
+                    }
+                }
+        }
+
+        fun unfollow() {
+            following?.cancel()
+            following = null
+        }
+
+        /** What they allowed for this task is over at once; an answer that got lost is looked up. */
+        fun takeBack() {
+            if (_ui.value.working != null) return
+            _ui.update { it.copy(working = PERMISSION, permissionSaid = null, said = null, hoursEnd = null) }
+            viewModelScope.launch {
+                withContext(NonCancellable) {
+                    val answer = holds.takeBack(dealId)
+                    val before = _ui.value.page
+                    read()
+                    val now = _ui.value.page
+                    val error = (answer as? NetworkResult.Failure)?.error
+                    val happened = error == null || (error.isUnheard && now !== before && now?.permission?.stands != true)
+                    _ui.update { it.copy(working = null, permissionSaid = error?.takeUnless { happened }?.let(::wordsFor)) }
+                }
+            }
+        }
 
         fun load() {
             reading?.cancel()
@@ -277,6 +328,8 @@ class DealViewModel
         fun closeReview() = _ui.update { it.copy(review = null) }
 
         companion object {
+            private const val PERMISSION = "permission"
+            private const val GIG_CHANGED = "gig:status-change"
             const val DEAL_KEY = "dealId"
             const val REVIEW_KEY = "review"
         }

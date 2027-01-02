@@ -48,6 +48,7 @@ class BusinessCatalogItemRequestJsonAdapter {
             if (value.sendsStock) {
                 writer.name("track_inventory").value(value.stockQuantity != null)
                 writer.name("stock_quantity").value(value.stockQuantity)
+                writer.name("seen_quantity").value(value.seenQuantity)
             }
             if (value.sendsPhoto) {
                 writer.name("image_url").value(value.imageUrl)
@@ -63,9 +64,37 @@ class BusinessCatalogItemRequestJsonAdapter {
                 writer.name("modifiers")
                 writeOptions(writer, value.modifiers)
             }
+            writeSizes(writer, value.sizes)
+            // Asked where they are counted for the first time: what was sold meanwhile isn't counted back in.
+            if (value.sizes is CatalogSizesToSend.Counted && !value.sendsStock) writer.name("seen_quantity").value(value.seenQuantity)
             writer.endObject()
         } finally {
             writer.serializeNulls = previous
+        }
+    }
+
+    /** `option_counts`: left out where nothing changed, null to go back to one count. A size with no `seen` has none. */
+    private fun writeSizes(
+        writer: JsonWriter,
+        sizes: CatalogSizesToSend,
+    ) {
+        when (sizes) {
+            CatalogSizesToSend.Unchanged -> Unit
+            CatalogSizesToSend.Ended -> writer.name("option_counts").nullValue()
+            is CatalogSizesToSend.Counted -> {
+                writer.name("option_counts").beginObject()
+                writer.name("group_id").value(sizes.groupId)
+                writer.name("counts").beginArray()
+                sizes.counts.forEach { count ->
+                    writer.beginObject()
+                    writer.name("option_id").value(count.optionId)
+                    writer.name("left").value(count.left)
+                    count.seen?.let { writer.name("seen").value(it) }
+                    writer.endObject()
+                }
+                writer.endArray()
+                writer.endObject()
+            }
         }
     }
 

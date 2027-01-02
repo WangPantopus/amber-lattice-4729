@@ -14,6 +14,7 @@ import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/Line
 import { copyWithWord } from './copyWithWord';
 import PayoutsFirst from './PayoutsFirst';
 import RecipientPicker, { RecipientAvatar } from './RecipientPicker';
+import VerifiedFirst from './VerifiedFirst';
 
 /** What the form opens with. */
 export interface InvoiceStart {
@@ -25,6 +26,8 @@ export interface InvoiceStart {
   lines?: LineDraft[];
   /** The booking this form's link is the bill of. */
   bookingId?: string | null;
+  /** That booking is a walk-in's: the code is shown at the shop, and nothing offers to send it. */
+  atShop?: boolean;
 }
 
 interface FormProps {
@@ -70,7 +73,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   const [dueDate, setDueDate] = useState('');
   const [lineItems, setLineItems] = useState<LineDraft[]>(() => start.lines ?? [emptyLine()]);
   // Wave A: who it is for (someone you know, or a payment link anyone signed in can pay), tips and a tax line.
-  const [mode, setMode] = useState<'named' | 'link'>(start.mode);
+  const [mode, setMode] = useState<'named' | 'link'>(start.bookingId ? 'link' : start.mode);
   const [tipsOn, setTipsOn] = useState(false);
   const [taxText, setTaxText] = useState('');
   const [label, setLabel] = useState(start.label ?? '');
@@ -81,12 +84,19 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   // Before anything is filled in (money loop, step 2): a business whose Stripe sign-up isn't finished can't take a
   // payment, so the form says "Set up payouts first" and the way there instead of fields the server would refuse.
   const payoutsMissing = Boolean(hub && !hub.payouts_ready);
+  // A payment link goes out only from a verified business with a published page; an invoice doesn't wait for that.
+  const unverified = mode === 'link' && hub?.verified_published === false;
   // What the customer pays, what Pantopus keeps and why, the card fee, what the business gets and when: the server's
   // quote for the draft, asked again as it changes (never added up here).
-  const [sendQuote, setSendQuote] = useState<api.money.SendQuote | null>(null);
+  const [preview, setPreview] = useState<{ key: string; quote?: api.money.SendQuote; error?: string } | null>(null);
+  const [retry, setRetry] = useState(0);
   const draftKey = JSON.stringify([mode, mode === 'named' ? recipient?.id || null : null, lineItems, taxText]);
+  const { bookingId } = start;
+  const current = preview?.key === draftKey ? preview : null;
+  const sendQuote = current?.quote;
   useEffect(() => {
-    if (!hub || payoutsMissing) { setSendQuote(null); return; }
+    setPreview(null);
+    if (!hub || payoutsMissing || unverified) return;
     const [kind, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
     const lines: InvoiceLineItem[] = [];
     for (const item of items) {
@@ -96,17 +106,29 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
       lines.push({ description: item.description.trim() || 'Item', amount_cents: cents, quantity });
     }
     const taxCents = tax.trim() ? parseDollars(tax) : 0;
-    if (lines.length === 0 || taxCents === null) { setSendQuote(null); return; }
+    if (lines.length === 0 || taxCents === null || (bookingId && lines.length !== items.length)) return;
     let live = true;
     const timer = setTimeout(() => {
-      api.businessMoney.quoteSend(businessId, { recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}), ...(kind === 'link' ? { pay_link: true } : {}) })
-        .then((res) => { if (live) setSendQuote(res.quote || null); })
-        .catch(() => { if (live) setSendQuote(null); });
+      api.businessMoney.quoteSend(businessId, {
+        recipient_user_id: recipientId, line_items: lines, ...(taxCents ? { tax_cents: taxCents } : {}),
+        ...(kind === 'link' ? { pay_link: true } : {}), ...(bookingId ? { booking_id: bookingId } : {}),
+      }).then(({ quote }) => {
+        if (!live) return;
+        if (bookingId && quote?.booking_id !== bookingId) {
+          setPreview({ key: draftKey, error: 'The booking balance could not be confirmed.' });
+          return;
+        }
+        setPreview({ key: draftKey, quote });
+      }).catch((error: unknown) => {
+        if (live && bookingId) setPreview({ key: draftKey, error: apiError(error).message || 'Could not check the booking balance.' });
+      });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [hub, payoutsMissing, businessId, draftKey]);
+  }, [hub, payoutsMissing, unverified, businessId, draftKey, bookingId, retry]);
 
+  const needsBalance = Boolean(bookingId && (!sendQuote?.payouts_ready || !linksAvailable));
   const handleCreate = async () => {
+    if (needsBalance) return;
     if (mode === 'named' && !recipient) { toast.error('Choose who to invoice'); return; }
     const parsedItems: InvoiceLineItem[] = [];
     for (const [index, item] of lineItems.entries()) {
@@ -144,8 +166,8 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
         const made = await api.businessMoney.createPayLink(businessId, { ...payload, client_request_id: pending.current.id });
         pending.current = null;
         setMadeLink({ url: made.invoice.pay_link_url || '',
-          // Someone else's, or an earlier tap's: what was typed here went nowhere.
-          emailText: start.bookingId && made.email.repeated ? 'This booking already has a payment link. This is it.'
+          // Someone else's, or an earlier tap's: only the address typed here counts.
+          emailText: start.bookingId && made.email.repeated ? ['This booking already has a payment link. This is it.', made.email.sent ? `It was emailed to ${made.invoice.recipient_email}.` : made.email.text].filter(Boolean).join(' ')
             : made.email.sent ? `Emailed to ${email.trim()}.` : made.email.text || null });
         onMade();
         return;
@@ -176,23 +198,23 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="invoice-form-title" tabIndex={-1} className="w-full max-w-lg mx-4 bg-app-surface rounded-xl shadow-2xl border border-app-border max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-app-border-subtle">
-          <h3 id="invoice-form-title" className="text-base font-semibold text-app-text">{madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
+          <h3 id="invoice-form-title" className="text-base font-semibold text-app-text">{start.atShop ? (madeLink ? 'Scan to pay' : 'Payment code') : madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
           <button aria-label="Close" onClick={leave} disabled={creating} className="p-1 text-app-text-muted hover:text-app-text-secondary disabled:opacity-40"><X className="w-5 h-5" /></button>
         </div>
 
         {madeLink ? (
           <div className="flex-1 overflow-y-auto p-5 space-y-4 text-center">
             <div className="flex justify-center"><QRCode value={madeLink.url} size={180} label="Payment link QR code" /></div>
-            <p className="break-all text-sm text-app-text">{madeLink.url}</p>
-            {madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
-            <div className="flex gap-2">
+            {!start.atShop && <p className="break-all text-sm text-app-text">{madeLink.url}</p>}
+            {!start.atShop && madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
+            {!start.atShop && <div className="flex gap-2">
               <button onClick={() => void copyWithWord(madeLink.url, 'Link copied')}
                 className="h-10 flex-1 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">Copy link</button>
               {typeof navigator !== 'undefined' && 'share' in navigator && (
                 <button onClick={() => void navigator.share({ url: madeLink.url }).catch(() => {})}
                   className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Share</button>
               )}
-            </div>
+            </div>}
             <p className="text-xs text-app-text-secondary">One person pays it; they don’t need an account. It closes once paid; cancel it from the list any time before.</p>
             <button onClick={onClose} className="text-sm font-medium text-violet-600 hover:underline">Done</button>
           </div>
@@ -203,7 +225,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
           </div>
         ) : (<>
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {linksAvailable && (
+          {linksAvailable && !bookingId && (
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Who it is for">
               {([['named', 'Someone you know'], ['link', 'Payment link']] as const).map(([key, text]) => (
                 <button key={key} type="button" role="radio" aria-checked={mode === key} onClick={() => setMode(key)}
@@ -213,19 +235,21 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
               ))}
             </div>
           )}
-          {mode === 'link' ? (
+          {unverified ? (
+            <div className="p-3 text-center" data-testid="invoice-verified-first"><VerifiedFirst businessId={businessId} /></div>
+          ) : mode === 'link' ? (
             <div className="space-y-3">
               <div>
                 <label htmlFor="link-label" className="text-xs text-app-text-secondary mb-1 block">Who it&apos;s for (only your team sees this)</label>
                 <input id="link-label" maxLength={120} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Table 4, Mrs. Lee's gutters…"
                   className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
               </div>
-              <div>
+              {!start.atShop && <div>
                 <label htmlFor="link-email" className="text-xs text-app-text-secondary mb-1 block">Email it to (optional)</label>
                 <input id="link-email" type="email" maxLength={320} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com"
                   className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text" />
                 <p className="mt-1 text-xs text-app-text-muted">We email it once, with a link to stop payment requests. You can also copy or share the link.</p>
-              </div>
+              </div>}
             </div>
           ) : (
           <div>
@@ -247,6 +271,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
           </div>
           )}
 
+          {!unverified && (<>
           <div>
             <label className="text-xs text-app-text-secondary mb-1 block">Line Items</label>
             <LineItemRows lines={lineItems} onChange={setLineItems} idPrefix="invoice" />
@@ -271,6 +296,12 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
             </div>
           )}
 
+          {bookingId && current?.error && (
+            <div role="alert" className="text-sm text-app-text-secondary">
+              {current.error}{' '}
+              <button type="button" className="font-semibold underline" onClick={() => setRetry((n) => n + 1)}>Try again</button>
+            </div>
+          )}
           {sendQuote && (
             <div className="rounded-lg border border-app-border bg-app-surface-sunken px-3 py-3" data-testid="invoice-fee-lines" aria-live="polite">
               {sendQuote.lines.map((line) => (
@@ -294,14 +325,15 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
             <textarea value={memo} onChange={e => setMemo(e.target.value)} placeholder="Note to recipient..." rows={3}
               className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500 resize-none" />
           </div>
+          </>)}
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-app-border-subtle">
           <button onClick={leave} disabled={creating} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition disabled:opacity-40">Cancel</button>
-          <button onClick={handleCreate} disabled={creating}
+          {!unverified && <button onClick={handleCreate} disabled={creating || needsBalance}
             className="px-5 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
-            {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : mode === 'link' ? 'Make link' : 'Send Invoice'}
-          </button>
+            {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : start.atShop ? 'Show the code' : mode === 'link' ? 'Make link' : 'Send Invoice'}
+          </button>}
         </div>
         </>)}
       </div>

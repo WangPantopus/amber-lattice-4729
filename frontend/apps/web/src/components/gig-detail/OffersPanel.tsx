@@ -3,7 +3,8 @@
 import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
 
 import { useEffect, useRef, useState } from 'react';
-import { Star, Medal, AlertTriangle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
+import { offerHistory, VerifiedHomeBadge } from '@/components/gig-detail-v2/TrustCapsule';
 import { useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import UserIdentityLink from '@/components/user/UserIdentityLink';
@@ -24,6 +25,8 @@ interface GigsOffersApiExt {
 }
 
 interface OffersPanelProps {
+  /** Whether an offer is there for the poster, once they are read. */
+  onWaiting?: (waiting: boolean) => void;
   actorId?: string;
   gigId: string;
   gigStatus: string;
@@ -36,6 +39,8 @@ interface OffersPanelProps {
   refreshKey?: number;
   /** Compare bids is there: a bid opens on it, with what it includes, before it can be booked. */
   compare?: boolean;
+  /** The bid that Pantopus asks the poster's bank for by itself: nobody goes on with its payment by hand. */
+  asked?: api.deals.ComparedBid | null;
 }
 
 export default function OffersPanel(props: OffersPanelProps) {
@@ -49,6 +54,8 @@ function ScopedOffersPanel({
   isOwner,
   refreshKey,
   compare = false,
+  asked = null,
+  onWaiting,
 }: OffersPanelProps) {
   const router = useRouter();
   const mounted = useRef(true);
@@ -67,6 +74,8 @@ function ScopedOffersPanel({
   const [counterError, setCounterError] = useState<string | null>(null);
   const [sendingCounter, setSendingCounter] = useState(false);
   const counterPending = useRef(false);
+  const waiting = offers.some((offer) => offer.being_booked || ['pending', 'countered', 'pending_payment'].includes(offer.status || 'pending'));
+  useEffect(() => { onWaiting?.(waiting); }, [onWaiting, waiting]);
 
   useEffect(() => {
     if (!isOwner) return;
@@ -204,6 +213,7 @@ function ScopedOffersPanel({
           <div className="space-y-3">
             {offers.map((o) => {
               const bidder = o.bidder || {};
+              const { work, reviews } = offerHistory(bidder, o.bidder_is_new);
               const bidderName = bidder.displayName || bidder.handle || 'Anonymous';
               const bidderUsername = typeof bidder.handle === 'string' && bidder.handle
                 && !bidder.handle.startsWith('/') && bidder.href === `/${bidder.handle}`
@@ -240,11 +250,11 @@ function ScopedOffersPanel({
                         </span>
                       )}
                     </div>
-                    {o.badge ? <Badge badge={o.badge} /> : <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
+                    {o.id === asked?.id || o.badge ? <Badge badge={o.id === asked?.id ? asked?.badge : o.badge} /> : <span className={`text-xs px-2 py-1 rounded-full ${statusColor[o.status] || statusColor.pending}`}>
                       {o.status === 'pending_payment' ? 'AUTHORIZING' : String(o.status || 'pending').toUpperCase()}
                     </span>}
                   </div>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
                     {bidderUsername ? (
                       <UserIdentityLink
                         userId={bidder?.id || null}
@@ -259,33 +269,16 @@ function ScopedOffersPanel({
                       <span className="text-sm text-app-text-secondary">{bidderName}</span>
                     )}
                     {o.by_pantopus ? <span className="text-sm text-app-text-secondary"><By automatic>Pantopus, for {bidderName.split(' ')[0]}</By></span> : null}
-                    {/* Reliability badge */}
-                    {bidder.reliability_score != null && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${
-                          (bidder.reliability_score >= 95 && (bidder.gigs_completed || 0) >= 5)
-                            ? 'bg-yellow-100 text-yellow-800'
-                            : (bidder.reliability_score >= 85 && (bidder.gigs_completed || 0) >= 3)
-                            ? 'bg-app-surface-sunken text-app-text-strong'
-                            : (bidder.no_show_count || 0) > 0
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-app-surface-raised text-app-text-secondary'
-                        }`}
-                        title={`Reliability: ${bidder.reliability_score}% · ${bidder.gigs_completed || 0} completed · ${bidder.no_show_count || 0} no-shows`}
-                      >
-                        {(bidder.reliability_score >= 95 && (bidder.gigs_completed || 0) >= 5)
-                          ? <><Star className="w-3 h-3 inline-block" /> Top Rated</>
-                          : (bidder.reliability_score >= 85 && (bidder.gigs_completed || 0) >= 3)
-                          ? <><Medal className="w-3 h-3 inline-block" /> Reliable</>
-                          : (bidder.no_show_count || 0) > 0
-                          ? <><AlertTriangle className="w-3 h-3 inline-block" /> {bidder.no_show_count} no-show{bidder.no_show_count > 1 ? 's' : ''}</>
-                          : `${bidder.gigs_completed || 0} jobs`}
+                    <VerifiedHomeBadge verifiedHome={o.bidder_verified_home} />
+                    {work && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-app-surface-raised text-app-text-secondary">
+                        {work}
                       </span>
                     )}
-                    {/* Rating */}
-                    {bidder.average_rating > 0 && (
-                      <span className="text-[10px] text-app-text-secondary">
-                        ★ {Number(bidder.average_rating).toFixed(1)} ({bidder.review_count || 0})
+                    {reviews && <span className="text-[10px] text-app-text-secondary">{reviews}</span>}
+                    {Number.isSafeInteger(bidder.no_show_count) && bidder.no_show_count > 0 && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold bg-red-100 text-red-700">
+                        <AlertTriangle className="w-3 h-3 inline-block" /> {bidder.no_show_count} no-show{bidder.no_show_count > 1 ? 's' : ''}
                       </span>
                     )}
                   </div>
@@ -298,7 +291,8 @@ function ScopedOffersPanel({
                     </p>
                   )}
 
-                  {o.status === 'pending_payment' && (
+                  {/* Not while Pantopus asks the bank by itself: there is no payment of theirs to go on with. */}
+                  {o.status === 'pending_payment' && o.id !== asked?.id && (
                     <button onClick={() => handleAcceptBid(o.id)} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-white">
                       Resume payment
                     </button>

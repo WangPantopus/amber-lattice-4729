@@ -12,6 +12,7 @@ const Joi = require('joi');
 const logger = require('../utils/logger');
 const { isUuid, isIsoTime, invalidPosition } = require('../utils/pagingValues');
 const badgeService = require('../services/badgeService');
+const { minorRefusal } = require('../services/gigEligibility');
 const {
   serializeLocalProfileForViewer,
   serializeUserAsLocalIdentity,
@@ -62,6 +63,7 @@ const notificationService = require('../services/notificationService');
 const rateLimit = require('express-rate-limit');
 const { pipeline } = require('stream/promises');
 const { randomUUID } = require('crypto');
+const { idFrom } = require('../utils/sentTwice');
 const { namesHold } = require('../utils/typedWords');
 const CHAT_DELETED_REDACT_DAYS = Math.max(parseInt(process.env.CHAT_DELETED_REDACT_DAYS || '180', 10) || 180, 1);
 const REDACTED_DELETED_MESSAGE = '[deleted message]';
@@ -1025,6 +1027,8 @@ function serializeChatMessageForViewer(message, options = {}) {
   const card = safe.id ? options.cards?.get(safe.id) : null;
   return {
     ...safe,
+    // What someone wrote with a recommendation is on its card, for who may read it (services/chatItems/recommend.js).
+    ...(safe.metadata === undefined ? {} : { metadata: chatItems.withoutWords(safe.metadata) }),
     // Emit both canonical DB columns and legacy aliases so all clients decode reliably.
     message: toThem ?? safe.message ?? bodyText,
     message_text: bodyText,
@@ -2959,7 +2963,7 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
     if (!isUuid(messageId)) return res.status(404).json({ error: 'Message not found' });
     const { data: message, error: messageErr } = await supabaseAdmin
       .from('ChatMessage')
-      .select('id, user_id, actor_user_id, room_id, deleted, attachments, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
+      .select('id, user_id, actor_user_id, room_id, deleted, attachments, metadata, type, room:room_id(id, type, gig_id, gig:gig_id(id, user_id, accepted_by))')
       .eq('id', messageId)
       .maybeSingle();
 
@@ -2995,13 +2999,21 @@ router.delete('/messages/:messageId', verifyToken, messageDeleteLimiter, async (
       return res.json({ message: 'Message deleted successfully' });
     }
 
-    const { data: deletedMessage, error: softDeleteErr } = await supabaseAdmin
+    // What they wrote with a recommendation goes at once, and isn't kept with the deleted message.
+    const kept = chatItems.withoutWords(message.metadata);
+    const softDelete = (changes) => supabaseAdmin
       .from('ChatMessage')
       .update({
         deleted: true,
-        deleted_at: new Date().toISOString()
+        deleted_at: new Date().toISOString(),
+        ...changes
       })
       .eq('id', messageId).select('sync_version').single();
+    let { data: deletedMessage, error: softDeleteErr } = await softDelete(kept === message.metadata ? {} : { metadata: kept });
+    // A chat that has closed takes no change to what a message says, only the delete itself. Nobody is served it after that.
+    if (softDeleteErr?.code === 'PT403' && kept !== message.metadata) {
+      ({ data: deletedMessage, error: softDeleteErr } = await softDelete({}));
+    }
 
     if (softDeleteErr) {
       logger.error('Chat message soft-delete failed', { requestId: req.requestId, userId: req.user?.id, messageId, error: softDeleteErr.message });
@@ -3398,6 +3410,14 @@ router.get('/unified-conversations', verifyToken, async (req, res) => {
   }
 });
 
+/** Whether this person posted the task or does it. */
+async function onTask(gigId, userId) {
+  if (!gigId) return false;
+  const { data, error } = await supabaseAdmin.from('Gig').select('user_id, accepted_by').eq('id', gigId).maybeSingle();
+  if (error) throw error;
+  return Boolean(data) && [data.user_id, data.accepted_by].some((id) => String(id) === String(userId));
+}
+
 /**
  * POST /api/chat/conversations/:otherUserId/topics
  * Find or create a topic for a person pair.
@@ -3439,21 +3459,19 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
     const uid1 = userId < otherUserId ? userId : otherUserId;
     const uid2 = userId < otherUserId ? otherUserId : userId;
 
-    // Try to find existing topic
-    let query = supabaseAdmin
-      .from('ConversationTopic')
-      .select('*')
-      .eq('conversation_user_id_1', uid1)
-      .eq('conversation_user_id_2', uid2)
-      .eq('topic_type', topicType);
+    // Try to find existing topic. Two people can have several without a reference from before: the first one counts.
+    const findTopic = () => {
+      const query = supabaseAdmin
+        .from('ConversationTopic')
+        .select('*')
+        .eq('conversation_user_id_1', uid1)
+        .eq('conversation_user_id_2', uid2)
+        .eq('topic_type', topicType);
+      return (topicRefId ? query.eq('topic_ref_id', topicRefId) : query.is('topic_ref_id', null))
+        .order('created_at', { ascending: true }).limit(1).maybeSingle();
+    };
 
-    if (topicRefId) {
-      query = query.eq('topic_ref_id', topicRefId);
-    } else {
-      query = query.is('topic_ref_id', null);
-    }
-
-    const { data: existing } = await query.maybeSingle();
+    const { data: existing } = await findTopic();
 
     if (existing) {
       // Update last_activity_at
@@ -3464,10 +3482,18 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
       return res.json({ topic: existing, created: false });
     }
 
+    // A new conversation about a task is for adults; whoever already does the task, or posted it, goes on talking about it.
+    if (topicType === 'task') {
+      const young = await minorRefusal(userId);
+      if (young && (young.status === 503 || !(await onTask(topicRefId, userId)))) return res.status(young.status).json(young.body);
+    }
+
     // Create new topic
     const { data: topic, error } = await supabaseAdmin
       .from('ConversationTopic')
       .insert({
+        // The unique index leaves out topics without a reference: their id admits one when two requests arrive at once.
+        ...(topicRefId ? {} : { id: idFrom('conversation-topic', uid1, uid2, topicType) }),
         conversation_user_id_1: uid1,
         conversation_user_id_2: uid2,
         topic_type: topicType,
@@ -3478,6 +3504,10 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
       .select()
       .single();
 
+    if (error?.code === '23505') {
+      const { data: first } = await findTopic();
+      if (first) return res.json({ topic: first, created: false });
+    }
     if (error) {
       logger.error('Error creating conversation topic', { requestId: req.requestId, userId, otherUserId, error: error.message });
       return res.status(500).json({ error: 'Failed to create topic' });

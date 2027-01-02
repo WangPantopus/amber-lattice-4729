@@ -14,10 +14,40 @@ extension BusinessCatalogView {
         return { batching = OfferBatchTarget(item: row) }
     }
 
-    /// A batch is so many: back in stock, it asks how many. With `option`, only that size or extra.
+    /// A batch is so many: back in stock, it asks how many; counted by size, how many of each. With `option`, only that
+    /// size or extra.
     func setStock(_ inStock: Bool, option: CatalogItemStockBody.Option?, of row: BusinessCatalogItemRow) {
         if inStock, option == nil, row.batch?.state() == .open, (row.stockQuantity ?? 0) == 0, let open = batchAction(row) { return open() }
+        if inStock, option == nil, row.asksBySize { return restocking = row }
         Task { await viewModel.setInStock(inStock, itemId: row.id, option: option) }
+    }
+
+    @ViewBuilder
+    func restockSheet(_ row: BusinessCatalogItemRow) -> some View {
+        if let counts = row.optionCounts {
+            CatalogSizeRestockSheet(name: row.name, counts: counts) { entered in
+                await viewModel.restock(row, groupId: counts.groupId, counts: entered)
+            }
+        }
+    }
+
+    /// Old counts, for whoever may mark an item sold out.
+    /// `onChange` opens an item whose sizes are counted one by one: its numbers are changed there.
+    @ViewBuilder
+    func oldCounts(onChange: (@MainActor (BusinessCatalogItemRow) -> Void)?) -> some View {
+        let rows = viewModel.countsToAsk
+        if rights.changesStock, !rows.isEmpty {
+            BusinessCatalogOldCounts(
+                rows: rows,
+                waits: viewModel.acceptsByItself,
+                saving: viewModel.changingStock,
+                onChange: onChange
+            ) { count, row in
+                Task { await viewModel.keepCount(count, of: row) }
+            } onKeepAll: { rows in
+                Task { await viewModel.keepCounts(of: rows) }
+            }
+        }
     }
 
     @ViewBuilder var offerBatchButton: some View {

@@ -7,15 +7,19 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { hidesAddress } = require('../businessLocations');
 
 const MAX_LOCATIONS = 500;
 // Locations nobody comes to.
 const NOT_VISITED = new Set(['service_area_only', 'mailing_only']);
 
+/** Somewhere an order can be picked up. */
+const isVisited = (row) => Boolean(row.address) && !NOT_VISITED.has(row.location_type);
+
 const listedAt = (item) => (Array.isArray(item?.available_at_location_ids) ? item.available_at_location_ids : []);
 
 async function openLocations(businessId) {
-  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary')
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, is_primary, address, location_type, show_exact_location')
     .eq('business_user_id', businessId).eq('is_active', true).limit(1000);
   if (error) throw new Error(error.message);
   return data || [];
@@ -60,7 +64,7 @@ async function leftWithout(businessId, removedId) {
 /** How many orders are still to be made and picked up at a location. */
 async function openOrdersAt(businessId, locationId) {
   const { count, error } = await supabaseAdmin.from('BusinessOrder').select('id', { count: 'exact', head: true })
-    .eq('business_user_id', businessId).eq('location_id', locationId).eq('fulfillment_mode', 'pickup')
+    .eq('business_user_id', businessId).eq('location_id', locationId).in('fulfillment_mode', require('./carSide').PICKUP_MODES)
     .in('status', ['placed', 'accepted', 'preparing', 'ready']);
   if (error) throw new Error(error.message);
   return count || 0;
@@ -76,6 +80,21 @@ async function bookedAt(item, current) {
   const open = await openLocations(item.business_user_id);
   if (listed.includes(current || open.find((row) => row.is_primary)?.id)) return current;
   return listed.find((id) => open.some((row) => row.id === id)) || current;
+}
+
+/** Whether customers are shown this location's street. Not a home kept private, nor a van or a mailbox (as toPublicBusinessLocation). */
+const isShown = (row) => Boolean(row.address) && (!hidesAddress(row.location_type) || row.show_exact_location === true);
+
+/**
+ * Where a pickup is when nobody named a place: the main one of the business's open locations. Where that one shows no street, as somebody's
+ * home doesn't, and exactly one other does, it is that other: the place every page shows (`pickupPlaces` on the web). With several others
+ * nothing is guessed. For what is picked up alone, never for where a delivery starts. `rows`: raw, or as customers see them.
+ */
+function pickupAt(rows, primaryId) {
+  const main = rows.find((row) => row.id === primaryId) || rows.find((row) => row.is_primary) || rows[0] || null;
+  if (!main || isShown(main)) return main;
+  const others = rows.filter((row) => row.id !== main.id && isShown(row));
+  return others.length === 1 ? others[0] : main;
 }
 
 /** "Downtown, Camas": a location as the team and its customers tell it from the others. */
@@ -97,7 +116,7 @@ async function pickupNames(businessId) {
       .eq('business_user_id', businessId).limit(1000);
     if (error) throw new Error(error.message);
     const rows = data || [];
-    const open = rows.filter((row) => row.is_active && row.address && !NOT_VISITED.has(row.location_type));
+    const open = rows.filter((row) => row.is_active && isVisited(row));
     return new Map(rows.filter((row) => open.length > 1 || !row.is_active).map((row) => [row.id, placeName(row)]));
   } catch (err) {
     logger.warn('businessCommerce.pickup_names_unread', { businessId, error: err.message });
@@ -105,4 +124,4 @@ async function pickupNames(businessId) {
   }
 }
 
-module.exports = { pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };
+module.exports = { NOT_VISITED, isShown, isVisited, pickupAt, pickupNames, placeName, MAX_LOCATIONS, openLocations, listedAt, soldAt, soldAtOf, locationsProblem, leftWithout, openOrdersAt, bookedAt };

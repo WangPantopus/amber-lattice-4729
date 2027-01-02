@@ -15,10 +15,14 @@
 import SwiftUI
 
 public struct BusinessMoneyView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isHiddenSubTab) private var hidden
     @State private var viewModel: BusinessMoneyViewModel
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var voidTarget: BusinessInvoiceRow?
+    /// A sheet can only open from a page that is on screen: another tab may be while a link is on its way here.
+    @State private var isOnScreen = false
 
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenStatement: @MainActor () -> Void
@@ -47,33 +51,62 @@ public struct BusinessMoneyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessMoney.screen")
-            .task { await viewModel.load() }
+            .task(id: !hidden && scenePhase == .active && viewModel.currentAccount) {
+                if !hidden, scenePhase == .active, viewModel.currentAccount {
+                    await viewModel.load()
+                } else if hidden || scenePhase == .background || !viewModel.currentAccount {
+                    viewModel.clearAccess()
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { viewModel.clearAccess() }
+            }
+            .onChange(of: viewModel.state) { _, state in
+                if state != .loaded { voidTarget = nil }
+                switch state {
+                case .noAccess, .off:
+                    paymentTarget = nil
+                    BusinessPaymentWanted.shared.payment = nil
+                default: break
+                }
+            }
+            .onAppear {
+                isOnScreen = true
+                openWantedPayment()
+            }
+            .onDisappear { isOnScreen = false }
+            .onChange(of: viewModel.access != nil) { _, _ in openWantedPayment() }
+            .onChange(of: BusinessPaymentWanted.shared.payment) { _, _ in openWantedPayment() }
+            .onChange(of: viewModel.currentAccount) { _, current in
+                if !current {
+                    paymentTarget = nil
+                    sendModel = nil
+                    voidTarget = nil
+                }
+            }
             // Its own task: the iOS 18 SDK cancels a refresh task when the hub redraws (PR 4536), which would drop
             // the statement, invoice and payment reads half way.
             .refreshable { await Task { await viewModel.refresh() }.value }
-            .sheet(item: $sendModel) { model in
+            .sheet(item: $sendModel, onDismiss: recheckMoney) { model in
                 CreateBusinessInvoiceSheet(
                     viewModel: model,
                     onSent: { message in
                         sendModel = nil
-                        Task { await viewModel.didSend(message) }
+                        viewModel.toast = ToastMessage(text: message, kind: .success)
                     },
-                    onDismiss: {
-                        sendModel = nil
-                        Task { await viewModel.refresh() }
-                    },
+                    onDismiss: { sendModel = nil },
                     onOpenPayouts: {
                         sendModel = nil
                         onOpenPayouts()
                     }
                 )
             }
-            .sheet(item: $paymentTarget) { target in
+            .sheet(item: $paymentTarget, onDismiss: recheckMoney) { target in
                 BusinessPaymentDetailSheet(
                     businessId: viewModel.businessId,
                     paymentId: target.id,
                     canRefund: viewModel.canRefund
-                ) { Task { await viewModel.refresh() } }
+                )
             }
             .overlay(alignment: .bottom) {
                 if let toast = viewModel.toast {
@@ -84,6 +117,13 @@ public struct BusinessMoneyView: View {
                         .dismissToast(after: toast, minimum: 2.5) { viewModel.toast = nil }
                 }
             }
+    }
+
+    /// A sheet can discover a changed grant without making a payment. Swipe and Done both come through here.
+    private func recheckMoney() {
+        viewModel.clearAccess()
+        guard !hidden, scenePhase == .active, viewModel.currentAccount else { return }
+        Task { await viewModel.load() }
     }
 
     /// What Void asks first, at the card's button.
@@ -103,6 +143,14 @@ public struct BusinessMoneyView: View {
     private var openPaymentAction: (@MainActor (String) -> Void)? {
         guard viewModel.opensPayments else { return nil }
         return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
+    }
+
+    /// A link named a payment here (`?tab=money&payment=`): it opens once the server says this person may see it.
+    private func openWantedPayment() {
+        guard isOnScreen, !hidden, viewModel.access != nil, let wanted = BusinessPaymentWanted.shared.payment,
+              wanted.businessId == viewModel.businessId.lowercased() else { return }
+        BusinessPaymentWanted.shared.payment = nil
+        openPaymentAction?(wanted.paymentId)
     }
 
     private func openSend(_ tab: BusinessSendTab) {
@@ -380,4 +428,22 @@ struct BusinessMoneyPaymentsSection: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMoney.payment.\(payment.id)")
     }
+}
+
+// MARK: - A payment a link named
+
+/// The payment a link asked Money to open. Money takes it as soon as it is there, or at once where it is open already.
+@Observable
+@MainActor
+final class BusinessPaymentWanted {
+    static let shared = BusinessPaymentWanted()
+
+    struct Wanted: Equatable {
+        let businessId: String
+        let paymentId: String
+    }
+
+    var payment: Wanted?
+
+    private init() {}
 }

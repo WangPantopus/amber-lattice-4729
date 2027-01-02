@@ -132,7 +132,11 @@ internal fun BusinessCatalogItemCard(
         }
         // A batch that is over isn't in stock, whatever its count says.
         val hasStock = row.batch?.isOpen != false && (row.orderable == true || row.syncedBy != null)
-        if (storefront != null && hasStock) CatalogItemStock(row, storefront, onBatch)
+        if (storefront != null && hasStock) {
+            CatalogItemStock(row, storefront, onBatch)
+        } else {
+            row.optionCounts?.let { CatalogSizeLine(it, Modifier.testTag("businessCatalog.sizes.${row.id}")) }
+        }
     }
 }
 

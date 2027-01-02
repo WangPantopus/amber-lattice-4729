@@ -76,6 +76,17 @@ public enum StorefrontEndpoints {
         Endpoint(method: .post, path: "/api/orders/\(orderId)/pickup-code")
     }
 
+    /// `POST /api/orders/:orderId/here` — at the car, once the order is ready; what the shop should look for goes along. Route
+    /// `backend/routes/businessOrders.js` (buyerRouter).
+    static func sayHere(orderId: String, word: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/here", body: CarSideWordBody(word: word))
+    }
+
+    /// `POST /api/orders/:orderId/not-here` — tapped too early. Route `backend/routes/businessOrders.js` (buyerRouter).
+    public static func takeBackHere(orderId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/orders/\(orderId)/not-here")
+    }
+
     /// `GET /api/me/coupons?business_id=&usable=1` — the coupons the person or their home saved from this business
     /// that can be used now. Route `backend/routes/savedCoupons.js`.
     public static func usableCoupons(businessId: String) -> Endpoint {
@@ -107,6 +118,17 @@ public enum StorefrontEndpoints {
         Endpoint(
             method: .get,
             path: "\(queue(businessId))/\(Endpoint.pathSegment(orderId))",
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
+    /// `GET /api/businesses/:businessId/pickup-day?day=` — one pickup day counted; without a day, the latest with
+    /// pickups. Route `backend/routes/businessOrders.js` (businessRouter).
+    public static func pickupDay(businessId: String, day: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/pickup-day",
+            query: day.map { ["day": $0] } ?? [:],
             cachePolicy: .reloadIgnoringLocalCacheData
         )
     }
@@ -156,17 +178,29 @@ public enum StorefrontEndpoints {
     }
 
     /// `PATCH /api/businesses/:businessId/catalog/items/:itemId/stock` (`orders.manage` or `catalog.edit`) — sold out,
-    /// or back in stock; with `option`, only that size or extra. Route `backend/routes/businessOrders.js` (businessRouter).
+    /// or back in stock; with `option`, only that size or extra, and with `count` how many of that size there are now
+    /// (`seen`: how many it showed). Route `backend/routes/businessOrders.js` (businessRouter).
     public static func setInStock(
         businessId: String,
         itemId: String,
         inStock: Bool,
-        option: CatalogItemStockBody.Option? = nil
+        option: CatalogItemStockBody.Option? = nil,
+        count: Int? = nil,
+        seen: Int? = nil
     ) -> Endpoint {
         Endpoint(
             method: .patch,
             path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
-            body: CatalogItemStockBody(inStock: inStock, option: option)
+            body: CatalogItemStockBody(inStock: inStock, option: option, stockQuantity: count, seenQuantity: seen)
+        )
+    }
+
+    /// The same route with a number: how many there are, only if the count is still what they saw.
+    public static func keepCount(businessId: String, itemId: String, count: Int, seen: Int) -> Endpoint {
+        Endpoint(
+            method: .patch,
+            path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/stock",
+            body: CatalogItemStockBody(inStock: count > 0, stockQuantity: count, seenQuantity: seen)
         )
     }
 
@@ -239,6 +273,16 @@ public enum StorefrontEndpoints {
         if let radiusMiles { query["radius_miles"] = String(format: "%.1f", min(max(radiusMiles, 0.5), 30)) }
         if shops { query["shops"] = "1" }
         return Endpoint(method: .get, path: "/api/businesses/items/search", query: query)
+    }
+
+    /// `GET /api/businesses/:businessId/items/:itemId/elsewhere?location_id=` — something like a thing that can't be
+    /// ordered at its shop now, at one other shop near it. Signed in or out. Route `backend/routes/businessItemSearch.js`.
+    public static func itemElsewhere(businessId: String, itemId: String, locationId: String?) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/items/\(itemId)/elsewhere",
+            query: locationId.map { ["location_id": $0] } ?? [:]
+        )
     }
 
     /// `GET /api/marketplace/saved-searches?shops=1` — "Watch for this": the person's watches for what shops sell, which the

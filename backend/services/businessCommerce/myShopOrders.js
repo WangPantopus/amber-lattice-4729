@@ -16,7 +16,7 @@ const logger = require('../../utils/logger');
 const { money } = require('../businessMoney/shared');
 const pricing = require('./pricing');
 const settingsOf = require('./settings');
-const { openLocations } = require('./soldAt');
+const { openLocations, isShown, pickupAt } = require('./soldAt');
 const views = require('./orderViews');
 
 const MOST_OPEN = 8;
@@ -42,11 +42,14 @@ function clockAt(at, zone, now) {
 /** When it is picked up or ready, or until when the shop answers; null when there is nothing to say. */
 function whenLine(view, zone, now) {
   if (!views.OPEN.includes(view.status)) return null;
-  const pickup = view.scheduled_pickup_text ? `Pickup ${view.scheduled_pickup_text}` : null;
+  const pickup = view.scheduled_pickup_text ? `${view.delivery ? 'Delivery' : 'Pickup'} ${view.scheduled_pickup_text}` : null;
   if (view.status === 'placed') {
     const open = view.accept_deadline_at && Date.parse(view.accept_deadline_at) > now;
     return [pickup, open ? `They have until ${clockAt(view.accept_deadline_at, zone, now)} to answer` : null].filter(Boolean).join('. ') || null;
   }
+  // One the shop brings: when it left or why it came back. When it was packed says nothing about when it comes.
+  if (view.delivery?.state === 'out') return `It left the shop at ${clockAt(view.delivery.left_at, zone, now)}`;
+  if (view.delivery) return view.delivery.state === 'back' ? view.delivery.why_text : pickup;
   if (view.status === 'ready') return pickup || (view.ready_at ? `Ready since ${clockAt(view.ready_at, zone, now)}` : null);
   // Accepted for a time, with more to do than fits before it.
   if (pickup && Date.parse(view.ready_by_at) > Date.parse(view.pickup_window_end_at)) return `${pickup}. The shop said it would be ready around ${clockAt(view.ready_by_at, zone, now)}`;
@@ -147,8 +150,10 @@ const soldOut = (answer) => answer.warnings.find(({ code }) => code === 'OUT_OF_
 /** Where an earlier order would be picked up now: { id, moved }, as the checkout chooses it when the place it was is gone. */
 async function placeNow(order, profile) {
   const open = await openLocations(order.business_user_id);
-  if (open.some(({ id }) => id === order.location_id)) return { id: order.location_id, moved: false };
-  const next = open.find(({ id }) => id === profile.primary_location_id) || open.find((one) => one.is_primary) || open[0];
+  const was = open.find(({ id }) => id === order.location_id);
+  const next = pickupAt(open, profile.primary_location_id);
+  // It went to the shop's own home once: the bag wouldn't go there now.
+  if (was && (isShown(was) || was.id === next.id)) return { id: was.id, moved: false };
   return { id: next?.id || null, moved: Boolean(order.location_id && next) };
 }
 

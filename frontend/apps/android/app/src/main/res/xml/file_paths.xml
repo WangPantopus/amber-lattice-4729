@@ -24,7 +24,8 @@
     <cache-path
         name="mail_enclosures"
         path="mail-enclosures/" />
-    <!-- Home documents, the emergency card and residency letters (HomeDocumentTemporaryFiles). -->
+    <!-- Home documents, the emergency card, residency letters and a business's monthly statement
+         (HomeDocumentTemporaryFiles). -->
     <cache-path
         name="home_documents"
         path="home-document-files/" />
@@ -36,7 +37,7 @@
     <cache-path
         name="card_share_video"
         path="card-share-video/" />
-    <!-- Today's sky card, calendar invites and a business's monthly statement (CSV), for the share sheet. -->
+    <!-- Today's sky card and calendar invites, for the share sheet. -->
     <cache-path
         name="share"
         path="share/" />

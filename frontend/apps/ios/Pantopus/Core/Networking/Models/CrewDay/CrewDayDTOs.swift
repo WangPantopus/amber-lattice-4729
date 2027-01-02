@@ -66,6 +66,13 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @Kept var id: String
     @Kept var label: String
     @Kept var needsLook: Bool
+    let package: String?
+    let open: Bool?
+    let minutes: Int?
+    let workMinutes: Int?
+    let between: Int?
+    let can: [String: Bool]?
+    let covered: Bool?
     @KeptPart var priceCents: Int?
     /// Both ways' totals, while there is something to compare.
     @KeptPart var compare: CrewDayCompareDTO?
@@ -75,7 +82,8 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     @KeptPart var trip: CrewDayTrip?
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, compare, usual, trip
+        case id, label, compare, usual, trip, package, open, minutes, between, can, covered
+        case workMinutes = "work_minutes"
         case needsLook = "needs_look"
         case priceCents = "price_cents"
         case usualItemId = "usual_item_id"
@@ -129,6 +137,8 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var streetLabel: String
     @Kept var city: String
     @Kept var region: String
+    /// The street's own, for when its day ends.
+    @KeptPart var timezone: String?
     @Kept var serviceDate: String
     @Kept var dateText: String
     @Kept var windowText: String
@@ -153,9 +163,11 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
     @Kept var canShare: Bool
     /// In a list of a crew's days: until when it may stand there. Then it is read again.
     @KeptPart var until: String?
+    /// When a card is held for it: "Your card is held 24 hours before the visit, or right away if you book later."
+    @KeptPart var holdText: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, title, service, city, region, confirmed, included, excluded, crew, card, standing, until
+        case id, code, title, service, city, region, timezone, confirmed, included, excluded, crew, card, standing, until
         case serviceLabel = "service_label"
         case streetLabel = "street_label"
         case serviceDate = "service_date"
@@ -173,6 +185,7 @@ struct CrewDayOfferDTO: Decodable, Hashable, Identifiable {
         case rainDate = "rain_date"
         case shareUrl = "share_url"
         case canShare = "can_share"
+        case holdText = "hold_text"
     }
 }
 
@@ -185,23 +198,32 @@ struct CrewDayGoingDTO: Decodable, Hashable {
 
 /// `GET /public/:code`: the offer, whether it takes homes, and who is reading it.
 struct CrewDayInvitationDTO: Decodable, Hashable {
+    let credit: CrewDayCreditDTO?
+
     struct Viewer: Decodable, Hashable {
         /// `crew`, `household` or `none`.
         @Kept var role: String
         @KeptPart var bookingId: String?
         /// Every visit of this person on the day; empty from a server that allows one.
         @Kept var bookingIds: [String]
+        /// Ask Pantopus can read this day for this person: not one only for people with the link.
+        @Kept var mayAsk: Bool
+        /// A visit of this person's own stands on the day. A question, a price and a waitlist place are none; false too
+        /// from a server that doesn't say.
+        @Kept var reserved: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case role
+            case role, reserved
             case bookingId = "booking_id"
             case bookingIds = "booking_ids"
+            case mayAsk = "may_ask"
         }
     }
 
     let offer: CrewDayOfferDTO
     /// `open`, `full`, `closed`, `cancelled`, `fell_through` or `done`.
     let availability: String
+    let packages: CrewDayPackageQuestions?
     /// "Reserve by …" or "Book by …"; none once it is closed.
     let bookByLine: String?
     let viewer: Viewer?
@@ -212,7 +234,7 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     let byItself: CrewDayByItselfDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case availability, viewer, today
+        case availability, viewer, today, packages, credit
         case byItself = "by_itself"
         case bookByLine = "book_by_line"
         case paidRoutes = "paid_routes"
@@ -221,9 +243,11 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
     init(from decoder: any Decoder) throws {
         offer = try CrewDayOfferDTO(from: decoder)
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        packages = try container.decodeIfPresent(CrewDayPackageQuestions.self, forKey: .packages)
         availability = (try? container.decodeIfPresent(String.self, forKey: .availability)) ?? ""
         bookByLine = try? container.decodeIfPresent(String.self, forKey: .bookByLine)
         viewer = try? container.decodeIfPresent(Viewer.self, forKey: .viewer)
+        credit = try? container.decodeIfPresent(CrewDayCreditDTO.self, forKey: .credit)
         paidRoutes = try? container.decodeIfPresent(CrewDayPaidRoutesDTO.self, forKey: .paidRoutes)
         byItself = try? container.decodeIfPresent(CrewDayByItselfDTO.self, forKey: .byItself)
         // Where nothing paid is taken nobody is told that a visit fits.
@@ -234,12 +258,13 @@ struct CrewDayInvitationDTO: Decodable, Hashable {
 /// `POST /public/:code/quote`: the price for one home, and whether the day reaches it.
 struct CrewDayPriceDTO: Decodable, Hashable {
     @Kept var inArea: Bool
+    let fit: CrewDayPackageFit?
     @KeptPart var priceCents: Int?
     @Kept var taxCents: Int
     @KeptPart var message: String?
 
     private enum CodingKeys: String, CodingKey {
-        case message
+        case message, fit
         case inArea = "in_area"
         case priceCents = "price_cents"
         case taxCents = "tax_cents"
@@ -252,6 +277,31 @@ struct CrewDayPhotoDTO: Decodable, Hashable, Identifiable {
 
     var id: String {
         path
+    }
+}
+
+/// The photos of a sent report that this person may take out. Those in `only` are some report's only photo, so another one
+/// has to take their place.
+struct CrewDayPhotoOutDTO: Decodable, Hashable {
+    let paths: [String]
+    let only: [String]
+
+    private enum CodingKeys: CodingKey { case paths, only }
+
+    static func validPath(_ path: String) -> Bool {
+        !path.isEmpty && path == path.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Missing rules aren't permission to leave a report without a photo. KeptPart drops just this offer.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        paths = try values.decode([String].self, forKey: .paths)
+        only = try values.decode([String].self, forKey: .only)
+        guard !paths.isEmpty, paths.allSatisfy(Self.validPath),
+              Set(paths).count == paths.count, Set(only).count == only.count, Set(only).isSubset(of: paths),
+              paths.count > 1 || only == paths else {
+            throw DecodingError.dataCorruptedError(forKey: .only, in: values, debugDescription: "Incomplete photo rules")
+        }
     }
 }
 
@@ -350,5 +400,19 @@ struct CrewDayDatesDTO: Decodable, Hashable {
         case id, note, dates
         case cardText = "card_text"
         case deadlineText = "deadline_text"
+    }
+}
+
+/// A credit never changes the quoted or agreed price. Use only the notice written for this reader.
+struct CrewDayCreditDTO: Decodable, Hashable {
+    let text: String
+    let note: String?
+    let payerName: String?
+    let crewCents: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case text, note
+        case payerName = "payer_name"
+        case crewCents = "crew_cents"
     }
 }

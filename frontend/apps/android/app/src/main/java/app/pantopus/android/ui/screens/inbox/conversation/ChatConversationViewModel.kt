@@ -644,11 +644,11 @@ class ChatConversationViewModel
                 // Seed AI continuity: a new VM instance for the AI thread keeps
                 // appending to the conversation the app session already opened
                 // for this account (another account's id is never handed out).
-                aiConversationId = aiSession.conversationIdFor(currentUserId)
+                aiConversationId = aiSession.conversationIdFor(aiOwner)
                 // Cold relaunch: the session holder is empty — restore the
                 // latest backend conversation id so the thread continues
                 // across app restarts.
-                if (aiConversationId == null && aiSession.freshStartUserId != currentUserId) restoreLatestAiConversation()
+                if (aiConversationId == null && !aiSession.startedFresh(aiOwner)) restoreLatestAiConversation()
                 // Reopened in the same app session (from Messages or an Ask button): the conversation
                 // continues, so its earlier turns show as well.
                 aiConversationId?.let { id -> viewModelScope.launch { loadAiHistory(id) } }
@@ -668,19 +668,19 @@ class ChatConversationViewModel
          */
         private fun restoreLatestAiConversation() {
             viewModelScope.launch {
-                when (val result = aiRepo.conversations()) {
+                when (val result = aiRepo.conversations(businessId = aiBusinessId)) {
                     is NetworkResult.Success -> {
                         val latest = result.data.conversations.firstOrNull() ?: return@launch
                         // The SSE stream may have assigned an id while this
                         // fetch was in flight — never clobber it.
                         if (aiConversationId == null) {
                             aiConversationId = latest.id
-                            aiSession.setConversation(latest.id, currentUserId)
+                            aiSession.setConversation(latest.id, aiOwner)
                             loadAiHistory(latest.id)
                         }
                     }
                     is NetworkResult.Failure ->
-                        Timber.w("restore AI conversation failed: ${result.error.message}")
+                        if (!closedBusinessThread(result.error)) Timber.w("restore AI conversation failed: ${result.error.message}")
                 }
             }
         }
@@ -693,14 +693,13 @@ class ChatConversationViewModel
          */
         private fun openAtNudge() {
             viewModelScope.launch {
-                val listed = (aiRepo.conversations() as? NetworkResult.Success)?.data?.conversations.orEmpty()
+                val listed = (aiRepo.conversations(businessId = aiBusinessId) as? NetworkResult.Success)?.data?.conversations.orEmpty()
                 val named = aiNudgeConversationId?.takeIf { id -> listed.any { it.id == id } }
-                val id = named ?: listed.firstOrNull()?.id ?: aiSession.conversationIdFor(currentUserId) ?: return@launch
+                val id = named ?: listed.firstOrNull()?.id ?: aiSession.conversationIdFor(aiOwner) ?: return@launch
                 // A message sent while the list loaded keeps its own conversation.
                 if (aiConversationId != null || messages.isNotEmpty()) return@launch
                 aiConversationId = id
-                aiSession.setConversation(id, currentUserId)
-                aiSession.freshStartUserId = null
+                aiSession.setConversation(id, aiOwner)
                 loadAiHistory(id)
             }
         }
@@ -742,6 +741,36 @@ class ChatConversationViewModel
             rebuild()
         }
 
+        /** The business this thread is asked inside, or null for the person's own assistant. */
+        private val aiBusinessId: String? get() = _aiContext.value?.businessId
+
+        /** Whose conversation this phone goes on with: the person's own, or theirs inside one business. */
+        private val aiOwner: String get() = AIConversationSession.owner(currentUserId, aiBusinessId)
+
+        /**
+         * The server refused this business thread: the person is off the team, or lost a right since it began. Its words
+         * stand alone, and the next question starts a new conversation, which the server checks again.
+         */
+        private fun closedBusinessThread(error: NetworkError): Boolean {
+            if (aiBusinessId == null || messages.isNotEmpty() || error !is NetworkError.Forbidden) return false
+            closeBusinessThread(error.reason ?: "You can\u2019t ask about this business any more.")
+            return true
+        }
+
+        private fun closeBusinessThread(
+            words: String,
+            givingBack: String = "",
+        ) {
+            if (_composerText.value.isEmpty()) _composerText.value = givingBack
+            aiConversationId = null
+            aiSession.startFresh(aiOwner)
+            messages.clear()
+            aiDraftsByMessageId.clear()
+            aiLinksByMessageId.clear()
+            messages.add(localMessage(id = "ai_closed_${UUID.randomUUID()}", text = words, userId = "ai", type = "ai_reply"))
+            rebuild()
+        }
+
         /**
          * Seed the thread with a restored conversation's turns
          * (`GET /api/ai/conversations/:id/messages`). A draft and the note
@@ -752,10 +781,10 @@ class ChatConversationViewModel
         private suspend fun loadAiHistory(conversationId: String) {
             if (messages.isNotEmpty()) return
             val history =
-                when (val result = aiRepo.conversationMessages(conversationId)) {
+                when (val result = aiRepo.conversationMessages(conversationId, aiBusinessId)) {
                     is NetworkResult.Success -> result.data
                     is NetworkResult.Failure -> {
-                        Timber.w("AI conversation history unavailable: ${result.error.message}")
+                        if (!closedBusinessThread(result.error)) Timber.w("AI conversation history unavailable: ${result.error.message}")
                         return
                     }
                 }
@@ -2057,7 +2086,8 @@ class ChatConversationViewModel
             _isDeletingAi.value = true
             cancelAiStream()
             viewModelScope.launch {
-                val failure = deleteEveryAiConversation()
+                val inside = aiBusinessId
+                val failure = if (inside == null) deleteEveryAiConversation() else deleteAiConversationsInside(inside)
                 _isDeletingAi.value = false
                 if (failure == null) {
                     startNewAiConversation()
@@ -2066,6 +2096,19 @@ class ChatConversationViewModel
                 }
             }
         }
+
+        /** The same inside a business, in one request: closed conversations there are never listed, and they go too. */
+        private suspend fun deleteAiConversationsInside(businessId: String): String? =
+            when (val result = aiRepo.deleteConversations(businessId)) {
+                is NetworkResult.Success -> {
+                    aiCards.forget(aiDraftsByMessageId.values.flatten().mapNotNull { it.action?.id }.toSet())
+                    null
+                }
+                is NetworkResult.Failure -> {
+                    Timber.w("AI conversations inside a business weren't deleted: ${result.error.message}")
+                    AI_DELETE_FAILED
+                }
+            }
 
         /** Null once none is left, else what to tell the person. */
         private suspend fun deleteEveryAiConversation(): String? {
@@ -2132,8 +2175,7 @@ class ChatConversationViewModel
             aiStatus = null
             streamingAssistantId = null
             aiConversationId = null
-            aiSession.setConversation(null, currentUserId)
-            aiSession.freshStartUserId = currentUserId
+            aiSession.startFresh(aiOwner)
             aiSentPhotos.clear()
             aiSentFiles.clear()
             messages.clear()
@@ -2238,14 +2280,7 @@ class ChatConversationViewModel
             var ended = false
             runCatching {
                 aiRepo.streamChat(
-                    message =
-                        text.ifEmpty {
-                            if (photos.isEmpty() && files.isNotEmpty()) {
-                                "What can you tell me about this document?"
-                            } else {
-                                "What can you tell me about this image?"
-                            }
-                        },
+                    message = text.ifEmpty { aboutFilesAlone(documentsOnly = photos.isEmpty() && files.isNotEmpty()) },
                     conversationId = aiConversationId,
                     images = imageUrls,
                     context = _aiContext.value,
@@ -2253,8 +2288,7 @@ class ChatConversationViewModel
                     when (event) {
                         is AIChatStreamEvent.Conversation -> {
                             aiConversationId = event.id
-                            aiSession.setConversation(event.id, currentUserId)
-                            aiSession.freshStartUserId = null
+                            aiSession.setConversation(event.id, aiOwner)
                         }
                         is AIChatStreamEvent.Status -> {
                             aiStatus = event.message
@@ -2280,6 +2314,11 @@ class ChatConversationViewModel
                             giveBackIfUnanswered(assistantId, text, queued)
                             replaceLocalMessage(assistantId, event.message, "ai_reply", "ai")
                         }
+                        is AIChatStreamEvent.Closed -> {
+                            ended = true
+                            aiStatus = null
+                            closeBusinessThread(event.message, givingBack = text)
+                        }
                         AIChatStreamEvent.Done -> {
                             ended = true
                             aiStatus = null
@@ -2297,6 +2336,10 @@ class ChatConversationViewModel
             aiStatus = null
             streamingAssistantId = null
         }
+
+        /** What a question without words asks about the files it carries. */
+        private fun aboutFilesAlone(documentsOnly: Boolean): String =
+            if (documentsOnly) "What can you tell me about this document?" else "What can you tell me about this image?"
 
         /**
          * A reply that failed before it said anything (no words, card or link): the person's words and files go back
@@ -4817,7 +4860,11 @@ class ChatConversationViewModel
                         // A link this version can't open shows no button; "Verify it's me" shows under the last reply only.
                         links =
                             aiLinksByMessageId[message.id].orEmpty().filter { link ->
-                                if (link.asksIdentity) message.id == identityAskMessageId() else DeepLinkRouter.canRoute(link.url)
+                                when {
+                                    link.asksIdentity -> message.id == identityAskMessageId()
+                                    link.url == ChatAILink.PICKUP_SEARCH_URL -> true
+                                    else -> DeepLinkRouter.canRoute(link.url)
+                                }
                             },
                     )
                 "text" -> {

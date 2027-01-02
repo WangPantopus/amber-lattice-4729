@@ -87,37 +87,41 @@ const countText = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const costText = ({ work_cents: work, trip_cents: trip }) => [work ? `${m(work)} of work` : null, trip ? `${m(trip)} for the trip` : null].filter(Boolean).join(' and ');
 const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it cost you' : 'left for you'}, after ${costText(costs)}` : 'left for you, with no costs of your own');
 
-/** Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. */
-function resultOf(day, rows, statement, costs, events = []) {
+/**
+ * Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. `opens`: whether the reader may open the day's
+ * homes (./days.js). Without it, what waits is said as in their statement and never what for, and nothing tells how a visit went or how long it
+ * took: on a day with one home that would be this home's. Hours the crew said itself stay, and what is worked out from them.
+ */
+function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const estimate = statement.state.key === 'estimate';
   const net = statement.state.amount_cents;
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
   const waits = new Set(statement.delayed?.homes || []);
-  const inside = statement.homes.filter((h) => (estimate ? h.net_cents !== null : h.counted) && !waits.has(h.id));
+  const inside = require('./statement').inSums(statement.homes, estimate).filter((h) => !waits.has(h.id));
   const tax = inside.reduce((sum, h) => sum + (h.tax_cents || 0), 0);
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
   const left = spent === null ? null : before - spent;
-  const minutes = costs?.minutes ?? worth.measured(rows, day);
+  const minutes = costs?.minutes ?? (opens ? worth.measured(rows, day) : null);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
-  const paid = statement.homes.filter((h) => h.counted).length;
+  const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.card_refused).length;
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
-    statement.delayed?.text,
+    statement.delayed && (opens ? statement.delayed.text : require('./statement').waitsOnly(statement.delayed)),
     !estimate && statement.homes.some((h) => h.counted && h.refunded_cents > 0 && h.net_cents > 0) ? 'Homes that got part of their money back have sales tax inside that isn\'t taken off here.' : null,
     gone ? `${countText(gone, 'home', 'homes')} canceled after you confirmed.` : null,
   ].filter(Boolean);
   return {
     id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
-    homes: paid || statement.homes.length, homes_text: countText(paid || statement.homes.length, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
+    homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
     net_cents: net, tax_cents: tax, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
     result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
     crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : worth.between(rows, day)?.minutes ? 'Time at the homes and between them' : 'Time at the homes',
     per_hour_cents: minutes ? Math.round((kept * 60) / minutes) : null, notes,
-    ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes }),
+    ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes, opens }),
   };
 }
 
@@ -129,8 +133,8 @@ async function recordsOf(dayIds) {
   for (const e of data || []) map.get(String(e.crew_day_id)).push(e);
   return map;
 }
-/** Results of these days that are over, in their order. */
-async function resultsOf(days) {
+/** Results of these days that are over, in their order. `opens`: of which days the reader may open the homes (days.homesOpener); of none, for who needs the sums alone. */
+async function resultsOf(days, opens = () => false) {
   const statement = require('./statement');
   const ids = days.map((day) => day.id);
   const [rowsOf, costs, records] = await Promise.all([store.bookingsByDay(ids), costsOf(ids), recordsOf(ids)]);
@@ -139,7 +143,7 @@ async function resultsOf(days) {
   const out = [];
   for (let i = 0; i < over.length; i += READ_AT_ONCE) {
     // eslint-disable-next-line no-await-in-loop -- a few at once
-    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); return resultOf(day, rows, await statement.of(day, rows), costs.get(id) || null, records.get(id)); })));
+    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); return resultOf(day, rows, await statement.of(day, rows), costs.get(id) || null, records.get(id), opens(day)); })));
   }
   return out;
 }
@@ -156,16 +160,26 @@ async function list(businessId, userId, before = null) {
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
   const whole = found.slice(0, DAYS_AT_ONCE);
-  const days = await resultsOf(whole);
+  const days = await resultsOf(whole, await require('./days').homesOpener(businessId, userId));
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
+}
+
+/** For the season plan (./seasonPlan.js), which asks first who may read it: results of a stretch, and how many days are planned in the next thirty. */
+async function between(businessId, from, to) {
+  const ahead = DateTime.fromISO(to).plus({ days: 30 }).toISODate();
+  const [found, planned] = await Promise.all([
+    supabaseAdmin.from('CrewDay').select('*, work:CrewDayBooking!inner(id)').not('work.done_at', 'is', null).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['open', 'in_progress', 'done']).gte('service_date', from).lte('service_date', to).order('service_date', { ascending: false }).order('id').limit(SEASON_DAYS),
+    supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).eq('kind', 'offer').eq('business_user_id', businessId).in('status', ['draft', 'awaiting_crew', 'pending_review', 'open']).gte('service_date', to).lte('service_date', ahead)]);
+  if (found.error || planned.error) throw store.unavailable('results_between', found.error || planned.error);
+  return { days: await resultsOf(found.data.map(({ work: _work, ...day }) => day)), planned: planned.count || 0 };
 }
 
 /** One day's, whether it is over or not. */
 async function ofDay(dayId, userId) {
   const day = await open(dayId, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
-  const [statement, costs, records] = await Promise.all([require('./statement').of(day, rows), costsOf([day.id]), recordsOf([day.id])]);
-  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id))) };
+  const [statement, costs, records, opens] = await Promise.all([require('./statement').of(day, rows), costsOf([day.id]), recordsOf([day.id]), require('./days').opensHomes(day, userId)]);
+  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id)), opens) };
 }
 
 /** Winter is December to February, and has both years in its name. */
@@ -182,7 +196,7 @@ async function seasons(businessId, userId) {
     .gte('service_date', DateTime.now().minus({ years: SEASON_YEARS }).toISODate()).order('service_date', { ascending: false }).order('id').limit(SEASON_DAYS + 1);
   if (error) throw store.unavailable('results_seasons', error);
   const found = (data || []).map(({ work: _work, ...day }) => day);
-  const days = (await resultsOf(found.slice(0, SEASON_DAYS))).filter((one) => one.settled);
+  const days = (await resultsOf(found.slice(0, SEASON_DAYS), await require('./days').homesOpener(businessId, userId))).filter((one) => one.settled);
   const groups = new Map();
   for (const day of days) { const season = seasonOf(day.date); if (!groups.has(season.key)) groups.set(season.key, { ...season, list: [] }); groups.get(season.key).list.push(day); }
   const add = (list, key) => list.reduce((sum, one) => sum + one[key], 0);
@@ -197,4 +211,4 @@ async function seasons(businessId, userId) {
   return { seasons: list, text: found.length > SEASON_DAYS ? `The last ${SEASON_DAYS} days, once their money settled.` : 'Days of the last two years, once their money settled.', empty_text: list.length ? null : 'Your seasons show up here once a finished day has settled.' };
 }
 
-module.exports = { costsOf, setCosts, resultOf, list, ofDay, seasons, recordsOf };
+module.exports = { costsOf, setCosts, resultOf, list, between, ofDay, seasons, recordsOf };

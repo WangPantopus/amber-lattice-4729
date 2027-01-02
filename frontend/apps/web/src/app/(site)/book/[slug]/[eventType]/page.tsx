@@ -16,6 +16,7 @@ import {
   absoluteMediaUrl,
   buildShareMetadata,
   fetchPublicBooking,
+  fetchPublicEventType,
   readFailed,
   summarizeText,
 } from "@/lib/publicShare";
@@ -24,7 +25,8 @@ import {
   UnavailableView,
   pillarForOwner,
 } from "@/components/scheduling";
-import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
+import { bookableHere, type PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm/confirmUtils";
+import OtherWays from "@/components/scheduling/public/OtherWays";
 import {
   PublicErrorState,
   PublicSlotPicker,
@@ -60,19 +62,23 @@ export async function generateMetadata({
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
-  if (!data) {
+  // Only the public menu can authorize a preview. A direct link may be unlisted.
+  const et = data?.status === "active" && data.page?.slug === slug && Array.isArray(data.eventTypes)
+    ? data.eventTypes.find((e) => e.slug === eventType) : null;
+  if (!data || !et) {
     return {
       title: "Pick a time | Pantopus",
-      description: "Choose a time that works for you.",
+      description: null,
+      robots: { index: false, follow: false },
+      referrer: "no-referrer",
     };
   }
 
   const host = hostNameFrom(data.page.title, "a Pantopus host");
-  const et = (data.eventTypes ?? []).find((e) => e.slug === eventType);
   return buildShareMetadata({
-    title: et ? `${et.name} with ${host}` : `Book a time with ${host}`,
+    title: `${et.name} with ${host}`,
     description: summarizeText(
-      et?.description || data.page.intro,
+      et.description || data.page.intro,
       160,
       `Pick a time to meet with ${host}.`,
     ),
@@ -97,13 +103,15 @@ export default async function PublicSlotPickerPage({
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
-  if (!data) {
+  if (!data?.page || data.page.slug !== slug) {
     if (readFailed(result.status)) return <PublicErrorState status={result.status} />;
     return (
       <UnavailableView
         title="This link isn't available"
         message="It may have been turned off or moved. Double-check the link with whoever sent it."
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 
@@ -112,13 +120,15 @@ export default async function PublicSlotPickerPage({
   const pillar = pillarForOwner(page.owner_type);
   const host = hostNameFrom(page.title, "this host");
 
-  if (data.status === "unavailable") {
+  if (data.status !== "active" && data.status !== "paused") {
     return (
       <UnavailableView
         title="This link isn't available"
         message="It may have been turned off or moved. Double-check the link with whoever sent it."
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 
@@ -128,18 +138,36 @@ export default async function PublicSlotPickerPage({
         title="This page isn't taking bookings right now"
         message={`Check back later, or reach out to ${host} directly.`}
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </PausedView>
     );
   }
 
-  const et = (data.eventTypes ?? []).find((e) => e.slug === eventType);
+  if (!Array.isArray(data.eventTypes)) return <PublicErrorState />;
+  const listed = data.eventTypes.find((e) => e.slug === eventType);
+  let et = listed;
+  if (!listed) {
+    // Unlisted services are absent from the menu. Resolve only this exact link.
+    const detail = await fetchPublicEventType(slug, eventType);
+    if (readFailed(detail.status)) return <PublicErrorState status={detail.status} />;
+    const direct = detail.data as (PublicEventTypeWithQuestions & { hosts?: unknown }) | null;
+    if (direct?.id && direct.slug === eventType) {
+      // The active service includes its question list, even when empty. A paused read omits it.
+      if (!Array.isArray(direct.questions)) return <PublicErrorState />;
+      const { questions: _questions, hosts: _hosts, ...service } = direct;
+      et = service;
+    }
+  }
   if (!et) {
     return (
       <UnavailableView
         title="This time isn't available"
         message="This booking option may have been removed. Try picking another from the host's page."
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 
@@ -172,7 +200,8 @@ export default async function PublicSlotPickerPage({
 
       <div className="px-4 py-3">
         <PublicSlotPicker
-          key={JSON.stringify([requestedHost, preferredDay, finish])}
+          key={JSON.stringify([et.id, Boolean(listed), requestedHost, preferredDay, finish])}
+          listed={Boolean(listed)}
           initialFinish={finish}
           preferredDay={preferredDay}
           requestedHost={requestedHost || null}

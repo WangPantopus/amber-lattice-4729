@@ -67,10 +67,12 @@ struct CrewDayIconButton: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    /// Chosen: drawn like a ticked box.
+    var isOn = false
     let perform: @MainActor () -> Void
 
     var body: some View {
-        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy) }
+        Button(action: perform) { CrewDayIconLabel(title: title, icon: icon, isBusy: isBusy, isOn: isOn) }
             .buttonStyle(.plain)
             .disabled(isBusy)
     }
@@ -80,6 +82,7 @@ struct CrewDayIconLabel: View {
     let title: String
     let icon: PantopusIcon
     var isBusy = false
+    var isOn = false
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -97,8 +100,11 @@ struct CrewDayIconLabel: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 46)
-        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+        .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                .stroke(isOn ? Theme.Color.primarySolid : Theme.Color.appBorderStrong, lineWidth: isOn ? 1.5 : 1)
+        )
         .contentShape(Rectangle())
         .pointerLift(cornerRadius: Radii.lg)
     }
@@ -241,6 +247,7 @@ struct CrewDayTextBox: View {
     var keyboard: UIKeyboardType = .default
     var identifier: String
     @FocusState private var isTyping: Bool
+    @Environment(CrewDaySheetTyping.self) private var inSheet: CrewDaySheetTyping?
 
     var body: some View {
         CrewDayField(label: label, hint: hint, problem: problem) {
@@ -254,7 +261,12 @@ struct CrewDayTextBox: View {
                 .accessibilityIdentifier(identifier)
                 .crewDayBox(isTyping: $isTyping, isWrong: problem != nil)
         }
-        .onChange(of: text) { _, now in if now.count > limit { text = String(now.prefix(limit)) } }
+        .id(identifier)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in if isTyping { inSheet?.show(identifier) } }
+        .onChange(of: text) { _, now in
+            if now.count > limit { text = String(now.prefix(limit)) }
+            if isTyping { inSheet?.show(identifier) }
+        }
     }
 }
 
@@ -346,10 +358,12 @@ struct CrewDayPicker<Value: Hashable>: View {
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                 .contentShape(Rectangle())
                 .pointerHighlight()
+                // On the label: what is said of the menu itself never reaches VoiceOver on iOS 27, and the picker has no name.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityValue(choices.first { $0.value == selection }?.words ?? "")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(choices.first { $0.value == selection }?.words ?? "")
             .accessibilityIdentifier(identifier)
         }
     }

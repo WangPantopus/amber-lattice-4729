@@ -79,7 +79,38 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
     protected open val mayRefresh: Boolean get() = _busy.value == null
 
+    /** Only pages that call [closeIfDenied] close for the lifetime of this entry.
+     * A new entry starts with an authorized read. An older reply cannot reopen this one.
+     */
+    protected var accessLost = false
+        private set
+
+    protected fun closeIfDenied(error: NetworkError): Boolean {
+        val refusal = CrewDayUiState.Error(error)
+        if (!refusal.closed) return false
+        retire(refusal)
+        return true
+    }
+
+    /** A route can close while the person may still read its day summary. */
+    protected fun retire(last: CrewDayUiState<T>) {
+        if (accessLost) return
+        accessLost = true
+        _state.value = last
+        _unread.value = false
+        _problem.value = null
+        _busy.value = null
+    }
+
+    /** What is on the page may not be this person's any more: it goes, and only a read asked from here on fills the page again. */
+    protected fun hide() {
+        if (accessLost) return
+        shown = ++asked
+        _state.value = CrewDayUiState.Loading
+    }
+
     fun load() {
+        if (accessLost) return
         if (_state.value !is CrewDayUiState.Loaded) _state.value = CrewDayUiState.Loading
         viewModelScope.launch { refresh(quiet = false) }
     }
@@ -87,15 +118,23 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a page that was open goes away once the server says that it isn't for this person any more. */
     protected open val leavesWhenClosed: Boolean get() = false
 
+    /** It went away like that: what a page keeps beside [state] goes with it. */
+    protected open fun hasLeft() = Unit
+
     /** Reads and steps in the order they were asked: an answer older than the page is dropped. */
     private var asked = 0
     private var shown = 0
 
+    /** How often the page went away: a step that began before doesn't bring it back. */
+    private var exits = 0
+
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
-        if (quiet && !mayRefresh) return
+        if (accessLost || (quiet && !mayRefresh)) return
         val turn = ++asked
-        when (val result = read()) {
+        val result = read()
+        if (accessLost) return
+        when (result) {
             is NetworkResult.Success -> {
                 _unread.value = false
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
@@ -105,7 +144,15 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             is NetworkResult.Failure -> {
                 _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
                 val refused = CrewDayUiState.Error(result.error)
-                if (_state.value !is CrewDayUiState.Loaded || (leavesWhenClosed && refused.closed)) _state.value = refused
+                // Asked before what the page shows now: a later answer has let this person in since.
+                val leaves = leavesWhenClosed && refused.closed && turn > shown
+                if (_state.value !is CrewDayUiState.Loaded || leaves) _state.value = refused
+                if (leaves) {
+                    // A read that began before this one can't bring it back either.
+                    shown = turn
+                    exits++
+                    hasLeft()
+                }
             }
         }
     }
@@ -117,19 +164,20 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         turn: Int,
         data: T,
     ) {
+        if (accessLost) return
         shown = turn
         _state.value = CrewDayUiState.Loaded(data)
     }
 
     protected fun say(message: String?) {
-        _problem.value = message
+        if (!accessLost) _problem.value = message
     }
 
     protected fun finish(
         key: String,
         notice: String? = null,
     ) {
-        _done.tryEmit(CrewDayDone(key, notice))
+        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice))
     }
 
     protected fun working(key: String?) {
@@ -145,18 +193,27 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         call: suspend () -> NetworkResult<T>,
     ) = stepSaying(key, { notice }, call)
 
+    protected open fun mayStep(): Boolean = !accessLost
+
+    /** What a refused step says of this person's access, before the page does anything else with it. */
+    protected open suspend fun heardNo(error: NetworkError) = Unit
+
     protected fun stepSaying(
         key: String,
         notice: (T) -> String?,
         call: suspend () -> NetworkResult<T>,
     ) {
-        if (_busy.value != null) return
+        if (!mayStep() || _busy.value != null) return
         _busy.value = key
         _problem.value = null
+        val here = exits
         viewModelScope.launch {
-            when (val result = call()) {
+            val result = call()
+            if (result is NetworkResult.Failure) heardNo(result.error)
+            if (!mayStep()) return@launch
+            when (result) {
                 is NetworkResult.Success -> {
-                    show(result.data)
+                    if (here == exits) show(result.data)
                     _busy.value = null
                     finish(key, notice(result.data))
                 }
@@ -170,13 +227,24 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
     protected suspend fun refused(error: NetworkError) {
+        if (accessLost) return
         _problem.value = error.crewDayMessage
         if (error.code in REFUSALS) refresh()
     }
 
-    private companion object {
+    protected companion object {
         val REFUSALS = 400..499
     }
+}
+
+/** What stood over a page goes when the server closes it, and doesn't come up again with it. Without an answer everything stays. */
+@Composable
+fun CrewDayWhenClosed(
+    state: CrewDayUiState<*>,
+    away: () -> Unit,
+) {
+    val closed = (state as? CrewDayUiState.Error)?.closed == true
+    LaunchedEffect(closed) { if (closed) away() }
 }
 
 /** Reads a page when it comes on screen and every [everyMs] while it stays there. */

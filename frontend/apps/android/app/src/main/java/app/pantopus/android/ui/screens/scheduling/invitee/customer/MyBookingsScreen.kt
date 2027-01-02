@@ -28,7 +28,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +64,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.place.today.restsAfterAChange
@@ -168,6 +172,7 @@ fun MyBookingsScreen(
 
     val newTimes by viewModel.newTimes.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
+    val waitlist by viewModel.waitlist.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize().restsAfterAChange(viewModel, viewModel::justChanged).background(PantopusColors.appBg)) {
         MyBookingsContent(
             state = state,
@@ -191,10 +196,25 @@ fun MyBookingsScreen(
             newTimes = newTimes,
             online = online,
             onNewTime = viewModel::answerNewTime,
+            waiting =
+                waitlist?.let { current ->
+                    { waitlistRows(current, online, viewModel::reviewWaitlist, viewModel::refreshWaitlist) }
+                },
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
     BusinessReviewSheetHost(review)
+    waitlist?.let { current ->
+        current.selected?.let { row ->
+            WaitlistReview(
+                row = row,
+                leaving = current.leaving,
+                online = online,
+                onConfirm = { viewModel.leaveWaitlist(row) },
+                onDismiss = { viewModel.reviewWaitlist(null) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -221,15 +241,24 @@ fun MyBookingsContent(
     newTimes: List<NewTimeUi> = emptyList(),
     online: Boolean = true,
     onNewTime: (NewTimeUi, accept: Boolean) -> Unit = { _, _ -> },
+    waiting: (LazyListScope.() -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         packages()
         TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded }, embedded = embedded)
-        if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
+        if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab, showWaiting = waiting != null)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
             is MyBookingsUiState.Empty -> EmptyBody(emptyActions)
-            is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
+            is MyBookingsUiState.Error ->
+                if (tab == MyBookingsTab.Waiting && waiting != null) {
+                    LazyColumn {
+                        item { GhostButton(title = "Retry loading bookings", onClick = onRetry, modifier = Modifier.padding(Spacing.s4)) }
+                        waiting()
+                    }
+                } else {
+                    ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
+                }
             is MyBookingsUiState.Loaded ->
                 Groups(
                     state = state,
@@ -240,6 +269,7 @@ fun MyBookingsContent(
                     onReview = onReview,
                     newTimes = newTimes.takeUnless { state.searching }.orEmpty(),
                     newTime = { one, place -> NewTimeCard(one, online, { onNewTime(one, it) }, place) },
+                    waiting = waiting,
                 )
         }
     }
@@ -381,6 +411,7 @@ private fun SearchBar(
 private fun SegmentedTabs(
     tab: MyBookingsTab,
     onTab: (MyBookingsTab) -> Unit,
+    showWaiting: Boolean,
 ) {
     Row(
         modifier =
@@ -396,6 +427,7 @@ private fun SegmentedTabs(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         MyBookingsTab.entries.forEach { entry ->
+            if (entry == MyBookingsTab.Waiting && !showWaiting) return@forEach
             val selected = entry == tab
             Box(
                 modifier =
@@ -409,7 +441,7 @@ private fun SegmentedTabs(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (entry == MyBookingsTab.Upcoming) "Upcoming" else "Past",
+                    text = entry.name,
                     style = PantopusTextStyle.small,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     color = if (selected) PantopusColors.primary700 else PantopusColors.appTextSecondary,
@@ -431,6 +463,7 @@ private fun Groups(
     onReview: (BookingReview) -> Unit,
     newTimes: List<NewTimeUi>,
     newTime: @Composable (NewTimeUi, Modifier) -> Unit,
+    waiting: (LazyListScope.() -> Unit)?,
 ) {
     val inList = Modifier.padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
 
@@ -458,12 +491,21 @@ private fun Groups(
             items(newTimes, key = { "newTime.${it.bookingId}" }) { newTime(it, inList) }
         }
         if (state.toPay.isNotEmpty()) group(MyBookingGroup("To pay", state.toPay, attention = true))
-        // A search looks in both tabs.
-        if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab) }
+        // A search still looks in all bookings.
+        if (!state.searching) stickyHeader { SegmentedTabs(tab = state.tab, onTab = onTab, showWaiting = waiting != null) }
         if (state.searching && state.groups.isEmpty()) {
             item { NothingHere("No bookings match") }
         } else if (state.searching) {
             Unit
+        } else if (state.tab == MyBookingsTab.Waiting) {
+            item {
+                Text(
+                    "These aren’t booked yet.",
+                    modifier = inList,
+                    style = PantopusTextStyle.small,
+                    color = PantopusColors.appTextSecondary,
+                )
+            }
         } else if (state.groups.isEmpty()) {
             item { NothingHere(if (state.tab == MyBookingsTab.Upcoming) "No upcoming bookings" else "No past bookings") }
         } else if (state.tab == MyBookingsTab.Upcoming) {
@@ -478,7 +520,101 @@ private fun Groups(
             }
         }
         state.groups.forEach { group(it) }
+        if (state.tab == MyBookingsTab.Waiting && !state.searching) waiting?.invoke(this)
     }
+}
+
+private fun LazyListScope.waitlistRows(
+    state: MyWaitlistState,
+    online: Boolean,
+    onReview: (MyWaitlistEntryDto) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    val inList = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, bottom = Spacing.s2)
+    state.message?.let { message ->
+        item { Text(message, modifier = inList, style = PantopusTextStyle.small, color = PantopusColors.appText) }
+    }
+    when {
+        !online -> item { NothingHere("Reconnect to check your waitlist.") }
+        state.needsRefresh ->
+            item { GhostButton(title = "Check waitlist again", onClick = onRefresh, modifier = inList) }
+        state.loading -> item { NothingHere("Checking your waitlist…") }
+        state.rows.isEmpty() -> item { NothingHere("No active waitlist requests") }
+        else ->
+            items(state.rows, key = { "waitlist.${it.id}" }) { row ->
+                Row(
+                    modifier =
+                        inList
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.appSurface)
+                            .clickable(enabled = !state.leaving, role = Role.Button) { onReview(row) }
+                            .testTag("myBookings.waitlist")
+                            .padding(Spacing.s4),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+                ) {
+                    PantopusIconImage(
+                        icon = PantopusIcon.Bell,
+                        contentDescription = null,
+                        size = 20.dp,
+                        tint = PantopusColors.appTextSecondary,
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                        Text(
+                            text = "Waitlist · " + row.label(),
+                            style = PantopusTextStyle.body,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PantopusColors.appText,
+                        )
+                        Text(text = row.detail(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                    }
+                    PantopusIconImage(
+                        icon = PantopusIcon.ChevronRight,
+                        contentDescription = null,
+                        size = 16.dp,
+                        tint = PantopusColors.appTextMuted,
+                    )
+                }
+            }
+    }
+}
+
+@Composable
+private fun WaitlistReview(
+    row: MyWaitlistEntryDto,
+    leaving: Boolean,
+    online: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!leaving) onDismiss() },
+        title = { Text("Leave this waitlist?") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.lg))
+                            .background(PantopusColors.successBg)
+                            .padding(Spacing.s3),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s1),
+                ) {
+                    Text(row.label(), style = PantopusTextStyle.body, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
+                    Text(row.detail(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                }
+                Text("You don’t have an appointment yet. An opening isn’t guaranteed. Leaving only removes this request.")
+                if (!online) Text("Reconnect before leaving the list.")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = online && !leaving, modifier = Modifier.testTag("myBookings.leaveWaitlist")) {
+                Text(if (leaving) "Leaving…" else "Leave the list")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !leaving) { Text("Keep waiting") } },
+    )
 }
 
 /** They have bookings, only none on this tab or in this search. */

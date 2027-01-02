@@ -247,6 +247,8 @@ export interface GigOutreach {
   scopeVersion: number;
   updatedAt: string;
   service: string;
+  /** False once someone has offered: only the businesses already asked are listed. An older server doesn't say. */
+  asking?: boolean;
   businesses: GigBusinessChoice[];
 }
 
@@ -302,9 +304,11 @@ export async function createGigV2(data: GigCreateRequest): Promise<{ gig: Gig }>
  */
 export async function updateGig(
   gigId: string,
-  data: Partial<GigCreateForm>
+  data: Partial<GigCreateForm> & { expected_updated_at?: string; quiet_edit?: boolean }
 ): Promise<{ gig: Gig }> {
-  return patch<{ gig: Gig }>(`/api/gigs/${gigId}`, data);
+  // An older server must reject a versioned edit instead of stripping the guard.
+  const route = data.expected_updated_at !== undefined || data.quiet_edit ? '/reviewed' : '';
+  return patch<{ gig: Gig }>(`/api/gigs/${gigId}${route}`, data);
 }
 
 /**
@@ -325,6 +329,8 @@ export async function placeBid(data: {
   message?: string;
   /** A yes to the price on the screen: refused if the price has moved since. */
   at_posted_price?: boolean;
+  /** `read_key` of the task's page as they read it, unchanged; left out where the task wasn't shown. */
+  read_key?: string;
   /** When, and what it includes (`gig_scope`). */
   starts_at?: string | null;
   ends_at?: string | null;
@@ -354,11 +360,13 @@ export async function updateBid(
     starts_at?: string | null;
     ends_at?: string | null;
     scope?: BidScope;
+    read_key?: string;
   }
 ): Promise<{ bid: GigBid }> {
   const payload = {
     bid_amount: data.amount ?? data.bid_amount,
     message: data.message ?? null,
+    ...(data.read_key ? { read_key: data.read_key } : {}),
     // With a scope the server writes this line from the bid's own time.
     ...(data.scope ? { scope: data.scope, starts_at: data.starts_at ?? null, ends_at: data.ends_at ?? null } : { proposed_time: data.proposed_time ?? null }),
   };
@@ -484,9 +492,73 @@ export async function confirmGigCompletion(
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
 
-/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
-export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+/** A home the poster may save a finished task to. */
+export interface GigSaveHome { id: string; name: string; address: string | null }
+
+/** Every field that would be saved in that home's record, and how many others can read it. `review`: the version of it. */
+export interface GigHomePreview {
+  saved: false;
+  home: GigSaveHome;
+  review: string;
+  service: string;
+  done_at: string;
+  done_by: string | null;
+  price_cents: number | null;
+  other_readers: number;
+}
+
+export type GigHomeSaved = { saved: true; home: GigSaveHome | null };
+
+/** Whether a finished task is in a home's record already, or the homes its poster may save it to. */
+export const getGigHomeSave = (gigId: string) =>
+  get<GigHomeSaved | { saved: false; homes: GigSaveHome[] }>(`/api/gigs/${gigId}/home-save`);
+
+export const previewGigHomeSave = (gigId: string, homeId: string) =>
+  get<GigHomeSaved | GigHomePreview>(`/api/gigs/${gigId}/home-save`, { home_id: homeId });
+
+/** 409 HOME_REVIEW_CHANGED: what would be saved, or who can read it, isn't what was read. The same save twice saves once. */
+export const saveGigToHome = (gigId: string, data: { home_id: string; review: string; show_price: boolean }) =>
+  post<GigHomeSaved>(`/api/gigs/${gigId}/home-save`, { save: true, ...data });
+
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and the message opens a support case. `case` is missing from an older server. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema; case?: TaskCase | null }> {
+  return post<{ gig: GigSchema; case?: TaskCase | null }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
+/** A support case for a task, as one of its two people reads it: their own, or one of the other side that is closed and that support wrote to them about (`mine` false, without what was said). */
+export interface TaskCase {
+  id: string;
+  /** "TC-1F2E-3D4C" */
+  case_no: string;
+  mine: boolean;
+  leg: 'pickup' | 'dropoff' | null;
+  leg_text: string | null;
+  state: 'open' | 'closed';
+  state_text: string;
+  opened_at: string;
+  due_at: string | null;
+  late: boolean;
+  /** Whose turn it is; null once it is closed. */
+  next: { who: 'pantopus'; text: string; by_text: string | null } | null;
+  owner_text: string | null;
+  /** Everything above in the server's own sentence. */
+  line: string;
+  outcome: { what: string; text: string; words: string | null } | null;
+  closed_at: string | null;
+  said?: string | null;
+  photos?: string[];
+}
+export interface TaskCases { items: TaskCase[]; can_open: boolean }
+/** The same as `support_cases` on the task itself. */
+export async function getTaskCases(gigId: string): Promise<{ cases: TaskCases }> {
+  return get(`/api/gigs/${gigId}/problem/case`);
+}
+/**
+ * Something went wrong, and a person at Pantopus looks at it. `leg`: the stop it is about, if it is about one. `request_id`: a UUID made once for each press, so that
+ * sending it again is the same case. `first` is false when a case for this stop was open already: what was written now isn't added to it.
+ */
+export async function openTaskCase(gigId: string, data: { message: string; leg?: 'pickup' | 'dropoff' | null; evidence_urls?: string[]; request_id?: string }): Promise<{ case: TaskCase | null; first: boolean; cases: TaskCases }> {
+  return post(`/api/gigs/${gigId}/problem/case`, data);
 }
 
 /** Ending a task that has started: what the reader can do about it, and the server's words for it. */
@@ -581,8 +653,8 @@ export async function counterBid(
 /**
  * Accept a counter-offer (bidder only). `include`: the work it also asked for, as it was shown.
  */
-export async function acceptCounter(gigId: string, bidId: string, include?: string[]): Promise<{ bid: GigBid }> {
-  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length ? [{ include }] : []));
+export async function acceptCounter(gigId: string, bidId: string, include?: string[], readKey?: string): Promise<{ bid: GigBid }> {
+  return post<{ bid: GigBid }>(`/api/gigs/${gigId}/bids/${bidId}/counter/accept`, ...(include?.length || readKey ? [{ ...(include?.length ? { include } : {}), ...(readKey ? { read_key: readKey } : {}) }] : []));
 }
 
 /**
@@ -873,6 +945,23 @@ export async function saveTaskSearch(
   return post('/api/gigs/saved-searches', params);
 }
 
+type SeveralSettings = Pick<SavedTaskSearch, 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+/**
+ * Up to eight kinds of work (null: any task) with one area, distance and alert setting: all are saved, or none. Without
+ * `previous` nothing is written, and the answer is each kind as it is now, in the same order (null: not saved yet).
+ */
+export async function saveSeveralTaskSearches(params: SeveralSettings & {
+  categories: string[] | null;
+  previous?: (SeveralSettings & { id: string; version: string; category: string | null })[];
+}): Promise<{ searches: (SavedTaskSearch | null)[] }> {
+  return post('/api/gigs/saved-searches/several', params);
+}
+
+/** Pause an alert (`notify` false) or start it again. */
+export async function setTaskSearchNotify(id: string, notify: boolean): Promise<{ search: SavedTaskSearch }> {
+  return patch(`/api/gigs/saved-searches/${id}`, { notify });
+}
+
 export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {
   return del(`/api/gigs/saved-searches/${id}`);
 }
@@ -1028,8 +1117,9 @@ export function workerRelease(
 
 export interface ReliabilityStats {
   user_id: string;
-  reliability_score: number;
-  completion_rate: number;
+  /** Hidden on a saved public profile link, including its owner preview. */
+  reliability_score: number | null;
+  completion_rate: number | null;
   no_show_count: number;
   late_cancel_count: number;
   gigs_completed: number;

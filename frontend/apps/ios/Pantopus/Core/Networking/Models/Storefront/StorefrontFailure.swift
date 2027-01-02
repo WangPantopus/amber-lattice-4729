@@ -40,6 +40,7 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case posNeedsReconnect = "POS_NEEDS_REAUTH"
     case posLocationRequired = "POS_LOCATION_REQUIRED"
     case posSyncing = "POS_SYNC_IN_PROGRESS"
+    case posPlacesSet = "POS_PLACES_SET"
     case paymentNotAuthorized = "PAYMENT_NOT_AUTHORIZED"
     case captureFailed = "PAYMENT_CAPTURE_FAILED"
     case noShowTooEarly = "NO_SHOW_TOO_EARLY"
@@ -49,6 +50,13 @@ public enum StorefrontRefusalCode: String, Sendable, Hashable {
     case pickupTimeNeeded = "PICKUP_TIME_NEEDED"
     /// Two things in the bag are never picked up at one time.
     case noSharedPickupTime = "NO_SHARED_PICKUP_TIME"
+    /// The shop doesn't bring orders out to the car (any more).
+    case carSideOff = "CAR_SIDE_OFF"
+    /// A bag to be brought: nobody said where to, or when, yet.
+    case addressNeeded = "ADDRESS_NEEDED"
+    case deliveryTimeNeeded = "TIME_NEEDED"
+    /// It can't be brought; `details.reason` says why.
+    case deliveryUnavailable = "DELIVERY_UNAVAILABLE"
     case rewardUnavailable = "LOYALTY_REWARD_UNAVAILABLE"
     case giftCardInvalid = "GIFT_CARD_INVALID"
     case giftCardBalanceChanged = "GIFT_CARD_BALANCE_CHANGED"
@@ -84,9 +92,16 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
     public let verifyWith: [String]
     /// The line of the bag whose options aren't what they were.
     public let chooseAgain: Line?
+    /// How many of a register's items are set to other places than `place` (`POS_PLACES_SET`).
+    public let count: Int?
+    public let place: String?
     /// Which of them is sold out, where that is why: its name and its id.
     public let optionSoldOut: String?
     public let soldOutOptionId: String?
+    /// How a reminder to order again stands now (`REMINDER_CHANGED`): the whole answer is the details.
+    public let reminderNow: OrderReminderAnswer?
+    /// Why a bag can't be brought (`DELIVERY_UNAVAILABLE`).
+    public let reason: String?
 
     public struct Line: Decodable, Sendable, Hashable {
         public let catalogItemId: String
@@ -104,15 +119,29 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         public let available: Int?
         /// "Orders for Country loaf closed Fri, Jan 1, 12:00 PM.": it isn't sold out, its batch is over.
         public let closed: String?
+        /// Where one size is short and not the whole item: the first one, and each of them.
+        public let optionId: String?
+        public let options: [Short]?
+
+        public struct Short: Decodable, Sendable, Hashable {
+            public let optionId: String?
+            public let available: Int?
+
+            private enum CodingKeys: String, CodingKey {
+                case available
+                case optionId = "option_id"
+            }
+        }
 
         private enum CodingKeys: String, CodingKey {
-            case name, available, closed
+            case name, available, closed, options
             case catalogItemId = "catalog_item_id"
+            case optionId = "option_id"
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case items
+        case items, count, place
         case resumeAt = "resume_at"
         case capText = "cap_text"
         case currentStatus = "current_status"
@@ -125,6 +154,7 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         case chooseAgain = "choose_again"
         case optionSoldOut = "option_sold_out"
         case soldOutOptionId = "sold_out_option_id"
+        case reason
     }
 
     public init(from decoder: any Decoder) throws {
@@ -140,8 +170,12 @@ public struct StorefrontRefusalDetails: Decodable, Sendable, Hashable {
         retryAfterSeconds = c.lenient(Int.self, forKey: .retryAfterSeconds)
         verifyWith = c.lenient([String].self, forKey: .verifyWith) ?? []
         chooseAgain = c.lenient(Line.self, forKey: .chooseAgain)
+        count = c.lenient(Int.self, forKey: .count)
+        place = c.lenient(String.self, forKey: .place)
         optionSoldOut = c.lenient(String.self, forKey: .optionSoldOut)
         soldOutOptionId = c.lenient(String.self, forKey: .soldOutOptionId)
+        reminderNow = try? OrderReminderAnswer(from: decoder)
+        reason = c.lenient(String.self, forKey: .reason)
     }
 }
 

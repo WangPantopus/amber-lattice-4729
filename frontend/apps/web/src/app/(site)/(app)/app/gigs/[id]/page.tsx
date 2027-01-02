@@ -27,6 +27,7 @@ import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import TaskInquiry from '@/components/gig-detail/TaskInquiry';
+import SeenByBusinesses from '@/components/gig-detail/SeenByBusinesses';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
@@ -40,10 +41,11 @@ import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import GigHeader from '@/components/gig-detail/GigHeader';
 import { useGigScope } from '@/lib/takenCareOf';
 import JobRows from '@/components/deals/JobRows';
+import AutomaticBooking from '@/components/deals/hold/AutomaticBooking';
 import PosterCard from '@/components/deals/PosterCard';
 import ScopedBid from '@/components/deals/ScopedBid';
 import ToYourBid from '@/components/deals/ToYourBid';
-import { whenText } from '@/components/deals/times';
+import { addressComes, whenText } from '@/components/deals/times';
 import { bidGigOf } from '@/components/deals/bid';
 import { bidsPath } from '@/components/deals/paths';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
@@ -199,6 +201,7 @@ function GigDetails({ gigId }: { gigId: string }) {
 
   // Refresh offers after local mutations as well as socket bid events.
   const [offersRefreshKey, setOffersRefreshKey] = useState(0);
+  const [hasOffers, setHasOffers] = useState(false);
 
   // ---------- Loaders ----------
   useEffect(() => {
@@ -301,6 +304,9 @@ function GigDetails({ gigId }: { gigId: string }) {
   const newPriceHere = setPrice || gig?.price_style === 'need_now';
   // What the job includes, a bid's answers and Compare bids (`gig_scope`). A task from before has no list and works as it did.
   const scope = useGigScope().on;
+  /** Whom Pantopus asks this poster's bank for by itself, right now. */
+  const [askedBid, setAskedBid] = useState<api.deals.ComparedBid | null | undefined>(undefined);
+  const asked = scope && isMyGig && gigStatus === 'open' && gig?.price_style !== 'need_now' ? askedBid : null;
   const scoped = scope && Array.isArray(gig?.requirements) && gig?.price_style !== 'need_now';
   const budgetMax = gig?.budget_max;
   const paymentStatusFromGig = String(gig?.payment_status || 'none');
@@ -552,6 +558,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                 isMyGig={isMyGig}
                 asBusiness={asBusiness}
                 iAmWorker={iAmWorker}
+                hasOffers={hasOffers}
                 myReviewAt={myReviewAt}
                 onAction={(action) => {
                   switch (action) {
@@ -587,6 +594,8 @@ function GigDetails({ gigId }: { gigId: string }) {
               {scoped && !isMyGig && currentUserId && gigStatus === 'open' ? <ToYourBid /> : null}
             </div>
 
+            {/* Booked by Pantopus itself: at the top at every size, so that whoever opens the notice about it reads it. */}
+            {(isMyGig || iAmWorker) && gig.automatic_booking && gigStatus !== 'cancelled' ? <AutomaticBooking gigId={gigId} booking={gig.automatic_booking} isPoster={isMyGig} actorId={currentUserId} onChanged={handleRefresh} /> : null}
             {(isMyGig || iAmWorker) && gig.new_time?.state === 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={handleRefresh} />}
             {iAmWorker && <PayoutSetupCard setup={gig.payout_setup} gigId={gigId} onReady={handleRefresh} />}
 
@@ -702,7 +711,9 @@ function GigDetails({ gigId }: { gigId: string }) {
                   // Format location nicely. Owners always see the full address;
                   // others see it only after they're accepted (gig.locationUnlocked is set
                   // by the backend's resolveGigPrecision when assignment happens).
-                  const canSeeExactAddress = isPoster || iAmWorker || Boolean(gig.locationUnlocked);
+                  // Booked by Pantopus itself, the helper reads the address a little later.
+                  const comesAt = !isMyGig && gig.automatic_booking?.address_from;
+                  const canSeeExactAddress = isPoster || (iAmWorker && !comesAt) || Boolean(gig.locationUnlocked);
                   const exactParts = [
                     gig.exact_address,
                     gig.exact_city,
@@ -748,7 +759,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                         <span className="text-sm font-medium text-app-text text-right">{originLabel}</span>
                       </div>
                       <p className="mt-1 text-xs text-app-text-secondary">
-                        🔒 Exact address hidden — revealed to the helper once the poster accepts.
+                        {comesAt ? addressComes(comesAt, gig.time_zone as string) : '🔒 Exact address hidden — revealed to the helper once the poster accepts.'}
                       </p>
                     </div>
                   );
@@ -760,7 +771,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   const lat = Number(gig.latitude ?? gig.location?.latitude);
                   const lng = Number(gig.longitude ?? gig.location?.longitude);
                   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-                  const canSeeExactAddress = isPoster || iAmWorker || Boolean(gig.locationUnlocked);
+                  const canSeeExactAddress = isPoster || (iAmWorker && !gig.automatic_booking?.address_from && gig.locationUnlocked !== false) || Boolean(gig.locationUnlocked);
                   return (
                     <div className="py-2">
                       <div className="h-64 w-full rounded-xl overflow-hidden border border-app-border">
@@ -836,6 +847,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   gigId, actorId: currentUserId, scopeVersion: gig.scope_version, updatedAt: gig.updated_at,
                   start: gig.scheduled_start ?? undefined, fixedPrice: setPrice ? gig.price : undefined,
                 }} />
+                <SeenByBusinesses actorId={currentUserId} gigId={gigId} />
               </ErrorBoundary>
             )}
 
@@ -948,16 +960,18 @@ function GigDetails({ gigId }: { gigId: string }) {
             {/* Launch cut #4 (Open Gigs): offers, bids and instant-accept are hidden; the lifecycle above stays. */}
             {newPriceHere && <ErrorBoundary>
               <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
-                currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
+                keepsPrice={Boolean(gig?.private_visit)} currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
             {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
-              <PosterCard gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
+              <PosterCard onAsked={setAskedBid} gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
-              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+              <OfferPicks onWaiting={setHasOffers} actorId={currentUserId} asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
+                onWaiting={setHasOffers}
+                asked={asked}
                 actorId={currentUserId}
                 gigId={gigId}
                 gigStatus={gigStatus}
@@ -979,7 +993,7 @@ function GigDetails({ gigId }: { gigId: string }) {
               ) : scoped && !isMyGig ? (
                 <ScopedBid gig={bidGigOf(gig)} currentUserId={currentUserId} onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
               ) : setPrice ? (!isMyGig && (
-                <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId}
+                <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId} readKey={gig.read_key}
                   onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
               )) : (
                 <BidPanel
@@ -989,6 +1003,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   quotes={gig?.engagement_mode === 'quotes'}
                   isOwner={isMyGig}
                   currentUserId={currentUserId}
+                  readKey={gig.read_key}
                   onBidChange={handleRefresh}
                   onOpenChat={handleOpenGigChat}
                 />

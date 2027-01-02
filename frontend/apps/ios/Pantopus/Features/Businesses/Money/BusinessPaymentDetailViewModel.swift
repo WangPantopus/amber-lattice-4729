@@ -47,12 +47,32 @@ public final class BusinessPaymentDetailViewModel {
     /// Set once a refund went through; the view toasts it.
     public var refundDone: String?
     /// Whether this member may refund here (finance.manage + refunds switch).
-    public let canRefund: Bool
+    public private(set) var canRefund = false
+    private let allowsRefund: Bool
+    private let accountSession = AuthManager.shared.requestSessionGeneration
+    private var generation = 0
+    private var visible = false
+
+    var currentAccount: Bool {
+        api !== APIClient.shared || accountSession == AuthManager.shared.requestSessionGeneration
+    }
+
+    /// A suspended sheet keeps the amount, note and original attempt, never the payment or grant.
+    func clearAccess() {
+        generation += 1
+        visible = false
+        state = .loading
+        canRefund = false
+    }
 
     public let businessId: String
     public let paymentId: String
     private let api: APIClient
     private var pendingRefund: (draft: RefundDraft, id: String)?
+
+    var hasPendingRefund: Bool {
+        pendingRefund != nil
+    }
 
     /// What one refund attempt is: the amount, the note, and what the screen
     /// showed as already refunded.
@@ -72,20 +92,31 @@ public final class BusinessPaymentDetailViewModel {
     init(businessId: String, paymentId: String, canRefund: Bool, api: APIClient) {
         self.businessId = businessId
         self.paymentId = paymentId
-        self.canRefund = canRefund
+        allowsRefund = canRefund
         self.api = api
     }
 
     public func load() async {
-        if case .loaded = state {} else { state = .loading }
+        clearAccess()
+        guard currentAccount else { return }
+        visible = true
+        let request = generation
         do {
+            let access: BusinessMoneyAccessDTO = try await api.request(BusinessMoneyEndpoints.money(businessId: businessId))
+            guard currentAccount, request == generation, !Task.isCancelled else { return }
+            guard access.canView, access.paymentsReadable else {
+                state = .error(message: "You don't have permission to see this payment.")
+                return
+            }
             let response: BusinessPaymentDetailResponse = try await api.request(
                 BusinessMoneyEndpoints.payment(businessId: businessId, paymentId: paymentId)
             )
+            guard currentAccount, request == generation, !Task.isCancelled else { return }
+            canRefund = allowsRefund && access.canManage && access.switches.invoiceRefunds
             state = .loaded(response.payment)
-            settleMode(for: response.payment.refundable)
+            if !hasPendingRefund { settleMode(for: response.payment.refundable) }
         } catch {
-            if case .loaded = state { return }
+            guard currentAccount, request == generation, !Task.isCancelled else { return }
             state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load this payment."))
         }
     }
@@ -103,7 +134,8 @@ public final class BusinessPaymentDetailViewModel {
     /// Whether the Refund button can be pressed: a part is more than nothing
     /// and at most the server's `max_partial_cents`. The server checks again.
     public var canSubmit: Bool {
-        guard canRefund, !isRefunding, let refundable = payment?.refundable, refundable.canRefund else { return false }
+        guard currentAccount, canRefund, !isRefunding, let refundable = payment?.refundable, refundable.canRefund else { return false }
+        if hasPendingRefund { return true }
         switch mode {
         case .full: return refundable.fullAllowed
         case .part:
@@ -114,6 +146,10 @@ public final class BusinessPaymentDetailViewModel {
 
     /// The button's words, with the server's figures.
     public var refundButtonTitle: String {
+        if let attempt = pendingRefund {
+            if let amount = attempt.draft.amountCents { return "Retry \(BusinessMoneyFormat.money(amount)) refund" }
+            return "Retry full refund"
+        }
         guard let refundable = payment?.refundable else { return "Refund" }
         switch mode {
         case .full: return "Refund \(BusinessMoneyFormat.money(refundable.leftCents))"
@@ -127,19 +163,23 @@ public final class BusinessPaymentDetailViewModel {
         guard canSubmit, let shown = payment else { return false }
         refundError = nil
         refundErrorNeedsSupport = false
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draft = RefundDraft(
-            amountCents: mode == .full ? nil : partCents,
-            note: trimmedNote.isEmpty ? nil : trimmedNote,
-            expectedRefundedCents: shown.summary.refundedCents
-        )
-        if pendingRefund?.draft != draft { pendingRefund = (draft, UUID().uuidString) }
-        guard let requestId = pendingRefund?.id else { return false }
+        // A refreshed balance can already include a refund whose reply was lost.
+        // Retry the exact request the server recorded, including its original balance.
+        if pendingRefund == nil {
+            let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+            let draft = RefundDraft(
+                amountCents: mode == .full ? nil : partCents,
+                note: trimmedNote.isEmpty ? nil : trimmedNote,
+                expectedRefundedCents: shown.summary.refundedCents
+            )
+            pendingRefund = (draft, UUID().uuidString)
+        }
+        guard let (draft, requestId) = pendingRefund else { return false }
         isRefunding = true
         attemptedRefund = true
         defer { isRefunding = false }
         do {
-            let response: BusinessRefundResponse = try await api.request(
+            let _: BusinessRefundResponse = try await api.request(
                 BusinessMoneyEndpoints.refund(
                     businessId: businessId,
                     paymentId: paymentId,
@@ -153,13 +193,15 @@ public final class BusinessPaymentDetailViewModel {
                 )
             )
             pendingRefund = nil
-            state = .loaded(response.payment)
+            guard currentAccount else { return false }
             partText = ""
             note = ""
-            settleMode(for: response.payment.refundable)
+            if visible { await load() }
+            guard currentAccount else { return false }
             refundDone = "Refund sent. The customer's bank can take a few days."
             return true
         } catch {
+            guard currentAccount else { return false }
             refundError = MoneyErrorBody.message(for: error, fallback: "Couldn't refund this payment.")
             refundErrorNeedsSupport = Self.supportReasons.contains(MoneyErrorBody.from(error)?.code ?? "")
             // A lost reply or one still going through is the same refund on retry; a 4xx refusal is final for
@@ -167,7 +209,7 @@ public final class BusinessPaymentDetailViewModel {
             if !Self.isRetryable(error) { pendingRefund = nil }
             // A refusal can mean the payment moved on (refunded elsewhere — REFUND_STATE_CHANGED —, paid out,
             // disputed): re-read it, keeping the server's message.
-            if case .clientError = error as? APIError { await load() }
+            if visible { await load() }
             return false
         }
     }
@@ -175,9 +217,10 @@ public final class BusinessPaymentDetailViewModel {
     /// 5xx (`refund_pending` included), a lost reply or a timeout: the same refund on retry.
     static func isRetryable(_ error: any Error) -> Bool {
         switch error as? APIError {
-        case .transport, .server, .retriesExhausted: true
-        case .clientError: MoneyErrorBody.from(error)?.code == "refund_pending"
-        default: false
+        case let .clientError(status, _):
+            status == 408 || status == 429 || MoneyErrorBody.from(error)?.code == "refund_pending"
+        case .invalidURL, .notFound: false
+        default: true
         }
     }
 

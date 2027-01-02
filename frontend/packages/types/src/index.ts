@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,
@@ -540,6 +541,7 @@ export type {
   Invitee,
   BookingAnswer,
   Booking,
+  AskedNewTime,
   BookingAttendee,
   BookingDetail,
   BookingMoney,
@@ -559,6 +561,8 @@ export type {
   PublicBookingPage,
   PublicPackage,
   PublicSlotsResponse,
+  ServiceWay,
+  OtherServiceWays,
   PublicOneOff,
   PublicBookingHost,
   PublicBookingInput,
@@ -614,6 +618,13 @@ export type {
   HomeCalendarUnionEvent,
   ValidationDetail,
   DecodedSchedulingError,
+  BusinessResource,
+  BusinessResourceList,
+  BusinessResourceInput,
+  ServiceNeeds,
+  VisitInTheWay,
+  WalkInLine,
+  WalkInPerson,
 } from './scheduling';
 
 export type {
@@ -745,10 +756,15 @@ export interface GigIncident {
   /** Either is null once that person has deleted their account. */
   reported_by: string | null;
   reported_against: string | null;
-  type: 'no_show_worker' | 'no_show_poster' | 'dispute' | 'safety';
+  type: 'no_show_worker' | 'no_show_poster' | 'dispute' | 'safety' | 'support_case';
+  /** Of a support case: the stop it is about, who at Pantopus has it (for staff only), and by when they answer. */
+  leg?: 'pickup' | 'dropoff' | null;
+  owner_user_id?: string | null;
+  due_at?: string | null;
   description?: string;
   evidence_urls?: string[];
   status: 'open' | 'resolved' | 'dismissed';
+  /** Of a support case: JSON, { what, text, words, other_words }. */
   resolution?: string;
   resolved_at?: string;
   resolved_by?: string;
@@ -944,6 +960,8 @@ export interface GigBid {
   // Withdrawal tracking
   withdrawal_reason?: string | null;
   withdrawn_at?: string | null;
+  /** On the helper's own bid while it is being paid: Withdraw stands beside it. Where the poster pays by hand, the server then says that the payment comes first. */
+  can_withdraw?: boolean;
   // Counter-offer
   counter_amount?: number | null;
   counter_message?: string | null;

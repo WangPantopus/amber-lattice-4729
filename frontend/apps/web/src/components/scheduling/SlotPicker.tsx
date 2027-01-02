@@ -10,7 +10,7 @@
 // outcome, never an error. Available days are solid, unavailable muted, today
 // carries a pillar ring, the selected day is a filled pillar circle.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Bell,
@@ -29,6 +29,7 @@ import {
 import clsx from "clsx";
 import type { BookingSlot } from "@pantopus/types";
 import { publicBooking } from "@pantopus/api";
+import { useHydrated } from "@/hooks/useHydrated";
 import { uniqueWallTime, wallTime } from "@/components/quotes/zonedTime";
 import { Toggle } from "./hub/ui";
 import ErrorState from "@/components/ui/ErrorState";
@@ -77,16 +78,18 @@ interface SlotPickerProps {
   onFinishByChange?: (time: string | null) => void;
   /** Manual calendar navigation supersedes any pending link suggestion. */
   onNavigate?: () => void;
-  /** Currently selected slot start (ISO) for highlight. */
-  selected?: string | null;
+  /** An ISO start, or the exact selection when two visits can start together. */
+  selected?: string | Pick<BookingSlot, "start" | "end"> | null;
   pillar?: Pillar;
   /** Disable picking (e.g. past the reschedule cutoff). */
   disabled?: boolean;
   /**
-   * "Get notified when times open" in an empty month. The button renders only
+   * "Get notified when times open" in an empty month or on a day with no times. The button renders only
    * when a handler is passed, so it never shows without doing anything.
    */
-  onNotifyMe?: () => void;
+  onNotifyMe?: (day?: string) => void;
+  /** Said above the calendar in place of "Try a later month", when no month would have a time. */
+  noTimes?: ReactNode;
   /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
   onAskDay?: (day: string) => void;
   /**
@@ -213,6 +216,7 @@ const FOCUS_BASE =
 //   When the slot is in takenSlots: strikethrough time + "Just taken" WARN pill.
 function SlotRow({
   slot,
+  label,
   finish,
   isSel,
   isTaken,
@@ -222,6 +226,7 @@ function SlotRow({
   pillar,
 }: {
   slot: BookingSlot;
+  label: string;
   finish?: string;
   isSel: boolean;
   isTaken: boolean;
@@ -230,7 +235,6 @@ function SlotRow({
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
-  const { label } = slotParts(slot);
   const finishId = useId();
   const isDisabled = disabled || isTaken;
   return (
@@ -334,13 +338,19 @@ function SlotGroup({
   slots: BookingSlot[];
   finishZone?: string;
   onPick: (s: BookingSlot) => void;
-  selected?: string | null;
+  selected?: SlotPickerProps["selected"];
   disabled?: boolean;
   takenSlots?: Set<string>;
   tk: ReturnType<typeof pillarTokens>;
   pillar: Pillar;
 }) {
   if (slots.length === 0) return null;
+  const ends = new Map<string, string>();
+  const sharedStarts = new Set<string>();
+  for (const slot of slots) {
+    if (ends.has(slot.start) && ends.get(slot.start) !== slot.end) sharedStarts.add(slot.start);
+    ends.set(slot.start, slot.end);
+  }
   return (
     <div role="group" aria-label={`${title} times`}>
       <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-app-text-muted">
@@ -348,13 +358,18 @@ function SlotGroup({
       </p>
       <div className="flex flex-col gap-2">
         {slots.map((slot) => {
-          const isSel = selected === slot.start;
+          const isSel = typeof selected === "string"
+            ? selected === slot.start
+            : selected?.start === slot.start && selected.end === slot.end;
+          const { label } = slotParts(slot);
+          const minutes = (Date.parse(slot.end) - Date.parse(slot.start)) / 60_000;
           const isTaken = !!(takenSlots?.has(slot.start));
           return (
             <SlotRow
               key={`${slot.start}-${slot.end}`}
               slot={slot}
               finish={finishZone ? finishLabel(slot, finishZone) : undefined}
+              label={sharedStarts.has(slot.start) ? `${label} · ${minutes} min` : label}
               isSel={isSel}
               isTaken={isTaken}
               disabled={disabled}
@@ -369,7 +384,21 @@ function SlotGroup({
   );
 }
 
-export default function SlotPicker({
+// The server's clock may show a different day or month. Mount the calendar
+// with the browser's actual zone or the one already chosen for this visit.
+export default function SlotPicker(props: SlotPickerProps) {
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div role="status" className="h-64 rounded-2xl bg-app-surface-muted motion-safe:animate-pulse">
+        <span className="sr-only">Loading times</span>
+      </div>
+    );
+  }
+  return <BookingCalendar {...props} />;
+}
+
+function BookingCalendar({
   slug,
   eventTypeSlug,
   manageToken,
@@ -385,6 +414,7 @@ export default function SlotPicker({
   onFinishByChange,
   onNavigate,
   onNotifyMe: notify,
+  noTimes,
   onAskDay,
   dstHint,
   takenSlots,
@@ -404,10 +434,9 @@ export default function SlotPicker({
   // The general waitlist does not promise to respect a private calendar filter.
   const onNotifyMe = limited ? undefined : notify;
 
-  const now = new Date();
-  const [cursor, setCursor] = useState<{ year: number; month: number }>({
-    year: initialDay ? Number(initialDay.slice(0, 4)) : now.getFullYear(),
-    month: initialDay ? Number(initialDay.slice(5, 7)) - 1 : now.getMonth(),
+  const [cursor, setCursor] = useState(() => {
+    const day = initialDay || todayKeyInTz(tz);
+    return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) - 1 };
   });
 
   const [slotsByDay, setSlotsByDay] = useState<Record<string, BookingSlot[]>>(
@@ -535,6 +564,7 @@ export default function SlotPicker({
   }, [cursor]);
 
   const monthHasSlots = Object.keys(slotsByDay).length > 0;
+  const whyNone = error || monthHasSlots ? null : noTimes;
   const daySlots = selectedDay ? (slotsByDay[selectedDay] ?? []) : [];
   // Compare the actual finish instant, including visits that cross midnight or a clock change.
   const byFinish = useMemo(() => {
@@ -620,6 +650,8 @@ export default function SlotPicker({
           </span>
         </div>
       )}
+
+      {whyNone}
 
       {/* Month header */}
       <div className="flex items-center justify-between">
@@ -712,7 +744,7 @@ export default function SlotPicker({
       </div>
 
       {/* Slots region */}
-      <div className="min-h-[120px]">
+      <div className={whyNone ? undefined : "min-h-[120px]"}>
         {error ? (
           <ErrorState
             message={error}
@@ -796,7 +828,7 @@ export default function SlotPicker({
               ))}
             </div>
           </div>
-        ) : !monthHasSlots ? (
+        ) : whyNone ? null : !monthHasSlots ? (
           /* Frame 3 — No times in range: full EmptyCard with icon halo, body, CTAs */
           <div className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">
             {/* Icon halo */}
@@ -831,8 +863,9 @@ export default function SlotPicker({
               {onNotifyMe && (
                 <button
                   type="button"
-                  onClick={onNotifyMe}
-                  className="inline-flex h-10 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
+                  onClick={() => onNotifyMe()}
+                  disabled={disabled}
+                  className="inline-flex min-h-11 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
                 >
                   <Bell className="h-[14px] w-[14px]" aria-hidden />
                   Get notified when times open
@@ -938,6 +971,17 @@ export default function SlotPicker({
             >
               See next available
             </button>
+            {onNotifyMe && selectedDay && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onNotifyMe(selectedDay)}
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface text-sm font-semibold text-app-text"
+              >
+                <Bell className="h-4 w-4" aria-hidden />
+                Join the waitlist for this day
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

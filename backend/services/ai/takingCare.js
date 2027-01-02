@@ -18,19 +18,22 @@ const planSeries = require('../plans/planSeries');
 const planRules = require('../plans/planRules');
 const { localDisplayNames } = require('../../utils/identityProfiles');
 const { isUuid, clip, homesOf, firstNameOf } = require('./assistantKit');
+const { findAction, FEWER_ACTION } = require('./cardState');
 const { linkFor } = require('./appGuide');
 const pauses = require('./pauses');
 const rules = require('./rules');
 const followUps = require('./followUps');
+const orderReminders = require('./orderReminders');
 const homeAsks = require('../homeAsks');
 const orderHelp = require('../businessCommerce/orderHelp');
 const { money } = require('../businessMoney/shared');
 const planTell = require('../plans/planTell');
 const tables = require('../tables');
 const dealRows = require('../deals/rows');
+const dealStore = require('../deals/store');
 const { zoneFor, inZone, iso, monthDay, dayWords, pastDay, capital, dayAndTime, daysFrom, fullClock } = require('./plainTimes');
 
-const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
+const PAUSED_LINE = 'Paused. Weekly and repeating plans, pickup reminders, reminders to order again, check-backs, plan alerts and shop watches have stopped. Your briefings stay on.';
 // With forecast checks on the page, they stop too.
 const PAUSED_WITH_CHECKS = PAUSED_LINE.replace('plan alerts and shop watches', 'plan alerts, forecast checks for your plans and shop watches');
 // With a search or a comparison that waits, those too, and that they don't come back by themselves.
@@ -74,8 +77,8 @@ async function alertsOf(userId) {
 async function facts(userId, now, reader = null, user = null) {
   // Read beside the rest: only the deals have to know it first.
   const pausing = pauses.pausedAt(userId);
-  const [paused, ruleRows, waiting, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
-    pausing, rules.readRules(userId), followUps.listWaiting(userId), planSeries.waitingOf(userId), alertsOf(userId),
+  const [paused, ruleRows, waiting, reminders, plans, alerts, asks, refunds, forecasts, checks, tableRows, deals] = await Promise.all([
+    pausing, rules.readRules(userId), followUps.listWaiting(userId), orderReminders.list(userId), planSeries.waitingOf(userId), alertsOf(userId),
     homeAsks.mine(userId, new Date(now)), orderHelp.waitingOf(userId, now), planTell.watched(userId, now), planTell.isOn(userId), tables.mine({ id: userId, role: null }, { now, reader, asking: false }),
     // Deals are for people with their own switches (services/deals). Without the person their role isn't known, and there are none.
     user ? pausing.then((since) => dealRows.rowsOf(user, { now: DateTime.fromMillis(now, { zone: reader || 'UTC' }), paused: since })) : { on: false, coming: [], off: [] },
@@ -90,6 +93,7 @@ async function facts(userId, now, reader = null, user = null) {
     on,
     off: ruleRows.filter((rule) => !rule.enabled),
     waiting,
+    reminders,
     series,
     alerts: alerts.off ? [] : alerts.alerts,
     alertsOff: alerts.off ? alerts.alerts : [],
@@ -109,7 +113,7 @@ async function facts(userId, now, reader = null, user = null) {
 
 const TABLE_STATES = ['asked', 'held', 'other_time', 'taken'];
 
-const countOf = (found) => found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
+const countOf = (found) => found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.asks.length + found.refunds.length + found.forecasts.length + found.tables.length + found.deals.coming.length;
 
 /** The line under Needs you: { count, paused, line }. Throws when it can't be read. */
 async function summary(userId, now = new Date(), user = null) {
@@ -162,8 +166,11 @@ async function nextPickup(rule, now) {
       if (evening > now) return { at: evening.toMillis(), day: DateTime.fromISO(day.date, { zone: now.zoneName }), kinds: day.kinds };
     }
   } catch (err) {
-    // Without the day the row still says what it does.
-    if (![403, 404].includes(err?.statusCode)) logger.warn('taking_care.pickup_unread', { ruleId: rule.id, error: err.message });
+    // Without the day the row still says what it does, and that it couldn't be looked up.
+    if (![403, 404].includes(err?.statusCode)) {
+      logger.warn('taking_care.pickup_unread', { ruleId: rule.id, error: err.message });
+      return { failed: true };
+    }
   }
   return null;
 }
@@ -214,7 +221,8 @@ function weeklyRow(rule, { plan, runs, now, state }) {
   }, { state });
 }
 
-function pickupRow(rule, { name, next, runs, now, state }) {
+function pickupRow(rule, { name, next: found, runs, now, state }) {
+  const next = found?.failed ? null : found;
   const day = next && dayWords(next.day, now);
   // A day that needs its date is said by its evening: "Wednesday evening, December 30".
   const evening = next && day.includes(',') ? inZone(next.at, now.zoneName) : null;
@@ -259,6 +267,20 @@ function checkBackRow(item, { now, state }) {
       style: 'destructive', id: item.id, confirm: { title: 'Cancel the check-back?', body: "Pantopus won't look at this again.", yes: 'Cancel it', no: 'Keep it' },
     })],
   }, { state, pausedLine: at < now ? `Paused. It was set for ${when}.` : PAUSED_ROW });
+}
+
+/** "Remind me to order this again": skipping, pausing and changing one are on the order's own page. */
+function reminderRow(one, { state }) {
+  // Two orders at one shop are told apart by what they were.
+  const about = (line) => [one.what, line].filter(Boolean).join(' · ');
+  return row({
+    id: `order_reminder:${one.id}`, kind: 'check_back', title: `Order again at ${clip(one.shop_name, 80)}`, at: one.next_on && `${one.next_on}T12:00:00Z`,
+    line: about(one.next_line), sentence: `${about(one.line)}.`, next: one.next_line, note: 'One notice on that day, when it can be ordered. Nothing is ordered by itself.',
+    controls: [
+      control('open', 'Open the order', { link: `pantopus://order/${one.order_id}` }),
+      control('cancel_check_back', 'End it', { style: 'destructive', id: one.id, confirm: { title: 'End this reminder?', body: "Pantopus won't remind you to order this again.", yes: 'End it', no: 'Keep it' } }),
+    ],
+  }, { state, pausedLine: about(PAUSED_ROW) });
 }
 
 function alertRow(alert, { now, state, off }) {
@@ -366,6 +388,55 @@ function withForecast(one, found) {
   };
 }
 
+// ─── When it was looked at ─────────────────────────────────────────────────
+
+const LATE_MS = 10 * 60 * 1000;
+// A search looks every 30 minutes and takes 15 for itself before it starts (services/deals/job.js). One whose next look is later than that
+// began a look and never got to write down what came of it.
+const DEAL_LOOK_MS = 32 * 60 * 1000;
+const DEAL_LEASE_MS = 15 * 60 * 1000;
+
+/**
+ * The last look that went well and the last one that didn't, as a line: "Checked at 7:00 PM.", or "We couldn't check at 7:00 PM. We'll
+ * try again." with the last good one after it. Only a row that is on says it, and one that nobody checks says nothing. New fields, which an
+ * older app leaves alone.
+ */
+function withCheck(one, { ok = null, failed = null } = {}, now, { what = '' } = {}) {
+  const [good, bad] = [ok, failed].map((at) => (typeof at === 'number' ? at : Date.parse(at)) || null);
+  if (one.state !== 'on' || (!good && !bad)) return one;
+  const at = (ms) => { const then = inZone(ms, now.zoneName); return daysFrom(then, now) === 0 ? `at ${fullClock(then)}` : dayAndTime(then, now); };
+  const didNot = Boolean(bad) && !(good >= bad);
+  return {
+    ...one, checked_at: iso(good), check_failed_at: didNot ? iso(bad) : null,
+    check_line: didNot ? `We couldn’t check ${what}${at(bad)}. We’ll try again.${good ? ` Last checked ${at(good)}.` : ''}` : `Checked ${what}${at(good)}.`,
+  };
+}
+
+/**
+ * What a rule keeps of its looks (rules.js, noteLook). A notice that went out was a look too. One that failed is tried again within the
+ * hour or the next evening: an older one is about something that is over.
+ */
+const looksOf = (rule, now) => {
+  const failed = Date.parse(rule.config?.check_failed_at);
+  return { ok: Math.max(Date.parse(rule.config?.checked_at) || 0, Date.parse(rule.last_run_at) || 0) || null, failed: failed > now.minus({ days: 2 }).toMillis() ? failed : null };
+};
+
+/** The deals' looks, from what their job keeps: Map(rule id → { ok, failed }). Unread, their rows say nothing of it. */
+async function dealLooks(deals, userId, now) {
+  const rows = deals.filter((one) => one.deal_id && one.state === 'on');
+  if (!rows.length) return new Map();
+  try {
+    return new Map((await dealStore.mine(userId)).map((rule) => {
+      const [changed, next] = [Date.parse(rule.updated_at), Date.parse(rule.next_run_at)];
+      const began = next - changed > DEAL_LOOK_MS && !rule.config?.quiet && next !== Date.parse(rule.ends_at) ? next - DEAL_LEASE_MS : null;
+      return [rule.id, { ok: rule.config?.compared_at || null, failed: began && began < now.toMillis() - LATE_MS ? began : null }];
+    }));
+  } catch (err) {
+    logger.warn('taking_care.looks_unread', { userId, error: err.message });
+    return new Map();
+  }
+}
+
 // ─── What was done ─────────────────────────────────────────────────────────
 
 // The cards a person approved, in the past tense: a card's own title is a question, or only a name. `of`: what it was
@@ -376,10 +447,61 @@ const CARD_WORDS = {
   post_reply: { said: 'Replied to a post' }, post_solve: { said: 'Marked your question solved' },
   home_task: { said: 'Added a task', of: true }, home_task_update: { said: 'Updated a task', of: true }, home_year: { said: 'Added a year of upkeep' },
   home_system: { said: 'Saved to your home', of: true }, home_asset: { said: 'Saved to your home', of: true },
-  dispatch_draft: { said: 'Sent a request', of: true }, dispatch_route: { said: 'Sent a request', of: true }, dispatch_rebook: { said: 'Asked again', of: true, drop: /^Rebook / },
-  dispatch_crew_day: { said: 'Joined a visit', of: true, drop: /^Join (.*)'s visit$/ }, dispatch_item_offers: { said: 'Answered an offer', of: true },
+  dispatch_draft: { dispatch: true }, dispatch_route: { dispatch: true }, dispatch_rebook: { dispatch: true },
+  dispatch_crew_day: { dispatch: true }, dispatch_item_offers: { said: 'Answered an offer', of: true },
 };
 const DONE_RULES = ['plan_repeat', 'pickup_reminder'];
+
+// A "done" report closes a card, not a booking. Resolve the chosen action from the
+// stored proposal. Never take a request id or a destination from the client's link.
+async function dispatchReceipts(userId, page) {
+  const actions = new Map();
+  const drafts = new Set();
+  const routes = new Set();
+  for (const { card } of page) {
+    if (!CARD_WORDS[card?.name]?.dispatch || !Array.isArray(card.result?.done)) continue;
+    const done = card.result.done.find((entry) => entry?.item_id == null && entry?.action_id && entry.action_id !== FEWER_ACTION);
+    if (!done) continue;
+    const action = findAction(card, null, done.action_id);
+    const request = action?.request;
+    if (request?.method !== 'POST') continue;
+    if (request.path === '/api/dispatch/draft') {
+      const id = request.body?.client_request_id;
+      if (!isUuid(id)) continue;
+      drafts.add(id.toLowerCase());
+      actions.set(card.id, { draft: id.toLowerCase() });
+    } else {
+      const id = /^\/api\/dispatch\/([^/]+)\/route$/.exec(request.path)?.[1];
+      if (!isUuid(id)) continue;
+      routes.add(id.toLowerCase());
+      actions.set(card.id, { id: id.toLowerCase() });
+    }
+  }
+  const receipts = new Map();
+  if (!actions.size || !await require('../dispatch').v1.enabledFor(userId)) return receipts;
+  const filters = [];
+  if (drafts.size) filters.push(`client_request_id.in.(${[...drafts].join(',')})`);
+  if (routes.size) filters.push(`id.in.(${[...routes].join(',')})`);
+  const { data, error } = await supabaseAdmin.from('Dispatch')
+    .select('id, client_request_id')
+    .eq('origin_user_id', userId).eq('origin_type', 'user').eq('dispatch_kind', 'service').or(filters.join(','));
+  if (error) {
+    // An unavailable request must not hide unrelated receipts on the same page.
+    logger.warn('taking_care.dispatch_unread');
+    return receipts;
+  }
+  for (const { card } of page) {
+    const action = actions.get(card?.id);
+    if (!action) continue;
+    const dispatch = data.find((row) => action.draft ? row.client_request_id === action.draft : row.id === action.id);
+    if (!dispatch) continue;
+    // The draft's request ID ties that step to this card. A route has no such receipt.
+    // An offline completion report can arrive after a manual send to the very same business.
+    const title = action.draft ? 'Prepared a request' : 'Request status unconfirmed';
+    receipts.set(card.id, { title, link: linkFor('dispatch', dispatch.id) });
+  }
+  return receipts;
+}
 
 /** What a card was about: the words in its title's quotes, else the title. */
 function aboutOf(title, { drop }) {
@@ -434,7 +556,7 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
     between(supabaseAdmin.from('AgentRequest').select('id, origin, kind, status, summary, subject, outcome, closed_at, rule_id, rule:rule_id(kind, config)')
       .eq('user_id', userId).in('status', ['done', 'couldnt'])
       .or(`origin.eq.follow_up,and(origin.eq.rule,kind.in.(${[...DONE_RULES, ...dealRows.RUN_KINDS].join(',')})),and(origin.eq.nudge,kind.eq.${ALERT_NUDGE}),and(kind.eq.${homeAsks.KIND},status.eq.done)`), 'closed_at', 'request'),
-    between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, result, done_at')
+    between(supabaseAdmin.from('AgentStep').select('id, name, title:payload->>title, actions:payload->actions, result, done_at')
       .eq('user_id', userId).eq('type', 'proposal').eq('status', 'done').in('name', Object.keys(CARD_WORDS)), 'done_at', 'card'),
   ]);
   if (runs.error || cards.error) throw new Error(`What was done couldn't be read: ${(runs.error || cards.error).message}`);
@@ -443,17 +565,18 @@ async function receipts(userId, { from = null, to = null, after = null, limit, n
     ...(cards.data || []).map((card) => ({ table: 'card', id: card.id, exact: exactOf(card.done_at), at: iso(card.done_at), card })),
   ].sort(newestFirst);
   const page = all.slice(0, limit);
-  return { items: await worded(page, now), more: all.length > limit, last: page[page.length - 1] || null };
+  return { items: await worded(page, now, userId), more: all.length > limit, last: page[page.length - 1] || null };
 }
 
-async function worded(page, now) {
+async function worded(page, now, userId) {
   const ran = page.map((item) => item.run).filter(Boolean);
   const planIds = [...new Set(ran.flatMap((run) => (run.origin === 'rule' && run.kind === 'plan_repeat' ? [run.outcome?.plan_id || run.rule?.config?.latest_plan_id] : [])).filter(isUuid))];
   const noticeIds = ran.filter((run) => run.origin === 'nudge').map((run) => run.outcome?.notification_id).filter(isUuid);
-  const [plans, notices, nameFor] = await Promise.all([
+  const [plans, notices, nameFor, dispatch] = await Promise.all([
     planIds.length ? planService.loadPlanRows(planIds) : [],
     noticeIds.length ? supabaseAdmin.from('Notification').select('id, title').in('id', noticeIds) : { data: [] },
     memberNames(ran.map((run) => run.rule).filter(Boolean)),
+    dispatchReceipts(userId, page),
   ]);
   if (notices.error) throw new Error(`Notices read failed: ${notices.error.message}`);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
@@ -464,6 +587,10 @@ async function worded(page, now) {
     const out = (kind, title, line, link = null) => ({ id: `${item.table}:${item.id}`, kind, title, line, at: item.at, day: pastDay(at, now), link });
     if (item.card) {
       const words = CARD_WORDS[item.card.name];
+      if (words.dispatch) {
+        const receipt = dispatch.get(item.card.id);
+        return out('card', receipt?.title || 'Request status unconfirmed', time, receipt?.link ?? null);
+      }
       const about = words.of ? aboutOf(item.card.title, words) : null;
       const link = (Array.isArray(item.card.result?.done) ? item.card.result.done : []).map((done) => done?.link).find((one) => typeof one === 'string') || null;
       return out('card', about ? `${words.said}: ${about}` : words.said, time, link);
@@ -510,13 +637,14 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const both = [...found.on, ...found.off];
   // A paused one says only that.
   const said = (list) => Promise.all(list.map(async (plan) => ({ plan, words: await planTell.watchedWords(plan, now, { read: weather && !found.paused }) })));
-  const [runs, plans, nameFor, pickups, forecasts, ofRows] = await Promise.all([
+  const [runs, plans, nameFor, pickups, forecasts, ofRows, looks] = await Promise.all([
     both.length ? rules.runDetails(both) : new Map(),
     planService.loadPlanRows(both.map((rule) => rule.config?.latest_plan_id).filter(isUuid)),
     memberNames(both),
     Promise.all(found.on.map(async (rule) => [rule.id, rule.kind === 'pickup_reminder' && !found.paused ? await nextPickup(rule, now) : null])),
     said(found.forecasts),
     weather ? said(found.forecastsOfRows) : [],
+    dealLooks(found.deals.coming, user.id, now),
   ]);
   const planOf = new Map(plans.map((plan) => [plan.post_id, plan]));
   const pickupOf = new Map(pickups);
@@ -524,13 +652,32 @@ async function rowsNow(user, now, { weather = true } = {}) {
   const forecastOf = new Map(ofRows.map((one) => [one.plan.post_id, one]));
   // A plan that is weekly and set to repeat has two rows until one of them ends: the forecast stands on the first.
   const weekly = new Set(found.on.map((rule) => rule.config?.latest_plan_id));
+  const FORECAST = { what: 'the forecast ' };
+  // The plan's row says when its forecast was looked at, while there is one; a post that failed comes first.
+  const withLooks = (one, looks, forecast) => (forecast && !(looks.failed > (looks.ok || 0)) && (forecast.words.looked.ok || forecast.words.looked.failed)
+    ? withCheck(one, forecast.words.looked, now, FORECAST) : withCheck(one, looks, now));
   const ruleRow = (rule, as) => (rule.kind === 'plan_repeat'
-    ? withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id))
-    : pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }));
+    ? withLooks(withForecast(weeklyRow(rule, { plan: planOf.get(rule.config?.latest_plan_id), runs: runs.get(rule.id), now, state: as }), forecastOf.get(rule.config?.latest_plan_id)), looksOf(rule, now), forecastOf.get(rule.config?.latest_plan_id))
+    : withCheck(pickupRow(rule, { name: nameFor(rule), next: pickupOf.get(rule.id), runs: runs.get(rule.id), now, state: as }), { ...looksOf(rule, now), ...(pickupOf.get(rule.id)?.failed ? { failed: now.toMillis() } : {}) }, now));
+  // Asked for a moment that is over, and still waiting: what runs it couldn't (followUps.js tries for three days).
+  const checkBack = (item) => withCheck(checkBackRow(item, { now, state }), { failed: Date.parse(item.due_at) < now.toMillis() - LATE_MS ? item.due_at : null }, now);
+  const series = (one) => {
+    const forecast = weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id);
+    const shown = withLooks(withForecast(seriesRow(one, { now, state }), forecast), {}, forecast);
+    // Over, and the next date isn't up: the job that posts it runs every few minutes (planSeries.js).
+    const late = one.plan.status === 'ended' && Date.parse(one.plan.post.event_end_date) < now.toMillis() - LATE_MS;
+    return late && state === 'on' ? { ...shown, checked_at: null, check_failed_at: null, check_line: 'The next one isn’t posted yet. We keep trying.' } : shown;
+  };
+  // Its own line says already that the forecast couldn't be read.
+  const weatherRow = (one) => {
+    const shown = withCheck(forecastRow(one, { now, state }), one.words.looked, now, FORECAST);
+    return shown.check_failed_at ? { ...shown, check_line: 'We’ll try again.' } : shown;
+  };
+  const dealRow = (one) => withCheck(one, one.deal_id ? { ok: looks.get(one.deal_id)?.ok || one.progress?.as_of, failed: looks.get(one.deal_id)?.failed } : {}, now);
   const comingUp = [
-    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map((item) => checkBackRow(item, { now, state })), ...found.series.map((one) => withForecast(seriesRow(one, { now, state }), weekly.has(one.plan.post_id) ? null : forecastOf.get(one.plan.post_id))), ...found.asks.map((ask) => askRow(ask, { now })),
-      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map((one) => forecastRow(one, { now, state })),
-      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming].sort(byDecision),
+    ...[...found.on.map((rule) => ruleRow(rule, state)), ...found.waiting.map(checkBack), ...found.reminders.map((one) => reminderRow(one, { state })), ...found.series.map(series), ...found.asks.map((ask) => askRow(ask, { now })),
+      ...found.refunds.map((one) => refundRow(one, { now })), ...forecasts.map(weatherRow),
+      ...found.tables.map((one) => tableRow(one, { now })), ...found.deals.coming.map(dealRow)].sort(byDecision),
     ...found.alerts.map((alert) => alertRow(alert, { now, state })),
   ];
   const off = [
@@ -591,7 +738,7 @@ async function page(user, { deviceZone = null, now: at = new Date() } = {}) {
 async function pausePreview(user, { deviceZone = null, now: at = new Date() } = {}) {
   const now = clockIn(await zoneFor(user.id, deviceZone), at);
   const found = await facts(user.id, at.getTime(), now.zoneName, user);
-  const others = found.on.length + found.waiting.length + found.series.length + found.alerts.length + found.forecasts.length;
+  const others = found.on.length + found.waiting.length + found.reminders.length + found.series.length + found.alerts.length + found.forecasts.length;
   return dealRows.pausePreview(user, { others, now });
 }
 

@@ -16,7 +16,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const rules = require('./rules');
-const { agreedMinutes, toldAt } = require('./dayTime');
+const { agreedMinutes, ownMinutes, toldAt } = require('./dayTime');
 const store = require('./store');
 const bookings = require('./bookings');
 const cards = require('./cards');
@@ -51,16 +51,16 @@ const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is 
 /**
  * Minutes to spare on the route once this home's own work, the extra and every home still to come are done: null when the
  * crew never said how long a home takes and nothing else can be told. The extra goes on from the work at this home, so it
- * must also end before the crew's next other job.
+ * must also end before the crew's next other job. Times of a calendar outside Pantopus (./calendars.js) count as they are now; when they can't be read, this throws.
+ * `adding`: work that nobody agreed to yet. It never begins while somebody is busy in such a calendar.
  */
-async function spareMinutes(booking, day, minutes, now = Date.now()) {
-  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra')
+async function spareMinutes(booking, day, minutes, { now = Date.now(), adding = false } = {}) {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra, option_id')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
   const others = data.filter((b) => b.id !== booking.id && b.hold_state !== 'failed');
-  const each = day.minutes_per_home || 0;
   // Extra work a household agreed to before is part of what its home takes.
-  const left = (b) => Math.max(0, each + (each ? agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
+  const left = (b) => Math.max(0, (day.minutes_per_home ? ownMinutes(b, day) + agreedMinutes(b) : 0) - (b.started_at ? (now - Date.parse(b.started_at)) / MINUTE : 0));
   const at = DateTime.fromMillis(now, { zone: day.timezone });
   const opens = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   // On its way there, the crew begins when it told this home it comes.
@@ -70,8 +70,15 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
-  const busy = booking.service_date === day.service_date ? day.busy || [] : [];
-  const free = days.freeMinutes(start.toFormat('HH:mm'), end.toFormat('HH:mm'), busy);
+  const own = booking.service_date === day.service_date;
+  const [from, to] = [start.toFormat('HH:mm'), end.toFormat('HH:mm')];
+  const places = require('./places');
+  // A home that moved has its own hours: an entry of exactly those is this visit.
+  const outside = await places.outsideTimes(own ? day : { ...day, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end }, { window_start: from, window_end: to });
+  if (adding && outside.some((job) => job.start <= from)) return -here;
+  const typed = own ? day.busy || [] : [];
+  const busy = outside.length ? places.together([...typed, ...outside]) : typed;
+  const free = days.freeMinutes(from, to, busy);
   const next = busy.map((job) => rules.localInstant(booking.service_date, job.start, day.timezone)).filter((job) => job > start).sort((a, b) => a - b)[0];
   const untilNext = next ? next.diff(start, 'minutes').minutes : Infinity;
   return Math.floor(Math.min(free - here - others.reduce((sum, b) => sum + left(b), 0), untilNext - here));
@@ -80,8 +87,9 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
 /** Whether what is left on the route still fits today, for whoever is working it. Null while it does, or nobody can tell. */
 async function shortText(booking, day) {
   if (!ON_ROUTE.includes(booking.status) || booking.missed_at || rules.stopped(booking) || !day.minutes_per_home || !day.confirmed_at || booking.service_date !== rules.todayIn(day.timezone)) return null;
-  const spare = await spareMinutes(booking, day, 0);
-  return spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
+  // The page opens without this line when a calendar can't be read.
+  const spare = await spareMinutes(booking, day, 0).catch((err) => { logger.warn('crewDay.short_unread', { bookingId: booking.id, error: err.message }); return null; });
+  return spare !== null && spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
 }
 
 // ── Reading ────────────────────────────────────────────────────
@@ -114,7 +122,7 @@ function last(booking, side, { seesMoney = true } = {}) {
   const status = lapsed ? 'expired' : extra.status;
   if (!ENDS.includes(status)) return null;
   return { id: extra.id, status, description: extra.description, amount_cents: seesMoney ? extra.amount_cents : null, minutes: extra.minutes ?? null, ended_at: lapsed ? rules.extraExpiresAt(extra) : extra.answered_at || null,
-    text: `${extra.description}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
+    text: `${rules.inLine(extra.description)}: ${status === 'approved' && !seesMoney ? 'They approved it.' : LAST[side][status](m(extra.amount_cents))}` };
 }
 
 /** What a worker told whoever sets prices. The crew's alone. */
@@ -160,12 +168,13 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
-  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', "Extra work can be proposed once this home's card is holding its total, from two days before the visit.");
+  if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
   mustBeCovered(day, booking);
+  await require('./calendars').look(day);
   const now = Date.now();
-  const spare = await spareMinutes(booking, day, found.minutes || 0, now);
+  const spare = await spareMinutes(booking, day, found.minutes || 0, { now, adding: true });
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
   const answerIn = Math.min(rules.EXTRA_ANSWER_MINUTES, spare);
   const at = (minutes) => new Date(now + minutes * MINUTE).toISOString();
@@ -232,7 +241,9 @@ async function answer(bookingId, who, body = {}) {
   if (Number(body.total_cents) !== extra.total_cents || extra.total_cents !== booking.price_cents + extra.amount_cents) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The new total changed. Check it and approve again.');
   }
-  if (await spareMinutes(booking, day, extra.minutes || 0) < 0) {
+  // Somebody of the crew may have become busy since it was proposed. When that can't be read, the proposal stays open and nothing is held.
+  await require('./calendars').look(day);
+  if (await spareMinutes(booking, day, extra.minutes || 0, { adding: true }) < 0) {
     await end(booking, day, 'no_time');
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }
@@ -250,7 +261,8 @@ async function answer(bookingId, who, body = {}) {
   const tax = rules.taxInside(extra.total_cents, day.tax_rate_bp);
   const updated = await money.holdExtra(mine, day, {
     card, guard: (q) => claims.stands('extra', mark)(sameOpen(extra.id)(q)),
-    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents },
+    // `on`: the card it is held on, only to be named. Another card for the visit later leaves this hold where it is.
+    hold: { id: extra.id, label: extra.description, amount_cents: extra.amount_cents, tax_cents: tax - booking.tax_cents, on: { payment_method_id: (card || booking).payment_method_id, card_brand: (card || booking).card_brand, card_last4: (card || booking).card_last4 } },
     fields: { price_cents: extra.total_cents, tax_cents: tax, extra: { ...plain, status: 'approved', answered_at: nowIso() },
       line_items: [...booking.line_items, { kind: 'extra', id: extra.id, label: extra.description, price_cents: extra.amount_cents }],
       consent_text: cards.extraConsent(booking, extra, card), consent_at: nowIso() },
@@ -392,4 +404,15 @@ async function run() {
   return result;
 }
 
-module.exports = { shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };
+/** The report of the work names the extra work that was approved, and is paid with it, also when whoever wrote it left it out. Amounts stay out of it. */
+function inReport(booking, said) {
+  const names = (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => rules.withoutAmounts(item.label)).filter(Boolean);
+  const left = [...new Set(names)].filter((name) => !said.toLowerCase().includes(name.toLowerCase()));
+  if (!left.length) return said;
+  const line = `Approved extra work: ${left.join(', ')}`.slice(0, 240).replace(/[.\s]+$/, '');
+  // The database keeps 500 characters of a report.
+  const room = 500 - line.length - 3;
+  return `${said.length > room ? `${said.slice(0, room - 1).trimEnd()}…` : said.replace(/([^.!?…])$/, '$1.')} ${line}.`;
+}
+
+module.exports = { inReport, shortText, open, waiting, last, note, propose, withdraw, tell, answer, run, spareMinutes };

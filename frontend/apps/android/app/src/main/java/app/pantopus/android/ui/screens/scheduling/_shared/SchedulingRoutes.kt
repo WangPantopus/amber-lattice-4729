@@ -180,8 +180,14 @@ object SchedulingRoutes {
     // ── A5 Invitee discovery (public) ─────────────────────────────────────────
     const val ARG_SERVICE = "service"
     const val ARG_SLOT = "slot"
-    const val PUBLIC_BOOKING = "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}"
+    const val ARG_MINUTES = "minutes"
+    const val ARG_PREFERRED_DAY = "preferredDay"
+    const val PUBLIC_BOOKING =
+        "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}&$ARG_MINUTES={$ARG_MINUTES}" +
+            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}"
     const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
+    const val ARG_PUBLIC_HOST = "publicHost"
+    const val ARG_PUBLIC_EVENT = "publicEvent"
 
     /**
      * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
@@ -191,11 +197,16 @@ object SchedulingRoutes {
         slug: String,
         service: String? = null,
         slot: String? = null,
+        minutes: Int? = null,
+        preferredDay: String? = null,
     ) = if (service == null) {
         "book/$slug"
     } else {
         // Encoded: a time's colons, or a "+" in its offset, would be read as something else in a route.
-        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" + (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "")
+        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" +
+            (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "") +
+            (minutes?.let { "&$ARG_MINUTES=$it" } ?: "") +
+            (preferredDay?.takeIf { slot == null && minutes == null }?.let { "&$ARG_PREFERRED_DAY=${Uri.encode(it)}" } ?: "")
     }
 
     /** A booking's final bill: the invoice screen every bill is paid in. */

@@ -23,6 +23,8 @@ struct BidFormTarget: Identifiable, Equatable {
 
     let gigId: String
     var kind = Kind.bid
+    /// The task as it stood on the page that opened the form (`read_key`). It stays, also when the task changes behind it.
+    var readKey: String?
 
     var id: String {
         "\(gigId)|\(kind)"
@@ -249,7 +251,8 @@ final class BidFormModel {
             atPostedPrice: target.kind == .yes ? true : nil,
             startsAt: starts.map(DealTimes.iso),
             endsAt: ends.map(DealTimes.iso),
-            scope: scope
+            scope: scope,
+            readKey: target.readKey
         )
         let before = bid?.updatedAt
         do {

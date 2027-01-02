@@ -29,6 +29,8 @@ export interface BagPickup {
   end: string | null;
   /** Chosen for a batch in the bag: gone with it, the time is never quietly dropped for "as soon as possible". */
   batch?: boolean;
+  /** It can't be had any more, or was for another place. It stays until another is chosen or they say "as soon as possible": never dropped for that. */
+  gone?: boolean;
 }
 
 /** "Saturday harvest box is $42.00 now", and what it was: as the server says it of a suggestion. */
@@ -44,6 +46,8 @@ export interface Bag {
   pickup: BagPickup | null;
   /** The location chosen to pick it up at; null until someone chooses (`placeFor`). */
   locationId: string | null;
+  /** Brought out to the car, where the shop does that. */
+  toCar: boolean;
   /** What Pantopus said this bag costs when it suggested it, until something in the bag changes. */
   seenCents: number | null;
   /** What costs more or less than when it was ordered before ("Order again"), until something in the bag changes. */
@@ -56,7 +60,7 @@ export interface Bag {
 
 const MAX_LINES = 40;
 export const MAX_QUANTITY = 99;
-const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, seenCents: null, changed: null, expectsLess: false, agreedTo: null };
+const EMPTY: Bag = { lines: [], offerDeliveryId: null, wayIn: null, pickup: null, locationId: null, toCar: false, seenCents: null, changed: null, expectsLess: false, agreedTo: null };
 // What was said of its price is over once the bag is another one.
 const UNSAID = { seenCents: null, changed: null };
 const PREFIX = 'pantopus.bag.';
@@ -88,10 +92,10 @@ function parse(text: string | null, by: string): Bag {
     const start = typeof kept.pickup?.start === 'string' ? kept.pickup.start : null;
     const end = typeof kept.pickup?.end === 'string' ? kept.pickup.end : null;
     const startMs = start ? Date.parse(start) : Number.NaN;
-    // A time from a handed-over link (`end === null`) is kept even once passed so the bag stays on Schedule and says so.
-    const pickup = start && Number.isFinite(startMs) && (end === null || startMs > Date.now()) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}) } : null;
+    // Kept even once passed, so that the bag stays on Schedule and says so.
+    const pickup = start && Number.isFinite(startMs) ? { start, end, ...(kept.pickup?.batch === true ? { batch: true } : {}), ...(kept.pickup?.gone === true ? { gone: true } : {}) } : null;
     return { lines, offerDeliveryId: typeof kept.offerDeliveryId === 'string' ? kept.offerDeliveryId : null, wayIn: wayFor(kept, by), pickup,
-      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
+      locationId: typeof kept.locationId === 'string' ? kept.locationId : null, toCar: kept.toCar === true, seenCents: Number.isInteger(kept.seenCents) ? kept.seenCents! : null,
       changed: typeof kept.changed?.title === 'string' ? { title: kept.changed.title, line: typeof kept.changed.line === 'string' ? kept.changed.line : null } : null,
       // An offer brought them, also in a bag from before this was written down.
       expectsLess: kept.expectsLess === true || typeof kept.offerDeliveryId === 'string', agreedTo: typeof kept.agreedTo === 'string' ? kept.agreedTo : null };
@@ -217,13 +221,20 @@ export function changeLine(businessId: string, key: string, to: { quantity: numb
   });
 }
 
+/** The time as one that has to be chosen again. */
+export const goneOf = (pickup: BagPickup | null): BagPickup | null => (pickup ? { ...pickup, gone: true } : null);
+
 export function setPickup(businessId: string, pickup: BagPickup | null): void {
   change(businessId, (bag) => ({ ...bag, pickup }));
 }
 
+export function setToCar(businessId: string, toCar: boolean): void {
+  change(businessId, (bag) => ({ ...bag, toCar }));
+}
+
 /** Another location has hours and pickup times of its own, so the time is chosen again. */
 export function setLocation(businessId: string, locationId: string): void {
-  change(businessId, (bag) => ({ ...bag, locationId, pickup: null, ...UNSAID }));
+  change(businessId, (bag) => ({ ...bag, locationId, pickup: goneOf(bag.pickup), ...UNSAID }));
 }
 
 /** The bag is what Pantopus suggested, whatever opened the page when it was begun. */
@@ -250,11 +261,11 @@ export function holdsJust(bag: Bag, lines: NewLine[]): boolean {
 export const emptyBag = (businessId: string) => save(businessId, EMPTY);
 
 /**
- * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where and when
+ * A short mark of what would be ordered with this bag: the things in it and how many of each, however they are ordered, where, how and when
  * it is picked up, and its offer. Nothing can be read back from it (a line can hold a note).
  */
 export function contentsOf(bag: Bag): string {
-  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId]);
+  const text = JSON.stringify([bag.lines.map((line) => `${line.quantity}x${line.key}`).sort(), bag.locationId, bag.pickup?.start ?? null, bag.offerDeliveryId, ...(bag.toCar ? ['car'] : [])]);
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let i = 0; i < text.length; i += 1) {

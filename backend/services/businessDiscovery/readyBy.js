@@ -11,6 +11,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const settingsOf = require('../businessCommerce/settings');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const batches = require('../businessCommerce/batch');
+const { looksFirst } = require('../businessCommerce/storefront');
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours } = require('../scheduling/businessHours');
 const { dayWords, fullClock, inZone } = require('../ai/plainTimes');
@@ -36,8 +37,11 @@ function orderBefore(slots, now) {
   return { order_by: at.toUTC().toISO(), order_by_text: `Order before ${fullClock(at)} ${/^to/.test(day) ? day : `on ${day}`}` };
 }
 
-/** When it could be picked up at this place: { text, day, order_by?, order_by_text? }, or null when not by then, or not `from` then on. Throws when the shop's times can't be read. */
-async function readyAt({ item, settings, cards, place, from: earliest, by, now, hoursOf }) {
+/**
+ * When it could be picked up at this place: { text, day, order_by?, order_by_text?, slot? }, or null when not by then, or not `from` then on. Throws when the
+ * shop's times can't be read. `slot`: the pickup time itself. `timed`: only such a time will do, not "ready in a while" (then `cards` and `hoursOf` aren't needed).
+ */
+async function readyAt({ item, settings, cards, place, from: earliest, by, now, hoursOf, timed = false }) {
   const prep = item.prep_minutes || settings.default_prep_minutes;
   const nowMs = now.toMillis();
   // Over, a batch has no time at all, not the shop's ordinary ones.
@@ -55,11 +59,11 @@ async function readyAt({ item, settings, cards, place, from: earliest, by, now, 
   const later = from && !from.hasSame(now, 'day');
   const until = () => orderBefore(slots.filter((one) => inZone(one.start_at, now.zoneName).hasSame(from, 'day')), now);
   // Wanted another day, a pickup time of that day is nearer to it than one today.
-  if (later) return { text: `Pickup ${dayWords(from, now)} from ${fullClock(from)}`, day: from.toISODate(), ...until() };
+  if (later) return { text: `Pickup ${dayWords(from, now)} from ${fullClock(from)}`, day: from.toISODate(), ...until(), slot };
   // A batch has no other time than its own.
-  if (window) return from ? { text: `Pickup today from ${fullClock(from)}`, day: from.toISODate(), ...until() } : null;
+  if (window || timed) return from ? { text: `Pickup today from ${fullClock(from)}`, day: from.toISODate(), ...until(), slot } : null;
 
-  const answer = settings.auto_accept_prepaid && cards ? 0 : settings.accept_timeout_minutes;
+  const answer = settings.auto_accept_prepaid && cards && !looksFirst(item) ? 0 : settings.accept_timeout_minutes;
   const ready = now.plus({ minutes: prep + answer });
   if (ready.toMillis() + SPARE_MS <= by.toMillis() && (!earliest || ready >= earliest)) {
     const hours = await hoursOf(item.business_user_id, place.id);
@@ -115,4 +119,4 @@ async function readyBy(items, { from = null, by, now, placesAt }) {
   return found;
 }
 
-module.exports = { readyBy };
+module.exports = { readyBy, readyAt, orderBefore };

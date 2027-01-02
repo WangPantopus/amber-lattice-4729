@@ -26,10 +26,10 @@ const KINDS = [...THERE, RETURNED];
 const worked = (rows) => rows.filter((b) => b.done_at);
 /**
  * Whether the time between start and report can be the work. Without a tap on Start it isn't known (before December 30, 2026 the report's own time was
- * written for it, which reads the same here), and who taps both one after the other says nothing either: less than five minutes, or than a third of what the crew set for a home, isn't a time.
+ * written for it, which reads the same here), and who taps both one after the other says nothing either: less than five minutes, or than a third of what the crew set for such a home, isn't a time.
  */
 const LEAST_MINUTES = 5;
-const timed = (b, day) => Boolean(b.started_at) && span(b.started_at, b.done_at) >= Math.max(LEAST_MINUTES, (day.minutes_per_home || 0) / 3);
+const timed = (b, day) => Boolean(b.started_at) && span(b.started_at, b.done_at) >= Math.max(LEAST_MINUTES, (require('./dayTime').ownMinutes(b, day) || 0) / 3);
 
 /** Minutes at the homes, together. Null unless each of them was started and reported in the app: a part would make an hour look better than it was. */
 function atHomes(rows, day) {
@@ -81,15 +81,16 @@ function given(rows) {
 
 /**
  * For one day's result: { tries, between, given, fees, compare, compare_text, assumed }. `money`: { statement, estimate, before, homes, left,
- * costs, minutes } as ./results.js has them; `homes` are the ones whose money is in `before`.
+ * costs, minutes, opens } as ./results.js has them; `homes` are the ones whose money is in `before`. Without `opens` nothing says how a visit went
+ * or how long it took: no tries, no measured time and no word about it.
  */
 function ofDay(day, rows, events, money) {
-  const { statement, estimate, before, homes, left, costs, minutes } = money;
-  const way = between(rows, day);
-  const tried = tries(rows, events, day.timezone);
+  const { statement, estimate, before, homes, left, costs, minutes, opens } = money;
+  const way = opens ? between(rows, day) : null;
+  const tried = opens ? tries(rows, events, day.timezone) : { homes: 0, returns: 0 };
   const back = { discount: (one) => `${m(one.cents)} taken off for ${homesText(one.homes)}`, refund: (one) => `${m(one.cents)} went back to ${homesText(one.homes)}` };
   const fees = new Map();
-  for (const h of statement.homes.filter((one) => one.basis_text && (estimate ? one.net_cents !== null : one.counted))) fees.set(h.basis_text, (fees.get(h.basis_text) || 0) + 1);
+  for (const h of require('./statement').inSums(statement.homes, estimate).filter((one) => one.basis_text)) fees.set(h.basis_text, (fees.get(h.basis_text) || 0) + 1);
   const said = left !== null;
   const spent = said ? before - left : null;
   const each = said && homes ? Math.round((before - (costs.work_cents || 0)) / homes) : null;
@@ -108,7 +109,7 @@ function ofDay(day, rows, events, money) {
     fees: [...fees].map(([text, count]) => ({ text: text.replace(/^Paid you before/, 'Homes that paid you before').replace(/^New to you/, 'Homes new to you'), homes: count })),
     compare, compare_text: compare || estimate ? null : 'Add what the day cost you to compare it with staying home.',
     assumed: [
-      costs?.minutes == null ? (minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
+      costs?.minutes == null ? (!opens ? 'Your hours aren\'t in it: you didn\'t say them.' : minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
       costs?.minutes == null && minutes !== null && !way && worked(rows).length > 1 ? 'The time between homes isn\'t in it.' : null,
       !said ? 'Your own costs aren\'t in it: you didn\'t say them.' : costs.work_cents === null ? 'What the work cost you isn\'t in it: you didn\'t say it.' : costs.trip_cents === null ? 'What the trip cost you isn\'t in it: you didn\'t say it.' : null,
     ].filter(Boolean),

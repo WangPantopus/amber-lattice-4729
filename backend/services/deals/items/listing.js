@@ -177,7 +177,8 @@ async function viewsOf(listing, list, { reader, at = new Date(), why = null }) {
   const inbox = require('./inbox');
   const payments = reader === 'seller' ? await Promise.all(list.map((offer) => (['accepted', 'completed'].includes(offer.status) ? inbox.paymentOf(listing, offer) : null))) : [];
   const money = reader === 'seller' ? await Promise.all(list.map((offer) => offers.sellerMoney(listing.user_id, offers.termsOf(offer).total_cents))) : [];
-  return new Map(list.map((offer, i) => [offer.id, offers.view(listing, offer, { reader, at, money: money[i] || null, why: why?.get(offer.id) || null, payment: payments[i] || null })]));
+  const keptFor = reader === 'seller' && !offers.isOnSale(listing) && list.some((offer) => offers.OPEN.includes(offer.status)) ? await require('../../marketplace/tradeService').keptFor(listing) : null;
+  return new Map(list.map((offer, i) => [offer.id, offers.view(listing, offer, { reader, at, money: money[i] || null, why: why?.get(offer.id) || null, payment: payments[i] || null, keptFor })]));
 }
 
 module.exports = { read, readFor, mine, homeOf, fieldsFor, write, changed, save, block, blockFor, onPage, form, built, preview, viewsOf };

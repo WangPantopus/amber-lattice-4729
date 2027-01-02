@@ -18,7 +18,7 @@ import { moneyCardKey } from '@/components/chat/MoneyRequestCard';
 import { refreshMoney } from '@/components/money/useToPay';
 import { safeRedirectPath } from '@/lib/auth-utils';
 import HowWasIt from '@/components/reviews/HowWasIt';
-import CouponField from '@/components/money/CouponField';
+import CouponField, { bindCoupon, type CouponSheet } from '@/components/money/CouponField';
 import PdfButton from '@/components/money/PdfButton';
 import Link from 'next/link';
 
@@ -52,7 +52,8 @@ function InvoiceContent() {
   const [adultAsk, setAdultAsk] = useState<string | null>(null);
   // Set once POST /pay has created the Stripe payment: the card is entered and confirmed with
   // Stripe below, and only then does /confirm mark the invoice paid (as the apps' PaymentSheet does).
-  const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<CouponSheet | null>(null);
+  const clientSecret = sheet?.client_secret;
   const searchParams = useSearchParams();
   const finishingReturn = useRef(false);
   // A mail coupon taken off this bill, and the offer it is from (which lets it go when they back out of the card form).
@@ -108,7 +109,7 @@ function InvoiceContent() {
       if (afterAdultConfirm) await api.money.confirmAdult();
       const result = await api.businessMoney.payInvoice(invoice.id, tip && tip.tipCents > 0 ? tip.tipCents : 0, chosen.cents, coupon?.redemptionId);
       if (!result.client_secret) throw new Error('Payment could not be started. Please try again.');
-      setClientSecret(result.client_secret);
+      setSheet(bindCoupon(result, coupon?.redemptionId, coupon?.deliveryId));
     } catch (e: unknown) {
       const problem = apiError(e);
       if (problem.code === 'ADULT_CONFIRM_NEEDED') { setAdultAsk(problem.message); return; }
@@ -235,9 +236,16 @@ function InvoiceContent() {
         {quote && (quote.tax_cents > 0 || quote.tip_cents > 0 || quote.coupon)
           ? <QuoteLines lines={quote.lines} className="pt-2 mt-2 border-t border-app-border" />
           : (
-            <div className="flex items-center justify-between pt-3 mt-2 border-t border-app-border">
-              <span className="text-sm font-bold text-app-text">Total</span>
-              <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
+            <div className="pt-3 mt-2 border-t border-app-border">
+              {/* No quote where this page takes no payment (a Crew Day visit, a plan): the tax that was charged still shows, as on the PDF. */}
+              {invoice.tax_cents > 0 && <div className="flex items-center justify-between pb-2">
+                <span className="text-sm text-app-text-secondary">Sales tax</span>
+                <span className="text-sm text-app-text">{formatCents(invoice.tax_cents)}</span>
+              </div>}
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-app-text">Total</span>
+                <span className="text-sm font-bold text-app-text">{formatCents(invoice.total_cents)}</span>
+              </div>
             </div>
           )}
       </div>
@@ -321,14 +329,13 @@ function InvoiceContent() {
                 // The confirm answer is the bare invoice row; keep the business shown in "From".
                 setInvoice((prev: typeof invoice) => ({ ...prev, ...paid }));
                 api.businessMoney.getInvoiceToPay(invoice.id).then((r) => setQuote(r.pay)).catch(() => {});
-                setClientSecret(null);
+                setSheet(null);
                 refreshMoney(queryClient, invoice.id);
                 toast.success(`Payment of ${formatCents(paid.total_cents)} received`);
               }}
               onCancel={() => {
-                setClientSecret(null);
-                // Backing out lets the coupon go, so it can be used in store or on another try.
-                if (coupon) void api.mailCoupons.releaseOffer(coupon.deliveryId).catch(() => {});
+                setSheet(null);
+                sheet?.releaseCoupon?.();
               }}
             />
           </StripeProvider>

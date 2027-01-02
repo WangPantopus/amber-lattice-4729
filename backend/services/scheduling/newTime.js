@@ -18,7 +18,7 @@ const { isFeatureEnabled } = require('../featureFlagService');
 const { zoneFor, inZone, monthDay, fullClock, iso } = require('../ai/plainTimes');
 const { money } = require('../businessMoney/shared');
 const { describeBookings } = require('./bookingPlace');
-const { schedulingOn } = require('./schedulingShared');
+const { customerZone, schedulingOn } = require('./schedulingShared');
 
 const SWITCH = 'booking_new_time';
 const TAKEN = ['SLOT_TAKEN', 'SLOT_FULL', 'DAILY_CAP_REACHED'];
@@ -61,18 +61,18 @@ function wordsOf(booking, { zone, name, service, now: at }) {
 }
 
 /** Where the clock of a customer's booking is read: where they booked it, else theirs, else the booking page's for a guest. */
-const zoneOf = async (booking, userId, page = null) => booking.invitee_timezone || (userId ? await zoneFor(userId) : page?.timezone || 'UTC');
+const zoneOf = async (booking, userId, page = null) => await customerZone(booking) || (userId ? await zoneFor(userId) : page?.timezone || 'UTC');
 
 /** The words for each of these bookings of one customer (null: a guest) that has a suggested time: booking id → the words. */
 async function wordsFor(userId, bookings, { now, zoneFrom }) {
   const open = bookings.filter((booking) => isOpen(booking, userId, now.getTime()));
   if (!open.length) return new Map();
   const { isBlocked } = require('../blockService');
-  const [described, zone, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: userId }), zoneFrom(),
+  const [described, zone, zones, blocked] = await Promise.all([describeBookings(open, { viewer: 'customer', viewerId: userId }), zoneFrom(), Promise.all(open.map(customerZone)),
     // Across a block the booking can't be moved (bookingService.assertNoBlock): only keeping it is offered.
     Promise.all(open.map((booking) => (userId ? isBlocked(userId, booking.owner_id).catch(() => false) : false)))]);
   return new Map(open.map((booking, i) => {
-    const { stays: _stays, ...words } = wordsOf(booking, { zone: booking.invitee_timezone || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
+    const { stays: _stays, ...words } = wordsOf(booking, { zone: zones[i] || zone, name: described.get(booking.id)?.with_name, service: described.get(booking.id)?.service_name, now });
     return [booking.id, blocked[i] ? { ...words, actions: words.actions.filter((one) => one.kind !== 'booking_new_time_yes') } : words];
   }));
 }
@@ -114,10 +114,16 @@ async function actionsFor(user, bookingIds) {
   return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, { actions: words.actions, line: words.nothing_line }]));
 }
 
-/** Takes this very suggestion off the booking. Answers the booking as it was, or null when it isn't the one any more. */
-async function takeOff(booking) {
+/** The suggestion with its answer, for the business's list. One made before answers were kept starts from the booking. */
+const answered = (booking, answer) => ({
+  from: new Date(booking.start_at).toISOString(), to: new Date(booking.proposed_start_at).toISOString(), ...booking.new_time_asked, answer, answered_at: new Date().toISOString(),
+});
+
+/** Takes this very suggestion off the booking, with its answer. Answers the booking's new version, or nothing when it isn't the one any more. */
+async function takeOff(booking, accept) {
   const { data, error } = await supabaseAdmin.from('Booking')
-    .update({ proposed_start_at: null, proposed_host_id: null, proposed_by: null, updated_at: new Date().toISOString() })
+    .update({ proposed_start_at: null, proposed_host_id: null, proposed_by: null, updated_at: new Date().toISOString(),
+      new_time_asked: answered(booking, accept ? 'yes' : 'no') })
     .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('proposed_start_at', booking.proposed_start_at)
     .in('status', ['pending', 'confirmed']).select('updated_at');
   if (error) throw new Error(`Suggested time save failed: ${error.message}`);
@@ -146,7 +152,8 @@ async function isKept(bookingId, startAt) {
 
 async function putBack(booking, version) {
   const { error } = await supabaseAdmin.from('Booking')
-    .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by })
+    .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by,
+      new_time_asked: booking.new_time_asked ?? null })
     .eq('id', booking.id).eq('updated_at', version).eq('start_at', booking.start_at)
     .in('status', ['pending', 'confirmed']).is('proposed_start_at', null);
   if (error) logger.warn('booking_new_time.not_put_back', { bookingId: booking.id, error: error.message });
@@ -180,10 +187,17 @@ async function answerByLink(booking, page, { startAt = booking.proposed_start_at
   return true;
 }
 
+/**
+ * An answer that names no time (the two older routes) when this is not the first time suggested for the visit: it may have been
+ * read on a page that still showed the earlier one, and an answer to an older question never counts for a newer one.
+ */
+const isUnclear = (booking) => Boolean(booking.proposed_start_at && booking.new_time_asked?.again);
+const UNCLEAR = 'The business has suggested a different time since. Open the newest message about this booking to answer.';
+
 /** Takes the answer of the customer (`userId`, null for a guest) for the time that was on their screen. */
 async function settle(booking, userId, { startAt, accept, page = null }) {
   const version = isOpen(booking, userId, Date.now()) && Date.parse(booking.proposed_start_at) === Date.parse(startAt)
-    && await takeOff(booking);
+    && await takeOff(booking, accept);
   if (!version) {
     if (accept ? await justMoved(booking.id, startAt) : await isKept(booking.id, startAt)) return;
     throw CHANGED();
@@ -197,6 +211,8 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
     await require('./bookingService').rescheduleBooking(booking.id, userId, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true, expectedVersion: version });
   } catch (err) {
     if (NOT_FREE.includes(err.code)) {
+      const { error } = await supabaseAdmin.from('Booking').update({ new_time_asked: answered(booking, 'not_free') }).eq('id', booking.id).eq('updated_at', version);
+      if (error) logger.warn('booking_new_time.answer_not_kept', { bookingId: booking.id, error: error.message });
       await notify.notifyNewTimeAnswer({ booking, answer: 'not_free' });
       const { stays } = wordsOf(booking, { zone: await zoneOf(booking, userId, page), now: new Date() });
       throw fail(409, 'TIME_TAKEN', `${TAKEN.includes(err.code) ? 'That time was just taken' : "That time can't be booked any more"}. Your booking stays ${stays}.`);
@@ -206,4 +222,4 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
   }
 }
 
-module.exports = { forBookings, forLink, nothingLine, actionsFor, answer, answerByLink };
+module.exports = { isOnFor, forBookings, forLink, nothingLine, actionsFor, answer, answerByLink, isUnclear, UNCLEAR };

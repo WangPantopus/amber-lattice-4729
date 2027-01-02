@@ -34,10 +34,15 @@ final class BusinessOrdersViewModel {
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
+    let dayCount = BusinessDayCountModel()
     /// The orders whose request for a refund waits, the first to end first; nil until they are asked for.
     var refundAsks: [BusinessOrderDTO]?
     var refundAsksFailed = false
-    private var refundAsksCount = 0
+    private(set) var refundAsksCount = 0
+    /// The server's counts as of the last read; nil once a row changes here, when the rows are counted again.
+    private(set) var counts: BusinessOrdersResponse.Counts?
+    /// How far the server's clock is ahead of the phone's, in seconds.
+    private(set) var clockAhead: TimeInterval = 0
     private(set) var settings: CommerceSettingsDTO? {
         didSet {
             // The side menu says "Open for orders" beside the very button that pauses them.
@@ -51,6 +56,7 @@ final class BusinessOrdersViewModel {
     var tab: BusinessOrdersTab = .placed {
         didSet {
             if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
+            if tab != .completed { dayCount.close() }
             if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
         }
     }
@@ -60,6 +66,8 @@ final class BusinessOrdersViewModel {
     /// The orders something is being done to.
     private(set) var busy: Set<String> = []
     private(set) var isChangingSettings = false
+    /// What this screen holds of orders the shop brings (`BusinessOrdersViewModel+Delivery`).
+    let brought = BusinessDeliveryMemory()
     private(set) var unlock: Unlock?
     /// Minutes picked for an order not accepted yet.
     private var picked: [String: Int] = [:]
@@ -68,6 +76,9 @@ final class BusinessOrdersViewModel {
     private(set) var arrivals = 0
 
     private var finishedCursor: String?
+    /// Counts what the server said of single orders, and when each was last heard of: a list that was asked for before that is behind.
+    @ObservationIgnored var heardCount = 0
+    @ObservationIgnored var heardAt: [String: Int] = [:]
     let api: APIClient
     /// Pages of open orders one read asks for, a hundred each.
     private static let mostPages = 10
@@ -76,48 +87,6 @@ final class BusinessOrdersViewModel {
         self.businessId = businessId
         focused = orderId
         self.api = api
-    }
-
-    // MARK: - The tabs
-
-    var tabs: [BusinessOrdersTab] {
-        BusinessOrdersTab.allCases.filter {
-            switch $0 {
-            case .scheduled: takesSchedule
-            case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
-            default: true
-            }
-        }
-    }
-
-    /// A new order for later is under New, where it waits for an answer, and under Scheduled, with the day's others.
-    func orders(_ tab: BusinessOrdersTab) -> [BusinessOrderDTO] {
-        switch tab {
-        case .placed: open.filter { $0.status == .placed }
-        case .scheduled: open.filter { $0.isHeldForLater || ($0.status == .placed && $0.scheduledForAt != nil) }
-            .sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
-        case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
-        case .ready: open.filter { $0.status == .ready }
-        case .completed: finished
-        case .refundAsks: refundAsks ?? []
-        }
-    }
-
-    /// Kept out of In progress until it is time to start it.
-    private func isApart(_ order: BusinessOrderDTO) -> Bool {
-        takesSchedule && order.isHeldForLater
-    }
-
-    func count(_ tab: BusinessOrdersTab) -> Int? {
-        switch tab {
-        case .completed: nil
-        case .refundAsks: refundAsksCount
-        default: orders(tab).count
-        }
-    }
-
-    var pausedUntil: Date? {
-        settings?.pausedUntil()
     }
 
     var hasMoreFinished: Bool {
@@ -129,16 +98,19 @@ final class BusinessOrdersViewModel {
     /// Runs while the queue shows.
     func follow() async {
         await load()
+        DeliveryPhotos.shared.sendWaiting()
         let waiting = orders(.placed).count
         await showFocused()
         showWantedAsks()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.listen("business:order:new", isNew: true) }
             group.addTask { await self.listen("business:order:updated", isNew: false) }
+            group.addTask { await self.listenForTheEnd() }
             group.addTask { await self.stayInRoom() }
             group.addTask { await self.keepReading() }
         }
         SocketClient.shared.emit("business:orders:leave", payload: ["businessId": businessId])
+        brought.forgetAddresses()
         // The business's home under this screen says how many wait.
         if orders(.placed).count != waiting {
             NotificationCenter.default.post(name: .storefrontQueueMoved, object: businessId)
@@ -146,6 +118,7 @@ final class BusinessOrdersViewModel {
     }
 
     func load() async {
+        let asked = heardCount
         do {
             let answer: BusinessOrdersResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.businessOrders(businessId: businessId, status: "active"), api: api
@@ -165,19 +138,41 @@ final class BusinessOrdersViewModel {
             guard !Task.isCancelled else { return }
             var seen = Set<String>()
             found = found.filter { seen.insert($0.id).inserted }
+            found = withNewer(found, than: asked)
             // One that came while the socket was down is as new as one it told of.
             let known = Set(open.map(\.id))
             if state == .loaded, found.contains(where: { $0.status == .placed && !known.contains($0.id) }) { arrivals += 1 }
             open = found
+            brought.read(found)
             takesSchedule = answer.counts?.scheduled != nil
+            // One that changed here while this was read isn't in its numbers yet.
+            counts = heardCount == asked ? answer.counts : nil
+            if let server = StorefrontTime.date(answer.serverTime) { clockAhead = server.timeIntervalSinceNow }
             refundAsksCount = answer.counts?.refundAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
             if tab == .refundAsks { await loadRefundAsks() }
         } catch let failure as StorefrontFailure {
-            guard !Task.isCancelled, state != .loaded else { return }
+            let isShut = Self.isShut(failure)
+            guard !Task.isCancelled, isShut || state != .loaded else { return }
+            if isShut { empty() }
             state = .failed(message: Self.words(for: failure, or: "Couldn't load your orders."))
         } catch {}
+    }
+
+    /// Nothing of a customer stays with somebody who no longer handles the orders.
+    private func empty() {
+        open = []
+        finished = []
+        finishedLoaded = false
+        finishedCursor = nil
+        refundAsks = nil
+        refundAsksCount = 0
+        brought.forgetAll()
+        counts = nil
+        settings = nil
+        unlock = nil
+        dayCount.close()
     }
 
     func refresh() async {
@@ -219,12 +214,12 @@ final class BusinessOrdersViewModel {
     private func showFocused() async {
         guard let focused else { return }
         if let found = open.first(where: { $0.id == focused }) {
-            tab = isApart(found) ? .scheduled : Self.tab(of: found.status)
+            tab = isApart(found) ? .scheduled : Self.tab(of: found)
             return
         }
         guard let order = await read(focused) else { return }
         put(order)
-        tab = isApart(order) ? .scheduled : Self.tab(of: order.status)
+        tab = isApart(order) ? .scheduled : Self.tab(of: order)
     }
 
     func focusShown() {
@@ -244,15 +239,6 @@ final class BusinessOrdersViewModel {
             StorefrontEndpoints.businessOrder(businessId: businessId, orderId: orderId), api: api
         )
         return answer?.order
-    }
-
-    static func tab(of status: StorefrontOrderStatus) -> BusinessOrdersTab {
-        switch status {
-        case .placed, .pendingPayment, .other: .placed
-        case .accepted, .preparing: .inProgress
-        case .ready: .ready
-        case .completed, .declined, .cancelled, .expired, .noShow: .completed
-        }
     }
 
     // MARK: - Live
@@ -307,6 +293,9 @@ final class BusinessOrdersViewModel {
     }
 
     func put(_ order: BusinessOrderDTO) {
+        guard isNews(order) else { return }
+        brought.moved(order)
+        counts = nil
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
@@ -344,6 +333,7 @@ extension BusinessOrdersViewModel {
     func move(_ order: BusinessOrderDTO, to status: BusinessOrderStatusBody.Status) async {
         let done = switch status {
         case .preparing: "\(order.orderNumber) started."
+        case .ready where order.delivery != nil: "\(order.orderNumber) is packed."
         case .ready: "\(order.orderNumber) is ready. \(order.customer.firstName) was told."
         case .completed: "\(order.orderNumber) picked up."
         case .noShow: "\(order.orderNumber) marked as not picked up."
@@ -478,17 +468,4 @@ extension BusinessOrdersViewModel {
     func closeUnlock() {
         unlock = nil
     }
-
-    static func words(for failure: StorefrontFailure, or fallback: String) -> String {
-        if failure.refusal?.status == 403 { return failure.message(or: "You don't have permission to do that here.") }
-        if failure.code == .captureFailed {
-            return failure.message(or: "The card couldn't be charged. Try again, or decline the order.")
-        }
-        return failure.message(or: fallback)
-    }
-}
-
-extension Notification.Name {
-    /// Fewer or more orders wait at a business (its id) than when its queue was opened.
-    static let storefrontQueueMoved = Notification.Name("storefrontQueueMoved")
 }

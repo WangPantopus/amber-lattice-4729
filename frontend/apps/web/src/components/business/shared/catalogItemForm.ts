@@ -1,4 +1,4 @@
-import type { CatalogItem } from '@pantopus/api';
+import type { CatalogItem, OptionCountsInput } from '@pantopus/api';
 import type { ModifierGroup } from '@pantopus/api/endpoints/storefrontOrders';
 import { centsFromPriceInput, priceInputFromCents, PRICE_INPUT_ERROR } from './catalogPrice';
 
@@ -30,6 +30,14 @@ export interface CatalogItemForm {
   stock: string;
   /** `stock` as the item came: the count is sent only when it was changed, since orders move it meanwhile. */
   stock_was: string;
+  /** "Count each Size by itself": the id of the group counted one by one, null for one count. */
+  count_by: string | null;
+  /** What is typed for each size, by option id. */
+  size_counts: Record<string, string>;
+  /** As the item came, where each size was counted: what each had (`seen`), and whether they are to be counted again. */
+  sizes_was: { group_id: string; seen: Record<string, number>; doubtful: boolean } | null;
+  /** A register sends its count, or it is offered as a batch: it has one count. */
+  one_count_only: boolean;
   modifiers: OptionGroupForm[];
   /** The locations it is sold at; null is all of them. */
   sold_at: string[] | null;
@@ -58,8 +66,58 @@ export const kindLabel = (kind: string | null | undefined) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+const MOST = 100_000;
+
+/** The groups whose choices can each have a count: everybody chooses one, and only one. */
+export const countableGroups = (groups: OptionGroupForm[]) => groups.filter((group) => group.required && !group.many && group.name.trim() && group.options.some((option) => option.name.trim()));
+
+/** The group counted one by one in this form; null where the item has one count. */
+export const countedGroup = (form: CatalogItemForm) => (form.one_count_only ? null : form.modifiers.find((group) => group.id === form.count_by) ?? null);
+
+/** What the typed sizes add up to; an empty or unreadable one adds nothing. */
+export const sizeTotal = (form: CatalogItemForm, group: OptionGroupForm) => group.options.filter((option) => option.name.trim())
+  .reduce((sum, option) => sum + (/^\d{1,6}$/.test((form.size_counts[option.id] ?? '').trim()) ? Number(form.size_counts[option.id]) : 0), 0);
+
+/** A save refused because a size moved while the form was open: each one that did, as it is now. */
+export function sizesNow(error: unknown): { option_id: string; left: number }[] {
+  const { code, data } = (error || {}) as { code?: string; data?: { details?: { options?: { option_id: string; left: number }[] } } };
+  return code === 'COUNT_CHANGED' ? data?.details?.options ?? [] : [];
+}
+
+/** Those sizes as they are now: shown, and what is seen from here on. The rest of the form stays. */
+export function withSizesNow(form: CatalogItemForm, sizes: { option_id: string; left: number }[]): CatalogItemForm {
+  const counts = Object.fromEntries(sizes.map((size) => [size.option_id, String(size.left)]));
+  const seen = Object.fromEntries(sizes.map((size) => [size.option_id, size.left]));
+  // Somebody else started counting them while this form did: from here on it has seen what they gave.
+  const was = form.sizes_was?.group_id === form.count_by ? form.sizes_was : form.count_by ? { group_id: form.count_by, seen: {}, doubtful: false } : null;
+  return { ...form, size_counts: { ...form.size_counts, ...counts }, sizes_was: was && { ...was, seen: { ...was.seen, ...seen } } };
+}
+
+/** The old total cannot tell us which size sold. Never pair stale entries with the new total on retry. */
+export const withCountNow = (form: CatalogItemForm, now: string): CatalogItemForm => ({
+  ...form,
+  stock_was: now,
+  stock: now,
+  size_counts: form.sizes_was ? form.size_counts : {},
+});
+
+/** The item's counts as they are now, in the form that was open: what was typed elsewhere stays. */
+export function withCountsOf(form: CatalogItemForm, item: CatalogItem): CatalogItemForm {
+  const { stock, stock_was, count_by, size_counts, sizes_was, one_count_only } = catalogItemForm(item);
+  return { ...form, stock, stock_was, count_by, size_counts, sizes_was, one_count_only };
+}
+
+/** A save refused because the count moved while the form was open: the count it is now (`''`: nobody counts it), else null. */
+export function countNow(error: unknown): string | null {
+  const { code, data } = (error || {}) as { code?: string; data?: { details?: { stock_quantity?: number | null; options?: unknown } } };
+  // A size that moved is told by its own list (sizesNow).
+  if (code !== 'COUNT_CHANGED' || data?.details?.options) return null;
+  return data?.details?.stock_quantity == null ? '' : String(data.details.stock_quantity);
+}
+
 export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItemForm {
   const stock = item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '';
+  const sizes = item?.option_counts ?? null;
   const soldAt = item?.available_at_location_ids?.length ? item.available_at_location_ids : null;
   return {
     name: item?.name || '',
@@ -80,6 +138,10 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
     prep_minutes: item?.prep_minutes ? String(item.prep_minutes) : '',
     stock,
     stock_was: stock,
+    count_by: sizes?.group_id ?? null,
+    size_counts: Object.fromEntries((sizes?.options ?? []).map((option) => [option.option_id, String(option.left)])),
+    sizes_was: sizes ? { group_id: sizes.group_id, seen: Object.fromEntries(sizes.options.map((option) => [option.option_id, option.left])), doubtful: sizes.doubtful === true } : null,
+    one_count_only: item?.external_provider === 'square' || item?.external_provider === 'shopify' || Boolean((item as { batch?: unknown } | undefined)?.batch),
     modifiers: (item?.modifiers || []).map((group) => ({
       id: group.id, name: group.name, required: group.required, many: group.max_select > 1, max_select: group.max_select,
       options: group.options.map((option) => ({ id: option.id, name: option.name, price: option.price_delta_cents ? priceInputFromCents(option.price_delta_cents) : '' })),
@@ -95,7 +157,7 @@ export function catalogItemCopy(item: Partial<CatalogItem>): CatalogItemForm {
   // Its photo is the new item's to send, and its groups of options are its own.
   return {
     ...form, name: `${form.name} (copy)`.slice(0, 200), is_featured: false, status: form.status === 'archived' ? 'active' : form.status,
-    stock: '', stock_was: '', image_was: '', sold_was: null,
+    stock: '', stock_was: '', count_by: null, size_counts: {}, sizes_was: null, one_count_only: false, image_was: '', sold_was: null,
   };
 }
 
@@ -117,6 +179,22 @@ function optionGroups(groups: OptionGroupForm[]): { error: string } | { groups: 
     });
   }
   return { groups: ready };
+}
+
+/**
+ * The counts of each size as the server takes them; `{}` where nothing about them changed (then nothing is said of them, so
+ * that what was sold meanwhile stays sold). A size that came with a number goes with the number it opened with.
+ */
+function sizeFields(form: CatalogItemForm, group: OptionGroupForm): { option_counts?: OptionCountsInput; seen_quantity?: number | null } {
+  const was = form.sizes_was?.group_id === group.id ? form.sizes_was : null;
+  const counts = group.options.filter((option) => option.name.trim()).map((option) => {
+    const seen = was?.seen[option.id];
+    return { option_id: option.id, left: Number(form.size_counts[option.id]), ...(seen === undefined ? {} : { seen }) };
+  });
+  const changed = !was || was.doubtful || counts.some((count) => count.left !== count.seen);
+  if (!changed) return {};
+  // Counted for the first time: with the one count the form opened with, so that what was sold meanwhile isn't counted back in.
+  return { option_counts: { group_id: group.id, counts }, ...(was ? {} : { seen_quantity: form.stock_was.trim() === '' ? null : Number(form.stock_was) }) };
 }
 
 /** What the server takes for this form, or what to fix first. Emptied fields are null or empty, so they are cleared. */
@@ -143,10 +221,17 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
   if (orderable && (price === null || most !== null)) return { error: 'To be ordered, it needs one price: fill it in, and leave the max price empty.' } as const;
   if (orderable && price !== null && price < 50) return { error: 'Something people order costs at least $0.50.' } as const;
   if (orderable && form.prep_minutes.trim() && !whole(form.prep_minutes.trim(), 1, 240)) return { error: 'Enter 1 to 240 minutes to make it, or leave it empty.' } as const;
-  if (orderable && form.stock.trim() && !whole(form.stock.trim(), 0, 100000)) return { error: 'Enter how many are left as a whole number, or leave it empty.' } as const;
+  const sized = orderable ? countedGroup(form) : null;
+  if (orderable && !sized && form.stock.trim() && !whole(form.stock.trim(), 0, 100000)) return { error: 'Enter how many are left as a whole number, or leave it empty.' } as const;
   if (form.sold_at && form.sold_at.length === 0) return { error: 'Tick the locations that have it, or choose All locations.' } as const;
   const options = optionGroups(orderable ? form.modifiers : []);
   if ('error' in options) return { error: options.error } as const;
+  if (sized) {
+    const word = sized.name.trim();
+    const typed = sized.options.filter((option) => option.name.trim()).map((option) => (form.size_counts[option.id] ?? '').trim());
+    if (typed.some((text) => !whole(text, 0, MOST))) return { error: `Enter how many you have of each ${word}.` } as const;
+    if (sizeTotal(form, sized) > MOST) return { error: `An item can have up to ${MOST.toLocaleString('en-US')}.` } as const;
+  }
   const count = form.stock.trim();
   return {
     fields: {
@@ -154,8 +239,15 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
         is_orderable: orderable,
         ...(orderable ? {
           prep_minutes: form.prep_minutes.trim() ? Number(form.prep_minutes) : null,
-          // Only a count the owner changed: orders may have moved it while this form was open.
-          ...(count !== form.stock_was.trim() ? { track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count) } : {}),
+          // Counted by size, the total is the server's: nothing of the one count goes along.
+          ...(sized ? sizeFields(form, sized) : {
+            // Only a count the owner changed: orders may have moved it while this form was open. With it, the one it
+            // opened with, so the server doesn't write over one that has moved.
+            ...(count !== form.stock_was.trim() ? { track_inventory: count !== '', stock_quantity: count === '' ? null : Number(count),
+              seen_quantity: form.stock_was.trim() === '' ? null : Number(form.stock_was) } : {}),
+            // Back to one count for the item.
+            ...(form.sizes_was ? { option_counts: null } : {}),
+          }),
           modifiers: options.groups,
         } : {}),
         // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.

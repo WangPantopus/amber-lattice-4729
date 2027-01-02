@@ -10,6 +10,11 @@
 import Foundation
 
 enum GigTaskStepsEndpoints {
+    /// `POST /api/gigs/:gigId/booking-seen`: "I booked Alex for you" stood on the poster's screen. Twice changes nothing.
+    static func bookingSeen(gigId: String) -> Endpoint {
+        Endpoint(method: .post, path: "/api/gigs/\(gigId)/booking-seen")
+    }
+
     /// `POST /api/gigs/:gigId/new-time`. The old time stands until the helper says yes.
     static func suggestNewTime(gigId: String, start: String, note: String?) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/new-time", body: GigSuggestNewTimeBody(start: start, note: note))
@@ -23,6 +28,15 @@ enum GigTaskStepsEndpoints {
     /// `POST /api/gigs/:gigId/problem`. Nothing is confirmed or charged by itself from then on.
     static func reportProblem(gigId: String, message: String) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs/\(gigId)/problem", body: GigReportProblemBody(message: message))
+    }
+
+    /// `POST /api/gigs/:gigId/problem/case`. A support case, for either side. The same `requestId` again is the same case.
+    static func openCase(gigId: String, message: String, leg: String?, requestId: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/gigs/\(gigId)/problem/case",
+            body: GigOpenCaseBody(message: message, leg: leg, requestId: requestId)
+        )
     }
 
     /// `POST /api/gigs/:gigId/ending`. The other side answers within a day, or support decides.

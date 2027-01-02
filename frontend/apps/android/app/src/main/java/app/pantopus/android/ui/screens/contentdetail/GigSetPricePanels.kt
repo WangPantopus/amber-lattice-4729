@@ -69,7 +69,9 @@ internal fun GigOfferPicksPanel(viewModel: GigDetailViewModel) {
     val inFlight by viewModel.bidActionInFlight.collectAsStateWithLifecycle()
     val checkout by viewModel.bidCheckout.state.collectAsStateWithLifecycle()
     var passing by remember { mutableStateOf<GigBidDto?>(null) }
-    val shown = offers.filter { it.status?.lowercase(Locale.US) in OFFERS_SHOWN }
+    val shown = offers.filter { it.beingBooked == true || it.status?.lowercase(Locale.US) in OFFERS_SHOWN }
+    // Pantopus is asking the bank for one of them: until it answers nobody else can be paid either.
+    val isBooking = shown.any { it.beingBooked == true }
     val needNow = viewModel.gigSnapshot()?.priceStyle == GigPriceStyle.NEED_NOW
 
     PriceSection(title = if (shown.isEmpty()) "Offers" else "Offers (${shown.size})", testTag = "gigDetail.bids") {
@@ -94,7 +96,7 @@ internal fun GigOfferPicksPanel(viewModel: GigDetailViewModel) {
             OfferRow(
                 offer = offer,
                 ranking = rankings[offer.id],
-                busy = inFlight != null || checkout.blocksNewBidActions,
+                busy = inFlight != null || checkout.blocksNewBidActions || isBooking,
                 onPick = { viewModel.acceptBidAsOwner(offer.id) },
                 onPass = { passing = offer },
             )
@@ -137,25 +139,13 @@ private fun firstToLapse(offers: List<GigBidDto>): String? =
 
 private fun offerName(offer: GigBidDto): String = offer.bidderIdentity()?.resolvedDisplayName() ?: "Someone nearby"
 
-/** "New here · 0.4 mi away", or "★ 4.8 (3) · 12 finished tasks · 0.4 mi away". */
 private fun offerFacts(
     offer: GigBidDto,
     ranking: GigOfferRanking?,
-): String {
-    val finished = ranking?.gigsCompleted ?: offer.bidderIdentity()?.gigsCompleted ?: 0
-    val rating = ranking?.averageRating ?: offer.bidderIdentity()?.averageRating
-    val reviews = ranking?.reviewCount ?: offer.bidderIdentity()?.reviewCount ?: 0
-    val record =
-        if (offer.bidderIsNew == true || finished <= 0) {
-            listOf("New here")
-        } else {
-            listOfNotNull(
-                rating?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "★ %.1f (%d)", it, reviews) },
-                "$finished finished ${if (finished == 1) "task" else "tasks"}",
-            )
-        }
+): String? {
     val distance = offer.bidderDistanceMiles?.let { "${it.roundToInt()} mi away" }
-    return (record + listOfNotNull(distance)).joinToString(" · ")
+    val facts = listOfNotNull(offer.offerHistory(ranking), distance)
+    return facts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 @Composable
@@ -174,12 +164,14 @@ private fun OfferRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = offerName(offer), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
                 if (offer.bidderVerifiedHome == true) VerifiedHome()
-                Text(
-                    text = offerFacts(offer, ranking),
-                    fontSize = 12.sp,
-                    color = PantopusColors.appTextSecondary,
-                    modifier = Modifier.testTag("$tag.helper"),
-                )
+                offerFacts(offer, ranking)?.let { facts ->
+                    Text(
+                        text = facts,
+                        fontSize = 12.sp,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.testTag("$tag.helper"),
+                    )
+                }
             }
         }
         Text(
@@ -191,6 +183,8 @@ private fun OfferRow(
         )
         DealBadge(offer.badge)
         offer.message?.takeIf { it.isNotBlank() }?.let { Text(text = it, fontSize = 13.sp, color = PantopusColors.appTextSecondary) }
+        // The badge says that it is being booked, and there is nothing to tap.
+        if (offer.beingBooked == true) return@PriceCard
         when (offer.status?.lowercase(Locale.US)) {
             "accepted" ->
                 if (offer.badge == null) {
@@ -294,6 +288,8 @@ internal fun GigMyOfferPanel(
                         },
                     )
                 }
+            }
+            if ((open && viewModel.viewerCanEditBid()) || viewModel.viewerIsBeingBooked()) {
                 BidActionButton(
                     label = "Withdraw offer",
                     prominent = false,

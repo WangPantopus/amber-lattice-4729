@@ -89,13 +89,16 @@ function suggestion(businessId, value, { mailOn, monthly }) {
 /** Coupons used in the window, and the offer that is running now. */
 async function mailOf(businessId, w) {
   const [used, running] = await Promise.all([
-    supabaseAdmin.from('OfferRedemption').select('id, AdCampaign!inner(business_user_id)', { count: 'exact', head: true })
-      .eq('AdCampaign.business_user_id', businessId).eq('status', 'redeemed').gte('redeemed_at', w.from).lt('redeemed_at', w.to),
+    supabaseAdmin.rpc('business_mail_coupon_count', { p_business_user_id: businessId, p_from: w.from, p_to: w.to }),
     supabaseAdmin.from('AdCampaign').select('name').eq('business_user_id', businessId).eq('status', 'active').neq('audience_mode', 'own_customers')
       .order('starts_at', { ascending: false }).limit(1),
   ]);
+  // During a rolling upgrade the earlier database cannot separate expired,
+  // fully refunded coupons. Leave Mail out of this letter until it can.
+  if (used.error?.code === 'PGRST202') return null;
   if (used.error || running.error) throw new Error((used.error || running.error).message);
-  return { used: used.count || 0, running: running.data?.[0]?.name || null };
+  if (!Number.isSafeInteger(used.data) || used.data < 0) throw new Error('Coupon count unavailable');
+  return { used: used.data, running: running.data?.[0]?.name || null };
 }
 
 /** The letter for one business and window: { subject, content, summary, key_facts, actions }, or null when there is nothing to say. */
@@ -127,12 +130,17 @@ function letterOf({ businessId, name, value, mail, monthly, mailOn }) {
   };
 }
 
-/** Writes one business's letter if one is due today where it is. Answers 'sent', 'made' (before), 'quiet' or 'not_due'. */
+/**
+ * Writes one business's letter if one is due today where it is. Answers 'sent', 'made' (before), 'quiet', 'not_due' or 'paused':
+ * none is written while the business has paused Pantopus's help (ai/businessPause.js), nor later for a day that it was paused on.
+ */
 async function writeFor(businessId, kind, now = new Date()) {
   const insights = require('./index');
   const zone = await insights.timezoneOf(businessId);
   const w = windowOf(kind, zone, now);
   if (!w) return 'not_due';
+  const { missedByPause } = require('../ai/businessPause');
+  if (await missedByPause(businessId, w.to)) return 'paused';
   if (!(await insights.v2On(businessId))) return 'not_due';
   const letters = require('../pantopusLetters');
   const key = `owner-letter:${businessId}:${kind}:${w.dates[0]}`;
@@ -148,6 +156,8 @@ async function writeFor(businessId, kind, now = new Date()) {
   if (error) throw new Error(error.message);
   const letter = letterOf({ businessId, name: String(user?.name || user?.username || 'your business').slice(0, 80), value: { ...value, ...value.cards }, mail, monthly: kind === 'monthly', mailOn });
   if (!letter) return 'quiet';
+  // Counting took a moment.
+  if (await missedByPause(businessId, w.to)) return 'paused';
   const made = await letters.sendSafe(key, { recipient_user_id: ownerId, ...letter });
   if (!made) throw new Error('the letter couldn’t be stored');
   return made.created ? 'sent' : 'made';
@@ -159,7 +169,7 @@ async function writeDue(now = new Date()) {
   const { data, error } = await supabaseAdmin.rpc('business_owner_letters_due', { p_since: new Date(now.getTime() - 33 * 86_400_000).toISOString() });
   if (error) throw new Error(error.message);
   const list = Array.isArray(data) ? data : [];
-  const out = { sent: 0, made: 0, quiet: 0, not_due: 0, failed: 0 };
+  const out = { sent: 0, made: 0, quiet: 0, not_due: 0, paused: 0, failed: 0 };
   const next = async () => {
     for (let row = list.shift(); row; row = list.shift()) {
       try { out[await writeFor(row.business_user_id, row.owner_letter, now)] += 1; } catch (err) {

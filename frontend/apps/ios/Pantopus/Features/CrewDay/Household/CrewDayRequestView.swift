@@ -12,6 +12,8 @@ struct CrewDayRequestView: View {
     @State private var model: CrewDayRequestModel
     @State private var asksToEnd = false
     @State private var isChanging = false
+    /// The ended reservation whose note was closed: it stays closed.
+    @AppStorage("crewDay.closedReservation") private var closedReservation = ""
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
 
@@ -60,12 +62,19 @@ struct CrewDayRequestView: View {
                 .scaledFont(24, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            CrewDayWords(text: "\(request.streetLabel). Interested, not booked.", isQuiet: true)
+            // Where a day opened this home may have reserved already.
+            CrewDayWords(
+                text: request.openDays.isEmpty && !stands(request) ? "\(request.streetLabel). Interested, not booked." : request
+                    .streetLabel,
+                isQuiet: true
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .crewDaySection(.leading, 0)
-        state(request).crewDaySection(.leading, 1)
+        if let reservation = request.reservation { reserved(reservation, request.id) }
+        // While it stands the reservation says it all; the street's own words ask for a yes to a day.
+        if !stands(request) { state(request).crewDaySection(.leading, 1) }
         if let no = request.lastNo, !no.text.isEmpty {
             CrewDayPanel(identifier: "crewDay.request.lastNo") {
                 CrewDayWords(text: no.text)
@@ -82,7 +91,7 @@ struct CrewDayRequestView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .crewDaySection(.leading, 2)
         }
-        if !request.steps.isEmpty {
+        if !request.steps.isEmpty, !isWaiting(request) {
             CrewDayPanel(title: "What happened", identifier: "crewDay.steps") { CrewDayStepList(steps: request.steps) }
                 .crewDaySection(.trailing, 3)
         }
@@ -91,8 +100,79 @@ struct CrewDayRequestView: View {
     }
 
     private func state(_ request: CrewDayRequestDTO) -> some View {
-        let tone = request.offer != nil || !live(request).isEmpty ? "good" : request.status == "no_crew" ? "neutral" : "info"
-        return CrewDayStateCard(tone: tone, title: request.statusText, words: request.answerNote ?? "", deadline: request.endsText)
+        let isGood = request.offer != nil || !live(request).isEmpty || !request.openDays.isEmpty
+        let said = pooled(request) ?? (request.statusText, request.answerNote ?? "")
+        return CrewDayStateCard(
+            tone: isGood ? "good" : request.status == "no_crew" ? "neutral" : "info",
+            title: said.title,
+            words: said.words,
+            deadline: request.endsText
+        )
+    }
+
+    /// Where the street shares its offers: this home's visit first, then a day that opened, then what it can say.
+    private func pooled(_ request: CrewDayRequestDTO) -> (title: String, words: String)? {
+        guard request.pool != nil else { return nil }
+        let days = request.openDays
+        if let visit = days.first(where: { $0.openDay?.bookingId != nil }) {
+            return ("You've reserved", "\(visit.crew?.name ?? "The crew"), \(visit.dateText). Your visit has its own page.")
+        }
+        if let day = days.first {
+            return (
+                days.count == 1 ? "\(day.crew?.name ?? "A crew") opened \(day.dateText)" : "\(days.count) days are open",
+                "Check the work and the total, and reserve if you like."
+            )
+        }
+        guard request.offers.contains(where: { $0.can?.works == true }) else { return nil }
+        return (request.statusText, "Say which days work for you, as many as you like.")
+    }
+
+    private func isWaiting(_ request: CrewDayRequestDTO) -> Bool {
+        request.reservation?.isWaiting == true
+    }
+
+    /// Reserved, with a visit by now or without.
+    private func stands(_ request: CrewDayRequestDTO) -> Bool {
+        (request.reservation?.status ?? "ended") != "ended"
+    }
+
+    @ViewBuilder
+    private func reserved(_ reservation: CrewDayRequestDTO.Reservation, _ requestId: String) -> some View {
+        if reservation.status != "ended" {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let last = model.mine?.lastText, !last.isEmpty { CrewDayQuietLine(icon: .info, text: last) }
+                CrewDayStateCard(tone: reservation.bookingId == nil ? "info" : "good", title: reservation.title, words: reservation.text) {
+                    if let visit = reservation.bookingId {
+                        PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                            .accessibilityIdentifier("crewDay.request.visit")
+                    } else {
+                        GhostButton(title: "See your reservation") { open(.crewDay(.reservation(requestId: requestId))) }
+                            .accessibilityIdentifier("crewDay.request.reservation")
+                    }
+                }
+            }
+            .crewDaySection(.leading, 1)
+        } else if reservation.id != closedReservation {
+            CrewDayPanel(identifier: "crewDay.request.reservationEnded") {
+                HStack(alignment: .top, spacing: Spacing.s3) {
+                    VStack(alignment: .leading, spacing: Spacing.s1) {
+                        Text(reservation.title)
+                            .scaledFont(15, weight: .semibold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let text = reservation.text, !text.isEmpty { CrewDayWords(text: text, isQuiet: true) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { closedReservation = reservation.id } label: {
+                        Icon(.x, size: 16, color: Theme.Color.appTextSecondary).hitArea().pointerHighlight()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("crewDay.request.reservationEnded.close")
+                }
+            }
+            .crewDaySection(.leading, 1)
+        }
     }
 
     private func live(_ request: CrewDayRequestDTO) -> [CrewDayProposalDTO] {
@@ -105,12 +185,31 @@ struct CrewDayRequestView: View {
         let live = live(request)
         VStack(spacing: Spacing.s3) {
             CrewDayProblemNote(text: model.problem)
-            if let day = request.offer {
+            if let visit = request.offer?.bookingId {
+                // Reserved on the day that opened: the page leads to the visit, not to a price.
+                PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                    .accessibilityIdentifier("crewDay.request.visit")
+            } else if let day = request.offer {
                 PrimaryButton(title: "Check my price") { open(.crewDay(.invitation(code: day.code, via: .request))) }
                     .accessibilityIdentifier("crewDay.request.price")
-            } else if !request.offers.isEmpty {
-                PrimaryButton(title: offersTitle(live.count)) { open(.crewDay(.offers(requestId: request.id))) }
+            } else if isWaiting(request) {
+                if !model.offers(of: request).isEmpty {
+                    GhostButton(title: "Other offers on your street") { open(.crewDay(.offers(requestId: request.id))) }
+                        .accessibilityIdentifier("crewDay.request.offers")
+                }
+            } else if let visit = request.reservedVisit {
+                // The reservation's own card leads there already.
+                if request.reservation?.bookingId != visit {
+                    PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
+                        .accessibilityIdentifier("crewDay.request.visit")
+                }
+                GhostButton(title: "See the days on your street") { open(.crewDay(.offers(requestId: request.id))) }
                     .accessibilityIdentifier("crewDay.request.offers")
+            } else if !request.offers.isEmpty {
+                PrimaryButton(title: request.openDaysTitle ?? offersTitle(live.count)) {
+                    open(.crewDay(.offers(requestId: request.id)))
+                }
+                .accessibilityIdentifier("crewDay.request.offers")
             }
             if request.can?.stillRight == true {
                 PrimaryButton(title: "It's still right", isLoading: model.busy == "still_right") {
@@ -170,7 +269,12 @@ struct CrewDayRequestView: View {
     private func end(_ request: CrewDayRequestDTO) -> some View {
         let leaves = request.can?.leave == true
         let waits = request.status == "requested"
-        if leaves || request.can?.withdraw == true || (request.status == "no_crew" && !request.joined) {
+        if isWaiting(request), leaves || request.can?.withdraw == true {
+            CrewDayWords(
+                text: "To \(leaves ? "leave this" : "take back your request"), leave your reservation first.",
+                isQuiet: true
+            )
+        } else if leaves || request.can?.withdraw == true || (request.status == "no_crew" && !request.joined) {
             CrewDayQuietButton(
                 title: leaves ? "Leave this" : waits ? "Withdraw my request" : "Remove it from my list",
                 isBusy: model.busy == "end"

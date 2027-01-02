@@ -341,6 +341,7 @@ struct AIActionCardView: View {
         case "plan_requests": ("Requests", .users)
         case "plan_message": ("Message", .messageCircle)
         case "post_reply", "post_solve": ("Post", .messageSquare)
+        case "review_reply": ("Reply to a review", .messageSquare)
         case "home_task": ("Task", .checkCircle)
         case "home_task_update": ("Task update", .checkCheck)
         case "home_system": ("Home system", .wrench)
@@ -415,10 +416,12 @@ struct AILinkButtons: View {
     let links: [ChatAILink]
     var onVerifyIdentity: (@MainActor () -> Void)?
     @Environment(\.openPantopusLink) private var openLink
+    @Environment(\.openURL) private var openURL
 
     private struct Openable: Identifiable {
         let link: ChatAILink
         let url: URL
+        let opensWeb: Bool
 
         var id: String {
             link.id
@@ -427,7 +430,12 @@ struct AILinkButtons: View {
 
     private var openable: [Openable] {
         links.compactMap { link in
-            link.asksIdentity ? nil : PantopusLinkOpener.url(link.url).map { Openable(link: link, url: $0) }
+            guard !link.asksIdentity else { return nil }
+            let opensWeb = link.url == "pantopus://pickup"
+            let url = opensWeb
+                ? URL(string: InviteLinks.publicPageURLString(path: "/pickup"))
+                : PantopusLinkOpener.url(link.url)
+            return url.map { Openable(link: link, url: $0, opensWeb: opensWeb) }
         }
     }
 
@@ -446,7 +454,13 @@ struct AILinkButtons: View {
                     .accessibilityIdentifier("chatAIVerifyIdentity")
                 }
                 ForEach(openable) { item in
-                    Button { openLink(item.url) } label: {
+                    Button {
+                        if item.opensWeb {
+                            openURL(item.url)
+                        } else {
+                            openLink(item.url)
+                        }
+                    } label: {
                         capsule(item.link.label, icon: .arrowRight)
                     }
                     .buttonStyle(.plain)

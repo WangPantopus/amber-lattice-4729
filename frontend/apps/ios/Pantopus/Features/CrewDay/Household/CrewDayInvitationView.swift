@@ -40,6 +40,7 @@ struct CrewDayInvitationView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.invitation")
+        .opensCrewDayAsk()
     }
 
     private func opened(_ visit: CrewDayVisitDTO) {
@@ -61,11 +62,15 @@ struct CrewDayInvitationView: View {
                     .accessibilityAddTraits(.isHeader)
                 CrewDayWhen(text: "\(offer.dateText), \(offer.windowText)")
             }
-            if let price = offer.priceFrom, let cents = price.priceCents {
+            // A home with its visit reads its own price there, which needn't be the one a new home sees.
+            if day.viewer?.reserved != true, let price = offer.priceFrom, let cents = price.priceCents {
                 self.price(price, cents, offer: offer)
                 if day.availability == "open" {
                     CrewDayBothWays(compare: price.compare, of: offer.priceOptions.count > 1 ? price.label : nil)
                 }
+            }
+            if day.availability == "open", day.viewer?.reserved != true, day.paidRoutes?.closedText == nil, let credit = day.credit {
+                CrewDayCreditNotice(credit: credit)
             }
             if let today = day.today {
                 CrewDayWords(text: today.untilText)
@@ -179,6 +184,10 @@ struct CrewDayInvitationView: View {
                 }
                 .accessibilityIdentifier("crewDay.invitation.otherDay")
             }
+            // A home with a visit asks there.
+            if !isCrew, mine == nil, day.viewer?.mayAsk == true {
+                CrewDayAskLine(dayId: offer.id, question: "What do I get, and until when?")
+            }
             CrewDayBeside(alignment: .center) {
                 if !isCrew, mine == nil, !["cancelled", "fell_through"].contains(day.availability) {
                     CrewDayIconButton(title: "Ask the crew", icon: .messageCircle) { model.open(.ask) }
@@ -195,7 +204,8 @@ struct CrewDayInvitationView: View {
                 "Get your own price. Your address stays between you, the crew and Pantopus.",
                 joins
                     ? "Join with a card. It's held right away, not charged, and only then you have a visit."
-                    : "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
+                    : offer.holdText.map { "Reserve with a card. \($0) A hold isn't a charge." }
+                    ?? "Reserve with a card. It's held 24 to 48 hours before the visit, not charged.",
                 "Look at the photos after the work. You're charged when you say it looks good, or a day later if nothing's wrong."
             ].enumerated()), id: \.offset) { index, words in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
@@ -256,7 +266,7 @@ private struct CrewDayPriceSheet: View {
         self.day = day
         self.model = model
         self.onDone = onDone
-        _details = State(initialValue: CrewDayHomeDetailsModel(offer: day.offer, today: day.today))
+        _details = State(initialValue: CrewDayHomeDetailsModel(offer: day.offer, today: day.today, packages: day.packages))
     }
 
     /// A price comes of it, not a place in line.
@@ -265,8 +275,8 @@ private struct CrewDayPriceSheet: View {
     }
 
     private var button: String {
-        if !isOpen { return "Join the waitlist" }
-        return details.answer?.priceCents == nil && details.answer?.inArea == true && !details.optionId.isEmpty
+        if !isOpen || details.selectedOption?.open == false { return "Join the waitlist" }
+        return details.priced != nil && details.priced?.priceCents == nil
             ? "Request my quote" : "Continue"
     }
 
@@ -274,7 +284,7 @@ private struct CrewDayPriceSheet: View {
         CrewDaySheet(
             title: isOpen ? "Check my price" : "Join the waitlist",
             line: "\(day.offer.title), \(day.offer.dateText)",
-            holdsWork: !details.optionId.isEmpty || !details.typed.isEmpty,
+            holdsWork: !details.optionId.isEmpty || !details.typed.isEmpty || !details.answers.said.isEmpty || !details.note.isEmpty,
             isBusy: model.isSending,
             detents: [.large],
             onClose: model.close

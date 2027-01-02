@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.PayInvoiceResponse
 import app.pantopus.android.data.api.models.dispatch.ApproveDispatchRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchCancelReason
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchQuoteDto
 import app.pantopus.android.data.api.models.dispatch.PaymentSheetDto
@@ -381,7 +382,7 @@ class DispatchViewModel
         // ─── The requester: done, something's wrong, cancel ──────────────
 
         fun confirm() =
-            simple(BUSY_CONFIRM, "Couldn't confirm it. Try again.", "Thanks. It's saved to your home's record.") {
+            simple(BUSY_CONFIRM, "Couldn't confirm it. Try again.", "Work confirmed.") {
                 repo.confirm(dispatchId)
             }
 
@@ -391,9 +392,9 @@ class DispatchViewModel
                 repo.attention(dispatchId, actingBusinessId.takeIf { isBusiness })
             }
 
-        fun cancel() {
+        fun cancel(reason: DispatchCancelReason? = null) {
             act(BUSY_CANCEL) {
-                when (val result = repo.cancel(dispatchId, actingBusinessId.takeIf { isBusiness })) {
+                when (val result = repo.cancel(dispatchId, actingBusinessId.takeIf { isBusiness }, reason)) {
                     is NetworkResult.Success -> {
                         result.data?.let { shown -> _ui.update { it.copy(dispatch = shown) } }
                         notice("Request cancelled.")

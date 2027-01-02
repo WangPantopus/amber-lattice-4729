@@ -50,7 +50,9 @@ import app.pantopus.android.data.api.net.PlansBizInterceptor
 import app.pantopus.android.data.api.net.ProfilePartsInterceptor
 import app.pantopus.android.data.api.net.RetryInterceptor
 import app.pantopus.android.data.api.net.SafeHttpLoggingInterceptor
+import app.pantopus.android.data.api.net.ShownMarksInterceptor
 import app.pantopus.android.data.api.net.UtcTimestampInterceptor
+import app.pantopus.android.data.api.net.WriteResendGuard
 import app.pantopus.android.data.api.services.AccountDeletionApi
 import app.pantopus.android.data.api.services.AdminApi
 import app.pantopus.android.data.api.services.AroundYouApi
@@ -114,6 +116,7 @@ import app.pantopus.android.data.api.services.HubApi
 import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
 import app.pantopus.android.data.api.services.ListingOffersApi
+import app.pantopus.android.data.api.services.ListingTradesApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
@@ -226,6 +229,8 @@ internal const val PUBLIC_SCHEDULING = "publicScheduling"
 @InstallIn(SingletonComponent::class)
 @Suppress("TooManyFunctions")
 object NetworkModule {
+    // One line for each adapter.
+    @Suppress("LongMethod")
     @Provides
     @Singleton
     fun provideMoshi(): Moshi =
@@ -253,6 +258,8 @@ object NetworkModule {
             .add(app.pantopus.android.data.api.models.homes.UpdateMaintenanceRequestJsonAdapter())
             // A post edit's cleared event end goes out as explicit JSON null.
             .add(app.pantopus.android.data.api.models.posts.PostUpdateRequestJsonAdapter())
+            // The booking a change was decided on: nobody having it goes out as explicit JSON null.
+            .add(app.pantopus.android.data.api.models.scheduling.ReviewedBookingJsonAdapter())
             // My posts' replies: each post read as a row and as the feed's post its Pulse card draws.
             .add(app.pantopus.android.data.api.models.posts.FeedFormPostsAdapterFactory)
             // How neighbors see you: "no photo" goes out as explicit JSON null.
@@ -385,6 +392,8 @@ object NetworkModule {
             .addInterceptor(ProfilePartsInterceptor(apiOrigin))
             // An order, bill, booking or letter changed on this phone: the lists that name it are read again.
             .addInterceptor(OwnChangesInterceptor(apiOrigin, screenStore))
+            // The server's word that it showed this person a shop, for an order there.
+            .addInterceptor(ShownMarksInterceptor(apiOrigin))
             // X-Client-Platform + X-Device-Id on every API request (both clients).
             // This client also loads Coil images; other hosts get neither header nor the bearer.
             .addInterceptor(deviceIdentityInterceptor)
@@ -393,6 +402,8 @@ object NetworkModule {
             .addNetworkInterceptor(authInterceptor.dispatchGuardInterceptor())
             // Per network attempt: OkHttp's own re-send of a DPoP call gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
+            // Per network attempt: OkHttp never re-sends a write that may have arrived.
+            .addNetworkInterceptor(WriteResendGuard())
             // Bearer (API origin only) + pre-flight refresh when the access token is about to expire.
             .addInterceptor(authInterceptor)
             // 403 STEP_UP_REQUIRED -> step-up UI -> retry once with X-Step-Up.
@@ -444,7 +455,8 @@ object NetworkModule {
             .addInterceptor(deviceIdentityInterceptor)
             // Per network attempt, first: a redirect hop for another host carries no proof, bearer or device id.
             .addNetworkInterceptor(ApiOriginHeaderGuard(ApiOrigin()))
-            // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof.
+            // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof. No [WriteResendGuard] here: asked
+            // again at once, the server repeats a rotated token; asked later with the old one, it ends the session.
             .addNetworkInterceptor(dpopReplayGuard)
             .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -478,6 +490,7 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(platformHeader)
+            .addNetworkInterceptor(WriteResendGuard())
             .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .addInterceptor(SentryOkHttpInterceptor(app.pantopus.android.data.observability.scrubbedHttpSpan))
@@ -942,6 +955,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideListingOffersApi(retrofit: Retrofit): ListingOffersApi = retrofit.create(ListingOffersApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideListingTradesApi(retrofit: Retrofit): ListingTradesApi = retrofit.create(ListingTradesApi::class.java)
 
     @Provides
     @Singleton

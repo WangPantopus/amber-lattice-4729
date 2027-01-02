@@ -10,6 +10,17 @@ import EventKit
 import EventKitUI
 import SwiftUI
 
+extension CrewDayVisitModel.Sheet {
+    /// What it asks about is gone from the visit.
+    func isAnswered(in visit: CrewDayVisitDTO) -> Bool {
+        switch self {
+        case .reserve: !visit.canReserve
+        case .dates, .dropDates: visit.proposal == nil
+        default: false
+        }
+    }
+}
+
 struct CrewDayVisitSheet: View {
     let sheet: CrewDayVisitModel.Sheet
     let visit: CrewDayVisitDTO
@@ -21,7 +32,7 @@ struct CrewDayVisitSheet: View {
             if let quote = visit.quote {
                 CrewDayReserveSheet(visit: visit, quote: quote, model: model)
                     // A tick is for the price and the words it was given to: either one changed asks again.
-                    .id("\(quote.no) \(quote.consentText)")
+                    .id(visit.reservationTerms)
             }
         case .card: CrewDayCardSheet(visit: visit, model: model)
         case .details: CrewDayDetailsSheet(visit: visit, model: model)
@@ -39,7 +50,7 @@ struct CrewDayVisitSheet: View {
                 CrewDayLeaveSheet(
                     visit: visit,
                     model: model,
-                    leaves: CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: "cancel")
+                    leaves: CrewDayEndpoints.newDate(visit: visit.id, .init(proposalId: proposal.id, choice: "cancel"))
                 )
             }
         case .anotherDay:
@@ -104,7 +115,11 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var terms: some View {
-        CrewDayPanel(identifier: "crewDay.review") { CrewDayRows(rows: rows) }
+        CrewDayPackageCard(package: visit.package)
+        CrewDayPanel(identifier: "crewDay.review") {
+            CrewDayRows(rows: rows)
+            if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
+        }
         if let scope = quote.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         CrewDayChecks(items: visit.day.included)
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -135,6 +150,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var payment: some View {
+        if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
         if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
@@ -151,7 +167,7 @@ private struct CrewDayReserveSheet: View {
             consent: agrees ? nil : Self.consent
         ) {
             pressed = true
-            if agrees { await model.reserve(quote, mayArrange: isReviewing ? mayArrange : nil) }
+            if agrees { await model.reserve(visit.reservationTerms, mayArrange: isReviewing ? mayArrange : nil) }
         }
     }
 
@@ -188,36 +204,6 @@ private struct CrewDayReserveButton: View {
             if let consent { showAtTop(consent) }
         }
         .accessibilityIdentifier("crewDay.reserve")
-    }
-}
-
-/// Another card, tried at once for whatever the last one failed.
-private struct CrewDayCardSheet: View {
-    let visit: CrewDayVisitDTO
-    let model: CrewDayVisitModel
-
-    private var isDue: Bool {
-        visit.status == "payment_failed"
-    }
-
-    private var total: String? {
-        // What is due where a payment waits: extras that are paid already aren't in it.
-        (visit.pay?.totalCents ?? visit.agreement?.totalCents ?? visit.quote?.totalCents).map(CrewDayMoney.text)
-    }
-
-    var body: some View {
-        CrewDaySheet(
-            title: isDue ? "Pay with another card" : visit.isAskingCard ? "Try another card" : "Update your card",
-            line: visit.agreement?.cardChangeText,
-            isBusy: model.card.isWorking,
-            onClose: model.close
-        ) {
-            CrewDayProblemNote(text: model.card.problem)
-            PrimaryButton(title: isDue ? "Pay \(total ?? "")" : "Choose a card", isLoading: model.card.isWorking) {
-                await model.changeCard()
-            }
-            .accessibilityIdentifier("crewDay.card.choose")
-        }
     }
 }
 
@@ -323,18 +309,28 @@ private struct CrewDayPickDateSheet: View {
                     CrewDayChoice(title: day.dateText, detail: day.windowText, isOn: choice == day.date) { choice = day.date }
                 }
             }
-            if let card = proposal.cardText, !card.isEmpty { CrewDayQuietLine(icon: .creditCard, text: card) }
-            CrewDayProblemNote(text: model.problem)
-            PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
-                await model.run(
-                    "dates",
-                    CrewDayEndpoints.newDate(visit: visit.id, proposalId: proposal.id, choice: choice),
-                    done: "New date saved at the same price."
-                )
-            }
-            .accessibilityIdentifier("crewDay.dates.book")
             CrewDayQuietButton(title: "None of these, cancel free", isBusy: model.busy == "cancel_dates") {
                 model.step(for: "cancel_dates")?()
+            }
+        } dock: {
+            // The sentence can be long: its button stays in sight.
+            let terms = visit.yes?.newDate?[choice]
+            CrewDayDateTerms(text: terms?.text ?? proposal.cardText, model: model) {
+                PrimaryButton(title: "Book this date", isLoading: model.busy == "dates", isEnabled: !choice.isEmpty) {
+                    await model.run(
+                        "dates",
+                        CrewDayEndpoints.newDate(visit: visit.id, .init(proposalId: proposal.id, choice: choice, yes: CrewDayYes(terms))),
+                        done: "New date saved at the same price."
+                    )
+                }
+                .accessibilityIdentifier("crewDay.dates.book")
+            }
+            if !model.otherDays.isEmpty {
+                GhostButton(title: "See \(visit.day.crew?.name ?? "the crew")'s other days", isEnabled: model.isFree) {
+                    model.close()
+                    model.moving.led += 1
+                }
+                .accessibilityIdentifier("crewDay.dates.instead")
             }
         }
     }
@@ -392,7 +388,7 @@ private struct CrewDayReportSheet: View {
         CrewDaySheet(
             title: isStopped ? "Add a note or photo" : adds ? "Add to your report" : "What's wrong?",
             line: line,
-            holdsWork: !words.isEmpty || !tray.photos.isEmpty,
+            holdsWork: !words.isEmpty || !tray.isEmpty,
             isBusy: model.busy != nil,
             detents: [.large],
             onClose: model.close
@@ -441,8 +437,8 @@ private struct CrewDayLeaveSheet: View {
             onClose: model.close
         ) {
             CrewDayWords(text: reserved
-                ? "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
-                : "You pay nothing. You can ask again while booking is open.")
+                ? "Canceling is free. Your spot is released, any hold still on your card is let go, and nobody else's price changes."
+                : "Closing it is free. You can ask again while booking is open.")
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: reserved ? "Yes, cancel free" : "Yes, close it", isLoading: model.busy == "leave") {
                 await model.run("leave", leaves)

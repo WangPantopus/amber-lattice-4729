@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from '@/components/ui/toast-store';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
+import { isRefusal } from '@/lib/optionalRead';
 import type {
   BusinessUser,
   BusinessProfile,
@@ -49,6 +50,7 @@ export interface UseBusinessDataReturn {
   /** How it takes orders (Wave D), and how many wait for an answer; null from an older server. */
   commerceSettings: CommerceSettings | null;
   pendingOrders: number | null;
+  pickupWaiting: BusinessDashboardResponse['pickup_waiting'];
   tableRequests: BusinessDashboardResponse['table_requests'];
   crewDayRequests: BusinessDashboardResponse['crew_day_requests'];
   refundAsks: BusinessDashboardResponse['refund_asks'];
@@ -58,6 +60,8 @@ export interface UseBusinessDataReturn {
   error: string;
   refresh: () => Promise<void>;
 }
+
+const NO_ACCESS: BusinessAccess = { hasAccess: false, isOwner: false, role_base: null, permissions: [] };
 
 export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const router = useRouter();
@@ -72,17 +76,22 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [catalog, setCatalog] = useState<Record<string, any>[]>([]);
   const [catalogTotal, setCatalogTotal] = useState<number | undefined>(undefined);
   const [pages, setPages] = useState<Record<string, any>[]>([]);
-  const [access, setAccess] = useState<BusinessAccess>({ hasAccess: false, isOwner: false, role_base: null, permissions: [] });
+  const [access, setAccess] = useState<BusinessAccess>(NO_ACCESS);
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
   const [foundingOffer, setFoundingOffer] = useState<FoundingOfferStatus | null>(null);
   const [features, setFeatures] = useState<BusinessDashboardResponse['features'] | null>(null);
   const [commerceSettings, setCommerceSettings] = useState<CommerceSettings | null>(null);
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
+  const [pickupWaiting, setPickupWaiting] = useState<BusinessDashboardResponse['pickup_waiting']>(null);
   const [tableRequests, setTableRequests] = useState<BusinessDashboardResponse['table_requests']>(null);
   const [crewDayRequests, setCrewDayRequests] = useState<BusinessDashboardResponse['crew_day_requests']>(null);
   const [refundAsks, setRefundAsks] = useState<BusinessDashboardResponse['refund_asks']>(null);
   const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
+  // The menu around the page asks for this person's access again when they come back to the tab. The page follows that
+  // answer, without a read of its own: somebody taken off the team keeps nothing of the business in front of them.
+  const seat = useQuery({ ...businessAccessQuery(businessId), enabled: false });
+  const refused = seat.isError && isRefusal(seat.error);
   // The business already on screen. Reading it again after a change stays in the background: the page used to give way to
   // "Loading business…" each time, and whoever was working down a long list lost their search and their place.
   const shown = useRef<string | null>(null);
@@ -95,6 +104,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     if (!quiet) {
       setLoading(true);
       setFoundingOffer(null);
+      setPickupWaiting(null);
     }
     setError('');
     try {
@@ -119,6 +129,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setFeatures(res.features || null);
       setCommerceSettings(res.commerce_settings || null);
       setPendingOrders(res.pending_orders_count ?? null);
+      setPickupWaiting(res.pickup_waiting ?? null);
       setTableRequests(res.table_requests ?? null);
       setCrewDayRequests(res.crew_day_requests ?? null);
       setRefundAsks(res.refund_asks ?? null);
@@ -132,6 +143,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       }
     } catch (e: unknown) {
       if (!current()) return;
+      setPickupWaiting(null);
       const msg = e instanceof Error ? e.message : 'Failed to load dashboard';
       const status = (e as { statusCode?: number } | null)?.statusCode;
       // What is on screen stays when only the reading again failed; someone who lost access sees that at once.
@@ -159,18 +171,19 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     catalog,
     catalogTotal,
     pages,
-    access,
+    access: refused ? NO_ACCESS : access.hasAccess && seat.data ? seat.data : access,
     onboarding,
     foundingOffer,
     features,
     commerceSettings,
     pendingOrders,
+    pickupWaiting,
     tableRequests,
     crewDayRequests,
     refundAsks,
     posConnections,
     loading,
-    error,
+    error: error || (refused ? seat.error?.message || 'No access to this business' : ''),
     refresh,
   };
 }

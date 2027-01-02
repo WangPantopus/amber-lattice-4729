@@ -40,6 +40,7 @@ import LogisticsModule, { type LogisticsData } from '@/components/gig-v2-create/
 import ProServicesModule, { isProCategory, type ProServicesData } from '@/components/gig-v2-create/ProServicesModule';
 import RemoteModule, { type RemoteData } from '@/components/gig-v2-create/RemoteModule';
 import UrgentModule, { type UrgentData } from '@/components/gig-v2-create/UrgentModule';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 
 // ─── Constants ───────────────────────────────────────────────────────
 
@@ -61,6 +62,7 @@ function UndoToast({
   isCurrent,
   onUndone,
   stay = false,
+  next = null,
 }: {
   gig: MagicPostResponse['gig'];
   sentAt: number;
@@ -69,6 +71,8 @@ function UndoToast({
   onUndone: () => void;
   /** Something here still waits for the poster: the task doesn't open by itself. */
   stay?: boolean;
+  /** Opens in the place of the task, once "Undo" is over. */
+  next?: string | null;
 }) {
   const router = useRouter();
   const gigId = gig.id;
@@ -82,9 +86,9 @@ function UndoToast({
 
   useEffect(() => {
     if (phase !== 'notifying' || stay) return;
-    const t = setTimeout(() => router.push(`/app/gigs-v2/${gigId}`), 2000);
+    const t = setTimeout(() => router.push(next ?? `/app/gigs-v2/${gigId}`), 2000);
     return () => clearTimeout(t);
-  }, [phase, gigId, router, stay]);
+  }, [phase, gigId, router, stay, next]);
 
   return (
     <>
@@ -523,6 +527,7 @@ function QuickComposerContent() {
           isCurrent={session.isCurrent}
           onUndone={handleUndone}
           stay={starting?.state === 'failed' || starting?.state === 'working'}
+          next={starting?.gigId === postResult.gig.id ? starting.next : null}
         />
       </div>
     );
@@ -759,6 +764,8 @@ function QuickComposerContent() {
                   {postError}
                 </div>
               )}
+
+              {!scope && <BusinessesMayAnswer />}
 
               {/* CTAs */}
               {scope ? (

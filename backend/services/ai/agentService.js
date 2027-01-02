@@ -45,10 +45,12 @@ const { actionCardDefinitions, playdateCardDefinitions, PLAN_CARD_TOOLS, draftPl
 const {
   appGuide, buttonRule, buttonLink, needsDefaultHome, replyWithoutButtons, splitButtonLines, VERIFY_LINK, VERIFIED_SCREEN_URLS,
 } = require('./appGuide');
-const { homesOf } = require('./assistantKit');
+const { homesOf, isUuid } = require('./assistantKit');
 const { screenContextText, screenName } = require('./screenContext');
-const { checkChatBudget } = require('./assistantBudget');
+const { checkChatBudget, reserveBusinessTurn } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
+const businessAsk = require('./businessAsk');
+const reviewReply = require('./reviewReply');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
@@ -62,7 +64,7 @@ const { CHAT_TOOL_NAMES } = require('./readToolsChats');
 const { MOMENT_TOOL_NAMES } = require('./readToolsMoments');
 const { AROUND_TOOL_NAMES } = require('./readToolsAround');
 const { homeNameFor } = require('../../utils/homeMailAccess');
-const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, careLineLeftOut } = require('./readToolsIdeas');
+const { IDEA_TOOL_NAMES, ORDER_TOOL_NAME, currentOrderCard, careLineLeftOut } = require('./readToolsIdeas');
 const { ordersOn } = require('../ideas/orders');
 const { COMPOSE_TOOL_NAMES, COMPOSE_DRAFT_TYPES, composeToolOffered, cardsOn } = require('./composeDrafts');
 const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
@@ -141,6 +143,7 @@ function launchScopedChatTools({
       // One good idea for right now follows the person's `finding_things` switch.
       // One order to look at is another switch's, `suggest_orders`, beside it.
       if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
+      if (tool.name === 'my_shop_orders') return identity && links && ideas && orders;
       if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
@@ -178,7 +181,7 @@ function withoutGiftFunds(tool) {
 function launchScopedChatInstructions({
   pickupSchedule = false, actionCards = false, links = false, plans = false, playdates = false, remembers = false, checksBack = false,
   standingRules = false, sports = false, identity = false, identityAsk = false, moments = false, momentDrafts = false,
-  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false,
+  letterDrafts = false, cardDrafts = false, dispatch = false, newMenu = false, reinvented = false, cardSheet = false, askBar = false, pickupSearch = false,
   ideas = false, orders = false, deals = false, itemDeals = false, dealCards = false,
 } = {}) {
   const draftsFor = {
@@ -209,7 +212,7 @@ function launchScopedChatInstructions({
     ideas,
     orders: ideas && orders,
     ...draftsFor,
-    buttons: links ? buttonRule({ plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
+    buttons: links ? buttonRule({ pickupSearch, plansEnabled: plans, momentsEnabled: moments, memory: remembers, rules: standingRules, dispatchEnabled: dispatch, dealsEnabled: deals, itemDealsEnabled: itemDeals, cardSheet }) : '',
     guide: appGuide({
       identity, chats: chatReading(), moments, ...draftsFor, newMenu, reinvented, cardSheet, askBar, deals, itemDeals, dealCards,
       plans, playdates, sports: plans && sports, suggestions: actionCards, actionCards, links, pickupSchedule, remembers: remembers && actionCards, standingRules: standingRules && actionCards,
@@ -276,6 +279,7 @@ const TOOL_STATUS = {
   find_moments: 'Looking at Moments…',
   get_moment: 'Looking at the Moment…',
   get_wallet: 'Checking your Wallet…',
+  my_shop_orders: 'Checking your orders…',
   find_payments: 'Looking at your payments…',
   find_chats: 'Looking at your chats…',
   read_chat: 'Reading the chat…',
@@ -355,7 +359,7 @@ const SUGGESTION_TIMEOUT_MS = 25000;
 async function logRequest({
   userId, conversationId, endpoint, model, promptVersion,
   status, latencyMs, inputTokens, outputTokens,
-  toolCallsCount, schemaValid, cacheHit, errorMessage, agentRequestId,
+  toolCallsCount, schemaValid, cacheHit, errorMessage, agentRequestId, reservedId = null,
 }) {
   const row = {
     user_id: userId || null,
@@ -374,12 +378,14 @@ async function logRequest({
     // A chat turn's request (agentRecord.js), so its cost is the sum of its rows.
     ...(agentRequestId ? { agent_request_id: agentRequestId } : {}),
   };
+  // A turn that was reserved before it began (assistantBudget.js) has its row already: its end is written over it.
+  const write = () => (reservedId ? supabaseAdmin.from('AIRequestLog').update(row).eq('id', reservedId) : supabaseAdmin.from('AIRequestLog').insert(row));
   try {
-    let { error } = await supabaseAdmin.from('AIRequestLog').insert(row);
+    let { error } = await write();
     if (error && row.agent_request_id) {
       // A database without the column (migration assistant_agent_tables) still gets the row.
       delete row.agent_request_id;
-      ({ error } = await supabaseAdmin.from('AIRequestLog').insert(row));
+      ({ error } = await write());
     }
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -399,6 +405,15 @@ async function findConversation(userId, conversationId) {
     .eq('user_id', userId)
     .maybeSingle();
   return data || null;
+}
+
+/**
+ * Whether this is one the person had inside a business. Those have no user_id, so nothing that looks for a person's own
+ * conversations finds them (businessAsk.js); this is for saying so. A database without the column yet has none.
+ */
+async function wasInBusiness(userId, conversationId) {
+  const { data } = await supabaseAdmin.from('AIConversation').select('id').eq('id', conversationId).eq('asked_by', userId).maybeSingle();
+  return Boolean(data);
 }
 
 /** `found` (findConversation's answer) when there is one, else a new conversation. */
@@ -529,6 +544,8 @@ function buildUserContent({ message, photos, unreadable, timeZone, askedFrom, co
  */
 async function streamChat({
   userId, conversationId, message, coarseLocation, images, cards, context: screen, sessionScope, user, signal,
+  // The business they are asking for (Business Mode), or null for themself.
+  businessId = null,
   // The app that is asking: 'web', 'ios', 'android' or null when it doesn't say (routes/ai.js).
   client: clientKind = null,
 }, sseWriter) {
@@ -552,6 +569,11 @@ async function streamChat({
   // What this app can show and what this person has.
   const shown = new Set(Array.isArray(cards) ? cards : []);
   const viewer = { id: userId, role: user?.role || null };
+  // Inside a business nothing below is read: not their home, mail, Wallet or what Pantopus remembers for them.
+  if (businessId) {
+    await streamBusinessChat({ client, userId, user: viewer, businessId, conversationId, message, images, shown, signal, startTime }, sseWriter);
+    return;
+  }
   // Everything below that only reads starts now, beside the budget check, instead of after it: on a hosted
   // database each read is a round trip, and the person waits for the longest chain of them before the first word.
   // A turn the budget stops has read a little for nothing; nothing is written or opened until it has passed.
@@ -613,7 +635,14 @@ async function streamChat({
 
   let conversation;
   try {
-    conversation = await getOrCreateConversation(userId, await conversationRead);
+    const found = await conversationRead;
+    // Begun inside a business, by an app that names none (an older one, an old link): it never goes on as their own.
+    if (conversationId && !found && await wasInBusiness(userId, conversationId)) {
+      sseWriter.write('error', { error: 'OTHER_WORKSPACE', message: businessAsk.ELSEWHERE().message });
+      sseWriter.end();
+      return;
+    }
+    conversation = await getOrCreateConversation(userId, found);
   } catch {
     sseWriter.write('error', { error: 'CONVERSATION_ERROR', message: 'Could not load conversation.' });
     sseWriter.end();
@@ -671,6 +700,7 @@ async function streamChat({
     memory: shown.has('memory'),
     // Apps with the rules list (phase 3, standing rules) can open it from a link.
     rules: shown.has('rules'),
+    pickupSearch: shown.has('pickup_search') && shown.has('link'),
     // Cards for any occasion, each on its own page, for a client that opens them.
     cardSheet: shown.has('card_sheet'),
     // The app's identity check for Mail and the Wallet has passed (or, on the web, the sign-in is that check).
@@ -755,6 +785,7 @@ async function streamChat({
     newMenu: clientKind === 'web' || shown.has('new_menu'),
     // The simpler Today, for people with its switch: apps that show it list "ask_bar"; the web too.
     askBar: shown.has('ask_bar'),
+    pickupSearch: toolContext.pickupSearch,
     cardSheet: toolContext.cardSheet,
     reinvented: await reinventedRead,
     // Real-world dispatch: the person has it and this app shows its cards.
@@ -1041,6 +1072,186 @@ async function streamChat({
       ...logged,
     }),
     turn.outcome === 'complete' ? closeRecord('done') : closeRecord('couldnt', turn.outcome),
+  ]);
+}
+
+// ─── 1b. The same, inside one business (Business Mode) ──────────────────────
+
+/**
+ * Save a finished business turn. Two turns at once in one conversation both stay: whoever comes second adds their part
+ * to what was saved meanwhile. The place the person had during the turn goes with it; a right only one of the two had
+ * is kept, so losing it still closes the conversation. Never throws: the answer was given.
+ */
+async function saveBusinessTurn(conversation, turn, { before, finished, title }) {
+  let latest = conversation;
+  for (let attempt = 0; attempt < 4 && latest; attempt++) {
+    const at = new Date().toISOString();
+    const seat = businessAsk.keptSeat(turn.seat);
+    const earlier = latest.business_seat?.seat_id === seat.seat_id ? latest.business_seat.permissions || [] : [];
+    const added = finished && finished.slice(before);
+    const messages = finished && compactForStorage(latest === conversation ? finished : [...sanitizeHistory(latest.messages), ...added]);
+    const { data, error } = await supabaseAdmin.from('AIConversation').update({
+      ...(messages ? { messages } : {}), message_count: (latest.message_count || 0) + 2, last_message_at: at, updated_at: at,
+      business_seat: { ...seat, permissions: [...new Set([...seat.permissions, ...earlier])].sort() },
+      ...(title && !latest.message_count ? { title } : {}),
+    }).eq('id', conversation.id).eq('asked_by', turn.userId).eq('business_user_id', turn.seat.business.id).eq('updated_at', latest.updated_at).select('id');
+    if (error) {
+      logger.warn('Failed to update a business conversation', { conversationId: conversation.id, error: error.message });
+      return;
+    }
+    if (data?.length) return;
+    // Another turn finished meanwhile, or the conversation was deleted.
+    ({ data: latest } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversation.id).eq('asked_by', turn.userId).maybeSingle());
+  }
+}
+
+/**
+ * One turn inside a business: streamChat's events, with the business's own lookups and nothing of the person's.
+ * Who asks is checked before anything is counted or opened, around every lookup, and once more before the turn is kept
+ * (businessAsk.js); a place or right lost on the way ends it with the reason and saves nothing.
+ */
+async function streamBusinessChat({ client, userId, user, businessId, conversationId, message, images, shown, signal, startTime }, sseWriter) {
+  const fail = (err) => { sseWriter.write('error', { error: err.code, message: err.message }); sseWriter.end(); };
+  const endpoint = `business:${String(businessId).toLowerCase()}`;
+  let turn;
+  let conversation;
+  let reservedId = null;
+  try {
+    turn = await businessAsk.openTurn({ userId, user, businessId, message, shown });
+    if (images?.length) throw new businessAsk.BusinessAskError(400, 'NO_PHOTOS', 'Photos and documents can’t be added here yet. Ask in words.');
+    if (conversationId) {
+      const { data, error } = await supabaseAdmin.from('AIConversation').select('*').eq('id', conversationId).or(`asked_by.eq.${userId},user_id.eq.${userId}`).maybeSingle();
+      if (error) throw businessAsk.UNREAD();
+      businessAsk.assertGoesOn(data, turn.seat);
+      conversation = data;
+    }
+    // Taken before anything is asked, given back when no answer comes (`over`, below).
+    const { blocked, id } = await reserveBusinessTurn({ userId, business: turn.seat.business, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat });
+    reservedId = id || null;
+    if (blocked) {
+      fail({ code: blocked.error, message: blocked.message });
+      await logRequest({
+        userId, conversationId: conversation?.id || null, endpoint: 'chat_blocked', model: CHAT_MODEL,
+        promptVersion: prompts.VERSIONS.businessChat, status: 'blocked', latencyMs: Date.now() - startTime, errorMessage: blocked.error,
+      });
+      return;
+    }
+    if (!conversation) {
+      const { data, error } = await supabaseAdmin.from('AIConversation')
+        .insert({ asked_by: userId, title: 'New conversation', business_user_id: turn.seat.business.id, business_seat: businessAsk.keptSeat(turn.seat) })
+        .select().single();
+      if (error) {
+        logger.error('Failed to create a business conversation', { userId, businessId, errorCode: error.code, error: error.message });
+        throw new businessAsk.BusinessAskError(503, 'CONVERSATION_ERROR', 'Could not start the conversation. Please try again.');
+      }
+      conversation = data;
+    }
+  } catch (err) {
+    if (!(err instanceof businessAsk.BusinessAskError)) logger.error('Business chat could not open', { userId, businessId, error: err.message });
+    fail(err instanceof businessAsk.BusinessAskError ? err : businessAsk.UNREAD());
+    if (reservedId) await logRequest({ userId, endpoint, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat, status: 'error', latencyMs: Date.now() - startTime, errorMessage: err.code || 'error', reservedId });
+    return;
+  }
+
+  const record = agentRecord.chatTurn({ userId, conversationId: conversation.id });
+  const usage = emptyUsage();
+  const log = async (fields) => logRequest({
+    userId, conversationId: conversation.id, endpoint, model: CHAT_MODEL, promptVersion: prompts.VERSIONS.businessChat,
+    latencyMs: Date.now() - startTime, agentRequestId: await record.ready(), reservedId,
+    inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheHit: usage.cacheReadTokens > 0, ...fields,
+  });
+  // A turn counts once words of it were shown, however it ended: stopping just before the end doesn't give it back.
+  let wordsOut = false;
+  const over = (status, error) => Promise.all([log({ status: wordsOut ? 'ok' : status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
+
+  const [tools, replies] = await Promise.all([businessAsk.toolsFor(turn), businessAsk.repliesFor(turn)]);
+  const names = tools.map((tool) => tool.name);
+  const systemMessages = supportsSystemMessages(CHAT_MODEL);
+  const history = sanitizeHistory(conversation.messages).filter((m) => systemMessages || m.role !== 'system');
+  const text = `${CONTEXT_HEADER} ${businessAsk.contextText(turn)}`;
+  const context = text === lastContextText(history) ? null : text;
+  const sentAt = new Date(startTime).toISOString();
+  const messages = [
+    ...history,
+    { role: 'user', content: buildUserContent({ message, photos: [], unreadable: 0, timeZone: turn.zone, contextText: systemMessages ? null : context }), at: sentAt },
+    ...(systemMessages && context ? [{ role: 'system', content: context, at: sentAt }] : []),
+  ];
+  const deadline = AbortSignal.timeout(AGENT_TIMEOUT_MS);
+  const replyText = plainTextStream((delta) => {
+    wordsOut = true;
+    sseWriter.write('text_delta', { delta });
+  });
+  // It is taught no button lines; one it writes anyway isn't shown.
+  const shownText = replyWithoutButtons((words) => replyText.push(words));
+  const ran = new Map();
+  let result;
+  try {
+    sseWriter.write('conversation', { conversationId: conversation.id, isNew: !conversationId, business: businessAsk.shownBusiness(turn.seat) });
+    result = await runAgentTurn({
+      client, model: CHAT_MODEL, effort: CHAT_EFFORT, maxTokens: CHAT_MAX_TOKENS, maxRounds: MAX_TOOL_ROUNDS,
+      system: systemBlocks(prompts.businessChatSystem({ replies, pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
+      tools, messages, usage, signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      onText: (delta) => shownText.push(delta),
+      onToolStart: (name) => sseWriter.write('status', { tool: names.includes(name) ? name : null, message: businessAsk.statusOf(name) || 'Working on it…' }),
+      runTool: async (use) => {
+        const started = Date.now();
+        const known = names.includes(use.name);
+        const { keep, ...made } = known ? await businessAsk.run(use.name, use.input, turn) : { error: `Unknown tool: ${use.name}. The tools are: ${names.join(', ')}.` };
+        // A card is shown only once the server has it: its yes works from what was kept, never from what an app sends.
+        const found = !made.draftType || await record.card(made.draft, keep) ? made : { error: 'The card couldn’t be kept just now, so it wasn’t shown.' };
+        ran.set(use.id, { name: use.name, result: found });
+        record.tool(use.name, { label: businessAsk.statusOf(use.name) || 'Working on it…', result: found, latencyMs: Date.now() - started, known });
+        if (found.draftType) {
+          wordsOut = true;
+          sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
+        }
+        return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(found), ...(found.error ? { is_error: true } : {}) };
+      },
+      finishAfterTools: (uses, { said }) => {
+        const calls = uses.map((use) => ran.get(use.id));
+        return scope.closingForScope(calls, { said }) || closingForDrafts(calls);
+      },
+    });
+    await businessAsk.again(turn);
+  } catch (err) {
+    if (signal?.aborted) {
+      sseWriter.end();
+      await over('cancelled', 'cancelled');
+      return;
+    }
+    if (err instanceof businessAsk.BusinessAskError) {
+      fail(err);
+      await over('blocked', err.code);
+      return;
+    }
+    const late = deadline.aborted;
+    logger[late ? 'warn' : 'error']('Business chat turn failed', { userId, businessId, late, error: err.message });
+    fail(late ? { code: 'TIMEOUT', message: 'Response took too long. Please try again.' } : { code: 'AI_ERROR', message: 'Something went wrong with the AI. Please try again.' });
+    await over(late ? 'timeout' : 'error', late ? 'timeout' : err.message);
+    return;
+  }
+  shownText.flush();
+
+  if (['refused', 'truncated', 'empty'].includes(result.outcome)) {
+    const refused = result.outcome === 'refused';
+    fail({ code: 'AI_ERROR', message: refused ? 'I can’t help with that one. Try rephrasing, or ask about something else.' : 'Something went wrong with the AI. Please try again.' });
+    await over(refused ? 'refusal' : 'error', result.outcome);
+    return;
+  }
+
+  const answeredAt = new Date().toISOString();
+  await saveBusinessTurn(conversation, turn, {
+    before: history.length,
+    finished: result.outcome === 'complete' ? result.messages.map((m, i) => (i < messages.length ? m : { ...m, at: answeredAt })) : null,
+    title: message.slice(0, 60) + (message.length > 60 ? '…' : ''),
+  });
+  replyText.flush();
+  for (const link of turn.links.values()) sseWriter.write('link', link);
+  sseWriter.write('done', { conversationId: conversation.id, usage: { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens }, toolCalls: result.toolCalls });
+  sseWriter.end();
+  await Promise.all([
+    log({ status: 'ok', toolCallsCount: result.toolCalls }),
+    record.close(result.outcome === 'complete' ? { status: 'done' } : { status: 'couldnt', error: result.outcome }),
   ]);
 }
 
@@ -1863,6 +2074,27 @@ async function listConversations(userId, { oldestFirst = false } = {}) {
   return data || [];
 }
 
+/**
+ * The person's conversations inside one business, newest first, and the business as the app names it. Only theirs: the
+ * rest of the team never sees them. One from before they lost a right there isn't listed (businessAsk.js).
+ */
+async function listBusinessConversations(userId, businessId, { oldestFirst = false } = {}) {
+  const seat = await businessAsk.seatIn(userId, businessId);
+  const { data, error } = await supabaseAdmin.from('AIConversation')
+    .select('id, title, message_count, last_message_at, created_at, updated_at')
+    .eq('asked_by', userId).eq('business_user_id', seat.business.id)
+    // businessAsk.stillHolds, in the query, so that closed ones take no place among the 50.
+    .eq('business_seat->>seat_id', seat.seatId).filter('business_seat->permissions', 'cd', JSON.stringify(seat.permissions))
+    .order('updated_at', { ascending: oldestFirst }).order('id', { ascending: oldestFirst }).limit(50);
+  if (error) {
+    logger.error('listBusinessConversations error', { userId, businessId, error: error.message });
+    throw businessAsk.UNREAD();
+  }
+  return {
+    conversations: data, business: businessAsk.shownBusiness(seat),
+  };
+}
+
 // ─── Conversation History (what the apps show after a relaunch) ─────────────
 
 const DRAFT_TYPES = {
@@ -1920,16 +2152,24 @@ function storedResults(messages) {
  * Each item says when it was said (`at`): its message's time, or for a turn saved before times were
  * kept, the time of the item before it or else `startedAt`, the conversation's start.
  */
-function displayMessages(stored, { cards = [], startedAt } = {}) {
+async function displayMessages(stored, { cards = [], startedAt, userId, businessId = null } = {}) {
   const shown = new Set(cards);
   const items = [];
   const history = sanitizeHistory(stored);
   const results = storedResults(history);
+  // Bound the read to one suggestion regardless of transcript length. A
+  // missing or unavailable shop must not prevent opening the conversation.
+  const latestOrder = shown.has('order') && history.flatMap(message =>
+    message.role === 'assistant' && Array.isArray(message.content) ? message.content : []
+  ).findLast(block => block.type === 'tool_use' && block.name === ORDER_TOOL_NAME);
+  const order = latestOrder
+    ? await currentOrderCard(userId, latestOrder, results.get(latestOrder.id)).catch(() => null)
+    : null;
   let at = startedAt;
   // Link buttons (a reply's button lines; show_link calls in older turns) go on the last reply text of their turn.
   // What a button line may open is checked as when it was made, but for the person's own features (Plans,
   // Moments), which a history read doesn't know: a line the chat dropped then was taken out of the stored reply.
-  const buttonContext = { plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
+  const buttonContext = { pickupSearch: shown.has('pickup_search'), plansEnabled: true, momentsEnabled: true, memory: shown.has('memory'), rules: shown.has('rules'), dispatchEnabled: shown.has('dispatch'), dealsEnabled: shown.has('deals'), itemDealsEnabled: shown.has('item_deals'), cardSheet: shown.has('card_sheet') };
   let turnStart = 0;
   let turnLinks = [];
   // "Verify it's me" (a turn whose Mail or Wallet lookup was refused before the phone's identity check): the button
@@ -1948,6 +2188,8 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
   }
   const flushLinks = () => {
     if (turnAsked && asksIdentity) turnLinks.push({ ...VERIFY_LINK });
+    // Stored show_link replies may have been written by a newer client.
+    if (!buttonContext.pickupSearch) turnLinks = turnLinks.filter((link) => link.url !== 'pantopus://pickup');
     if (!turnLinks.length) return;
     const own = items.slice(turnStart).reverse().find((item) => item.role === 'assistant' && typeof item.text === 'string');
     if (own) own.links = [...(own.links || []), ...turnLinks];
@@ -2006,8 +2248,25 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
       if (block.type !== 'tool_use') continue;
       const result = results.get(block.id);
       if (result?.identity_needed) turnAsked = true;
+      // Restore only the order page. It checks the current viewer on open.
+      if (block.name === 'my_shop_orders' && shown.has('identity') && shown.has('link')
+        && typeof result?.link?.url === 'string' && result.link.url.startsWith('pantopus://order/')
+        && isUuid(result.link.url.slice('pantopus://order/'.length))) {
+        turnLinks.push({ label: 'View order', url: result.link.url });
+      }
+      // Inside a business: the page each lookup stands for, once a turn, as the chat showed it.
+      if (businessId && shown.has('link') && shown.has('business_page')) {
+        const page = businessAsk.linkOf(block.name, result, businessId);
+        if (page && !turnLinks.some((link) => link.url === page.url)) turnLinks.push(page);
+      }
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
+      if (order && block === latestOrder) {
+        if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
+        text = '';
+        items.push({ role: 'assistant', draft: { type: 'order', draft: order }, at });
+        continue;
+      }
       // An action card is what its tool returned: the exact request the app sends.
       if (result?.draftType === 'action' && result.draft?.card) {
         if (!shown.has('action')) continue;
@@ -2049,14 +2308,18 @@ function displayMessages(stored, { cards = [], startedAt } = {}) {
  * doesn't exist; an empty list when the database has no transcripts yet.
  * @param {object} [options]
  * @param {string[]} [options.cards] — The cards the app can show, as the chat request lists them
+ * @param {string|null} [options.businessId] — The business it was begun in. Without it, or with another, it isn't
+ *   shown, and neither is one whose person lost their place or a right there: both throw (businessAsk.js).
  */
-async function getConversationMessages(userId, conversationId, { cards = [] } = {}) {
-  const { data, error } = await supabaseAdmin
-    .from('AIConversation')
-    .select('id, title, messages, created_at')
-    .eq('id', conversationId)
-    .eq('user_id', userId)
-    .maybeSingle();
+async function getConversationMessages(userId, conversationId, { cards = [], businessId = null, user = null } = {}) {
+  const seat = businessId ? await businessAsk.seatIn(userId, businessId, { begun: true }) : null;
+  const one = (fields) => supabaseAdmin.from('AIConversation').select(fields).eq('id', conversationId);
+  const { data, error } = seat
+    ? await one('id, title, messages, created_at, business_user_id, business_seat').or(`asked_by.eq.${userId},user_id.eq.${userId}`).maybeSingle()
+    : await one('id, title, messages, created_at').eq('user_id', userId).maybeSingle();
+  if (seat && error) throw businessAsk.UNREAD();
+  if (seat) businessAsk.assertGoesOn(data, seat);
+  else if (!error && !data && await wasInBusiness(userId, conversationId)) throw businessAsk.ELSEWHERE();
   if (error) {
     // Most likely the messages column (migration ai_conversation_messages) isn't applied yet.
     logger.warn('getConversationMessages error', { userId, conversationId, errorCode: error.code, error: error.message });
@@ -2066,18 +2329,30 @@ async function getConversationMessages(userId, conversationId, { cards = [] } = 
   }
   if (!data) return null;
   const startedAt = new Date(data.created_at).toISOString();
-  const messages = displayMessages(data.messages, { cards, startedAt });
+  const messages = await displayMessages(data.messages, { cards, startedAt, userId, businessId: seat?.business.id || null });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
-  return { conversationId: data.id, title: data.title, messages };
+  if (seat) await reviewReply.closeWhileOff(user || { id: userId }, messages);
+  return { conversationId: data.id, title: data.title, messages, ...(seat ? { business: businessAsk.shownBusiness(seat) } : {}) };
 }
 
+/**
+ * "Delete conversation" inside a business: all this person had there, however many, closed ones too; they needn't be on its
+ * team any more. Their own conversations and other people's stay. False when nothing was deleted because it failed.
+ */
+async function deleteBusinessConversations(userId, businessId) {
+  const { error } = await supabaseAdmin.from('AIConversation').delete().eq('asked_by', userId).eq('business_user_id', businessId);
+  if (error) logger.error('deleteBusinessConversations error', { userId, businessId, error: error.message });
+  return !error;
+}
+
+/** One conversation of this person. False when it couldn't be deleted; true also when there is none of theirs (any more). */
 async function deleteConversation(userId, conversationId) {
-  const { error } = await supabaseAdmin
-    .from('AIConversation')
-    .delete()
-    .eq('id', conversationId)
-    .eq('user_id', userId);
+  const remove = (whose) => supabaseAdmin.from('AIConversation').delete().eq('id', conversationId).eq(whose, userId).select('id');
+  const own = await remove('user_id');
+  let { error } = own;
+  // Not their own: one they had inside a business, if it is theirs at all.
+  if (!error && !own.data?.length) ({ error } = await remove('asked_by'));
 
   if (error) {
     logger.error('deleteConversation error', { userId, conversationId, error: error.message });
@@ -2216,8 +2491,10 @@ module.exports = {
   draftMailOpening,
   suggestCardNote,
   listConversations,
+  listBusinessConversations,
   getConversationMessages,
   deleteConversation,
+  deleteBusinessConversations,
   // For background model calls (background.js), which log to the same table.
   logRequest,
 };

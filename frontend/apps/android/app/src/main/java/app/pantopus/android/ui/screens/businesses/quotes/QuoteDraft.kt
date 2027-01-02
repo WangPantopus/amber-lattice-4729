@@ -32,6 +32,97 @@ data class QuoteLineDraft(
 /** What the quote sheet shows only once asked for. */
 enum class QuoteExtra { Deposit, When, Note, GoodUntil, Tax }
 
+/** A repeat is an offer in the private note, never another line item, charge or booking. */
+data class QuoteVisitTerms(
+    val included: String = "",
+    val excluded: String = "",
+    val setup: String = "",
+    val cadence: Cadence = Cadence.Once,
+    val repeatTotal: String = "",
+    val team: String = "",
+    val changes: String = "",
+) {
+    enum class Cadence(val label: String) {
+        Once("One visit only"),
+        Weekly("Weekly"),
+        Fortnightly("Every two weeks"),
+        FourWeeks("Every four weeks"),
+        Monthly("Monthly"),
+    }
+
+    private val repeatCents: Int?
+        get() = MoneyText.centsFromDollars(repeatTotal)?.takeIf { it > 0 }
+
+    private fun repeats(): String {
+        if (cadence == Cadence.Once) return "No repeats offered."
+        val price =
+            repeatCents?.let { MoneyText.money(it) + " total per visit" }
+                ?: if (repeatTotal.isBlank()) "price pending a separate quote" else "check the repeat price"
+        return "$REPEATS${cadence.label}, $price. Each visit needs separate approval and an available time."
+    }
+
+    fun summary(scheduled: Boolean): String =
+        buildString {
+            appendLine(FIRST_VISIT)
+            appendLine(INCLUDED + included.trim())
+            appendLine(EXCLUDED + excluded.trim())
+            appendLine(SETUP + setup.trim())
+            if (!scheduled) appendLine("Time to be agreed.")
+            appendLine(repeats())
+            appendLine(TEAM + team.trim().ifEmpty { NO_TEAM })
+            append(CHANGES + changes.trim())
+        }
+
+    fun problem(): String? =
+        when {
+            included.isBlank() -> "Describe the work covered by this quote."
+            excluded.isBlank() -> "Say what is excluded or enter “None”."
+            setup.isBlank() -> "Describe the first visit setup or enter “None”."
+            cadence != Cadence.Once && repeatTotal.isNotBlank() && repeatCents == null ->
+                "Enter a positive total or leave it blank for a separate quote."
+            changes.isBlank() -> "Explain how to move, skip or cancel a visit."
+            else -> null
+        }
+
+    companion object {
+        const val FIRST_VISIT = "The quoted total covers the first visit only."
+        private const val INCLUDED = "Work per visit — "
+        private const val EXCLUDED = "Excluded — "
+        private const val SETUP = "First visit only — "
+        private const val REPEATS = "Optional repeats — "
+        private const val TEAM = "Team — "
+        private const val NO_TEAM = "To be confirmed"
+        private const val CHANGES = "Changes and cancellations — "
+        private val REPEAT_TOTAL = Regex("""^\$([\d,.]+) total per visit""")
+
+        /**
+         * The visit terms a sent note starts with, back in their fields, and the business's own words after them. Null
+         * for a note without them, or with words changed by hand: that one stays plain text, exactly as the customer
+         * read it. The same rule as the web's.
+         */
+        fun read(note: String): Pair<QuoteVisitTerms, String>? {
+            val head = note.substringBefore("\n\n")
+            val lines = head.split("\n")
+
+            fun after(start: String) = lines.firstOrNull { it.startsWith(start) }?.removePrefix(start).orEmpty()
+            val repeats = after(REPEATS)
+            val cadence = Cadence.entries.firstOrNull { it != Cadence.Once && repeats.startsWith("${it.label}, ") } ?: Cadence.Once
+            val terms =
+                QuoteVisitTerms(
+                    included = after(INCLUDED),
+                    excluded = after(EXCLUDED),
+                    setup = after(SETUP),
+                    cadence = cadence,
+                    repeatTotal = REPEAT_TOTAL.find(repeats.removePrefix("${cadence.label}, "))?.groupValues?.get(1).orEmpty(),
+                    team = after(TEAM).takeIf { it != NO_TEAM }.orEmpty(),
+                    changes = after(CHANGES),
+                )
+            val same = terms.summary(scheduled = true) == head || terms.summary(scheduled = false) == head
+            return if (same) terms to note.substringAfter("\n\n", "") else null
+        }
+    }
+}
+
 /** A quote being written. */
 data class QuoteDraft(
     val lines: List<QuoteLineDraft> = listOf(QuoteLineDraft(key = 0)),
@@ -44,7 +135,18 @@ data class QuoteDraft(
     /** Kept when changing a quote that has a name of its own. */
     val title: String? = null,
     val shown: Set<QuoteExtra> = emptySet(),
+    val visits: QuoteVisitTerms? = null,
 ) {
+    val customerNote: String
+        get() = listOfNotNull(visits?.summary(startAt != null), note.trim().ifEmpty { null }).joinToString("\n\n")
+
+    fun noteProblem(limit: Int): String? {
+        visits?.problem()?.let { return it }
+        if (visits != null && note.contains(QuoteVisitTerms.FIRST_VISIT)) return "Keep just one set of visit terms."
+        val excess = customerNote.length - limit
+        return if (excess > 0) "Shorten the quote note by $excess characters." else null
+    }
+
     /**
      * The service the quote is for: the first line's that still has one (the same rule on the web and iPhone). So a
      * changed quote keeps its service while one of the lines it came with is still there and not empty, and loses it
@@ -67,7 +169,10 @@ data class QuoteDraft(
                     runCatching { OffsetDateTime.parse(at).atZoneSameInstant(zoneOf(card.timeZone)).toLocalDateTime() }.getOrNull()
                 }
             val goodUntil = change.expiresAt?.let { day -> runCatching { LocalDate.parse(day) }.getOrNull() }
-            val note = detail.note?.trim().orEmpty()
+            val sent = detail.note?.trim().orEmpty()
+            // Visit terms go back into their fields, so a new price, time or repeat can't leave the old words standing.
+            val visits = QuoteVisitTerms.read(sent)
+            val note = visits?.second ?: sent
             val lines =
                 detail.lines.mapIndexed { index, line ->
                     QuoteLineDraft(
@@ -96,6 +201,7 @@ data class QuoteDraft(
                         QuoteExtra.Note.takeIf { note.isNotEmpty() },
                         QuoteExtra.GoodUntil.takeIf { goodUntil != null },
                     ),
+                visits = visits?.first,
             )
         }
     }

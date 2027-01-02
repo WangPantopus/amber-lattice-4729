@@ -496,6 +496,10 @@ kindOf.order = {
   async paidScreen(row, payment) {
     const lines = [{ key: 'subtotal', label: `Order ${row.order_number}`, cents: row.subtotal_cents }];
     if (row.discount_cents > 0) lines.push({ key: 'coupon', label: 'Pantopus coupon', cents: -row.discount_cents });
+    if (row.fulfillment_terms) {
+      const views = require('./businessCommerce/orderViews');
+      lines.push(...views.fulfillmentLines(row, (await views.itemsOf([row.id])).get(row.id)).map(({ key, label, cents, text }) => ({ key, label, cents, text })));
+    }
     if (row.tax_cents > 0) lines.push({ key: 'tax', label: 'Sales tax', cents: row.tax_cents });
     if (row.tip_cents > 0) lines.push({ key: 'tip', label: 'Tip', cents: row.tip_cents });
     // What a gift card paid of it (Phase C1): the rest is what the card was charged.

@@ -76,7 +76,9 @@ struct CrewDayCaseSheet: View {
         _until = State(initialValue: CrewDayClock.time(days?.windowEnd ?? page.day.windowEnd))
         _given = State(initialValue: [days?.windowStart ?? page.day.windowStart, days?.windowEnd ?? page.day.windowEnd]
             .map { String($0.prefix(5)) })
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4) {
+            await model.heardNo($0)
+        })
     }
 
     private var words: String {
@@ -123,8 +125,8 @@ struct CrewDayCaseSheet: View {
         CrewDaySheet(
             title: title,
             line: page.home.shownName,
-            holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.photos.isEmpty,
-            isBusy: model.busy != nil || tray.isBusy,
+            holdsWork: !words.isEmpty || cents != nil || date != nil || !tray.isEmpty,
+            isBusy: model.busy != nil || tray.isMoving,
             detents: [.large],
             onClose: model.close
         ) {
@@ -136,7 +138,7 @@ struct CrewDayCaseSheet: View {
             CrewDayTextBox(
                 label: "Note",
                 text: $text,
-                hint: "The household and Pantopus support see this.",
+                hint: "Write a short note. The household and Pantopus support see this.",
                 problem: pressed && words.isEmpty ? "Write a short note." : nil,
                 limit: 1000,
                 lines: 3...8,
@@ -184,6 +186,8 @@ struct CrewDayCaseSheet: View {
             identifier: "crewDay.case.date"
         )
         .onChange(of: date) { _, _ in keepToDay() }
+        // Why a day or time was refused no longer holds once another one is picked.
+        .onChange(of: [date, from, until]) { _, _ in model.problem = nil }
         CrewDayBeside(spacing: Spacing.s3, alignment: .top) {
             CrewDayTimeBox(label: "From", time: $from)
             CrewDayTimeBox(label: "Until", time: $until)

@@ -77,36 +77,92 @@ function businessOf(payment) {
   return payment.metadata?.business_user_id || payment.payee_id;
 }
 
+function hasVisitTerms(terms) {
+  return Boolean(terms?.crew_day_booking_id && ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some(key => Object.hasOwn(terms, key)));
+}
+
+/**
+ * The work and the sales tax inside a visit's price, in cents: the work to the nearest cent, and the tax is the rest. Not every price is some whole
+ * amount and its tax rounded ($40.00 at 8.8% is $36.76 and $3.24, and 8.8% of $36.76 is $3.23), so nobody may ask that of a price. Where one is, this is it.
+ */
+function splitVisit(total, rate) {
+  const work = Math.round((total * 10000) / (10000 + rate));
+  return { work, tax: total - work };
+}
+
+// A separately determined visit retains its original processing cost after
+// capture. Rebuild the remaining service from the cumulative inclusive amount, to
+// the nearest cent. The tax is the rest of it: a refund need not leave a sum that
+// some whole price and its tax add up to ($58.79 at 8.9% is $53.99 and $4.80).
+function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePct, card, cardBy }) {
+  const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
+  if (![total, remaining, pretax, taxCents, card].every(cents) || !total || remaining > total
+    || !Number.isInteger(rate) || rate < 0 || rate > 10000
+    || !['crew', 'pantopus'].includes(collector) || !['business', 'pantopus'].includes(cardBy)
+    || !Number.isFinite(feePct) || feePct < 0 || feePct > 100
+    || pretax + taxCents !== total || splitVisit(total, rate).work !== pretax) return null;
+  const { work: saleEndCents, tax: taxEndCents } = splitVisit(remaining, rate);
+  const withheldTaxCents = collector === 'pantopus' ? taxEndCents : 0;
+  const platformFeeCents = Math.floor((saleEndCents * Math.round(feePct * 100)) / 10000);
+  const businessCardFeeCents = cardBy === 'business' && remaining > 0 ? card : 0;
+  const toPayeeCents = remaining - platformFeeCents - businessCardFeeCents - withheldTaxCents;
+  // Do not pay the processing cost out of tax, invent a debt or collect again.
+  if (saleEndCents < platformFeeCents + businessCardFeeCents) return null;
+  return { paidEndCents: remaining, saleEndCents, taxEndCents, withheldTaxCents, platformFeeCents, businessCardFeeCents, toPayeeCents };
+}
+
 /**
  * The business's share of a payment refunded in part, re-priced on what the customer paid in the end (spec 3C,
  * contract 10.4). Pure. The tip and the pass-through tax stay whole (a part never takes them back), so the sale left is
- * what was paid less the tip and the tax. Pantopus's percent is on that sale (fee_pct; on an older row that never
+ * what was paid less the tip and the tax, and less what bringing or sending a storefront order cost (metadata.fulfillment_cents), which
+ * goes back only once no goods are left. Pantopus's percent is on that sale (fee_pct; on an older row that never
  * stored it, the fee it took, in proportion). Where the business pays the card fee, its share follows what was paid:
  * round(fee × paid ÷ charged); where Pantopus pays the sale's fee, the business keeps paying only the tip's share,
  * round(fee × tip ÷ charged). Pantopus absorbs the rest.
+ * An order whose tax Pantopus collects gives the tax of a part back too, out of what is held (shared.heldOrderTax), and the card fee never comes
+ * out of the tax.
  */
 function repricedShare(payment) {
   const charged = payment.amount_total;
   const paidEnd = charged - (payment.refunded_amount || 0);
+  const terms = payment.metadata;
+  // Existing days without a destination decision keep the historical split.
+  if (hasVisitTerms(terms)) {
+    const priced = visitShare({
+      total: charged, remaining: paidEnd, pretax: terms.pretax_cents, taxCents: terms.tax_cents,
+      rate: terms.tax_rate_bp, collector: terms.tax_collected_by, feePct: payment.fee_pct,
+      card: terms.card_fee_cents, cardBy: terms.card_fee_by,
+    });
+    if (!priced || !Number.isSafeInteger(payment.refunded_amount) || payment.tip_cents || payment.sold_type !== 'invoice'
+      || !terms.card_fee_reported_at || terms.card_fee_source !== 'reported') {
+      throw new Error('The visit needs a verified tax and card settlement');
+    }
+    return priced;
+  }
+  const held = shared.heldOrderTax(payment);
   const tip = Math.min(payment.tip_cents || 0, paidEnd);
-  const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
-  const saleEnd = paidEnd - tip - tax;
+  const tax = held ? held.heldCents : Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
+  const { total: fulfillment } = shared.orderFulfillment(payment);
+  const sent = Math.min(fulfillment, paidEnd - tip - tax);
+  const saleEnd = paidEnd - tip - tax - sent;
   let platformFeeCents;
   if (payment.fee_pct !== null && payment.fee_pct !== undefined) {
     // In whole numbers (the rate as basis points), as the sale was priced (stripeService.priceSale).
     platformFeeCents = Math.floor((saleEnd * Math.round(Number(payment.fee_pct) * 100)) / 10000);
   } else {
     const originalFee = Number(payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee ?? 0);
-    const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0);
+    const originalSale = charged - (payment.tip_cents || 0) - Number(payment.metadata?.tax_cents || 0) - fulfillment;
     platformFeeCents = originalSale > 0 ? Math.floor((originalFee * saleEnd) / originalSale) : 0;
   }
   const cardFee = Number(payment.metadata?.card_fee_cents ?? payment.amount_processing_fee ?? 0);
   let businessCardFeeCents = 0;
   if (payment.metadata?.card_fee_by === 'business') businessCardFeeCents = Math.round((cardFee * paidEnd) / charged);
   else if (payment.metadata?.tip_card_fee_by === 'business' && tip > 0) businessCardFeeCents = Math.round((cardFee * tip) / charged);
-  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents;
+  if (held) businessCardFeeCents = Math.min(businessCardFeeCents, paidEnd - platformFeeCents - held.heldCents);
+  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents - (held ? held.heldCents : 0);
   if (toPayeeCents < 0) throw new Error('The re-priced share is below zero');
-  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents };
+  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents,
+    ...(held ? { taxEndCents: held.heldCents, withheldTaxCents: held.heldCents } : {}) };
 }
 
 function cardFeeOwedByBusiness(payment) {
@@ -124,24 +180,43 @@ async function repriceAfterPartialRefund(paymentId) {
   let { data: payment } = await supabaseAdmin.from('Payment').select('*').eq('id', paymentId).maybeSingle();
   if (!isBusinessRepriceablePayment(payment)) return payment;
   if (payment.payment_status !== 'refunded_partial' || !(payment.refunded_amount > 0)) return payment;
+  // A payment may have moved on since the refund was requested. Recovery
+  // needs the original paid share, even if only the transfer ID is known.
+  const visit = hasVisitTerms(payment.metadata);
+  if (visit && (payment.transfer_completed_at || payment.stripe_transfer_id)) return payment;
   if (String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount)) return payment;
-  if (cardFeeOwedByBusiness(payment) && !payment.metadata?.card_fee_reported_at) {
+  if ((visit || cardFeeOwedByBusiness(payment)) && !payment.metadata?.card_fee_reported_at) {
     payment = (await stripeService().settleCardFeeShare(paymentId)) || payment;
     if (!payment.metadata?.card_fee_reported_at) throw new Error('The card fee is not reported yet');
   }
   const priced = repricedShare(payment);
-  const { data, error } = await supabaseAdmin.from('Payment').update({
+  let update = supabaseAdmin.from('Payment').update({
     amount_platform_fee: priced.platformFeeCents,
     amount_to_payee: priced.toPayeeCents,
     metadata: {
       ...(payment.metadata || {}),
       repriced_refunded_amount: payment.refunded_amount,
+      ...(priced.taxEndCents == null ? {} : {
+        repriced_tax_cents: priced.taxEndCents, repriced_withheld_tax_cents: priced.withheldTaxCents,
+      }),
       business_card_fee_cents: priced.businessCardFeeCents,
       original_platform_fee_cents: payment.metadata?.original_platform_fee_cents ?? payment.amount_platform_fee,
       original_to_payee_cents: payment.metadata?.original_to_payee_cents ?? payment.amount_to_payee,
     },
-  }).eq('id', paymentId).eq('refunded_amount', payment.refunded_amount).select().maybeSingle();
+  }).eq('id', paymentId).eq('refunded_amount', payment.refunded_amount);
+  if (visit) {
+    if (!payment.updated_at) throw new Error('Could not verify the current visit payment');
+    update = update.eq('updated_at', payment.updated_at).eq('payment_status', 'refunded_partial')
+      .is('transfer_completed_at', null).is('stripe_transfer_id', null);
+  }
+  const { data, error } = await update.select().maybeSingle();
   if (error) throw new Error(`Failed to re-price the payment: ${error.message}`);
+  if (visit && !data) {
+    const current = await readPayment(paymentId);
+    if (current && (current.transfer_completed_at || current.stripe_transfer_id
+      || (current.refunded_amount > 0 && current.metadata?.repriced_refunded_amount === current.refunded_amount))) return current;
+    throw new Error('The visit payment changed before it could be re-priced');
+  }
   return data || payment;
 }
 
@@ -289,8 +364,9 @@ function closedRefund(refundable) {
  * one rule for it: refundBusinessPayment asks it, and so does a caller that gives something else back first (a
  * storefront order's gift card). `refundable`: refundableOf's answer, with can_refund true. Pure.
  */
-function amountRefusal(refundable, amountCents = null) {
+function amountRefusal(refundable, amountCents = null, { small = false } = {}) {
   const left = refundable.left_cents;
+  if (small && Number.isSafeInteger(amountCents) && amountCents > 0 && amountCents <= left - refundable.tip_cents) return null;
   if (amountCents !== null) {
     if (!Number.isSafeInteger(amountCents) || amountCents < MIN_REFUND_CENTS || amountCents > left) {
       return fail(422, 'VALIDATION', `Refund ${shared.money(MIN_REFUND_CENTS)} up to ${shared.money(left)}.`, { field: 'amount_cents' });
@@ -320,7 +396,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false, pressed = null }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -347,7 +423,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   let amount = priorRequest ? priorRequest.requested_amount
     : (amountCents === null || amountCents === undefined ? null : Number(amountCents));
   if (!priorRequest) {
-    const refusal = amountRefusal(refundable, amount);
+    const refusal = amountRefusal(refundable, amount, { small });
     if (refusal) throw refusal;
     // More was refunded by hand at Stripe than could be recorded (returnedRefunds.js): so much isn't left there any more, and a
     // refund of it would wait for ever.
@@ -386,7 +462,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${words}: ${String(note).slice(0, 200)}` : words),
       // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
-      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore, pressed,
     });
   } catch (err) {
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
@@ -405,9 +481,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
-      throw fail(status, code, message);
+      throw fail(status, code, message, { refundRequest: err.refundRequest });
     }
-    throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.");
+    throw fail(503, 'refund_pending', err.code === 'refund_refused' ? "Stripe refused it for now. Nothing went back yet. We'll try again, and you can too."
+      : "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.", { refundRequest: err.refundRequest });
   }
   if (!result?.success) {
     // Stripe refused it for good: nothing came back, so neither do the sessions stay taken. Still with Stripe: held.
@@ -542,6 +619,8 @@ async function onRefundRecorded(payment) {
   }
   // A home on a street day shows its refund, whoever made it.
   if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);
+  // A task's payment is priced and paid out by the wallet: only what its customer paid in all is counted again.
+  if (payment?.gig_id && payment.payer_id) await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
@@ -596,6 +675,7 @@ async function assertRefundable(paymentId, clientRequestId) {
 }
 
 module.exports = {
+  hasVisitTerms, splitVisit, visitShare,
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
   packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, isPaymentOfOrder, requestIdFor, uuidFrom,
 };

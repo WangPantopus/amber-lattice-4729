@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +47,7 @@ import app.pantopus.android.ui.screens.businesses.money.SendTab
 import app.pantopus.android.ui.screens.businesses.orders.REFUND_ASKS
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheet
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.Spacing
@@ -62,7 +64,12 @@ data class BusinessHomeRoutes(
     val onOpenOrder: (orderId: String?) -> Unit = {},
     /** Tables asked for: the one there is, or the list. */
     val onOpenTables: (requestId: String?) -> Unit = {},
+    /** Ask Pantopus about this business; null while the server can't keep that apart. */
+    val onAsk: (() -> Unit)? = null,
 )
+
+/** How often what needs the business is read again while its Home stays open, as on the web. */
+private const val NEEDS_AGAIN_MS = 2 * 60 * 1000L
 
 /** The sheet a Home button opened. */
 private enum class HomeSheet { TakePayment, InvoiceOrQuote, Invoice, Quote }
@@ -95,7 +102,7 @@ private class HomeSheetModels(
 
 /**
  * Business Mode's Home (nav simplification spec 3.2 tab 1): the command center first, in the same scroll as the
- * business's [dashboard]. What waits has a line each, the most urgent first, and the buttons do the thing (lead ruling
+ * business's [dashboard]. What needs this member has a row each ([BusinessNeedsYou]), and the buttons do the thing (lead ruling
  * L23, 2026-12-21): Take payment shows the counter code beside the other ways to be paid, and Send invoice or quote
  * opens that sheet, asking which for someone who may send both.
  */
@@ -119,10 +126,36 @@ fun BusinessHome(
     }
     LaunchedEffect(models) { sheet?.let(models::startAgain) }
     LaunchedEffect(send) { send.sent.collect { toast.success(it) } }
-    val lines = waitingLines(access, newOrders, waiting, routes)
-    val quick = quickActions(access, routes, openSheet)
-    // The command center sits at the top of the dashboard's own scroll, so the dashboard keeps the whole screen.
-    CompositionLocalProvider(LocalHostedTop provides { BusinessHomeTop(waiting = lines, quick = quick) }) {
+    // What needs this member: read on every return, when an order came in or was answered, and while the page stays.
+    val needsModel: BusinessNeedsYouViewModel = hiltViewModel(key = "businessHomeNeeds")
+    val needs by needsModel.needs.collectAsStateWithLifecycle()
+    key(businessId, newOrders) { CrewDayRefreshing(NEEDS_AGAIN_MS) { needsModel.read(businessId) } }
+    // A role can change while a section is open. The drawer and the fresh dashboard must both allow each action.
+    CompositionLocalProvider(
+        LocalHostedTop provides { dashboard ->
+            val current =
+                access?.takeIf { it.hasAccess && dashboard.hasAccess }?.let { drawer ->
+                    if (dashboard.isOwner) {
+                        drawer
+                    } else {
+                        drawer.copy(
+                            isOwner = false,
+                            permissions = dashboard.permissions.filterTo(mutableSetOf(), drawer::business),
+                        )
+                    }
+                }
+            BusinessHomeTop(quick = quickActions(current, routes, openSheet), onAsk = routes.onAsk) {
+                if (dashboard.hasAccess) {
+                    BusinessNeedsYou(
+                        businessId = businessId,
+                        needs = needs,
+                        counted = waitingLines(current, newOrders, waiting, routes),
+                        onRetry = { needsModel.retry(businessId) },
+                    )
+                }
+            }
+        },
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             dashboard()
             ToastHost(controller = toast)
@@ -160,6 +193,11 @@ private fun waitingLines(
             urgent = true,
         ) { routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders) }
             .takeIf { newOrders > 0 && BusinessSub.Orders in shown },
+        waiting.pickupLine?.let { line ->
+            BusinessWaitingLine(text = line, tag = "businessHome.urgent.pickups") {
+                routes.onOpenTab(BusinessTab.Orders, BusinessSub.Orders)
+            }.takeIf { BusinessSub.Orders in shown && access?.business("orders.manage") == true }
+        },
         waiting.refunds?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.refunds") { routes.onOpenOrder(asks.orderId ?: REFUND_ASKS) }
                 .takeIf { BusinessSub.Orders in shown }

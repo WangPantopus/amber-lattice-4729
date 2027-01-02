@@ -20,6 +20,8 @@ final class CrewDayResultsModel {
     private(set) var hasMore = false
     /// None from an older server, or where there is nothing settled.
     private(set) var seasons: CrewDaySeasonsDTO?
+    /// Nil where an older server has none, or this person may not see reviews.
+    private(set) var guests: CrewDayGuestRatingsDTO?
     /// The day that was asked for isn't one of this crew's.
     private(set) var isMissing = false
     private(set) var busy: String?
@@ -31,6 +33,15 @@ final class CrewDayResultsModel {
     private var next: String?
     /// Every earlier day was read: reading the newest again doesn't bring the button back.
     private var readAll = false
+    /// Counts what was asked for, each kind by itself, and every refusal: an older answer that comes late brings nothing back.
+    private var turns: [Part: Int] = [:]
+
+    private enum Part: CaseIterable { case days, seasons, guests }
+
+    private func begin(_ part: Part) -> Int {
+        turns[part, default: 0] += 1
+        return turns[part, default: 0]
+    }
 
     init(businessId: String, wanted: String?) {
         self.businessId = businessId
@@ -47,15 +58,19 @@ final class CrewDayResultsModel {
     }
 
     func load() async {
-        guard busy == nil, costs == nil else { return }
+        // Also while the costs are being written: the sheet keeps its own words, and a refusal closes it.
+        guard busy == nil else { return }
+        let turn = begin(.days)
         do {
             async let list: CrewDayResultsDTO = APIClient.shared.request(CrewDayCrewEndpoints.results(businessId: businessId))
             let one = try await wantedDay()
             let read = try await list
+            guard turn == turns[.days] else { return }
             words = read.text
             // Earlier days that were opened stay; what is read again takes the place of what stood there.
             var all = read.days
-            for day in days where !all.contains(where: { $0.id == day.id }) && day.id != one?.id {
+            let lost = one == nil ? wanted : nil
+            for day in days where !all.contains(where: { $0.id == day.id }) && day.id != one?.id && day.id != lost {
                 all.append(day)
             }
             if let one {
@@ -65,9 +80,11 @@ final class CrewDayResultsModel {
             hasMore = next != nil
             problem = nil
             phase = .loaded(all)
+            if let id = costs?.id, !all.contains(where: { $0.id == id }) { costs = nil }
         } catch is CancellationError {
             return
         } catch {
+            guard turn == turns[.days] || CrewDayErrors.deniesAccess(error) else { return }
             fail(error)
         }
     }
@@ -88,9 +105,12 @@ final class CrewDayResultsModel {
     /// Somebody who may not see money any more: what was open before goes too.
     private func fail(_ error: any Error) {
         let after = CrewDayPhase.after(error, showing: phase)
-        if case .kept = after {
+        if after.isRefused {
             costs = nil
             seasons = nil
+            guests = nil
+            (next, readAll, hasMore) = (nil, false, false)
+            Part.allCases.forEach { _ = begin($0) }
         }
         problem = after.value == nil ? nil : CrewDayErrors.message(error)
         phase = after
@@ -98,19 +118,39 @@ final class CrewDayResultsModel {
 
     func loadSeasons() async {
         guard phase.value != nil else { return }
-        let read: CrewDaySeasonsDTO? = try? await APIClient.shared.request(CrewDayCrewEndpoints.seasons(businessId: businessId))
-        if let read { seasons = read }
+        let turn = begin(.seasons)
+        do {
+            let read: CrewDaySeasonsDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.seasons(businessId: businessId))
+            if turn == turns[.seasons] { seasons = read }
+        } catch {
+            if CrewDayErrors.deniesAccess(error) { seasons = nil }
+        }
+    }
+
+    func loadGuests() async {
+        guard phase.value != nil else { return }
+        let turn = begin(.guests)
+        do {
+            let read: CrewDayGuestRatingsDTO = try await APIClient.shared.request(
+                CrewDayCrewEndpoints.guestRatings(businessId: businessId)
+            )
+            if turn == turns[.guests] { guests = read }
+        } catch {
+            if CrewDayErrors.deniesAccess(error) { guests = nil }
+        }
     }
 
     func more() async {
         guard let from = next, busy == nil else { return }
         busy = "more"
+        let turn = begin(.days)
         defer { busy = nil }
         do {
             let list: CrewDayResultsDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.results(
                 businessId: businessId,
                 before: from
             ))
+            guard turn == turns[.days] else { return }
             phase = .loaded(days + list.days.filter { day in !days.contains { $0.id == day.id } })
             next = list.nextBefore
             readAll = next == nil
@@ -125,10 +165,12 @@ final class CrewDayResultsModel {
     func openCosts(of day: CrewDayResultDTO) async {
         guard busy == nil else { return }
         busy = "open"
+        let turn = begin(.days)
         problem = nil
         defer { busy = nil }
         do {
             let answer: CrewDayResultAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.result(day: day.id))
+            guard turn == turns[.days] else { return }
             put(answer.result)
             costs = answer.result
         } catch {
@@ -140,16 +182,18 @@ final class CrewDayResultsModel {
     func save(_ body: CrewDayOwnCostsBody, day id: String) async -> String? {
         guard busy == nil else { return nil }
         busy = "save"
+        let turn = begin(.days)
         defer { busy = nil }
         do {
             let answer: CrewDayResultAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.setCosts(day: id, body))
+            guard turn == turns[.days] else { return nil }
             put(answer.result)
             costs = nil
             Task { await loadSeasons() }
             toast = ToastMessage(text: body.isEmpty ? "Taken away." : "Saved. Only people who see money here can read it.", kind: .success)
             return nil
         } catch {
-            if case .forbidden = error as? APIError { fail(error) }
+            if CrewDayErrors.deniesAccess(error) { fail(error) }
             return CrewDayErrors.message(error)
         }
     }
