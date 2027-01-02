@@ -297,14 +297,17 @@ function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; p
 
   const send = async () => {
     if (busy || !preview || !fits) return;
-    const sure = await confirmStore.open({ title: 'Send this to the bank?', description: 'The bank takes only one answer. You can’t change it or add to it later.', confirmLabel: 'Send it', cancelLabel: 'Not yet' });
+    // With two disputes of one payment the other one opens here right after: which one this is has to be clear.
+    const next = dispute.others.some((other) => other.state === 'answer');
+    const sure = await confirmStore.open({ title: next && dispute.amount_cents != null ? `Send this to the bank about the ${formatCents(dispute.amount_cents)}?` : 'Send this to the bank?', description: 'The bank takes only one answer. You can’t change it or add to it later.', confirmLabel: 'Send it', cancelLabel: 'Not yet' });
     if (!sure) return;
     setBusy(true);
     setProblem('');
     try {
       const { already } = await api.admin.sendBankDispute(dispute.id, preview.version, preview.picked);
-      toast.success(already ? 'It was sent already.' : 'Sent. The bank decides now.');
+      toast.success(already ? 'It was sent already.' : next ? 'Sent. The other dispute of this payment is open here now.' : 'Sent. The bank decides now.');
       await onRead();
+      if (next) window.scrollTo({ top: 0 });
     } catch (err) {
       const status = statusOf(err);
       setProblem(status ? errorText(err, 'That wasn’t finished. Press the button again: nothing is sent twice.') : 'We couldn’t tell if it was sent. Press the button again: nothing is sent twice.');
