@@ -119,6 +119,8 @@ const unknownCard = (b) => (b.proposal?.letting_go ? (cardRefused(b) || betweenC
 const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go || b.hold_claimed_at));
 /** Reserved, and not one of the stops that stand now: what its crew reads of it is that alone, never why (./sure.js). Work that began goes on, and a stop or a missed visit says what it is itself. */
 const offRoute = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && !stopped(b) && (notHeld(b) || Boolean(b.proposal?.letting_go?.lost));
+/** Whoever works there still needs its address and the ways to stop: work that began keeps them whatever its card does, until it is done or called off. */
+const stillServed = (b) => Boolean(b.started_at) || (!notHeld(b) && !b.proposal?.letting_go?.lost);
 /**
  * How long it keeps its place while its bank says nothing (the owner of payments, January 1): until the crew's route is made, 6 PM the evening before. A change made later than that has an hour. Only
  * for silence: once a card was refused, `hold_fix_by` counts.
@@ -375,6 +377,7 @@ module.exports = { backTo, bankPaid,
   changingCard,
   notHeld,
   offRoute,
+  stillServed,
   sure,
   WORK_DONE,
   doneFree,

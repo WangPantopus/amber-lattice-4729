@@ -144,6 +144,8 @@ async function besideThem() {
   return days.data[0]?.service_date || homes.data[0]?.service_date || null;
 }
 const standsAt = async () => next(...await Promise.all([routes(), written(), besideThem()]));
+/** How many visits a day that comes in any case needs room for before it opens (./paidRoutes.js, mustHoldLeast): both of Trial A, which proves nothing with one, else the one it comes for. */
+const visitsToHold = async () => (binds() && (await standsAt()).trial === 'trial_a' ? RULES.trial_a.paid : 1);
 
 /** Why a day of this shape can't be the next route, { message, field }, or null: in the words of its crew. */
 function misfit(where, day) {
@@ -158,6 +160,21 @@ function misfit(where, day) {
     if (day.capacity !== RULES.trial_b.capacity) return { message: `The second paid day is for ${RULES.trial_b.capacity} homes. Set ${RULES.trial_b.capacity} places.`, field: 'capacity' };
   }
   return null;
+}
+/**
+ * Whether there is room for the next route, as far as anybody can say before its day is written: at the prices of the last one. { least, room, text }, or null before the first
+ * route and where nothing is known. Only for what is shown: a day's own prices decide when it opens (./paidRoutes.js, mustHoldLeast).
+ */
+function roomNext(where, list, money) {
+  const last = where.trial === 'trial_b' ? where.a : list.filter((route) => route.state === 'over').pop();
+  if (!last || !money?.config.on || money.config.missing.length) return null;
+  const { leastOf, roomAhead } = require('./paidRoutes');
+  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+  if (!Number.isFinite(least.cents)) return null;
+  const room = roomAhead(money, least, last.day.business_user_id);
+  const m = rules.formatReceipt;
+  const back = room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
+  return { ...room, text: room.fits ? null : `At the prices of route ${last.number}, ${count(least.charges, 'home')} ${least.charges === 1 ? 'needs' : 'need'} ${m(room.needs_cents)} of room, and there is ${m(room.room_cents)}. ${back}` };
 }
 const WAIT = 'The pilot has one Crew Day at a time, and the next one isn\'t open yet. Save this day as a draft. Nothing is lost.';
 
@@ -203,9 +220,13 @@ async function take(day) {
 /** For the crew's form: { open, text, commitment, capacity, min_homes } of the next route, or null when nothing is asked of it. What can't be read says nothing: opening decides. */
 async function forCrew(businessUserId) {
   if (!binds()) return null;
-  const where = await standsAt();
+  const list = await routes();
+  const where = next(list, ...await Promise.all([written(), besideThem()]));
   const of = (more) => ({ open: true, text: null, commitment: null, capacity: null, min_homes: null, ...more });
   if (where.needs.length || (where.crew && String(businessUserId) !== String(where.crew))) return of({ open: false, text: WAIT });
+  // At the prices of the last route: a day with other prices can get another answer when it opens. No word of our limits.
+  const room = roomNext(where, list, await require('./paidRoutes').standing());
+  if (room && !room.fits) return of({ open: false, text: require('./paidRoutes').TEXT.crew.paused });
   if (where.trial === 'trial_a') return of({ commitment: 'guaranteed', capacity: RULES.trial_a.capacity, text: `The first paid day is for ${RULES.trial_a.capacity} homes, and you come in any case.` });
   if (where.trial === 'trial_b') return of({ commitment: 'conditional', ...RULES.trial_b, text: `The second paid day is for ${RULES.trial_b.capacity} homes and goes ahead once ${RULES.trial_b.min_homes} reserve.` });
   return null;
@@ -243,8 +264,10 @@ async function page() {
   const [list, notes, beside] = await Promise.all([routes(), written(), besideThem()]);
   const where = next(list, notes, beside);
   const money = await require('./paidRoutes').standing().catch(() => null);
-  const text = where.needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
-  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs: where.needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
+  const room = roomNext(where, list, money);
+  const needs = [...where.needs, ...(room?.text ? [room.text] : [])];
+  const text = needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.${where.trial === 'trial_a' ? '' : ' Opening keeps no room. Prices that need a look and paid add-ons aren\'t counted then, so a day with them can still run out of room before its minimum.'}`;
+  return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
     routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran, why: whyNotRun(route),
       homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),
     can_write: canWrite(list, notes), fields: Object.fromEntries(Object.entries(WRITTEN).map(([key, { title, fields }]) => [key, { title, fields }])), written: notes,
@@ -274,4 +297,4 @@ async function write(userId, body = {}) {
   return page();
 }
 
-module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, take, forCrew, mustKeep, mayAddExtras, page, write };
+module.exports = { RULES, STAGES, allowed, next, misfit, mustFit, offerMustFit, visitsToHold, take, forCrew, mustKeep, mayAddExtras, page, write };
