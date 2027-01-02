@@ -33,6 +33,11 @@ final class CrewDaysMineModel {
             toast = ToastMessage(text: request.status == "requested" ? "Taken back." : "Removed.", kind: .success)
             await load()
         } catch {
+            if CrewDayErrors.leavesOpen(error) {
+                await load()
+                // It arrived, and only its answer was lost: the list says it.
+                if let list = phase.value, !list.requests.contains(where: { $0.id == request.id }) { return }
+            }
             toast = ToastMessage(text: CrewDayErrors.message(error), kind: .error)
         }
     }

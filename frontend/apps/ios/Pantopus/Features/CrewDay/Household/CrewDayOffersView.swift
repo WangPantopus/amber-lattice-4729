@@ -232,7 +232,8 @@ private struct CrewDayOfferCard: View {
     /// that one stays.
     private var isSaid: Bool {
         guard saysOwnPrice, offer.priceOptions.count == 1, let only = offer.priceOptions.first else { return false }
-        return (only.priceCents != nil) == (offer.priceText?.hasPrefix("$") == true)
+        let isSum = ["$", "About $"].contains { offer.priceText?.hasPrefix($0) == true }
+        return (only.priceCents != nil) == isSum
     }
 
     private var name: String {
@@ -286,6 +287,7 @@ private struct CrewDayOfferCard: View {
 
     /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
     private var tax: String {
+        if (offer.priceOptions + offer.addOns).contains(where: \.addsTax) { return "Depends on your address" }
         if offer.taxIncluded { return "Included in these prices" }
         guard let notTaxed = offer.notTaxed else { return "Not in these prices" }
         return notTaxed ? "The crew says this work isn't taxed" : "The crew hasn't said yet"
@@ -295,7 +297,7 @@ private struct CrewDayOfferCard: View {
     private var rows: [CrewDayRows.Row] {
         let prices = isReserved ? [] : (isSaid ? [] : offer.priceOptions) + offer.addOns.map(extra)
         var rows = prices.map { price in
-            CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
+            CrewDayRows.Row(label: price.label, value: price.priceText ?? "Private price", isStrong: false)
         }
         if !isReserved, !isSaid || !offer.addOns.isEmpty, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
             rows.append(.init(label: "Tax", value: tax))
@@ -317,7 +319,7 @@ private struct CrewDayOfferCard: View {
     @ViewBuilder private var buttons: some View {
         if offer.can?.choose == true, !isClosed {
             PrimaryButton(title: "Ask \(name) to confirm", isLoading: model.busy == offer.id, isEnabled: model.busy == nil) {
-                await model.run(offer.id, CrewDayEndpoints.offer(offer.id, "choose"), done: "Asked. Nothing is booked yet.")
+                await model.press(offer.id, CrewDayEndpoints.offer(offer.id, "choose"), done: "Asked. Nothing is booked yet.")
             }
             .accessibilityIdentifier("crewDay.offer.choose")
         }
@@ -327,20 +329,22 @@ private struct CrewDayOfferCard: View {
                 icon: offer.recommendedByMe ? .checkCircle : .thumbsUp,
                 isBusy: model.busy == "recommend \(offer.id)"
             ) {
-                Task { await model.run("recommend \(offer.id)", CrewDayEndpoints.recommend(offer: offer.id, !offer.recommendedByMe)) }
+                Task {
+                    await model.press("recommend \(offer.id)", CrewDayEndpoints.recommend(offer: offer.id, !offer.recommendedByMe))
+                }
             }
             .disabled(model.busy != nil)
             .accessibilityIdentifier("crewDay.offer.recommend")
         }
         if offer.can?.changeMind == true {
             CrewDayQuietButton(title: "I changed my mind", isBusy: model.busy == "mind") {
-                Task { await model.run("mind", CrewDayEndpoints.offer(offer.id, "change-mind"), done: "Nobody is chosen now.") }
+                Task { await model.press("mind", CrewDayEndpoints.offer(offer.id, "change-mind"), done: "Nobody is chosen now.") }
             }
             .accessibilityIdentifier("crewDay.offer.changeMind")
         }
         if offer.can?.askAgain == true {
             GhostButton(title: "Ask if they're still free", isLoading: model.busy == "again \(offer.id)", isEnabled: model.busy == nil) {
-                await model.run(
+                await model.press(
                     "again \(offer.id)",
                     CrewDayEndpoints.offer(offer.id, "ask-again"),
                     done: "Asked. A yes comes as a new offer."

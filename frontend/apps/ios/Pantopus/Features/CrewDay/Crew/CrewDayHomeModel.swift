@@ -178,7 +178,7 @@ final class CrewDayHomeModel {
         done: String? = nil,
         said: (@MainActor (CrewDayHomePageDTO) -> String)? = nil
     ) async {
-        guard busy == nil, page != nil, session == CrewDayReports.shared.asked.session else { return }
+        guard busy == nil, let before = page, session == CrewDayReports.shared.asked.session else { return }
         readNumber += 1
         let number = readNumber
         busy = key
@@ -210,8 +210,20 @@ final class CrewDayHomeModel {
             if ["CHANGED", "HOME_ASKED", "ASK_CLOSED", "ALREADY_ASKED", "NOT_ASKABLE", "TIME_TAKEN"]
                 .contains(problemCode) {
                 Task { await self.load() }
+            } else if CrewDayErrors.leavesOpen(error) {
+                Task { await self.lookAfter(key, since: before) }
             }
         }
+    }
+
+    /// The step may have arrived although its answer didn't: then its sheet closes, and the page says the rest.
+    private func lookAfter(_ key: String, since before: CrewDayHomePageDTO) async {
+        let (said, asked) = (problem, sheet)
+        await load()
+        guard busy == nil, let said, problem == said, sheet == asked, let page, CrewDayArrived.home(key, before, page) else { return }
+        problem = nil
+        sheet = nil
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
     }
 
     /// Answers what went wrong, or nil.

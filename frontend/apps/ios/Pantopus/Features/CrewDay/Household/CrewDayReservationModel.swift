@@ -303,7 +303,7 @@ final class CrewDayReservationModel {
 
     /// The yes to exactly the words on the page. A change keeps the card there is.
     func agree() async {
-        guard busy == nil, unsure == nil, isCurrent, let preview, hasAgreed else { return }
+        guard busy == nil, unsure == nil, isCurrent, let preview, preview.isExact, hasAgreed else { return }
         problem = nil
         card.problem = nil
         let keeps = keptCard != nil && !wantsOtherCard

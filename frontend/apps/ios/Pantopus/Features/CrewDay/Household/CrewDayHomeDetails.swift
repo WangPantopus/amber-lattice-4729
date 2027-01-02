@@ -340,8 +340,8 @@ struct CrewDayHomeDetails: View {
                 ForEach(model.options) { option in
                     CrewDayChoice(
                         title: option.label,
-                        detail: option.needsLook ? "The crew sends you a private price" : nil,
-                        aside: option.priceCents.map(CrewDayMoney.text) ?? "Quote",
+                        detail: option.needsLook ? "The crew sends you a private price" : option.estimate,
+                        aside: option.addsTax ? nil : option.priceCents.map(CrewDayMoney.text) ?? "Quote",
                         isOn: model.optionId == option.id
                     ) { model.optionId = option.id }
                         .accessibilityIdentifier("crewDay.option.\(option.id)")
@@ -398,7 +398,10 @@ struct CrewDayHomeDetails: View {
 
     private func price(_ answer: CrewDayPriceDTO) -> some View {
         CrewDayPanel(title: "Your price", identifier: "crewDay.total") {
-            if let total = answer.priceCents {
+            if let total = answer.priceCents, answer.addsTax {
+                CrewDayEstimateText(cents: total)
+                CrewDayWords(text: CrewDayEstimate.under, isQuiet: true)
+            } else if let total = answer.priceCents {
                 let picked = [model.selectedOption].compactMap { $0 } + model.addOns.filter { model.addOnIds.contains($0.id) }
                 CrewDayRows(rows: CrewDayPriceRows.rows(
                     lines: picked.map { ($0.label, $0.priceCents) },
@@ -426,7 +429,9 @@ struct CrewDayPriceDock: View {
     var body: some View {
         CrewDayProblemNote(text: problem ?? model.asksFor)
         CrewDayBeside(spacing: Spacing.s4, alignment: .center) {
-            if let total = model.priced?.priceCents {
+            if let total = model.priced?.priceCents, model.priced?.addsTax == true {
+                CrewDayEstimateText(cents: total, size: 15.5)
+            } else if let total = model.priced?.priceCents {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(CrewDayMoney.text(total))
                         .scaledFont(20, weight: .bold)

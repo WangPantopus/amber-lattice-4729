@@ -162,6 +162,37 @@ struct CrewDayCaseOffer: View {
     }
 }
 
+/// What the home may answer while its bank is silent about a payment. The server says it. Without its word a no stays beside that
+/// payment, since it asks no card, and only the yes waits. A no never stands beside this phone's own yes to the same thing, as long
+/// as nobody knows whether that yes arrived.
+extension CrewDayVisitModel {
+    /// The server's word is about an open offer. After a return visit the answer is about the work, and the offer was taken before.
+    private func isAboutOffer(_ offer: CrewDayProblemDTO.Offer) -> Bool {
+        offer.status == "open" || visit?.problem?.returning?.status != "reported"
+    }
+
+    /// "It's right now" after a return visit lets the charge go on, whatever stands beside it.
+    func costsNothing(_ offer: CrewDayProblemDTO.Offer?, _ shown: CrewDayPayDTO?) -> Bool {
+        shown == nil && visit?.problem?.returning?.status != "reported" && (offer?.kind != "lower_price" || offer?.totalCents == 0)
+    }
+
+    func mayAccept(_ offer: CrewDayProblemDTO.Offer) -> Bool {
+        guard isAboutOffer(offer), let word = offer.canAccept else { return unsure == nil }
+        // The bank has answered for the tap before: a lower price may be agreed to, under its own sum.
+        if word, unsure?.bankAnswered == true, offer.kind == "lower_price" { return true }
+        // No yes that asks the card goes out beside a payment whose end this phone doesn't know.
+        return word && (unsure == nil || (unsure?.key != "case_accept" && costsNothing(offer, offer.pay)))
+    }
+
+    func mayDecline(_ offer: CrewDayProblemDTO.Offer) -> Bool {
+        unsure?.key != "case_accept" && (!isAboutOffer(offer) || offer.canDecline != false)
+    }
+
+    func mayDecline(_ extra: CrewDayExtraDTO) -> Bool {
+        unsure?.key != "approve_extra" && extra.canDecline != false
+    }
+}
+
 /// The household's answer. Every button says what it does; saying nothing is never a yes.
 struct CrewDayCaseAnswer: View {
     let problem: CrewDayProblemDTO
@@ -188,13 +219,15 @@ struct CrewDayCaseAnswer: View {
         if can?.answer == true || can?.help == true || can?.appeal == true || can?.withdraw == true || model.caseProblem != nil {
             VStack(spacing: Spacing.s3) {
                 CrewDayProblemNote(text: model.caseProblem)
-                if can?.answer == true, model.unsure == nil, let offer = problem.offer {
+                if can?.answer == true, let offer = problem.offer, model.mayAccept(offer) {
                     let shown = pay
                     if let shown { CrewDayPayWords(pay: shown) }
                     PrimaryButton(title: yes(offer), isLoading: model.busy == "case_accept", isEnabled: model.busy == nil) {
                         await model.answer(offer, "accept", shown: shown)
                     }
                     .accessibilityIdentifier("crewDay.case.accept")
+                }
+                if can?.answer == true, let offer = problem.offer, model.mayDecline(offer) {
                     GhostButton(
                         title: isBack ? "Still not right" : "I don't agree",
                         isLoading: model.busy == "case_decline",

@@ -67,13 +67,18 @@ struct CrewDayPrintCard: View {
             .filter { !$0.isEmpty }
     }
 
+    private func amount(of price: CrewDayOptionDTO) -> String {
+        let cents = price.priceCents ?? 0
+        if price.addsTax { return CrewDayEstimate.text(cents).lowercased() }
+        return CrewDayMoney.text(cents) + (day.offer.taxIncluded ? " including tax" : "")
+    }
+
     private var below: [String] {
         let price = day.offer.priceOptions.first { !$0.needsLook && $0.priceCents != nil }
         let going = day.offer.confirmed ? "\(day.offer.crew?.name ?? "The crew") is coming that day."
             : "It goes ahead with \(day.offer.minHomes ?? 0) homes by \(day.offer.decideByText ?? ""). No charge if it falls through."
         return [
-            price
-                .map { "\($0.label) homes \(CrewDayMoney.text($0.priceCents ?? 0))\(day.offer.taxIncluded ? " including tax" : "")" } ?? "",
+            price.map { "\($0.label) homes \(amount(of: $0))" } ?? "",
             "Scan to see what's included or ask about your home. You can decide later.",
             going
         ]

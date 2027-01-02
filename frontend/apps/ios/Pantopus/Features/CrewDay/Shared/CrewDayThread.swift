@@ -117,7 +117,9 @@ struct CrewDayThread: View {
                     .scaledFont(14, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(CrewDayMoney.text(quote.totalCents)).scaledFont(17, weight: .bold).monospacedDigit().wholePrice()
+                if let total = quote.totalCents {
+                    Text(CrewDayMoney.text(total)).scaledFont(17, weight: .bold).monospacedDigit().wholePrice()
+                }
             }
             .foregroundStyle(Theme.Color.appText)
             if let text = item.text, !text.isEmpty { CrewDayWords(text: text) }

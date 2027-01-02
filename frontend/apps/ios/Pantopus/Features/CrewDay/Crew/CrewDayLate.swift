@@ -18,6 +18,36 @@ extension CrewDayPageModel {
         }
     }
 
+    /// The minutes of a "Running late" for the route on screen that went out and was never answered. Some homes may not know of it,
+    /// and nobody finishes it but the same press again.
+    var lateUnheard: Int? {
+        guard busy != "late", let press = unanswered["late"], !press.isOver("late"),
+              case let said = press.said.split(separator: " "), said.count == 2,
+              String(said[1]) == route?.date ?? day?.offer.serviceDate else { return nil }
+        return Int(said[0])
+    }
+
+    /// A "Running late" without an answer got there, whichever read shows it. Its number ends, so the next press is a new delay:
+    /// nothing may stay on the page that says the same can be sent again and no home hears it twice.
+    func noticeLate(on day: CrewDayDetailDTO) {
+        guard busy != "late", unanswered["late"]?.isSeen(on: day) == true else { return }
+        unanswered["late"] = nil
+        if problemKey == "late" { problem = nil }
+        if sheet == .late { sheet = nil }
+        toast = ToastMessage(text: "The homes were told. Look at their times before you say it again.", kind: .neutral)
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+
+    /// The sheet stood open until the unheard press was over, and its words still say that no home hears it twice. The next press
+    /// would be a new delay, so this one only reads the homes' times again and says so.
+    func isLateOver() async -> Bool {
+        guard problemKey == "late", problem != nil, unanswered["late"]?.isOver("late") == true else { return false }
+        unanswered["late"] = nil
+        problem = "That was a while ago, and the homes may know. Look at their times before you say it again."
+        await load()
+        return true
+    }
+
     /// What is said after "Running late". Homes that can't be reached stand on the page, with the same words.
     func heard(late result: CrewDayDetailAnswer.Result?) -> String? {
         let isShort = result?.homes.contains { $0.kind == "cannot" } ?? false
@@ -26,11 +56,31 @@ extension CrewDayPageModel {
     }
 }
 
+/// Stays on the day's page and in its sheet until the same press has its answer.
+struct CrewDayLateUnheard: View {
+    let model: CrewDayPageModel
+
+    var body: some View {
+        if let minutes = model.lateUnheard {
+            CrewDayQuietLine(
+                icon: .clock,
+                // Only a server that knows the press by its number moves nobody twice.
+                text: "We haven't heard back about \"\(minutes) minutes\" yet. " + (model.day?.onceNumbers == true
+                    ? "Some homes may not know. Tell the homes again."
+                    : "The homes may know already. Check their times here first: telling them again would move them once more.")
+            )
+            .accessibilityIdentifier("crewDay.late.unheard")
+        }
+    }
+}
+
 /// "Running late": how much, and what that means for the homes that still wait, before anybody hears of it.
 struct CrewDayLateForm: View {
     let day: CrewDayDetailDTO
     let model: CrewDayPageModel
     @State private var minutes = 15
+    /// The homes' times are being read before the same may be said again: a second tap meanwhile sends nothing.
+    @State private var isReading = false
 
     private var choices: [Int] {
         let said = day.runningLate?.choices.map(\.minutes) ?? []
@@ -42,13 +92,23 @@ struct CrewDayLateForm: View {
             CrewDayPills(choices: choices.map { ($0, "\($0) minutes") }, isOn: { minutes == $0 }, pick: { minutes = $0 })
         }
         .accessibilityIdentifier("crewDay.late.minutes")
+        // The same press is offered again.
+        .onAppear { minutes = model.lateUnheard ?? minutes }
         if let text = day.runningLate?.choices.first(where: { $0.minutes == minutes })?.text {
             CrewDayQuietLine(icon: .info, text: text).accessibilityIdentifier("crewDay.late.text")
         }
+        CrewDayLateUnheard(model: model)
         CrewDayProblemNote(text: model.problem)
-        PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil) {
+        PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil && !isReading) {
+            guard !isReading else { return }
+            isReading = true
+            let isOver = await model.isLateOver()
+            isReading = false
+            if isOver { return }
             let date = model.route?.date ?? day.offer.serviceDate
-            await model.run("late", CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date)) { model.heard(late: $0) }
+            let number = model.number(of: "late", saying: "\(minutes) \(date)")
+            let tell = CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date, number: number)
+            await model.run("late", tell) { model.heard(late: $0) }
         }
         .accessibilityIdentifier("crewDay.late.send")
     }

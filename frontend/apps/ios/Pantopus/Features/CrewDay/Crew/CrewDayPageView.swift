@@ -34,8 +34,8 @@ struct CrewDayPageView: View {
             if let day = model.day {
                 ListBesideDetail(
                     opened: $model.opened,
-                    hasRows: day.groups.contains { !$0.homes.isEmpty },
-                    isNew: !day.groups.contains { !$0.homes.isEmpty },
+                    hasRows: hasHomes(day),
+                    isNew: !hasHomes(day),
                     onItemChanged: reload,
                     list: { beside in
                         ScrollViewReader { proxy in
@@ -107,6 +107,11 @@ struct CrewDayPageView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.day")
         .opensCrewDayAsk()
+    }
+
+    /// Whoever isn't on the route any more has nothing to pick, and reads no counts of its homes.
+    private func hasHomes(_ day: CrewDayDetailDTO) -> Bool {
+        day.hasRouteAccess && day.groups.contains { !$0.homes.isEmpty }
     }
 
     /// The reader works the route and doesn't run the day.
@@ -205,10 +210,15 @@ struct CrewDayPageView: View {
         }
         if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
-                .crewDaySection(.trailing, 20)
+            CrewDayRouteTime(
+                time: time,
+                dateText: day.routes.count > 1 ? model.route?.dateText : nil,
+                takesHomes: day.takesHomes,
+                showsCards: day.canEdit
+            )
+            .crewDaySection(.trailing, 20)
         }
-        if let money = day.money { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed) {
+        if let money = day.money, !isOff(day) || money.hasMoved { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed || isOff(day)) {
             open(.crewDay(.statement(businessId: model.businessId, dayId: day.id)))
         }
         .crewDaySection(.trailing, 21)
@@ -223,7 +233,7 @@ struct CrewDayPageView: View {
         }
         facts(day).crewDaySection(.trailing, 22)
         if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
-        if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
+        if let walkUps = day.walkUps, !isOff(day), walkUps.canChange || (day.canEdit && walkUps.why != nil) {
             CrewDayWalkUps(day: day, walkUps: walkUps, model: model).crewDaySection(.trailing, 22)
         }
         if ["open", "in_progress"].contains(day.status) {
@@ -234,6 +244,11 @@ struct CrewDayPageView: View {
             .crewDaySection(.trailing, 22)
         }
         CrewDayDaySteps(day: day, model: model, open: open).crewDaySection(.trailing, 23)
+    }
+
+    /// Nothing is planned on it any more.
+    private func isOff(_ day: CrewDayDetailDTO) -> Bool {
+        day.status == "cancelled" || day.card.state.key == "called_off"
     }
 
     private func header(_ day: CrewDayDetailDTO) -> some View {

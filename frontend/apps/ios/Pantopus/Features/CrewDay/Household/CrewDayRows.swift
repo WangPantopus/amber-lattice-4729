@@ -38,8 +38,8 @@ struct CrewDayNearbyRow: View {
             Text([day.crew?.name ?? (day.city.isEmpty ? nil : day.city), day.dateText].compactMap { $0 }.joined(separator: ", "))
                 .scaledFont(13.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            if let cents = day.priceFrom?.priceCents {
-                Text("From \(CrewDayMoney.text(cents))")
+            if let price = day.priceFrom, let cents = price.priceCents {
+                Text(price.addsTax ? CrewDayEstimate.text(cents, isLowest: true) : "From \(CrewDayMoney.text(cents))")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .padding(.top, 2)

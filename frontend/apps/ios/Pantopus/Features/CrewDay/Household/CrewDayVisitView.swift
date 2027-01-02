@@ -106,7 +106,8 @@ struct CrewDayVisitView: View {
     }
 
     private static func takesPhotos(_ visit: CrewDayVisitDTO?) -> Bool {
-        ["price_pending", "waitlisted"].contains(visit?.status ?? "")
+        // A price that only lacks its tax is the crew's already: photos wouldn't help it.
+        ["price_pending", "waitlisted"].contains(visit?.status ?? "") && visit?.quote?.isExact != false
     }
 
     // MARK: Paying or reporting, together at the foot
@@ -451,6 +452,7 @@ private extension CrewDayVisitView {
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if visit.quote?.isExact == false { CrewDayTotalUnknown() }
             if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }

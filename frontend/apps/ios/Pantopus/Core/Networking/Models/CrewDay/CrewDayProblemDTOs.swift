@@ -28,9 +28,14 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @KeptPart var answerByText: String?
         /// Beside accepting a lower price that asks the card anew.
         @KeptPart var pay: CrewDayPayDTO?
+        /// What the home may answer to an open offer now, also while its bank is silent about a payment. Nil from an older server.
+        @KeptPart var canAccept: Bool?
+        @KeptPart var canDecline: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case id, kind, status, note, photos, pay
+            case canAccept = "can_accept"
+            case canDecline = "can_decline"
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case backCents = "back_cents"
@@ -147,6 +152,8 @@ struct CrewDayProblemDTO: Decodable, Hashable {
     @KeptPart var returnDays: ReturnDays?
     @KeptList var history: [Entry]
     @KeptPart var can: Can?
+    /// The reader's own side asked for another look. Nil from a server that doesn't say whose appeal it was.
+    @KeptPart var myAppeal: Bool?
     /// Where the money stands, in one line.
     @KeptPart var moneyText: String?
     /// "CD-1F2E-3D4C", to name when somebody calls or writes. The server's, never built here.
@@ -176,6 +183,7 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         case kindLabel = "kind_label"
         case outcomeText = "outcome_text"
         case returning = "return"
+        case myAppeal = "my_appeal"
         case returnDays = "return_days"
         case moneyText = "money_text"
     }

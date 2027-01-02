@@ -42,8 +42,16 @@ enum CrewDayTone {
 enum CrewDayMoney {
     /// "$176", "$176.50": whole dollars without cents, as the server writes them.
     static func text(_ cents: Int) -> String {
+        text(cents, digits: abs(cents) % 100 == 0 ? 0 : 2)
+    }
+
+    /// "$176.00": in the three rows of a price with its tax, which are read as an addition.
+    static func withCents(_ cents: Int) -> String {
+        text(cents, digits: 2)
+    }
+
+    private static func text(_ cents: Int, digits: Int) -> String {
         let amount = Decimal(abs(cents)) / 100
-        let digits = abs(cents) % 100 == 0 ? 0 : 2
         let number = amount.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US")))
         return (cents < 0 ? "\u{2212}$" : "$") + number
     }
@@ -65,6 +73,12 @@ enum CrewDayErrors {
     static func next(_ error: any Error) -> String? {
         struct Body: Decodable { let next: String? }
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
+    }
+
+    /// Whether a refusal lists what somebody else changed.
+    static func namesFields(_ error: any Error) -> Bool {
+        struct Body: Decodable { let fields: [String] }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) } != nil
     }
 
     /// Whether the charge may still happen: the server couldn't say, or its answer never came.

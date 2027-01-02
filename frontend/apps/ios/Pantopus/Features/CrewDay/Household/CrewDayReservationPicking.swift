@@ -96,7 +96,7 @@ private struct CrewDayReservationOffer: View {
     /// "One story, $217.60 including tax": what is picked with a tap.
     private var from: String? {
         guard let option = offer.fitting else { return nil }
-        return "\(option.label), \(CrewDayMoney.text(option.priceCents)) including tax"
+        return "\(option.label), \(option.priceText)\(option.addsTax ? "" : " including tax")"
     }
 
     @ViewBuilder
@@ -106,7 +106,7 @@ private struct CrewDayReservationOffer: View {
             CrewDayPicker(
                 label: "What fits your home?",
                 choices: (pick.optionId == nil ? [("", "Pick one")] : [])
-                    + offer.options.map { ($0.id, "\($0.label), \(CrewDayMoney.text($0.priceCents))") },
+                    + offer.options.map { ($0.id, "\($0.label), \($0.priceText)") },
                 selection: Binding(get: { pick.optionId ?? "" }, set: { if !$0.isEmpty { model.use(option: $0, for: offer.id) } }),
                 identifier: "crewDay.reservation.option"
             )
@@ -120,7 +120,10 @@ private struct CrewDayReservationOffer: View {
                 isOn: pick.addOns.contains(extra.id)
             ) { model.toggle(addOn: extra.id, for: offer.id) }
         }
-        if let total = model.total(offer) {
+        if offer.addsTax {
+            // The server works out the exact total once it is asked for; estimates aren't added up here.
+            CrewDayWords(text: CrewDayEstimate.under, isQuiet: true)
+        } else if let total = model.total(offer) {
             CrewDayRows(rows: [.init(label: "Your total", value: CrewDayMoney.text(total), under: "Including tax")])
         }
         if isMatch {

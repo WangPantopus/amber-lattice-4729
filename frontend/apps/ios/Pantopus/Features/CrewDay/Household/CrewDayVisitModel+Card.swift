@@ -69,7 +69,8 @@ extension CrewDayVisitModel {
         guard let quote = terms.quote, isFree, stillOffered(terms) else { return }
         let visitId = id
         let wanted: @MainActor () -> Bool = { self.stillOffered(terms) }
-        let booking = await card.run(visitId: visitId, isWanted: wanted) { setupId in
+        let revision = quote.addsTax ? quote.packageRevision : nil
+        let booking = await card.run(visitId: visitId, isWanted: wanted, packageRevision: revision) { setupId in
             guard self.stillOffered(terms) else { throw CancellationError() }
             return try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
                 quoteNo: quote.no,
@@ -162,7 +163,7 @@ extension CrewDayVisitModel {
             stepped += 1
         } else if let booking {
             took(booking, done: nil)
-            problem = card.problem ?? words(of: said)
+            problem = afterBank(card.problem) ?? words(of: said)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
             cardTerms.cardNow = card.lastError.flatMap(Self.cardNow)
@@ -353,6 +354,7 @@ extension CrewDayVisitModel {
         cardTerms.isReading = true
         let isRead = await readAgain()
         cardTerms.isReading = false
+        if isRead, card.lastError is CrewDayNotStarted { card.problem = afterBank(card.problem) }
         guard isRead, !cardTerms.isShut, sheet == .card else { return }
         (cardTerms.now, cardTerms.isOld) = (visit?.yes?.card, false)
         // Another card isn't offered any more, or a visit today isn't asked for any more: the page says why.

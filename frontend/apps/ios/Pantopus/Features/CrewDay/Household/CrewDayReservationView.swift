@@ -84,6 +84,9 @@ struct CrewDayReservationView: View {
                 // Nothing is sent a second time before the first one's end is known.
                 PrimaryButton(title: "Check again", isLoading: model.busy == "check") { await model.checkAgain() }
                     .accessibilityIdentifier("crewDay.reservation.check")
+            } else if model.preview?.isExact == false {
+                // Nothing to agree to: the way on is back.
+                EmptyView()
             } else if model.preview != nil {
                 Agree(missing: model.hasAgreed ? nil : Self.consent, isWorking: model.busy == "reserve" || model.card.isWorking) {
                     pressed = true
@@ -96,7 +99,7 @@ struct CrewDayReservationView: View {
                 }
                 .accessibilityIdentifier("crewDay.reservation.words")
             }
-            if model.preview != nil, model.unsure == nil {
+            if model.preview?.isExact == true, model.unsure == nil {
                 Text("You can leave free until the crew starts the work.")
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -163,11 +166,15 @@ private struct CrewDayReservationWords: View {
                 if one.isFirst { CrewDayChip(text: "My first choice", tone: "info") }
                 CrewDayWhen(text: one.whenText)
                 CrewDayRows(rows: rows(one))
-                CrewDayWords(text: one.consentText)
+                if one.isExact { CrewDayWords(text: one.consentText) } else { CrewDayTotalUnknown() }
                 if let rain = one.rainText, !rain.isEmpty { CrewDayWords(text: rain, isQuiet: true) }
             }
             .crewDaySection(.leading, 1 + index)
         }
+        if preview.isExact { agreement }
+    }
+
+    @ViewBuilder private var agreement: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             CrewDayWords(text: preview.consentText)
             CrewDayChoice(title: consent, isBox: true, isMissing: isMissing, isOn: model.hasAgreed) { model.hasAgreed.toggle() }
@@ -193,6 +200,7 @@ private struct CrewDayReservationWords: View {
 
     /// The work, and its total where it is more than one line.
     private func rows(_ one: CrewDayReservationPreviewDTO.Alternative) -> [CrewDayRows.Row] {
+        if one.addsTax { return CrewDayPriceRows.onTop(one, work: one.lines.map(\.label)) }
         let parts: [CrewDayRows.Row] = one.lines.count > 1
             ? one.lines.map { .init(label: $0.label, value: CrewDayMoney.text($0.priceCents)) } : []
         let name = one.lines.count == 1 ? one.lines[0].label : "Total"
@@ -261,7 +269,13 @@ private struct CrewDayReservationStands: View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             Text(one.crewName).scaledFont(15.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
             CrewDayWhen(text: one.whenText, isOff: one.state == "over")
-            CrewDayRows(rows: [.init(label: one.workText, value: CrewDayMoney.text(one.priceCents), under: "Including tax")])
+            if !one.addsTax {
+                CrewDayRows(rows: [.init(label: one.workText, value: CrewDayMoney.text(one.priceCents), under: "Including tax")])
+            } else if one.isExact {
+                CrewDayRows(rows: CrewDayPriceRows.onTop(one, work: [one.workText]))
+            } else {
+                CrewDayWords(text: one.workText)
+            }
             if one.isFirst { CrewDayWords(text: "My first choice", isQuiet: true) }
             if let state = one.stateText { CrewDayChip(text: state, tone: one.state == "chosen" ? "info" : "neutral") }
             if let words = one.consentText, !words.isEmpty { agreed(words, to: one) }

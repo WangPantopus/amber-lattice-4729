@@ -18,19 +18,29 @@ enum CrewDayPriceRows {
             + [.init(label: "Total", value: CrewDayMoney.text(total), isStrong: true, under: under)]
     }
 
-    static func rows(items: [CrewDayLineDTO], total: Int, tax: Int) -> [CrewDayRows.Row] {
-        rows(lines: items.map { ($0.label, $0.priceCents) }, total: total, tax: tax)
+    /// What was ordered stands small under the price before tax where the tax comes on top. No amount while a part isn't known.
+    static func rows(of price: some CrewDayPriced, items: [CrewDayLineDTO]) -> [CrewDayRows.Row] {
+        guard price.addsTax else {
+            return rows(lines: items.map { ($0.label, $0.priceCents) }, total: price.totalCents, tax: price.taxCents)
+        }
+        return onTop(price, work: items.map(\.label))
+    }
+
+    static func onTop(_ price: some CrewDayPriced, work: [String]) -> [CrewDayRows.Row] {
+        guard price.isExact, let before = price.beforeTaxCents else { return [] }
+        let work = work.filter { !$0.isEmpty }.joined(separator: ", ")
+        return [
+            .init(label: "Price before tax", value: CrewDayMoney.withCents(before), under: work.isEmpty ? nil : work),
+            .init(label: "Sales tax", value: CrewDayMoney.withCents(price.taxCents)),
+            .init(label: "Total", value: CrewDayMoney.withCents(price.totalCents), isStrong: true)
+        ]
     }
 
     /// The visit's home and price as offered or agreed, and the card once there is one.
     static func rows(of visit: CrewDayVisitDTO) -> [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = []
         if let address = visit.address { rows.append(.init(label: "Your home", value: address.short)) }
-        rows += self.rows(
-            items: visit.quote?.items ?? visit.agreement?.items ?? [],
-            total: visit.quote?.totalCents ?? visit.agreement?.totalCents ?? 0,
-            tax: visit.quote?.taxCents ?? visit.agreement?.taxCents ?? 0
-        )
+        rows += visit.quote.map { self.rows(of: $0, items: $0.items) } ?? visit.agreement.map { self.rows(of: $0, items: $0.items) } ?? []
         if let agreement = visit.agreement {
             // The bank shows each part by itself. One line says so while they stand alike.
             let isOneState = Set(agreement.holds.map(\.stateText)).count == 1
@@ -87,9 +97,13 @@ struct CrewDayPaidPanel<Buttons: View>: View {
         var rows: [CrewDayRows.Row] = []
         if let address = visit.address { rows.append(.init(label: "Home", value: address.short)) }
         rows.append(.init(label: "Visit", value: visit.visit.text))
-        rows += CrewDayPriceRows.rows(items: agreement.items, total: agreement.totalCents, tax: agreement.taxCents)
+        rows += CrewDayPriceRows.rows(of: agreement, items: agreement.items)
         rows.append(.init(label: "Paid with", value: agreement.cardText))
         return rows
+    }
+
+    private var paid: String? {
+        visit.agreement?.knownTotalCents.map(CrewDayMoney.text)
     }
 
     /// The payment's own words, while a problem's stand over the page.
@@ -104,7 +118,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                     Icon(.checkCircle, size: 20, color: isProblem ? Theme.Color.appTextSecondary : CrewDayTone.ink(state.tone))
                         .accessibilityHidden(true)
-                    Text(isProblem ? "Paid \(CrewDayMoney.text(visit.agreement?.totalCents ?? 0))" : state.title)
+                    Text(isProblem ? ["Paid", paid].compactMap { $0 }.joined(separator: " ") : state.title)
                         .scaledFont(24, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)
@@ -126,14 +140,31 @@ struct CrewDayPaidPanel<Buttons: View>: View {
 /// The server's sentence beside a tap that asks the card anew: the sum, the card and what became of the earlier hold.
 struct CrewDayPayWords: View {
     let pay: CrewDayPayDTO
+    /// The bank has the approval already. Only what is shown changes: a yes is compared with the server's own words.
+    var isApproved = false
+
+    private var words: String {
+        let asks = " Your bank will ask you to approve it."
+        guard isApproved, pay.text.hasSuffix(asks) else { return pay.text }
+        return "\(pay.text.dropLast(asks.count)) This may take your payment of \(CrewDayMoney.text(pay.totalCents)) now."
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
             Icon(.creditCard, size: 15, color: Theme.Color.appText).accessibilityHidden(true)
-            CrewDayWords(text: pay.text)
+            CrewDayWords(text: words)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("crewDay.pay.text")
+    }
+}
+
+extension CrewDayVisitModel {
+    /// The tap isn't over, but its bank has answered for it, and nothing is charged while the report is open. Extra work may have
+    /// been paid with the same tap, so this is said of the visit itself alone.
+    var hasBankAnswered: Bool {
+        guard let unsure, unsure.bankAnswered == true, !unsure.isOver, !unsure.needsCardStatus else { return false }
+        return visit?.problem?.status == "open"
     }
 }
 
@@ -145,8 +176,9 @@ struct CrewDayUnsurePanel: View {
         if let unsure = model.unsure {
             CrewDayStateCard(
                 tone: "warn",
-                title: unsure.title,
-                words: unsure.saying(model.pendingWords)
+                title: model.hasBankAnswered ? "Your bank has answered" : unsure.title,
+                words: model.hasBankAnswered ? "Nothing was taken for the visit itself. Your bank may still show a hold."
+                    : unsure.saying(model.pendingWords)
             ) {
                 let isLooking = model.busy == "check"
                 if let cents = model.finishCents {
@@ -177,7 +209,7 @@ struct CrewDayPayPanel: View {
     var body: some View {
         let isFree = model.isFree
         CrewDayPanel(identifier: "crewDay.pay") {
-            CrewDayPayWords(pay: pay)
+            CrewDayPayWords(pay: pay, isApproved: model.visit?.paymentApproved == true)
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             PrimaryButton(title: pay.button, isLoading: model.busy == "pay", isEnabled: isFree) { await model.pay(pay) }
                 .accessibilityIdentifier("crewDay.pay.button")
@@ -200,7 +232,7 @@ struct CrewDayReportPanel: View {
         let saidNothing = problem.saysNothing
         CrewDayPanel(title: saidNothing && problem.status != "open" ? "How it ended" : "Your report", identifier: "crewDay.report") {
             if saidNothing, problem.status == "open" {
-                CrewDayWords(text: "You paused the charge. Say what's wrong, so the crew can put it right.")
+                CrewDayWords(text: "Say what's wrong, so the crew can put it right.")
             } else if !saidNothing {
                 Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
                 if let note = problem.note { CrewDayWords(text: note) }
