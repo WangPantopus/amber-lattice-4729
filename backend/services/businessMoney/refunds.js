@@ -235,6 +235,15 @@ function revokedSessions(payment) {
     .filter((h) => h && h.state !== 'restored').reduce((n, h) => n + Number(h.sessions || 0), 0);
 }
 
+const LOOKED_AT = "A refund of this payment hasn't gone through, and Pantopus is looking at it.";
+/** `refundable` with the words for a refund that nothing more is sent of by itself. Its words for one that goes on stay when that can't be read. */
+async function withWhoLooks(payment, refundable) {
+  if (refundable.closed_reason !== 'refund_in_progress') return refundable;
+  const { data } = await supabaseAdmin.from('PaymentRefundRequest').select('status, provider_status').eq('payment_id', payment.id).eq('status', 'pending');
+  // eslint-disable-next-line global-require
+  return (data || []).some(require('../paymentRefundService').waitsForPerson) ? { ...refundable, closed_text: LOOKED_AT } : refundable;
+}
+
 /**
  * What the business may refund now: { can_refund, closed_reason?, left_cents, tip_cents, max_partial_cents,
  * can_partial, full_allowed, package? }. Pure over the rows read.
@@ -415,7 +424,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
   const refundedBefore = priorRequest || expectedRefundedCents === null || expectedRefundedCents === undefined ? null : Number(expectedRefundedCents);
   if (refundedBefore !== null && refundedBefore !== (payment.refunded_amount || 0)) throw refundedSince();
   const credit = await packageCreditOf(payment);
-  const refundable = refundableOf(payment, credit);
+  const refundable = await withWhoLooks(payment, refundableOf(payment, credit));
   if (!priorRequest && !refundable.can_refund) throw closedRefund(refundable);
 
   const left = refundable.left_cents;
@@ -474,7 +483,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
     if (refused && !shared.isStripeFault(err)) {
       const map = { DISPUTED: [409, 'disputed', 'This payment was disputed, so a refund goes through Pantopus support.'],
         PAID_OUT: [409, 'refund_window_closed', 'This payment has already been paid out. Contact Pantopus support to issue a post-payout refund.'],
-        REFUND_ACTIVE: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
+        REFUND_ACTIVE: [409, 'refund_in_progress', err.refundRequest?.waitsForPerson ? LOOKED_AT : 'Another refund of this payment is still going through. Try again in a moment.'],
         PROVIDER_REFUND_PENDING: [409, 'refund_in_progress', 'Another refund of this payment is still going through. Try again in a moment.'],
         // Two people sent the same one at the same moment: from the next look on it is known, and answered.
         REQUEST_CONFLICT: [409, 'request_reused', 'Somebody on your team just started this refund. Look again in a moment.'],
@@ -671,12 +680,12 @@ async function assertRefundable(paymentId, clientRequestId) {
   const { data: prior } = await supabaseAdmin.from('PaymentRefundRequest').select('id')
     .eq('id', requestIdFor(payment.id, clientRequestId)).maybeSingle();
   if (prior) return;
-  const refundable = refundableOf(payment, await packageCreditOf(payment));
+  const refundable = await withWhoLooks(payment, refundableOf(payment, await packageCreditOf(payment)));
   if (!refundable.can_refund) throw closedRefund(refundable);
 }
 
 module.exports = {
   hasVisitTerms, splitVisit, visitShare,
-  REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
+  REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf, withWhoLooks,
   packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, isPaymentOfOrder, requestIdFor, uuidFrom,
 };

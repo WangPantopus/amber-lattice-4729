@@ -1723,6 +1723,9 @@ async function handleDisputeClosed(dispute) {
       restored = Array.isArray(updatedRows) ? updatedRows.length > 0 : !!updatedRows;
       if (!restored) {
         logger.warn('Dispute won: payment has moved on, status left as it is', { paymentId: payment.id });
+        // That it was won is kept all the same: one with an open refund waits for it (paymentRefundService.closeByHand), and the payout after it.
+        assertSupabaseOk(await supabaseAdmin.from('Payment').update({ dispute_status: 'won', updated_at: nowIso })
+          .eq('id', payment.id).eq('dispute_id', dispute.id), 'Won dispute record failed', { paymentId: payment.id });
       }
     }
 
