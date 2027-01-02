@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -27,6 +27,7 @@ import type { Booking, SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
 import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
 import { businessDashboardPath } from "@/components/business/workspaceTabs";
@@ -184,6 +185,11 @@ function BookingsInbox() {
     && (access[i].error as { statusCode?: number } | null)?.statusCode !== 403));
   const failed = new Set(businessIds.filter((id, i) => unread.has(id) && access[i].isError));
   const of = (ids: Set<string>) => (row: Row) => row.ownerRef.ownerType === "business" && ids.has(row.ownerRef.ownerId ?? "");
+
+  // Asking a whole day's customers for another time: for whoever runs this business's bookings, once customers can answer.
+  const canAnswer = useFeatureFlag("booking_new_time", { enabled: Boolean(focus) });
+  const { data: mine } = useQuery({ ...businessAccessQuery(focusId ?? ""), enabled: Boolean(focus) && canAnswer });
+  const movesDays = canAnswer && Boolean(mine?.hasAccess && (mine.isOwner || mine.permissions?.includes("bookings.manage")));
 
   const pillars = availablePillars(owners);
   const multiOwner = pillars.length > 1;
@@ -411,6 +417,14 @@ function BookingsInbox() {
             )}
           </button>}
         </div>
+
+        {focus && movesDays && (
+          <Link href={`/app/scheduling/bookings/move-day${ownerQueryString(focus.owner)}`}
+            className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary-600 hover:underline">
+            <CalendarClock className="h-4 w-4" aria-hidden />
+            Move a day&rsquo;s visits
+          </Link>
+        )}
 
         {searchOpen && !lost && (
           <div className="mt-3">

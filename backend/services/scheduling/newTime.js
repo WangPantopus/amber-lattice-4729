@@ -114,10 +114,16 @@ async function actionsFor(user, bookingIds) {
   return new Map([...await forBookings(user, data || [])].map(([id, words]) => [id, { actions: words.actions, line: words.nothing_line }]));
 }
 
-/** Takes this very suggestion off the booking. Answers the booking as it was, or null when it isn't the one any more. */
-async function takeOff(booking) {
+/** The suggestion with its answer, for the business's list. One made before answers were kept starts from the booking. */
+const answered = (booking, answer) => ({
+  from: new Date(booking.start_at).toISOString(), to: new Date(booking.proposed_start_at).toISOString(), ...booking.new_time_asked, answer, answered_at: new Date().toISOString(),
+});
+
+/** Takes this very suggestion off the booking, with its answer. Answers the booking's new version, or nothing when it isn't the one any more. */
+async function takeOff(booking, accept) {
   const { data, error } = await supabaseAdmin.from('Booking')
-    .update({ proposed_start_at: null, proposed_host_id: null, proposed_by: null, updated_at: new Date().toISOString() })
+    .update({ proposed_start_at: null, proposed_host_id: null, proposed_by: null, updated_at: new Date().toISOString(),
+      new_time_asked: answered(booking, accept ? 'yes' : 'no') })
     .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('proposed_start_at', booking.proposed_start_at)
     .in('status', ['pending', 'confirmed']).select('updated_at');
   if (error) throw new Error(`Suggested time save failed: ${error.message}`);
@@ -146,7 +152,8 @@ async function isKept(bookingId, startAt) {
 
 async function putBack(booking, version) {
   const { error } = await supabaseAdmin.from('Booking')
-    .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by })
+    .update({ proposed_start_at: booking.proposed_start_at, proposed_host_id: booking.proposed_host_id, proposed_by: booking.proposed_by,
+      new_time_asked: booking.new_time_asked ?? null })
     .eq('id', booking.id).eq('updated_at', version).eq('start_at', booking.start_at)
     .in('status', ['pending', 'confirmed']).is('proposed_start_at', null);
   if (error) logger.warn('booking_new_time.not_put_back', { bookingId: booking.id, error: error.message });
@@ -183,7 +190,7 @@ async function answerByLink(booking, page, { startAt = booking.proposed_start_at
 /** Takes the answer of the customer (`userId`, null for a guest) for the time that was on their screen. */
 async function settle(booking, userId, { startAt, accept, page = null }) {
   const version = isOpen(booking, userId, Date.now()) && Date.parse(booking.proposed_start_at) === Date.parse(startAt)
-    && await takeOff(booking);
+    && await takeOff(booking, accept);
   if (!version) {
     if (accept ? await justMoved(booking.id, startAt) : await isKept(booking.id, startAt)) return;
     throw CHANGED();
@@ -197,6 +204,8 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
     await require('./bookingService').rescheduleBooking(booking.id, userId, booking.proposed_start_at, 'system', booking.proposed_host_id, { suggested: true, expectedVersion: version });
   } catch (err) {
     if (NOT_FREE.includes(err.code)) {
+      const { error } = await supabaseAdmin.from('Booking').update({ new_time_asked: answered(booking, 'not_free') }).eq('id', booking.id).eq('updated_at', version);
+      if (error) logger.warn('booking_new_time.answer_not_kept', { bookingId: booking.id, error: error.message });
       await notify.notifyNewTimeAnswer({ booking, answer: 'not_free' });
       const { stays } = wordsOf(booking, { zone: await zoneOf(booking, userId, page), now: new Date() });
       throw fail(409, 'TIME_TAKEN', `${TAKEN.includes(err.code) ? 'That time was just taken' : "That time can't be booked any more"}. Your booking stays ${stays}.`);
@@ -206,4 +215,4 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
   }
 }
 
-module.exports = { forBookings, forLink, nothingLine, actionsFor, answer, answerByLink };
+module.exports = { isOnFor, forBookings, forLink, nothingLine, actionsFor, answer, answerByLink };

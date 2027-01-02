@@ -15,6 +15,7 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import { Avatar, AssignedChip, OwnerGlyph } from "./primitives";
+import { askedWords } from "./askedWords";
 import { formatWhen, inviteeDisplay, viewerTz } from "./format";
 
 export interface InboxRow {
@@ -45,6 +46,9 @@ export default function BookingRow({
   onDecline?: () => void;
 }) {
   const { booking, pillar, ownerLabel, eventName, assignedLabel } = row;
+  // A new time the business asked its customer about, while the visit is still to come.
+  const asked = booking.asked && booking.asked.state !== "canceled" && Date.parse(booking.start_at) > Date.now()
+    ? askedWords(booking.asked, booking.start_at, tz).line : null;
   const showActions = quickActions && !!onApprove && !!onDecline;
 
   return (
@@ -70,6 +74,9 @@ export default function BookingRow({
             <div className="mt-0.5 text-[11px] text-app-text-muted">
               {formatWhen(booking.start_at, tz)}
             </div>
+            {asked && (
+              <p className="mt-1 text-xs text-app-text-secondary" data-testid="booking-asked">{asked}</p>
+            )}
             {(ownerLabel || assignedLabel) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {ownerLabel && (

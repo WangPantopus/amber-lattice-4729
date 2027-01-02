@@ -540,6 +540,7 @@ export type {
   Invitee,
   BookingAnswer,
   Booking,
+  AskedNewTime,
   BookingAttendee,
   BookingDetail,
   BookingMoney,
