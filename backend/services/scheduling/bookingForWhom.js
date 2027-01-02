@@ -143,6 +143,10 @@ function again(booking, eventType, answer) {
   return was && isDeepStrictEqual({ ...was, yes: null }, { ...kept, yes: null }) ? null : sealed(kept, booking.id);
 }
 
+/** For the answer to a booking: what was sent about somebody isn't always kept (no key, or the service asks nothing any more). Never silent. */
+const notKept = (answer, booking) => (answer && on() && !booking.for_whom
+  ? { for_whom_text: "You're booked, but we couldn't keep the details about who it's for. Please tell the business yourself." } : {});
+
 /** A second child at the same time isn't the same booking sent twice: one account has one place at a time. */
 function assertSamePerson(booking, answer) {
   const was = answer && on() ? opened(booking) : null;
@@ -246,4 +250,4 @@ function hideForWhom(req, res, next) {
   next();
 }
 
-module.exports = { asksSchema, assertMayAsk, asked, answerSchema, forBooking, needsAccount, again, assertSamePerson, read, change, remove, clearOld, hideForWhom };
+module.exports = { asksSchema, assertMayAsk, asked, answerSchema, forBooking, needsAccount, again, notKept, assertSamePerson, read, change, remove, clearOld, hideForWhom };

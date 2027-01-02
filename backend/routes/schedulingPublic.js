@@ -674,6 +674,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
     ...extrasOf(result, host, guest, inviteeUserId),
+    ...bookingForWhom.notKept(req.body.for_whom, result.booking),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
@@ -819,6 +820,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
       ...extrasOf(result, host, guest, inviteeUserId),
+      ...bookingForWhom.notKept(req.body.for_whom, result.booking),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
