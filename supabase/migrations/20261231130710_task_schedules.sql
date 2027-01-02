@@ -28,8 +28,9 @@ ALTER TABLE public."GigSeries"
  ADD COLUMN not_made jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(not_made) = 'object'),
  -- Who ended it. (When: updated_at, which nothing moves after that.)
  ADD COLUMN ended_by uuid REFERENCES public."User"(id) ON DELETE SET NULL,
- -- When both were told that two visits are left.
- ADD COLUMN two_left_at timestamptz;
+ -- What the two are to read, each thing once: {"used_up:3": {"why": "busy"}}, by what happened and the number of the visit, and "told" when they have. Written by the
+ -- step itself, so nothing is lost when a server stops right after it, and a notice that somebody deleted doesn't come back. For the server alone.
+ ADD COLUMN notices jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(notices) = 'object');
 
 -- Whether these two can have a visit at all: gig_request_allowed without the finished task, whose payment can be open for a while. Each of these stays until a person does
 -- something: a block, a payout account that Stripe has turned down for good (one that is only under review isn't asked about here), a business's account, a minor's.
@@ -49,7 +50,7 @@ $$;
 --   booked    `visit_id`; `lapsed` when a price change was waiting for an answer: this visit has the old price, and the proposal is over
 --   existing  another round made it
 --   skipped   its date was skipped: the number is used up
---   waiting   not yet, and why: `busy`, `unsettled` or the card's own code. Nothing has changed; the next round tries again, until 24 hours before the visit
+--   waiting   not yet, and why: `busy`, `unsettled` or the card's own code. Nothing has changed but what the two are to read; the next round tries again, until 24 hours before the visit
 --   used_up   the number is gone, and why: one of those, or `passed`. The next number is tried for itself
 --   paused    what doesn't pass by itself: `clock`, `source` (the finished task is gone, or its money went back), `home` (the poster has left it), `scope`, or `eligibility`
 --             (gig_people_stand)
@@ -99,7 +100,8 @@ BEGIN
    -- A refund on its way, a dispute that isn't decided or a reported problem: it can be over by the next round.
    WHEN public.gig_request_allowed(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'unsettled' END;
   IF why IN ('clock', 'source', 'eligibility', 'home', 'scope') THEN
-   UPDATE public."GigSeries" SET state = 'paused', pause_reason = why, paused_by = NULL, updated_at = at_time WHERE id = s.id;
+   UPDATE public."GigSeries" SET state = 'paused', pause_reason = why, paused_by = NULL, updated_at = at_time,
+    notices = jsonb_build_object('paused:' || p_index, jsonb_build_object('why', why)) || notices WHERE id = s.id;
    RETURN jsonb_build_object('outcome', 'paused', 'why', why);
   END IF;
   -- Both agreed to this hour, so only what really overlaps it counts: a task without a clear time doesn't, as when a request is answered (gig_request_hours).
@@ -129,7 +131,10 @@ BEGIN
    END IF;
   END IF;
   IF why IS NOT NULL THEN
-   IF why <> 'passed' AND lower(hours) > at_time + interval '24 hours' THEN RETURN jsonb_build_object('outcome', 'waiting', 'why', why); END IF;
+   IF why <> 'passed' AND lower(hours) > at_time + interval '24 hours' THEN
+    UPDATE public."GigSeries" SET notices = notices || jsonb_build_object('not_booked:' || p_index, jsonb_build_object('why', why)) WHERE id = s.id AND NOT notices ? ('not_booked:' || p_index);
+    RETURN jsonb_build_object('outcome', 'waiting', 'why', why);
+   END IF;
    outcome := 'used_up';
   ELSE
    INSERT INTO public."Gig" (
@@ -173,6 +178,8 @@ BEGIN
  UPDATE public."GigSeries" SET next_occurrence_date = next_date, next_occurrence_index = CASE WHEN next_date IS NOT NULL THEN p_index + 1 END,
   skipped_dates = CASE WHEN outcome = 'used_up' THEN array_append(skipped_dates, s.next_occurrence_date) ELSE skipped_dates END,
   not_made = CASE WHEN outcome = 'used_up' THEN not_made || jsonb_build_object(p_index::text, why) ELSE not_made END,
+  notices = CASE WHEN outcome = 'used_up' THEN jsonb_build_object('used_up:' || p_index, jsonb_build_object('why', why))
+   WHEN outcome = 'booked' AND s.pending_change IS NOT NULL THEN jsonb_build_object('old_price:' || p_index, '{}'::jsonb) ELSE '{}' END || notices,
   pending_change = CASE WHEN outcome = 'booked' THEN NULL ELSE pending_change END, updated_at = at_time WHERE id = s.id;
  RETURN jsonb_strip_nulls(jsonb_build_object('outcome', outcome, 'why', why, 'visit_id', visit, 'lapsed', CASE WHEN outcome = 'booked' AND s.pending_change IS NOT NULL THEN true END));
 END $$;
@@ -204,8 +211,8 @@ END $$;
 -- Either of the two ends it, at any time and for good. No visit is made after this: the round takes the same lock. Dates that aren't tasks yet are gone and cost nothing;
 -- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `p_visit_ids`: every visit that is booked and hasn't begun, as they saw them.
 -- There can be two or more: a weekly visit is made while the one before it waits if that one was moved to later, or nobody began it. If the round made one meanwhile, or
--- one is gone, nothing ends and all of them are named: they haven't said yet what becomes of it.
-CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer, p_visit_ids uuid[] DEFAULT '{}')
+-- one is gone, nothing ends and all of them are named: they haven't said yet what becomes of it. `p_kept`: those that stay booked, which the other one reads.
+CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer, p_visit_ids uuid[] DEFAULT '{}', p_kept uuid[] DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE s public."GigSeries"%ROWTYPE; booked uuid[];
 BEGIN
@@ -215,7 +222,8 @@ BEGIN
  IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
  SELECT coalesce(array_agg(id ORDER BY series_occurrence_index), '{}') INTO booked FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL;
  IF NOT (booked <@ coalesce(p_visit_ids, '{}') AND coalesce(p_visit_ids, '{}') <@ booked) THEN RETURN jsonb_build_object('error', 'NEXT_CHANGED', 'visit_ids', to_jsonb(booked)); END IF;
- UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp() WHERE id = s.id;
+ UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp(),
+  notices = jsonb_build_object('ended:0', jsonb_build_object('kept', to_jsonb(coalesce(p_kept, '{}')))) || notices WHERE id = s.id;
  RETURN '{"first": true}';
 END $$;
 
@@ -394,30 +402,45 @@ END;
 $$;
 
 -- ── The last visits ──
--- Schedules with two visits left to come, which both read once. Not of one that had only two from the start: they have just agreed to those.
-CREATE FUNCTION public.gig_series_two_left(p_limit integer DEFAULT 100)
-RETURNS SETOF public."GigSeries" LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
- SELECT s.* FROM public."GigSeries" s CROSS JOIN LATERAL (SELECT count(*) AS dates, max(d.day) AS last_day FROM public.gig_series_dates(to_jsonb(s)) d) t
- WHERE s.state = 'active' AND s.two_left_at IS NULL AND (s.next_occurrence_index IS NULL OR s.next_occurrence_index >= t.dates - 1) AND t.dates > 2
-  AND 2 = (SELECT count(*) FROM public.planned_gig_hours(s)) + (SELECT count(*) FROM public."Gig" g WHERE g.series_id = s.id AND g.status = 'assigned' AND g.started_at IS NULL)
- ORDER BY t.last_day LIMIT p_limit
+-- Notes on each schedule with two visits left to come that both are to read it. Not of one that had only two from the start: they have just agreed to those. Answers how many.
+CREATE FUNCTION public.note_gig_series_two_left(p_limit integer DEFAULT 100)
+RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+ WITH near AS MATERIALIZED (
+  SELECT s.id FROM public."GigSeries" s CROSS JOIN LATERAL (SELECT count(*) AS dates FROM public.gig_series_dates(to_jsonb(s))) t
+  WHERE s.state = 'active' AND NOT s.notices ? 'two_left:0' AND (s.next_occurrence_index IS NULL OR s.next_occurrence_index >= t.dates - 1) AND t.dates > 2
+   AND 2 = (SELECT count(*) FROM public.planned_gig_hours(s)) + (SELECT count(*) FROM public."Gig" g WHERE g.series_id = s.id AND g.status = 'assigned' AND g.started_at IS NULL)
+  LIMIT p_limit FOR UPDATE OF s SKIP LOCKED
+ ), noted AS (UPDATE public."GigSeries" s SET notices = s.notices || '{"two_left:0": {}}' FROM near WHERE s.id = near.id RETURNING s.id)
+ SELECT count(*)::integer FROM noted
 $$;
 
 -- Ends what is over by itself: every date has passed and no visit of it is still to come or going on. Nobody ended it, so `ended_by` stays empty.
 CREATE FUNCTION public.finish_gig_series(p_limit integer DEFAULT 100)
-RETURNS SETOF public."GigSeries" LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
  WITH over AS MATERIALIZED (
   SELECT s.id FROM public."GigSeries" s
   WHERE s.state IN ('active', 'paused') AND (s.state = 'paused' OR s.next_occurrence_index IS NULL)
    AND (SELECT max(d.ends_at) FROM public.gig_series_dates(to_jsonb(s)) d) <= clock_timestamp()
    AND NOT EXISTS (SELECT FROM public."Gig" g WHERE g.series_id = s.id AND (g.status = 'in_progress' OR (g.status = 'assigned' AND g.scheduled_start + g.estimated_duration * interval '1 hour' > clock_timestamp())))
   LIMIT p_limit FOR UPDATE OF s SKIP LOCKED
+ ), done AS (
+  UPDATE public."GigSeries" s SET state = 'ended', pending_change = NULL, updated_at = clock_timestamp(), notices = '{"finished:0": {}}' || s.notices FROM over WHERE s.id = over.id RETURNING s.id
  )
- UPDATE public."GigSeries" s SET state = 'ended', pending_change = NULL, updated_at = clock_timestamp() FROM over WHERE s.id = over.id RETURNING s.*
+ SELECT count(*)::integer FROM done
 $$;
 
-REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb),
- public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.gig_series_two_left(integer), public.finish_gig_series(integer), public.start_gig_series(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb),
- public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.gig_series_two_left(integer), public.finish_gig_series(integer) TO service_role;
+-- Schedules with something that the two haven't read yet, and the note that they have.
+CREATE FUNCTION public.gig_series_untold(p_limit integer DEFAULT 100)
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT s.id FROM public."GigSeries" s WHERE EXISTS (SELECT FROM jsonb_each(s.notices) one WHERE NOT one.value ? 'told') ORDER BY s.updated_at DESC LIMIT p_limit
+$$;
+CREATE FUNCTION public.gig_series_told(p_series_id uuid, p_keys text[])
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+ UPDATE public."GigSeries" s SET notices = s.notices || coalesce((SELECT jsonb_object_agg(k, s.notices->k || '{"told": true}') FROM unnest(p_keys) k WHERE s.notices ? k), '{}') WHERE s.id = p_series_id
+$$;
+
+REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
+ public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]), public.start_gig_series(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
+ public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]) TO service_role;
 COMMIT;

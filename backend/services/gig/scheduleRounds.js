@@ -33,52 +33,36 @@ async function readAgain(id) {
   if (error) throw unread('schedule', error);
   return data;
 }
-const both = (series, event, about) => Promise.all(['poster', 'helper'].map((side) => schedules.tell(series, side, event, about)));
 
 /** Makes what is due of one schedule: more than one visit after an outage. Answers how many. */
 async function makeDue(first) {
   let made = 0;
   for (let series = first; series?.state === 'active' && series.next_occurrence_index; series = await readAgain(series.id)) {
     const n = series.next_occurrence_index;
-    const dates = await rpc('gig_series_dates', { p_series: series });
-    const start = dates.find((date) => date.n === n)?.starts_at || null;
     const done = await rpc('book_gig_series_visit', { p_series_id: series.id, p_index: n, p_terms_version: series.terms_version, p_fee: await feeOf(series) });
-    const about = { n, why: done.why, date: start, after: dates.find((date) => date.n > n && !(series.skipped_dates || []).includes(date.day))?.starts_at || null };
-    if (done.outcome === 'booked') {
-      made += 1;
-      if (done.lapsed) await both(series, 'old_price', about);
-    } else if (done.outcome === 'used_up') await both(series, 'used_up', about);
-    else if (done.outcome === 'waiting') await both(series, 'not_booked', { ...about, card: new Date(Date.parse(start) - DAY_MS).toISOString() });
-    else if (done.outcome === 'paused') await both(series, 'paused', about);
+    if (done.outcome === 'booked') made += 1;
     else if (done.outcome === 'refused') logger.error('schedules.fee_refused', { scheduleId: series.id, n });
-    // These moved on to the next number; everything else waits for the next hour.
-    if (!['booked', 'used_up', 'skipped', 'existing'].includes(done.outcome) || (await readAgain(series.id))?.next_occurrence_index === n) break;
+    // These have moved on to the next number. Everything else waits for the next hour.
+    if (!['booked', 'used_up', 'skipped'].includes(done.outcome)) break;
   }
   return made;
 }
 
 async function sweep() {
-  const counts = { made: 0, two_left: 0, finished: 0 };
   // (The furthest zone is a day ahead. The database says for each whether it is due.)
   const until = new Date(Date.now() + 6 * DAY_MS).toISOString().slice(0, 10);
-  const { data: due, error } = await db.from('GigSeries').select('*').eq('state', 'active').lte('next_occurrence_date', until).order('next_occurrence_date').limit(AT_ONCE);
+  const { data: due, error } = await db.from('GigSeries').select('*').eq('state', 'active').lte('next_occurrence_date', until).order('next_occurrence_date').limit(1000);
   if (error) throw unread('schedules', error);
+  let made = 0;
   for (const series of due || []) {
-    try { counts.made += await makeDue(series); } catch (err) { logger.warn('schedules.visit_left', { scheduleId: series.id, n: series.next_occurrence_index, error: err.message }); }
+    try { made += await makeDue(series); } catch (err) { logger.warn('schedules.visit_left', { scheduleId: series.id, n: series.next_occurrence_index, error: err.message }); }
   }
-  for (const series of await rpc('gig_series_two_left', { p_limit: AT_ONCE })) {
-    const dates = await rpc('gig_series_dates', { p_series: series });
-    const heard = await both(series, 'two_left', { last: dates[dates.length - 1]?.starts_at });
-    if (!heard.every(Boolean)) continue;
-    const { error: lost } = await db.from('GigSeries').update({ two_left_at: new Date().toISOString() }).eq('id', series.id).is('two_left_at', null);
-    if (lost) logger.warn('schedules.two_left_not_noted', { scheduleId: series.id, error: lost.message });
-    counts.two_left += 1;
-  }
-  for (const series of await rpc('finish_gig_series', { p_limit: AT_ONCE })) {
-    await both(series, 'finished');
-    counts.finished += 1;
-  }
-  return counts;
+  await rpc('note_gig_series_two_left', { p_limit: AT_ONCE });
+  const finished = await rpc('finish_gig_series', { p_limit: AT_ONCE });
+  // All of these steps wrote down what the two are to read.
+  let told = 0;
+  for (const id of await rpc('gig_series_untold', { p_limit: AT_ONCE })) told += await schedules.sayUntold(id);
+  return { made, finished, told };
 }
 
 module.exports = { sweep, feeOf };

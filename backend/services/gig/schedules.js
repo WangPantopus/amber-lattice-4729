@@ -210,10 +210,11 @@ async function end(user, id, { version, booked: said = [] }, sessionScope) {
     if (!over && (!stop.view.allowed || !isDeepStrictEqual(plain(stop.terms), plain(one.terms)))) throw fail('TERMS_CHANGED', { end: await endPage(user, id) });
     stops.push({ task, stop, one });
   }
-  const done = await rpc('end_gig_series', { p_series_id: id, p_actor_id: user.id, p_terms_version: version, p_visit_ids: tasks.map((task) => task.id) });
+  const done = await rpc('end_gig_series', { p_series_id: id, p_actor_id: user.id, p_terms_version: version, p_visit_ids: tasks.map((task) => task.id),
+    p_kept: tasks.filter((task) => saidOf.get(String(task.id))?.next === 'keep').map((task) => task.id) });
   if (done.error === 'NEXT_CHANGED') throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
   if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED');
-  if (done.first) await tell(series, same(series.helper_id, user.id) ? 'poster' : 'helper', 'ended', { kept: tasks.filter((task) => saidOf.get(String(task.id)).next === 'keep') });
+  if (done.first) await sayUntold(id);
   // One after the other: each has its own hold, and its own answer from the bank.
   for (const { task, stop, one } of stops) {
     try {
@@ -270,5 +271,40 @@ async function tell(series, side, event, about = {}) {
     return false;
   }
 }
+/** Whether what was to be said is still so: a visit that couldn't be booked may be booked by now. */
+function stillSo(series, event, n) {
+  if (event === 'not_booked') return series.state === 'active' && series.next_occurrence_index === n;
+  if (event === 'paused') return series.state === 'paused';
+  return event !== 'two_left' || series.state === 'active';
+}
+/**
+ * Tells the two what the steps of the database wrote down for them (`notices`), and notes that they know. Who is stopped in between is followed by the next hourly
+ * round (scheduleRounds.js), and the key of a notice keeps it to one. Answers how many things they were told.
+ */
+async function sayUntold(id) {
+  try {
+    const { data: series, error } = await db.from('GigSeries').select('*').eq('id', id).maybeSingle();
+    if (error) throw unread('schedule', error);
+    const open = Object.entries(series?.notices || {}).filter(([, note]) => !note.told).map(([key, note]) => ({ key, event: key.split(':')[0], n: Number(key.split(':')[1]), note })).sort((a, b) => a.n - b.n);
+    if (!open.length) return 0;
+    const dates = await rpc('gig_series_dates', { p_series: series });
+    const known = [];
+    for (const { key, event, n, note } of open) {
+      const date = dates.find((one) => one.n === n)?.starts_at || null;
+      const about = { n, why: note.why || null, date, last: dates[dates.length - 1]?.starts_at || null, card: date && new Date(Date.parse(date) - DAY_MS).toISOString(),
+        after: dates.find((one) => one.n > n && one.starts_at && !(series.skipped_dates || []).includes(one.day))?.starts_at || null,
+        kept: note.kept?.length ? (await tasksOf(series)).filter((task) => note.kept.includes(task.id)) : [] };
+      // Who ended it themselves knows.
+      const sides = event === 'ended' ? [same(series.ended_by, series.helper_id) ? 'poster' : 'helper'] : ['poster', 'helper'];
+      const heard = !stillSo(series, event, n) || (await Promise.all(sides.map((side) => tell(series, side, event, about)))).every(Boolean);
+      if (heard) known.push(key);
+    }
+    if (known.length) await rpc('gig_series_told', { p_series_id: id, p_keys: known });
+    return known.length;
+  } catch (err) {
+    logger.warn('schedules.untold_left', { scheduleId: id, error: err.message });
+    return 0;
+  }
+}
 
-module.exports = { read, list, allowCard, endPage, end, tell };
+module.exports = { read, list, allowCard, endPage, end, tell, sayUntold };
