@@ -26,12 +26,14 @@ import app.pantopus.android.data.api.models.gigs.MagicDraftRequest
 import app.pantopus.android.data.api.models.gigs.MagicDraftResponse
 import app.pantopus.android.data.api.models.gigs.MagicPostBody
 import app.pantopus.android.data.api.models.gigs.MagicPostLocation
+import app.pantopus.android.data.api.models.gigs.MagicPostResponse
 import app.pantopus.android.data.api.models.gigs.MagicTaskItemDto
 import app.pantopus.android.data.api.models.gigs.RemoteDetailsDto
 import app.pantopus.android.data.api.models.gigs.UrgentDetailsDto
 import app.pantopus.android.data.api.models.homedashboard.HireSeasonalChecklistItemRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.api.net.mayHaveArrived
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.api.services.HomesApi
@@ -41,12 +43,15 @@ import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigFormReply
+import app.pantopus.android.data.gigs.GigFound
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigsRepository
 import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.deals.AskedInChat
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.LiveDeal
 import app.pantopus.android.ui.screens.deals.ReadBack
 import app.pantopus.android.ui.screens.deals.Reading
 import app.pantopus.android.ui.screens.deals.goesFirst
@@ -174,6 +179,12 @@ internal fun GigComposeUiState.askedOfHelpers(): List<MustRow> =
 /** The instructions of a task that has just been posted. [Changed]: they mean something else by now, and have to be read once more. */
 enum class PostedInstructions { None, Saving, Saved, Changed, Failed }
 
+/** The server said that nothing came of the last try: the same form is safe to send. */
+private val GigComposeUiState.mayTryAgain: Boolean get() = form.reply == GigFormReply.NotThere && errorMessage != null
+
+/** The task was posted before this form was sent again, and it can still be changed. */
+private val GigComposeUiState.editsPosted: Boolean get() = postResult?.alreadyPosted?.canEdit == true
+
 private val DealSaved.asInstructions: PostedInstructions
     get() =
         when (this) {
@@ -283,6 +294,9 @@ open class GigComposeViewModel
          * stacking duplicates.
          */
         private var queuedDraftId: String? = opened?.id
+
+        /** The person was told that this form's task may be there already: the next press sends it all the same. */
+        private var saidMaybeThere = false
 
         /** The typical price being read; a newer length or place supersedes it. */
         private var typicalPriceJob: Job? = null
@@ -533,6 +547,7 @@ open class GigComposeViewModel
             _state.update { it.copy(instructions = PostedInstructions.Saving) }
             viewModelScope.launch {
                 withContext(NonCancellable) {
+                    if (state.postResult?.alreadyPosted != null && !areMissing(gigId)) return@withContext
                     val until = savedStateHandle.get<String>(KEY_AGREED_UNTIL).takeIf { !state.form.hasDay }
                     val asIs = state.toDto(terms.copy(until = terms.until ?: until))
                     // What was read on the sheet, word for word: anything else is read once more first.
@@ -548,6 +563,17 @@ open class GigComposeViewModel
                     _state.update { it.copy(instructions = saved.asInstructions, instructionsWhy = saved.why) }
                 }
             }
+        }
+
+        /** A task that was up before this form was sent again: instructions that are on already stay as they are. */
+        private suspend fun areMissing(gigId: String): Boolean {
+            val live = saver?.liveOn(gigId)
+            if (live is LiveDeal.None) return true
+            // An undo of the post still takes them along.
+            postedDeal = (live as? LiveDeal.On)?.id
+            val shows = if (live is LiveDeal.On) PostedInstructions.None else PostedInstructions.Failed
+            _state.update { it.copy(instructions = shows, instructionsWhy = null) }
+            return false
         }
 
         /** The sheet of the posted task, with what was chosen here: there it is read as it stands now, and turned on by its own button. */
@@ -1423,7 +1449,12 @@ open class GigComposeViewModel
                 GigComposeStep.Review -> submit()
                 GigComposeStep.Success -> {
                     val gigId = _state.value.createdGigId ?: return
-                    pendingEvent.value = GigComposeOutboundEvent.OpenGigDetail(gigId)
+                    pendingEvent.value =
+                        if (_state.value.editsPosted) {
+                            GigComposeOutboundEvent.EditGig(gigId)
+                        } else {
+                            GigComposeOutboundEvent.OpenGigDetail(gigId)
+                        }
                 }
             }
         }
@@ -1506,56 +1537,129 @@ open class GigComposeViewModel
                 _state.update { it.copy(errorMessage = DRAFT_SAVED_OFFLINE_MESSAGE) }
                 return
             }
+            keepRequestId()
             val body =
                 buildMagicPostBody() ?: run {
                     _state.update { it.copy(errorMessage = "Please complete each step before posting.") }
                     return
                 }
             _state.update { it.copy(isSubmitting = true, errorMessage = null) }
+            if (holdsBack()) return
+            // Kept before it goes out: the app may be closed before the answer is here.
+            val before = _state.value.form.reply
+            keepReply(before ?: GigFormReply.Waiting)
             when (val result = repository.magicPost(body)) {
-                is NetworkResult.Success -> {
-                    val gig = result.data.gig
-                    // A queued copy of this form is now redundant.
-                    queuedDraftId?.let { draftQueue.remove(it) }
-                    queuedDraftId = null
-                    _state.update {
-                        it.copy(
-                            createdGigId = gig.id,
-                            postResult =
-                                GigComposePostResult(
-                                    gigId = gig.id,
-                                    undoDeadlineEpochMs =
-                                        System.currentTimeMillis() + (gig.undoWindowMs ?: DEFAULT_UNDO_WINDOW_MS),
-                                    nearbyHelpers = result.data.nearbyHelpers ?: 0,
-                                    notifiedCount = result.data.notifiedCount ?: 0,
-                                ),
-                            isSubmitting = false,
-                            showUndoneToast = false,
-                            form = it.form.copy(step = GigComposeStep.Success.ordinal0),
-                        )
+                is NetworkResult.Success -> posted(result.data)
+                is NetworkResult.Failure ->
+                    if (result.error.mayHaveArrived) {
+                        gotNoAnswer(result.error)
+                    } else {
+                        keepReply(before)
+                        stopWith(result.error.message)
                     }
-                    persist()
-                    saveInstructions()
-                    checklistLink?.let { linkChecklistItem(it, gig.id) }
-                }
-                is NetworkResult.Failure -> {
-                    // P6c — an IO-layer failure (offline mid-flight,
-                    // timeout, DNS) also parks the draft for later.
-                    val isConnectivity = result.error is NetworkError.Transport
-                    if (isConnectivity) enqueueDraft()
-                    _state.update {
-                        it.copy(
-                            isSubmitting = false,
-                            errorMessage =
-                                if (isConnectivity) {
-                                    DRAFT_SAVED_OFFLINE_MESSAGE
-                                } else {
-                                    result.error.message ?: "Couldn't post your task. Please try again."
-                                },
-                        )
-                    }
+            }
+        }
+
+        /** True when it mustn't simply be sent: it got no answer before, and its task is there, or might be and wasn't said yet. */
+        private suspend fun holdsBack(): Boolean {
+            val reply = _state.value.form.reply
+            if (reply == null || reply == GigFormReply.NotThere) return false
+            val found = if (reply == GigFormReply.Waiting) askPosted() else GigFound.Unknown
+            val stays = found is GigFound.Posted || (found is GigFound.Unknown && !saidMaybeThere)
+            if (found is GigFound.Posted) {
+                posted(MagicPostResponse(gig = found.gig, alreadyPosted = found.before))
+            } else if (stays) {
+                saidMaybeThere = true
+                stopWith(MAYBE_POSTED_MESSAGE)
+            }
+            return stays
+        }
+
+        private suspend fun gotNoAnswer(error: NetworkError) {
+            // P6c — an IO-layer failure (offline mid-flight, timeout, DNS) also parks the draft for later.
+            if (error is NetworkError.Transport) enqueueDraft()
+            when (val found = askPosted()) {
+                is GigFound.Posted -> posted(MagicPostResponse(gig = found.gig, alreadyPosted = found.before))
+                GigFound.SafeToSend -> stopWith(POST_NOT_THERE_MESSAGE)
+                GigFound.Unknown -> {
+                    saidMaybeThere = true
+                    stopWith(POST_UNCONFIRMED_MESSAGE)
                 }
             }
+        }
+
+        /** Asks whether this form's task is there, and keeps what was said with the form and its draft. */
+        private suspend fun askPosted(): GigFound {
+            val form = _state.value.form
+            val check = repository.askPosted(form.requestId ?: return GigFound.Unknown, form.reply)
+            keepReply(check.reply)
+            return check.found
+        }
+
+        private fun keepReply(reply: GigFormReply?) {
+            _state.update { it.copy(form = it.form.copy(reply = reply)) }
+            persist()
+            draftQueue.drafts.value.firstOrNull { it.id == queuedDraftId }?.let {
+                draftQueue.update(it.copy(form = it.form + (GigDraftQueue.REPLY to reply?.name)))
+            }
+        }
+
+        private fun stopWith(message: String) {
+            _state.update { it.copy(isSubmitting = false, errorMessage = message) }
+        }
+
+        private suspend fun posted(answer: MagicPostResponse) {
+            val gig = answer.gig
+            forgetQueuedDraft()
+            saidMaybeThere = false
+            _state.update {
+                it.copy(
+                    createdGigId = gig.id,
+                    postResult =
+                        GigComposePostResult(
+                            gigId = gig.id,
+                            undoDeadlineEpochMs = undoDeadline(answer),
+                            nearbyHelpers = answer.nearbyHelpers ?: 0,
+                            notifiedCount = answer.notifiedCount ?: 0,
+                            alreadyPosted = answer.alreadyPosted,
+                        ),
+                    isSubmitting = false,
+                    showUndoneToast = false,
+                    form = it.form.copy(step = GigComposeStep.Success.ordinal0, reply = null),
+                )
+            }
+            persist()
+            // For a task that was up already: only what is still missing, and only while it is open.
+            if (answer.alreadyPosted != null && gig.status != GIG_OPEN) return
+            saveInstructions()
+            // The server leaves an item that is linked to this task as it is.
+            checklistLink?.let { linkChecklistItem(it, gig.id) }
+        }
+
+        /** A task that was up already can be taken back only while the server says so. */
+        private fun undoDeadline(answer: MagicPostResponse): Long =
+            if (answer.alreadyPosted != null && answer.gig.canUndo != true) {
+                0L
+            } else {
+                System.currentTimeMillis() + (answer.gig.undoWindowMs ?: DEFAULT_UNDO_WINDOW_MS)
+            }
+
+        /** The form's own id, before it is sent or put aside: the one its draft already has, else a new one. */
+        private fun keepRequestId() {
+            if (_state.value.form.requestId != null) return
+            val waiting = draftQueue.drafts.value.firstOrNull { it.id == queuedDraftId }
+            val id = waiting?.form?.get(GigDraftQueue.REQUEST_ID) as? String ?: UUID.randomUUID().toString()
+            _state.update { it.copy(form = it.form.copy(requestId = id)) }
+            persist()
+        }
+
+        /** Posted, or posted before: the copies of this form that waited here are done. */
+        private fun forgetQueuedDraft() {
+            val form = _state.value.form.requestId
+            draftQueue.drafts.value
+                .filter { it.id == queuedDraftId || (form != null && it.form[GigDraftQueue.REQUEST_ID] == form) }
+                .forEach { draftQueue.remove(it.id) }
+            queuedDraftId = null
         }
 
         /**
@@ -1564,6 +1668,7 @@ open class GigComposeViewModel
          * within one session replaces the earlier copy.
          */
         private fun enqueueDraft() {
+            keepRequestId()
             // With a limit in it, it is this account's alone.
             val whose = switches?.takeIf { it.scopeOn.value }?.account
             val draft =
@@ -1659,8 +1764,8 @@ open class GigComposeViewModel
                 GigComposeStep.FillGaps -> "Continue"
                 GigComposeStep.Includes -> "Next"
                 GigComposeStep.BudgetMode -> if (state.includes != null) "Review task" else "Continue"
-                GigComposeStep.Review -> "Post task"
-                GigComposeStep.Success -> "View task"
+                GigComposeStep.Review -> if (state.mayTryAgain) "Try again" else "Post task"
+                GigComposeStep.Success -> if (state.editsPosted) "Edit task" else "View task"
             }
 
         /** A12.8 — canonical cross-platform tag for the describe primary. */
@@ -2083,6 +2188,8 @@ open class GigComposeViewModel
                     KEY_HANDLE_NEGOTIATE to form.handleIt?.negotiate?.takeIf { it.on }?.toJson(),
                     KEY_BENEFICIARY_ID to form.beneficiaryUserId,
                     KEY_BENEFICIARY_LABEL to form.beneficiaryLabel,
+                    GigDraftQueue.REQUEST_ID to form.requestId,
+                    GigDraftQueue.REPLY to form.reply?.name,
                 )
 
             /** Inverse of [formSnapshot] over any key-value source. */
@@ -2155,6 +2262,8 @@ open class GigComposeViewModel
                         },
                     beneficiaryUserId = string(KEY_BENEFICIARY_ID),
                     beneficiaryLabel = string(KEY_BENEFICIARY_LABEL),
+                    requestId = string(GigDraftQueue.REQUEST_ID),
+                    reply = GigFormReply.entries.firstOrNull { it.name == string(GigDraftQueue.REPLY) },
                 )
             }
 
@@ -2200,6 +2309,13 @@ open class GigComposeViewModel
             internal const val DRAFT_SAVED_OFFLINE_MESSAGE =
                 "You're offline — draft saved. Post it from the Gigs feed when you're back online."
 
+            /** No answer came to a post that was sent. */
+            internal const val POST_UNCONFIRMED_MESSAGE =
+                "We couldn’t confirm your post. Check My tasks before posting again."
+            internal const val POST_NOT_THERE_MESSAGE = "We couldn’t confirm your post."
+            internal const val MAYBE_POSTED_MESSAGE = "This task may already be posted. Check My tasks before posting again."
+            private const val GIG_OPEN = "open"
+
             /**
              * Pure [MagicPostBody] assembly. Returns null when a required
              * field is missing or invalid (e.g. a queued draft whose
@@ -2219,7 +2335,7 @@ open class GigComposeViewModel
                 val way = form.way
                 val needNow = way == GigEngagementMode.InstantAccept
                 if (!form.hasValidPrice) return null
-                if (!needNow && !hasValidScheduledStart(scheduleType, form.scheduledStartISO)) return null
+                if (!needNow && !canSendStart(scheduleType, form)) return null
                 // Virtual posts no place (a remote task); the others need a picked point.
                 val location =
                     if (locationMode == GigComposeLocationMode.Virtual) null else composedLocation(locationMode, form) ?: return null
@@ -2286,8 +2402,18 @@ open class GigComposeViewModel
                     taskFormat = taskFormatFor(locationMode),
                     aiConfidence = aiConfidence,
                     aiDraftJson = aiDraft,
+                    clientRequestId = form.requestId,
                 )
             }
+
+            /**
+             * A form that was sent and got no answer goes out also once its day has passed: the task may be there already. Where
+             * it isn't, the server refuses the day in its own words.
+             */
+            private fun canSendStart(
+                type: GigComposeScheduleType,
+                form: GigComposeFormState,
+            ): Boolean = hasValidScheduledStart(type, form.scheduledStartISO) || (form.reply != null && form.scheduledStartISO != null)
 
             internal fun hasValidTitleAndDescription(
                 title: String,

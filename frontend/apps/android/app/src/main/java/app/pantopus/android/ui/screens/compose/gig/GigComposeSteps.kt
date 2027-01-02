@@ -2,11 +2,13 @@
 
 package app.pantopus.android.ui.screens.compose.gig
 
+import app.pantopus.android.data.api.models.gigs.AlreadyPostedDto
 import app.pantopus.android.data.api.models.gigs.CareDetailsDto
 import app.pantopus.android.data.api.models.gigs.EventDetailsDto
 import app.pantopus.android.data.api.models.gigs.LogisticsDetailsDto
 import app.pantopus.android.data.api.models.gigs.MagicTaskItemDto
 import app.pantopus.android.data.api.models.gigs.RemoteDetailsDto
+import app.pantopus.android.data.gigs.GigFormReply
 import app.pantopus.android.ui.screens.deals.handle.HandleItTerms
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 
@@ -395,6 +397,8 @@ data class GigComposePostResult(
     val undoDeadlineEpochMs: Long,
     val nearbyHelpers: Int,
     val notifiedCount: Int,
+    /** This form had been posted before, and its answer never came: nothing new was posted. */
+    val alreadyPosted: AlreadyPostedDto? = null,
 )
 
 /**
@@ -524,6 +528,10 @@ data class GigComposeFormState(
     val beneficiaryUserId: String? = null,
     /** P6c — display name of the selected business (chip label). */
     val beneficiaryLabel: String? = null,
+    /** This form's own id, kept with it wherever it waits and sent with every try: posted twice, it is one task. */
+    val requestId: String? = null,
+    /** It was sent and got no answer: what is known of it. */
+    val reply: GigFormReply? = null,
     // Archetype module objects — prefilled from the magic draft, edited
     // in Fill gaps, forwarded verbatim on magic-post. In-memory only.
     val careDetails: CareDetailsDto? = null,
@@ -599,6 +607,11 @@ sealed interface GigComposeOutboundEvent {
 
     /** Pop the wizard and route to the newly-created gig's detail. */
     data class OpenGigDetail(
+        val gigId: String,
+    ) : GigComposeOutboundEvent
+
+    /** Pop the wizard and open the editor of the task this form was posted as before. */
+    data class EditGig(
         val gigId: String,
     ) : GigComposeOutboundEvent
 }

@@ -166,6 +166,12 @@ class GigsRepository
         suspend fun magicPost(body: MagicPostBody): NetworkResult<MagicPostResponse> =
             adultAsk.asking { safeApiCall { api.magicPost(body) } }
 
+        /** Asked right after an answer that never came; [reply] is what was known of the form until now. */
+        suspend fun askPosted(
+            requestId: String,
+            reply: GigFormReply?,
+        ): GigPostedCheck = GigPostedCheck.of(safeApiCall { api.posted(requestId) }, reply)
+
         /** `POST /api/gigs/:gigId/undo` — undo a just-posted gig within its window. */
         suspend fun undoMagicPost(gigId: String): NetworkResult<MagicUndoResponse> = safeApiCall { api.undoMagicPost(gigId) }
 

@@ -5771,6 +5771,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
                         onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
+                        onEditGig = { gigId -> navController.navigate(ChildRoutes.editGig(gigId)) },
                     )
                 }
                 composable(PantopusRoute.Marketplace.path) {
@@ -8992,6 +8993,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenMySupportTrains = { navController.navigate(ChildRoutes.SUPPORT_TRAINS) },
                         onFindWork = rememberFindWorkOpener(navController),
                         onOpenDraft = rememberDraftOpener { id -> navController.openOnce(ChildRoutes.composeGigDraft(id)) },
+                        onEditGig = { gigId -> navController.navigate(ChildRoutes.editGig(gigId)) },
                     )
                 }
                 composable(ChildRoutes.GIG_SEARCH_ROUTE, arguments = searchWordsArgument) { entry ->
@@ -9159,6 +9161,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenGigDetail = { gigId ->
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            onEditGig = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.editGig(gigId))
                             },
                             onPermission = { dealId, gigId ->
                                 // Back from there leads to the task: it is posted, and stays so.
@@ -9482,6 +9488,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onOpenGigDetail = { gigId ->
                                 navController.popBackStack()
                                 navController.navigate(ChildRoutes.gigDetail(gigId))
+                            },
+                            onEditGig = { gigId ->
+                                navController.popBackStack()
+                                navController.navigate(ChildRoutes.editGig(gigId))
                             },
                             onPermission = { dealId, gigId ->
                                 // Back from there leads to the task: it is posted, and stays so.

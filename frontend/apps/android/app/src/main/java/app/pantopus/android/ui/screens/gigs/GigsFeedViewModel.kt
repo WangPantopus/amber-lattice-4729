@@ -4,17 +4,23 @@ package app.pantopus.android.ui.screens.gigs
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.gigs.AlreadyPostedDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigSavedSearchDto
 import app.pantopus.android.data.api.models.gigs.GigsBrowseResponse
 import app.pantopus.android.data.api.models.gigs.GigsFeedNearbyTrainDto
+import app.pantopus.android.data.api.models.gigs.MagicPostBody
+import app.pantopus.android.data.api.models.gigs.MagicPostGigDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
+import app.pantopus.android.data.api.net.mayHaveArrived
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.deals.DealRole
 import app.pantopus.android.data.deals.DealSwitches
 import app.pantopus.android.data.deals.DealsRepository
 import app.pantopus.android.data.gigs.GigDraftQueue
+import app.pantopus.android.data.gigs.GigFormReply
+import app.pantopus.android.data.gigs.GigFound
 import app.pantopus.android.data.gigs.GigQueuedDraft
 import app.pantopus.android.data.gigs.GigSavedSearchesRepository
 import app.pantopus.android.data.gigs.GigsRepository
@@ -27,6 +33,7 @@ import app.pantopus.android.data.widget.WidgetTaskSnapshot
 import app.pantopus.android.ui.screens.compose.gig.GigComposeViewModel
 import app.pantopus.android.ui.screens.deals.DealSaved
 import app.pantopus.android.ui.screens.deals.DealSaver
+import app.pantopus.android.ui.screens.deals.LiveDeal
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,6 +146,10 @@ class GigsFeedViewModel
 
         /** P6c — serialises banner "Post now" taps. */
         private var draftPosting = false
+
+        /** A draft that was sent, got no answer, and may be there already: the person is asked before it goes out again. */
+        private val _draftMaybeThere = MutableStateFlow<String?>(null)
+        val draftMaybeThere: StateFlow<String?> = _draftMaybeThere.asStateFlow()
 
         init {
             // P6c — the banner appears only when back online with queued drafts.
@@ -498,13 +509,17 @@ class GigsFeedViewModel
         // MARK: - P6c Offline draft queue
 
         /**
-         * Banner "Post now": re-submit the oldest queued draft through
-         * the same magic-post path the composer uses. Success removes it
-         * (+ toast + refetch so the new task shows); failure keeps it.
+         * Banner "Post now": sends a waiting draft, the oldest unless one is named, as the composer does. It leaves the list once
+         * its task is there, and stays otherwise. One that got no answer before is asked about first; [evenIfThere] is the
+         * person's own yes where nobody can know.
          */
-        fun postPendingDraft() {
+        fun postPendingDraft(
+            id: String? = null,
+            evenIfThere: Boolean = false,
+        ) {
+            _draftMaybeThere.value = null
             if (draftPosting) return
-            val draft = oldestDraft() ?: return
+            val draft = (if (id == null) oldestDraft() else draftQueue.drafts.value.firstOrNull { it.id == id && isTheirs(it) }) ?: return
             val body = GigComposeViewModel.bodyFromQueuedDraft(draft)
             if (body == null) {
                 // Stale snapshot (e.g. scheduled start passed) — keep it
@@ -515,17 +530,76 @@ class GigsFeedViewModel
             }
             draftPosting = true
             viewModelScope.launch {
-                when (val result = repo.magicPost(body)) {
-                    is NetworkResult.Success -> onDraftReceived(draft, result.data.gig.id)
-                    is NetworkResult.Failure -> {
-                        // A lost response can follow a successful write. Keep the draft and avoid prompting a blind retry.
-                        val code = result.error.code
-                        val message = if (code != null && code in 400..499 && code != 408) result.error.message else POST_UNCONFIRMED
-                        _toast.value = GigsFeedToast(text = message, isError = true)
-                    }
-                }
+                if (evenIfThere || !holdsBack(draft)) send(draft, body)
                 draftPosting = false
             }
+        }
+
+        fun leaveDraft() {
+            _draftMaybeThere.value = null
+        }
+
+        private suspend fun send(
+            draft: GigQueuedDraft,
+            body: MagicPostBody,
+        ) {
+            // Kept before it goes out: the app may be closed before the answer is here.
+            val sent = draft.withReply(draft.reply ?: GigFormReply.Waiting)
+            draftQueue.update(sent)
+            when (val result = repo.magicPost(body)) {
+                is NetworkResult.Success ->
+                    result.data.alreadyPosted?.let { onDraftPostedBefore(draft, result.data.gig, it) }
+                        ?: onDraftReceived(draft, result.data.gig.id)
+                is NetworkResult.Failure ->
+                    if (result.error.mayHaveArrived) {
+                        gotNoAnswer(sent)
+                    } else {
+                        draftQueue.update(draft)
+                        _toast.value = GigsFeedToast(text = result.error.message, isError = true)
+                    }
+            }
+        }
+
+        /** True when it mustn't simply be sent: its task is there, or the person is asked first. */
+        private suspend fun holdsBack(draft: GigQueuedDraft): Boolean {
+            val reply = draft.reply
+            if (reply == null || reply == GigFormReply.NotThere) return false
+            val found = if (reply == GigFormReply.Waiting) askPosted(draft) else GigFound.Unknown
+            if (found is GigFound.Posted) onDraftPostedBefore(draft, found.gig, found.before)
+            if (found is GigFound.Unknown) _draftMaybeThere.value = draft.id
+            return found !is GigFound.SafeToSend
+        }
+
+        private suspend fun gotNoAnswer(draft: GigQueuedDraft) {
+            when (val found = askPosted(draft)) {
+                is GigFound.Posted -> onDraftPostedBefore(draft, found.gig, found.before)
+                GigFound.SafeToSend -> _toast.value = GigsFeedToast(text = POST_NOT_THERE, isError = true, retries = draft.id)
+                GigFound.Unknown -> _toast.value = GigsFeedToast(text = POST_UNCONFIRMED, isError = true)
+            }
+        }
+
+        /** Asks whether the draft's task is there, and keeps what was said with the draft. */
+        private suspend fun askPosted(draft: GigQueuedDraft): GigFound {
+            val id = draft.form[GigDraftQueue.REQUEST_ID] as? String ?: return GigFound.Unknown
+            val check = repo.askPosted(id, draft.reply)
+            draftQueue.update(draft.withReply(check.reply))
+            return check.found
+        }
+
+        /** Its answer never came the first time: the task is there, and only instructions that are still missing follow. */
+        private suspend fun onDraftPostedBefore(
+            draft: GigQueuedDraft,
+            gig: MagicPostGigDto,
+            before: AlreadyPostedDto,
+        ) {
+            draftQueue.remove(draft.id)
+            val saved = gig.status != "open" || saveInstructions(draft, gig.id, ifMissing = true)
+            _toast.value =
+                GigsFeedToast(
+                    text = if (saved) before.notice else "${before.notice} $INSTRUCTIONS_LEFT",
+                    opens = GigsFeedOpen(gig.id, edits = before.canEdit),
+                )
+            fetch()
         }
 
         /** A task ID confirms receipt. Visibility and alert delivery are separate decisions. */
@@ -555,10 +629,12 @@ class GigsFeedViewModel
         private suspend fun saveInstructions(
             draft: GigQueuedDraft,
             gigId: String,
+            ifMissing: Boolean = false,
         ): Boolean {
             val terms = GigComposeViewModel.instructionsFrom(draft) ?: return true
-            val by = deals?.takeIf { switches?.dealsOn?.value == true } ?: return false
-            return DealSaver(by).save(DealRole.Poster, terms, gigId) is DealSaved.Done
+            val saver = deals?.takeIf { switches?.dealsOn?.value == true }?.let(::DealSaver) ?: return false
+            val live = if (ifMissing) saver.liveOn(gigId) else LiveDeal.None
+            return live is LiveDeal.On || (live is LiveDeal.None && saver.save(DealRole.Poster, terms, gigId) is DealSaved.Done)
         }
 
         /** Banner "Discard": drop the oldest queued draft. */
@@ -947,6 +1023,8 @@ class GigsFeedViewModel
 
         companion object {
             private const val POST_UNCONFIRMED = "We couldn’t confirm the post. Check My tasks before posting again."
+            private const val POST_NOT_THERE = "We couldn’t confirm the post. Your draft is saved."
+            private const val INSTRUCTIONS_LEFT = "We couldn’t confirm your instructions."
             private const val INSTRUCTIONS_UNCONFIRMED = "Task received. We couldn’t confirm your instructions."
 
             /** P0.4 — `pay_type` wire value for the open-to-bids filter. */
@@ -1147,3 +1225,8 @@ class GigsFeedViewModel
             }
         }
     }
+
+private val GigQueuedDraft.reply: GigFormReply?
+    get() = GigFormReply.entries.firstOrNull { it.name == form[GigDraftQueue.REPLY] }
+
+private fun GigQueuedDraft.withReply(reply: GigFormReply?): GigQueuedDraft = copy(form = form + (GigDraftQueue.REPLY to reply?.name))
