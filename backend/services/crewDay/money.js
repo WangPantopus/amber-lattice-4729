@@ -1288,25 +1288,24 @@ async function charge(row, { reason = 'due', quiet = false, card = null } = {}) 
   const freed = () => patch(booking.id, { charge_claimed_at: null });
   // The clock read it a while ago: a problem or a later time since then goes first.
   if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
-  // The price went down below what is held for extra work, and letting that go failed: it is done now, before anything is taken. Then the charge begins anew.
-  if (rules.basePart(booking).price_cents < 0) {
+  // The price went down below what is held for extra work, or to what was paid for it, and letting that go failed: it is done now, before anything is taken. Then the charge begins anew.
+  // Where its bank refused to give it back, it stays paid, and what is left is nothing, or less than a card can be asked for.
+  const little = (b) => rules.basePart(b).price_cents < (rules.extraHolds(b).some((hold) => hold.paid) ? 50 : 0);
+  if (little(booking)) {
     await freed();
     await letGo(booking);
     const now = await readBooking(booking.id);
-    return rules.basePart(now).price_cents < 0 ? ((await goingBack(now).catch(() => null)) === 'refused' ? paidEnough(day, now) : stuck(day, now, 'more is held for extra work than is due')) : charge(now, { reason, quiet, card });
+    return little(now) ? ((await goingBack(now).catch(() => null)) === 'refused' ? paidEnough(day, now) : stuck(day, now, 'more is held for extra work than is due')) : charge(now, { reason, quiet, card });
   }
   // Extra work was paid before the price went down, and that money is still on its way back: nothing is charged until it is, or less than agreed would be taken.
   // Nobody can read whether it is: the same.
   const unread = (err) => { logger.warn('crewDay.extra_back_unread', { bookingId: booking.id, error: err.message }); return 'coming'; };
-  const back = await goingBack(booking).catch(unread);
-  if (back === 'coming') {
+  if (await goingBack(booking).catch(unread) === 'coming') {
     await freed();
     await letGo(booking);
     const now = await readBooking(booking.id);
     return await goingBack(now).catch(unread) === 'coming' ? stuck(day, now, 'what was paid for extra work is still on its way back') : charge(now, { reason, quiet, card });
   }
-  // It stays paid, and what is left is nothing, or less than a card can be asked for.
-  if (back === 'refused' && rules.basePart(booking).price_cents < 50) return paidEnough(day, booking);
   // While an earlier payment is looked at no card is asked: the new one takes its place first (newCard), or its home is asked again.
   // `card` came with this charge and isn't the visit's yet: whatever else is said, the card that stands on the visit isn't asked in its place.
   let mayAsk = !card && !again.firstOpen(booking) && (JUST_GIVEN.includes(reason) || again.approved(booking) || (booking.status === 'done' && again.asReserved(booking) && await reservedFor(booking)));
