@@ -45,6 +45,7 @@ import app.pantopus.android.ui.screens.businesses.money.SendMoneySheet
 import app.pantopus.android.ui.screens.businesses.money.SendMoneyViewModel
 import app.pantopus.android.ui.screens.businesses.money.SendTab
 import app.pantopus.android.ui.screens.businesses.orders.REFUND_ASKS
+import app.pantopus.android.ui.screens.businesses.orders.RETURN_ASKS
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheet
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
@@ -200,6 +201,10 @@ private fun waitingLines(
         },
         waiting.refunds?.let { asks ->
             BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.refunds") { routes.onOpenOrder(asks.orderId ?: REFUND_ASKS) }
+                .takeIf { BusinessSub.Orders in shown }
+        },
+        waiting.returns?.let { asks ->
+            BusinessWaitingLine(text = asks.line, tag = "businessHome.urgent.returns") { routes.onOpenOrder(asks.orderId ?: RETURN_ASKS) }
                 .takeIf { BusinessSub.Orders in shown }
         },
         waiting.tables?.let { asks ->

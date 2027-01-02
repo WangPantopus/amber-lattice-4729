@@ -69,6 +69,8 @@ data class OrderTicketActions(
     val refund: (askId: String?) -> Unit,
     /** "We can't refund this". */
     val sayNo: () -> Unit = {},
+    /** Somebody wants to send something back. */
+    val returns: TicketReturnActions = TicketReturnActions(),
     /** The counter's money, taken or taken off again, for an order with a pickup code. */
     val paid: (Boolean) -> Unit = {},
     /** The four digits the customer said. */
@@ -149,6 +151,7 @@ internal fun BusinessOrderTicket(
         }
         order.returnedNote?.let { CommerceBanner(it, CommerceTone.Wait, modifier = Modifier.testTag("businessOrders.returnedNote")) }
         order.refundAsk?.let { RefundAsk(it, mayRefund = order.mayRefund, working = working, actions = actions) }
+        order.orderReturn?.let { OrderReturnTicket(it, working = working, actions = actions.returns) }
         TicketActions(order, now, prepMinutes, working, actions)
     }
 }

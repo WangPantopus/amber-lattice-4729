@@ -31,6 +31,8 @@ data class WalletDto(
     @Json(name = "owed_cents") val owedCents: Long? = null,
     /** Mail rewards that stay until there is a tax ID on the payout account. Not in `balance`; the rest can be withdrawn. */
     @Json(name = "waiting_for_tax_id_cents") val waitingForTaxIdCents: Long? = null,
+    /** Earnings kept until a return is refunded. Not in `balance`. */
+    @Json(name = "kept_for_returns_cents") val keptForReturnsCents: Long? = null,
 )
 
 // GET /api/wallet/transactions — backend/routes/wallet.js:124

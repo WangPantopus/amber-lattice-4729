@@ -814,14 +814,17 @@ async function businessViews(businessUserId, orders, { perms = {}, payoutReady =
   const [items, payments, customers, zones, gifts, places, carriers, seals] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
     customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders),
     orders.some((o) => delivery().isBrought(o)) ? require('./deliverySeal').isOn(businessUserId).catch(() => false) : false]);
-  const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
+  const [asked, returned] = perms.refund ? await Promise.all([require('./orderHelp').forShop(orders, customers), require('./orderReturns').forShop(orders, customers, { finance: Boolean(perms.finance) })]) : [new Map(), new Map()];
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
   const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
-  return orders.map((order) => ({ ...businessView({
+  // While something comes back, its refund is made there, once it was looked at: no other refund button beside it.
+  const comesBack = (order) => ['asked', 'accepted', 'sent', 'refunding'].includes(returned.get(order.id)?.state);
+  const oneRefund = (view, order) => (comesBack(order) ? { ...view, can_refund: false, allowed_actions: view.allowed_actions.filter((one) => one !== 'refund') } : view);
+  return orders.map((order) => ({ ...oneRefund(businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
     gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers, seals,
-  }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
+  }), order), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}), ...(returned.has(order.id) ? { order_return: returned.get(order.id) } : {}) }));
 }
 
 module.exports = {

@@ -62,6 +62,16 @@ struct PendingReleaseCard: View {
                     amountColor: Theme.Color.warning
                 )
             }
+            if let kept = breakdown.keptForReturns {
+                Rectangle()
+                    .fill(Theme.Color.successLight)
+                    .frame(height: 1)
+                Text("\(kept) is kept for a return until it is refunded.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("walletKeptForReturns")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, Spacing.s3)

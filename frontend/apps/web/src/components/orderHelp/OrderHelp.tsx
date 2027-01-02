@@ -34,12 +34,12 @@ const wordsIn = (error: unknown) => (isRefusal(error) && (error as { message?: s
 const codeOf = (error: unknown) => (error as { data?: { code?: string } } | null)?.data?.code;
 const orderIn = (error: unknown) => (error as { data?: { order?: BuyerOrder } } | null)?.data?.order;
 
-type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'items'; reason: string } | { at: 'team'; back: Step | null } | { at: 'done'; title: string; line: string };
+type Step = { at: 'why' } | { at: 'words'; reason: string } | { at: 'items'; reason: string } | { at: 'team'; back: Step | null; /** What it is about, where that isn't the order as a whole. */ about?: string } | { at: 'done'; title: string; line: string };
 
 /** What was missing can be chosen from its items now. */
 export const reportsItems = (order: BuyerOrder) => (order.help && CHOOSING.has(order.help.state) ? order.help.reasons.find((reason) => reason.choose_items) : undefined);
 
-export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, asking = 0 }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined>; /** Counts the taps on "Report something missing" elsewhere on the page. */ reporting?: number; /** Counts the taps on "It didn’t arrive". */ asking?: number }) {
+export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, asking = 0, writing = null }: { order: BuyerOrder; onOrder: (order: BuyerOrder) => void; onAgain: () => Promise<BuyerOrder | undefined>; /** Counts the taps on "Report something missing" elsewhere on the page. */ reporting?: number; /** Counts the taps on "It didn’t arrive". */ asking?: number; /** A letter to Pantopus from elsewhere on the page: each tap is a new one. */ writing?: { about?: string } | null }) {
   const { isOnline } = useOnlineStatus();
   const { help } = order;
   const shop = order.business.name;
@@ -73,6 +73,7 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, aski
     if (asking && order.help && CHOOSING.has(order.help.state) && order.help.reasons.length) { setProblem(null); setStep({ at: 'why' }); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asking]);
+  useEffect(() => { if (writing) { setProblem(null); setStep({ at: 'team', back: null, about: writing.about }); } }, [writing]);
   if (!help) return null;
 
   const can = (kind: string) => help.actions.find((action) => action.kind === kind);
@@ -81,7 +82,7 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, aski
   const [one, ...more] = order.items;
   const thing = !one ? `Order ${order.order_number}` : `${one.name}${more.length ? ` and ${more.length} more` : ''}`;
   const pickedUp = order.status === 'completed' && order.pickup_proof !== 'unconfirmed' ? clockTime(order.completed_at) : null;
-  const about = letterTo?.about ?? `Order ${order.order_number}`;
+  const about = (step?.at === 'team' && step.about) || letterTo?.about || `Order ${order.order_number}`;
   const close = () => { setStep(null); setProblem(null); };
   /** One tap on the order. A lost answer isn't a no: the order as it is now says whether it went through. */
   const run = async (name: string, act: () => Promise<{ order: BuyerOrder }>, went: (order: BuyerOrder) => boolean): Promise<BuyerOrder | null> => {
@@ -198,7 +199,8 @@ export default function OrderHelp({ order, onOrder, onAgain, reporting = 0, aski
           {/* Nothing left to send to the shop: what is left is shown as it is. */}
           {help.reasons.length ? <button type="button" id={OPEN} onClick={() => setStep({ at: 'why' })} className={SOFT_BUTTON} data-testid="orderHelp.open">Something was wrong</button>
             : buttons.map((button) => <ActionButton key={button.label} button={button} look={SOFT_BUTTON} />)}
-          {help.told_line ? <p className="text-sm text-app-text-secondary">{help.told_line}</p> : null}
+          {/* Beside "Send something back" it says which of the two is meant. */}
+          {help.told_line || (help.reasons.length && order.returns?.actions.some(({ kind }) => kind === 'start_return')) ? <p className="text-sm text-app-text-secondary">{help.told_line || 'Broken, missing or not what you ordered.'}</p> : null}
         </div>
       ) : (
         <section aria-labelledby={HEADING} className="rounded-2xl border border-app-border bg-app-surface p-5">

@@ -159,7 +159,7 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // What waits with businesses: a business's new orders, an order's pickup code, a bill, and the hub's segments.
   m = path.match(one(`businesses/(${UUID})/orders`));
   // Several refunds asked for: the list that holds just those.
-  if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders${query.get('status') === 'refund_asks' ? '&view=refunds' : ''}`;
+  if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders${query.get('status') === 'refund_asks' ? '&view=refunds' : query.get('status') === 'return_asks' ? '&view=returns' : ''}`;
   m = path.match(one(`(order|invoice)/(${UUID})`));
   if (m) return m[1] === 'order' ? `/app/orders/${m[2]}` : `/app/invoice/${m[2]}`;
   if (path === 'activity') {

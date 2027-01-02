@@ -96,6 +96,7 @@ export default function BusinessDashboardPage() {
     tableRequests,
     crewDayRequests,
     refundAsks,
+    returnAsks,
     posConnections,
     loading,
     error,
@@ -167,7 +168,7 @@ export default function BusinessDashboardPage() {
   const asked = useBusinessWaiting(businessId, {
     drawn: !loading && access.hasAccess && ((section.key === 'home' && needs.missing) || section.key === 'work'), bookings: opens('bookings'), quotes: opens('quotes') && can('quotes.manage'),
   });
-  const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, tables: tableRequests, crewDays: crewDayRequests };
+  const waiting = { ...asked, orders: orders.pending, pickups: pickupWaiting, refunds: refundAsks, returns: returnAsks, tables: tableRequests, crewDays: crewDayRequests };
   // Catalog links: an import to start (?import=url), and the way back from a register's own page (?pos=connected&ticket=…),
   // read once; the ticket leaves the address at once.
   // Tabs are links on one page: each is read as it comes, and kept until the catalog has acted on it.
@@ -525,7 +526,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
           <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} canEditItems={can('catalog.edit')} payoutsHref={payoutsHref}
-            openOrderId={searchParams.get('order')} openRefunds={searchParams.get('view') === 'refunds'} openSettings={searchParams.get('panel') === 'settings'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
+            openOrderId={searchParams.get('order')} openView={searchParams.get('view')} openSettings={searchParams.get('panel') === 'settings'} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'crew-days' && <CrewDaysTab businessId={businessId} />}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}

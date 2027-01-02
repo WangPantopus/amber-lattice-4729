@@ -203,11 +203,13 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     public let delivery: ItemDeliveryDTO?
     /// Only while the shop really ships it.
     public let shipping: ItemShippingDTO?
+    /// Whether it can be returned, in words; nil while the shop hasn't chosen.
+    public let returns: ReturnRuleDTO?
     /// "Ships too": only where the shop has more ways than pickup.
     public let waysText: String?
 
     private enum CodingKeys: String, CodingKey {
-        case modifiers, batch, delivery, shipping
+        case modifiers, batch, delivery, shipping, returns
         case waysText = "ways_text"
         case soldAt = "sold_at_location_ids"
         case categoryId = "category_id"
@@ -235,6 +237,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
         batch = c.lenient(ItemBatchDTO.self, forKey: .batch)
         delivery = c.lenient(ItemDeliveryDTO.self, forKey: .delivery)
         shipping = c.lenient(ItemShippingDTO.self, forKey: .shipping)
+        returns = c.lenient(ReturnRuleDTO.self, forKey: .returns)
         waysText = c.lenient(String.self, forKey: .waysText)
     }
 
@@ -253,7 +256,7 @@ public struct StorefrontItemFieldsDTO: Decodable, Sendable, Hashable {
     ) {
         self.soldAt = soldAt
         (self.batch, delivery, shipping) = (batch, nil, nil)
-        waysText = nil
+        (waysText, returns) = (nil, nil)
         self.categoryId = categoryId
         self.categoryName = categoryName
         self.isOrderable = isOrderable

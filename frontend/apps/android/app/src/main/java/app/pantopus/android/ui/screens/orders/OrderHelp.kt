@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.OrderHelpDto
 import app.pantopus.android.data.api.models.orders.OrderHelpReasonDto
+import app.pantopus.android.data.api.models.orders.ReturnActionDto
 import app.pantopus.android.ui.components.CareTile
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.largestText
@@ -59,7 +60,9 @@ internal fun OrderHelp(
     val online by viewModel.online.collectAsStateWithLifecycle()
     val write = { onWrite("${help.action(OrderHelpDto.WRITE)?.about ?: "Order ${order.orderNumber}"}, ${order.businessName}") }
     if (help.isChoosing) {
-        HelpButtons(help, viewModel::open, write)
+        // Beside "Send something back" it says which of the two is meant.
+        val beside = help.reasons.isNotEmpty() && order.returns?.action(ReturnActionDto.START) != null
+        HelpButtons(help, help.toldLine ?: "Broken, missing or not what you ordered.".takeIf { beside }, viewModel::open, write)
     } else {
         HelpCard(order, help, ui, online, viewModel, write)
     }
@@ -71,6 +74,7 @@ internal fun OrderHelp(
 @Composable
 private fun HelpButtons(
     help: OrderHelpDto,
+    line: String?,
     onOpen: () -> Unit,
     onWrite: () -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
@@ -87,7 +91,7 @@ private fun HelpButtons(
             CommerceButton(it.label, onWrite, style = CommerceButtonStyle.Outline, modifier = Modifier.testTag("orderHelp.write"))
         }
     }
-    help.toldLine?.let { Text(it, color = commercePalette.textSecondary, fontSize = 13.sp) }
+    line?.let { Text(it, color = commercePalette.textSecondary, fontSize = 13.sp) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

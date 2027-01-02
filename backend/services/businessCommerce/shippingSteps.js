@@ -242,4 +242,4 @@ async function due(each, { now = Date.now(), late, quiet }) {
   });
 }
 
-module.exports = { MODE, CARRIERS, WHY, OPEN, isShipped, stateOf, isLate, isQuiet, leavesBy, statusText, buyerKeys, shopKeys, actions, move, arrived, waiting, trackingFor, due };
+module.exports = { MODE, CARRIERS, WHY, OPEN, isShipped, stateOf, isLate, isQuiet, leavesBy, statusText, buyerKeys, shopKeys, actions, move, arrived, waiting, trackingFor, due, numberFrom, trackingUrl };

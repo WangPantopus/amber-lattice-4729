@@ -42,13 +42,15 @@ struct ShippingSettingsRow: View {
     }
 }
 
-/// The ways in to the shop's own delivery and to its shipping, one beside the other.
+/// The ways in to the shop's own delivery, to its shipping and to its returns, one beside the other.
 @MainActor
 struct OwnWaysRows: View {
     let delivery: DeliverySettingsModel
     let shipping: ShippingSettingsModel
+    let returns: ReturnSettingsModel
     @Binding var showsDelivery: Bool
     @Binding var showsShipping: Bool
+    @Binding var showsReturns: Bool
 
     var body: some View {
         DeliverySettingsRow(model: delivery) {
@@ -58,6 +60,10 @@ struct OwnWaysRows: View {
         ShippingSettingsRow(model: shipping) {
             shipping.willOpen()
             showsShipping = true
+        }
+        ReturnSettingsRow(model: returns) {
+            returns.willOpen()
+            showsReturns = true
         }
     }
 }

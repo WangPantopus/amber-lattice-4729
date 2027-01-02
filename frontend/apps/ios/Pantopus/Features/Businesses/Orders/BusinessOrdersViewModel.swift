@@ -39,6 +39,9 @@ final class BusinessOrdersViewModel {
     var refundAsks: [BusinessOrderDTO]?
     var refundAsksFailed = false
     private(set) var refundAsksCount = 0
+    var returnAsks: [BusinessOrderDTO]?
+    var returnAsksFailed = false
+    private(set) var returnAsksCount = 0
     /// The server's counts as of the last read; nil once a row changes here, when the rows are counted again.
     private(set) var counts: BusinessOrdersResponse.Counts?
     /// How far the server's clock is ahead of the phone's, in seconds.
@@ -58,6 +61,7 @@ final class BusinessOrdersViewModel {
             if tab == .completed, !finishedLoaded { Task { await loadFinished() } }
             if tab != .completed { dayCount.close() }
             if tab == .refundAsks, oldValue != tab { Task { await loadRefundAsks() } }
+            if tab == .returnAsks, oldValue != tab { Task { await loadReturnAsks() } }
         }
     }
 
@@ -149,9 +153,11 @@ final class BusinessOrdersViewModel {
             counts = heardCount == asked ? answer.counts : nil
             if let server = StorefrontTime.date(answer.serverTime) { clockAhead = server.timeIntervalSinceNow }
             refundAsksCount = answer.counts?.refundAsks ?? 0
+            returnAsksCount = answer.counts?.returnAsks ?? 0
             if let settings = answer.settings { self.settings = settings }
             state = .loaded
             if tab == .refundAsks { await loadRefundAsks() }
+            if tab == .returnAsks { await loadReturnAsks() }
         } catch let failure as StorefrontFailure {
             let isShut = Self.isShut(failure)
             guard !Task.isCancelled, isShut || state != .loaded else { return }
@@ -168,6 +174,8 @@ final class BusinessOrdersViewModel {
         finishedCursor = nil
         refundAsks = nil
         refundAsksCount = 0
+        returnAsks = nil
+        returnAsksCount = 0
         brought.forgetAll()
         counts = nil
         settings = nil
@@ -289,7 +297,7 @@ final class BusinessOrdersViewModel {
     /// The order as it stands now, for a sheet that was opened about it.
     func shown(_ order: BusinessOrderDTO) -> BusinessOrderDTO {
         open.first { $0.id == order.id } ?? finished.first { $0.id == order.id }
-            ?? refundAsks?.first { $0.id == order.id } ?? order
+            ?? refundAsks?.first { $0.id == order.id } ?? returnAsks?.first { $0.id == order.id } ?? order
     }
 
     func put(_ order: BusinessOrderDTO) {
@@ -297,6 +305,7 @@ final class BusinessOrdersViewModel {
         brought.moved(order)
         counts = nil
         if let at = refundAsks?.firstIndex(where: { $0.id == order.id }) { refundAsks?[at] = order }
+        if let at = returnAsks?.firstIndex(where: { $0.id == order.id }) { returnAsks?[at] = order }
         open.removeAll { $0.id == order.id }
         let wasFinished = finished.firstIndex { $0.id == order.id }
         if order.status.isOpen {

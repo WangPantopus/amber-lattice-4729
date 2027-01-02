@@ -76,6 +76,7 @@ const reasonsShown = (order, now) => reasonsFor(order).map((one) => (one.key ===
 const money = (cents) => shared.money(cents);
 const refuse = (status, code, message) => Object.assign(new Error(message), { statusCode: status, code });
 const CANT_ASK_NOW = () => refuse(409, 'CANT_ASK_NOW', "This can't be asked any more. The order has been brought up to date.");
+const RETURN_FIRST = () => refuse(409, 'RETURN_BEING_REFUNDED', 'A return of this order is being refunded right now. Look again in a moment.');
 const ALREADY_ASKED = () => refuse(409, 'ALREADY_ASKED', 'You already sent this from another phone.');
 const ALREADY_ANSWERED = (words) => refuse(409, 'ALREADY_ANSWERED', words);
 
@@ -164,7 +165,9 @@ async function moneyOf(orders) {
       giftPaid: gift.paidCents, giftBack: gift.backCents, giftLeft: gift.voided ? 0 : gift.paidCents - gift.backCents,
       paid: inAll, back: cardBack + gift.backCents,
       // What went back for things that weren't in a delivery is no answer about the rest of it (deliverySteps.js).
-      leftOut: (order.delivery?.left_out || []).reduce((sum, one) => sum + ({ none: 0, part: one.given }[one.money] ?? one.cents), 0),
+      // Nor is what went back for something that was returned (orderReturns.js).
+      leftOut: (order.delivery?.left_out || []).reduce((sum, one) => sum + ({ none: 0, part: one.given }[one.money] ?? one.cents), 0)
+        + (order.returns || []).reduce((sum, one) => sum + (one.cents || 0), 0),
       // What the shop could still give back: nothing goes back onto a gift card that was voided since.
       left: cardPaid - given + (gift.voided ? 0 : gift.paidCents - gift.backCents),
       lastBackAt: returnedRefunds.lastReachedAt(mine),
@@ -468,6 +471,7 @@ async function missingFrom(order, body, now) {
   // What the shop left out was never brought, and its money went back already.
   const out = new Map();
   for (const one of (order.delivery?.left_out || []).flatMap((entry) => entry.items)) out.set(one.line, (out.get(one.line) || 0) + one.quantity);
+  for (const [line, quantity] of require('./orderReturns').returnedOf(order)) out.set(line, (out.get(line) || 0) + quantity);
   for (const { line, quantity } of asked) {
     const brought = (lines.get(line)?.quantity || 0) - (out.get(line) || 0);
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > brought) throw refuse(400, 'INVALID_REQUEST', 'Choose from what was brought.');
@@ -501,11 +505,15 @@ async function save(order, request, changes) {
       id: idOf(order.id), user_id: order.customer_user_id, origin: 'nudge', kind: KIND, subject: { type: 'business', id: order.business_user_id },
       created_at: at, updated_at: at, ...changes,
     });
+    // The database refuses one beside a return whose money is going back (order_refund_ask_alone).
+    if (error?.code === 'PT409') throw RETURN_FIRST();
     if (error && error.code !== '23505') throw new Error(`Refund request save failed: ${error.message}`);
     return !error;
   }
-  const saved = await read('Refund request', supabaseAdmin.from('AgentRequest').update({ updated_at: at, ...changes })
-    .eq('id', request.id).eq('updated_at', request.updated_at).eq('status', request.status).select('id'));
+  const { data: saved, error } = await supabaseAdmin.from('AgentRequest').update({ updated_at: at, ...changes })
+    .eq('id', request.id).eq('updated_at', request.updated_at).eq('status', request.status).select('id');
+  if (error?.code === 'PT409') throw RETURN_FIRST();
+  if (error) throw new Error(`Refund request read failed: ${error.message}`);
   return saved.length > 0;
 }
 

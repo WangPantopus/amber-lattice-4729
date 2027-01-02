@@ -475,10 +475,12 @@ final class DeepLinkRouter {
         if case let .businessProfile(business) = destination, let link = StorefrontLink(url) {
             StorefrontOpening.want(link, business: business)
         }
-        // `…/orders?status=refund_asks`: the shop's orders, at the refunds somebody asked for.
+        // `…/orders?status=refund_asks` (or `return_asks`): the shop's orders, at that list.
         if case let .businessOrders(business, nil) = destination,
            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-           query.contains(URLQueryItem(name: "status", value: "refund_asks")) {
+           let list = query.first(where: { $0.name == "status" })?.value.flatMap(BusinessOrdersTab.init(rawValue:)),
+           list == .refundAsks || list == .returnAsks {
+            BusinessRefundAsksWanted.shared.tab = list
             BusinessRefundAsksWanted.shared.businessId = business
         }
         // `?tab=money&payment=<id>`: Money, at that payment.

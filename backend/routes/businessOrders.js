@@ -23,6 +23,8 @@
  *   POST  /:businessId/orders/:orderId/refund         { amount_cents?, reason?, note?, client_request_id, ask_id? } (finance.manage)
  *   POST  /:businessId/orders/:orderId/refund-ask/decline  { note? }: "We can't refund this" (finance.manage)
  *   GET   /:businessId/commerce-settings              the ordering settings (orders.manage or catalog.edit)
+ *   POST  /:businessId/orders/:orderId/return/answer  { id, yes, note }: a return (finance.manage); /return/photo its picture, /return/came-back { id, client_request_id, condition, restock, amount_cents, note }
+ *   POST  /:businessId/catalog/items/returnable       { add, remove }: which items can be sent back (catalog.edit)
  *   PATCH /:businessId/commerce-settings              change them (catalog.manage; see services/businessCommerce/settings.js)
  *   GET   /:businessId/commerce-settings/delivery-example   one example order with delivery settings not saved yet
  *   GET   /:businessId/commerce-settings/shipping-example   the same with its shipping settings
@@ -80,6 +82,8 @@ const pickupSlots = require('../services/businessCommerce/pickupSlots');
 const giftCards = require('../services/businessCommerce/giftCards');
 const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
+const orderReturns = require('../services/businessCommerce/orderReturns');
+const returnRules = require('../services/businessCommerce/returnRules');
 const shipping = require('../services/businessCommerce/shipping');
 const deliverySteps = require('../services/businessCommerce/deliverySteps');
 const shippingSteps = require('../services/businessCommerce/shippingSteps');
@@ -501,6 +505,41 @@ businessRouter.post('/:businessId/orders/:orderId/refund-ask/decline', privateAn
   }
 });
 
+// ── Something sent back (services/businessCommerce/orderReturns.js; docs/product/buying-journey/returns) ──
+
+/** What the shop does about a return: for who may refund. Every answer carries the order as it stands, a refusal too. */
+const returnRoute = (act) => async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (!order) return;
+    const view = async () => orders.viewForBusiness(await orders.readOrder(order.id) || order, await permsOf(req), await giftView(req));
+    try {
+      await act(order, req);
+    } catch (err) {
+      return await refusedHelp(res, err, view);
+    }
+    res.json({ order: await view() });
+  } catch (err) {
+    sendError(res, err, 'Return error');
+  }
+};
+businessRouter.post('/:businessId/orders/:orderId/return/answer', privateAnswer, verifyToken, financialWriteLimiter,
+  returnRoute((order, req) => orderReturns.answer(order, { id: req.body?.id, yes: req.body?.yes, note: req.body?.note, actorId: req.user.id })));
+businessRouter.post('/:businessId/orders/:orderId/return/photo', privateAnswer, verifyToken, financialWriteLimiter, onePhoto,
+  returnRoute((order, req) => orderReturns.addPhoto(order, { id: req.body?.id, buffer: req.file?.buffer })));
+businessRouter.post('/:businessId/orders/:orderId/return/came-back', privateAnswer, verifyToken, financialWriteLimiter,
+  returnRoute((order, req) => orderReturns.cameBack(order, req.body, { actorId: req.user.id })));
+businessRouter.get('/:businessId/orders/:orderId/return/photo', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const order = await teamOrder(req, res);
+    if (order) res.json(await orderReturns.photo(order));
+  } catch (err) {
+    sendError(res, err, 'Return photo error');
+  }
+});
+
 /** The shop's own delivery as this member of its team sees it. */
 async function ownDelivery(req, stored) {
   const { businessId } = req.params;
@@ -519,18 +558,21 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
     const [read, perms] = await Promise.all([settingsOf.read(req.params.businessId), permsOf(req)]);
-    const [view, own, ships, note] = await Promise.all([
+    const [view, own, ships, sendsBack, note] = await Promise.all([
       orderableItems.withCounts(req.params.businessId, settingsOf.teamView(read.settings, { payoutReady: read.payoutReady, perms: perms.settings })),
       // Its own delivery. The settings open without it.
       ownDelivery(req, read.profile?.commerce_settings)
         .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       ownShipping(req, read.profile?.commerce_settings)
         .catch((err) => { logger.warn('Shipping settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
+      // What it takes back.
+      returnRules.teamView(req.params.businessId, read.profile?.commerce_settings)
+        .catch((err) => { logger.warn('Return settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
         .catch((err) => { logger.warn('Open gift cards not read', { businessId: req.params.businessId, error: err.message }); return null; }) : null,
     ]);
-    res.json({ commerce_settings: { ...view, ...(own ? { delivery: own } : {}), ...(ships ? { shipping: ships } : {}), ...(note ? { gift_cards_note: note } : {}) } });
+    res.json({ commerce_settings: { ...view, ...(own ? { delivery: own } : {}), ...(ships ? { shipping: ships } : {}), ...(sendsBack ? { returns: sendsBack } : {}), ...(note ? { gift_cards_note: note } : {}) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings read error');
   }
@@ -615,6 +657,26 @@ for (const [key, way, words] of [['brought', undefined, 'bring'], ['shipped', or
     }
   });
 }
+
+// Which items can be sent back where the shop takes things back, and which can't.
+businessRouter.post('/:businessId/catalog/items/returnable', privateAnswer, verifyToken, async (req, res) => {
+  try {
+    if (!(await actingFor(req, res, 'catalog.edit'))) return;
+    const { businessId } = req.params;
+    const [add, remove] = ['add', 'remove'].map((one) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[one]));
+    if (add.error || remove.error || !(add.value.length + remove.value.length) || add.value.some((id) => remove.value.includes(id))) {
+      return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
+    }
+    const updated = await returnRules.setItems(businessId, add.value, true) + await returnRules.setItems(businessId, remove.value, false);
+    if (updated) {
+      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+        targetId: null, metadata: { count: updated, changes: { returnable: true } } }).catch(() => null);
+    }
+    res.json({ updated, returns: await returnRules.teamView(businessId, (await settingsOf.read(businessId)).profile?.commerce_settings) });
+  } catch (err) {
+    sendError(res, err, 'Returnable items error');
+  }
+});
 
 // What one of a big item costs to ship besides the shop's fee: { big_item_cents } or null. It decides what somebody is charged, so finance.manage too.
 businessRouter.patch('/:businessId/catalog/items/:itemId/big-item', privateAnswer, verifyToken, async (req, res) => {
@@ -892,6 +954,46 @@ const helpRoute = (act) => async (req, res) => {
 
 buyerRouter.post('/:orderId/help', verifyToken, helpLimiter, helpRoute((order, body) => orderHelp.ask(order, body)));
 buyerRouter.delete('/:orderId/help', verifyToken, helpRoute((order) => orderHelp.takeBack(order)));
+
+// ── Something sent back (services/businessCommerce/orderReturns.js) ──
+
+const returnLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skipFailedRequests: true,
+  keyGenerator: (req) => `order-return:${req.user.id}`,
+  message: { error: "You've sent a lot of these today. Please try again tomorrow.", code: 'RATE_LIMITED' },
+});
+/** Only for the person who is signed in and whose order it is. Every answer carries the order as it stands. */
+const buyerReturn = (act) => async (req, res) => {
+  try {
+    const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user.id });
+    if (!order) return res.status(404).json(NOT_FOUND);
+    const view = async () => orders.viewForBuyer(await orders.readOrder(order.id) || order, await buyerSees(req));
+    try {
+      await act(order, req.body);
+    } catch (err) {
+      return await refusedHelp(res, err, view);
+    }
+    res.json({ order: await view() });
+  } catch (err) {
+    sendError(res, err, 'Order return error');
+  }
+};
+buyerRouter.post('/:orderId/return', verifyToken, returnLimiter, buyerReturn((order, body) => orderReturns.ask(order, body)));
+buyerRouter.post('/:orderId/return/sent', verifyToken, returnLimiter, buyerReturn((order, body) => orderReturns.sent(order, body)));
+buyerRouter.delete('/:orderId/return', verifyToken, buyerReturn((order) => orderReturns.keepIt(order)));
+buyerRouter.get('/:orderId/return/photo', verifyToken, async (req, res) => {
+  try {
+    const order = await orders.orderOfBuyer(req.params.orderId, { userId: req.user.id });
+    if (!order) return res.status(404).json(NOT_FOUND);
+    res.json(await orderReturns.photo(order));
+  } catch (err) {
+    sendError(res, err, 'Return photo error');
+  }
+});
 
 // ── "Remind me to order this again" (services/ai/orderReminders.js) ──
 

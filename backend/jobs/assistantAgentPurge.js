@@ -213,7 +213,7 @@ async function assistantAgentPurge({ now = Date.now() } = {}) {
   const ruleRuns = await purgeRuleRuns(new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const weeks = await purgeKinds(['your_week', 'house_job', 'home_ask', 'order_reminder', 'visit_time'], cutoff);
   const answers = await purgeKinds(['deal_again'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
-  const refunds = await purgeKinds(['refund_ask'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
+  const refunds = await purgeKinds(['refund_ask', 'order_return'], new Date(now - RULE_RUNS_KEEP_MS).toISOString());
   const tables = await purgeKinds(['table_ask'], cutoff, 'outcome->>at');
   const dealPreviews = await purgeDealPreviews(new Date(now - 24 * 60 * 60 * 1000).toISOString());
   const talks = await purgeTalks(now);

@@ -39,7 +39,12 @@ object WalletMapper {
             available = centsToPlain(balance.wallet.balance),
             pending = centsToCurrency(pendingCents),
             pendingMeta = pendingMeta(pendingCount, pendingCents),
-            pendingBreakdown = pendingBreakdown(pending, balance.wallet.waitingForTaxIdCents ?: 0L),
+            pendingBreakdown =
+                pendingBreakdown(
+                    pending,
+                    balance.wallet.waitingForTaxIdCents ?: 0L,
+                    balance.wallet.keptForReturnsCents ?: 0L,
+                ),
             monthValue = centsToCurrency(monthIncomeCents(transactions, zone, now)),
             monthMeta = monthMeta(monthIncomeRows(transactions, zone, now).size),
             activity = transactions.map { activityItem(it, zone, now) },
@@ -246,9 +251,11 @@ object WalletMapper {
     fun pendingBreakdown(
         pending: WalletPendingReleaseResponse?,
         waitingForTaxIdCents: Long = 0L,
+        keptForReturnsCents: Long = 0L,
     ): WalletPendingBreakdown? {
         val disputeCount = pending?.inDisputeCount ?: 0
-        if ((pending?.totalPendingCents ?: 0L) <= 0L && disputeCount <= 0 && waitingForTaxIdCents <= 0L) return null
+        val nothingPending = (pending?.totalPendingCents ?: 0L) <= 0L && disputeCount <= 0
+        if (nothingPending && waitingForTaxIdCents <= 0L && keptForReturnsCents <= 0L) return null
         return WalletPendingBreakdown(
             inReview = centsToCurrency(pending?.inReviewCents ?: 0L),
             releasingSoon = centsToCurrency(pending?.releasingSoonCents ?: 0L),
@@ -257,6 +264,7 @@ object WalletMapper {
             inDispute = if (disputeCount > 0) centsToCurrency(pending?.inDisputeCents ?: 0L) else null,
             inDisputeCount = disputeCount,
             waitingForTaxId = if (waitingForTaxIdCents > 0L) centsToCurrency(waitingForTaxIdCents) else null,
+            keptForReturns = if (keptForReturnsCents > 0L) centsToCurrency(keptForReturnsCents) else null,
         )
     }
 

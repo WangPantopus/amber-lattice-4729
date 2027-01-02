@@ -243,6 +243,8 @@ data class OrderPreviewDto(
     val fulfillment: BagFulfillmentDto? = null,
     /** Only at a shop that brings orders: picking this bag up, and having it brought. */
     @Json(name = "fulfillment_options") val ways: List<FulfillmentOptionDto>? = null,
+    /** Whether this bag can be sent back, said before it is bought. */
+    val returns: ReturnRuleDto? = null,
 )
 
 /** The server's words beside the bag's button. */

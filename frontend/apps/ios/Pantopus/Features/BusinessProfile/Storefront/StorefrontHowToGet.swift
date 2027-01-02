@@ -135,6 +135,10 @@ struct StorefrontHowToGet: View {
             .padding(.horizontal, Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            if let returns = item.returns {
+                ReturnRuleCard(rule: returns, identifier: "storefront.item.returns")
+                    .padding(.top, Spacing.s3)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront.item.howToGet")

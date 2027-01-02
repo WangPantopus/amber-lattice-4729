@@ -25,6 +25,8 @@ data class BusinessWaiting(
     val quotes: Int = 0,
     /** Money asked back, in the server's words; null while nobody waits. */
     val refunds: BusinessRefundAsksDto? = null,
+    /** Things people want to send back, in the server's words; null while nobody waits. */
+    val returns: BusinessRefundAsksDto? = null,
     /** Tables asked for, in the server's words; null while nobody waits. */
     val tables: BusinessTableRequestsDto? = null,
     /** Streets that want a Crew Day, in the server's words; null while none waits. */
@@ -76,6 +78,12 @@ open class BusinessWaitingRepository
             businessId: String,
             asks: BusinessRefundAsksDto?,
         ) = note(businessId) { it.copy(refunds = asks?.takeIf { one -> one.count > 0 }) }
+
+        /** As the business's dashboard says it. */
+        open fun noteReturns(
+            businessId: String,
+            asks: BusinessRefundAsksDto?,
+        ) = note(businessId) { it.copy(returns = asks?.takeIf { one -> one.count > 0 }) }
 
         /** As the business's dashboard says it. */
         open fun noteTables(
