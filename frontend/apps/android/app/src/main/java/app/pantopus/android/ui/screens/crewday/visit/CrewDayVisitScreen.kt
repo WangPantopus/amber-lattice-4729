@@ -216,7 +216,9 @@ fun CrewDayVisitScreen(
         val silent = unknown || finishing != null
         val asked = remember(payNote, approved) { viewModel.lastAsked() }
         val page = read.pageWhile(silent, asked)
-        val passed = finishing == null && bankAnswered != null && bankAnswered == payNote?.tryId && read.numbers(CrewDayPayTap.Settle)
+        // Only while the report is open: closed elsewhere, it says nothing of how the visit is paid now.
+        val settling = read.problem?.isOpen == true && read.numbers(CrewDayPayTap.Settle)
+        val passed = settling && finishing == null && bankAnswered != null && bankAnswered == payNote?.tryId
         val answers = read.answers(silent, asked, passed)
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
         val doubt = !read.bankWaiting && (payNote?.known == false || finishing?.seen == false) && read.offersPaying

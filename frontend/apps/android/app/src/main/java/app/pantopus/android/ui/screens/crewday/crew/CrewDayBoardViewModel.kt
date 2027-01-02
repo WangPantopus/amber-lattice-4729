@@ -23,6 +23,7 @@ import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.isSilent
 import app.pantopus.android.data.crewday.takesAway
+import app.pantopus.android.data.crewday.waitingOn
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
@@ -201,6 +202,7 @@ class CrewDayBoardViewModel
             if (accessLost || day.id != dayId) return day
             if ((day.canEdit || day.onRoute) && worksAgain(asked)) {
                 reports.rememberDays(businessId, day.reportDays(), asked)
+                lookForLate(day)
                 return day
             }
             if (day.money != null) return keepMoney(day, asked)
@@ -372,7 +374,17 @@ class CrewDayBoardViewModel
             // With homes out of reach the page says it, and there it stays.
             if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
         }, LATE_ONCE to LATE_UNSURE) {
-            repository.runningLate(dayId, minutes, date).also { _lateUnheard.value = repository.lateUnheard(dayId) }
+            val waiting = state.value.loaded?.waitingOn(date).orEmpty()
+            repository.runningLate(dayId, minutes, date, waiting).also { _lateUnheard.value = repository.lateUnheard(dayId) }
+        }
+
+        /** The homes' new times came with a read: the card goes, and so do the words that the same may be said again. */
+        private fun lookForLate(day: CrewDayDetailDto) {
+            if (!repository.lateSeen(day)) return
+            _lateUnheard.value = null
+            if (problem.value != LATE_ONCE && problem.value != LATE_UNSURE) return
+            clearProblem()
+            finish(LATE, LATE_SEEN)
         }
 
         private val _lateUnheard = MutableStateFlow(repository.lateUnheard(dayId))
@@ -558,6 +570,7 @@ class CrewDayBoardViewModel
             /** Refused before it came to any home. */
             private const val TOO_MANY = 429
             private const val LATE_ONCE = "We didn't hear back. You can say the same again now: no home is moved twice."
+            private const val LATE_SEEN = "The homes' times changed since. Look at them before you say it again."
             private const val LATE_UNSURE =
                 "We didn't hear back, so some homes may know already. Look at the homes' times before you say it again."
             private const val MESSAGE_ONCE = "We didn't hear back. You can send the same words again now: no home gets them twice."

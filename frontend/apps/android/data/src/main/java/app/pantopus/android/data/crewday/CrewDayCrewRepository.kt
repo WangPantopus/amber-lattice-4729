@@ -344,15 +344,36 @@ open class CrewDayCrewRepository
         /** The last "Running late" of this day, while nobody knows whether every home was told. */
         open fun lateUnheard(dayId: String): CrewDayLateUnheard? = lateUnheard[dayId]
 
+        private val lateOnItsWay = ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * True once [day] shows that the one without an answer got there. It ends with its number: the same minutes are a new delay then,
+         * which every home has to hear of. Never while one is on its way, which may still be the same.
+         */
+        open fun lateSeen(day: CrewDayDetailDto): Boolean {
+            val late = lateUnheard[day.id]?.takeIf { day.id !in lateOnItsWay && it.isSeen(day) } ?: return false
+            presses.seen("late ${day.id}")
+            return lateUnheard.remove(day.id, late)
+        }
+
+        /** [waiting]: what the page says now of each home that waits. */
         open suspend fun runningLate(
             dayId: String,
             minutes: Int,
             date: String,
+            waiting: Map<String, String> = emptyMap(),
         ): NetworkResult<CrewDayStep> {
             val pressed = System.currentTimeMillis()
-            return presses.once("late $dayId", "$minutes $date", LATE_AGAIN_MS, fromFirst = true) {
-                stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date, it)) }
-            }.also {
+            lateOnItsWay += dayId
+            val answer =
+                try {
+                    presses.once("late $dayId", "$minutes $date", LATE_AGAIN_MS, fromFirst = true) {
+                        stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date, it)) }
+                    }
+                } finally {
+                    lateOnItsWay -= dayId
+                }
+            return answer.also {
                 // As it was when this went out: an answer may be long in coming.
                 val open = lateUnheard[dayId]?.takeIf { late -> late.isSamePress(pressed) }
                 val before = open?.takeIf { late -> late.minutes == minutes && late.date == date }
@@ -360,7 +381,7 @@ open class CrewDayCrewRepository
                 // After a 409 CHANGED the number stays, and so does what an earlier press with it left open.
                 val stays = error?.crewDayCode == CHANGED && before != null
                 when {
-                    error?.isSilent == true -> lateUnheard[dayId] = before ?: CrewDayLateUnheard(minutes, date, pressed)
+                    error?.isSilent == true -> lateUnheard[dayId] = before ?: CrewDayLateUnheard(minutes, date, pressed, waiting)
                     !stays -> lateUnheard.remove(dayId)
                 }
             }

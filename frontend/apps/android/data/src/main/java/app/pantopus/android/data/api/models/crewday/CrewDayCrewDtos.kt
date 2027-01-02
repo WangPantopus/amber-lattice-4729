@@ -473,6 +473,8 @@ data class CrewDayApprovedExtraDto(
 data class CrewDayHomeDto(
     val id: String = "",
     val label: String = "",
+    /** Where its visit stands: `booked`, `on_the_way`, `done`… */
+    val status: String = "",
     val state: CrewDayStateDto = CrewDayStateDto(),
     /** "Moved to Tue, Jan 12", while this home's visit is on another date; [state] may say something else by then. */
     @Json(name = "moved_text") val movedText: String? = null,

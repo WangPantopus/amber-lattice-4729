@@ -1,5 +1,6 @@
 package app.pantopus.android.data.crewday
 
+import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import java.util.UUID
@@ -60,14 +61,43 @@ internal class CrewDayPresses {
         if (!stays) open.remove(of, press)
         return answer
     }
+
+    /** What was read since shows that it got there: the same words, or minutes, are meant anew from now on. */
+    fun seen(of: String) {
+        open.remove(of)
+    }
 }
 
-/** A "Running late" that got no answer. [since]: when it was first said. */
+/** A "Running late" that got no answer. [since]: when it was first said. [waiting]: what the page said then of each home that waited. */
 data class CrewDayLateUnheard(
     val minutes: Int,
     val date: String,
     val since: Long,
+    val waiting: Map<String, String> = emptyMap(),
 ) {
+    /** [day] says something else of every home that waited then, or it waits no more; one at least still does. So they were all told. */
+    fun isSeen(day: CrewDayDetailDto): Boolean {
+        val now = day.waitingOn(date)
+        return waiting.keys.any(now::containsKey) && waiting.all { (home, said) -> now[home] != said }
+    }
+
     /** Said again by now it goes out with the same number. Later the same minutes would be a new delay. */
     fun isSamePress(now: Long = System.currentTimeMillis()): Boolean = now - since in 0 until LATE_AGAIN_MS
 }
+
+private val WAITS = setOf("booked", "on_the_way")
+
+/**
+ * What the page says of each home that waits for the crew on [date], as far as a delay changes it: its hours, the arrival it was told, and
+ * what it was asked. Not that its gate is ready, for one, which says nothing of a delay. Only as a fingerprint.
+ */
+fun CrewDayDetailDto.waitingOn(date: String): Map<String, String> =
+    routes
+        .filter { it.date == date }
+        .flatMap { it.stops }
+        .filter { it.status in WAITS && it.startedText == null && it.stop == null }
+        .associate { home ->
+            val asked = home.asks.filter { it.state == "offered" }.map { it.id }
+            val said = listOf(home.visitText, home.agreedUntilText, home.state.group, home.state.line, asked).toString()
+            home.id to UUID.nameUUIDFromBytes(said.toByteArray()).toString()
+        }
