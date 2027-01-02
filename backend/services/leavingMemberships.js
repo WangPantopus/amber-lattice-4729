@@ -245,6 +245,18 @@ async function alsoLeftToStaff(memberships) {
   return names;
 }
 
+/** The notice's own words, for who doesn't have the app open. Stripe's message about the end writes none for these: see `tellsItself`. */
+async function mail(membership, { title, body }) {
+  try {
+    const member = await readOne('User', 'email', 'id', membership.user_id);
+    if (member?.email) await require('./emailService').sendMembershipEndedEmail({ toEmail: member.email, title, body });
+  } catch (err) {
+    logger.warn('leavingMemberships.mail_left', { membershipId: membership.id, error: err.message });
+  }
+}
+/** Ended because its creator leaves: the member hears of it from here, once the money is settled. */
+const tellsItself = (subscription) => subscription.cancellation_details?.comment === REASON;
+
 const toldKey = (membership) => `membership-ended:${membership.stripe_subscription_id}`;
 /** Once: that it is over, and about the money. Never why, nor that an account was deleted. */
 const tell = (membership, persona, refund) => require('./notificationService').createNotification({
@@ -258,7 +270,7 @@ const tell = (membership, persona, refund) => require('./notificationService').c
   context: 'personal',
   idempotencyKey: toldKey(membership),
   orThrow: true,
-});
+}).then((notice) => notice && mail(membership, notice));
 
 /**
  * A member's membership to this Beacon: over at once, then the unused days back, then the word to them. True when it ended for this.
@@ -535,4 +547,4 @@ async function notices(userId) {
   return sentences;
 }
 
-module.exports = { endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff };
+module.exports = { endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff, tellsItself };

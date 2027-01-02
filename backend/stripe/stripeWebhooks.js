@@ -2893,6 +2893,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   logger.info('persona.subscription.deleted', {
     subscriptionId: subscription.id, status,
   });
+  if (require('../services/leavingMemberships').tellsItself(subscription)) return;
 
   // P2.10 — cancellation email. Audience-zone; the body never names
   // the underlying creator.

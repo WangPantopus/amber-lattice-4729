@@ -1724,6 +1724,22 @@ async function sendPersonaSubscriptionCanceledEmail({
   return sendEmail({ to: toEmail, subject, html });
 }
 
+/** A membership that Pantopus ended: the words are those of the notice in the app (services/leavingMemberships.js). */
+async function sendMembershipEndedEmail({ toEmail, title, body }) {
+  const html = `
+<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <div style="max-width:480px;margin:40px auto;background:#ffffff;border-radius:16px;padding:24px;">
+    <h1 style="font-size:18px;color:#111827;margin:0 0 12px;">${escapeHtml(title)}</h1>
+    <p style="color:#111827;font-size:14px;line-height:1.6;margin:0 0 12px;">${escapeHtml(body)}</p>
+    <p style="margin:18px 0 0;">
+      <a href="${APP_URL}/app/audience" style="color:#0f766e;font-size:13px;text-decoration:underline;">Your memberships</a>
+    </p>
+  </div>
+</body></html>`;
+  return sendEmail({ to: toEmail, subject: title, html });
+}
+
 /**
  * Sent on `invoice.payment_failed`. The body notes the issue and links
  * to the membership-management surface where the fan can update their
@@ -2239,5 +2255,6 @@ module.exports = {
   // P2.10 / audience-profile §6.3 — audience-zone subscription emails.
   sendPersonaSubscriptionWelcomeEmail,
   sendPersonaSubscriptionCanceledEmail,
+  sendMembershipEndedEmail,
   sendPersonaPaymentFailedEmail,
 };
