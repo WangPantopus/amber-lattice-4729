@@ -2825,6 +2825,8 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
+const MAP_ROWS = 100; // find_gigs_in_bounds_v2 answers this many at most
+
 /**
  * GET /api/gigs/in-bounds
  * Return gig “pins” for the current map viewport using privacy-safe approx_location.
@@ -2863,15 +2865,23 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
     });
 
     // Use v2 RPC with remote gig support and enriched columns
-    const { data, error } = await supabaseAdmin.rpc('find_gigs_in_bounds_v2', {
+    const find = (withRemote) => supabaseAdmin.rpc('find_gigs_in_bounds_v2', {
       min_lat,
       min_lon,
       max_lat,
       max_lon,
       gig_status: status,
-      p_include_remote: includeRemote,
+      p_include_remote: withRemote,
       p_category: category,
     });
+    let { data, error } = await find(includeRemote);
+    // Tasks without a place come from everywhere and count in the same newest 100. When that is full, they
+    // push tasks out of the area being looked at: those come first then.
+    if (!error && data?.length >= MAP_ROWS && data.some((gig) => gig.is_remote)) {
+      const placed = await find(false);
+      error = placed.error;
+      data = [...(placed.data || []), ...data.filter((gig) => gig.is_remote)];
+    }
 
     if (error) {
       logger.error('Error fetching gigs in bounds', { error: error.message });
@@ -2934,9 +2944,9 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
       zoom_level: zoomLevel,
     });
 
-    // When viewport is empty, find the nearest activity center
+    // When nothing in the viewport can be pinned, find the nearest activity center
     let nearest_activity_center = null;
-    if (enriched.length === 0) {
+    if (!enriched.some((gig) => gig.latitude != null)) {
       const centerLat = (min_lat + max_lat) / 2;
       const centerLon = (min_lon + max_lon) / 2;
       const { data: nearestRows } = await supabaseAdmin.rpc('find_nearest_activity_center', {
