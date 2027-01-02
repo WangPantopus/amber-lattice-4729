@@ -139,6 +139,13 @@ function TheLine({
   });
   const line = query.data;
 
+  if (!line && (query.error as { statusCode?: number } | null)?.statusCode === 403)
+    return (
+      <ErrorState
+        title="Your role can’t open the line"
+        message="It shows who is waiting. Ask whoever manages this business’s bookings."
+      />
+    );
   if (!line)
     return query.isError ? (
       <ErrorState
