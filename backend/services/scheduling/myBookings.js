@@ -53,8 +53,9 @@ async function bookingsOf(user, { from = null, to = null, orThrow = false } = {}
 function customerBookingView(booking, viewerId) {
   if (!booking || booking.owner_type !== 'business') return booking;
   const asBusiness = (id) => (id == null ? null : String(id) === String(viewerId) ? id : booking.owner_id);
+  const { new_time_asked: _asked, ...shownToThem } = withoutAddress(booking, viewerId); // the business's own record of it
   return {
-    ...withoutAddress(booking, viewerId),
+    ...shownToThem,
     host_user_id: asBusiness(booking.host_user_id),
     created_by: asBusiness(booking.created_by),
     cancelled_by: asBusiness(booking.cancelled_by),

@@ -116,3 +116,29 @@ data class OwnerLetterDto(
 data class OwnerLetterRequest(
     @Json(name = "owner_letter") val ownerLetter: String,
 )
+
+/** What Pantopus does for the business by itself: paused or not, in the server's words. */
+@JsonClass(generateAdapter = true)
+data class AssistantPauseDto(
+    /** Null while nothing is paused. */
+    val paused: AssistantPausedDto? = null,
+    val line: String,
+    val question: AssistantPauseQuestionDto,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssistantPausedDto(
+    val line: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class AssistantPauseQuestionDto(
+    val title: String,
+    val text: String,
+)
+
+/** Body for `PATCH /api/businesses/:businessId/assistant-pause`. */
+@JsonClass(generateAdapter = true)
+data class AssistantPauseRequest(
+    val paused: Boolean,
+)
