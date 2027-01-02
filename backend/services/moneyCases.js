@@ -54,6 +54,7 @@ const KINDS = {
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
   return_waits: { title: 'A shop has something back, and its refund hasn’t gone out', next: 'The shop’s wallet doesn’t have enough for it. It goes by itself once it does; until then the shop can’t withdraw that much. If you settle it with them another way, say so here, and nothing more is sent.',
+    disputed: 'The bank has a dispute on this payment, so nothing goes by itself. See how it ends before anything is given back: the bank may take the same money. If it was settled, say so here, and nothing more is sent.',
     retried: 'It hasn’t gone through yet, and is tried again by itself. If you settle it with them another way, say so here, and nothing more is sent.',
     stopped: 'It can’t go by itself: a refund of it failed, or something else was given back on this order since. Look at the payment at Stripe. If you gave it back there, or settled it another way, say so here, and nothing more is sent.' },
   refund_refused: { title: 'A refund that didn’t go through', next: (what) => {
@@ -201,7 +202,7 @@ async function problems(only = null, now = Date.now()) {
       return list.map((r) => {
         const payment = paid.get(orders.get(r.outcome.order_id)?.payment_id);
         return { ...(payment ? ofPayment('return_waits', payment, {}) : { sold: SOLD.catalog_order, payer_id: r.user_id, payee_id: r.subject.id }), subject: `return:${r.id}`, kind: 'return_waits', cents: r.outcome.back.cents, since: r.outcome.back.at, settles: true,
-          ...(r.outcome.wait?.why === 'pantopus' ? { stopped: true } : r.outcome.wait?.why === 'balance' ? {} : { retried: true }) };
+          ...(payment && require('./paymentRefundService').inDispute(payment) ? { disputed: true } : r.outcome.wait?.why === 'pantopus' ? { stopped: true } : r.outcome.wait?.why === 'balance' ? {} : { retried: true }) };
       });
     });
   }

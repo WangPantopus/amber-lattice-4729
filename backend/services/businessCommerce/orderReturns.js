@@ -176,7 +176,7 @@ function ruleOf(order, items) {
 function askable(order, { items, request, left, until, now, refundAsked }) {
   const outcome = request?.outcome;
   if (!until || until <= now || order.payment_mode !== 'prepaid') return null;
-  if (request?.status === 'waiting' || (outcome && !['taken_back', 'refunded'].includes(outcome.state)) || (outcome?.asks || 0) >= MOST_ASKS) return null;
+  if (request?.status === 'waiting' || (outcome && !['taken_back', 'refunded'].includes(outcome.state) && !(outcome.state === 'ended' && outcome.hand)) || (outcome?.asks || 0) >= MOST_ASKS) return null;
   if (refundAsked || withBank(left) || left.all <= 0) return null;
   const lines = linesLeft(order, items);
   // Something that cost nothing has no money to bring back.
@@ -233,7 +233,7 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
           keep, ...(quiet ? [write(order)] : [])] };
     }
     case 'refunding':
-      return { ...base, title: `${name} has it back`, line: outcome.hand || outcome.wait?.why === 'pantopus' ? 'Pantopus has to look at your refund.' : outcome.wait ? 'Your refund hasn’t gone out yet.' : 'Your refund is on its way out.',
+      return { ...base, title: `${name} has it back`, line: outcome.hand ? 'Pantopus settled this return. It ends in a few minutes.' : outcome.wait?.why === 'pantopus' ? 'Pantopus has to look at your refund.' : outcome.wait ? 'Your refund hasn’t gone out yet.' : 'Your refund is on its way out.',
         ...refundKeys(outcome), actions: outcome.hand || outcome.wait?.why === 'pantopus' ? [write(order)] : late(outcome.back.at) };
     case 'refunded': {
       const again = ask ? open(true) : {};
@@ -251,7 +251,10 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
       return { ...base, progress: [], title: 'This return is over', line: `${name} didn’t say that it came back in time, so nothing was refunded.`, actions: [write(order)] };
     default:
       // Settled by staff with nothing given back on this order: what they agreed isn't known here, so it isn't said.
-      if (outcome.hand) return { ...base, progress: [], title: 'This return is over', line: 'Pantopus settled this return. Write to us if something is missing.', actions: [write(order)] };
+      if (outcome.hand) {
+        const again = ask ? open(true) : {};
+        return { ...base, ...again, progress: [], title: 'This return is over', line: 'Pantopus settled this return. Write to us if something is missing.', actions: [write(order), ...(again.actions || [])] };
+      }
       return { ...base, progress: [], title: 'This return is over', line: 'This order’s money went back another way.' };
   }
 }
@@ -615,7 +618,10 @@ async function finish(order) {
   }
   const { data, error } = await supabaseAdmin.rpc('finish_order_return', { p_order_id: order.id, p_request_id: request.id, p_refund_id: refundId, p_cents: cents, p_hand: Boolean(hand) });
   if (error || !data?.ok) { logger.warn('order_returns.not_finished_yet', { orderId: order.id, code: error?.code || data?.error }); return; }
-  if (data.changed) await changed(order);
+  if (!data.changed) return;
+  await changed(order);
+  // A refund says so itself. What staff settled may have sent nothing.
+  if (hand) await tellCustomer(order, { key: `settled:${request.outcome.asks}` });
 }
 
 /** A return whose refund staff settled another way: from here nothing goes out for it, and it ends, with what was given back since the shop pressed. Who and how is kept by moneyCases.
@@ -765,7 +771,10 @@ async function tellStaff(order, now) {
   const { state, staff_told: told, hand, back, wait } = request?.outcome || {};
   if (state !== 'refunding' || told || hand || !(Date.parse(request.due_at) <= now)) return;
   const { sendAlert, SEVERITY } = require('../alertingService');
-  const [why, stopped] = wait?.why === 'balance' ? ['The shop’s wallet doesn’t have enough for it.', false]
+  const { payment } = await steps().moneyLeft(order);
+  const disputed = payment && require('../paymentRefundService').inDispute(payment);
+  const [why, stopped] = disputed ? ['The bank has a dispute on this payment, so it can’t go by itself. See how that ends before anything is given back: the bank may take the same money.', true]
+    : wait?.why === 'balance' ? ['The shop’s wallet doesn’t have enough for it.', false]
     : wait?.why === 'pantopus' ? ['It can’t go by itself: a refund of it failed, or something else was given back on this order since.', true] : ['It hasn’t gone through yet.', false];
   const [mail, alert] = await Promise.all([
     require('../adminAlerts').notifyReturnWaits({ id: request.id, cents: back.cents, why, stopped, orderNumber: order.order_number }),
