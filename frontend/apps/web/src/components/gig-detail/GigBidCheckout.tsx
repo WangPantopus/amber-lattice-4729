@@ -8,7 +8,7 @@ import BookingSummary from '@/components/deals/BookingSummary';
 import StripeProvider from '@/components/payments/StripeProvider';
 import GigPaymentSetup from '@/components/payments/GigPaymentSetup';
 
-type Bid = { id: string; user_id?: string; bid_amount: number; status: string; counter_status?: string; counter_amount?: number };
+type Bid = { id: string; user_id?: string; bid_amount: number; status: string; counter_status?: string; counter_amount?: number; pending_payment_expires_at?: string | null };
 
 type Expected = { amount_cents: number; updated_at: string };
 /** `seen`: the bid as Compare bids showed it. When it has moved since, nothing begins. */
@@ -141,7 +141,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
         || result.currency?.toLowerCase() !== 'usd' || !clientSecret || result.isSetupIntent === true) {
         throw new Error('Could not confirm the agreed payment. Continue to retry the same bid.');
       }
-      setBid({ ...bid, bid_amount: exactAmount! / 100, counter_status: undefined, status: 'pending_payment' });
+      setBid({ ...bid, bid_amount: exactAmount! / 100, counter_status: undefined, status: 'pending_payment', pending_payment_expires_at: result.bid.pending_payment_expires_at });
       setAmountCents(exactAmount!);
       setSecret(clientSecret);
     } catch (failure) {
@@ -211,6 +211,11 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0
             ? `The offer is $${Number(selectedAmount).toFixed(2)}. It’s held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within three days after it’s marked done, it counts as confirmed.`
             : 'Confirm the selected offer to assign this task.'}</p>
+          {bid.status === 'pending_payment' && bid.pending_payment_expires_at && (
+            <p className="text-sm text-app-text-secondary">
+              Finish paying by {new Date(bid.pending_payment_expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. After that the payment is canceled and nothing is charged. You can still pick them again.
+            </p>
+          )}
           {moved ? <Link href={`/app/gigs/${encodeURIComponent(gigId)}/bids`} className="inline-block rounded-lg bg-emerald-600 px-4 py-2 text-white">Compare bids again</Link> : <button disabled={busy} onClick={() => void continueCheckout()} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">
             {busy ? 'Confirming…' : needsFinalize ? 'Confirm authorization' : bid.status === 'pending_payment' ? 'Resume payment' : 'Continue'}
           </button>}

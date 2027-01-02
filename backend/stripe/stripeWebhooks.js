@@ -177,7 +177,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'payment_intent.requires_action':
-        await handlePaymentIntentRequiresAction(event.data.object, req);
+        await handlePaymentIntentRequiresAction(event.data.object, req, event.created);
         break;
 
       case 'payment_intent.amount_capturable_updated':
@@ -1005,7 +1005,7 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
-async function handlePaymentIntentRequiresAction(paymentIntent, req) {
+async function handlePaymentIntentRequiresAction(paymentIntent, req, askedAt) {
   logger.info('Payment intent requires action', {
     paymentIntentId: paymentIntent.id,
   });
@@ -1042,6 +1042,10 @@ async function handlePaymentIntentRequiresAction(paymentIntent, req) {
     });
   } else {
     // On-session: leave payment in authorize_pending — frontend handles the 3DS challenge
+    // The time to pay for an accepted offer is counted from the bank's question.
+    if (payment.payment_type === 'gig_payment' && payment.metadata?.acceptance_attempt_id && askedAt) {
+      await require('../services/gigPaymentAcceptance').questionShown(payment.id, askedAt * 1000);
+    }
     logger.info('PI requires_action: on-session flow, staying in authorize_pending', {
       paymentId: payment.id,
       currentStatus: payment.payment_status,
