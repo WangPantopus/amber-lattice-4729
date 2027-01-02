@@ -59,10 +59,11 @@ public struct DeliverySlotDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// How a bag can be had: picked up, or brought by the shop.
-public enum FulfillmentWay: String, Sendable, Hashable {
+/// How a bag can be had: picked up, brought by the shop, or shipped by a carrier.
+public enum FulfillmentWay: String, Sendable, Hashable, CaseIterable {
     case pickup
     case delivery = "local_delivery"
+    case shipping
 }
 
 /// One way for this very bag, and what it comes to that way.
@@ -77,9 +78,12 @@ public struct FulfillmentOptionDTO: Decodable, Sendable, Hashable {
     public let toMinimumCents: Int?
     /// What of the bag the shop doesn't bring.
     public let blockedItemIds: [String]
+    /// "Leaves within 2 business days", of shipping.
+    public let leavesText: String?
 
     private enum CodingKeys: String, CodingKey {
         case mode, reason
+        case leavesText = "leaves_text"
         case totalText = "total_text"
         case taxKnown = "tax_known"
         case minOrderCents = "min_order_cents"
@@ -96,11 +100,14 @@ public struct FulfillmentOptionDTO: Decodable, Sendable, Hashable {
         minOrderCents = c.lenient(Int.self, forKey: .minOrderCents)
         toMinimumCents = c.lenient(Int.self, forKey: .toMinimumCents)
         blockedItemIds = c.lenient([String].self, forKey: .blockedItemIds) ?? []
+        leavesText = c.lenient(String.self, forKey: .leavesText)
     }
 }
 
-/// The delivery of a bag that was priced for one.
+/// The delivery, or the shipping, of a bag that was priced for one.
 public struct BagFulfillmentDTO: Decodable, Sendable, Hashable {
+    /// What was priced; nil from an older server, which priced only delivery.
+    public let way: FulfillmentWay?
     /// Why it can't be brought; nil while nothing stands in the way.
     public let reason: String?
     /// "Free", or "$6.00".
@@ -117,9 +124,30 @@ public struct BagFulfillmentDTO: Decodable, Sendable, Hashable {
     /// False: the tax isn't in the total yet, and nobody says it is zero.
     public let taxKnown: Bool
     public let times: [DeliverySlotDTO]
+    /// What of it costs more to ship on top of the fee, also when shipping is free.
+    public let bigItems: [BigItem]
+    /// "Leaves within 2 business days". No day of arrival: nobody has promised one.
+    public let leavesText: String?
+    /// What of the items counts toward free.
+    public let eligibleCents: Int?
+
+    public struct BigItem: Decodable, Sendable, Hashable {
+        public let itemId: String?
+        public let name: String
+        public let chargeText: String
+
+        private enum CodingKeys: String, CodingKey {
+            case name
+            case itemId = "catalog_item_id"
+            case chargeText = "charge_text"
+        }
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case reason, times
+        case reason, times, mode
+        case bigItems = "big_items"
+        case leavesText = "leaves_text"
+        case eligibleCents = "eligible_cents"
         case feeText = "fee_text"
         case isFree = "is_free"
         case freeFromCents = "free_from_cents"
@@ -134,6 +162,10 @@ public struct BagFulfillmentDTO: Decodable, Sendable, Hashable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        way = c.lenient(String.self, forKey: .mode).flatMap(FulfillmentWay.init(rawValue:))
+        bigItems = c.lossyList(BigItem.self, forKey: .bigItems)
+        leavesText = c.lenient(String.self, forKey: .leavesText)
+        eligibleCents = c.lenient(Int.self, forKey: .eligibleCents)
         reason = c.lenient(String.self, forKey: .reason)
         feeText = c.lenient(String.self, forKey: .feeText)
         isFree = c.lenient(Bool.self, forKey: .isFree) ?? false

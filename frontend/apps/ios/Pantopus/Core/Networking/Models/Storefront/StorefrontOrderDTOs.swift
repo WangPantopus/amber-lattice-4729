@@ -160,7 +160,29 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     public let isUnconfirmed: Bool
     /// The shop brings it, and where it is; nil for one that is picked up.
     public let delivery: OrderDeliveryDTO?
+    /// The shop ships it, and where it is; nil for any other order. Never beside `delivery`.
+    public let shipping: OrderShippingDTO?
     public let fulfillment: OrderFulfillmentDTO?
+
+    /// Picked up at the shop: neither brought nor shipped.
+    public var isPickup: Bool {
+        delivery == nil && shipping == nil
+    }
+
+    /// What isn't in it, for one the shop brings or ships.
+    public var leftOut: [OrderDeliveryDTO.LeftOut] {
+        delivery?.leftOut ?? shipping?.leftOut ?? []
+    }
+
+    /// How many steps one the shop brings or ships has taken.
+    public var stepRev: Int? {
+        delivery?.rev ?? shipping?.rev
+    }
+
+    /// How many of a line are still to be had: what was left out of it isn't.
+    public func left(of line: StorefrontOrderLineDTO) -> Int {
+        max(0, line.quantity - leftOut.flatMap(\.items).filter { $0.lineId == line.id }.reduce(0) { $0 + $1.quantity })
+    }
 
     /// Nothing of it is on the buyer's own card: a gift card, or a reward, covers it.
     public var needsNoCard: Bool {
@@ -172,7 +194,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, items, delivery, fulfillment
+        case id, status, items, delivery, shipping, fulfillment
         case scheduledForAt = "scheduled_for_at"
         case scheduledPickupText = "scheduled_pickup_text"
         case pickupTimezone = "pickup_timezone"
@@ -255,6 +277,7 @@ public struct StorefrontOrderCore: Decodable, Sendable, Hashable {
         needsPickupCode = c.lenient(Bool.self, forKey: .needsPickupCode) ?? false
         isUnconfirmed = c.lenient(String.self, forKey: .pickupProof) == "unconfirmed"
         delivery = c.lenient(OrderDeliveryDTO.self, forKey: .delivery)
+        shipping = c.lenient(OrderShippingDTO.self, forKey: .shipping)
         fulfillment = c.lenient(OrderFulfillmentDTO.self, forKey: .fulfillment)
     }
 }

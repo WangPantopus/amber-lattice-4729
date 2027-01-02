@@ -360,7 +360,7 @@ private extension BusinessOrderTicket {
     }
 
     func quantity(of line: StorefrontOrderLineDTO) -> Int {
-        order.delivery?.left(of: line) ?? line.quantity
+        order.core.left(of: line)
     }
 
     /// "Accept within 12 min"; an order for later can wait longer: "Accept by Sat 10:00 AM".

@@ -206,7 +206,7 @@ struct BusinessLeaveOutSheet: View {
     }
 
     private func left(of line: StorefrontOrderLineDTO) -> Int {
-        opened.delivery?.left(of: line) ?? 0
+        opened.core.left(of: line)
     }
 
     private func row(_ line: StorefrontOrderLineDTO) -> some View {

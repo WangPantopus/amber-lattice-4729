@@ -216,7 +216,7 @@ struct BusinessOrderDeliverySteps: View {
             plain("\(customer) came for it", id: "collected") { ask(.collected) }
                 .dialogsOpenHere { $0.modifier(collectedQuestion) }
         }
-        if order.allows(.deliveryLeaveOut), order.items.contains(where: { delivery.left(of: $0) > 0 }) {
+        if order.allows(.deliveryLeaveOut), order.items.contains(where: { order.core.left(of: $0) > 0 }) {
             plain("Something is missing", id: "missing") { actions.onMissing() }
         }
     }
