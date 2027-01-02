@@ -2,6 +2,7 @@ package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.selection.selectableGroup
@@ -62,22 +63,31 @@ internal fun ExtraSheet(
     var minutes by rememberSaveable { mutableIntStateOf(note?.minutes ?: found?.moreMinutes?.takeIf { it > 0 } ?: USUAL_MINUTES) }
     val cents = crewCents(typed)
     val adding = stillAdding(viewModel)
+    val photos by viewModel.extraPhotos.photos.collectAsStateWithLifecycle()
+    // None can be proposed now: what was typed or photographed stays, and only the button goes.
+    val notNow = home.extraNotNowText?.takeIf(String::isNotBlank)
+    val begun = photos.isNotEmpty() || what != (note?.description ?: found?.label.orEmpty()) || typed != crewDollarsTyped(found?.moreCents)
+    val send: @Composable ColumnScope.() -> Unit = {
+        CrewDayProblem(problem)
+        CrewDayButton(
+            "Send for approval",
+            { cents?.let { viewModel.proposeExtra(what, it, minutes, withNote = !checked) } },
+            Modifier.testTag("crewDay.extra.send"),
+            busy = working,
+            enabled = cents != null && what.isNotBlank() && !adding,
+        )
+    }
     CrewDaySheet(
         "Propose extra work",
         onClose,
         "crewDay.extra",
         subhead = "Go on with the agreed work. Don't start this until they say yes.",
-        foot = {
-            CrewDayProblem(problem)
-            CrewDayButton(
-                "Send for approval",
-                { cents?.let { viewModel.proposeExtra(what, it, minutes, withNote = !checked) } },
-                Modifier.testTag("crewDay.extra.send"),
-                busy = working,
-                enabled = cents != null && what.isNotBlank() && !adding,
-            )
-        },
+        foot = send.takeIf { notNow == null },
     ) {
+        if (notNow != null) {
+            CrewDayStateCard("neutral", notNow, null, Modifier.testTag("crewDay.extra.notNow"))
+            if (!begun) return@CrewDaySheet
+        }
         if (note != null && note.photos.isNotEmpty()) CrewDayPhotos(note.photos, "Photo from ${note.byName ?: "the route"}")
         What(what, { what = it }, !working)
         Evidence(viewModel, !working)
