@@ -84,7 +84,8 @@ async function cardStill(day, booking) {
 }
 
 /** Tells one household. `mail` false: an account hears in the app alone (a guest always gets the email, its only way to hear). */
-async function household(day, booking, { type, title, body, button = 'Open your visit', rows = [], mail = true, push = true, key = null, facts = null, link = guests.pagePath(booking) }) {
+async function household(day, booking, { type, title, body: given, button = 'Open your visit', rows = [], mail = true, push = true, key = null, facts = null, link = guests.pagePath(booking) }) {
+  const body = again.truly(booking, given);
   const card = facts || [day.title, words.visitText(booking)];
   if (!booking.household_user_id) {
     if (!booking.contact_email) return null;
@@ -126,7 +127,8 @@ async function crew(day, { plain = null, ...notice }) {
   return undefined;
 }
 
-async function tellCrew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
+async function tellCrew(day, { type, title, body: said = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
+  const body = again.truly(booking, said, 'crew');
   const people = to || await crewPeople(day);
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
@@ -380,7 +382,7 @@ async function missed(day, booking) {
  */
 async function workDone(day, booking, due) {
   const title = `${await crewName(day)} reported your work done`;
-  const body = `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.`}`;
+  const body = again.truly(booking, `${booking.done_note} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : again.asksBank(booking) ? again.household(booking, await crewName(day)).body : `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.`}`);
   const link = guests.pagePath(booking);
   const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Review the work', link };
   if (!booking.household_user_id) return Boolean(booking.contact_email) && await queueEmail(() => email(booking.contact_email, { ...letter, footer: GUEST_FOOTER })) === true;
@@ -610,7 +612,7 @@ async function workStopped(day, booking, { reason, quiet, byUserId, times = null
   const editors = (await getTeamMembersWithPermissions(day.business_user_id, ['profile.edit']).catch(() => [])).map(String).filter((id) => id !== String(byUserId));
   const secret = booking.proposal.stop.reason === 'hurt';
   if (editors.length) await crew(day, { type: visit('stopped_crew'), title: 'A crew stopped work', body: `${secret ? 'For safety' : reason.crew}. ${booking.started_at ? 'Nothing is charged for that home until a price for what was done is agreed.' : 'Nothing had started there, and nothing is charged.'}${reason.urgent ? ' Pantopus support was told.' : ''}`, booking, to: editors, mail: true, button: 'See what happened' });
-  if (reason.urgent) await team(`Urgent: a crew stopped (${reason.crew.toLowerCase()})`, day, { type: visit('problem_opened'), body: `${day.title}.${times ? ` ${times}.` : ''} Answer the crew now. Work there waits for your yes, and nothing is charged.` });
+  if (reason.urgent) await team(`Urgent: a crew stopped (${reason.crew.toLowerCase()})`, day, { type: visit('problem_opened'), body: again.truly(booking, `${day.title}.${times ? ` ${times}.` : ''} Answer the crew now. Work there waits for your yes, and nothing is charged.`, 'crew') });
   if (!quiet) await household(day, booking, { type: visit('stopped'), title: booking.started_at ? 'The crew stopped before finishing' : 'The crew can\'t start yet', body: `${reason.home} ${booking.started_at ? 'Nothing is charged until you agree on what was done.' : 'Nothing is charged. They can start later, or offer you another time.'}` });
 }
 async function stopReported(day, booking, byUserId) {

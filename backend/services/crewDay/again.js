@@ -21,8 +21,8 @@ const { CrewDayError, ENDED } = rules;
 const LOST = 'hold_lost';
 // The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
 const CONFIRM = 'card_confirm';
-/** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
-const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
+/** It is Pantopus that has to look at it: its bank has taken the money, or hasn't answered for a while and staff were told. */
+const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at || one.taken_cents);
 /** The record alone says that a payment of this visit may still be under way: a claim, a yes or an earlier payment that waits for its bank, a hold being let go, or a tap whose end nobody has written down. */
 const unfinished = (b) => Boolean(b.hold_claimed_at || b.charge_claimed_at || payOf(b)?.approved || firstOpen(b) || b.extra?.claim || ['letting_go', 'late_holds', 'try', 'claim'].some((key) => b.proposal?.[key]));
 /** Its bank did answer: it has taken the money of a hold that was let go. Somebody at Pantopus decides about that, so no clock ends the visit and nobody says that nothing was charged. */
@@ -37,8 +37,42 @@ function tookText(b) {
   return `Your bank already took the ${m(cents)} for this visit. That's earlier than it should be. We're looking into it, and nothing more is charged for this visit meanwhile.${offItsDay(b) ? ' We give back what you don\'t owe.' : ''} `
     + `We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
 }
+/** The same for finished work whose report is open: its charge waits, and its bank has the money already. */
+function tookInCase(b) {
+  const cents = require('./lostHolds').remembered(b.proposal).reduce((sum, one) => sum + (one.taken_cents || 0), 0);
+  return `Your bank already took the ${m(cents)} for this visit. We're looking into it, and nothing more is charged until your report is settled. We'll write to you. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.`;
+}
+/** What its bank took too early went back to it, all of it. Kept for as long as the visit is: from then on nobody says that nothing was ever charged. */
+const gaveBack = (b) => Boolean(b?.proposal?.gave_back);
+const BACK = 'The money that your bank took for this visit went back. Your bank can take a few days to show it.';
 /** What a visit that ended says of money. */
-const owes = (b) => (tookEarly(b) ? tookText(b) : 'You owe nothing.');
+const owes = (b) => (tookEarly(b) ? tookText(b) : gaveBack(b) ? `You owe nothing. ${BACK}` : 'You owe nothing.');
+
+// Words that say that no money moved, or that none will: a sentence of their own up to its full stop, or the end of another one.
+const REST = '(?:[^.]|\\.(?=\\S))*?\\.(?=\\s|$)';
+const WAS = [new RegExp(`(?<=^|[.!?] )Nothing (?:was|has been|(?:is|was) held or) charged(${REST})`, 'g'), /,? and (?:that )?nothing was charged(?=[.,])/g];
+const IS = [new RegExp(`(?<=^|[.!?] )(?:Nothing is charged|Until then nothing is charged|You (?:pay|owe) nothing|The charge is paused)(${REST})`, 'g'), /,? and (?:that )?(?:nothing is charged|you pay nothing|nobody was charged)(?: [^.,]*)?(?=[.,])/g];
+const drop = (text, patterns) => patterns.reduce((left, one) => left.replace(one, (_all, rest) => {
+  // "Nothing was held or charged, and your card is forgotten.": what follows is still true.
+  const more = typeof rest === 'string' && /^, and (your .*)$/.exec(rest);
+  return more ? `${more[1][0].toUpperCase()}${more[1].slice(1)}` : '';
+}), text).replace(/ {2,}/g, ' ').trim();
+const SHORT = { took: 'Pantopus is looking into what your bank took.', asks: 'We\'re still asking your bank.', back: 'The money that your bank took went back.' };
+/**
+ * The one place that every text about a visit passes, on its page, in its notices and for its crew: whatever it says of its own matter, it never says that nothing was
+ * charged when its bank took the money, hasn't answered about an earlier hold, or gave money back. Those words go, and what is true takes their place.
+ * `who`: household; short, for a line with little room; or crew, staff too, who read only what is left: what a home's bank did isn't the crew's to know.
+ */
+function truly(b, text, who = 'household') {
+  if (!text || !b?.proposal) return text;
+  const took = bankTook(b) && !['paid', 'refunded'].includes(b.status);
+  const left = took ? drop(text, [...WAS, ...IS]) : asksBank(b) || gaveBack(b) ? drop(text, WAS) : text;
+  if (left === text || who === 'crew') return left;
+  const said = took ? /Your bank already took|looking into what/.test(left) : asksBank(b) ? /asking your bank|(?:hasn't|haven't) (?:answered|confirmed)|looking into/.test(left) : left.includes(BACK);
+  if (said) return left;
+  const fact = who === 'short' ? SHORT[took ? 'took' : asksBank(b) ? 'asks' : 'back'] : took ? (tookEarly(b) ? tookText(b) : tookInCase(b)) : asksBank(b) ? nothing(b) : BACK;
+  return `${left} ${fact}`.trim();
+}
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -136,7 +170,7 @@ function mark(b, total, { by, said = null }) {
 const apart = (b) => b.price_cents - rules.dueCents(b);
 /** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
 const CARD_ASKED = 'Being checked';
-const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : 'Nothing was charged.');
+const nothing = (b) => (tookEarly(b) ? tookText(b) : asksBank(b) ? `${lookedInto(b) ? 'Pantopus is looking into' : 'We\'re still asking your bank about'} the earlier hold on your card.` : apart(b) ? `${m(apart(b))} was charged for extra work, and nothing else.` : gaveBack(b) ? BACK : 'Nothing was charged.');
 
 const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : total);
 
@@ -193,4 +227,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { truly, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

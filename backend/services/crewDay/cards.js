@@ -187,7 +187,8 @@ function holdText(totalCents, commitment) {
 }
 
 /** The hold of a visit that is booked, told to its household: that it stands, when it comes on this very day, or what is wrong with it, in the words of the visit's own page (./words.js). */
-function heldLine(day, booking) {
+const heldLine = (day, booking) => require('./again').truly(booking, lineOfHold(day, booking));
+function lineOfHold(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;

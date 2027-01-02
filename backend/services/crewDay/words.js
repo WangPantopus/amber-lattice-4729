@@ -121,7 +121,7 @@ function endedText(b) {
 
 /** Where a household stands on its own page. */
 function household(b, day, crewName, { closing = false, paid = null } = {}) {
-  const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body, who,
+  const state = (key, tone, title, body, who = null, deadline = null, verb = 'By') => ({ key, tone, title, body: again.truly(b, body), who,
     deadline_at: deadline || null, deadline_line: deadline ? `${verb} ${rules.formatDeadline(deadline, day.timezone)}` : null });
   if (b.bank_debit?.hidden && !['paid', 'refunded'].includes(b.status) && b.problem_status !== 'open') {
     return state('bank_pays', 'info', 'Payment is waiting', 'Pantopus needs to check the payment before it can go ahead.');
@@ -344,7 +344,7 @@ const askedDay = (b) => { const { live, askOf } = require('./askDate'); return l
 /** A home on the crew's list: its group, its chip and one line. `money` false: whoever reads it may not see amounts. */
 function crewHome(b, day, { needsReply = false, money = true, canEdit = true } = {}) {
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line, deadline_at: deadline });
+  const state = (group, label, tone, line = null, deadline = null) => ({ group, label, tone, line: again.truly(b, line, 'crew'), deadline_at: deadline });
   const asked = needsReply ? 'Wrote to you' : null;
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');

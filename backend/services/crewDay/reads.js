@@ -122,7 +122,7 @@ const CLOSED_WORDS = {
 /** [title, text] of a day that takes nobody. Called off while a bank still has the money of one of its homes, it doesn't say that nobody was charged, to anybody, until that went back: then the mark is gone (./money.js, finishLost). */
 function closedWords(status, rows) {
   const [title, body] = CLOSED_WORDS[status] || [];
-  return [title, ['cancelled', 'fell_through'].includes(status) && rows.some(again.bankTook) ? body.replace(/ ?Nobody was charged\.$/, '') : body];
+  return [title, ['cancelled', 'fell_through'].includes(status) && rows.some(again.bankTook) ? body.replace(/ ?Nobody was charged\.$/, '') || CLOSED_WORDS.closed[1] : body];
 }
 
 /** What whoever isn't on the day yet reads of it: on the invitation, and in the crew's preview of it. */

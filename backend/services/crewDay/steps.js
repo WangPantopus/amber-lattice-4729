@@ -119,7 +119,7 @@ function visit(booking, day) {
         : again.checking(booking) ? step('paid', 'We\'re checking your payment', 'Please don\'t pay a second time.', 'now')
           : failed && (again.waits(booking) || again.bankAsks(booking)) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
           : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
-  return out;
+  return out.map((one) => ({ ...one, text: again.truly(booking, one.text, 'short') }));
 }
 
 /** Of a trip that isn't sure yet, for a home that has a visit on it: what decides it, and until when. */

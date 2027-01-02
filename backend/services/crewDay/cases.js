@@ -368,10 +368,11 @@ function moneyText(booking, side, seesMoney = true) {
   if (side === 'operator' && isOpen(booking) && booking.status === 'paid') return `The household paid ${now}. The crew's payout waits until this is settled.`;
   if (isOpen(booking)) {
     if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : seesMoney ? 'The household paid. Your payout for this home waits until this is settled.' : 'The household paid.';
-    if (settledWork(booking)) return you ? 'Nothing is charged until this is settled.' : 'The charge for this home waits until this is settled.';
-    return you ? 'Nothing has been charged.' : 'This home hasn\'t been charged.';
+    if (settledWork(booking)) return you ? again.truly(booking, 'Nothing is charged until this is settled.') : 'The charge for this home waits until this is settled.';
+    if (!you && (again.bankTook(booking) || again.gaveBack(booking))) return 'The charge for this home waits until this is settled.';
+    return you ? again.truly(booking, 'Nothing has been charged.') : 'This home hasn\'t been charged.';
   }
-  if (booking.status === 'cancelled') return you ? 'You pay nothing.' : 'This home pays nothing.';
+  if (booking.status === 'cancelled') return you ? again.truly(booking, 'You pay nothing.') : 'This home pays nothing.';
   if (booking.status === 'refunded') return you ? `All of it went back to your ${rules.backTo(booking)}.` : 'All of it went back to the household.';
   if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ` to your ${rules.backTo(booking)}` : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
   if (booking.status === 'payment_failed') return again.line(booking, side);

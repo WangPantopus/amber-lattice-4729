@@ -48,7 +48,7 @@ const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t mo
 const HAS_CREDIT = () => new CrewDayError(409, 'NOT_MOVABLE', 'The credit for this visit belongs to this day, so the visit can\'t move to another one. You can still cancel free, or write to the crew.');
 const BANK_PAYS = () => new CrewDayError(409, 'NOT_MOVABLE', 'Your bank account can pay only for a day that goes ahead whoever else books, and that one isn\'t certain yet. Go back to your card first, then move.');
 const GONE = (code, message) => new CrewDayError(409, code, message);
-const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved and nothing was charged. Please try again in a few minutes.');
+const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved. Please try again in a few minutes.');
 
 // ── What fits ──────────────────────────────────────────────────
 

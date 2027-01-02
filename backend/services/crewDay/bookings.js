@@ -847,6 +847,8 @@ async function useCard(bookingId, who, body = {}) {
 async function payAgain(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   const result = await money.payAgain(booking, day, body.charge_ok);
+  // The same tap once more, its first answer lost: what was approved then is on record already, and its bank's page only opens again.
+  if (booking.status === 'paid' || (again.bankAsks(booking) && result.approve)) return result;
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'payment_approved', visibleTo: 'operator' });
   return result;
 }
