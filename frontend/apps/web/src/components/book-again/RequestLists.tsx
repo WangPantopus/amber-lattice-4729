@@ -53,7 +53,7 @@ export function YourRequests() {
     <>
       <CouldNotRead error={read.error} retry={() => void read.refetch()} />
       {waiting.length + ended.length > 0 && (
-        <Section title="Your private requests" testId="requests-sent">
+        <Section title="You asked privately" testId="requests-sent">
           <RowList>
             {[...waiting, ...ended].map((request) => (
               <Row key={request.id} look={LOOK} title={`${request.title} with ${firstName(request.other)}`} href={pathOf(request.id)} testId="request-sent"
@@ -103,8 +103,8 @@ export function AskedOfYou() {
         <Section title="Asked you" testId="requests-received">
           <RowList>
             {received.map((request) => (
-              <Row key={request.id} look={LOOK} title={`${request.title} for ${firstName(request.other)}`} href={pathOf(request.id)} testId="request-received"
-                line={`${whenOf(request.change ?? request.asked, request.time_zone)} · ${outcome(request, firstName(request.other))}`}
+              <Row key={request.id} look={LOOK} title={`${firstName(request.other)} asks you again`} href={pathOf(request.id)} testId="request-received"
+                line={`${request.title} · ${whenOf(request.change ?? request.asked, request.time_zone)} · ${outcome(request, firstName(request.other))}`}
                 tag={request.state === 'asked' ? <span className="rounded-full bg-primary-50 px-2.5 py-0.5 text-primary-700 dark:bg-primary-950 dark:text-primary-200">New</span> : null} />
             ))}
           </RowList>

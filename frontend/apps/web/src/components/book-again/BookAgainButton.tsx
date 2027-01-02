@@ -18,10 +18,10 @@ export default function BookAgainButton({ gigId }: { gigId: string }) {
   const name = firstName(page.helper);
   return (
     <section className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="book-again-card">
-      <p className="text-[15px] font-semibold text-app-text">{page.request_id ? `You asked ${name} for another visit` : `Want ${name} again?`}</p>
-      <p className="mt-0.5 text-[14px] leading-5 text-app-text-secondary">{page.request_id ? 'Nobody else can see it.' : `Ask ${name} for one more visit. Nobody else sees it.`}</p>
+      <p className="text-[15px] font-semibold text-app-text">{page.request_id ? `You asked ${name} again` : `Want ${name} again?`}</p>
+      <p className="mt-0.5 text-[14px] leading-5 text-app-text-secondary">{page.request_id ? 'Nobody else can see it.' : `Only ${name} sees it. Nothing is booked until they say yes.`}</p>
       <Link href={page.request_id ? `/app/gigs/requests/${page.request_id}` : `/app/gigs/${gigId}/book-again`} className={`mt-3 w-full gap-2 sm:w-auto ${FILLED_BUTTON}`}>
-        <CalendarPlus aria-hidden className="h-4 w-4" />{page.request_id ? 'Open your request' : `Book ${name} again`}
+        <CalendarPlus aria-hidden className="h-4 w-4" />{page.request_id ? 'See where it stands' : `Book ${name} again`}
       </Link>
     </section>
   );

@@ -6,6 +6,9 @@ type Terms = Pick<gigRequests.GigRequestTerms, 'start' | 'minutes'>;
 
 export const LISTS_KEY = 'gig-requests';
 
+export const OFFLINE = 'You’re offline. Nothing was sent.';
+export const LEAVE = { title: 'Leave without sending?', description: 'What you wrote here is not kept.', confirmLabel: 'Leave', cancelLabel: 'Keep writing' };
+
 /** "Sam" of "Sam L.". Null: that account is gone. */
 export const firstName = (person: { name: string } | null | undefined): string => person?.name.trim().split(/\s+/)[0] || 'Someone';
 
@@ -45,7 +48,7 @@ export function refusalOf(error: unknown): { line: string; code: string | null; 
   const e = (error ?? {}) as Refused;
   const lost = !e.statusCode || e.statusCode === 502 || e.statusCode === 504;
   return {
-    line: lost ? 'We couldn’t tell whether that arrived. Check your connection and try again: it goes out only once.' : e.data?.error || e.message || 'Something went wrong. Please try again.',
+    line: lost ? 'We couldn’t confirm that. Send it again: it arrives only once.' : e.data?.error || e.message || 'Something went wrong. Please try again.',
     code: e.data?.code ?? e.code ?? null,
     lost,
     missing: e.statusCode === 404,
