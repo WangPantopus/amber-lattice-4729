@@ -439,16 +439,18 @@ async function settleCardFee(paymentId) {
   await stripeService.settleCardFeeShare(paymentId).catch((err) => logger.warn('[schedulingPaymentsService] card fee later', { paymentId, error: err.message }));
 }
 
+/** True for a payment whose card is held, or was charged. */
+const isTaken = (status) => ['authorized', 'capture_pending'].includes(status) || require('../businessMoney/invoicePayments').PAID_STATES.has(status);
+
 /**
  * True once the guest's card is held for the booking, or charged. `ask`: Stripe is asked when the row doesn't know yet.
  * Of several asking at once only one saves the answer; the others read it.
  */
 async function isHeldOrPaid(paymentId, { ask = false } = {}) {
-  const { PAID_STATES } = require('../businessMoney/invoicePayments');
   const known = async () => {
     const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
     if (error) throw error;
-    return ['authorized', 'capture_pending'].includes(data?.payment_status) || PAID_STATES.has(data?.payment_status);
+    return isTaken(data?.payment_status);
   };
   if (!ask) return known();
   try {
@@ -586,7 +588,7 @@ function refundText(eventType) {
 }
 
 /** Cancel and reserve the existing refund together, before any provider effect. */
-async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false }) {
+async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false, unpaidOnly = false }) {
   const unchecked = () => Object.assign(new Error("We couldn't check the payment, so this booking isn't cancelled yet. Please try again."),
     { statusCode: 503, code: 'CANCEL_PAYMENT_UNAVAILABLE' });
   const read = async () => {
@@ -601,6 +603,9 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
     logger.warn('[schedulingPaymentsService] unpaid payment not let go', { bookingId: booking.id, error: err.message });
     throw unchecked();
   }
+  // Paid since whoever lets it go looked. The save below finds the booking and its payment as they are here, or saves nothing.
+  const notUnpaid = () => Object.assign(new Error('This booking has changed.'), { statusCode: 409, code: 'BAD_STATE' });
+  if (unpaidOnly && isTaken(payment.payment_status)) throw notUnpaid();
   const decidedAt = new Date();
   const taken = payment.payment_status !== 'canceled';
   const policyAmount = taken ? cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner }) : 0;
@@ -610,6 +615,7 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
     p_expected_updated_at: booking.updated_at, p_payment_id: payment.id,
     p_expected_payment: refunds.snapshot(payment), p_refund_amount: amount, p_decided_at: decidedAt.toISOString(),
   });
+  if (unpaidOnly && !saveError && data?.error === 'BOOKING_CHANGED') throw notUnpaid();
   if (saveError || !data?.booking || data.error) {
     throw Object.assign(new Error("We couldn't confirm the cancellation. Check the booking and try again."), { statusCode: 503, code: 'CANCEL_SAVE_UNAVAILABLE' });
   }
@@ -655,6 +661,7 @@ function backTextForBusiness(booking, refund) {
   const release = refund.operation === 'release';
   switch (refund.status) {
     case 'succeeded':
+      if (refund.from_bank) return starts(`${whose} bank gave them ${sum}back after a dispute.`);
       return release ? starts(`${whose} card wasn't charged.`) : starts(`${whose} ${sum}refund was sent. Their bank can take a few days to show it.`);
     case 'pending':
       return `${release ? `The hold on ${whose} card hasn't come off yet.` : starts(`${whose} ${sum}refund hasn't gone through yet.`)} ${refund.waits_for_person ? LOOKED_AT : `We'll keep trying${
@@ -696,7 +703,7 @@ async function cancellationPayment(booking, retry = false) {
   const unavailable = { status: 'unavailable', can_retry: false,
     message: `${ended}. We can't check its payment right now. Look again before you book another time.` };
   try {
-    const { data: payment, error } = await supabaseAdmin.from('Payment').select('id, payment_status, amount_total, refunded_amount, dispute_id, metadata')
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('*')
       .eq('id', booking.payment_id).maybeSingle();
     if (error || !payment) return unavailable;
     const decision = payment.metadata?.booking_cancellation;
@@ -722,6 +729,10 @@ async function cancellationPayment(booking, retry = false) {
     // cancellation time/amount or create another operation from today's policy.
     if (!request && payment.payment_status === 'canceled') {
       return { status: 'succeeded', operation: 'release', can_retry: false, message: `${ended}. ${CARD_NOT_CHARGED}` };
+    }
+    if (request && refunds.bankGave(request, payment)) {
+      return { status: 'succeeded', operation: 'refund', amount_cents: request.amount_cents, can_retry: false, from_bank: true,
+        message: `${ended}. Your bank gave you ${require('../businessMoney/shared').money(request.amount_cents)} back for this payment.` };
     }
     // Given back another way since (the business's own refund), where Stripe refused this one.
     const refused = request && ['failed', 'canceled'].includes(request.status);
