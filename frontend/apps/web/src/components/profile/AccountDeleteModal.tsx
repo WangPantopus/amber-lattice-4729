@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import * as api from '@pantopus/api';
 
 // Trains the person is the primary organizer of that are live. When their account
@@ -18,11 +19,13 @@ function organizerNotice(count: number): string {
 
 interface AccountDeleteModalProps {
   open: boolean;
+  /** Why the last try didn't go through, in the server's words. */
+  problem?: { text: string; code?: string } | null;
   onClose: () => void;
   onConfirm: () => Promise<void>;
 }
 
-export default function AccountDeleteModal({ open, onClose, onConfirm }: AccountDeleteModalProps) {
+export default function AccountDeleteModal({ open, problem = null, onClose, onConfirm }: AccountDeleteModalProps) {
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [organizedTrains, setOrganizedTrains] = useState(0);
@@ -112,6 +115,15 @@ export default function AccountDeleteModal({ open, onClose, onConfirm }: Account
             </div>
 
             <h2 id={titleId} className="text-xl font-bold text-app mb-2">Delete your account?</h2>
+
+            {problem && (
+              <div role="alert" className="mb-4 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-left text-sm text-red-700 dark:text-red-300">
+                <p>{problem.text}</p>
+                {problem.code === 'WALLET_NOT_EMPTY' && (
+                  <Link href="/app/wallet" className="mt-1.5 inline-block font-medium underline underline-offset-2">Open your wallet</Link>
+                )}
+              </div>
+            )}
 
             <p id={descriptionId} className="text-sm text-app-secondary mb-4">
               This will permanently delete your account, including:
