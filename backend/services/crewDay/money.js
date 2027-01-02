@@ -317,7 +317,7 @@ function cardFailure(err) {
   if (code === 'authentication_required') return 'authentication_required';
   if (err.type === 'StripeCardError' || err.rawType === 'card_error') return err.decline_code || code || 'card_declined';
   // The card was taken off the customer since: only a new one helps.
-  if (code === 'resource_missing' && /payment_method/.test(String(err.param || err.message))) return 'card_removed';
+  if (code === 'SAVED_CARD_GONE' || (code === 'resource_missing' && /payment_method/.test(String(err.param || err.message)))) return 'card_removed';
   return null;
 }
 

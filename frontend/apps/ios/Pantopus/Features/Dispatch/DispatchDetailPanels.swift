@@ -94,7 +94,9 @@ struct DispatchCancelDialog: ViewModifier {
     @Binding var isAsked: Bool
     /// What cancelling does, for whoever asks.
     let words: String
-    let onCancel: @MainActor () async -> Void
+    /// The requester may say why with the same tap; whoever does the job isn't asked.
+    let asksWhy: Bool
+    let onCancel: @MainActor (DispatchCancelReason?) async -> Void
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -102,11 +104,34 @@ struct DispatchCancelDialog: ViewModifier {
             isPresented: place.isPresented(isAsked ? "cancel" : nil) { isAsked = false },
             titleVisibility: .visible
         ) {
-            Button("Cancel request", role: .destructive) { Task { await onCancel() } }
+            if asksWhy {
+                ForEach(DispatchCancelReason.allCases, id: \.rawValue) { reason in
+                    Button("Cancel: \(reason.label.lowercased())", role: .destructive) { Task { await onCancel(reason) } }
+                }
+            }
+            Button(asksWhy ? "Cancel without a reason" : "Cancel request", role: .destructive) { Task { await onCancel(nil) } }
             Button("Keep it", role: .cancel) {}
         } message: {
-            Text(words)
+            Text(asksWhy ? "\(words) Say why if you\u{2019}d like. Only you see it here." : words)
         }
+    }
+}
+
+/// The requester's finished job in the record of the home it was done at: while it can go there, and once it is there.
+struct DispatchHomeSave: View {
+    let dispatch: DispatchDTO
+    let onSaved: @MainActor () async -> Void
+
+    var body: some View {
+        if dispatch.role == "requester", let home {
+            FinishedJobHomeSave(job: .request(id: dispatch.id, home: home), isSaved: dispatch.homeLogId != nil, onSaved: onSaved)
+        }
+    }
+
+    private var home: FinishedJobHomeDTO? {
+        guard dispatch.actions.reviewHomeSave || dispatch.homeLogId != nil, let id = dispatch.homeId else { return nil }
+        let place = dispatch.address?.shown?.replacingOccurrences(of: "\n", with: ", ")
+        return FinishedJobHomeDTO(id: id, name: dispatch.address?.line1 ?? "your home", address: place)
     }
 }
 

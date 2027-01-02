@@ -91,6 +91,7 @@ function saleWords(payment) {
   if (payment.sold_type === 'catalog_order') return 'A storefront order';
   if (payment.sold_type === 'gift_card') return 'A gift card sale';
   if (payment.sold_type === 'dispatch') return 'A request payment';
+  if (payment.metadata?.type === 'listing_offer_checkout') return 'A Marketplace sale';
   if (payment.metadata?.way_in === 'crew_day') return 'A Crew Day payment';
   return 'An invoice payment';
 }
@@ -204,6 +205,8 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
 async function closeWithoutShare(paymentId) {
   const { data, error } = await supabaseAdmin.rpc('business_payment_close_without_share', { p_payment_id: paymentId });
   if (error) throw new Error('An order without a share could not be ended');
+  // A share is the usual answer, and no news.
+  if (data?.error && data.error !== 'HAS_A_SHARE') logger.warn('processPendingTransfers: an order without a share is not ended', { paymentId, reason: data.error });
   return data?.changed === true;
 }
 
@@ -235,6 +238,39 @@ function isListingPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'listing_offer_checkout';
 }
 
+// A task's payment, its fee or a tip: the wallet settlement pays it, also what is left of it after a part refund.
+function isWalletSettled(payment) {
+  return ['gig_payment', 'tip'].includes(payment.payment_type) && !isInvoicePayment(payment) && !isListingPayment(payment) && !isOrderPayment(payment)
+    && !isGiftCardPayment(payment) && !isDispatchPayment(payment);
+}
+// No dispute, or one the payee won. A lost one is over too: what the bank left of a business payment
+// (refunded_partial) is paid out like any other partial refund. The loop below keeps every other payment back.
+const NO_OPEN_DISPUTE = 'dispute_id.is.null,dispute_status.eq.won,and(dispute_status.eq.lost,payment_status.eq.refunded_partial,gig_id.is.null)';
+
+/**
+ * What this job would pay out for a payment now, in cents, from whatever pays it; for the staff's list (services/moneyCases.js). Null when its share
+ * isn't fixed yet, and { none: true } for a kind of sale that this job doesn't pay out once it is refunded in part.
+ */
+function shareOf(payment) {
+  try {
+    if (isWalletSettled(payment)) { const cents = walletSettlement.walletShare(payment); return { cents: cents >= 0 ? cents : null }; }
+    const whole = payment.payment_status !== PAYMENT_STATES.REFUNDED_PARTIAL;
+    // (A Marketplace item's share is worked out by its own database function, by the same rule.)
+    if (!whole && (isDispatchPayment(payment) || isListingPayment(payment))) return { cents: require('../services/dispatch/payments').partRefundShare(payment) };
+    // Where the payee pays the card fee, its share waits for the card company's word.
+    if ((businessRefunds.cardFeeOwedByBusiness(payment) || businessRefunds.hasVisitTerms(payment.metadata)) && !payment.metadata?.card_fee_reported_at) return { cents: null };
+    if (whole) return { cents: payment.amount_to_payee ?? null };
+    if (businessRefunds.isBusinessRepriceablePayment(payment)) {
+      const priced = String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount);
+      return { cents: priced ? payment.amount_to_payee : businessRefunds.repricedShare(payment).toPayeeCents };
+    }
+    return { cents: payment.amount_total - (payment.refunded_amount || 0), none: true };
+  } catch (err) {
+    logger.info('processPendingTransfers: a share is not fixed yet', { paymentId: payment.id, error: err.message });
+    return { cents: null };
+  }
+}
+
 /** The listing a captured payment bought, once its sale is completed (listingOfferService); null: not paid out. */
 async function soldListingOf(payment) {
   const { data: offer, error } = await supabaseAdmin.from('ListingOffer')
@@ -252,6 +288,49 @@ async function soldListingOf(payment) {
     paymentId: payment.id, offerId: payment.metadata.offer_id, offerStatus: offer?.status, error: error?.message,
   });
   return null;
+}
+
+/**
+ * Pays out what is left of a Marketplace sale that was refunded in part: the seller's share of it, once, worked out and paid by the database under the
+ * payment's lock (listing_payment_release_after_partial_refund). Both hear it, with what is left. Answers true when it was paid out now.
+ */
+async function releasePartiallyRefundedListing(payment) {
+  const listing = await soldListingOf(payment);
+  if (!listing) return false;
+  const { data, error } = await supabaseAdmin.rpc('listing_payment_release_after_partial_refund', { p_payment_id: payment.id });
+  if (error || !data || data.error) {
+    // Not due yet, a refund begun or still going through, a dispute or a problem open: it waits for a later run.
+    if (error || !['NOT_DUE', 'NOT_REFUNDED_IN_PART', 'REFUND_IN_PROGRESS', 'DISPUTED', 'PROBLEM_OPEN'].includes(data?.error)) {
+      logger.warn('processPendingTransfers: item sale refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
+    }
+    return false;
+  }
+  if (!data.changed) return false;
+  const paid = data.payment;
+  const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+  const towardDebt = await collectDebtsAfterIncome(paid.payee_id, paid.id);
+  const toBusiness = (await businessMoney.isBusinessAccount(paid.payee_id)) === true;
+  const sent = toBusiness ? await sendBusinessWalletToPayoutAccount(paid.payee_id) : 0;
+  const about = paymentSubject(payment, { listingTitle: listing.title });
+  const ids = { ...about.ids, payment_id: paid.id };
+  if (toBusiness) {
+    notifyBusinessPayout({ ...payment, ...paid }, { amountFormatted: dollars(paid.amount_to_payee), sent: sent > 0 }).catch((err) => {
+      logger.warn('processPendingTransfers: business payout notice skipped', { paymentId: paid.id, error: err.message });
+    });
+  } else {
+    const withdrawLine = towardDebt > 0 ? '' : await require('../services/payoutSetup').lineAfterIncome(paid.payee_id);
+    createNotification({
+      userId: paid.payee_id, type: 'payout_sent', icon: '💰', link: '/app/settings/payments', title: `${dollars(paid.amount_to_payee)} added to your wallet`,
+      body: `Your payment for ${about.words}, without the ${dollars(paid.refunded_amount)} that went back to the buyer, has been added to your Pantopus wallet.${withdrawLine}`,
+      metadata: { ...ids, amount: paid.amount_to_payee },
+    });
+  }
+  createNotification({
+    userId: paid.payer_id, type: 'payment_completed', icon: '✅', link: about.link, title: `Payment complete for ${about.words}`,
+    body: `${dollars(paid.refunded_amount)} went back to you, and the other ${dollars(paid.amount_total - paid.refunded_amount)} has been sent to the seller.`,
+    metadata: { ...ids, amount: paid.amount_total - paid.refunded_amount },
+  });
+  return true;
 }
 
 // The invoice behind an invoice payment must be this payer's (a pay-link's payer becomes its recipient when it is
@@ -448,10 +527,6 @@ async function processPendingTransfers() {
     // A payment may also name the earliest its payout goes (shared piece 4: a plan's payout waits until 48 hours
     // after the plan ends). Without it, the cooling-off below is the only wait, as before.
     const payoutDue = `payout_after.is.null,payout_after.lte."${nowIso}"`;
-    // No dispute, or one the payee won. A lost one is over too: what the bank left of a business payment
-    // (refunded_partial) is paid out like any other partial refund. The loop below keeps every other payment back.
-    const noOpenDispute = 'dispute_id.is.null,dispute_status.eq.won,and(dispute_status.eq.lost,payment_status.eq.refunded_partial,gig_id.is.null)';
-
     const [standardReadyRes, legacyReadyRes] = await Promise.all([
       supabaseAdmin
         .from('Payment')
@@ -459,7 +534,7 @@ async function processPendingTransfers() {
         .in('payment_status', [PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.REFUNDED_PARTIAL, PAYMENT_STATES.REFUNDED_FULL])
         .is('transfer_completed_at', null)
         .lte('cooling_off_ends_at', nowIso)
-        .or(noOpenDispute)
+        .or(NO_OPEN_DISPUTE)
         .or(payoutDue),
       // Legacy safety-net: older captured_hold rows may have null cooling_off_ends_at.
       // Treat them as transferable once they are at least 48h old.
@@ -470,7 +545,7 @@ async function processPendingTransfers() {
         .is('transfer_completed_at', null)
         .is('cooling_off_ends_at', null)
         .lte('created_at', legacyCoolingFallbackIso)
-        .or(noOpenDispute)
+        .or(NO_OPEN_DISPUTE)
         .or(payoutDue),
     ]);
 
@@ -514,16 +589,18 @@ async function processPendingTransfers() {
         const orderPayment = isOrderPayment(payment);
         const giftCardPayment = isGiftCardPayment(payment);
         const dispatchPayment = isDispatchPayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment
-          && !giftCardPayment && !dispatchPayment;
+        const protectedWalletPayment = isWalletSettled(payment);
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         // A dispatch payment refunded in part (a deposit kept in part) is paid out for what is left, by its own
         // database function (services/dispatch/payments.releaseAfterPartRefund).
         const partialDispatchPayment = dispatchPayment && fresh?.payment_status === PAYMENT_STATES.REFUNDED_PARTIAL;
+        // A Marketplace item, the same way (releasePartiallyRefundedListing).
+        const partialListingPayment = listingPayment && fresh?.payment_status === PAYMENT_STATES.REFUNDED_PARTIAL;
+        const partial = partialBusinessPayment || partialDispatchPayment || partialListingPayment;
         const admittedStates = protectedWalletPayment ? ['captured_hold', 'refunded_partial', 'refunded_full']
-          : (partialBusinessPayment || partialDispatchPayment) ? ['refunded_partial'] : ['captured_hold'];
+          : partial ? ['refunded_partial'] : ['captured_hold'];
         const disputeSettled = !fresh?.dispute_id || fresh.dispute_status === 'won'
-          || ((partialBusinessPayment || partialDispatchPayment) && fresh.dispute_status === 'lost');
+          || (partial && fresh.dispute_status === 'lost');
         if (!fresh || !admittedStates.includes(fresh.payment_status) || !disputeSettled) {
           logger.info('processPendingTransfers: skipping (state changed)', {
             paymentId: payment.id,
@@ -567,6 +644,11 @@ async function processPendingTransfers() {
           await collectDebtsAfterIncome(paid.payee_id, paid.id);
           // A crew is a business: what it is paid goes straight on to its own payout account, as any business payment.
           if ((await businessMoney.isBusinessAccount(paid.payee_id)) === true) await sendBusinessWalletToPayoutAccount(paid.payee_id);
+          continue;
+        }
+
+        if (partialListingPayment) {
+          if (await releasePartiallyRefundedListing(payment)) successCount++; else skipCount++;
           continue;
         }
 
@@ -847,4 +929,4 @@ async function processPendingTransfers() {
   }
 }
 
-module.exports = processPendingTransfers;
+module.exports = Object.assign(processPendingTransfers, { NO_OPEN_DISPUTE, shareOf });

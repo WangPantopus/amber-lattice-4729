@@ -499,6 +499,7 @@ public struct GigDetailView: View {
             // While one waits for its answer it stands at the top of the page.
             if !newTimeIsAsked { newTimeCard }
             endingCard
+            GigCasesSection(viewModel: viewModel, toast: $toast)
             if let stage = viewModel.newPriceStage {
                 GigNewPriceCard(
                     viewModel: viewModel,
@@ -570,6 +571,10 @@ public struct GigDetailView: View {
                 }
             }
             if viewModel.isCompletedOwner {
+                FinishedJobHomeSave(
+                    job: .task(id: viewModel.gigId),
+                    margins: EdgeInsets(top: 22, leading: Spacing.s5, bottom: 0, trailing: Spacing.s5)
+                )
                 ownerInviteWorkerCard
                 GigRepeatVisitPreview(detail: viewModel)
             }

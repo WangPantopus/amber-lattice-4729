@@ -14,6 +14,7 @@ import {
   CircleSlash,
   HelpCircle,
   Mail,
+  DoorOpen,
   MapPin,
   MessageCircle,
   Phone,
@@ -42,6 +43,7 @@ import {
   type TimelineStep,
 } from "./primitives";
 import {
+  dialable,
   durationLabel,
   formatRange,
   formatWhen,
@@ -62,9 +64,6 @@ const LOCATION: Record<
   custom: { icon: MapPin, label: "Custom location" },
   ask: { icon: HelpCircle, label: "Location to be decided" },
 };
-
-/** The number a tap dials: the first one written, without an extension or other words after it. None, and it isn't a link. */
-const dialable = (phone: string) => /\+?\(?\d[\d\s().-]*/.exec(phone)?.[0].replace(/[^\d+]/g, "") ?? null;
 
 export default function BookingDetailView({
   detail,
@@ -284,6 +283,18 @@ export default function BookingDetailView({
               durationLabel(booking.start_at, booking.end_at) ||
               "Details on confirm"
             }
+            accentClass={tk.text}
+          />
+        </SectionCard>
+      )}
+
+      {/* The rooms and equipment it holds: its business's own, never the customer's. */}
+      {detail.reserved_text && (
+        <SectionCard overline="Reserved" icon={DoorOpen} accentClass={tk.text}>
+          <InfoRow
+            icon={DoorOpen}
+            value={detail.reserved_text}
+            label="Held for this visit"
             accentClass={tk.text}
           />
         </SectionCard>

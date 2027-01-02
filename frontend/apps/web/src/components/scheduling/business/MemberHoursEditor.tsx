@@ -372,6 +372,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
         setSchedule(moved);
       }
       await api.scheduling.updateRules(schedule.id, weekToRules(week), owner);
+      setSchedule((was) => was && { ...was, never_set: false });
       toast.success("Hours saved");
       setDirty(false);
     } catch (err) {
@@ -470,6 +471,13 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
       <div className="mx-auto max-w-2xl space-y-3 pb-24">
         <Header name={title} member={member} />
 
+        {schedule?.never_set && (
+          <Note tone="info" icon={Info}>
+            You haven’t set hours of your own yet. These are a start: they count
+            once you save them.
+          </Note>
+        )}
+
         <Link
           href={
             schedule
@@ -552,7 +560,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
           <PrimaryButton
             onClick={save}
             loading={saving}
-            disabled={!dirty && !saving}
+            disabled={!dirty && !saving && !schedule?.never_set}
           >
             {saving ? "Saving" : "Save hours"}
           </PrimaryButton>

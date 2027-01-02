@@ -20,23 +20,29 @@ async function acrossBlock(quote) {
   return require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id);
 }
 
-/** A quote arrived: the customer's notice and its email. */
-async function quoteArrived(quote, businessName) {
+/** The notice's first line. `changed` (quotes.whatChanged): what is new in a quote that replaces another. */
+function arrivalTitle(businessName, price, changed) {
+  if (!changed) return `${businessName} sent you a quote for ${price}`;
+  if (changed.price) return `${businessName} changed your quote to ${price}`;
+  return changed.goodUntil ? `Your quote from ${businessName} for ${price} is now good until ${changed.goodUntil}` : `${businessName} changed your quote. The price is still ${price}`;
+}
+
+/** A quote arrived: the customer's notice and its email. No email when only its last day is new: that one says "sent you a quote". */
+async function quoteArrived(quote, businessName, changed = null) {
   try {
     if (await acrossBlock(quote)) return;
-    const changed = Boolean(quote.replaces_quote_id);
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
       type: 'quote_received',
-      title: changed ? `${businessName} changed your quote to ${money(quote.total_cents)}` : `${businessName} sent you a quote for ${money(quote.total_cents)}`,
-      body: quote.title,
+      title: arrivalTitle(businessName, money(quote.total_cents), changed),
+      body: quote.source_gig_id ? `They saw your task on Pantopus. ${quote.title}` : quote.title,
       link: customerLink(quote),
       // user_id is the sender: lists and counts leave the notice out across a later block.
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, amount_cents: quote.total_cents },
       context: 'personal',
       idempotencyKey: `quote-received:${quote.id}`,
     });
-    await require('../moneyEmails').sendQuoteEmail(quote, { senderName: businessName });
+    if (!changed?.goodUntil) await require('../moneyEmails').sendQuoteEmail(quote, { senderName: businessName });
   } catch (err) {
     logger.warn('quoteNotices.arrival_skipped', { quoteId: quote.id, error: err.message });
   }
@@ -64,8 +70,11 @@ async function jobCancelled(quote, businessName) {
   }
 }
 
-/** A notice to the business's team, once for its key. Answers false when one couldn't be saved. Never throws. */
-async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false }) {
+/**
+ * A notice to the business's team, once for its key. Answers false when one couldn't be saved. Never throws.
+ * @param {boolean} [notice.gone]  the quote and its chat are no more: nothing in the notice leads to them
+ */
+async function tellTeam(quote, { type, title, body, permissions = TEAM, key = null, metadata = {}, evenAcrossBlock = false, gone = false }) {
   try {
     if (!evenAcrossBlock && await acrossBlock(quote)) return true;
     await require('../businessNotifications').notifyBusinessTeam(quote.business_user_id, {
@@ -74,8 +83,9 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
       title,
       body,
       icon: '🧾',
-      link: teamLink(quote),
-      metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
+      link: teamLink(gone ? { business_user_id: quote.business_user_id } : quote),
+      metadata: gone ? { business_id: quote.business_user_id, amount_cents: quote.total_cents }
+        : { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.customer_user_id, amount_cents: quote.total_cents, ...metadata },
       idempotencyKeyPrefix: `${type.replaceAll('_', '-')}:${quote.id}${key ? `:${key}` : ''}`,
       orThrow: true,
     });
@@ -87,8 +97,9 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
 }
 
 async function customerName(quote) {
-  // The business reads its customer's whole name (utils/shownNames.js).
-  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because: 'madeWithABusiness' });
+  // The business reads its customer's whole name (utils/shownNames.js), once they are one.
+  const because = require('./quoteCards').onlyFromTask(quote) ? null : 'madeWithABusiness';
+  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because });
 }
 
 /**
@@ -280,4 +291,76 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
   }) && told;
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitAddressAdded, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
+// What a business hears of a quote and its customer. (quote_visit_taken: scheduling/quoteVisits.js.)
+const TEAM_NOTICES = ['quote_accepted', 'quote_declined', 'quote_visit_not_booked', 'quote_visit_address', 'quote_visit_needed', 'quote_visit_taken',
+  'quote_cancelled_automatically', 'quote_cancelled_by_customer', 'quote_refund_needs_support'];
+
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * What the team hears of an accepted job whose customer deletes their account: 'cancelled' while it is still to come, or
+ * nothing says that it was done; 'closed' when that can't be told (its time has come, its final bill is out, or it was
+ * accepted over 30 days ago); null when it is done, or its visit's own cancellation says it.
+ */
+function lastWord(quote, visit, customerId, now) {
+  const begins = (at) => Date.parse(at) > now;
+  if (visit) {
+    if (visit.status === 'completed' || visit.cancelled_by === customerId) return null;
+    if (['pending', 'confirmed'].includes(visit.status)) return begins(visit.start_at) ? null : 'closed';
+    if (visit.status === 'no_show') return 'closed';
+  }
+  if (quote.balance_invoice_id) return 'closed';
+  if (!visit && quote.start_at) return begins(quote.start_at) ? 'cancelled' : 'closed';
+  return now - Date.parse(quote.accepted_at || quote.created_at) > MONTH_MS ? 'closed' : 'cancelled';
+}
+
+/**
+ * A customer deletes their account, and their quotes go with it. Read before, while the quotes are there; `finish` is for
+ * once the account is gone: the notices that name them lead nowhere then and go, and the team hears the last of each job
+ * they had accepted (lastWord), once, with its date and amount. Never who it was, nor that an account was closed.
+ * @returns {Promise<{ finish: (openBills?: Set<string>) => Promise<Set<string>> }>} openBills: final bills they haven't paid,
+ *   spoken of in their job's own notice. Answers those that were.
+ */
+async function ofLeaving(customerId) {
+  const supabaseAdmin = require('../../config/supabaseAdmin');
+  const { readAllRows, readByIds, businessClock } = require('../businessMoney/shared');
+  const { DateTime } = require('luxon');
+  const quotes = await readAllRows((from, to) => supabaseAdmin.from('BusinessQuote')
+    .select('id, business_user_id, customer_user_id, room_id, title, total_cents, status, booking_id, balance_invoice_id, start_at, duration_min, accepted_at, created_at', { count: 'exact' })
+    .eq('customer_user_id', customerId).order('id').range(from, to));
+  const accepted = quotes.filter((q) => q.status === 'accepted');
+  const visits = new Map((await readByIds(accepted.map((q) => q.booking_id).filter(Boolean),
+    (ids) => supabaseAdmin.from('Booking').select('id, status, start_at, cancelled_by').in('id', ids))).map((v) => [v.id, v]));
+  const now = Date.now();
+  const jobs = accepted.map((quote) => {
+    const visit = visits.get(quote.booking_id);
+    // The time it is on for: a visit may have been moved since, and one that was called off has none.
+    const time = visit ? { start_at: ['cancelled', 'declined'].includes(visit.status) ? null : visit.start_at, duration_min: null } : {};
+    return { quote: { ...quote, ...time }, word: lastWord(quote, visit, customerId, now) };
+  }).filter((j) => j.word);
+  return {
+    finish: async (openBills = new Set()) => {
+      const told = new Set();
+      await readByIds(quotes.map((q) => q.id), (ids) => supabaseAdmin.from('Notification').delete().in('type', TEAM_NOTICES).in('metadata->>quote_id', ids));
+      for (const { quote, word } of jobs) {
+        /* eslint-disable no-await-in-loop -- a person's few jobs */
+        const zone = await businessClock(quote.business_user_id);
+        const when = require('./quoteCards').whenText(quote, zone)
+          || `accepted ${DateTime.fromISO(quote.accepted_at || quote.created_at, { zone }).setLocale('en-US').toFormat('LLL d, yyyy')}`;
+        const job = `${quote.title}, ${money(quote.total_cents)}, ${when}.`;
+        const billed = word === 'closed' && openBills.has(quote.balance_invoice_id);
+        const heard = await tellTeam(quote, {
+          ...(word === 'cancelled' ? { type: 'quote_cancelled_by_customer', title: 'A customer cancelled the job', body: job }
+            : { type: 'quote_job_closed', title: 'This job is closed', body: `${job} The customer can't be reached through Pantopus any more${billed ? ", so its bill can't be paid here" : ''}.` }),
+          ...(billed ? { permissions: [...TEAM, 'finance.view'] } : {}),
+          gone: true,
+        });
+        if (billed && heard) told.add(quote.balance_invoice_id);
+        /* eslint-enable no-await-in-loop */
+      }
+      return told;
+    },
+  };
+}
+
+module.exports = { ofLeaving, quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitAddressAdded, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };

@@ -66,9 +66,10 @@ const saidYes = () => new CrewDayError(409, 'BANK_SILENT', 'You said yes to this
 /**
  * Minutes to spare on the route once this home's own work, the extra and every home still to come are done: null when the
  * crew never said how long a home takes and nothing else can be told. The extra goes on from the work at this home, so it
- * must also end before the crew's next other job.
+ * must also end before the crew's next other job. Times of a calendar outside Pantopus (./calendars.js) count as they are now; when they can't be read, this throws.
+ * `adding`: work that nobody agreed to yet. It never begins while somebody is busy in such a calendar.
  */
-async function spareMinutes(booking, day, minutes, now = Date.now()) {
+async function spareMinutes(booking, day, minutes, { now = Date.now(), adding = false } = {}) {
   const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('id, status, service_date, window_end, started_at, missed_at, hold_state, extra, option_id')
     .eq('crew_day_id', day.id).eq('service_date', booking.service_date).in('status', ON_ROUTE).is('missed_at', null);
   if (error) throw store.unavailable('extra_route', error);
@@ -84,8 +85,15 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
   const end = [booking, ...others, ...(booking.service_date === day.service_date ? [day] : [])].map((b) => rules.localInstant(booking.service_date, b.window_end, day.timezone)).reduce((a, b) => DateTime.max(a, b));
   const here = left(booking) + minutes;
   if (start >= end) return -here;
-  const busy = booking.service_date === day.service_date ? day.busy || [] : [];
-  const free = days.freeMinutes(start.toFormat('HH:mm'), end.toFormat('HH:mm'), busy);
+  const own = booking.service_date === day.service_date;
+  const [from, to] = [start.toFormat('HH:mm'), end.toFormat('HH:mm')];
+  const places = require('./places');
+  // A home that moved has its own hours: an entry of exactly those is this visit.
+  const outside = await places.outsideTimes(own ? day : { ...day, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end }, { window_start: from, window_end: to });
+  if (adding && outside.some((job) => job.start <= from)) return -here;
+  const typed = own ? day.busy || [] : [];
+  const busy = outside.length ? places.together([...typed, ...outside]) : typed;
+  const free = days.freeMinutes(from, to, busy);
   const next = busy.map((job) => rules.localInstant(booking.service_date, job.start, day.timezone)).filter((job) => job > start).sort((a, b) => a - b)[0];
   const untilNext = next ? next.diff(start, 'minutes').minutes : Infinity;
   return Math.floor(Math.min(free - here - others.reduce((sum, b) => sum + left(b), 0), untilNext - here));
@@ -94,8 +102,9 @@ async function spareMinutes(booking, day, minutes, now = Date.now()) {
 /** Whether what is left on the route still fits today, for whoever is working it. Null while it does, or nobody can tell. */
 async function shortText(booking, day) {
   if (!ON_ROUTE.includes(booking.status) || booking.missed_at || rules.stopped(booking) || !day.minutes_per_home || !day.confirmed_at || booking.service_date !== rules.todayIn(day.timezone)) return null;
-  const spare = await spareMinutes(booking, day, 0);
-  return spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
+  // The page opens without this line when a calendar can't be read.
+  const spare = await spareMinutes(booking, day, 0).catch((err) => { logger.warn('crewDay.short_unread', { bookingId: booking.id, error: err.message }); return null; });
+  return spare !== null && spare < 0 ? `About ${Math.ceil(-spare / 5) * 5} minutes short for the homes left today.` : null;
 }
 
 // ── Reading ────────────────────────────────────────────────────
@@ -179,8 +188,9 @@ async function propose(bookingId, userId, body = {}) {
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
   mustBeCovered(day, booking);
+  await require('./calendars').look(day);
   const now = Date.now();
-  const spare = await spareMinutes(booking, day, found.minutes || 0, now);
+  const spare = await spareMinutes(booking, day, found.minutes || 0, { now, adding: true });
   if (spare < SHORTEST_ANSWER) throw noTime("There isn't enough time left on the route for it. Finish the original work, and offer this for another day.");
   const answerIn = Math.min(rules.EXTRA_ANSWER_MINUTES, spare);
   const at = (minutes) => new Date(now + minutes * MINUTE).toISOString();
@@ -252,7 +262,9 @@ async function answer(bookingId, who, body = {}) {
   if (Number(body.total_cents) !== extra.total_cents || extra.total_cents !== booking.price_cents + extra.amount_cents) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The new total changed. Check it and approve again.');
   }
-  if (await spareMinutes(booking, day, extra.minutes || 0) < 0) {
+  // Somebody of the crew may have become busy since it was proposed. When that can't be read, the proposal stays open and nothing is held.
+  await require('./calendars').look(day);
+  if (await spareMinutes(booking, day, extra.minutes || 0, { adding: true }) < 0) {
     await end(booking, day, 'no_time');
     throw noTime("There isn't enough time left today, so nothing was added. The crew goes on with the original work.");
   }

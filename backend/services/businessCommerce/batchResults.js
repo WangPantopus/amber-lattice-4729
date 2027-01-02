@@ -26,9 +26,11 @@ const MINUTE_MS = 60 * 1000;
 const LATE_MS = 15 * MINUTE_MS;
 const EARLIER = 5;
 const KEPT = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full']);
+// In, also while a refund or a dispute of it is open.
+const HAS = new Set([...KEPT, 'refund_pending', 'disputed']);
 const HELD = new Set(['authorize_pending', 'authorized', 'capture_pending']);
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
-const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
+const ORDER = 'id, business_user_id, status, payment_mode, fulfillment_mode, subtotal_cents, discount_cents, tax_cents, tip_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, total_cents, payment_id, gift_card_id, gift_card_applied_cents, placed_at, accepted_at, '
   + 'completed_at, pickup_window_end_at, created_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at';
 
 /** This batch and the ones before it, the newest first, each with the time its orders came in and, until the next one, its mail: { round, from, until, tz, count, start, end, next }. */
@@ -76,6 +78,15 @@ function moneyByLine(order, payment, giftBack) {
   const fees = part ? tender.shareOut(part.fee + cardFee - onWay, onCard.map((cents, i) => cents - back[i])) : none;
   const giftLeft = order.gift_card_id && order.accepted_at && fate !== 'called_off' ? tender.shareOut(gift.left, onGift) : none;
   const atPickup = order.payment_mode === 'pay_at_pickup';
+  // Paid by card at the counter or by its link (businessMoney/orderPayment.js): on the card, with its own fees.
+  const app = atPickup && order.app_payment && HAS.has(order.app_payment.payment_status) ? order.app_payment : null;
+  if (app) {
+    const [whole, appLine] = [goods.reduce((sum, cents) => sum + cents, 0), lineOf(app)];
+    const gaveBack = appLine.full ? whole : Math.round((whole * appLine.refunded) / app.amount_total);
+    const left = goods.map((cents, i) => cents - tender.shareOut(gaveBack, goods)[i]);
+    const cost = tender.shareOut(appLine.fee + appLine.card, left);
+    return new Map(lines.map((line, i) => [line.id, { card: goods[i], back: goods[i] - left[i], fees: cost[i], gift: 0, counter: 0, due: 0, waiting: 0, settling: 0 }]));
+  }
   const taken = atPickup && (order.counter_paid_at || (fate === 'picked_up' && !order.pickup_code_required));
   return new Map(lines.map((line, i) => [line.id, {
     card: onCard[i], back: back[i], fees: fees[i], gift: giftLeft[i], counter: taken ? goods[i] : 0, due: atPickup && !taken && fate === 'open' ? goods[i] : 0,
@@ -141,15 +152,19 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
   const since = new Date(Math.min(...rounds.map((round) => round.start))).toISOString();
   const rows = await readAllRows((from, to) => supabaseAdmin.from('BusinessOrderItem').select(`id, quantity, order:order_id!inner(${ORDER}, lines:BusinessOrderItem(id, line_total_cents))`, { count: 'exact' })
     .eq('catalog_item_id', item.id).eq('order.business_user_id', businessUserId).not('order.placed_at', 'is', null).gte('order.created_at', since).order('id').range(from, to));
+  const named = require('../businessMoney/orderPayment');
+  const appOf = finance ? await named.paymentsOf(rows.map((row) => row.order)) : new Map();
+  const appIn = (order) => named.moneyOf(appOf.get(order.id), order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null));
   const [sold, payments, gifts, mail] = await Promise.all([
     // The sheet's own count of this batch, so the two can't differ.
     batches.ordersOf(item, batch),
-    finance ? readByIds(rows.map((row) => row.order.payment_id), (ids) => supabaseAdmin.from('Payment')
+    finance ? readByIds(rows.flatMap((row) => [row.order.payment_id, appIn(row.order)?.payment_id]), (ids) => supabaseAdmin.from('Payment')
       .select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
     finance ? Promise.all(rounds.map((round) => mailOf(item, round))) : rounds.map(() => 0),
   ]);
   const paid = new Map(payments.map((payment) => [payment.id, payment]));
+  for (const row of rows) row.order.app_payment = paid.get(appIn(row.order)?.payment_id) || null;
   const sums = rounds.map(({ start, end }) => addUp(rows.filter(({ order }) => Date.parse(order.created_at) >= start && Date.parse(order.created_at) < end), paid, gifts));
   const [now, ...before] = sums;
   const [round, ...earlier] = rounds;

@@ -17,6 +17,7 @@ import {
   ChevronLeft,
   Clock,
   CreditCard,
+  DoorOpen,
   GitCommitHorizontal,
   Globe,
   Hourglass,
@@ -57,6 +58,8 @@ import {
 } from "./ui";
 import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
+import { RESOURCES_PATH } from "./needs";
+import { resourcesKey } from "./BusinessResources";
 import {
   type ConfirmationMode,
   type SchedulingDefaults,
@@ -83,6 +86,14 @@ export default function BusinessSettings() {
     ...businessAccessQuery(owner?.ownerId ?? ""),
     enabled: Boolean(owner?.ownerId),
   }).data;
+
+  // The row shows once it is read: a server that doesn't know rooms yet has no page to open.
+  const resources = useQuery({
+    queryKey: resourcesKey(owner?.ownerId ?? ""),
+    queryFn: () => api.scheduling.listBusinessResources(owner!),
+    enabled: Boolean(owner?.ownerId),
+    retry: false,
+  }).data?.resources;
 
   const [page, setPage] = useState<BookingPage | null>(null);
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
@@ -363,6 +374,22 @@ export default function BusinessSettings() {
               />
             </Group>
           </div>
+
+          {/* Rooms & equipment: readable by the whole team, so not dimmed with the rest. */}
+          {resources && (
+            <Group title="What services need">
+              <SettingRow
+                icon={DoorOpen}
+                label="Rooms & equipment"
+                sub={
+                  resources.map((one) => one.name).join(", ") ||
+                  "Rooms, chairs or tools you have only so many of"
+                }
+                href={RESOURCES_PATH}
+                last
+              />
+            </Group>
+          )}
 
           {/* Notifications */}
           <div style={{ opacity: gated ? 0.7 : 1 }}>

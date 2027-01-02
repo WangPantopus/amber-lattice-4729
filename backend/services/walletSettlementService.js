@@ -9,6 +9,16 @@ const unavailable = () => Object.assign(new Error('Wallet settlement verificatio
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 const publicReceipt = r => ({ id: r.id, paymentId: r.payment_id, status: r.status, amountCents: r.amount_cents,
   currency: r.currency, refundBasisCents: r.refund_basis_cents, createdAt: r.created_at });
+/**
+ * What a task's payment, a tip or a captured fee credits to its payee when `refundedCents` of it went back first: as settle_paid_gig_wallet_income and
+ * settle_gig_fee_wallet_income reckon it. NaN when the terms don't fit together.
+ */
+function walletShare(payment, refundedCents = payment.refunded_amount || 0) {
+  const feeCents = capturedFeeCents(payment);
+  const goesBack = Number.isSafeInteger(refundedCents) && refundedCents >= 0
+    ? Number(BigInt(refundedCents) * BigInt(payment.amount_to_payee) / BigInt(payment.amount_total)) : NaN;
+  return feeCents === null ? payment.amount_to_payee - goesBack : refundedCents <= feeCents ? feeWorkerShare(payment, feeCents) - goesBack : NaN;
+}
 async function readProjection(payment) {
   const unknown = { payee_release_status: 'unknown', wallet_settlement: null };
   // The late fee of a canceled task is looked at first (gigLateFee.js): its payer isn't offered to let the hold go meanwhile, and an app that knows the note says it.
@@ -41,11 +51,7 @@ async function readProjection(payment) {
     const basis = settlement.refund_basis_cents;
     // A fee settlement credits the worker share of the fee less the share of any
     // part of the fee refunded before settlement (its refund basis).
-    const feeCents = capturedFeeCents(payment);
-    const basisShare = Number.isSafeInteger(basis) && basis >= 0
-      ? Number(BigInt(basis) * BigInt(payment.amount_to_payee) / BigInt(payment.amount_total)) : NaN;
-    const expected = feeCents !== null ? (basis <= feeCents ? feeWorkerShare(payment, feeCents) - basisShare : -1)
-      : payment.amount_to_payee - basisShare;
+    const expected = walletShare(payment, basis);
     if (!isDeepStrictEqual(settlement.frozen_payment, snapshot(payment)) || !Number.isSafeInteger(basis) || basis < 0 || basis > refunds
       || settlement.amount_cents !== expected
       || settlement.currency !== 'usd' || payment.stripe_transfer_id) return unknown;
@@ -79,4 +85,4 @@ const settle = payment => settleWith('settle_paid_gig_wallet_income', payment);
 // A cancelled task's poster-fault fee: the same fenced receipt and deliveries,
 // crediting only the worker share of the captured fee.
 const settleFee = payment => settleWith('settle_gig_fee_wallet_income', payment);
-module.exports = { readProjection, settle, settleFee, snapshot };
+module.exports = { readProjection, settle, settleFee, snapshot, walletShare };

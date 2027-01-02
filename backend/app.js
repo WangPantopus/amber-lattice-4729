@@ -585,6 +585,7 @@ app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign 
 app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/businesses', require('./routes/localRequests')); // Public tasks shown to a business to quote (switch business_task_leads; param: /:businessId/local-requests)
 app.use('/api/businesses', require('./routes/businessItemSearch')); // Wave D: what nearby businesses sell (static: /items/search)
 app.use('/api/businesses', require('./routes/businessPosSync').businessRouter); // Wave D: Square, Shopify and Stripe Products sync (param: /:businessId/pos/*)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)
@@ -669,6 +670,7 @@ app.use('/api/admin/plan-comparison', require('./routes/adminPlanComparison')); 
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
 app.use('/api/admin/orders', require('./routes/adminOrders')); // Support: a customer who can't get their pickup code
+app.use('/api/admin/addresses', require('./routes/adminAddresses')); // Support: what we keep of an order's address, removing and keeping it
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/task-cases', require('./routes/adminTaskCases')); // Support cases of tasks
