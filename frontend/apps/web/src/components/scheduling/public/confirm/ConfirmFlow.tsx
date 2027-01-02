@@ -670,7 +670,7 @@ export default function ConfirmFlow({
           setTheirs({ message: decoded.message, held: way?.state === "held" ? way.manageToken ?? null : null, requested: way?.state === "requested", path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal("booking");
-        } else if (decoded.kind === "error" && (decoded.code === "BOOKING_TERMS_CHANGED" || decoded.code === "ADD_ONS_CHANGED")) {
+        } else if (decoded.kind === "error" && ["BOOKING_TERMS_CHANGED", "ADD_ONS_CHANGED", "ADD_ONS_TOO_LONG"].includes(decoded.code ?? "")) {
           setTermsChanged(decoded.message);
         } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
