@@ -58,6 +58,8 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @Kept var settled: Bool
     @Kept var netCents: Int
     @Kept var taxCents: Int
+    /// Who collected the sales tax, in the server's words; nil while that isn't known.
+    @KeptPart var taxNote: String?
     let ownCosts: CrewDayOwnCostsDTO
     /// Nil without costs of its own.
     @KeptPart var leftCents: Int?
@@ -87,6 +89,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
         case homesText = "homes_text"
         case netCents = "net_cents"
         case taxCents = "tax_cents"
+        case taxNote = "tax_note"
         case ownCosts = "own_costs"
         case leftCents = "left_cents"
         case resultCents = "result_cents"

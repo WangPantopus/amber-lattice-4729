@@ -103,6 +103,8 @@ struct CrewDayListDTO: Decodable, Hashable {
     @KeptPart var templates: [CrewDayTemplateDTO]?
     @KeptPart var pilot: CrewDayPilotDTO?
     @KeptPart var holdTexts: CrewDayHoldTexts?
+    /// Who collects the sales tax, in the server's words; nil while that isn't known, and then nothing is said of it.
+    @KeptPart var taxNote: String?
     let limits: Limits
 
     private enum CodingKeys: String, CodingKey {
@@ -115,6 +117,7 @@ struct CrewDayListDTO: Decodable, Hashable {
         case paidRoutes = "paid_routes"
         case myStops = "my_stops"
         case holdTexts = "hold_texts"
+        case taxNote = "tax_note"
     }
 }
 

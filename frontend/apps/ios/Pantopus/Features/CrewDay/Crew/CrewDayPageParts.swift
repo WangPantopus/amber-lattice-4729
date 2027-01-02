@@ -340,7 +340,7 @@ struct CrewDayMoneyCard: View {
     private var real: [CrewDayRows.Row] {
         [
             ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
-            ("Paid out to you", money.paidOutCents), ("In review, not charged yet", money.inReviewCents),
+            ("Paid out to you", money.paidOutCents), ("In review", money.inReviewCents),
             ("Paused with support", money.pausedCents), ("Card needs attention", money.cardProblemCents),
             ("Refunded", money.refundedCents)
         ]
@@ -372,7 +372,7 @@ struct CrewDayMoneyCard: View {
             if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
-                CrewDayWords(text: "Nothing is collected until the work is done and reviewed.", isQuiet: true)
+                CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
             } else {
                 CrewDayRows(rows: real)
             }
