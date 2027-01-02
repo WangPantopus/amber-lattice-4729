@@ -15,7 +15,7 @@ import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettl
 import { askingAdult } from '@/lib/askingAdult';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
-import { CardFact, CardSheet, SumFacts } from './Money';
+import { CardFact, CardSheet, SumFacts } from './CardAndSums';
 import { CHOOSE_CARD, ENDS_FIRST, ENTER_PRICE, heldWords, isAboutCard, lasts, priceText, typedPrice } from './money';
 import { CARD, FIELD, GoodToKnow, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
