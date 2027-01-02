@@ -15,7 +15,8 @@ const rules = require('./rules');
 
 const { CrewDayError } = rules;
 // ({ service, package, date, latitude, longitude, state, total_cents }) → { rate_bp, basis, as_of } or null.
-const source = { ask: null, resolve: null };
+// `price`: ({ day, booking, basis, pretaxCents, binding }) → { ok: true, terms, terms_ref } or { ok: false, code }, the exact tax of one home on a price before tax (./taxAdded.js).
+const source = { ask: null, resolve: null, price: null };
 
 /** What the lookup says, or null: no lookup, no answer, or one that can't be used. */
 async function answer(question) {
@@ -66,6 +67,37 @@ async function mustKnowHome(day, booking, binding) {
   return terms;
 }
 
+const CODES = ['NOT_SET_UP', 'SERVICE_UNDECIDED', 'ADDRESS_INEXACT', 'ADDRESS_CORRECTED', 'DATE_NOT_COVERED', 'COLLECTOR_UNDECIDED', 'SCOPE_UNSUPPORTED', 'CHANGED', 'UNAVAILABLE'];
+/**
+ * The exact tax of a home whose price is before tax: { ok: true, total_cents, tax_cents, terms, terms_ref, location_revision } or { ok: false, code }. What doesn't add up, or is about
+ * something else than this visit, counts as no answer. No address leaves with it, only its sign (./guests.js, placeMark).
+ */
+async function forHome(day, booking) {
+  const item = booking.line_items?.[0];
+  const option = (day.price_options || []).find((one) => one.id === booking.option_id);
+  if (!option || !item || booking.line_items.length !== 1 || item.id !== option.id || item.pretax_cents !== option.pretax_cents) return { ok: false, code: 'CHANGED' };
+  if (typeof source.price !== 'function') return { ok: false, code: 'NOT_SET_UP' };
+  const binding = Object.freeze({ package: null, quote_no: booking.status === 'price_offered' ? booking.quote_no : (booking.quote_no || 0) + 1,
+    location_revision: require('./guests').placeMark(booking), package_revision: require('./packages').revision(booking, day) });
+  let said;
+  try {
+    said = await source.price({ day, booking, basis: await require('./money').basisFor(day, booking), pretaxCents: option.pretax_cents, binding });
+  } catch {
+    logger.warn('crewDay.home_tax_unread', { bookingId: booking.id });
+    return { ok: false, code: 'UNAVAILABLE' };
+  }
+  if (said?.ok !== true) return { ok: false, code: CODES.includes(said?.code) ? said.code : 'UNAVAILABLE' };
+  const { terms } = said;
+  const tax = Number.isInteger(terms?.tax_rate_bp) && terms.tax_rate_bp >= 0 && terms.tax_rate_bp <= 1500 ? require('./taxAdded').taxOn(option.pretax_cents, terms.tax_rate_bp) : null;
+  const good = tax !== null && terms.pretax_cents === option.pretax_cents && terms.tax_cents === tax && terms.total_cents === option.pretax_cents + tax
+    && terms.service === day.service && terms.service_date === booking.service_date && /^[0-9a-f]{64}$/.test(said.terms_ref || '');
+  if (!good) {
+    logger.error('crewDay.home_tax_does_not_add_up', { bookingId: booking.id });
+    return { ok: false, code: 'UNAVAILABLE' };
+  }
+  return { ok: true, total_cents: terms.total_cents, tax_cents: tax, terms, terms_ref: said.terms_ref, location_revision: binding.location_revision };
+}
+
 /** Who collects the sales tax, for a crew: one sentence, `tax_note` in its list, its day's form and each result. Nobody says that Pantopus reports or pays it before that is set up and was checked. */
 const NOTES = {
   open: 'Once a home has paid, you see with your payout who collects it.',
@@ -76,4 +108,4 @@ const NOTES = {
 /** `by`: who collects it for each home that paid, as its payment says ('crew' or 'pantopus'). Of nobody yet: what is true either way. */
 const note = (by = []) => { const all = new Set(by.filter(Boolean)); return all.size > 1 ? NOTES.both : NOTES[[...all][0]] || NOTES.open; };
 
-module.exports = { NOTES, note, source, answer, forDay, mustKnowDay, mustKnowHome };
+module.exports = { NOTES, note, source, answer, forDay, forHome, mustKnowDay, mustKnowHome };

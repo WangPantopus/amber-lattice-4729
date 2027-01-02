@@ -48,6 +48,8 @@ const same = (a, b) => {
 const guestMarks = (businessId, who) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-guest:v1:${businessId}:${String(who).toLowerCase()}`).digest('hex').slice(0, 24));
 /** The signs by which a photo's name tells its sender again (./photos.js), the one for new photos first. */
 const photoSigns = (id, sender) => keys().map((key) => crypto.createHmac('sha256', key).update(`pantopus:crew-day-photo:v1:${id}:${sender}`).digest('hex').slice(0, 24));
+/** A visit's place for the money side, which never sees the address: the same while the address is the same, and nobody without the server's key can test an address against it. */
+const placeMark = (b) => crypto.createHmac('sha256', keys()[0]).update(`pantopus:crew-day-place:v1:${b.id}:${JSON.stringify([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude])}`).digest('hex');
 const linkText = (booking) => `pantopus:crew-day-link:v1:${booking.id}:${booking.link_version}`;
 
 /** The private link's token: the booking's id, then its signature. */

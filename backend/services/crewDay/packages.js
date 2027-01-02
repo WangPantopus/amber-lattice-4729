@@ -249,7 +249,7 @@ async function saidBefore(service, crew, userId) {
 // Include the unit and point even when the saved home or normalized street key did not change.
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
-const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis);
+const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis || require('./taxAdded').itemOf(booking));
 const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
 
 // The agreement survives our own writes (tax decision, claim and consent). The revision
@@ -302,8 +302,8 @@ async function mustStillStand(b, day, body) {
   if (!applies(b, day) && !looksUpTax(day, free)) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
-  const tax = await require('./workTax').mustKnowHome(day, b, {
-    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: revision(b, day),
+  const tax = require('./taxAdded').itemOf(b) ? await require('./taxAdded').mustStillBe(day, b) : await require('./workTax').mustKnowHome(day, b, {
+    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: require('./guests').placeMark(b), package_revision: revision(b, day),
   });
   await current(b, day);
   const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
