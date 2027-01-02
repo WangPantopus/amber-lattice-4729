@@ -3252,6 +3252,8 @@ const serviceBookingSchema = Joi.object({
   location_id: Joi.string().uuid().allow(null),
   where: Joi.string().valid('business', 'customer'),
   cancel: Joi.string().valid('24h', '48h', 'always', 'custom'),
+  // What it needs of the business's rooms and equipment (businessResources.js). Left out: as it is.
+  needs: Joi.array().items(Joi.object({ id: Joi.string().uuid().lowercase().required(), count: Joi.number().integer().min(1).max(50).default(1) })).max(8),
 });
 
 /** Runs one of the two routes below for someone on the team with `permission`; sends every refusal they can make. */
@@ -3264,7 +3266,7 @@ async function withServiceBooking(req, res, permission, run) {
     if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
     return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
   } catch (err) {
-    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}) });
+    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}), ...(err.visits ? { visits: err.visits } : {}) });
     logger.error('Service booking error', { businessId: req.params.businessId, itemId: req.params.itemId, error: err.message });
     return res.status(503).json({ error: "That didn't go through. Please try again.", code: 'UNAVAILABLE' });
   }
