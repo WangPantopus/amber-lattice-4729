@@ -231,6 +231,8 @@ async function take(way, { booking, day, who, card = null, walletSetup = null, b
     const own = yeses.find((one) => one.id === id);
     if (walletSetup && own) return { statusOnly: true };
     const others = yeses.filter((one) => one.id !== id);
+    // What is kept is what the home read: also which hold for extra work its bank had ended by then.
+    if (way === 'card' && now.status === 'payment_failed') now.extras_gone = await require('./money').extrasGone(now);
     const what = WAYS[way](now, day, to, on);
     const offered = asOffer(way, now, what, others.length, to);
     // What becomes of the hold by a yes to a date is kept with it. A yes to a card has no such word.

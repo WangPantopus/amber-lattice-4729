@@ -38,6 +38,8 @@ const matches = (order, typed) => keys().reduce((yes, key) => crypto.timingSafeE
 const SAID = { completed: 'was already picked up', cancelled: 'was cancelled', declined: 'was turned down', expired: 'ran out of time', no_show: 'was closed as not picked up' };
 function refusal(answer, order) {
   const number = order.order_number;
+  const byCard = require('../businessMoney/orderPayment').refusalOf(answer);
+  if (byCard) return byCard;
   switch (answer.error) {
     case 'ORDER_NOT_FOUND': return fail(404, 'NOT_FOUND', 'Not found');
     case 'NOT_ALLOWED': return fail(403, 'not_allowed', "Your role on this business's team doesn't allow that.");
@@ -54,12 +56,19 @@ function refusal(answer, order) {
   }
 }
 
-async function ask(name, order, params) {
+async function ask(name, order, params, again = false) {
   const { data, error } = await supabaseAdmin.rpc(name, { p_order_id: order.id, ...params });
   if (error || !data) {
     logger.error('pickupCode.failed', { orderId: order.id, name, error: error?.message });
     throw fail(503, 'UNAVAILABLE', "We couldn't do that right now. Please try again in a moment.");
   }
+  // The customer's card is being charged for it this moment, or let go (businessMoney/orderPayment.js): that is brought to its end, and it is asked once more.
+  const card = require('../businessMoney/orderPayment');
+  if (card.UNDER_WAY.includes(data.error) && !again) {
+    await card.finish(order.id);
+    return ask(name, order, params, true);
+  }
+  if (data.error === 'REFUND_IN_PROGRESS') throw await card.refundRefusal(order.id);
   if (!data.ok) throw Object.assign(refusal(data, order), data.just_now ? { justLocked: true } : {});
   return data;
 }
