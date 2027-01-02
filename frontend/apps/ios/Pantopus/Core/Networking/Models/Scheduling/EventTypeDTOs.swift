@@ -159,6 +159,8 @@ public struct EventTypeDetailResponse: Decodable, Sendable, Hashable {
     public let eventType: EventTypeDTO
     public let assignees: [EventTypeAssigneeDTO]?
     public let questions: [EventTypeQuestionDTO]?
+    /// What a business's service needs of its rooms and equipment; nil for anyone else's, and from an older server.
+    public var needs: ServiceNeedsDTO?
 }
 
 /// Body for `POST /event-types`. Owner fields are spliced in by the endpoint

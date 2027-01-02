@@ -109,6 +109,7 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case teamBookingAvailability(owner: SchedulingOwner, tz: String) // G3 Team Availability
     case businessSchedulingSettings(owner: SchedulingOwner) // G5 Business Settings
+    case businessResources(owner: SchedulingOwner) // A business's rooms and equipment, from G5
 
     // MARK: I14 — Payments & Payouts
 
