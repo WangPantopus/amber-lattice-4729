@@ -46,10 +46,17 @@ const PUBLIC_LOCATION_TYPES = new Set(['storefront', 'office', 'warehouse']);
 // A pay-link still to be paid.
 const OPEN_PAY_LINK = ['sent', 'viewed', 'overdue'];
 
-/** Whether a pay-link was made for one customer (named, an address typed for it, a plan's bill or a shop order's), so it is theirs alone to see. */
-function madeForSomeone(invoice) {
-  return Boolean(invoice.recipient_user_id || invoice.recipient_email || invoice.customer_label || invoice.plan_post_id || invoice.business_order_id);
+// The booking whose bill a pay-link is (bookingMoney.payLinkBill), with the link: one at most.
+const BILLED_BOOKING = 'billed_booking:Booking!Booking_balance_invoice_id_fkey(id)';
+// What madeForSomeone reads.
+const WHOSE = `recipient_user_id, recipient_email, customer_label, plan_post_id, business_order_id, ${BILLED_BOOKING}`;
+
+/** Whether a pay-link was made for one customer: named, an address typed for it, or the bill of a plan, a shop order or a booking. Paying doesn't change it. */
+function madeForOne(invoice) {
+  return Boolean(invoice.recipient_email || invoice.customer_label || invoice.plan_post_id || invoice.business_order_id || [].concat(invoice.billed_booking || []).length);
 }
+/** The same for one that isn't paid yet, so it is theirs alone to see. Paying one that is for everybody puts who paid on it. */
+const madeForSomeone = (invoice) => Boolean(invoice.recipient_user_id) || madeForOne(invoice);
 
 function fail(status, code, message, extra = null) {
   return Object.assign(new Error(message), { status, code, ...(extra ? { extra } : {}) });
@@ -233,7 +240,7 @@ async function getActionChoices(businessUserId, availableTypes) {
     hasType('pay_link')
       ? supabaseAdmin
         .from('BusinessInvoice')
-        .select('id, total_cents, memo, status')
+        .select(`id, total_cents, memo, status, ${BILLED_BOOKING}`)
         .eq('business_user_id', businessUserId)
         .not('pay_link_token', 'is', null)
         // Never one made for a customer: a Moment would show everyone what they owe.
@@ -242,6 +249,7 @@ async function getActionChoices(businessUserId, availableTypes) {
         .is('customer_label', null)
         .is('plan_post_id', null)
         .is('business_order_id', null)
+        .is('billed_booking', null)
         .in('status', OPEN_PAY_LINK)
         .order('created_at', { ascending: false })
         .limit(10)
@@ -463,7 +471,7 @@ async function validateMomentAction(businessUserId, action) {
     if (!UUID_RE.test(id)) throw fail(400, 'MOMENT_INVALID', 'Choose a valid pay-link for the action chip.');
     const { data: inv, error } = await supabaseAdmin
       .from('BusinessInvoice')
-      .select('id, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id, business_order_id')
+      .select(`id, status, pay_link_token, ${WHOSE}`)
       .eq('id', id)
       .eq('business_user_id', businessUserId)
       .maybeSingle();
@@ -740,7 +748,7 @@ async function hydrateBusinessMoments(rows) {
       ? supabaseAdmin.from('Post').select('id, title, event_date, event_end_date').in('id', [...new Set(planIds)])
       : Promise.resolve({ data: [] }),
     payLinkIds.length
-      ? supabaseAdmin.from('BusinessInvoice').select('id, business_user_id, total_cents, memo, status, pay_link_token, recipient_user_id, recipient_email, customer_label, plan_post_id, business_order_id').in('id', [...new Set(payLinkIds)])
+      ? supabaseAdmin.from('BusinessInvoice').select(`id, business_user_id, total_cents, memo, status, pay_link_token, ${WHOSE}`).in('id', [...new Set(payLinkIds)])
       : Promise.resolve({ data: [] }),
     catalogIds.length
       ? supabaseAdmin.from('BusinessCatalogItem').select('id, business_user_id, name, price_cents, status').in('id', [...new Set(catalogIds)])
@@ -819,10 +827,10 @@ async function hydrateBusinessMoments(rows) {
       } else if (rawAct.type === 'pay_link') {
         const inv = payLinkMap.get(String(rawAct.id || ''));
         const owned = Boolean(inv && String(inv.business_user_id) === bizId && inv.pay_link_token);
-        // Sent to one customer since it was put here: theirs alone now.
-        const theirs = owned && inv.status !== 'paid' && madeForSomeone(inv);
+        // Made for one customer since it was put here: theirs alone now, also once it is paid.
+        const theirs = owned && (inv.status === 'paid' ? madeForOne(inv) : madeForSomeone(inv));
         const active = owned && !theirs && OPEN_PAY_LINK.includes(inv.status);
-        const paid = owned && inv.status === 'paid';
+        const paid = owned && !theirs && inv.status === 'paid';
         const label = inv && !theirs
           ? (inv.memo ? `${inv.memo} · ${money(inv.total_cents)}` : `Pay ${money(inv.total_cents)}`)
           : 'Payment link';
