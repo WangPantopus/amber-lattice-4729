@@ -24,6 +24,8 @@ const { rpc, unread, same, personOf, cardsOf, cardView, notHeld } = require('./b
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LISTED_MS = 30 * DAY_MS;
+// What jobs/authorizeUpcomingGigs.js writes on a task that it calls off. (It tells both, so nothing here does.)
+const NOT_HELD = 'payment_authorization_failed';
 const CARD = ['CARD_REQUIRED', 'CARD_EXPIRED', 'CARD_ENDS_FIRST', 'CARD_CHANGED'];
 
 const SAID = {
@@ -90,7 +92,7 @@ async function visitOf(series, date, task, { helper, otherName, now }) {
   const start = task?.scheduled_start || date.starts_at;
   const shown = { n: date.n, start, end: task ? new Date(Date.parse(start) + Number(task.estimated_duration) * 60 * 60 * 1000).toISOString() : date.ends_at, task_id: task?.id || null };
   if (task) {
-    if (task.status === 'cancelled') return { ...shown, state: 'canceled', line: 'Called off.' };
+    if (task.status === 'cancelled') return { ...shown, state: 'canceled', line: task.cancellation_reason === NOT_HELD ? 'Called off: the money for it couldn’t be held.' : 'Called off.' };
     if (task.status === 'completed') return { ...shown, state: 'done', line: null };
     const open = await notHeld(task, helper, otherName);
     if (!open && task.payment_id) return { ...shown, state: 'held', line: `${gigPriceRules.money(Number(task.price))} is held.` };
@@ -103,13 +105,18 @@ async function visitOf(series, date, task, { helper, otherName, now }) {
   return { ...shown, state: 'planned', line: Number(series.price) > 0 ? 'Booked five days before. Nothing is held yet.' : 'Booked five days before.' };
 }
 /** What is wrong with the card for the next visit that isn't made yet, and until when it can be mended. The poster's alone. */
-async function cardNeeded(series, next) {
+async function cardNeeded(series, next, tasks) {
   if (series.state !== 'active' || !(Number(series.price) > 0) || !next) return null;
   const why = await rpc('gig_request_card_error', { p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id, p_ends: next.end })
     || (await rpc('gig_request_permitted', { p_permission: series.permission, p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id,
       p_price: series.price, p_version: series.terms_version }) === true ? null : 'CARD_CHANGED');
-  if (!why) return null;
   const by = new Date(Date.parse(next.start) - DAY_MS).toISOString();
+  if (!why) {
+    // The last visit whose money was asked for: called off because it couldn't be held on this very card, which still looks good.
+    const asked = tasks.filter((task) => task.cancellation_reason === NOT_HELD || ['in_progress', 'completed'].includes(task.status) || task.payment_status === 'authorized').pop();
+    if (asked?.cancellation_reason !== NOT_HELD || asked.hold_payment_method_id !== series.hold_payment_method_id) return null;
+    return { why: 'NOT_HELD', by, n: next.n, line: `The money for ${dayOf(asked.scheduled_start, series.timezone)} couldn’t be held on this card. Choose another one by ${atOf(by, series.timezone)}, or make sure this one works by then.` };
+  }
   const wrong = { CARD_REQUIRED: 'The card for these visits is gone.', CARD_EXPIRED: 'The card for these visits has expired.',
     CARD_ENDS_FIRST: 'The card for these visits expires before the next one is paid.', CARD_CHANGED: 'The card for these visits has changed.' }[why];
   return { why, by, n: next.n, line: `${wrong} Choose another one by ${atOf(by, series.timezone)}, or ${dayOf(next.start, series.timezone)} can’t be booked.` };
@@ -129,7 +136,7 @@ async function view(series, readerId) {
   const last = dates[dates.length - 1]?.starts_at || null;
   const ended = series.state === 'ended';
   const left = ahead.length;
-  const needed = helper ? null : await cardNeeded(series, unmade);
+  const needed = helper ? null : await cardNeeded(series, unmade, tasks);
   const card = cards.find((one) => one.id === series.hold_payment_method_id);
   const fee = series.fee;
   return {
