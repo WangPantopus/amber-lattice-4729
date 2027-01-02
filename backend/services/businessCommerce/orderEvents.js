@@ -570,7 +570,9 @@ async function closed(order, { by, settled = {} }) {
   const gift = gone ? 0 : giftPart;
   const giftIsBack = settled.giftBack === true;
   // As the order's page says it (endedWords.js). The gift card on it can have been refunded to its buyer since: it gets nothing back then.
-  const text = endedText({ card: card > 0 ? CARD_STATE[settled.card] || 'pending' : null, gift: gone ? 'gone' : gift > 0 ? (giftIsBack ? 'back' : 'later') : null, giftText,
+  // Paid by card at the counter or by its link, and given back before this (businessMoney/orderPayment.js).
+  const appBack = (await require('../businessMoney/orderPayment').withPayments([order]))[0].app_payment?.state === 'back';
+  const text = appBack ? endedText({ card: 'refunded' }) : endedText({ card: card > 0 ? CARD_STATE[settled.card] || 'pending' : null, gift: gone ? 'gone' : gift > 0 ? (giftIsBack ? 'back' : 'later') : null, giftText,
     reward: reward ? settled.reward || 'later' : null });
   const giftBack = giftIsBack ? `Your gift card has its ${giftText} back.` : `${giftText} is on its way back to your gift card.`;
   // Turned down or run out of time: the card was only held, unless its charge crossed the end.
@@ -595,7 +597,7 @@ async function closed(order, { by, settled = {} }) {
   let told;
   if (order.status === 'cancelled') {
     told = await toBuyer(order, { type: 'order_cancelled', title: `${business.name} cancelled order ${order.order_number}`, body: text, notAfter });
-    const refunded = [card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
+    const refunded = [appBack ? text : null, card > 0 ? `Your payment of ${cardText} is being refunded to your card; your bank can take a few days to show it.` : null,
       gift > 0 ? `${giftText} is ${giftIsBack ? 'back on' : 'on its way back to'} your gift card.` : giftPart > 0 ? `The gift card that paid ${card > 0 ? 'the rest' : 'for it'} is no longer active, so nothing goes back to it.` : null].filter(Boolean).join(' ');
     await emailGuest(order, { subject: `${business.name} cancelled your order ${order.order_number}`,
       // "Refunded" isn't a reason, and the words about the money follow.

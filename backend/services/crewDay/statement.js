@@ -53,7 +53,7 @@ function payoutOf(payments, day, b) {
 }
 
 function homeOf(b, index, day, share, payments) {
-  const base = { id: b.id, label: `Home ${letter(index)}`, visit_text: words.visitText(b, false), basis_text: share?.text || null, paid_cents: null, refunded_cents: 0, fee_cents: null, card_fee_cents: null, net_cents: null, tax_cents: null, final: false, counted: false };
+  const base = { id: b.id, label: `Home ${letter(index)}`, visit_text: words.visitText(b, false), basis_text: share?.text || null, paid_cents: null, refunded_cents: 0, fee_cents: null, card_fee_cents: null, net_cents: null, tax_cents: null, tax_withheld_cents: 0, tax_by: null, final: false, counted: false };
   const paid = PAID.includes(b.status) && payments.length > 0;
   // Stopped work has no price until one is agreed or support decides.
   if (!paid && b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') return { ...base, state: NO_PRICE, payout: { key: 'none', text: 'Not paid yet', at: null } };
@@ -63,7 +63,7 @@ function homeOf(b, index, day, share, payments) {
   }
   if (!share) return null;
   const total = paid ? add(payments, 'amount_total') : b.price_cents;
-  return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents,
+  return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents, tax_withheld_cents: share.tax_withheld_cents, tax_by: share.tax_by,
     // After a refund the tax isn't worked out anew yet, so nothing is said about it.
     tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken), counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
 }
@@ -103,6 +103,7 @@ function statementOf(day, homes) {
     { key: 'refunded', label: 'Went back to homes', amount_cents: -add(counted, 'refunded_cents') },
     { key: 'fee', label: 'Pantopus fees', amount_cents: -add(counted, 'fee_cents') },
     { key: 'card_fee', label: 'Card fees you pay', amount_cents: -add(counted, 'card_fee_cents') },
+    { key: 'tax', label: 'Sales tax, collected by Pantopus', amount_cents: -add(counted, 'tax_withheld_cents') },
     { key: 'delayed', label: 'Waits', amount_cents: -held },
   ].filter((line) => line.key === 'paid' || line.amount_cents !== 0);
   if (lines.reduce((sum, line) => sum + line.amount_cents, 0) !== net) throw store.unavailable('statement', new Error('the lines do not add up'));
@@ -113,11 +114,12 @@ function statementOf(day, homes) {
   const key = nobodyPaid ? 'estimate' : late.length ? 'delayed' : next.length ? (sent.length ? 'on_its_way' : 'waiting') : 'paid_out';
   const when = nobodyPaid ? ['Nothing is paid yet. These are estimates.', notYet(homes) && `${notYet(homes).text}, and ${notYet(homes).n === 1 ? 'isn\'t' : 'aren\'t'} counted here.`].filter(Boolean).join(' ') : sent.length && next.length ? `${m(add(sent, 'net_cents'))} is sent. The rest ${first ? `goes to your payout account ${first.text.replace(/^F/, 'f')}` : 'goes out next'}.`
     : next.length ? (first ? `Goes to your payout account ${first.text.replace(/^F/, 'f')}.` : 'Goes to your payout account next.') : sent.length ? 'Sent to your payout account. Your bank decides when it lands.' : late.length ? untilSettled(late, held) : 'Nothing goes out for this day.';
-  const taxed = counted.filter((one) => one.tax_cents > 0);
+  // Inside what the crew gets only where it collects the tax itself. What Pantopus collects has its own line above.
+  const taxed = counted.filter((one) => one.tax_cents > 0 && one.tax_by !== 'pantopus');
   return {
     title: day.title, visit_text: rules.formatDay(day.service_date, { long: true }), state: { key, title: nobodyPaid ? 'Estimated payout' : 'Your payout', amount_cents: net, text: when },
     lines: [...lines, { key: 'net', label: nobodyPaid ? 'You\'d get' : 'You get', amount_cents: net }],
-    tax: taxed.length ? { amount_cents: add(taxed, 'tax_cents'), text: `${m(add(taxed, 'tax_cents'))} of sales tax is inside this. You report and pay it.${counted.some((one) => one.refunded_cents > 0) ? ' Homes that got money back aren\'t in it.' : ''}` } : null,
+    tax: taxed.length ? { amount_cents: add(taxed, 'tax_cents'), text: `${m(add(taxed, 'tax_cents'))} of sales tax is inside this. ${require('./workTax').note(taxed.map((one) => one.tax_by))}${counted.some((one) => one.refunded_cents > 0) ? ' Homes that got money back aren\'t in it.' : ''}` } : null,
     delayed: late.length ? { amount_cents: held, text: `${m(held)} waits for ${waitsFor(late)}. ${counted.length > late.length && !late.some((one) => one.payout.text === LOOKED_AT) ? 'The other homes aren\'t affected.' : ''}`.trim(), homes: late.map((one) => one.id) } : null,
     open: open.length ? { homes: open.length, amount_cents: add(open, 'paid_cents'), text: `${homesText(open.length)} ${open.length === 1 ? 'hasn\'t' : 'haven\'t'} paid yet, and ${open.length === 1 ? 'isn\'t' : 'aren\'t'} counted here.` } : null,
     homes,
@@ -160,7 +162,7 @@ const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
  * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
  * When money goes out follows the minute of the charge: here `at` is the date alone.
  */
-const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
+const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'tax_withheld_cents', 'tax_by', 'final', 'counted'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
 const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
 function sumsOnly(statement, timezone) {
@@ -195,14 +197,14 @@ const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math
 const cell = (value) => require('../businessStatement').csvCell(value);
 /** The homes as a spreadsheet, and a last row with what is counted, by the `whole` statement. Without `opens` there is no column for the visits. */
 function csvOf({ day, statement, whole, opens }) {
-  const rows = [['Home', 'Visit', 'State', 'Paid', 'Went back', 'Pantopus fee', 'Card fee', 'You get', 'Sales tax inside', 'Payout', 'Estimate'],
-    ...statement.homes.map((one) => [one.label, one.visit_text, one.state, dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.net_cents), dollars(one.tax_cents), one.payout.text, one.final ? '' : 'yes'])];
+  const rows = [['Home', 'Visit', 'State', 'Paid', 'Went back', 'Pantopus fee', 'Card fee', 'Sales tax collected by Pantopus', 'You get', 'Sales tax inside', 'Payout', 'Estimate'],
+    ...statement.homes.map((one) => [one.label, one.visit_text, one.state, dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.tax_withheld_cents), dollars(one.net_cents), dollars(one.tax_by === 'pantopus' ? 0 : one.tax_cents), one.payout.text, one.final ? '' : 'yes'])];
   const estimate = statement.state.key === 'estimate';
   const counted = inSums(whole.homes, estimate);
   const moved = estimate ? whole.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;
   const off = estimate ? notYet(whole.homes)?.n : 0;
   const without = [moved ? `${homesText(moved)} that moved to another day` : null, off ? `${homesText(off)} that ${off === 1 ? 'isn\'t' : 'aren\'t'} on the route yet` : null].filter(Boolean).join(' and ');
-  rows.push([estimate ? `All homes, estimated${without ? `, without ${without}` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
+  rows.push([estimate ? `All homes, estimated${without ? `, without ${without}` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'tax_withheld_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => (opens ? row : row.toSpliced(1, 1)).map(cell).join(',')).join('\r\n')}\r\n` };
 }
 

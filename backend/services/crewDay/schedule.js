@@ -169,7 +169,7 @@ async function runDeadlines({ now = new Date() } = {}) {
     return true;
   });
   // A payment that waits: its household is reminded once, the morning after it was asked. Support hears after a day, and every day.
-  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at);
+  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at && again.dueNow(b).state === 'amount');
   const marked = async (b, fields) => money.patch(b.id, { proposal: again.withPay(b, fields) }, (q) => q.eq('updated_at', b.updated_at).eq('status', 'payment_failed'));
   const since = (iso) => now.getTime() - Date.parse(iso);
   await step('payments_reminded', unpaid.filter((b) => !again.payOf(b).reminded_at), async (b, day) => {

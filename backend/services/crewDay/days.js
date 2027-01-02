@@ -332,7 +332,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
 
 /** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. */
 const taxSaid = (day) => day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
-const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed. You report and pay it.';
+const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed.';
 // What to do in an app made before the choice: it shows these words as they are.
 const ELSEWHERE = {
   day: 'save the day as a draft here, then open it on pantopus.com, in your business under Crew Days',
@@ -345,9 +345,9 @@ function mustSayTax(day, what) {
 }
 /** The same in words, for the crew. */
 function taxText(day) {
-  if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. You report and pay it.`;
+  if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. ${require('./workTax').NOTES.open}`;
   if (day.pilot?.not_taxed) return 'You said that this work isn\'t taxed.';
-  return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set. You report and pay it.';
+  return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set.';
 }
 
 // ── Access ─────────────────────────────────────────────────────

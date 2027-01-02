@@ -4,7 +4,7 @@
  * How a crew's finished Crew Days went, for whoever may see money there (docs/product/crew-day/README.md).
  *
  *  - What came in is the statement's own sum (./statement.js), what waits for a case or a bank included in none of it.
- *  - Sales tax comes off first: the crew reports and pays it, so it is never "left".
+ *  - Sales tax comes off first, so it is never "left": here where the crew collects it, and in the statement already where Pantopus does.
  *  - What the day cost is what the crew says, if it says anything: work, the trip and hours. It is kept with the day for the
  *    crew alone. No household, nobody at Pantopus and no price or fee ever reads it, and taking it back leaves nothing.
  *  - Hours the crew didn't say are the time its homes took, and the time between them, and are called that. They are said only when
@@ -98,7 +98,8 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
   // Of the homes whose money is in that sum: none that waits, and none that got a part back, whose tax isn't worked out anew.
   const waits = new Set(statement.delayed?.homes || []);
   const inside = require('./statement').inSums(statement.homes, estimate).filter((h) => !waits.has(h.id));
-  const tax = inside.reduce((sum, h) => sum + (h.tax_cents || 0), 0);
+  const tax = inside.reduce((sum, h) => sum + (h.tax_by === 'pantopus' ? 0 : h.tax_cents || 0), 0);
+  const taxed = inside.filter((h) => h.tax_cents > 0 || h.tax_withheld_cents > 0);
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
   const left = spent === null ? null : before - spent;
@@ -109,13 +110,13 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const notes = [
     estimate ? 'Nothing is paid yet. These are estimates.' : statement.open?.text,
     statement.delayed && (opens ? statement.delayed.text : require('./statement').waitsOnly(statement.delayed)),
-    !estimate && statement.homes.some((h) => h.counted && h.refunded_cents > 0 && h.net_cents > 0) ? 'Homes that got part of their money back have sales tax inside that isn\'t taken off here.' : null,
+    !estimate && statement.homes.some((h) => h.counted && h.refunded_cents > 0 && h.net_cents > 0 && h.tax_by !== 'pantopus') ? 'Homes that got part of their money back have sales tax inside that isn\'t taken off here.' : null,
     gone ? `${countText(gone, 'home', 'homes')} canceled after you confirmed.` : null,
   ].filter(Boolean);
   return {
     id: day.id, business_user_id: day.business_user_id, title: day.title, street_text: day.street_label, date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }),
     homes, homes_text: countText(homes, 'home', 'homes'), estimate, settled: !estimate && !statement.open && !statement.delayed,
-    net_cents: net, tax_cents: tax, before_costs_cents: before,
+    net_cents: net, tax_cents: tax, tax_note: taxed.length ? require('./workTax').note(taxed.map((h) => h.tax_by)) : null, before_costs_cents: before,
     own_costs: { work_cents: costs?.work_cents ?? null, trip_cents: costs?.trip_cents ?? null, minutes: costs?.minutes ?? null, note: costs?.note ?? null, text: PRIVATE },
     left_cents: left, result_cents: kept, result_text: signed(kept),
     result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
