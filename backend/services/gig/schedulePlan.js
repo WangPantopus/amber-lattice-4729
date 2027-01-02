@@ -54,8 +54,10 @@ function lineOf(series, dates) {
   const year = words(last, zone, { year: 'numeric' }) !== words(dates[0].starts_at, zone, { year: 'numeric' });
   const ends = words(last, zone, { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}) });
   const each = Number(series.price);
-  return `${dates.length} visits, ${how}, the last on ${ends}. ${each > 0 ? `${gigPriceRules.money(each)} each, ${gigPriceRules.money(mostOf(each, dates.length))} at most.` : 'They cost nothing.'}`;
+  return `${dates.length} visits, ${how}, the last on ${ends}. ${each > 0 ? `${gigPriceRules.money(each)} each, ${gigPriceRules.money(mostOf(each, dates.length))} at most.` : 'They cost nothing.'} ${WHEN_BOOKED}`;
 }
+// Nobody hears of each one as it is made: both agreed to all the dates, and read here where to find them. (The first is booked with the last yes.)
+const WHEN_BOOKED = 'Each later visit is booked five days before. You see it in your tasks.';
 const mostOf = (each, visits) => Math.round(each * 100) * visits / 100;
 
 // ─── The plan ──────────────────────────────────────────────────────────────

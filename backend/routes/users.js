@@ -6342,6 +6342,11 @@ const ACCOUNT_DELETE_UNAVAILABLE_REPLY = {
   error: 'Account deletion is temporarily unavailable. Please try again.',
   code: 'ACCOUNT_DELETE_UNAVAILABLE',
 };
+// A visit of a standing schedule was booked while the account was being deleted (unlink_gig_series_visits refuses it then).
+const ACCOUNT_DELETE_VISIT_BOOKED_REPLY = {
+  error: 'A visit of one of your schedules is booked. End the schedule first, and call that visit off or finish it. Then you can delete your account.',
+  code: 'SCHEDULE_VISIT_BOOKED',
+};
 const AUTH_USER_DELETE_RETRY_WINDOW_MS = 5 * 60 * 1000;
 const AUTH_USER_DELETE_RETRY_MAX_DELAY_MS = 30 * 1000;
 
@@ -6570,6 +6575,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
       if (dryRun.constraint === 'account_deletion_business_ownership') {
         return res.status(409).json(businessOwnershipRequired);
+      }
+      // (The dry run has no words of it. That trigger names no constraint, and such a visit is there.)
+      if (dryRun.sqlstate === '23503' && !dryRun.constraint && await require('../services/gig/schedules').visitBooked(userId).catch(() => false)) {
+        return res.status(409).json(ACCOUNT_DELETE_VISIT_BOOKED_REPLY);
       }
       // Constraint, check and guard failures mean records that must stay;
       // anything else (a lock timeout, say) is worth a retry.
@@ -6862,6 +6871,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
       // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
       await restoreBookings();
+      if (deleteError.code === '23503' && /A visit of this schedule is still booked/.test(deleteError.message)) {
+        return res.status(409).json(ACCOUNT_DELETE_VISIT_BOOKED_REPLY);
+      }
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 
