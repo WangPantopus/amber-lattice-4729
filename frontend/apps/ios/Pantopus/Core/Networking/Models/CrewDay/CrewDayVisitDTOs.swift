@@ -11,6 +11,9 @@ import Foundation
 /// A household's own page: the agreement as it stands, what happens next, and its private conversation.
 struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     struct When: Decodable, Hashable {
+        @KeptPart var date: String?
+        @KeptPart var windowStart: String?
+        @KeptPart var windowEnd: String?
         @Kept var text: String
         @Kept var startsAt: String
         @Kept var endsAt: String
@@ -18,7 +21,9 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @Kept var off: Bool
 
         private enum CodingKeys: String, CodingKey {
-            case text, off
+            case text, off, date
+            case windowStart = "window_start"
+            case windowEnd = "window_end"
             case startsAt = "starts_at"
             case endsAt = "ends_at"
         }
@@ -156,7 +161,18 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @Kept var status: String
     let day: CrewDayOfferDTO
     let state: CrewDayStateDTO
-    @KeptList var actions: [CrewDayActionDTO]
+    @KeptPart var isGuest: Bool?
+    @KeptPart var bank: CrewDayDebitDTO?
+    @KeptList private var offeredActions: [CrewDayActionDTO]
+    var actions: [CrewDayActionDTO] {
+        waitsForBank ? offeredActions.filter { !["looks_good", "pay", "fix_card"].contains($0.key) } : offeredActions
+    }
+
+    /// As the server lists it, also beside a bank account.
+    var offersLooksGood: Bool {
+        offeredActions.contains { $0.key == "looks_good" }
+    }
+
     let visit: When
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var request: Request?
@@ -174,6 +190,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptList var asks: [CrewDayAskDTO]
     /// Nil where another day can't be asked for now.
     @KeptPart var canAskDate: CrewDayCanAskDateDTO?
+    @KeptList private var insteadAsSent: [CrewDayInsteadDTO]
     @KeptPart var access: Access?
     @KeptPart var work: Work?
     @KeptPart var problem: CrewDayProblemDTO?
@@ -182,6 +199,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var existingDamage: CrewDayDamageDTO?
     /// Nil while the hold that stands can be taken.
     @KeptPart var pay: CrewDayPayDTO?
+    /// An earlier payment paid it, and the card given after that wasn't used. Nil also where nobody can say.
+    @KeptPart var firstPayment: CrewDayFirstPaymentDTO?
+    /// True only where it is certain that no payment of this visit is open. Anything else means: not known.
+    @KeptPart var noPaymentOpen: Bool?
+    /// True only where the bank itself says that this very payment still waits for the home's approval.
+    @KeptPart var paymentNeedsApproval: Bool?
     /// What a card may be asked now, for each way that is offered.
     @KeptPart var yes: CrewDayYesDTO?
     /// The taps that take a number, each by the last part of its address. Nil from a server that knows of none.
@@ -198,29 +221,48 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var calendar: Calendar?
     /// The same work without the street, while this home has no visit yet or none any more.
     @KeptPart var byItself: CrewDayByItselfDTO?
-    /// Joining on the day itself; nil anywhere else.
-    @KeptPart var walkUp: CrewDayWalkUpDTO?
+    /// Missing or null means an ordinary visit. An unreadable walk-up still cannot authorize a card change.
+    private let walkUpPart: KeptPart<CrewDayWalkUpDTO>?
+    var walkUp: CrewDayWalkUpDTO? {
+        walkUpPart?.wrappedValue
+    }
+
+    var hasWalkUp: Bool {
+        walkUpPart != nil
+    }
+
     @KeptPart var paidRoutes: CrewDayPaidRoutesDTO?
     /// Once reserved: what happened and what comes.
     @KeptList var steps: [CrewDayStepDTO]
     @KeptList var whoSees: [CrewDayLineOfWordsDTO]
 
     private enum CodingKeys: String, CodingKey {
-        case id, status, day, state, actions, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
+        case isGuest = "is_guest"
+        case offeredActions = "actions"
+        case id, status, day, state, bank, visit, address, request, quote, agreement, extra, proposal, access, work, problem, receipt
         case thread, calendar, receipts, steps, stop, pay, yes, tries, asks, reminder, package, credit
         case existingDamage = "existing_damage"
         case whoSees = "who_sees"
         case extraLast = "extra_last"
+        case firstPayment = "first_payment"
+        case noPaymentOpen = "no_payment_open"
+        case paymentNeedsApproval = "payment_needs_approval"
         case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"
         case canAskDate = "can_ask_date"
+        case insteadAsSent = "instead"
         case problemKinds = "problem_kinds"
         case remindNextSeason = "remind_next_season"
         case hearAgain = "hear_again"
-        case walkUp = "walk_up"
+        case walkUpPart = "walk_up"
         case byItself = "by_itself"
         case canMessage = "can_message"
+    }
+
+    /// Other open days of this crew that it may take in place of its own, each with its own yes.
+    var instead: [CrewDayInsteadDTO] {
+        insteadAsSent.filter(\.isAsShown)
     }
 }
 
@@ -251,15 +293,33 @@ struct CrewDayApproveDTO: Decodable, Hashable {
 }
 
 struct CrewDayCardSetupDTO: Decodable, Hashable {
+    struct Offer: Decodable, Hashable {
+        let use: String
+        let wallets: [String]
+        let text: String?
+    }
+
+    /// Which wallets may be in the form. Without it the form is what it always was. One that can't be read offers none.
+    private let payWithPart: KeptPart<Offer>?
     let setupIntentId: String
     let clientSecret: String
     @KeptPart var customerId: String?
     @KeptPart var ephemeralKey: String?
     @KeptPart var publishableKey: String?
 
+    var payWith: Offer? {
+        payWithPart?.wrappedValue
+    }
+
+    var allowsApplePay: Bool {
+        guard payWithPart != nil else { return true }
+        return payWith?.use == "now" && payWith?.wallets.contains("apple_pay") == true
+    }
+
     private enum CodingKeys: String, CodingKey {
         case setupIntentId = "setup_intent_id"
         case clientSecret = "client_secret"
+        case payWithPart = "pay_with"
         case customerId = "customer_id"
         case ephemeralKey = "ephemeral_key"
         case publishableKey = "publishable_key"

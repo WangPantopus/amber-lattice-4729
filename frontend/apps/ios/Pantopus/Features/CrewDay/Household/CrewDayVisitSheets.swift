@@ -150,6 +150,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var payment: some View {
+        if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
         if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
@@ -323,6 +324,13 @@ private struct CrewDayPickDateSheet: View {
                     )
                 }
                 .accessibilityIdentifier("crewDay.dates.book")
+            }
+            if !model.otherDays.isEmpty {
+                GhostButton(title: "See \(visit.day.crew?.name ?? "the crew")'s other days", isEnabled: model.isFree) {
+                    model.close()
+                    model.moving.led += 1
+                }
+                .accessibilityIdentifier("crewDay.dates.instead")
             }
         }
     }
