@@ -447,7 +447,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       setBusy(null);
       const field = (error as { data?: { field?: string } })?.data?.field;
       const ofKind = /^price_options\.\d+\.minutes$/.test(field ?? '');
-      if (packaged && field?.startsWith('price_options')) {
+      // Every price comes after a look, or a package's own price is wrong: back to where it is set.
+      if (field === 'price_options' || (packaged && field?.startsWith('price_options'))) {
         if (steps && step !== 'prices') goTo('prices');
         stop(apiError(error).message);
         return;
