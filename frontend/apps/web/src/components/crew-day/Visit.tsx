@@ -34,7 +34,7 @@ import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
 import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShown, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, dropTap, endOf, endedTap, isPerson, lostTap, noteTap, pendingCard, personOf, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, whenIn, CreditLine } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
@@ -103,6 +103,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const setVisit = useCallback((next: SetStateAction<Visit>) => { if (mine()) keepVisit(next); }, [mine, keepVisit]);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [busy, setBusy] = useState('');
+  const typing = useTyping();
   const [problem, setProblem] = useState('');
   /** Said to a screen reader after a tap that has no words of its own. */
   const [news, setNews] = useState('');
@@ -1157,7 +1158,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
           )}
           {!who && <div className="order-11"><AskLine surface="crew_day" id={day.id} label="Ask about this Crew Day" question="What happens next with my visit?" page={`/app/crew-days/bookings/${id}`} className="-ml-3" /></div>}
           {agreement && !settled && <div className="order-11 flex flex-wrap justify-between gap-x-4"><Link href="/help" className={quietButton}>Get help</Link>{visit.can_ask_date && !cardAsked && unsure?.tap.about !== 'date' && <button type="button" className={quietButton} disabled={Boolean(busy)} onClick={() => open('another_day')}>Ask for another day</button>}{quietLast && quiet.map((action) => <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={quietButton}><Busy on={busy === action.key}>{action.label}</Busy></button>)}</div>}
-          {answering && (main.length > 0 || Boolean(problem)) && <div className={`order-12 ${footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !unsure && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(main)}</div>}
+          {answering && (main.length > 0 || Boolean(problem)) && <div className={`order-12 ${typing ? footBarAtRest : footBar} ${who ? '' : besidePlus} space-y-2 lg:order-5`}>{!sheet && !(dateAsk && dateAsk.id === answeredAsk) && <Problem>{problem}</Problem>}{besideGood && !unsure && <p className="text-sm font-medium leading-5 text-app-text">{besideGood.text}</p>}{buttons(main)}</div>}
         </div>
       </div>
 
