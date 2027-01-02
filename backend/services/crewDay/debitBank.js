@@ -39,9 +39,8 @@ function verified(intent, debit) {
 
 /** What the bank's own form opens with. The app takes the mandate there, in the words of `text`. */
 async function setup(booking, { cents, text }) {
-  const customer = await stripeService().getOrCreateCustomer(booking.household_user_id);
-  const intent = await bank().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['us_bank_account'], payment_method_options: { us_bank_account: { verification_method: 'instant' } },
-    metadata: { type: PURPOSE, crew_day_booking_id: booking.id, cents: String(cents), words: require('crypto').createHash('sha256').update(text).digest('hex').slice(0, 32) } });
+  const intent = await stripeService().withCustomer(booking.household_user_id, customer => bank().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['us_bank_account'], payment_method_options: { us_bank_account: { verification_method: 'instant' } },
+    metadata: { type: PURPOSE, crew_day_booking_id: booking.id, cents: String(cents), words: require('crypto').createHash('sha256').update(text).digest('hex').slice(0, 32) } }));
   return { setup_intent_id: intent.id, client_secret: intent.client_secret, publishable_key: process.env.STRIPE_PUBLISHABLE_KEY || null };
 }
 /** What was saved there, or null when it isn't this visit's, isn't finished, or has no mandate: { customer_id, payment_method_id, mandate_id, bank_name, bank_last4, cents, words }. */

@@ -67,7 +67,7 @@ function inTime(b) {
 function mayAsk(b, day, start, end, now) {
   const from = local(start, day);
   const to = local(end, day);
-  if (from.toISODate() !== b.service_date || to.toISODate() !== b.service_date || !pilot.withinHours(from, to)) return null;
+  if (from.toISODate() !== b.service_date || to.toISODate() !== b.service_date || !pilot.withinHours(from, to, day)) return null;
   if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return null;
   const due = from.minus({ minutes: BEFORE_MINUTES });
   if (due.toMillis() - now < LEAST_MINUTES * 60000) return null;
@@ -87,7 +87,7 @@ function kindOf(b, day, minutes, now = Date.now()) {
   if (comes < ends) return { kind: 'told', comes, eta: b.eta_start ? { start: comes, end: DateTime.min(DateTime.fromISO(b.eta_end).plus({ minutes }), ends) } : null };
   // To the next quarter of an hour, for an hour, and the work still has to fit before the pilot's day is over.
   const start = DateTime.fromMillis(Math.ceil(comes.toMillis() / 900000) * 900000);
-  const last = pilot.dayEnds(b.service_date, day.timezone);
+  const last = pilot.dayEnds(b.service_date, day);
   const end = DateTime.min(start.plus({ minutes: WINDOW_MINUTES }), last);
   const fits = start.plus({ minutes: day.minutes_per_home || WINDOW_MINUTES }) <= last && end > start;
   const ask = fits ? mayAsk(b, day, start, end, now) : null;
@@ -244,7 +244,7 @@ function preview(day, rows, now = Date.now()) {
 
 /** Why a home can't be asked about an earlier time now, for the crew. */
 function whyNotEarlier(b, day, start, end, now) {
-  if (!pilot.withinHours(local(start, day), local(end, day))) return `For now, visits are ${pilot.hoursText(b.service_date)}.`;
+  if (!pilot.withinHours(local(start, day), local(end, day), day)) return `For now, visits are ${pilot.hoursText(b.service_date, day)}.`;
   if (require('./askDate').waiting(b) || rules.extraOpen(b) || rules.stopped(b)) return 'It has something else to answer first.';
   if (local(start, day).minus({ minutes: BEFORE_MINUTES }).toMillis() - now < LEAST_MINUTES * 60000) return 'There isn\'t enough time left to ask it about coming earlier.';
   return 'It was asked about other times today already.';

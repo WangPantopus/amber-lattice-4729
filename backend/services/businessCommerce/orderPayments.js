@@ -114,10 +114,10 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
     amount: tender().dueOf(order),
     metadata: {
       type: 'catalog_order', order_id: order.id, business_user_id: order.business_user_id, order_number: order.order_number, way_in: priced.wayIn,
-      ...(stockCheck ? { stock_check: stockCheck } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
       ...(sent > 0 ? { fulfillment_mode: order.fulfillment_mode, ...(share.chargesCents > 0 ? { item_charges_cents: share.chargesCents } : {}) } : {}),
     },
+    ...(stockCheck ? { rowMetadata: { stock_check: stockCheck } } : {}),
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
@@ -491,6 +491,8 @@ async function onCanceled(payment) {
   const order = await orderOf(payment);
   if (!order) return null;
   await releaseCoupon(payment);
+  // Two presses at once can have a payment each: the one that isn't the order's is let go, and says nothing about the order.
+  if (order.payment_id && order.payment_id !== payment.id) return null;
   if (['pending_payment', 'placed'].includes(order.status)) await orders().expire(order, { source: 'webhook' });
   return 'canceled';
 }

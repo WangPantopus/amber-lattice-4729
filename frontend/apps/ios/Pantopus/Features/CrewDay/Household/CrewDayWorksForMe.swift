@@ -61,6 +61,8 @@ struct CrewDayWorksForMe: View {
     let offer: CrewDayProposalDTO
     let model: CrewDayRequestModel
     let open: CrewDayOpen
+    /// What this home reserved and waits for; nil without that.
+    var reservation: CrewDayRequestDTO.Reservation?
 
     private var isSaying: Bool {
         model.busy == "works \(offer.id)"
@@ -90,12 +92,23 @@ struct CrewDayWorksForMe: View {
         if let visit = day.bookingId {
             PrimaryButton(title: "Open my visit") { open(.crewDay(.visit(id: visit))) }
                 .accessibilityIdentifier("crewDay.offer.visit")
+        } else if reservation?.status == "assigned" {
+            CrewDayWords(text: "This day is open already. A crew is checking your reservation, so to book this one you leave that first.")
+        } else if reservation != nil {
+            CrewDayWords(text: "This day is open already. If you book it, your reservation ends.")
+            GhostButton(title: "Check and reserve") { check(day) }
+                .accessibilityLabel("Check and reserve: \(which)")
+                .accessibilityIdentifier("crewDay.offer.openDay")
         } else {
             CrewDayWords(text: "You confirm the day, the work and the total there, if you like.")
-            PrimaryButton(title: "Check and reserve") { open(.crewDay(.invitation(code: day.code, via: .request))) }
+            PrimaryButton(title: "Check and reserve") { check(day) }
                 .accessibilityLabel("Check and reserve: \(which)")
                 .accessibilityIdentifier("crewDay.offer.openDay")
         }
+    }
+
+    private func check(_ day: CrewDayProposalDTO.OpenDay) {
+        open(.crewDay(.invitation(code: day.code, via: .request)))
     }
 
     private var buttons: some View {

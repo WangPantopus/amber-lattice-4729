@@ -20,23 +20,29 @@ async function acrossBlock(quote) {
   return require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id);
 }
 
-/** A quote arrived: the customer's notice and its email. */
-async function quoteArrived(quote, businessName) {
+/** The notice's first line. `changed` (quotes.whatChanged): what is new in a quote that replaces another. */
+function arrivalTitle(businessName, price, changed) {
+  if (!changed) return `${businessName} sent you a quote for ${price}`;
+  if (changed.price) return `${businessName} changed your quote to ${price}`;
+  return changed.goodUntil ? `Your quote from ${businessName} for ${price} is now good until ${changed.goodUntil}` : `${businessName} changed your quote. The price is still ${price}`;
+}
+
+/** A quote arrived: the customer's notice and its email. No email when only its last day is new: that one says "sent you a quote". */
+async function quoteArrived(quote, businessName, changed = null) {
   try {
     if (await acrossBlock(quote)) return;
-    const changed = Boolean(quote.replaces_quote_id);
     await require('../notificationService').createNotification({
       userId: quote.customer_user_id,
       type: 'quote_received',
-      title: changed ? `${businessName} changed your quote to ${money(quote.total_cents)}` : `${businessName} sent you a quote for ${money(quote.total_cents)}`,
-      body: quote.title,
+      title: arrivalTitle(businessName, money(quote.total_cents), changed),
+      body: quote.source_gig_id ? `They saw your task on Pantopus. ${quote.title}` : quote.title,
       link: customerLink(quote),
       // user_id is the sender: lists and counts leave the notice out across a later block.
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, amount_cents: quote.total_cents },
       context: 'personal',
       idempotencyKey: `quote-received:${quote.id}`,
     });
-    await require('../moneyEmails').sendQuoteEmail(quote, { senderName: businessName });
+    if (!changed?.goodUntil) await require('../moneyEmails').sendQuoteEmail(quote, { senderName: businessName });
   } catch (err) {
     logger.warn('quoteNotices.arrival_skipped', { quoteId: quote.id, error: err.message });
   }
@@ -87,8 +93,9 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
 }
 
 async function customerName(quote) {
-  // The business reads its customer's whole name (utils/shownNames.js).
-  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because: 'madeWithABusiness' });
+  // The business reads its customer's whole name (utils/shownNames.js), once they are one.
+  const because = require('./quoteCards').onlyFromTask(quote) ? null : 'madeWithABusiness';
+  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because });
 }
 
 /**

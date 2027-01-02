@@ -23,6 +23,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
+const { addOnce } = require('../utils/sentTwice');
 const { generateMagicDraft, generateBasicDraft, VALID_CATEGORIES, canonicalGigCategory } = require('../services/magicTaskService');
 const { aiDraftLimiter } = require('../middleware/rateLimiter');
 const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
@@ -657,11 +658,14 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       gigData.deadline = draft.time_window_end;
     }
 
-    const { data: gig, error } = await supabaseAdmin
-      .from('Gig')
-      .insert(gigData)
-      .select('id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version')
-      .single();
+    const posted = 'id, title, description, price, category, status, created_at, user_id, created_by, undo_expires_at, schedule_type, pay_type, requirements, scope_version';
+    // Sent twice, it is one task: the alerts went out with the first, and it was counted once.
+    const { data: gig, error, repeated = false } = await addOnce(['gig', userId, req.body], {
+      add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(posted).single(),
+      read: (ids) => supabaseAdmin.from('Gig').select(posted).in('id', ids),
+      // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+      same: (row) => row.status !== 'cancelled',
+    });
 
     if (error) {
       logger.error('Magic post insert error', { error: error.message, userId });
@@ -680,9 +684,10 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
 
     // P6 — saved-search alerts. Fire-and-forget: a fan-out failure must
     // never fail the post.
-    if (locationCoords) {
+    if (locationCoords && !repeated) {
       const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
       alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
+      void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
     }
 
     const HELPER_COUNT_TIMEOUT = 2000;
@@ -721,7 +726,7 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     const nearbyHelpers = await Promise.race([nearbyHelpersPromise, timeoutPromise]);
 
     // Increment user's magic task post count (non-critical if this fails).
-    try {
+    if (!repeated) try {
       const { error: incError } = await supabaseAdmin.rpc('increment_field', {
         table_name: 'User',
         row_id: userId,
@@ -761,12 +766,12 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
       undoExpiresAt,
     });
 
-    res.status(201).json({
+    res.status(repeated ? 200 : 201).json({
       message: 'Task posted',
       gig: {
         ...postedGig,
         undo_window_ms: UNDO_WINDOW_MS,
-        can_undo: true,
+        can_undo: !repeated || Date.parse(gig.undo_expires_at) > Date.now(),
       },
       nearby_helpers: nearbyHelpers,
       // No notification has been confirmed while the post can still be undone.
