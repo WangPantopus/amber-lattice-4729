@@ -26,6 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LISTED_MS = 30 * DAY_MS;
 // What jobs/authorizeUpcomingGigs.js writes on a task that it calls off. (It tells both, so nothing here does.)
 const NOT_HELD = 'payment_authorization_failed';
+const NEXT_ENDS = 'If the money for the next visit can’t be held either, the schedule ends.';
 const CARD = ['CARD_REQUIRED', 'CARD_EXPIRED', 'CARD_ENDS_FIRST', 'CARD_CHANGED', 'CARD_REFUSED'];
 
 const SAID = {
@@ -107,24 +108,30 @@ async function visitOf(series, date, task, { helper, otherName, now, unsure }) {
   return { ...shown, state: 'planned', line: Number(series.price) > 0 ? 'Booked five days before. Nothing is held yet.' : 'Booked five days before.' };
 }
 /** What is wrong with the card for the next visit that isn't made yet, and until when it can be mended. The poster's alone. */
-async function cardNeeded(series, next, tasks) {
+async function cardNeeded(series, next, tasks, missed) {
   if (series.state !== 'active' || !(Number(series.price) > 0) || !next) return null;
   const why = (series.permission?.refused_cards || []).includes(series.hold_payment_method_id) ? 'CARD_REFUSED' : await rpc('gig_request_card_error', { p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id, p_ends: next.end })
     || (await rpc('gig_request_permitted', { p_permission: series.permission, p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id,
       p_price: series.price, p_version: series.terms_version }) === true ? null : 'CARD_CHANGED');
   const by = new Date(Date.parse(next.start) - DAY_MS).toISOString();
+  const choose = (mend) => `${missed.length === 1 ? `${NEXT_ENDS} ` : ''}Choose another card by ${atOf(by, series.timezone)}${mend}`;
   if (!why) {
-    // The last visit whose money was asked for: called off because it couldn't be held on this very card, which still looks good.
-    const asked = tasks.filter((task) => task.cancellation_reason === NOT_HELD || ['in_progress', 'completed'].includes(task.status) || task.payment_status === 'authorized').pop();
-    if (asked?.cancellation_reason !== NOT_HELD || asked.hold_payment_method_id !== series.hold_payment_method_id) return null;
-    return { why: 'NOT_HELD', by, n: next.n, line: `The money for ${dayOf(asked.scheduled_start, series.timezone)} couldn’t be held on this card. Choose another one by ${atOf(by, series.timezone)}, or make sure this one works by then.` };
+    // Called off because it couldn't be held on this very card, which still looks good.
+    const asked = tasks.find((task) => task.series_occurrence_index === missed[missed.length - 1]);
+    if (!asked) return null;
+    return { why: 'NOT_HELD', by, n: next.n, line: `The money for ${dayOf(asked.scheduled_start, series.timezone)} couldn’t be held on this card. ${choose(', or make sure this one works by then.')}` };
   }
   const wrong = { CARD_REQUIRED: 'The card for these visits is gone.', CARD_EXPIRED: 'The card for these visits has expired.',
     CARD_ENDS_FIRST: 'The card for these visits expires before the next one is paid.', CARD_CHANGED: 'The card for these visits has changed.',
     CARD_REFUSED: 'The bank doesn’t take the card for these visits any more.' }[why];
-  return { why, by, n: next.n, line: `${wrong} Choose another one by ${atOf(by, series.timezone)}, or ${dayOf(next.start, series.timezone)} can’t be booked.` };
+  return { why, by, n: next.n, line: `${wrong} ${choose(`, or ${dayOf(next.start, series.timezone)} can’t be booked.`)}` };
 }
 
+/** What is left of a schedule that has ended: ordinary tasks. With its money held it is booked; while the bank is asked it will be, or the task itself says that it isn't. */
+function stays(tasks, zone) {
+  const [held, asked] = [true, false].map((yes) => tasks.filter((task) => (!task.payment_id || task.payment_status === 'authorized') === yes).map((task) => atOf(task.scheduled_start, zone)));
+  return `${held.length ? ` ${listed(held)} ${held.length === 1 ? 'is' : 'are'} still booked.` : ''}${asked.length ? ` ${listed(asked)} ${asked.length === 1 ? 'stays' : 'stay'} booked if the money for it can be held.` : ''}`;
+}
 async function view(series, readerId) {
   const helper = same(series.helper_id, readerId);
   const now = Date.now();
@@ -141,7 +148,7 @@ async function view(series, readerId) {
   const last = dates[dates.length - 1]?.starts_at || null;
   const ended = series.state === 'ended';
   const left = ahead.length;
-  const needed = helper ? null : await cardNeeded(series, unmade, tasks);
+  const needed = helper ? null : await cardNeeded(series, unmade, tasks, missed);
   const card = cards.find((one) => one.id === series.hold_payment_method_id);
   const fee = series.fee;
   return {
@@ -149,8 +156,8 @@ async function view(series, readerId) {
     every: series.cadence, minutes: series.duration_minutes, time_zone: series.timezone, each: Number(series.price),
     sums: fee ? { total: fee.amount / 100, fee: fee.platform / 100, helper_gets: (fee.amount - fee.platform) / 100, repeat: fee.basis === 'own' } : null,
     visits: dates.length, last,
-    ends_line: ended && series.notices?.['ended_unheld:0'] ? `It ended on ${shortDay(series.updated_at, series.timezone)}: the money for two visits in a row couldn’t be held.` : ended && !series.ended_by ? `It ended on ${shortDay(series.updated_at, series.timezone)}.` : ended ? `${same(series.ended_by, readerId) ? 'You' : other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
-      : `The last visit is on ${shortDay(last, series.timezone)}. It doesn’t renew by itself.`,
+    ends_line: (ended && series.notices?.['ended_unheld:0'] ? `It ended on ${shortDay(series.updated_at, series.timezone)}: the money for two visits in a row couldn’t be held.` : ended && !series.ended_by ? `It ended on ${shortDay(series.updated_at, series.timezone)}.` : ended ? `${same(series.ended_by, readerId) ? 'You' : other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
+      : `The last visit is on ${shortDay(last, series.timezone)}. It doesn’t renew by itself.`) + (ended ? stays(waiting(tasks), series.timezone) : ''),
     other, card: card ? cardView(card) : null, card_needed: needed,
     next: ended ? null : ahead[0] || null, list, left,
     can: ended ? [] : ['end', ...(!helper && Number(series.price) > 0 && unmade ? ['card'] : [])],
@@ -260,7 +267,7 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
   return {
     started: [`Your schedule with ${name} has started: ${title}`, `${visits(left)}, the first on ${date && atOf(date, zone)}, the last on ${end}. It doesn’t renew by itself.${money}`],
     not_booked: [`${day} can’t be booked yet: ${title}`, free],
-    used_up: [`${day} wasn’t booked: ${title}`, `${whyNot(why, helper)}${then} Nothing is added at the end.`],
+    used_up: [`${day} wasn’t booked: ${title}`, `${whyNot(why, helper)}${then} Nothing is added at the end.${!helper && missed.length === 1 && CARD.includes(why) ? ` ${NEXT_ENDS} You can change the card in the schedule.` : ''}`],
     old_price: [`The price stays the same: ${title}`, `Nobody answered the new price in time, so ${day} is booked for ${priceOf(series)}.`],
     paused: [`Your schedule is paused: ${title}`, whyPaused(why, helper)],
     two_left: [`Two visits left: ${title}`, `The last is on ${end}. It doesn’t renew by itself.`],
@@ -268,7 +275,8 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
     ended_unheld: [`Your schedule has ended: ${title}`, `${helper ? `Its money couldn’t be held for two visits in a row, ${listed(missed.map((one) => shortDay(one, zone)))}. Your days are free again.`
       : `The money for two visits in a row, ${listed(missed.map((one) => shortDay(one, zone)))}, couldn’t be held on your card. Nothing was charged for them.`}${
       off.length ? ` ${listed(off.map((task) => dayOf(task.scheduled_start, zone)))} ${off.length === 1 ? 'is' : 'are'} called off too, and ${off.length === 1 ? 'costs' : 'cost'} nothing.` : ''}${
-      kept.length ? ` ${listed(kept.map((task) => atOf(task.scheduled_start, zone)))} ${kept.length === 1 ? 'is' : 'are'} still booked.` : ' No more visits are booked from it.'}`],
+      stays(kept, zone) || ' No more visits are booked from it.'}`],
+    not_held: [`Choose another card: ${title}`, `The money for ${day} couldn’t be held on your card. ${NEXT_ENDS} You can change the card in the schedule.`],
     finished: [`Your schedule is finished: ${title}`, 'That was the last visit. To go on, start a new one from your finished visits.'],
   }[event];
 }
@@ -288,7 +296,9 @@ async function tell(series, side, event, about = {}) {
   }
 }
 /** Whether what was to be said is still so: a visit that couldn't be booked may be booked by now. */
-function stillSo(series, event, n) {
+function stillSo(series, event, n, missed) {
+  // Another card since, or money that was held.
+  if (event === 'not_held') return series.state === 'active' && missed.length === 1 && missed[0] === n;
   if (event === 'not_booked') return series.state === 'active' && series.next_occurrence_index === n;
   if (event === 'paused') return series.state === 'paused';
   // The notice of the end names it.
@@ -307,16 +317,17 @@ async function sayUntold(id) {
     if (!open.length) return 0;
     const dates = await rpc('gig_series_dates', { p_series: series });
     const tasks = await tasksOf(series);
+    const missed = Number(series.price) > 0 ? await rpc('gig_series_unheld', { p_series_id: id }) : [];
     const known = [];
     for (const { key, event, n, note } of open) {
       const date = dates.find((one) => one.n === n)?.starts_at || null;
       const about = { n, why: note.why || null, date, last: dates[dates.length - 1]?.starts_at || null, card: date && new Date(Date.parse(date) - DAY_MS).toISOString(),
         after: dates.find((one) => one.n > n && one.starts_at && !(series.skipped_dates || []).includes(one.day))?.starts_at || null,
         kept: tasks.filter((task) => note.kept?.includes(task.id)), off: tasks.filter((task) => note.off?.includes(task.id)),
-        missed: (note.missed || []).map((one) => tasks.find((task) => task.series_occurrence_index === one)?.scheduled_start || dates.find((day) => day.n === one)?.starts_at) };
+        missed: (note.missed || missed).map((one) => tasks.find((task) => task.series_occurrence_index === one)?.scheduled_start || dates.find((day) => day.n === one)?.starts_at) };
       // Who ended it themselves knows.
-      const sides = event === 'ended' ? [same(series.ended_by, series.helper_id) ? 'poster' : 'helper'] : ['poster', 'helper'];
-      const heard = !stillSo(series, event, n) || (await Promise.all(sides.map((side) => tell(series, side, event, about)))).every(Boolean);
+      const sides = event === 'not_held' ? ['poster'] : event === 'ended' ? [same(series.ended_by, series.helper_id) ? 'poster' : 'helper'] : ['poster', 'helper'];
+      const heard = !stillSo(series, event, n, missed) || (await Promise.all(sides.map((side) => tell(series, side, event, about)))).every(Boolean);
       if (heard) known.push(key);
     }
     if (known.length) await rpc('gig_series_told', { p_series_id: id, p_keys: known });

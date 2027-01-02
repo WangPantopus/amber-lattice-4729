@@ -36,7 +36,8 @@ async function feeOf(series) {
 const FOR_GOOD = ['lost_card', 'stolen_card', 'pickup_card', 'expired_card', 'invalid_account', 'incorrect_number', 'invalid_number', 'revocation_of_authorization', 'revocation_of_all_authorizations', 'stop_payment_order'];
 /**
  * After a visit that was called off for its money: whether the bank refused this very card for good. Then it isn't asked about the next visit. Only reads at Stripe.
- * Answers false when that couldn't be read and there is time to look again.
+ * No reason, or one that isn't for good: the next visit is tried. Answers false when Stripe couldn't be asked and there is time to look again: that counts as nothing, and holds
+ * up no other schedule.
  */
 async function cardLookedAt(series) {
   if (!(Number(series.price) > 0) || !series.hold_payment_method_id || (series.permission?.refused_cards || []).includes(series.hold_payment_method_id)) return true;
@@ -95,6 +96,7 @@ async function sweep() {
   for (const id of await rpc('gig_series_to_end', { p_limit: AT_ONCE })) {
     try { if ((await rpc('end_unheld_gig_series', { p_series_id: id })).ended) ended += 1; } catch (err) { logger.warn('schedules.end_left', { scheduleId: id, error: err.message }); }
   }
+  await rpc('note_gig_series_unheld', { p_limit: AT_ONCE });
   await rpc('note_gig_series_two_left', { p_limit: AT_ONCE });
   const finished = await rpc('finish_gig_series', { p_limit: AT_ONCE });
   // All of these steps wrote down what the two are to read.

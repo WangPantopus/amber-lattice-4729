@@ -45,8 +45,9 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp 
 $$;
 
 -- The visits in a row, up to now, whose money couldn't be held: called off for it (finish_legacy_gig_auto_cancel), or not made because there was no card for it. Money that
--- was held starts the count again; a visit that somebody called off for another reason counts neither way.
-CREATE FUNCTION public.gig_series_unheld(p_series_id uuid)
+-- was held starts the count again, and so does a new card that the poster agreed to (`counted_to`, allow_gig_series_card; `p_all` leaves that out). A visit that somebody
+-- called off for another reason counts neither way.
+CREATE FUNCTION public.gig_series_unheld(p_series_id uuid, p_all boolean DEFAULT false)
 RETURNS integer[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  WITH visits AS MATERIALIZED (
   SELECT g.series_occurrence_index::integer AS n, CASE WHEN g.status = 'cancelled' AND g.cancellation_reason = 'payment_authorization_failed' THEN false
@@ -54,7 +55,8 @@ RETURNS integer[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public,
    FROM public."Gig" g JOIN public."Payment" p ON p.id = g.payment_id WHERE g.series_id = p_series_id
   UNION ALL SELECT one.key::integer, false FROM public."GigSeries" s CROSS JOIN LATERAL jsonb_each_text(s.not_made) one WHERE s.id = p_series_id AND one.value LIKE 'CARD\_%'
  )
- SELECT coalesce(array_agg(n ORDER BY n), '{}') FROM visits WHERE held IS FALSE AND n > coalesce((SELECT max(n) FROM visits WHERE held), 0)
+ SELECT coalesce(array_agg(n ORDER BY n), '{}') FROM visits WHERE held IS FALSE AND n > greatest((SELECT max(n) FROM visits WHERE held),
+   CASE WHEN NOT p_all THEN (SELECT (permission->>'counted_to')::integer FROM public."GigSeries" WHERE id = p_series_id) END, 0)
 $$;
 
 -- Makes the next visit, once. `p_fee`: what Pantopus keeps of this one, worked out by the server for exactly this price (taskFee); null for a free visit. It is what
@@ -172,7 +174,7 @@ BEGIN
     first_visit.origin_mode, first_visit.origin_home_id, first_visit.origin_user_place_id, first_visit.origin_place_id, first_visit.exact_address, first_visit.exact_city, first_visit.exact_state, first_visit.exact_zip,
     first_visit.exact_location, first_visit.approx_location, first_visit.location_precision, first_visit.reveal_policy, first_visit.visibility_scope, first_visit.radius_miles,
     first_visit.geocode_provider, first_visit.geocode_mode, first_visit.geocode_accuracy, first_visit.geocode_place_id, first_visit.geocode_source_flow, first_visit.geocode_created_at,
-    at_time, at_time, 'accepted', CASE WHEN s.price > 0 THEN jsonb_build_object('later', true, 'permission', s.permission - 'refused_cards') END,
+    at_time, at_time, 'accepted', CASE WHEN s.price > 0 THEN jsonb_build_object('later', true, 'permission', s.permission - 'refused_cards' - 'counted_to') END,
     CASE WHEN s.price > 0 THEN s.hold_payment_method_id END, s.id, p_index
    ) RETURNING id INTO visit;
    IF s.price > 0 THEN
@@ -205,7 +207,7 @@ END $$;
 -- both agreed to, so their version doesn't move. A visit that is a task already has its own payment, and its card is changed there.
 CREATE FUNCTION public.allow_gig_series_card(p_series_id uuid, p_poster_id uuid, p_card_id uuid, p_terms_version integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE s public."GigSeries"%ROWTYPE; wrong text; hours tstzrange;
+DECLARE s public."GigSeries"%ROWTYPE; wrong text; hours tstzrange; missed integer[]; counted integer;
 BEGIN
  -- (The card first, as in book_gig_series_visit.)
  PERFORM 1 FROM public."PaymentMethod" WHERE id = p_card_id FOR KEY SHARE;
@@ -221,9 +223,14 @@ BEGIN
  IF wrong IS NOT NULL THEN RETURN jsonb_build_object('error', wrong); END IF;
  -- The same press once more, after an answer that got lost.
  IF s.hold_payment_method_id = p_card_id AND public.gig_request_permitted(s.permission, s.poster_id, p_card_id, s.price, s.terms_version) THEN RETURN '{"first": false}'; END IF;
+ -- A new card starts the count of visits that couldn't be held anew. One that failed in this row of visits already isn't new.
+ missed := public.gig_series_unheld(s.id, true);
+ counted := CASE WHEN EXISTS (SELECT FROM public."Gig" g JOIN public."Payment" p ON p.id = g.payment_id JOIN public."PaymentMethod" c ON c.id = p_card_id AND c.stripe_payment_method_id = p.stripe_payment_method_id
+   WHERE g.series_id = s.id AND g.series_occurrence_index = ANY(missed)) THEN (s.permission->>'counted_to')::integer ELSE missed[cardinality(missed)] END;
  UPDATE public."GigSeries" SET hold_payment_method_id = p_card_id, updated_at = clock_timestamp(),
   permission = public.gig_request_permission(s.poster_id, p_card_id, s.price, s.terms_version, clock_timestamp())
-   || CASE WHEN s.permission ? 'refused_cards' THEN jsonb_build_object('refused_cards', s.permission->'refused_cards') ELSE '{}' END WHERE id = s.id;
+   || CASE WHEN s.permission ? 'refused_cards' THEN jsonb_build_object('refused_cards', s.permission->'refused_cards') ELSE '{}' END
+   || CASE WHEN counted IS NOT NULL THEN jsonb_build_object('counted_to', counted) ELSE '{}' END WHERE id = s.id;
  RETURN '{"first": true}';
 END $$;
 -- The bank said of this card that it will never pay again (lost, stolen, expired, closed): it isn't asked about a later visit, and can't be allowed again for these.
@@ -286,6 +293,17 @@ BEGIN
  PERFORM public.close_gig_series(s.id, NULL, 'ended_unheld:0', jsonb_build_object('missed', to_jsonb(missed), 'kept', to_jsonb(kept), 'off', to_jsonb(off)));
  RETURN jsonb_build_object('ended', true, 'missed', to_jsonb(missed), 'off', to_jsonb(off));
 END $$;
+-- After the first one that was called off: its poster is to read that the next one ends the schedule, and that the card can be changed. (For one that wasn't made at all the
+-- notice of that says it.) Answers how many.
+CREATE FUNCTION public.note_gig_series_unheld(p_limit integer DEFAULT 100)
+RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+ WITH one AS MATERIALIZED (
+  SELECT s.id, u.missed[1] AS n FROM public."GigSeries" s CROSS JOIN LATERAL (SELECT public.gig_series_unheld(s.id) AS missed) u
+  WHERE s.state = 'active' AND s.price > 0 AND s.next_occurrence_index IS NOT NULL AND cardinality(u.missed) = 1 AND NOT s.not_made ? u.missed[1]::text AND NOT s.notices ? ('not_held:' || u.missed[1])
+  LIMIT p_limit FOR UPDATE OF s SKIP LOCKED
+ ), noted AS (UPDATE public."GigSeries" s SET notices = s.notices || jsonb_build_object('not_held:' || one.n, '{}'::jsonb) FROM one WHERE s.id = one.id RETURNING s.id)
+ SELECT count(*)::integer FROM noted
+$$;
 -- Which ones to look at.
 CREATE FUNCTION public.gig_series_to_end(p_limit integer DEFAULT 100)
 RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -505,9 +523,9 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET
 $$;
 
 REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
- public.gig_series_unheld(uuid), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer),
+ public.gig_series_unheld(uuid, boolean), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer), public.note_gig_series_unheld(integer),
  public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]), public.start_gig_series(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
- public.gig_series_unheld(uuid), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer),
+ public.gig_series_unheld(uuid, boolean), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer), public.note_gig_series_unheld(integer),
  public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]) TO service_role;
 COMMIT;
