@@ -196,8 +196,16 @@ function isActivePersonaConflict(error) {
   return text.includes('one_active_per_user') || text.includes('user_id');
 }
 
+// How a person follows a Beacon. Coming back from the payment page, they may have paid before Stripe's message about it is here.
+async function followNow(persona, viewerId) {
+  const membership = await getPersonaMembershipForUser(persona.id, viewerId);
+  const found = viewerId && viewerId !== persona.user_id
+    && await require('../services/personaCheckoutReturn').foundOnReturn({ personaId: persona.id, fanUserId: viewerId, membership });
+  return projectMembershipAsLegacyFollow(found ? await getPersonaMembershipForUser(persona.id, viewerId) : membership);
+}
+
 async function personaViewerOptions(persona, viewerId) {
-  const follow = await getPersonaFollow(persona.id, viewerId);
+  const follow = await followNow(persona, viewerId);
   let bridgeLocalProfile = null;
   const bridge = await getBridgeSetting(persona.user_id, persona.id);
   if (bridge?.show_local_on_persona) {
@@ -734,8 +742,13 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
     }
 
     const action = req.body.action;
+    if (action === 'mute' && wasPaidPersonaMembership(membership)) return endedMembershipConflict(res);
     // Refused for good: they are let go all the same, and the row stays with its id.
-    if (['remove', 'decline'].includes(action) && !await endEarlierSubscription(res, membership, userId, 'their')) return null;
+    let earlier = null;
+    if (['remove', 'decline'].includes(action)) {
+      earlier = await endEarlierSubscription(res, membership, userId, 'their');
+      if (!earlier) return null;
+    }
 
     const now = new Date().toISOString();
     let updates = { updated_at: now };
@@ -780,7 +793,7 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
 
     const { error: updErr } = await supabaseAdmin
       .from('PersonaMembership')
-      .update(updates)
+      .update({ ...updates, ...await letGoLevel(earlier, persona.id) })
       .eq('id', membership.id);
     if (updErr) {
       logger.error('personas.me.audience.update_error', { error: updErr.message, userId });
@@ -947,10 +960,14 @@ router.patch('/:id/followers/:followId', verifyToken, validate(ownerFollowerUpda
     if (req.body.status && req.body.status !== existing.status && isPaidPersonaMembership(existing)) {
       return paidMembershipConflict(res);
     }
-    if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status
-      && !await endEarlierSubscription(res, existing, req.user.id, 'their')) return null;
+    if (['pending', 'active', 'muted'].includes(req.body.status) && wasPaidPersonaMembership(existing)) return endedMembershipConflict(res);
+    let earlier = null;
+    if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status) {
+      earlier = await endEarlierSubscription(res, existing, req.user.id, 'their');
+      if (!earlier) return null;
+    }
 
-    const updates = { ...req.body, updated_at: new Date().toISOString() };
+    const updates = { ...req.body, updated_at: new Date().toISOString(), ...await letGoLevel(earlier, persona.id) };
     if (updates.status === 'active' && existing.status !== 'active') {
       updates.approved_by_user_id = req.user.id;
       updates.approved_at = new Date().toISOString();
@@ -1188,6 +1205,22 @@ function isPaidPersonaMembership(membership) {
   return rank > 1 || (rank !== 1 && Boolean(membership.stripe_subscription_id));
 }
 
+// An ended one that was paid for keeps its level on the row. Made active or muted again by the creator, it would give that level for nothing.
+function wasPaidPersonaMembership(membership) {
+  return ['expired', 'canceled', 'removed'].includes(membership.status) && isPaidPersonaMembership({ ...membership, status: 'active' });
+}
+
+function endedMembershipConflict(res) {
+  return res.status(409).json({ code: 'membership_ended', error: 'This membership has ended. Only they can start it again.' });
+}
+
+function blockActive(res) {
+  return res.status(403).json({
+    code: 'persona_block_active',
+    error: 'This profile cannot accept a new membership from your account at this time.',
+  });
+}
+
 function paidMembershipConflict(res) {
   return res.status(409).json({
     code: 'paid_membership_managed_by_subscription',
@@ -1205,6 +1238,12 @@ async function endEarlierSubscription(res, membership, creatorId, words = 'your'
     res.status(503).json({ code: 'membership_not_ended', error: `We couldn't end ${words} earlier membership yet. Please try again.` });
     return null;
   }
+}
+
+// Stripe refused to end it, so it may charge once more. They are let go without the paid level, or that charge would bring it back.
+async function letGoLevel(earlier, personaId) {
+  const freeId = earlier === 'refused' ? await getRank1TierId(personaId) : null;
+  return freeId ? { tier_id: freeId } : {};
 }
 
 async function getAudienceIdentityForHandshake(req, res, {
@@ -1368,12 +1407,7 @@ router.post('/:id/follow', verifyToken, personaFollowLimiter, async (req, res) =
     // Persona-level block check (audience-profile §9). The fan-facing
     // copy is intentionally vague-but-truthful: the personal-side
     // relationship that drove the block must not leak.
-    if (await isViewerBlockedFromPersona(persona.id, req.user.id)) {
-      return res.status(403).json({
-        code: 'persona_block_active',
-        error: 'This profile cannot accept a new membership from your account at this time.',
-      });
-    }
+    if (await isViewerBlockedFromPersona(persona.id, req.user.id)) return blockActive(res);
 
     const handshakeMode = req.body && Object.prototype.hasOwnProperty.call(req.body, 'acknowledged_platform_trust');
 
@@ -1565,7 +1599,7 @@ async function handlePrivacyHandshake(req, res, persona) {
     let stripeError = null;
     try {
       const session = await require('../services/personaPaymentsService')
-        .createCheckoutSession({
+        .openCheckout({
           persona,
           tier,
           fanUserId: req.user.id,
@@ -1576,8 +1610,32 @@ async function handlePrivacyHandshake(req, res, persona) {
             fan_avatar_url: fanSnapshot.fan_avatar_url,
           },
         });
+      // They had paid already, and are a member as of now: the answer every app shows as done.
+      if (session.member) {
+        const now = await getPersonaMembershipForUser(persona.id, req.user.id);
+        const follow = projectMembershipAsLegacyFollow(now);
+        return res.status(200).json({
+          follow,
+          status: now?.status,
+          membership: {
+            id: now?.id,
+            audience_identity_id: now?.audience_identity_id,
+            fan_handle: now?.fan_handle,
+            tier_id: now?.tier_id,
+            status: now?.status,
+          },
+        });
+      }
       subscribeUrl = session.url;
     } catch (err) {
+      if (err.code === 'persona_block_active') return blockActive(res);
+      if (err.code === 'checkout_unclear') {
+        // 424 and not a 5xx: the iPhone app shows its own words for those, and these matter.
+        return res.status(424).json({
+          code: 'checkout_unclear',
+          error: 'We couldn\'t check if you already paid. Wait a few minutes and try again.',
+        });
+      }
       stripeError = err.message || 'checkout_failed';
       logger.warn('persona_membership.checkout_session_error', {
         personaId: persona.id, tierRank, error: stripeError,
@@ -1742,7 +1800,7 @@ router.delete('/:id/follow', verifyToken, personaFollowLimiter, async (req, res)
     const existing = projectMembershipAsLegacyFollow(existingMembership);
     const rows = supabaseAdmin.from('PersonaMembership');
     const { error: deleteError } = await (earlier === 'refused'
-      ? rows.update({ status: 'removed', updated_at: new Date().toISOString() })
+      ? rows.update({ status: 'removed', updated_at: new Date().toISOString(), ...await letGoLevel(earlier, persona.id) })
       : rows.delete()).eq('id', existingMembership.id);
 
     if (deleteError) {
@@ -1831,7 +1889,7 @@ router.get('/:id/follow/status', verifyToken, async (req, res) => {
   try {
     const persona = await getPersonaById(req.params.id);
     if (!persona) return res.status(404).json({ error: 'Beacon not found' });
-    const follow = await getPersonaFollow(persona.id, req.user.id);
+    const follow = await followNow(persona, req.user.id);
     res.json({
       following: follow?.status === 'active',
       status: follow?.status || 'none',

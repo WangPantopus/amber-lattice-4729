@@ -120,6 +120,9 @@ function more(day, rows, homes = here(day, rows)) {
 /** The most homes that still fit, or null where the day counts homes alone. */
 const leftOn = (day, rows) => (kept(day) ? mixes.mostOf(more(day, rows)) : null);
 
+/** Whether this home fits beside these, by the mixes worked out for the day just now. Where there are none, homes are counted alone (./places.js). */
+const beside = (mixed, day, homes, home) => !mixed || mixes.fits(countOf(mixed.kinds, here(day, [...homes, home])), mixed.fit);
+
 /** Which of these homes, one after the other, fit on a day that mixes lengths beside those that reserved: a Set of ids. */
 function fitting(day, rows, homes) {
   const { kinds, fit } = kept(day);
@@ -244,4 +247,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, beside, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

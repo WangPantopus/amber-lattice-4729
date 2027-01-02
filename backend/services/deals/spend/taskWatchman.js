@@ -11,6 +11,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const { getStripeClient } = require('../../../stripe/getStripeClient');
 const { createNotification } = require('../../notificationService');
+const { withJobLock } = require('../../../jobs/jobLock');
 
 const { assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, conflict, providerId } = require('../../../stripe/gigPaymentProof');
 const stripe = getStripeClient();
@@ -190,7 +191,8 @@ async function mark(attempt, what, more) {
   if (error) throw new Error(`mark_task_hold: ${error.message}`);
   return data;
 }
-const tell = (userId, gigId, { key, title, body }) => createNotification({ userId, type: 'gig_ending', title, body, icon: 'ℹ️', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key });
+/** Once by its key, however often it is asked for. One that couldn't be saved is an error: nothing is settled before it is, and it is tried again. */
+const tell = (userId, gigId, { key, title, body }) => createNotification({ userId, type: 'gig_ending', title, body, icon: 'ℹ️', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key, orThrow: true });
 
 // A processor listing can lead us to a booking. It cannot identify the card
 // to release or the people to notify on its own.
@@ -280,6 +282,18 @@ async function settle(attempt, gig, payment) {
   const proof = await bookingOf(attempt.id, payment, intent);
   if (!proof || proof.gig.payment_id !== gig.payment_id || proof.gig.status !== gig.status
       || proof.gig.started_at !== gig.started_at || proof.gig.accepted_by !== gig.accepted_by) return 'person';
+  // Once it was booked, whatever became of it: a look that was stopped on the way is gone on with, and says the same.
+  const wasBooked = Number.isFinite(when(attempt, 'booked'));
+  const sayUndone = async () => {
+    // Reopening the bid already records the helper’s notice in finish_gig_stop. Only the poster needs an explanation here.
+    await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I held ${money} on your card${wasBooked ? ` and booked ${attempt.terms_snapshot.helper_name}` : ''} in a way you hadn’t allowed. It’s undone, and you aren’t charged. I’ve stopped booking by myself.` });
+    return 'undone';
+  };
+  const ours = await rows(supabaseAdmin.from('GigStopRequest').select('state').eq('payment_id', payment.id).eq('rollback_mode', 'payment_setup_aborted'), 'The undoing');
+  // Undone by a look that ended before it could say so.
+  if (ours.some((one) => one.state === 'completed') && payment.payment_status === 'canceled' && intent.status === 'canceled') return sayUndone();
+  // Begun by one, and finished by gigStopService: until then it is neither booked nor undone.
+  if (ours.some((one) => one.state === 'pending')) throw new Error('Its hold isn’t let go yet');
   const booked = gig.payment_id === payment.id;
   if (booked && (gig.accepted_by !== helper || proof.acceptance.state !== 'accepted'
       || proof.acceptance.payment_id !== payment.id || !['assigned', 'in_progress', 'completed'].includes(gig.status))) return 'person';
@@ -304,9 +318,7 @@ async function settle(attempt, gig, payment) {
   if (final.status !== 'canceled' || ended?.payment_status !== 'canceled' || !after
       || after.gig.payment_id || after.gig.started_at || after.gig.status !== 'open'
       || (!booked && after.acceptance.state !== 'canceled')) return 'person';
-  // Reopening the bid already records the helper’s notice in finish_gig_stop. Only the poster needs an explanation here.
-  await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I held ${money} on your card${booked ? ` and booked ${attempt.terms_snapshot.helper_name}` : ''} in a way you hadn’t allowed. It’s undone, and you aren’t charged. I’ve stopped booking by myself.` });
-  return 'undone';
+  return sayUndone();
 }
 async function undo(gig, attempt, payment) {
   const stops = require('../../gigStopService');
@@ -346,8 +358,12 @@ async function check(given, now = Date.now()) {
   await finish((await rows(read().eq('id', attempt.id), 'The booking'))[0]);
   return 'stopped';
 }
-async function finish(attempt) {
-  if (attempt.events.some((one) => ['undone', 'person'].includes(one.did))) return;
+const isFinished = (attempt) => attempt.events.some((one) => ['undone', 'person'].includes(one.did));
+/** One look at a time: a second one would take what the first is in the middle of for something that a person must settle. Whoever finds it taken leaves it, and `settleStops` asks again. */
+const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock(`task-hold-stop:${attempt.id}`, 120, () => finishAlone(attempt.id)));
+async function finishAlone(attemptId) {
+  const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
+  if (isFinished(attempt)) return;
   const { payment, gig, skip } = await judge(attempt, Date.now());
   if (skip) return;
   let outcome;
@@ -361,7 +377,9 @@ async function finish(attempt) {
 /** Right after a booking. */
 async function look(attemptId) {
   const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
-  return attempt ? check(attempt) : 'fine';
+  if (!attempt) return 'fine';
+  // (Known: another look stopped it a moment ago. Nobody hears that it is booked either.)
+  return await check(attempt) === 'fine' ? 'fine' : 'stopped';
 }
 /** Those that it stopped for, until each is undone or with a person: every two minutes. And one that was booked while the server stopped right before the first look. */
 async function settleStops(now = Date.now()) {
