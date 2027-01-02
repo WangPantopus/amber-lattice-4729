@@ -23,7 +23,8 @@ interface FinishedGig extends VisitReceipt {
 
 export default function GigBusinessPrompts({ gig, isOwner, isWorker }: { gig: FinishedGig; isOwner: boolean; isWorker: boolean }) {
   if (isWorker) return <HelperPageCard gig={gig} />;
-  if (isOwner && gig.acceptedBy && gig.acceptedBy.type !== 'business') return (
+  // Their own yes to the work comes first: before it, this card would ask whether they loved it.
+  if (isOwner && gig.owner_confirmed_at && gig.acceptedBy && gig.acceptedBy.type !== 'business') return (
     <>
       <InviteHelperCard name={gig.acceptedBy.displayName || ''} />
       {launchFeatures.openGigs && <RepeatVisitPreview receipt={gig} />}
