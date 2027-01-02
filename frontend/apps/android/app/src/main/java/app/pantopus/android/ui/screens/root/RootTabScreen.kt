@@ -4035,6 +4035,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.navigate(ChildRoutes.SETTINGS_PAYMENTS)
                 DeepLinkRouter.consume()
             }
+            DeepLinkRouter.Destination.AccountSettings -> {
+                navController.navigate(ChildRoutes.MENU)
+                DeepLinkRouter.consume()
+            }
             DeepLinkRouter.Destination.SecurityDevices -> {
                 navController.navigate(ChildRoutes.MENU)
                 navController.navigate(ChildRoutes.SETTINGS_DEVICES)

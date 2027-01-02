@@ -172,6 +172,8 @@ final class DeepLinkRouter {
         /// Consumed by the active tab's deep-link router which pushes
         /// `.menu` then forwards into the Payments stack route.
         case paymentsSettings
+        /// `/app/profile/settings`, the website's address of Settings, from a notification.
+        case accountSettings
         /// `pantopus://settings/security` — Settings → Devices & sessions,
         /// where security notices ("New sign-in on …") send people. Also
         /// reached from `https://pantopus.com/app/settings/security`, the
@@ -1021,9 +1023,11 @@ final class DeepLinkRouter {
             )
         case "profile":
             // `?tab=receipt` is the monthly-receipt push; `schedule/bookings/:id`
-            // is the booking lifecycle notification link. A bare
+            // is the booking lifecycle notification link; `settings` is the
+            // website's address of Settings. A bare
             // `pantopus://profile` falls through to `.unknown`.
             if tabQuery?.lowercased() == "receipt" { return .monthlyReceipt }
+            if segments.count == 2, segments[1] == "settings" { return .accountSettings }
             if segments.count == 4, segments[1] == "schedule", segments[2] == "bookings",
                UUID(uuidString: segments[3]) != nil {
                 return .bookingDetail(bookingId: segments[3].lowercased(), owner: .personal)

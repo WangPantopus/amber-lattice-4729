@@ -2216,6 +2216,9 @@ public struct HubTabRoot: View {
         case .paymentsSettings:
             path.append(.paymentsSettings)
             _ = router.consume()
+        case .accountSettings:
+            path.append(.menu)
+            _ = router.consume()
         case .securityDevices:
             path.append(.securityDevices)
             _ = router.consume()
@@ -4821,6 +4824,8 @@ public struct HubTabRoot: View {
             SettingsView(
                 initialRoute: page,
                 onClose: { Task { @MainActor in pop() } },
+                // "Delete account" found by a search: money in the wallet has to come out first.
+                onOpenWallet: { Task { @MainActor in push(.wallet) } },
                 onSignedOut: { Task { @MainActor in pop() } }
             )
         case .walletActivityList:
