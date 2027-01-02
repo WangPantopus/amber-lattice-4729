@@ -292,6 +292,8 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptPart var netCents: Int?
     @Kept var included: [String]
     @Kept var canMessage: Bool
+    /// Why no extra work can be proposed here just now, for whoever may set prices.
+    @KeptPart var extraNotNowText: String?
 
     var id: String {
         home.id
@@ -308,6 +310,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         case photoOut = "photo_out"
         case netCents = "net_cents"
         case canMessage = "can_message"
+        case extraNotNowText = "extra_not_now_text"
     }
 
     init(from decoder: any Decoder) throws {
@@ -323,6 +326,7 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
         _included = try container.decode(Kept<[String]>.self, forKey: .included)
         _canMessage = try container.decode(Kept<Bool>.self, forKey: .canMessage)
+        _extraNotNowText = try container.decode(KeptPart<String>.self, forKey: .extraNotNowText)
     }
 }
 
