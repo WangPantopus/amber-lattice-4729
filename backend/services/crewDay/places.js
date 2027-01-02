@@ -46,8 +46,8 @@ const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
 
-/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. */
-async function calendarOf(day, { calendars = true } = {}) {
+/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. `within`: other hours than the day's. */
+async function calendarOf(day, { calendars = true, within = day } = {}) {
   if (!RULES.calendar) return { jobs: [], zone: null };
   const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
   const team = new Set((day.assigned_user_ids || []).map(String));
@@ -55,12 +55,17 @@ async function calendarOf(day, { calendars = true } = {}) {
   const others = require('./calendars').others(day, jobs).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && (!job.calendar || calendars));
   // The day of a team goes by what takes that team, its people or its equipment (./teams.js).
   const its = ofTeam(day) ? await teams().only(day, others) : others.filter((job) => !apart(job));
-  return { jobs: its.filter((job) => job.start < rules.hhmm(day.window_end) && job.end > rules.hhmm(day.window_start)), zone: timezone === main ? null : timezone };
+  return { jobs: its.filter((job) => job.start < rules.hhmm(within.window_end) && job.end > rules.hhmm(within.window_start)), zone: timezone === main ? null : timezone };
 }
 const inside = (jobs) => jobs.filter((job) => !job.calendar);
 // What days kept of such calendars before: the id and the hours among `known`, the name and the hours among `jobs`.
 const isOutside = { known: (key) => String(key).startsWith('calendar:'), jobs: (job) => /^Busy in .+'s calendar$/.test(String(job?.what)) };
 const jobsOf = async (day) => (await calendarOf(day)).jobs;
+/** When somebody of this day is busy in a calendar outside Pantopus between these hours, as [{ start, end }]: never whose it is. Throws when that can't be read. */
+async function outsideTimes(day, within) {
+  if (!require('./calendars').on()) return [];
+  return (await calendarOf(day, { within })).jobs.filter((job) => job.calendar).map(({ start, end }) => ({ start, end }));
+}
 
 /** One list of spans without overlaps, in order. */
 function together(spans) {
@@ -97,13 +102,16 @@ function onlyFit(fits, minutes, kept, jobs, none = 'No home') {
 const because = (jobs) => (jobs.length ? ` Also on your calendar: ${jobs.map((job) => `${job.what}, ${rules.formatWindow(job.start, job.end)}`).join('; ')}.` : '');
 const seen = (jobs) => jobs.slice(0, 5).map(({ what, start, end }) => ({ what, start, end }));
 
-/** Before a day opens. What it remembers of the calendar. */
-async function atOpening(day, { asSent = false } = {}) {
+/** For staff who approve a day: whose calendar it is and when they are busy is the crew's alone. */
+const crewIsBusy = () => new CrewDayError(409, 'CREW_BUSY', 'Somebody on this crew is busy during part of this day, so it can\'t open as it is. Decline it with a note that asks the crew to check its calendar and change the day.');
+/** Before a day opens. What it remembers of the calendar. `reviewed`: staff open it, for the crew. */
+async function atOpening(day, { asSent = false, reviewed = false } = {}) {
   const every = inPilot(day.business_user_id) || ofTeam(day);
   if (!day.minutes_per_home) {
     if (every && !asSent) mustSayMinutes(day);
     // Without minutes nothing can be counted beside a calendar outside Pantopus, and the form no longer writes its hours down (./days.js, jobsOn).
     const outside = asSent || !require('./calendars').on() ? [] : (await jobsOf(day)).filter((job) => job.calendar);
+    if (outside.length && reviewed) throw crewIsBusy();
     if (outside.length) mustSayMinutes(day, because(outside));
     return {};
   }
@@ -114,6 +122,7 @@ async function atOpening(day, { asSent = false } = {}) {
   if (!jobs.length && !every) return { places: { known: inside(all).flatMap(keysOf), ...zone, ...withMixes((await mixed(day, [])).mixes) } };
   const { mixes: kept, fits } = await mixed(day, jobs);
   // An offer that a home chose already: it opens with what it said, and the number goes down by itself.
+  if (day.capacity > fits && !asSent && reviewed && jobs.some((job) => job.calendar)) throw crewIsBusy();
   if (day.capacity > fits && !asSent) throw new CrewDayError(422, 'VALIDATION', onlyFit(fits, day.minutes_per_home, kept, jobs), { field: 'capacity' });
   return { places: { known: every ? [] : inside(all).flatMap(keysOf), ...zone, ...withMixes(kept) } };
 }
@@ -281,4 +290,4 @@ async function view(day) {
 /** Whether a calendar's end keeps this day's number until the crew sets it again. */
 const isHeld = (day) => Boolean(nowOf(day).most);
 
-module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };
+module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };

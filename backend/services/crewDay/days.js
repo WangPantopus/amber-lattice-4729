@@ -486,7 +486,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   await require('./oneRoute').mustBeFree(day);
   // Staff who only looked at the documents say nothing about anybody's calendar: the crew did when it sent the day.
   if (!reviewed) await calendars.mustRead(day, { checked, userId });
-  const calendar = await places.atOpening(day, { asSent });
+  const calendar = await places.atOpening(day, { asSent, reviewed });
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
