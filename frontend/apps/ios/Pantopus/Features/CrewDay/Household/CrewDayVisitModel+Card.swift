@@ -177,9 +177,16 @@ extension CrewDayVisitModel {
     /// A hold's card without a number leaves a mark on the device first, which goes with its answer.
     private func sendCard(_ tap: Endpoint, for shown: CrewDayVisitDTO, isPlainHold: Bool) async throws -> CrewDayVisitAnswer {
         if isPlainHold { CrewDayUnsure.keepPlainCard(for: shown) }
-        let answer: CrewDayVisitAnswer = try await APIClient.shared.request(tap, expectedSessionGeneration: identity.session)
-        if isPlainHold { CrewDayUnsure.forgetPlainCard(for: shown.id) }
-        return answer
+        do {
+            let answer: CrewDayVisitAnswer = try await APIClient.shared.request(tap, expectedSessionGeneration: identity.session)
+            if isPlainHold { CrewDayUnsure.forgetPlainCard(for: shown.id) }
+            return answer
+        } catch {
+            // A clear no is an answer too.
+            let isNo = CrewDayErrors.code(error) != nil && !CrewDayErrors.leavesOpen(error) && !CrewDayErrors.isBusy(error)
+            if isPlainHold, isNo { CrewDayUnsure.forgetPlainCard(for: shown.id) }
+            throw error
+        }
     }
 
     /// The home chose another card instead of finishing the one before: that one's note goes first.
@@ -190,14 +197,21 @@ extension CrewDayVisitModel {
     private func readyToChangeCard(_ yes: CrewDayYes?) async -> Bool {
         guard let shown = visit, canReviewCard(shown) else { return false }
         if card.sentPlain || CrewDayUnsure.hasPlainCard(for: id) || pending?.leavesOtherCard == true {
-            return await readBeforeAnother(yes, shown)
+            guard await readBeforeAnother(yes, shown) else { return false }
         }
         guard card.needsTypedReview else { return true }
-        guard card.isChosen, let yes, CrewDayYes(shown.yes?.card) == yes else {
+        guard let now = visit, card.isChosen, let yes, CrewDayYes(now.yes?.card) == yes else {
             closeCardReview()
             return false
         }
-        return await reviewTypedEntry(from: shown)
+        return await reviewTypedEntry(from: now)
+    }
+
+    /// No other tap came between: only the refused one, or one that leaves the home another card.
+    private func isAlone(_ mark: CrewDayUnsure?) -> Bool {
+        let kept = CrewDayUnsure.kept(for: id)
+        if let mark { return pending == nil && noted == mark && kept == mark }
+        return noted == nil && pending?.leavesOtherCard ?? true && kept?.leavesOtherCard ?? true
     }
 
     /// An earlier card may have gone through without a word. The visit is read first, and a yes to what stood there before never
@@ -261,7 +275,7 @@ extension CrewDayVisitModel {
     /// Keep the old number under way throughout the first read so no other page can settle it meanwhile.
     private func reviewTypedEntry(from shown: CrewDayVisitDTO, after mark: CrewDayUnsure? = nil) async -> Bool {
         guard !cardTerms.isReading, sheet == .card, identity.isCurrent, shown.id == id,
-              visit == shown, pending == nil, noted == mark, CrewDayUnsure.kept(for: id) == mark else { return false }
+              visit == shown, isAlone(mark) else { return false }
         let opened = card.opening
         let away = CrewDayAway.count()
         turn += 1
@@ -279,8 +293,7 @@ extension CrewDayVisitModel {
             fresh = nil
         }
         guard identity.isCurrent, turn == asked, sheet == .card, card.opening == opened, visit == shown else { return false }
-        guard !Task.isCancelled, away == CrewDayAway.count(), pending == nil, noted == mark, CrewDayUnsure.kept(for: id) == mark,
-              let fresh, fresh.stillOffersTypedEntry(after: shown) else {
+        guard !Task.isCancelled, away == CrewDayAway.count(), isAlone(mark), let fresh, fresh.stillOffersTypedEntry(after: shown) else {
             if mark == nil {
                 closeCardReview()
                 if let fresh { show(fresh) }

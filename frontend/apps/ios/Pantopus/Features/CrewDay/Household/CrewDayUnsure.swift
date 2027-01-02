@@ -136,6 +136,11 @@ struct CrewDayUnsure: Codable, Equatable {
         isApproval && !isNumbered && card != nil && key != "approve_extra" && isHeard
     }
 
+    /// A payment of finished work that went out without a number: only the server's word on the visit ends it.
+    var isPlainPay: Bool {
+        !isNumbered && !isApproval && (key == "pay" || key == "card")
+    }
+
     /// Nothing of the visit's price is taken by it: the card is held, for a date too.
     var isHold: Bool {
         ["hold", "approve_extra", "yes", "dates", "instead"].contains(key)
@@ -196,8 +201,8 @@ struct CrewDayUnsure: Codable, Equatable {
         case "yes", "dates", "instead":
             "We didn't hear back, so we can't say yet whether your visit has its new date. \(please)"
         default:
-            isNumbered || isApproval ? "We didn't hear back, so we can't say yet whether you paid. \(please)"
-                : "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment."
+            isPlainPay ? "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment."
+                : "We didn't hear back, so we can't say yet whether you paid. \(please)"
         }
     }
 

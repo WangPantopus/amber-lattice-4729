@@ -190,8 +190,8 @@ struct CrewDayVisitView: View {
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s4) {
             CrewDayUnsurePanel(model: model)
-            // The server's card still asks for the very payment that nobody knows of.
-            if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+            // The server's card still asks for the very payment that nobody knows of, unless it says that it is being checked.
+            if model.unsure == nil || visit.status != "payment_failed" || visit.state.tone == "info" { state(visit) }
             if model.sheet == nil, saysProblemAtTop(visit) { CrewDayProblemNote(text: model.problem) }
         }
         .id(Self.top).crewDaySection(.leading, 0)

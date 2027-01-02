@@ -203,6 +203,8 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
     @KeptPart var firstPayment: CrewDayFirstPaymentDTO?
     /// True only where it is certain that no payment of this visit is open. Anything else means: not known.
     @KeptPart var noPaymentOpen: Bool?
+    /// True only where the bank itself says that this very payment still waits for the home's approval.
+    @KeptPart var paymentNeedsApproval: Bool?
     /// What a card may be asked now, for each way that is offered.
     @KeptPart var yes: CrewDayYesDTO?
     /// The taps that take a number, each by the last part of its address. Nil from a server that knows of none.
@@ -244,6 +246,7 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         case extraLast = "extra_last"
         case firstPayment = "first_payment"
         case noPaymentOpen = "no_payment_open"
+        case paymentNeedsApproval = "payment_needs_approval"
         case paidRoutes = "paid_routes"
         case addressShared = "address_shared"
         case canShareAddress = "can_share_address"

@@ -104,7 +104,7 @@ extension CrewDayVisitModel {
 
     /// The bank's page is back. The visit is read first: its word is about one card and one hold, and never goes out for another.
     /// Its tap may have been settled meanwhile, where somebody checked again on another page. A yes of the bank still has to reach
-    /// the server then, under a number of its own. Never for another person, and never past another tap.
+    /// the server then, but only on a new press beside the sum. Never for another person, and never past another tap.
     func passOn(_ mark: CrewDayUnsure, _ check: Endpoint) async throws -> Endpoint {
         guard mark.isMine else { throw CrewDayNotStarted.overtaken }
         let isRead = await readAgain()
@@ -118,11 +118,15 @@ extension CrewDayVisitModel {
         }
         if stands { return check }
         guard card.bankSaidYes else { throw CrewDayNotStarted.overtaken }
-        // Gone from this device says nothing of why. Another word goes out only where the server closed this very number.
+        // Gone from this device says nothing of why. It may be finished only where the server closed this very number.
         if mark.isNumbered, await !serverClosed(mark) { throw CrewDayNotStarted.overtaken }
-        let next = try noted(mark.key, CrewDayEndpoints.cardCheck(visit: id, shown: visit.yes?.card?.shown), isApproval: true)
-        if let noted { bankAnswered(noted) }
-        return next
+        var mark = mark
+        mark.bankSaidYes = true
+        guard mark.keep(for: id) else { throw CrewDayNotStarted.another }
+        noted = nil
+        (pending, pendingWords, asksOnceMore) = (mark, mark.onceMoreWords, mark.id)
+        // Nothing is sent, and the page says it with the sum and "Finish".
+        throw CrewDayNotStarted.heard
     }
 
     /// Nothing is left to wait for: this tap's note goes, here and on the device. Any other one stays.
@@ -266,13 +270,18 @@ extension CrewDayVisitModel {
         let isPaid = ["paid", "refunded"].contains(visit.status)
         // The hold that the bank approved is there, or the visit has another card: nothing is left to finish.
         let isSettled = (mark.leavesOtherCard || (mark.finishes && mark.key == "hold")) && mark.canTell(visit) && !mark.isAbout(visit)
-        if !mark.isNumbered, visit.noPaymentOpen == true {
-            // That it still asks for the payment says nothing. Only this does.
+        if mark.waitsForPage || isPaid || isSettled { return answered(mark) }
+        guard !mark.isNumbered else { return }
+        if visit.noPaymentOpen == true {
             answered(mark)
-            if !mark.isHold { problem = "That payment didn't go through. You can try again." }
-            return
+            if mark.isPlainPay { problem = "That payment didn't go through. You can try again." }
+        } else if mark.isPlainPay, visit.status == "payment_failed" {
+            // That the visit asks for the payment says nothing of this tap. Where the bank wants the home's approval, the same tap
+            // finishes it: the server looks for the bank's yes first.
+            if visit.paymentNeedsApproval == true, visit.payBeside("pay") != nil { answered(mark) }
+        } else if !mark.isOffered(by: visit) {
+            answered(mark)
         }
-        if mark.waitsForPage || isPaid || isSettled || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
     /// Asks what became of a noted tap, once for each read of the visit and without a word, also where the page offers no payment
@@ -427,7 +436,7 @@ extension CrewDayVisitModel {
             stepped += 1
         } else {
             // One that has ended says so itself (`CrewDayUnsure.words`).
-            let saysItself = attempt?.known == true || (!mark.isNumbered && !mark.isHold)
+            let saysItself = attempt?.known == true || mark.isPlainPay
             let unknown = saysItself ? nil : "We still don't know. \(mark.please) Check again in a few minutes."
             pendingWords = attempt?.text ?? unknown
         }
