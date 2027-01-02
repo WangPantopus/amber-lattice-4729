@@ -233,7 +233,7 @@ async function runningLate(day, rows, { userId, minutes, date, press = null }) {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
     let missed = 0;
-    for (const row of rows.filter((b) => !since || Date.parse(b.created_at) <= since)) {
+    for (const row of rows.filter((b) => !since || Date.parse(b.quote_accepted_at || b.created_at) <= since)) {
       for (let left = 4; left > 0; left -= 1) {
         /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
         const b = left === 4 ? row : await bookings().loadBooking(row.id);
