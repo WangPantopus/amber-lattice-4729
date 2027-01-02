@@ -32,7 +32,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
-import type { BookingActions, BookingDetail } from "@pantopus/types";
+import type { BookingActions, BookingDetail, BookingMoney } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
@@ -255,22 +255,38 @@ export default function BookingDetailPage() {
   const collect = async () => {
     if (!detail || detail.participant || !detail.money) return;
     setMenuOpen(false);
-    const ok = await confirmStore.open({
-      title: `Collect ${detail.money.balance_text}?`,
-      description: `${detail.booking.invitee_name || "The customer"} gets a bill to pay by card.`,
-      confirmLabel: "Send the bill",
-      cancelLabel: "Not yet",
-    });
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner);
-      collectId.current = null;
-      toast.success("Bill sent.");
-      refetch();
-    } catch (err) {
-      toast.error(decodeError(err).message);
-      setBusy(false);
+    let money = detail.money;
+    let changed = false;
+    // Only the sum they said yes to is billed: when it changed meanwhile, they are asked again with the new one.
+    for (;;) {
+      const bill = `${detail.booking.invitee_name || "The customer"} gets a bill to pay by card.`;
+      const ok = await confirmStore.open({
+        title: `Collect ${money.balance_text}?`,
+        description: changed ? `What’s left to pay just changed. Nothing was sent yet. ${bill}` : bill,
+        confirmLabel: "Send the bill",
+        cancelLabel: "Not yet",
+      });
+      if (!ok) {
+        if (changed) refetch();
+        return;
+      }
+      setBusy(true);
+      try {
+        await api.scheduling.collectBookingBalance(id, (collectId.current ??= requestId()), owner, money.balance_cents);
+        collectId.current = null;
+        toast.success("Bill sent.");
+        refetch();
+        return;
+      } catch (err) {
+        const now = (err as { data?: { error?: string; money?: BookingMoney } } | null)?.data;
+        setBusy(false);
+        if (now?.error !== "BALANCE_CHANGED" || !now.money) {
+          toast.error(decodeError(err).message);
+          return;
+        }
+        money = now.money;
+        changed = true;
+      }
     }
   };
 
