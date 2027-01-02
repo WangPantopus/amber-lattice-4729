@@ -1401,6 +1401,8 @@ async function stateAfterWonDispute(payment) {
       && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
     return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
   }
+  // An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share).
+  if (payment.sold_type === 'catalog_order' && payment.amount_to_payee === 0 && payment.transfer_completed_at) return PAYMENT_STATES.TRANSFERRED;
   if (payment.stripe_transfer_id
     || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
     return PAYMENT_STATES.TRANSFERRED;

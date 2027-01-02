@@ -14,6 +14,7 @@ import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/Line
 import { copyWithWord } from './copyWithWord';
 import PayoutsFirst from './PayoutsFirst';
 import RecipientPicker, { RecipientAvatar } from './RecipientPicker';
+import VerifiedFirst from './VerifiedFirst';
 
 /** What the form opens with. */
 export interface InvoiceStart {
@@ -81,6 +82,8 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   // Before anything is filled in (money loop, step 2): a business whose Stripe sign-up isn't finished can't take a
   // payment, so the form says "Set up payouts first" and the way there instead of fields the server would refuse.
   const payoutsMissing = Boolean(hub && !hub.payouts_ready);
+  // A payment link goes out only from a verified business with a published page; an invoice doesn't wait for that.
+  const unverified = mode === 'link' && hub?.verified_published === false;
   // What the customer pays, what Pantopus keeps and why, the card fee, what the business gets and when: the server's
   // quote for the draft, asked again as it changes (never added up here).
   const [preview, setPreview] = useState<{ key: string; quote?: api.money.SendQuote; error?: string } | null>(null);
@@ -91,7 +94,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   const sendQuote = current?.quote;
   useEffect(() => {
     setPreview(null);
-    if (!hub || payoutsMissing) return;
+    if (!hub || payoutsMissing || unverified) return;
     const [kind, recipientId, items, tax] = JSON.parse(draftKey) as [string, string | null, { description: string; amount: string; quantity: string }[], string];
     const lines: InvoiceLineItem[] = [];
     for (const item of items) {
@@ -119,7 +122,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
       });
     }, 300);
     return () => { live = false; clearTimeout(timer); };
-  }, [hub, payoutsMissing, businessId, draftKey, bookingId, retry]);
+  }, [hub, payoutsMissing, unverified, businessId, draftKey, bookingId, retry]);
 
   const needsBalance = Boolean(bookingId && (!sendQuote?.payouts_ready || !linksAvailable));
   const handleCreate = async () => {
@@ -230,7 +233,9 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
               ))}
             </div>
           )}
-          {mode === 'link' ? (
+          {unverified ? (
+            <div className="p-3 text-center" data-testid="invoice-verified-first"><VerifiedFirst businessId={businessId} /></div>
+          ) : mode === 'link' ? (
             <div className="space-y-3">
               <div>
                 <label htmlFor="link-label" className="text-xs text-app-text-secondary mb-1 block">Who it&apos;s for (only your team sees this)</label>
@@ -264,6 +269,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
           </div>
           )}
 
+          {!unverified && (<>
           <div>
             <label className="text-xs text-app-text-secondary mb-1 block">Line Items</label>
             <LineItemRows lines={lineItems} onChange={setLineItems} idPrefix="invoice" />
@@ -317,14 +323,15 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
             <textarea value={memo} onChange={e => setMemo(e.target.value)} placeholder="Note to recipient..." rows={3}
               className="w-full text-sm px-3 py-2 border border-app-border rounded-lg bg-app-surface text-app-text placeholder:text-app-text-muted focus:outline-none focus:ring-1 focus:ring-violet-500 resize-none" />
           </div>
+          </>)}
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-app-border-subtle">
           <button onClick={leave} disabled={creating} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition disabled:opacity-40">Cancel</button>
-          <button onClick={handleCreate} disabled={creating || needsBalance}
+          {!unverified && <button onClick={handleCreate} disabled={creating || needsBalance}
             className="px-5 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
             {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : mode === 'link' ? 'Make link' : 'Send Invoice'}
-          </button>
+          </button>}
         </div>
         </>)}
       </div>

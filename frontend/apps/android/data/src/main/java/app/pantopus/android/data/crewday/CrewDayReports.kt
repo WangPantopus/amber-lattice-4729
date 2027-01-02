@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -201,6 +202,28 @@ data class CrewDaySentReport(
     val earlier: Boolean = false,
 )
 
+/** Keep named photos and their explanation on the same guarded request as the report. */
+private suspend fun CrewDayCrewRepository.sendReport(
+    report: CrewDayReport,
+    paths: List<String>,
+    holds: () -> Boolean,
+): NetworkResult<CrewDayHomeDto>? {
+    val note = report.proofNote.trim().takeIf { it.isNotEmpty() && report.unshown != null }
+    return whileItHolds(holds) { guard ->
+        reportDone(report.homeId, paths, report.summary, report.capturedAt, guard, report.proof(), note)
+    }
+}
+
+private fun CrewDayReport.received(
+    home: CrewDayHomeDto,
+    paths: List<String>,
+): CrewDaySentReport {
+    val stored = home.photos.map { it.path }
+    val same = stored.toSet() == paths.toSet() && isWhat(home.summary)
+    val mine = stored.isEmpty() || stored.any { it in posted + paths }
+    return CrewDaySentReport(home, another = !mine, earlier = mine && stored.isNotEmpty() && !same)
+}
+
 /**
  * Taken before a read whose answer is to be kept on the phone: whose it was, since which sign-in, and after how many losses of
  * access. An answer that comes late says nothing about somebody else, and one asked before a loss is old as a whole.
@@ -287,8 +310,11 @@ private fun Map<String, CrewDayReport>.beginDraft(
 ): Map<String, CrewDayReport> {
     val kept = get(home.id)?.takeIf { it.accountId == actor }
     if (kept != null) {
-        if (kept.businessId != businessId || kept.dayId != null || dayId == null) return this
-        return this + (home.id to kept.copy(dayId = dayId))
+        if (kept.businessId != businessId) return this
+        // Learn named photos only while writing. A route link by itself never changes the stage.
+        val learns = kept.stage == CrewDayReport.WRITING && home.proofNeeded.isNotEmpty()
+        val proof = if (learns) home.proofNeeded else kept.proofNeeded
+        return this + (home.id to kept.copy(dayId = kept.dayId ?: dayId, proofNeeded = proof))
     }
     val report =
         CrewDayReport(
@@ -302,6 +328,7 @@ private fun Map<String, CrewDayReport>.beginDraft(
             begunAt = System.currentTimeMillis(),
             until = until,
             byCodes = byCodes,
+            proofNeeded = home.proofNeeded,
         )
     return this + (home.id to report)
 }
@@ -810,8 +837,9 @@ class CrewDayReports
         suspend fun addPhoto(
             homeId: String,
             jpeg: ByteArray,
+            key: String? = null,
         ): Boolean {
-            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis())
+            val photo = CrewDayReportPhoto(UUID.randomUUID().toString(), System.currentTimeMillis(), key = key)
             val written =
                 disk.withLock {
                     // Asked for under the lock: after a sign-out there is no report any more, and nothing to write.
@@ -849,13 +877,12 @@ class CrewDayReports
         }
 
         /** Back to writing, unless it is on its way right now. */
-        fun change(homeId: String) {
+        fun change(homeId: String): Job =
             scope.launch {
                 // Waits for a delivery under way: what it sent can't be changed any more.
                 turn(homeId).withLock { all.move(homeId, CrewDayReport.WRITING, account()) }
                 keep(homeId)
             }
-        }
 
         /** Deletes it from this phone. */
         suspend fun discard(homeId: String) {
@@ -1091,8 +1118,7 @@ class CrewDayReports
             val now = all.value[homeId] ?: return Delivery.DONE
             val paths = now.photos.mapNotNull { it.path }
             mark(now.homeId) { it.copy(posted = (it.posted + paths).distinct(), tried = true) }
-            // Writing that took its time too.
-            val done = whileItHolds(holds) { repository.reportDone(now.homeId, paths, now.summary, now.capturedAt, it) }
+            val done = repository.sendReport(now, paths, holds)
             // Held back before anything could leave: nothing is noted as tried. A send that may have left keeps its note.
             if (done == null) {
                 mark(now.homeId) { it.copy(posted = now.posted, tried = now.tried) }
@@ -1101,11 +1127,7 @@ class CrewDayReports
             if (!waiting(now.homeId)) return Delivery.DONE
             return when (done) {
                 is NetworkResult.Success -> {
-                    val stored = done.data.photos.map { it.path }
-                    val same = stored.toSet() == paths.toSet() && now.isWhat(done.data.summary)
-                    val mine = stored.isEmpty() || stored.any { it in now.posted + paths }
-                    val earlier = mine && stored.isNotEmpty() && !same
-                    _sent.update { it + (now.homeId to CrewDaySentReport(done.data, another = !mine, earlier = earlier)) }
+                    _sent.update { it + (now.homeId to now.received(done.data, paths)) }
                     drop(now.homeId)
                     forgetMorning(now.homeId)
                     Delivery.DONE
@@ -1141,7 +1163,7 @@ class CrewDayReports
             val waits = code == null || code in WAIT || code >= SERVER_FAULT
             // Not this person's any more, or the visit moved or was canceled: what was written stays, the kept home goes.
             if (code in GONE || error.crewDayCode == NOT_ON_ROUTE) notTheirs(homeId, error)
-            return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE)
+            return if (waits) Delivery.LATER else refuse(homeId, error.crewDayMessage, closed = code in GONE, code = error.crewDayCode)
         }
 
         private suspend fun notTheirs(
@@ -1158,8 +1180,9 @@ class CrewDayReports
             homeId: String,
             why: String,
             closed: Boolean = false,
+            code: String? = null,
         ): Delivery {
-            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, closed = it.closed || closed) }
+            mark(homeId) { it.copy(stage = CrewDayReport.REFUSED, problem = why, refusedFor = code, closed = it.closed || closed) }
             return Delivery.DONE
         }
 

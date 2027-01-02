@@ -1881,9 +1881,13 @@ private object ChildRoutes {
      *  the owner's gig editor (My Tasks → Edit). */
     const val QUICK_POST_GIG_CATEGORY_KEY = "category"
     const val QUICK_POST_GIG_EDIT_ID_KEY = PostGigV1ViewModel.EDIT_GIG_ID_KEY
+
+    /** Only Insights offers an edit that must stop when an offer or checkout arrives. */
+    const val QUICK_POST_GIG_QUIET_KEY = "quiet"
     const val QUICK_POST_GIG =
         "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY={$QUICK_POST_GIG_CATEGORY_KEY}" +
-            "&$QUICK_POST_GIG_EDIT_ID_KEY={$QUICK_POST_GIG_EDIT_ID_KEY}"
+            "&$QUICK_POST_GIG_EDIT_ID_KEY={$QUICK_POST_GIG_EDIT_ID_KEY}" +
+            "&$QUICK_POST_GIG_QUIET_KEY={$QUICK_POST_GIG_QUIET_KEY}"
 
     /** Nearby map opened from the Gigs feed map-toggle — seeded with the
      *  active category so the same filter applies on the map. */
@@ -2301,7 +2305,12 @@ private object ChildRoutes {
     fun quickPostGig(category: String): String = "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
 
     /** P4 — open the quick-post V1 screen as the owner's gig editor. */
-    fun editGig(gigId: String): String = "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}"
+    fun editGig(
+        gigId: String,
+        quiet: Boolean = false,
+    ): String =
+        "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}" +
+            if (quiet) "&$QUICK_POST_GIG_QUIET_KEY=true" else ""
 
     /** @deprecated Legacy path — resolves to [tasksMap]. */
     fun nearbyMapForGigs(category: String): String = tasksMap(category)
@@ -3048,7 +3057,7 @@ private fun insightRoute(action: InsightActionDto): String? {
         "edit_listing" -> ChildRoutes.editListing(id)
         "new_listing" -> ChildRoutes.COMPOSE_LISTING
         "see_offers" -> if (action.about == "task") ChildRoutes.gigDetail(id) else ChildRoutes.listingOffers(id)
-        "edit_task" -> ChildRoutes.editGig(id)
+        "edit_task" -> id.takeIf { it.isNotBlank() }?.let { ChildRoutes.editGig(it, quiet = true) }
         "new_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key)
         "find_tasks" -> ChildRoutes.GIGS_FEED
         else -> null
@@ -9084,6 +9093,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 nullable = true
                                 defaultValue = null
+                            },
+                            navArgument(ChildRoutes.QUICK_POST_GIG_QUIET_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
                             },
                         ),
                 ) { entry ->

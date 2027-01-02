@@ -32,6 +32,8 @@ const times = require('./taskTimes');
 const permission = require('./taskPermission');
 const { approvedBefore, idlePages } = require('./hold');
 const { autoHireOnOrThrow } = require('../switches');
+const { isPaused } = require('../../ai/pauses');
+const { DEFAULT_TIMEZONE } = require('../../ai/llm');
 
 // As hold.js: whoever began an attempt is done with it by then, or stopped.
 const STALE_MS = 90 * 1000;
@@ -369,12 +371,30 @@ async function recover(attempt, now) {
   if (!ref) { await tellUnknown(attempt); return 'unknown'; }
   return after(await settle(attempt, 'nothing', { ref, why: 'stopped' }));
 }
-/** Stripe hasn't said for a while. Said once: they can't pay anybody by hand meanwhile either. */
+/**
+ * Stripe hasn't said for a while. Said once: they can't pay anybody by hand meanwhile either. Its push waits for the end of their quiet hours and of "Pause all", and one that
+ * couldn't go or be held right now goes with the next round of held pushes (push_deferred_until). The notice stands before the attempt says so: a stop in between tells nobody twice.
+ */
 async function tellUnknown(attempt) {
-  if (!(await note(attempt, 'unknown'))) return;
-  tellPoster(attempt);
+  if (did(attempt, 'unknown')) return;
   const { gig_id: gigId, title } = attempt.terms_snapshot;
-  await standing.notify(attempt.user_id, { title: `Still checking the payment: ${title}`, body: unknownLine(attempt), link: `pantopus://gigs/${gigId}/bids`, key: `task-hold:${attempt.id}:unknown`, ruleId: (await rowOf(attempt))?.id, kind: REFUSED_RUN });
+  const key = `task-hold:${attempt.id}:unknown`;
+  const paused = await isPaused(attempt.user_id);
+  const told = await standing.notify(attempt.user_id, { title: `Still checking the payment: ${title}`, body: unknownLine(attempt), link: `pantopus://gigs/${gigId}/bids`, key, ruleId: (await rowOf(attempt))?.id, kind: REFUSED_RUN,
+    metadata: { task_hold_id: attempt.id, push_deferred_until: new Date().toISOString() }, push: !paused });
+  if (!told) {
+    const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('user_id', attempt.user_id).eq('idempotency_key', key).limit(1);
+    if (error) throw failed('Notice read failed', error);
+    if (!data.length) return; // not stored: the next round tells them
+  }
+  if (await note(attempt, 'unknown')) tellPoster(attempt);
+}
+/** For the push of that notice, when it is due: true once the bank has answered, a later time while they have quiet hours or paused everything, or false: it goes. */
+async function unknownPushDropped({ user_id: userId, metadata }) {
+  const attempt = await readAttempt(metadata.task_hold_id);
+  if (attempt?.dispatch_state !== 'claiming') return true;
+  if (await isPaused(userId)) return new Date(Date.now() + 5 * 60 * 1000);
+  return (await require('../../heldPushes').pushWindow(userId, { fallbackTz: DEFAULT_TIMEZONE })).until || false;
 }
 const unknownLine = (attempt) => `I’ve asked your bank to hold ${words.dollars(attempt.reserved_cents)}, and it hasn’t answered yet. You haven’t been charged, and nobody is booked. I’ll tell you as soon as I know.`;
 
@@ -405,4 +425,4 @@ async function sweep(now = Date.now()) {
   return done;
 }
 
-module.exports = { BOOKED_RUN, REFUSED_RUN, consider, planOf, hoursOf, whyLine, unknownLine, noteRefused, sweep, readAttempt, attempts, readAll, each, did, note, rpc, rowOf, letItGo, failed };
+module.exports = { BOOKED_RUN, REFUSED_RUN, consider, planOf, hoursOf, whyLine, unknownLine, unknownPushDropped, noteRefused, sweep, readAttempt, attempts, readAll, each, did, note, rpc, rowOf, letItGo, failed };

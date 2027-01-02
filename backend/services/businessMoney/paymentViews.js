@@ -64,8 +64,10 @@ function figures(p) {
   const refunded = p.refunded_amount || 0;
   const pantopusFee = full ? 0 : (p.amount_platform_fee || 0);
   const cardFee = businessCardFee(p);
-  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee;
-  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, share };
+  // Sales tax that Pantopus collects and sends in is not the business's.
+  const taxHeld = shared.taxHeld(p);
+  const share = full ? 0 : p.amount_total - refunded - pantopusFee - cardFee - taxHeld;
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, share };
 }
 
 function lines(p) {
@@ -73,7 +75,7 @@ function lines(p) {
   const out = [{ key: 'subtotal', label: 'Subtotal', cents: f.subtotal, text: shared.money(f.subtotal) }];
   if (f.sentFee) out.push({ key: 'fulfillment_fee', label: p.metadata.fulfillment_mode === 'shipping' ? 'Shipping' : 'Delivery', cents: f.sentFee, text: shared.money(f.sentFee) });
   if (f.charges) out.push({ key: 'item_charges', label: 'Big item charges', cents: f.charges, text: shared.money(f.charges) });
-  if (f.tax) out.push({ key: 'tax', label: 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
+  if (f.tax) out.push({ key: 'tax', label: f.taxHeld || p.metadata?.tax_collected_by === 'pantopus' ? 'Sales tax' : 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
   if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
   out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
   if (f.refunded) out.push({ key: 'refunded', label: 'Refunded', cents: -f.refunded, text: `−${shared.money(f.refunded)}` });
@@ -83,6 +85,7 @@ function lines(p) {
     const tipOnly = p.metadata?.card_fee_by !== 'business';
     out.push({ key: 'card_fee', label: tipOnly ? 'Card fee on the tip' : 'Card fee', cents: -f.cardFee, text: `−${shared.money(f.cardFee)}` });
   }
+  if (f.taxHeld) out.push({ key: 'tax_held', label: 'Sales tax Pantopus sends in', cents: -f.taxHeld, text: `−${shared.money(f.taxHeld)}` });
   out.push({ key: 'yours', label: 'Yours', cents: f.share, text: shared.money(f.share) });
   return out;
 }

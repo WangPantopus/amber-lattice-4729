@@ -130,7 +130,7 @@ class CrewDayPhotoTray(
 
     /** They were looked at: now they go up. */
     fun useChecked() =
-        check.use { file ->
+        check.use { file, _ ->
             val picked = CrewDayPicked(UUID.randomUUID().toString(), file)
             put(_photos.value + picked)
             upload(picked)
