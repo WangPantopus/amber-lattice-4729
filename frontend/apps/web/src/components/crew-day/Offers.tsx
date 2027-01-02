@@ -2,7 +2,7 @@
 
 import { ThumbsUp } from 'lucide-react';
 import type { crewDays } from '@pantopus/api';
-import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, aboutPrice, dollars, isEstimate, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, OFFER_ESTIMATE, aboutPrice, dollars, isEstimate, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Offered = crewDays.CrewDayOffered;
 
@@ -40,6 +40,7 @@ export default function Offers({ offers, reasons, waiting = false, closed = fals
             </div>
             <div className="space-y-1">
               <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : offer.price_options.some(isEstimate) ? aboutPrice(from, offer.price_options.length > 1) : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
+              {offer.price_options.some(isEstimate) && <p className="text-sm leading-5 text-app-text-strong">{OFFER_ESTIMATE}</p>}
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
             {reason && <p className="break-words text-sm leading-5 text-app-text">{reason}</p>}
