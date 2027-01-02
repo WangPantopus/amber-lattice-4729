@@ -200,7 +200,7 @@ struct CrewDayReportPanel: View {
         let saidNothing = problem.saysNothing
         CrewDayPanel(title: saidNothing && problem.status != "open" ? "How it ended" : "Your report", identifier: "crewDay.report") {
             if saidNothing, problem.status == "open" {
-                CrewDayWords(text: "You paused the charge. Say what's wrong, so the crew can put it right.")
+                CrewDayWords(text: "Say what's wrong, so the crew can put it right.")
             } else if !saidNothing {
                 Text(problem.kindLabel).scaledFont(14.5, weight: .semibold).foregroundStyle(Theme.Color.appText)
                 if let note = problem.note { CrewDayWords(text: note) }

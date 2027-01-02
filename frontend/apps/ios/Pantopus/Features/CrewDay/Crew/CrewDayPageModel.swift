@@ -34,7 +34,7 @@ final class CrewDayPageModel {
     private(set) var busy: String?
     private var readNumber = 0
     /// What was pressed for all homes and has no answer yet.
-    @ObservationIgnored var unanswered: [String: CrewDayPress] = [:]
+    var unanswered: [String: CrewDayPress] = [:]
     private var teamRead = 0
     private let reader = CrewDayReports.shared.asked
     private var needsConfirmationRead = false

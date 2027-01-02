@@ -146,6 +146,11 @@ extension CrewDayVisitModel {
         let asked = sheet
         let isRead = await readAgain()
         if isOld { termsAreOld = !isRead }
+        if CrewDayErrors.code(error) == "BANK_SILENT", let text = problem {
+            // It waits for the bank, and the page that was just read says so itself: no fault stays behind.
+            problem = nil
+            toast = ToastMessage(text: text, kind: .neutral)
+        }
         guard isLost, isRead, let before, let visit, CrewDayArrived.visit(key, before, visit) else { return false }
         problem = nil
         if sheet == asked { sheet = nil }

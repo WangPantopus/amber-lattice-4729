@@ -28,9 +28,14 @@ struct CrewDayProblemDTO: Decodable, Hashable {
         @KeptPart var answerByText: String?
         /// Beside accepting a lower price that asks the card anew.
         @KeptPart var pay: CrewDayPayDTO?
+        /// What the home may answer to an open offer now, also while its bank is silent about a payment. Nil from an older server.
+        @KeptPart var canAccept: Bool?
+        @KeptPart var canDecline: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case id, kind, status, note, photos, pay
+            case canAccept = "can_accept"
+            case canDecline = "can_decline"
             case totalCents = "total_cents"
             case taxCents = "tax_cents"
             case backCents = "back_cents"

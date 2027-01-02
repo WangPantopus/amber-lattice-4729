@@ -265,7 +265,7 @@ final class CrewDayVisitModel {
         "NO_PROPOSAL",
         "ALREADY_APPEALED",
         "NOTHING_TO_PAY", "REVIEW_PAYMENT", "HOLD_CHANGING",
-        "CARD_DECLINED"
+        "CARD_DECLINED", "BANK_SILENT"
     ]
 
     /// One press pauses the charge; what is wrong is asked after. A server that wants the words first still gets them first.
@@ -279,9 +279,7 @@ final class CrewDayVisitModel {
     /// The household's answer to what the crew offers: `accept`, `decline` or `help`.
     /// `shown` is the sentence that stood beside a yes, where it asks the card anew.
     func answer(_ offer: CrewDayProblemDTO.Offer?, _ answer: String, shown: CrewDayPayDTO? = nil) async {
-        // "It's right now" after a return visit lets the charge go on, whatever stands beside it.
-        let isBack = visit?.problem?.returning?.status == "reported"
-        let costsNothing = shown == nil && !isBack && (offer?.kind != "lower_price" || offer?.totalCents == 0)
+        let costsNothing = answer != "accept" || self.costsNothing(offer, shown)
         await runOnCase(
             "case_\(answer)",
             CrewDayEndpoints.answerOffer(visit: id, offer: offer, answer: answer, shown: shown),
@@ -446,8 +444,7 @@ extension CrewDayVisitModel {
         case "looks_good":
             return step(key, CrewDayEndpoints.looksGood(visit: id, shown: visit.payBeside("looks_good")))
         case "approve_extra", "decline_extra":
-            // While nobody knows whether the yes to this very extra arrived, a no beside it would contradict it.
-            guard let extra = visit.extra, unsure?.key != "approve_extra" else { return nil }
+            guard let extra = visit.extra, key == "approve_extra" || mayDecline(extra) else { return nil }
             return step(key, CrewDayEndpoints.answerExtra(visit: id, extra: extra, approve: key == "approve_extra"))
         default:
             return nil

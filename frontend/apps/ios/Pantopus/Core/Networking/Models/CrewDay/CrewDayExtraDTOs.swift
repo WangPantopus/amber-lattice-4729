@@ -26,9 +26,12 @@ struct CrewDayExtraDTO: Decodable, Hashable {
     @KeptPart var expiresText: String?
     /// The server's time as it answered: what is left is counted from it, never from the phone's own clock.
     @KeptPart var serverNow: String?
+    /// False while the bank hasn't answered about the yes to it. Nil from an older server.
+    @KeptPart var canDecline: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case id, description, minutes, photos
+        case canDecline = "can_decline"
         case amountCents = "amount_cents"
         case totalCents = "total_cents"
         case additionalCents = "additional_cents"

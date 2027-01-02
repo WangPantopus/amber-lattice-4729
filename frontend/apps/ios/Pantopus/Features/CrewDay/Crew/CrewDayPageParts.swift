@@ -155,6 +155,7 @@ struct CrewDayRouteSection: View {
             if route.done < route.total {
                 CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
                     .accessibilityIdentifier("crewDay.day.late")
+                CrewDayLateUnheard(model: model)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -18,11 +18,34 @@ extension CrewDayPageModel {
         }
     }
 
+    /// The minutes of a "Running late" for the route on screen that went out and was never answered. Some homes may not know of it,
+    /// and nobody finishes it but the same press again.
+    var lateUnheard: Int? {
+        guard busy != "late", let said = unanswered["late"]?.said.split(separator: " "), said.count == 2,
+              String(said[1]) == route?.date ?? day?.offer.serviceDate else { return nil }
+        return Int(said[0])
+    }
+
     /// What is said after "Running late". Homes that can't be reached stand on the page, with the same words.
     func heard(late result: CrewDayDetailAnswer.Result?) -> String? {
         let isShort = result?.homes.contains { $0.kind == "cannot" } ?? false
         late = isShort ? result : nil
         return isShort ? nil : result?.text ?? "\(CrewDayCount.homes(result?.moved ?? 0)) told."
+    }
+}
+
+/// Stays on the day's page and in its sheet until the same press has its answer.
+struct CrewDayLateUnheard: View {
+    let model: CrewDayPageModel
+
+    var body: some View {
+        if let minutes = model.lateUnheard {
+            CrewDayQuietLine(
+                icon: .clock,
+                text: "We haven't heard back about \"\(minutes) minutes\" yet, so some homes may not know. Tell the homes again."
+            )
+            .accessibilityIdentifier("crewDay.late.unheard")
+        }
     }
 }
 
@@ -42,9 +65,12 @@ struct CrewDayLateForm: View {
             CrewDayPills(choices: choices.map { ($0, "\($0) minutes") }, isOn: { minutes == $0 }, pick: { minutes = $0 })
         }
         .accessibilityIdentifier("crewDay.late.minutes")
+        // The same press is offered again.
+        .onAppear { minutes = model.lateUnheard ?? minutes }
         if let text = day.runningLate?.choices.first(where: { $0.minutes == minutes })?.text {
             CrewDayQuietLine(icon: .info, text: text).accessibilityIdentifier("crewDay.late.text")
         }
+        CrewDayLateUnheard(model: model)
         CrewDayProblemNote(text: model.problem)
         PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil) {
             let date = model.route?.date ?? day.offer.serviceDate

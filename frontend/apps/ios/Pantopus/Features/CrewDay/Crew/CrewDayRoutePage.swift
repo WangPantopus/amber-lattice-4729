@@ -145,9 +145,12 @@ struct CrewDayRouteSections: View {
                 .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
-            CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
-                .accessibilityIdentifier("crewDay.day.late")
-                .crewDaySection(.trailing, 9)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                CrewDayIconButton(title: "Running late", icon: .clock) { model.open(.late) }
+                    .accessibilityIdentifier("crewDay.day.late")
+                CrewDayLateUnheard(model: model)
+            }
+            .crewDaySection(.trailing, 9)
         }
     }
 

@@ -375,9 +375,10 @@ private struct CrewDayReportSheet: View {
     private var line: String {
         if isStopped { return "The crew and Pantopus support read it." }
         if visit.status == "paid" { return "Pantopus support takes it from here." }
-        if isPaused { return "The charge is paused. Tell us what's wrong, so the crew and support can put it right." }
+        // Whether the charge is paused is the server's to say, on the page: a payment from before the report may be with the bank.
+        if isPaused { return "Tell us what's wrong, so the crew and support can put it right." }
         return adds
-            ? "The charge waits while Pantopus support looks into it. Only your home is paused."
+            ? "Pantopus support looks into it. It's about your home only."
             : "Once you send this, the charge waits while Pantopus support looks into it. Only your home is paused."
     }
 
