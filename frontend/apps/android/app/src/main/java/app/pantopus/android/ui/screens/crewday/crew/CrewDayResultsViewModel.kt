@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayResultDto
@@ -9,8 +10,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDaySeasonsDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** Finished days, the newest first, with the one the page was opened for, which may not be over yet. */
@@ -36,6 +39,7 @@ class CrewDayResultsViewModel
     @Inject
     constructor(
         private val repository: CrewDayCrewRepository,
+        private val loss: CrewDayMoneyLoss,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayResultsUi>() {
         private val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
@@ -48,12 +52,31 @@ class CrewDayResultsViewModel
 
         override val mayRefresh: Boolean get() = super.mayRefresh && !typing
 
+        /** Also while costs are typed: the form goes with the page once the server refuses it. */
+        override val mayAsk: Boolean get() = super.mayRefresh
+
         /** Somebody who may not see money any more: what was open before goes too. */
         override val leavesWhenClosed: Boolean get() = true
 
+        override fun hasLeft() {
+            seasons = null
+            guests = null
+        }
+
+        init {
+            viewModelScope.launch {
+                loss.refused.collect { refused ->
+                    if (refused != businessId) return@collect
+                    hide()
+                    hasLeft()
+                    refresh(quiet = false)
+                }
+            }
+        }
+
         override suspend fun read(): NetworkResult<CrewDayResultsUi> {
             readSeasons()
-            guests = (repository.guestRatings(businessId) as? NetworkResult.Success)?.data ?: guests
+            guests = repository.guestRatings(businessId).orKept(guests)
             val list =
                 when (val result = repository.results(businessId, null)) {
                     is NetworkResult.Success -> result.data
@@ -76,8 +99,15 @@ class CrewDayResultsViewModel
 
         /** Beside the days, and never in their way: without an answer the page is the same but for them. */
         private suspend fun readSeasons() {
-            seasons = (repository.seasons(businessId) as? NetworkResult.Success)?.data ?: seasons
+            seasons = repository.seasons(businessId).orKept(seasons)
         }
+
+        /** What was read before stays while there is no answer, and goes once the server refuses it. */
+        private fun <T> NetworkResult<T>.orKept(before: T?): T? =
+            when (this) {
+                is NetworkResult.Success -> data
+                is NetworkResult.Failure -> before.takeUnless { CrewDayUiState.Error(error).closed }
+            }
 
         /** Earlier days that were opened stay; what is read again takes the place of what stood there. */
         private fun merged(

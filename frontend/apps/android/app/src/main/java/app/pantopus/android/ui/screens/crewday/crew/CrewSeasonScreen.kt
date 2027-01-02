@@ -28,9 +28,11 @@ import app.pantopus.android.ui.screens.crewday.CrewDayHeading
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.loaded
 
 @Composable
@@ -64,6 +66,7 @@ internal fun CrewSeasonScreen(
         if (choice != null || statement != null) season.dismiss() else onLeave()
     }
     BackHandler(onBack = back)
+    CrewDayRefreshing(SLOW_REFRESH_MS) { season.checkAccess() }
     val title =
         when {
             statement != null -> "Monthly statement"
