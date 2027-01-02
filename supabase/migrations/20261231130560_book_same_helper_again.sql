@@ -19,7 +19,7 @@ SET LOCAL lock_timeout = '5s';
 
 INSERT INTO public."FeatureFlag" (flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids, description)
 VALUES ('book_again', false, false, ARRAY[]::uuid[],
-  'Tasks: ask the same helper again, privately. Goes by the poster. A request that was sent can still be answered when it goes off. Off until the founder turns it on.')
+  'Tasks: ask the same helper again, privately. Goes by the poster. A request that was sent can still be answered when it goes off. Goes on only once the iPhone and Android versions are out that know a task can end as canceled when its helper leaves. Off until the founder turns it on.')
 ON CONFLICT (flag_name) DO NOTHING;
 
 ALTER TABLE public."Gig"
@@ -274,15 +274,17 @@ CREATE TRIGGER keep_private_visit_private BEFORE UPDATE ON public."Gig" FOR EACH
  WHEN (OLD.direct_invite_status IS NOT NULL OR OLD.series_occurrence_index IS NOT NULL)
  EXECUTE FUNCTION public.keep_private_visit_private();
 
--- So its notice doesn't say that it is open for offers again. Only that line is added to the function as it stands.
+-- So its notices don't say that it is open for offers again. Only these words are added to the function as it stands.
 DO $migration$
 DECLARE
  definition text := pg_get_functiondef('public.materialize_gig_stop_notices(uuid)'::regprocedure);
  before constant text := $line$WHEN r.reason='bigger_than_described' THEN 'They said the job is bigger than described.$line$;
 BEGIN
  IF cardinality(string_to_array(definition, before)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'Review materialize_gig_stop_notices before adding the words for a private visit'; END IF;
- EXECUTE replace(definition, before, $line$WHEN r.action='worker_release' AND recipient<>(r.terms->>'workerId')::uuid AND (SELECT direct_invite_status IS NOT NULL OR series_occurrence_index IS NOT NULL FROM public."Gig" WHERE id=r.gig_id)
-    THEN 'Nobody is booked for it now, and nobody else was asked.'||CASE WHEN r.payment_id IS NULL THEN '' ELSE ' The hold is released, and nothing was charged.' END
+ EXECUTE replace(definition, before, $line$WHEN r.action IN ('worker_release','reopen_bidding') AND (SELECT direct_invite_status IS NOT NULL OR series_occurrence_index IS NOT NULL FROM public."Gig" WHERE id=r.gig_id) THEN
+    CASE WHEN recipient<>(r.terms->>'workerId')::uuid THEN CASE WHEN r.reason='bigger_than_described' THEN 'They said the job is bigger than described. ' ELSE '' END
+      ||'Nobody is booked for it now, and nobody else was asked.'||CASE WHEN r.payment_id IS NULL THEN '' ELSE ' The hold is released, and nothing was charged.' END
+     WHEN r.action='worker_release' THEN 'We told the poster. Nobody pays a fee.' ELSE 'The poster called it off before work started. Nobody pays a fee.' END
    $line$ || before);
 END
 $migration$;
