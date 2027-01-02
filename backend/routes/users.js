@@ -6852,6 +6852,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const authNotify = require('../services/authNotifyService');
     const lastRecipient = await authNotify.loadRecipient(userId);
 
+    // The calendars they connected for a crew go with the account, and their keys with them: asked while those are still there, told to the other side once the account is gone.
+    const calendarsEnd = await require('../services/crewDay/calendars').goodbye(userId).catch((err) => { logger.warn('Account deletion: connected calendars not read', { userId, error: err.message }); return async () => {}; });
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6870,6 +6873,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
+
+    calendarsEnd().catch((err) => logger.warn('Account deletion: connected calendars not told', { userId, error: err.message }));
 
     // ── 4b. Persistent login: sign out everywhere ────────────────
     // Only now that the User row is gone: a failed delete above leaves the
