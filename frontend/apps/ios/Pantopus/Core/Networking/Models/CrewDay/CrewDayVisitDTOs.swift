@@ -143,9 +143,12 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         @Kept var invoiceId: String
         /// Nil while the receipt isn't in this account: its page wouldn't open here.
         @KeptPart var path: String?
+        /// Money went back on it, and its file holds the credit memos too.
+        @Kept var creditMemos: Bool
 
         private enum CodingKeys: String, CodingKey {
             case path, label
+            case creditMemos = "credit_memos"
             case amountCents = "amount_cents"
             case invoiceId = "invoice_id"
         }
