@@ -281,4 +281,37 @@ async function refundNotMade(quote, { heldCents, clock, refusal, supportUrl }) {
   }) && told;
 }
 
-module.exports = { quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitAddressAdded, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
+// What a business hears of a quote and its customer. (quote_visit_taken: scheduling/quoteVisits.js.)
+const TEAM_NOTICES = ['quote_accepted', 'quote_declined', 'quote_visit_not_booked', 'quote_visit_address', 'quote_visit_needed', 'quote_visit_taken',
+  'quote_cancelled_automatically', 'quote_cancelled_by_customer', 'quote_refund_needs_support'];
+
+/**
+ * A customer deletes their account, and their quotes go with it. Read before, while the quotes are there; `finish` is for
+ * once the account is gone: the notices that name them lead nowhere then and go, and for a job they had accepted whose
+ * visit isn't to come (an open one is cancelled, and the business hears of that) its team hears that it ended, without a name.
+ * @returns {Promise<{ finish: () => Promise<void> }>}
+ */
+async function ofLeaving(customerId) {
+  const supabaseAdmin = require('../../config/supabaseAdmin');
+  const { readAllRows, readByIds } = require('../businessMoney/shared');
+  const quotes = await readAllRows((from, to) => supabaseAdmin.from('BusinessQuote')
+    .select('id, business_user_id, customer_user_id, room_id, title, total_cents, status, booking_id', { count: 'exact' })
+    .eq('customer_user_id', customerId).order('id').range(from, to));
+  const jobs = quotes.filter((q) => q.status === 'accepted');
+  const visits = await readByIds(jobs.map((q) => q.booking_id).filter(Boolean), (ids) => supabaseAdmin.from('Booking').select('id, status, cancelled_by').in('id', ids));
+  // One they cancelled: a deletion that stopped halfway did, and the business has heard.
+  const visited = new Set(visits.filter((v) => ['pending', 'confirmed', 'completed'].includes(v.status) || v.cancelled_by === customerId).map((v) => v.id));
+  return {
+    finish: async () => {
+      await readByIds(quotes.map((q) => q.id), (ids) => supabaseAdmin.from('Notification').delete().in('type', TEAM_NOTICES).in('metadata->>quote_id', ids));
+      for (const quote of jobs.filter((q) => !visited.has(q.booking_id))) {
+        // eslint-disable-next-line no-await-in-loop -- a person's few jobs
+        await tellTeam(quote, {
+          type: 'quote_cancelled_by_customer', title: 'A customer cancelled the job', body: `${quote.title}.`, metadata: { user_id: null },
+        });
+      }
+    },
+  };
+}
+
+module.exports = { ofLeaving, quoteArrived, jobCancelled, quoteAccepted, quoteDeclined, visitNotBooked, visitAddressAdded, visitUnscheduled, visitReminder, refundedAutomatically, refundNotMade, cancelledByCustomer };
