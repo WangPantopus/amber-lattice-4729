@@ -8,7 +8,7 @@
  *  - Those hours take no new promise: they stand among the crew's other jobs (./days.js, jobsFor), and everything that counts homes or offers a time goes by them. They cancel nothing.
  *  - A calendar that can't be read for now keeps what it said last. Before a day opens or another time is offered it is read anew; when that fails, the crew looks itself and says so.
  *  - Its keys and its times go at once when the person disconnects it or takes Pantopus off over there, when they leave the business or their team ends, and with their account; the last
- *    three also while the switch is off. An open day then goes on with the number it has (./places.js, `most`).
+ *    three also while the switch is off. An open day then goes on with the number it has (./places.js, `most`). While the switch is off the times go as well, and the connection stays.
  *  - A home from the line whose offer doesn't fit any more goes back to its place in the line, without a price, and is asked again when a spot is there. Only on what was read whole and
  *    lately, and only as many as the calendar takes away. Whoever reserved keeps the visit.
  *  - The connection and its sealed keys are in "ConnectedCalendar", whose it is and the busy hours in "CrewDayCalendar".
@@ -183,9 +183,15 @@ async function over(row) {
   if (!told) logger.error('crewDay.calendar_over_never_told', { calendarId: row.calendar_id });
   await mine(row.calendar_id, { finished: null }, same(row));
 }
+/** Switched off: nobody asks over there, so nobody would hear that somebody took their yes back. Its times go, its keys stay, and it is read anew once it is switched on. */
+async function rest(row) {
+  if (!row.read_at && !row.busy.length) return;
+  await holdDays(row);
+  await mine(row.calendar_id, { busy: [], read_at: null }, same(row));
+}
 /** Before the times of this calendar go: the open days ahead that it takes places from go on with the number they have. It never keeps a calendar from going. */
 async function holdDays(row) {
-  if (!on()) return;
+  if (!row.busy.length) return;
   const ahead = await teams().comingDays(row.business_user_id).catch((err) => { logger.warn('crewDay.calendar_days_not_held', { calendarId: row.calendar_id, error: err.message }); return []; });
   for (const day of ahead) {
     /* eslint-disable no-await-in-loop -- a few days */
@@ -223,8 +229,8 @@ async function lately(businessUserId, rows, ms) {
 // ── What busy hours do ─────────────────────────────────────────
 
 /** Of a business, everything that touches fromMs up to toMs, as jobs for ./days.js: { id, what, startMs, endMs, team_id, team }. */
-async function jobs(businessUserId, fromMs, toMs) {
-  if (!on()) return [];
+async function jobs(businessUserId, fromMs, toMs, { asKept = false } = {}) {
+  if (!on() && !asKept) return [];
   const rows = await rowsOf(businessUserId);
   const names = await whose(businessUserId, rows);
   return rows.flatMap((row) => spansOf(row).filter((span) => touching(span, { startMs: fromMs, endMs: toMs }))
@@ -371,7 +377,7 @@ async function isOver(row) {
   if (error) throw store.unavailable('calendar_team', error);
   return !data || Boolean(data.archived_at);
 }
-/** Once a minute (jobs/crewDayJobs.js): whatever is due is read, by one server each. While the switch is off nothing is read, and whatever has to go still goes. */
+/** Once a minute (jobs/crewDayJobs.js): whatever is due is read, by one server each. While the switch is off nothing is read, whatever has to go still goes, and so do the times of every calendar (rest). */
 async function run() {
   const due = new Date(Date.now() - EVERY_MS).toISOString();
   // One whose grant was taken back isn't read any more, but it is looked at like the rest: when its person leaves, its hours go too.
@@ -387,7 +393,7 @@ async function run() {
     touched.add(row.business_user_id);
     if (await isOver(row)) return void await drop(row);
     if (row.link.status === 'revoked') return void await over(row);
-    if (!on()) return;
+    if (!on()) return void await rest(row);
     const now = await read(row, await days().homeZone(row.business_user_id));
     if (now && within(now, EVERY_MS)) done += 1;
   }), { atOnce: 8, ms: 40 * 1000 });
@@ -488,8 +494,8 @@ async function pageWhileOff(businessUserId, userId) {
     on: true, can_edit: edits, business_id: String(businessUserId), providers: [],
     calendars: rows.map((row) => ({ id: row.calendar_id, provider: row.link.provider, label: providers.label(row.link.provider),
       for: { kind: row.team_id ? 'team' : 'person', id: row.team_id || row.link.user_id, name: (row.team_id ? (data || []).find((team) => team.id === row.team_id)?.name : names.get(row.calendar_id)) || 'your team' },
-      mine: true, state: stateOf(row) === 'current' ? 'stale' : stateOf(row), title: 'Not read now', text: 'Calendars are switched off at Pantopus. This one isn\'t read, and nothing goes by it. Disconnect it to delete its busy times and its keys.',
-      read_at: row.read_at, read_text: readText(row), can: { refresh: false, connect_again: false, disconnect: true } })),
+      mine: true, state: stateOf(row) === 'current' ? 'stale' : stateOf(row), title: 'Not read now', text: `Calendars are switched off at Pantopus. This one isn't read, and nothing goes by it. ${row.read_at ? 'Disconnect it to delete its busy times and its keys.' : 'Its busy times are deleted. Disconnect it to delete its keys too.'}`,
+      read_at: row.read_at, read_text: row.read_at ? readText(row) : 'Nothing is kept of its times', can: { refresh: false, connect_again: false, disconnect: true } })),
     may_connect: { myself: false, teams: [] }, privacy_text: [PRIVACY, ...staysThere(rows, false), ...twoAccounts(rows, userId)].join(' '),
   };
 }

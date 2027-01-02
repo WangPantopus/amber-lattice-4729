@@ -404,6 +404,8 @@ const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 
 const TEAM_FIELDS = ['team_id', 'equipment_ids', 'assigned_user_ids'];
 const FORMED = {
   center: (day) => [day.center_latitude, day.center_longitude],
+  // On an open day nobody sets it, and it moves by itself: when duty goes, and when other dates are offered.
+  booking_closes_at: (day) => (['open', 'in_progress'].includes(day.status) ? null : day.booking_closes_at),
   // The number the crew set: how many fit right now moves with its calendar (./places.js).
   capacity: (day) => day.pilot?.places?.wanted || day.capacity,
   not_taxed: (day) => day.pilot?.not_taxed === true,
@@ -922,9 +924,9 @@ async function homeZone(businessUserId) {
  * `before` is on a job only where the two clocks differ: the hours it was counted with until this went by the street's clock, or null when it wasn't seen at all
  * (./places.js keeps the places of a day that opened then).
  *
- * `also`: visits on their way to a time, counted as if they stood there (./sameTime.js).
+ * `also`: visits on their way to a time, counted as if they stood there (./sameTime.js). `asKept`: calendars outside Pantopus also while they are switched off.
  */
-async function jobsFor(businessUserId, date, street = null, also = []) {
+async function jobsFor(businessUserId, date, street = null, also = [], { asKept = false } = {}) {
   const main = await homeZone(businessUserId);
   const zone = street && DateTime.now().setZone(street).isValid ? street : main;
   const from = DateTime.fromISO(date, { zone });
@@ -935,7 +937,7 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
   const withTeams = teams.on();
   const more = withTeams ? ', team_id, equipment_ids' : '';
   // When somebody is busy in a calendar of their own, outside Pantopus: the hours alone.
-  const outside = await calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis());
+  const outside = await calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis(), { asKept });
   const whose = (row) => (withTeams ? { team_id: row.team_id, equipment: row.equipment_ids || [] } : {});
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);

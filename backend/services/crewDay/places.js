@@ -46,10 +46,10 @@ const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
 
-/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. `within`: other hours than the day's. */
-async function calendarOf(day, { calendars = true, within = day } = {}) {
+/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. `within`: other hours than the day's. `asKept`: what is still kept of calendars counts also while they are switched off. */
+async function calendarOf(day, { calendars = true, within = day, asKept = false } = {}) {
   if (!RULES.calendar) return { jobs: [], zone: null };
-  const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
+  const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone, [], { asKept });
   const team = new Set((day.assigned_user_ids || []).map(String));
   const apart = (job) => job.team?.length && team.size && !job.team.some((id) => team.has(String(id)));
   const others = require('./calendars').others(day, jobs).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && (!job.calendar || calendars));
@@ -150,7 +150,7 @@ function knownNow(day, jobs, was) {
 
 /**
  * What the day's number should be now: { capacity, places }; `room`, how many homes fit; and by the hours alone, whether or not its team can go: `mixes` and `byHours`, a number.
- * `how`: { calendars: false } leaves out the calendars outside Pantopus (./calendars.js).
+ * `how`: { calendars: false } leaves out the calendars outside Pantopus (./calendars.js); { asKept: true } counts them also while they are switched off.
  */
 async function worked(day, how) {
   const [{ jobs: all, zone: other }, rows] = await Promise.all([calendarOf(day, how), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
@@ -187,13 +187,13 @@ const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key
   && ['wanted', 'room', 'none', 'zone', 'why'].every((key) => (a.places[key] ?? null) === (b.places[key] ?? null)) && Boolean(a.places.known) === Boolean(b.places.known);
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
-async function keep(given) {
+async function keep(given, how) {
   await moved.ready();
   let day = given;
   for (let left = 4; left > 0; left -= 1) {
     if (!day || day.kind !== 'offer' || !['open', 'in_progress'].includes(day.status) || !day.minutes_per_home || day.service_date < rules.todayIn(day.timezone)) return day;
     /* eslint-disable no-await-in-loop -- again only when somebody else changed the day meanwhile */
-    const next = await worked(day);
+    const next = await worked(day, how);
     if (same(next, { capacity: day.capacity, places: nowOf(day) })) return day;
     try {
       const updated = await days().update(day, { capacity: next.capacity, pilot: { ...(day.pilot || {}), places: next.places } });
@@ -241,9 +241,10 @@ async function withoutCalendars(day) {
  * or the day's team can't go: once that clears, the day doesn't open wider than with the calendar. Answers whether it was written.
  */
 async function holdWithout(given, calendarId) {
-  const day = await keep(given);
+  // Also while calendars are switched off: this is the last time that anybody can say what it took.
+  const day = await keep(given, { asKept: true });
   if (!day?.minutes_per_home || !LIVE.includes(day.status)) return false;
-  const now = await worked(day);
+  const now = await worked(day, { asKept: true });
   // Where everything the crew set fits beside it, it took nothing away.
   if (!now.later.some((job) => job.calendar && job.id.startsWith(`calendar:${calendarId}:`)) || (now.byHours >= now.wanted && !now.mixes)) return false;
   await days().update(day, { pilot: { ...(day.pilot || {}), places: { ...now.places, most: { room: now.byHours, ...withMixes(lengths.noMoreThan(now.mixes, nowOf(day).most?.mixes)) } } } });
