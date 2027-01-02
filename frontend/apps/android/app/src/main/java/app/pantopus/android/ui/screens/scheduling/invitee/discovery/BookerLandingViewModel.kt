@@ -15,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.businesses.ways.OtherWays
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -154,13 +155,34 @@ class BookerLandingViewModel
                 _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.NotFound)
                 return
             }
-            when (val result = repo.publicGetPage(s)) {
-                is NetworkResult.Success -> {
-                    publicPage = result.data
-                    _state.value = result.data.toLanding(s)
+            val result = repo.publicGetPage(s)
+            val landing =
+                when (result) {
+                    is NetworkResult.Success -> {
+                        publicPage = result.data
+                        result.data.toLanding(s)
+                    }
+                    is NetworkResult.Failure -> result.error.toLandingError()
                 }
-                is NetworkResult.Failure -> _state.value = result.error.toLandingError()
+            val other = service?.takeIf { cantBeBooked(it, result, landing) }?.let { OtherWays.from(repo.publicOtherWays(s, it)) }
+            _state.value = other?.let(BookerLandingUiState::CannotBook) ?: landing
+        }
+
+        /** The page is off, paused or without the service the link names: its business may offer something else for it. */
+        private fun cantBeBooked(
+            wanted: String,
+            answer: NetworkResult<PublicBookingPageResponse>,
+            landing: BookerLandingUiState,
+        ): Boolean =
+            when (answer) {
+                is NetworkResult.Success -> answer.data.status == STATUS_PAUSED || answer.data.eventTypes.none { it.slug == wanted }
+                is NetworkResult.Failure -> landing is BookerLandingUiState.Terminal
             }
+
+        /** Its times were up when the service, or the page, was switched off or paused. */
+        fun cannotBook(other: OtherWays) {
+            _state.value = BookerLandingUiState.CannotBook(other)
+            _picking.value = null
         }
 
         private suspend fun fetchOneOff() {
@@ -367,6 +389,11 @@ sealed interface BookerLandingUiState {
 
     data class Terminal(
         val state: SchedulingTerminalState,
+    ) : BookerLandingUiState
+
+    /** The service can't be booked now, and its business offers something else for it. */
+    data class CannotBook(
+        val other: OtherWays,
     ) : BookerLandingUiState
 
     data class Error(

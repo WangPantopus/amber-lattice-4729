@@ -222,6 +222,7 @@ import app.pantopus.android.ui.screens.businesses.payments.BusinessPaymentsScree
 import app.pantopus.android.ui.screens.businesses.quotes.BusinessQuotesListScreen
 import app.pantopus.android.ui.screens.businesses.reviews.BusinessReviewsScreen
 import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
+import app.pantopus.android.ui.screens.businesses.ways.OtherWaysDoors
 import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
@@ -1452,6 +1453,17 @@ private object ChildRoutes {
 
     /** Build the concrete path for the Edit Business Page editor. */
     fun editBusinessPage(businessId: String): String = "businesses/$businessId/page-editor"
+
+    /** Where what keeps customers from a service is mended: its page's phone and website, payouts, or the address and hours. */
+    fun fixingBooking(
+        businessId: String,
+        fix: String,
+    ): String =
+        when (fix) {
+            "payouts" -> businessPaymentsOwner(businessId)
+            "phone", "website" -> editBusinessPage(businessId)
+            else -> businessLocations(businessId)
+        }
 
     /** C4 — the custom Pages CMS index (create / delete / revision history).
      *  Distinct from [EDIT_BUSINESS_PAGE], which edits business profile fields. */
@@ -6708,6 +6720,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                         onMessage = { navController.openBookedBusinessChat(it, leaving = entry.destination.id) },
                         onManage = { navController.leaveFor(SchedulingRoutes.manageBooking(it), leaving = entry.destination.id) },
+                        otherWays =
+                            OtherWaysDoors(
+                                onOpenChat = { navController.navigate(ChildRoutes.businessChat(it)) },
+                                onOpenBusiness = { username, itemId ->
+                                    val opening = StorefrontOpening(itemId = itemId, marksItem = true)
+                                    navController.navigate(ChildRoutes.businessProfile(username, opening = opening))
+                                },
+                            ),
                     )
                 }
                 composable(
@@ -11159,15 +11179,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BusinessCatalogScreen(
                         openItemId = backStackEntry.arguments?.getString(ChildRoutes.BUSINESS_CATALOG_ITEM_KEY),
                         onBack = { navController.popBackStack() },
-                        onFixBooking = { fix ->
-                            navController.navigate(
-                                if (fix == "payouts") {
-                                    ChildRoutes.businessPaymentsOwner(businessId)
-                                } else {
-                                    ChildRoutes.businessLocations(businessId)
-                                },
-                            )
-                        },
+                        onFixBooking = { fix -> navController.navigate(ChildRoutes.fixingBooking(businessId, fix)) },
                     )
                 }
                 composable(
@@ -12793,12 +12805,7 @@ private fun BusinessModeTab(
             BusinessSub.Items ->
                 BusinessCatalogScreen(
                     onBack = home,
-                    onFixBooking = { fix ->
-                        val payouts = fix == "payouts"
-                        navController.navigate(
-                            if (payouts) ChildRoutes.businessPaymentsOwner(businessId) else ChildRoutes.businessLocations(businessId),
-                        )
-                    },
+                    onFixBooking = { fix -> navController.navigate(ChildRoutes.fixingBooking(businessId, fix)) },
                 )
             BusinessSub.Hours ->
                 Column(modifier = Modifier.fillMaxSize()) {

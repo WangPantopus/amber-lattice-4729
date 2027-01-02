@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.ui.components.ErrorState
+import app.pantopus.android.ui.screens.businesses.ways.OtherWaysDoors
+import app.pantopus.android.ui.screens.businesses.ways.OtherWaysPage
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.PausedExpiredUnavailableState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -61,6 +63,8 @@ fun BookerLandingScreen(
     onMessage: (BookedBusiness) -> Unit = {},
     /** Opens a booking just made, on its own page. */
     onManage: (String) -> Unit = { token -> onNavigate(SchedulingRoutes.manageBooking(token)) },
+    /** Where the other ways lead, while the service can't be booked. */
+    otherWays: OtherWaysDoors = OtherWaysDoors(),
     viewModel: BookerLandingViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.start() }
@@ -82,6 +86,7 @@ fun BookerLandingScreen(
 
     val confirming = confirmArgs
     val picking = activeArgs
+    val cannotBook = state as? BookerLandingUiState.CannotBook
     if (confirming != null) {
         InviteeConfirmFlow(
             args = confirming,
@@ -98,7 +103,12 @@ fun BookerLandingScreen(
             args = picking,
             onBack = leavePicker,
             onContinue = viewModel::confirm,
+            onOtherWays = viewModel::cannotBook,
         )
+    } else if (cannotBook != null) {
+        val leave: () -> Unit = { if (straightToTimes) onBack() else viewModel.refresh() }
+        BackHandler(onBack = leave)
+        OtherWaysPage(other = cannotBook.other, doors = otherWays, onBack = leave)
     } else {
         BookerLandingBody(
             state = state,
@@ -142,6 +152,8 @@ private fun BookerLandingBody(
                 state = state.state,
                 primaryAction = TerminalAction(label = "Go back", onClick = onTerminalBack),
             )
+        // It has a page of its own (`OtherWaysPage`).
+        is BookerLandingUiState.CannotBook -> Unit
         is BookerLandingUiState.DirectPicker -> {
             // Transition to the picker is driven by a LaunchedEffect in the caller;
             // render the skeleton in the meantime.

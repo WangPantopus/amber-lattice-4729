@@ -790,7 +790,7 @@ extension BusinessProfileViewModel {
         _ item: BusinessCatalogItemDTO,
         mayAsk: Bool,
         mayBook: Bool,
-        walkInAt places: Set<String> = []
+        walkInAt places: Set<String>? = nil
     ) -> BusinessServiceRow {
         let booking = mayBook ? BusinessServiceBooking(item) : nil
         return BusinessServiceRow(
@@ -802,7 +802,7 @@ extension BusinessProfileViewModel {
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
             booking: booking,
-            ways: ServiceWay.list(item.ways?.ways ?? [], booking: booking, places: places),
+            ways: places.map { ServiceWay.list(item.ways?.ways ?? [], booking: booking, places: $0) } ?? [],
             imageURL: item.imageURL
         )
     }

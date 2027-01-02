@@ -107,7 +107,7 @@ private sealed interface CatalogEditorTarget {
 @Composable
 fun BusinessCatalogScreen(
     onBack: () -> Unit,
-    /** Opens the business's screen that mends why a service can't be booked online: `hours`, `location` or `payouts`. */
+    /** Opens the business's screen that mends why a service can't be had: `hours`, `location`, `payouts`, `phone` or `website`. */
     onFixBooking: (fix: String) -> Unit = {},
     viewModel: BusinessCatalogViewModel = hiltViewModel(),
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),

@@ -42,6 +42,7 @@ import app.pantopus.android.ui.components.ChipPicker
 import app.pantopus.android.ui.components.ChipPickerOption
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.GhostButton
+import app.pantopus.android.ui.screens.businesses.ways.OtherWays
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.screens.scheduling._shared.slotTimeLabel
@@ -72,9 +73,12 @@ fun SlotPickerScreen(
     onContinue: (SlotSelection) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SlotPickerViewModel = hiltViewModel(),
+    /** It can't be booked any more, and its business offers something else. */
+    onOtherWays: (OtherWays) -> Unit = {},
 ) {
     LaunchedEffect(args) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) { (state as? SlotPickerUiState.CannotBook)?.let { onOtherWays(it.other) } }
     var showTzSheet by remember { mutableStateOf(false) }
     val waitlist = (state as? SlotPickerUiState.Content)?.waitlist
     var showWaitlist by remember(args, waitlist) { mutableStateOf(false) }
@@ -156,6 +160,8 @@ fun SlotPickerContent(
                 ) {
                     DiscoverySkeletonSlots(count = 6)
                 }
+            // Its page takes over.
+            is SlotPickerUiState.CannotBook -> Unit
             is SlotPickerUiState.Error ->
                 ErrorState(message = state.message, onRetry = onRetry, modifier = Modifier.fillMaxSize())
             is SlotPickerUiState.Content ->

@@ -41,6 +41,7 @@ import app.pantopus.android.data.orders.StorefrontBag
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.ways.LocalServiceWayOpener
 import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
@@ -278,11 +279,24 @@ private fun StorefrontRowControl(
     when {
         item.orderable && item.whyNot != null ->
             CommercePill(item.whyNot.orEmpty(), if (item.inStock) CommerceTone.Plain else CommerceTone.Bad)
+        !item.canAdd && item.ways.isNotEmpty() -> WaysButton(item)
         actions == null -> Unit
         item.canAdd && item.hasChoices -> RowButton("Options", "storefront.options.${item.id}") { actions.onOpen(item) }
         item.canAdd -> RowButton("Add", "storefront.add.${item.id}", PantopusIcon.Plus) { actions.onAdd(item) }
         item.booking != null -> RowButton("Book", "storefront.book.${item.id}", quiet = true) { actions.onBook(item.booking) }
         item.quotable -> RowButton("Ask for a quote", "storefront.quote.${item.id}", quiet = true) { actions.onAskForQuote(item.id) }
+    }
+}
+
+/** One way is its own button; several open in a sheet. */
+@Composable
+private fun WaysButton(item: StorefrontItem) {
+    val opener = LocalServiceWayOpener.current
+    val only = item.ways.singleOrNull()
+    if (only != null) {
+        RowButton(only.label, "storefront.way.${item.id}", quiet = true) { opener?.open(item.id, only) }
+    } else {
+        RowButton("Choose how", "storefront.ways.${item.id}", quiet = true) { opener?.choosing = item.id }
     }
 }
 

@@ -8,6 +8,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessTrustLineDto
 import app.pantopus.android.data.api.models.rewards.GiftCardOfferDto
 import app.pantopus.android.data.api.models.rewards.LoyaltySummaryDto
 import app.pantopus.android.ui.screens.business_profile.storefront.StorefrontContent
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWay
 import app.pantopus.android.ui.screens.saved_places.PendingSavePlace
 import app.pantopus.android.ui.theme.PantopusIcon
 
@@ -108,6 +109,8 @@ data class BusinessServiceRow(
     val quotable: Boolean = false,
     /** The viewer can book it in this app (Wave C): "Book" takes the place of "Ask for a quote". */
     val booking: BusinessServiceBooking? = null,
+    /** What its business lets customers do with it, in place of both buttons; empty where it chose nothing more. */
+    val ways: List<ServiceWay> = emptyList(),
     /** Its photo, where the business gave it one. */
     val imageUrl: String? = null,
 )
@@ -217,6 +220,8 @@ data class BusinessProfileContent(
     val serviceArea: BusinessServiceArea?,
     /** Where else it is, under its main place; empty with one location. */
     val otherLocations: List<BusinessOtherLocation> = emptyList(),
+    /** Where its services can be had by walking in, each with its hours; its main place too. */
+    val walkInPlaces: List<BusinessOtherLocation> = emptyList(),
     val services: List<BusinessServiceRow>,
     val gallery: List<BusinessGalleryItem>,
     val reviewSummary: BusinessReviewSummary?,

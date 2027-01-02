@@ -247,7 +247,13 @@ fun BusinessOwnerScreen(
                                 returnToOwner()
                             },
                             importUrl = lastLoaded?.publicProfile?.websiteUrl.orEmpty().takeIf { importsCatalog },
-                            onFixBooking = { fix -> if (fix == "payouts") onOpenPayments() else onOpenLocations() },
+                            onFixBooking = { fix ->
+                                when (fix) {
+                                    "payouts" -> onOpenPayments()
+                                    "phone", "website" -> onEditPage()
+                                    else -> onOpenLocations()
+                                }
+                            },
                         )
                     OwnerViewMode.Inbox ->
                         BusinessInboxScreen(
