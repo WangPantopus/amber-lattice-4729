@@ -96,6 +96,6 @@ export function closedNote(order: BuyerOrder): string | null {
       : order.payment_state === 'releasing' ? ' We’re letting go of your card hold. This page says when it’s done.'
       // Charged, and none of it back yet: a refund that is still to come, or a question at the bank.
       : order.payment_state === 'paid' ? ' Your card was charged, and nothing has come back yet. This page says when it does.'
-      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : ', to your gift card first'}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
+      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : order.gift_card.refunded_text ? `, ${order.gift_card.refunded_text} of it to your gift card` : ''}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
   return `${why}${money}`;
 }

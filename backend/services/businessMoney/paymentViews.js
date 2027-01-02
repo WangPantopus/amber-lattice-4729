@@ -40,6 +40,11 @@ function payoutText(p, timeZone = 'UTC') {
   const state = payoutState(p);
   if (state === 'refunded') return 'Refunded in full; nothing is paid out.';
   if (state === 'disputed') return 'Held while the customer\'s bank reviews a dispute.';
+  if (p.amount_to_payee === 0 && shared.taxHeld(p) > 0) {
+    const { pantopusFee, cardFee } = figures(p);
+    return pantopusFee + cardFee > 0 ? 'Nothing to pay out: sales tax, which Pantopus sends in, and fees take what is left of this payment.'
+      : 'Nothing to pay out: what is left of this payment is sales tax, which Pantopus sends in.';
+  }
   if (state === 'paid_out') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
