@@ -1236,3 +1236,30 @@ export async function findKeptAddresses(find: string, about: AddressRequestAbout
 export async function actOnKeptAddress(id: string, action: 'show' | 'ask' | 'allow' | 'remove' | 'keep' | 'let_go' | 'let_go_legal', about: AddressRequestAbout, ask?: string): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
   return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about, ...(ask ? { ask } : {}) });
 }
+
+/** How Pantopus AI does, by product and finished week (backend/services/ai/scorecard.js). `few`: fewer people than may be shown. `unread`: that week couldn't be counted. */
+export interface AssistantCounts {
+  few?: undefined;
+  unread?: undefined;
+  /** Null in a total over weeks: different people can't be added up. */
+  people: number | null; uses: number; input_tokens: number; output_tokens: number; unpriced_tokens: number; dollars: number;
+  proposals: number; approved: number; actions: number; replaced: number; refused: number; unanswered: number; by_itself: number; undone: number;
+  failed: number; timed_out: number; unreadable: number; not_done: number;
+  model_declined: number; paused: number; limit: number; halted: number; fewer: number; cases: number;
+  tokens_per_action: number | null; dollars_per_action: number | null;
+}
+export type AssistantCell = AssistantCounts | { few: true; unread?: undefined } | { unread: true; few?: undefined };
+export interface AssistantScorecard {
+  min_distinct_people: number;
+  time_zone: string;
+  /** The Monday each week begins on, the newest first. Every `weeks` below is in this order. */
+  weeks: string[];
+  /** `total_of`: how many of the weeks are in the total. A week that isn't shown isn't in it. */
+  all: { total: AssistantCell; total_of: number; weeks: AssistantCell[] };
+  products: { key: string; label: string; total: AssistantCell; total_of: number; weeks: AssistantCell[] }[];
+  prices_from: string;
+  not_measured: { what: string; why: string }[];
+}
+export async function getAssistantScorecard(): Promise<AssistantScorecard> {
+  return get('/api/admin/assistant/scorecard');
+}
