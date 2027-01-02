@@ -375,9 +375,9 @@ async function accountDeleted({ recipient, also = [] }) {
     greetingName: recipient.firstName,
     paragraphs: [
       `Your Pantopus account was deleted (${formatWhen()}). This is the last email about it.`,
-      ...also,
       "If you did this, there's nothing more to do.",
       "If you didn't, somebody else could sign in as you. Change the password wherever else you use it, and write to us right away.",
+      ...also,
     ],
     ctaLabel: 'Write to us',
     ctaUrl: CONTACT_URL,
