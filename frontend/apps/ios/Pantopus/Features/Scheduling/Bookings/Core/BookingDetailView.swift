@@ -305,14 +305,20 @@ struct BookingDetailView: View {
                 }
             }
         case .noShow:
-            // Design frame 5: Message (ghost, message-circle).
-            if viewModel.canMessage {
-                dockBar {
+            // Design frame 5: Message (ghost, message-circle), with Rebook at a business.
+            dockBar {
+                if viewModel.canMessage {
                     dockGhost(title: "Message", icon: .messageCircle) { openChat() }
+                }
+                if viewModel.canBookAgain {
+                    dockPrimary(title: "Rebook", icon: .rotateCcw) { viewModel.bookAgain() }
                 }
             }
         default:
-            EmptyView()
+            // The bar is there only with a button in it (`hasDock`).
+            dockBar {
+                dockPrimary(title: "Rebook", icon: .rotateCcw) { viewModel.bookAgain() }
+            }
         }
     }
 

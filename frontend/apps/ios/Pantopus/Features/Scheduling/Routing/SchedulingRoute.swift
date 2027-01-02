@@ -78,7 +78,7 @@ public enum SchedulingRoute: Hashable, Sendable {
     // MARK: I9 — Bookings Extras
 
     case groupRoster(owner: SchedulingOwner, bookingId: String) // E8 Roster & Seats
-    case manualBooking(owner: SchedulingOwner) // E12 Manual Booking
+    case manualBooking(owner: SchedulingOwner, from: String? = nil) // E12 Manual Booking; from: who booked before, again
     case waitlistManagement(owner: SchedulingOwner, eventTypeId: String) // E13 Waitlist
 
     // MARK: I10 — Home Calendar & RSVP
