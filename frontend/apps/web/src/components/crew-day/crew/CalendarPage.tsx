@@ -100,7 +100,9 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
     return () => { live = false; };
   }, [businessId, date, revision, again, ask]);
   const past = date < dayFromNow(0);
-  const free = found?.date === date && !past ? longest(found.jobs) : null;
+  // With the times somebody is busy in a calendar outside Pantopus: a server that knows them sends them apart.
+  const jobs = found?.date === date ? [...found.jobs, ...(found.calendar_times ?? []).filter((time) => !time.other_team).map((time, i) => ({ ...time, id: `calendar-${i}` }))] : null;
+  const free = jobs && !past ? longest(jobs) : null;
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-4">
       <div><Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link><h1 className="mt-1 text-2xl font-bold tracking-tight text-app-text">Your calendar</h1></div>
@@ -110,7 +112,7 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
         <button type="button" aria-label="The day after" className={`${secondaryButton} !w-12 flex-none !px-0`} onClick={() => setDate(move(date, 1))}><ChevronRight className="h-5 w-5" aria-hidden /></button>
       </div>
       <Problem>{problem}</Problem>
-      {found?.date === date ? <DayStrip date={date} jobs={found.jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
+      {jobs ? <DayStrip date={date} jobs={jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
       {!closed && teams.page?.teams.length ? <TeamWeek key={businessId + date + revision} businessId={businessId} date={date} again={again} /> : null}
       {teams.error && <div className="space-y-2.5"><Problem>{teams.error}</Problem><button type="button" className={secondaryButton} onClick={teams.refresh}>Try again</button></div>}
       {!teams.loading && !teams.error && !teams.page?.teams.length && found?.date === date && !past && (free ? (

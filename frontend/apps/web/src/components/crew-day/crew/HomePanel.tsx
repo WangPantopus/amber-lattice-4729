@@ -8,6 +8,7 @@ import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
+import { noAnswer } from '../PayAgain';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { AskEnded, openDateAsk } from '../Asks';
@@ -96,6 +97,27 @@ export function AddressOpens({ home }: { home: crewDays.CrewDayHome }) {
   return words ? <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />{words}</p> : null;
 }
 
+/** What went out with a press, as its form had it. */
+interface Sent { text: string; cents: number | null; date: string }
+const plain = (words: string | null | undefined) => (words ?? '').replace(/\s+/g, ' ').trim();
+/** An offer that wasn't there before, with the very words that were sent from here. */
+const ownOffer = (before: Home, now: Home, sent: Sent, kind: 'finish' | 'lower_price') => { const offer = now.problem?.offer; return offer && offer.id !== before.problem?.offer?.id && offer.kind === kind && plain(offer.note) === plain(sent.text) ? offer : null; };
+/** A new line of the business in "What happened" that ends with the very words that were sent from here. */
+const ownLine = (before: Home, now: Home, sent: Sent) => {
+  const count = (home: Home) => (home.problem?.history ?? []).filter((line) => ['you', 'crew'].includes(line.who) && plain(line.text).endsWith(plain(sent.text))).length;
+  return Boolean(plain(sent.text)) && count(now) > count(before);
+};
+const shortDate = (iso: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+/**
+ * What shows, after a press without an answer, that this very press arrived. It is compared with what was sent from here: another member of the crew can offer, write or ask at the same time, and
+ * then this draft stays.
+ */
+const ARRIVED: Partial<Record<string, (before: Home, now: Home, sent: Sent) => boolean>> = {
+  finish: (before, now, sent) => Boolean(ownOffer(before, now, sent, 'finish')?.visit_text?.includes(`${shortDate(sent.date)},`)),
+  lower_price: (before, now, sent) => ownOffer(before, now, sent, 'lower_price')?.total_cents === sent.cents,
+  explain: ownLine, appeal: ownLine, returned: ownLine,
+  ask_photo: (before, now, sent) => Boolean(now.asks?.some((one) => one.kind === 'photo' && one.by === 'crew' && plain(one.note) === plain(sent.text) && !before.asks?.some((was) => was.id === one.id))),
+};
 const OUTSIDE = "We're outside and can't get in. Can you open the gate or tell us how?";
 export const DayPrices = createContext<crewDays.CrewDayPriceInput[]>([]);
 const MINUTES = [10, 15, 30, 45, 60];
@@ -166,6 +188,8 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   // Focus left on the page itself goes to the home's name, not to the top.
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
+    const before = home;
+    const sent: Sent = { text, cents, date: when.date };
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -188,6 +212,23 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       // Nothing went wrong: the new time is outside the hours this home agreed to, so it was asked first.
       if (apiError(error).code === 'HOME_ASKED') { toast.info(apiError(error).message, 8000); setStep(null); load(); onChanged(); setBusy(''); return; }
       if (key === 'quote' && (error as { data?: { field?: string } })?.data?.field === 'minutes') setAskMinutes(true);
+      // No answer: the step closes only where the home as it stands now shows that this very press arrived. Otherwise it stays open with what was typed.
+      const arrived = before && ARRIVED[key];
+      if (arrived && noAnswer(error)) {
+        const now = await read().catch(() => null);
+        if (!current()) return;
+        if (now) {
+          if (arrived(before, now, sent)) {
+            if (step) drafts.current.delete(step);
+            setStep(null);
+            setActed((count) => count + 1);
+            if (done) toast.success(done);
+          } else setProblem(apiError(error).message);
+          onChanged();
+          setBusy('');
+          return;
+        }
+      }
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
       if (['agree_date', 'date_no', 'new_time', 'finish'].includes(key) && apiError(error).code !== 'INVALID') {
         // The home and the day may both have changed, including after a lost reply.
@@ -378,7 +419,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.photos.length > 0 && <ProofLabels report={home} />}
       {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
-        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside. You report and pay it.</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside.{home.tax_note ? ` ${home.tax_note}` : ''}</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><SentPhotos photos={home.photos} label="Photo of the finished work" takeOut={takeOut} /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { const next = await ask(() => crewDays.messageHome(home.id, words2)); if (next.home?.id !== homeId || next.home.day?.id !== dayId) { revoke(); return; } setHome(next.home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
