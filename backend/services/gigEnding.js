@@ -329,7 +329,7 @@ async function sweep(now = Date.now()) {
   const { data: agreed, error: agreedError } = await db.from('Gig').select('*').eq('ending->>state', 'agreed').in('status', ['in_progress', 'completed'])
     .lte('ending->>agreed_at', new Date(now - 60 * 1000).toISOString()).limit(50);
   if (agreedError) throw new Error(`Ends could not be read: ${agreedError.message}`);
-  for (const gig of agreed || []) await finish(gig).catch((err) => logger.error('A task could not be ended', { gigId: gig.id, code: err.code, error: err.message }));
+  for (const gig of agreed || []) await finish(gig).then((after) => (after.status === 'cancelled' ? require('./gigStopService').tellAgreed(gig.id, gig.ending.agreed_by, gig.ending.request_id) : null)).catch((err) => logger.error('A task could not be ended', { gigId: gig.id, code: err.code, error: err.message }));
   // Decided as confirmed, and the charge went through after the answer: the poster hears then.
   const { data: confirmedLately, error: confirmedError } = await db.from('Gig').select('*').eq('ending->>decision', 'confirm').gte('owner_confirmed_at', new Date(now - 2 * DAY_MS).toISOString()).limit(200);
   if (confirmedError) throw new Error(`Decisions could not be read: ${confirmedError.message}`);

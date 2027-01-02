@@ -24,6 +24,7 @@ const REFUSED = {
   PAST: ['Choose a time that is still ahead.', 400],
   SAME: ['That is the time you agreed on already.'],
   ANSWERED: ['This suggestion was answered or changed meanwhile. Look at the task again.'],
+  CALLED_OFF: ['This task is being called off. Look at it again in a few minutes.'],
   OVER: ['This suggestion is over. The task stays as it was.'],
 };
 async function rpc(name, args) {
@@ -33,6 +34,13 @@ async function rpc(name, args) {
   if (error || !data) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   if (data.error) { const [message, status] = REFUSED[data.error] || REFUSED.OVER; throw fail(data.error, message, status); }
   return data;
+}
+
+/** Called off, and the bank hasn't answered yet (gigStopService.js): no new time can be agreed on meanwhile, or they'd agree on a task that ends, perhaps with a fee. */
+async function notCalledOff(gigId) {
+  const { data, error } = await db.from('GigStopRequest').select('id').eq('gig_id', gigId).neq('state', 'completed').limit(1).maybeSingle();
+  if (error) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
+  if (data) throw fail('CALLED_OFF', REFUSED.CALLED_OFF[0]);
 }
 
 const nameOf = (id, fallback, reader) => require('../utils/listingCreatorIdentity').loadTaskPersonName(id, fallback, reader);
@@ -121,6 +129,7 @@ async function suggest({ gigId, actor, start, note }) {
   const { data: booked } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
   const soon = booked?.user_id === actor.id ? await require('./deals/spend/taskBooking').moveRefusal(booked, at.getTime()) : null;
   if (soon) throw fail(soon.code, soon.error);
+  await notCalledOff(gigId);
   const { gig, order, first } = await rpc('suggest_gig_new_time', { p_gig_id: gigId, p_actor_id: actor.id, p_start: at.toISOString(), p_note: note || null });
   if (first) {
     const old = await agreedStartOf(gig);
@@ -134,6 +143,7 @@ async function suggest({ gigId, actor, start, note }) {
 async function answer({ gigId, orderId, actor, answer: what }) {
   const { data: before } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
   const old = before ? await agreedStartOf(before) : null;
+  if (what === 'yes') await notCalledOff(gigId);
   const { gig, order, first } = await rpc('answer_gig_new_time', { p_gig_id: gigId, p_order_id: orderId, p_actor_id: actor.id, p_answer: what });
   if (first) {
     const start = timeWords(order.proposed_start);
