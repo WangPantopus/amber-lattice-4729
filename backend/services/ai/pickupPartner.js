@@ -6,12 +6,13 @@
  *
  * Chosen from a card in Ask (shopTools.js), by the buyer alone. The person chosen hears at once who asked and can say no; the buyer can take it back.
  * Both do it on Taken care of, which ends every row by its id (followUps.cancel). It ends with the order, when the two don't share the home any more,
- * and when one blocks the other.
+ * when one blocks the other, and when Taken care of is switched off for the person chosen, since they say no there.
  *
  * Carried like a reminder to order again (orderReminders.js): one AgentRequest row for an order, its id made from the buyer and the order, run by the
  * same job. The row is the chosen person's own (`user_id`), so their "Pause all" holds it; the buyer's is looked at too.
  *
  * `subject`  { type: 'order', id, by, since }   `by`: the buyer. Never sent to an app.
+ * `outcome`  { no: [who said no to this order], ... }   kept when somebody else is chosen, so that nobody is asked again.
  * `due_at`   when the job looks at it next: an hour before the pickup time, and at least once an hour until then, since an order can end or move.
  *
  * It uses no model, so it goes on while the assistant is switched off.
@@ -86,9 +87,12 @@ const orderOf = (buyerId, orderId) => read(supabaseAdmin.from('BusinessOrder').s
 
 // ─── Who can be asked ──────────────────────────────────────────────────────
 
-/** Whether these two share this home, the buyer may set a reminder there, and neither blocked the other. Children and teenagers aren't asked. */
+/** Whether this person has the page on which they would say no. Throws when it can't be read. */
+const canSayNo = (userId) => require('../featureFlagService').isFeatureEnabledOrThrow(pauses.SWITCH, { id: userId });
+
+/** Whether these two share this home, the buyer may set a reminder there, and neither blocked the other. Who can't say no isn't asked; neither are children and teenagers. */
 async function stands(buyerId, homeId, memberId) {
-  if (!homeId || await isBlocked(buyerId, memberId)) return false;
+  if (!homeId || await isBlocked(buyerId, memberId) || !await canSayNo(memberId)) return false;
   const people = await require('../homeAsks').peopleAtHome(homeId, buyerId);
   return people.some((one) => one.may_give && String(one.user_id) === String(memberId)) && (await rules.householdStanding(buyerId, homeId, memberId)).ok;
 }
@@ -101,7 +105,7 @@ async function people(buyerId) {
     // eslint-disable-next-line no-await-in-loop -- one home, seldom two
     for (const one of await require('../homeAsks').peopleAtHome(home.id, buyerId)) {
       // eslint-disable-next-line no-await-in-loop -- somebody blocked never has `may_give`
-      if (!out.has(one.user_id) && one.may_give && (await rules.householdStanding(buyerId, home.id, one.user_id)).ok) out.set(one.user_id, { user_id: one.user_id, name: one.name, home_id: home.id });
+      if (!out.has(one.user_id) && one.may_give && await canSayNo(one.user_id) && (await rules.householdStanding(buyerId, home.id, one.user_id)).ok) out.set(one.user_id, { user_id: one.user_id, name: one.name, home_id: home.id });
     }
   }
   return [...out.values()];
@@ -118,7 +122,8 @@ async function write(row, changes) {
   return rows?.[0] || null;
 }
 const over = (row, status, outcome) => write(row, { status, outcome: { ...row.outcome, ...outcome }, closed_at: stamp(row) });
-const saidNo = (row, memberId) => row?.status === 'cancelled' && row.outcome?.said_no === true && String(row.user_id) === String(memberId);
+const refusals = (row) => row?.outcome?.no || [];
+const saidNo = (row, memberId) => refusals(row).includes(String(memberId));
 
 /** When to look at it next. */
 function nextLook(order, now) {
@@ -126,16 +131,16 @@ function nextLook(order, now) {
   return new Date(Math.min(Math.max(Date.parse(order.scheduled_for_at) - AHEAD_MS, now), now + LOOK_MS)).toISOString();
 }
 
-/** Who reminds of this order now, or said no to it: { user_id, said_no } or null. */
+/** Who reminds of this order now, and who said no to it: { user_id: string|null, no: string[] }. */
 async function standingOf(buyerId, orderId) {
   const row = await rowOf(idOf(buyerId, orderId));
-  if (row?.status === 'waiting') return { user_id: row.user_id, said_no: false };
-  return row && row.outcome?.said_no ? { user_id: row.user_id, said_no: true } : null;
+  return { user_id: row?.status === 'waiting' ? row.user_id : null, no: refusals(row) };
 }
 
 /**
  * The buyer's tap. Everything is looked at again: that it is their order, still to be picked up and as the card showed it, and that the other person
- * still lives with them. Another person for the same order takes the place of the one before.
+ * still lives with them. Another person for the same order takes the place of the one before, who hears that it isn't theirs any more.
+ * @returns {Promise<{ status: number, name: string, id: string }>}
  */
 async function set({ buyerId, orderId, memberId, homeId, mark }) {
   const order = await orderOf(buyerId, orderId);
@@ -146,12 +151,12 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
   const id = idOf(buyerId, orderId);
   for (let round = 0; round < 3; round += 1) {
     const row = await rowOf(id); // eslint-disable-line no-await-in-loop -- again only when somebody else wrote it
-    if (row?.status === 'waiting' && String(row.user_id) === String(memberId)) return { status: 200, name };
+    if (row?.status === 'waiting' && String(row.user_id) === String(memberId)) return { status: 200, name, id };
     if (saidNo(row, memberId)) throw new PartnerError(409, 'PARTNER_SAID_NO', `${name} said no to this one. You can ask somebody else at home.`);
     const since = new Date().toISOString();
     const next = {
       user_id: memberId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'waiting', summary: 'A pickup to be reminded of',
-      subject: { type: 'order', id: order.id, by: buyerId, since }, due_at: nextLook(order, Date.now()), outcome: {}, closed_at: null,
+      subject: { type: 'order', id: order.id, by: buyerId, since }, due_at: nextLook(order, Date.now()), outcome: refusals(row).length ? { no: refusals(row) } : {}, closed_at: null,
     };
     let saved;
     if (row) saved = await write(row, next); // eslint-disable-line no-await-in-loop
@@ -167,7 +172,15 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
       title: `${buyer} asked you to remember a pickup`, body: `${told.shop}. ${told.when}. Pantopus will remind you then. You can say no.`,
       link: linkFor('rules_settings'), key: `pickup-partner:${id}:${since}:told`, ruleId: id, kind: 'pickup_partner_set',
     });
-    return { status: 201, name };
+    // eslint-disable-next-line no-await-in-loop -- who moved out or blocked them hears nothing
+    if (row?.status === 'waiting' && await stands(buyerId, row.home_id, row.user_id)) {
+      // eslint-disable-next-line no-await-in-loop
+      await rules.notify(row.user_id, {
+        title: "That pickup isn't yours to remember any more", body: `${buyer} asked somebody else at home. Pantopus won't remind you of it.`,
+        link: linkFor('rules_settings'), key: `pickup-partner:${id}:${row.subject.since}:instead`, ruleId: id, kind: 'pickup_partner_off',
+      });
+    }
+    return { status: 201, name, id };
   }
   throw new PartnerError(409, 'TERMS_CHANGED', 'This was changed somewhere else just now. Ask again.');
 }
@@ -185,7 +198,7 @@ async function endById(userId, id) {
     // What it is about stays here: the person chosen never gets the order's id.
     const answer = (now) => ({ id: now.id, summary: now.summary, due_at: now.due_at, status: now.status, subject: null });
     if (row.status !== 'waiting') return answer(row);
-    const ended = await over(row, 'cancelled', mine ? { said_no: true } : { taken_back: true }); // eslint-disable-line no-await-in-loop
+    const ended = await over(row, 'cancelled', mine ? { no: [...refusals(row), String(userId)] } : { taken_back: true }); // eslint-disable-line no-await-in-loop
     if (!ended) continue;
     if (mine) {
       const order = await orderOf(row.subject.by, row.subject.id); // eslint-disable-line no-await-in-loop
@@ -218,8 +231,9 @@ async function list(userId) {
     const order = orderById.get(row.subject.id);
     const mine = String(row.subject.by) === String(userId);
     if (!order || String(order.customer_user_id) !== String(row.subject.by)) continue;
+    // Who moved out, or was blocked, sees nothing of it from that moment.
     // eslint-disable-next-line no-await-in-loop -- one, seldom two
-    if (await isBlocked(row.subject.by, row.user_id)) continue;
+    if (!await stands(row.subject.by, row.home_id, row.user_id)) continue;
     const name = await rules.firstName(mine ? row.user_id : row.subject.by); // eslint-disable-line no-await-in-loop
     out.push({ id: row.id, mine, name, ...told.get(order.id), at: order.scheduled_for_at || null, ...(mine ? { order_id: order.id } : {}) });
   }
@@ -237,10 +251,6 @@ async function visit(row, now) {
     await over(row, 'done', { ended: 'order' });
     return false;
   }
-  if (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) - AHEAD_MS > now : order.status !== 'ready') {
-    await write(row, { due_at: nextLook(order, now) });
-    return false;
-  }
   const told = await tellable([order]);
   const { shop, where, when, ends_at: endsAt } = told.get(order.id);
   // Whatever it is that stands in the way, the buyer hears only that it won't come: why is the other person's own.
@@ -249,6 +259,10 @@ async function visit(row, now) {
     return false;
   };
   if (!await stands(by, row.home_id, row.user_id)) return cant('left');
+  if (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) - AHEAD_MS > now : order.status !== 'ready') {
+    await write(row, { due_at: nextLook(order, now) });
+    return false;
+  }
   if ((await rules.memberPrefs(row.user_id)).home_reminders_enabled === false) return cant('off');
   // Everything paused by one of them: it waits, and goes out late only while it can still be picked up.
   if ((await pauses.pausedAmong([row.user_id, by])).size) return false;

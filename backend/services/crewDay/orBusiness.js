@@ -44,7 +44,7 @@ const weekdayOf = (date) => WEEKDAYS[(new Date(`${date}T12:00:00Z`).getUTCDay() 
  */
 async function compare({ userId, homeId, service, weekday, paidCents }) {
   if (!service) return null;
-  const home = (await store.myHomes(userId)).find((one) => String(one.id) === String(homeId));
+  const home = (await store.myHomes(userId, { strictPoint: true })).find((one) => String(one.id) === String(homeId));
   const paid = await require('./paidRoutes').view('household');
   if (!home?.point || !paid.open) return null;
   const near = (await require('./reads').nearby([home.point], userId, { service, limit: 20 })).filter((card) => weekdayOf(card.service_date) === weekday);
@@ -62,7 +62,10 @@ async function compare({ userId, homeId, service, weekday, paidCents }) {
   if (price === Infinity) return { code: card.code, less: null, text: `${when}. Its price comes after a look at your home.` };
   const several = (day.price_options || []).length > 1;
   const cost = `${several ? 'From ' : ''}${rules.formatMoney(price)}${card.tax_included ? ' with tax' : card.not_taxed ? ', not taxed' : ', tax not said'}${several ? ', by the kind of home' : ''}`;
+  // A price that doesn't say whether tax comes on top can't be set against a sum that was paid: both stand there, without a judgment.
+  const whole = card.tax_included || card.not_taxed;
   if (!paidCents) return { code: card.code, less: null, text: `${when}. ${cost}.` };
+  if (!whole) return { code: card.code, less: null, text: `${when}. ${cost}. You paid ${rules.formatMoney(paidCents)} last time.` };
   const before = `the ${rules.formatMoney(paidCents)} you paid last time`;
   // Of several prices only the lowest is known to be this low: which one is this home's, its page says.
   const less = price < paidCents;

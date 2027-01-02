@@ -191,9 +191,12 @@ async function draftWatch(args, ctx) {
 
 // ─── Somebody at home reminds of a pickup ──────────────────────────────────
 
+const hasPage = (userId) => require('../featureFlagService').isFeatureEnabledOrThrow(require('./pauses').SWITCH, { id: userId });
 const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
 
 async function draftReminder(args, ctx) {
+  // Taken back on Taken care of: not for who doesn't have that page.
+  if (!(await hasPage(ctx.userId))) return { error: "This isn't available for them yet." };
   const [open, people] = await Promise.all([partner.toPickUp(ctx.userId), partner.people(ctx.userId)]);
   if (!open.length) return { message: 'They have no shop order that is waiting to be picked up. Say so; no card.' };
   let fits = open;
@@ -211,12 +214,15 @@ async function draftReminder(args, ctx) {
   if (meant.length !== 1) return { message: `${args.person ? 'That fits nobody, or several, of those they live with.' : 'Ask who should be reminded.'} Of their household, these can be asked: ${listed(people.map((one) => one.name))}. No card yet.` };
   const [who] = meant;
   const standing = await partner.standingOf(ctx.userId, order.id);
-  if (standing && standing.user_id === who.user_id) return { message: standing.said_no ? `${who.name} said no to this one. Say so kindly; they can ask somebody else at home. No card.` : `${who.name} gets this reminder already. Say so; it can be taken back on Taken care of. No card.` };
+  if (standing.no.includes(who.user_id)) return { message: `${who.name} said no to this one. Say so kindly; they can ask somebody else at home. No card.` };
+  if (standing.user_id === who.user_id) return { message: `${who.name} gets this reminder already. Say so; it can be taken back on Taken care of. No card.` };
+  const before = standing.user_id && people.find((one) => one.user_id === standing.user_id)?.name;
   const draft = card(CARD, {
     title: `Let ${who.name} remind you?`,
     lines: [line('Pickup', told.shop), line('Where', told.where), line('When', told.when),
       line(`${who.name} sees`, 'The shop, where it is and until when. Not what you ordered or what it cost')],
-    warnings: [`${who.name} hears that you asked and can say no. You can take it back on Taken care of. It ends with the order.`],
+    warnings: [`${who.name} hears that you asked and can say no. You can take it back on Taken care of. It ends with the order.`,
+      before ? `${before} was to remind you of this one. That ends, and ${before} hears so.` : null],
     actions: [], expiresAt: new Date(Math.min(Date.now() + DAY_MS, Date.parse(told.ends_at) || Infinity)).toISOString(),
   });
   draft.actions.push(action('ask', `Ask ${clip(who.name, 24)}`, { method: 'POST', path: '/api/ai/rules', body: { card_id: draft.id } }, { label: 'Set' }));
@@ -267,13 +273,34 @@ async function startWatch(userId, step) {
 
 async function askPartner(userId, step) {
   const { order_id: orderId, member_user_id: memberId, home_id: homeId, mark } = step.payload.pickup_partner;
+  // The same card again never asks anew: it answers while that person's reminder waits, and is over once it went out, was taken back or refused.
+  if (step.result?.ref) {
+    const there = (await partner.list(userId)).find((one) => one.id === step.result.ref && one.mine);
+    if (there && (await partner.standingOf(userId, orderId)).user_id === memberId) return { status: 200, body: { reminder: { person: there.name } } };
+    throw old();
+  }
+  if (!(await hasPage(userId))) throw new ShopCardError(409, 'NOT_AVAILABLE', "This isn't available right now.");
   try {
-    const { status, name } = await partner.set({ buyerId: userId, orderId, memberId, homeId, mark });
-    return { status, body: { reminder: { person: name } } };
+    const { status, name, id } = await partner.set({ buyerId: userId, orderId, memberId, homeId, mark });
+    return { status, body: { reminder: { person: name } }, ref: id };
   } catch (err) {
     if (err instanceof partner.PartnerError) throw new ShopCardError(err.status, err.code, err.message);
     throw err;
   }
+}
+
+/** Notes on the card what it started, so that it never does so twice. Somebody else may write the card at the same moment (cardState.js): read again then. */
+async function mark(userId, step, ref) {
+  let row = step;
+  for (let round = 0; row && !row.result?.ref && round < 4; round += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await supabaseAdmin.from('AgentStep').update({ result: { ...(row.result || {}), ref }, updated_at: new Date().toISOString() })
+      .eq('id', row.id).eq('updated_at', row.updated_at).select('id');
+    if (!error && data.length) return;
+    // eslint-disable-next-line no-await-in-loop
+    row = (await supabaseAdmin.from('AgentStep').select('id, result, updated_at').eq('id', step.id).eq('user_id', userId).maybeSingle()).data;
+  }
+  if (!row?.result?.ref) logger.warn('assistant shop card not marked', { step: step.id });
 }
 
 /** POST /api/ai/rules with one of these cards: { status, body }; null when the card is another one. */
@@ -287,11 +314,7 @@ async function confirm(user, cardId) {
   // One that did its work still answers; one that never was used is over with its time.
   if (!step.result?.ref && !(Date.parse(step.payload.expires_at) > Date.now())) throw old();
   const { status, body, ref } = await run(user.id, step);
-  if (ref) {
-    const { error: unmarked } = await supabaseAdmin.from('AgentStep').update({ result: { ...(step.result || {}), ref }, updated_at: new Date().toISOString() })
-      .eq('id', step.id).eq('updated_at', step.updated_at);
-    if (unmarked) logger.warn('assistant shop card not marked', { error: unmarked.message });
-  }
+  if (ref) await mark(user.id, step, ref);
   return { status, body };
 }
 

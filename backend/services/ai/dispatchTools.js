@@ -253,7 +253,7 @@ async function crewBeside({ weekday, ctx, homeId, found, prompt, paid }) {
   try {
     const home = await require('../dispatch/homes').resolve(ctx.userId, homeId);
     const day = await compare({ userId: ctx.userId, homeId: home.id, service: serviceOf(found?.classification?.category, prompt), weekday, paidCents: paid?.last_paid_cents || null });
-    if (!day) return { line: line(label, `None near your home has room on a ${weekday} for this`) };
+    if (!day) return { line: line(label, `Pantopus found none that you could book on a ${weekday} for this`) };
     return { line: line(label, day.text), link: day.less !== false && ctx.links ? { label: `See the ${weekday} crew`, url: `pantopus://crew-day/${day.code}` } : null };
   } catch (err) {
     logger.warn('dispatch.crew_not_compared', { userId: ctx.userId, error: err?.message });
