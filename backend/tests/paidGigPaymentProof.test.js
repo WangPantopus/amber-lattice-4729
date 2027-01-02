@@ -89,6 +89,7 @@ describe('durable acceptance orchestration', () => {
   });
   test('provider unknown outcome retries the same durable operation', async () => {
     seedTable('Payment', []);
+    seedTable('GigPaymentAcceptance', [{ ...attempt, fee_terms: null }]); // its fee is kept there before the provider is asked
     setRpcMock(async (name) => ({ data: name === 'verify_paid_gig_actor' ? { allowed: true } : { attempt: { ...attempt } } }));
     const create = jest.spyOn(service, 'createPaymentIntentForGig')
       .mockRejectedValueOnce(new Error('response lost'))

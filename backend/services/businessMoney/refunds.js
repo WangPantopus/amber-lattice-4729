@@ -82,9 +82,9 @@ function hasVisitTerms(terms) {
 }
 
 // A separately determined visit retains its original processing cost after
-// capture. Rebuild the remaining service from the cumulative inclusive amount,
-// then verify the cent is representable at the accepted rate. A refund need
-// not be a representable combination of service and tax.
+// capture. Rebuild the remaining service from the cumulative inclusive amount, to
+// the nearest cent. The tax is the rest of it: a refund need not leave a sum that
+// some whole price and its tax add up to ($58.79 at 8.9% is $53.99 and $4.80).
 function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePct, card, cardBy }) {
   const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
   const tax = n => Math.floor((n * rate + 5000) / 10000);
@@ -94,8 +94,7 @@ function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePc
     || !Number.isFinite(feePct) || feePct < 0 || feePct > 100
     || pretax + taxCents !== total || tax(pretax) !== taxCents) return null;
   const saleEndCents = Math.round((remaining * 10000) / (10000 + rate));
-  const taxEndCents = tax(saleEndCents);
-  if (saleEndCents + taxEndCents !== remaining) return null;
+  const taxEndCents = remaining - saleEndCents;
   const withheldTaxCents = collector === 'pantopus' ? taxEndCents : 0;
   const platformFeeCents = Math.floor((saleEndCents * Math.round(feePct * 100)) / 10000);
   const businessCardFeeCents = cardBy === 'business' && remaining > 0 ? card : 0;
@@ -113,6 +112,8 @@ function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePc
  * stored it, the fee it took, in proportion). Where the business pays the card fee, its share follows what was paid:
  * round(fee × paid ÷ charged); where Pantopus pays the sale's fee, the business keeps paying only the tip's share,
  * round(fee × tip ÷ charged). Pantopus absorbs the rest.
+ * An order whose tax Pantopus collects gives the tax of a part back too, out of what is held (shared.heldOrderTax), and the card fee never comes
+ * out of the tax.
  */
 function repricedShare(payment) {
   const charged = payment.amount_total;
@@ -131,8 +132,9 @@ function repricedShare(payment) {
     }
     return priced;
   }
+  const held = shared.heldOrderTax(payment);
   const tip = Math.min(payment.tip_cents || 0, paidEnd);
-  const tax = Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
+  const tax = held ? held.heldCents : Math.min(Number(payment.metadata?.tax_cents || 0), paidEnd - tip);
   const { total: fulfillment } = shared.orderFulfillment(payment);
   const sent = Math.min(fulfillment, paidEnd - tip - tax);
   const saleEnd = paidEnd - tip - tax - sent;
@@ -149,9 +151,11 @@ function repricedShare(payment) {
   let businessCardFeeCents = 0;
   if (payment.metadata?.card_fee_by === 'business') businessCardFeeCents = Math.round((cardFee * paidEnd) / charged);
   else if (payment.metadata?.tip_card_fee_by === 'business' && tip > 0) businessCardFeeCents = Math.round((cardFee * tip) / charged);
-  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents;
+  if (held) businessCardFeeCents = Math.min(businessCardFeeCents, paidEnd - platformFeeCents - held.heldCents);
+  const toPayeeCents = paidEnd - platformFeeCents - businessCardFeeCents - (held ? held.heldCents : 0);
   if (toPayeeCents < 0) throw new Error('The re-priced share is below zero');
-  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents };
+  return { paidEndCents: paidEnd, saleEndCents: saleEnd, platformFeeCents, businessCardFeeCents, toPayeeCents,
+    ...(held ? { taxEndCents: held.heldCents, withheldTaxCents: held.heldCents } : {}) };
 }
 
 function cardFeeOwedByBusiness(payment) {

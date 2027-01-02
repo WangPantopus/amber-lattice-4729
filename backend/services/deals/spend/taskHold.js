@@ -15,6 +15,7 @@
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const stripeService = require('../../../stripe/stripeService');
+const taskFee = require('../../taskFee');
 const itemHold = require('../../../stripe/itemHold');
 const { PAYMENT_STATES } = require('../../../stripe/paymentStateMachine');
 const { loadTaskPersonName } = require('../../../utils/listingCreatorIdentity');
@@ -31,6 +32,8 @@ const times = require('./taskTimes');
 const permission = require('./taskPermission');
 const { approvedBefore, idlePages } = require('./hold');
 const { autoHireOnOrThrow } = require('../switches');
+const { isPaused } = require('../../ai/pauses');
+const { DEFAULT_TIMEZONE } = require('../../ai/llm');
 
 // As hold.js: whoever began an attempt is done with it by then, or stopped.
 const STALE_MS = 90 * 1000;
@@ -166,13 +169,16 @@ async function consider(row, bid, { owner, why, now = Date.now() }) {
   const theirs = agreed ? await helperProblem(gig, bid) : { code: 'NO_HOURS', other: Boolean(bid.starts_at) };
   if (theirs) return ask(theirs.code, theirs);
   if (!(await itemHold.isStill(watch.permission.card))) return ask('CARD_CHANGED');
+  // Read before anything is reserved; while it can't be, it is tried again at the next look.
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: bid.user_id, gigId: gig.id, strict: true }).catch((err) => { if (err.code !== 'FEE_UNAVAILABLE') throw err; return null; });
+  if (!rate) return { waits: true };
   const at = words.at(now, watch.permission.zone);
   const done = await askDatabase(watch.id, bid, {
     helper_name: more.name, poster_name: firstOf(await loadTaskPersonName(gig.user_id, 'Your neighbor')), why, when: `${words.longDay(words.at(agreed.start, watch.permission.zone), at)}, ${words.range(words.at(agreed.start, watch.permission.zone), words.at(agreed.end, watch.permission.zone))}`,
   });
   if (done.ok) {
     tellPoster(done.attempt);
-    return { waits: true, did: await send(done.attempt) };
+    return { waits: true, did: await send(done.attempt, rate) };
   }
   // Its hours, or the card's time, are a minute away; or somebody is doing it already.
   if (['HOURS', 'CARD_TOO_SHORT', 'SENT', 'OFFER_CHANGED'].includes(done.code)) return { waits: true };
@@ -209,7 +215,9 @@ async function ownerOf(watchId) {
 
 // ─── The bank, and what it said ────────────────────────────────────────────
 
-const send = async (attempt) => finish(attempt, await itemHold.ask(attempt));
+/** What Pantopus keeps of it, decided once with the acceptance that the reservation opened, before the bank is asked. */
+const feeOf = ({ user_id: posterId, reserved_cents: amount, terms_snapshot: { acceptance_id: id, gig_id: gigId, helper_id: helperId } }, rate = null) => taskFee.agreedFee({ id, gig_id: gigId, payer_id: posterId, payee_id: helperId, amount }, rate);
+const send = async (attempt, rate = null) => { await feeOf(attempt, rate); return finish(attempt, await itemHold.ask(attempt)); };
 const settle = (attempt, said, more) => rpc('settle_task_hold', {
   p_home_policy: verificationPolicy(), p_attempt_id: attempt.id, p_said: said,
   p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_before: more.before || null,
@@ -267,13 +275,14 @@ async function bidOf(attempt) {
 /** The payment as a booking by hand has one (stripeService.createPaymentIntentForGig), so that everything after knows it. One for each of Stripe's, whoever writes it first. */
 async function record(attempt, intent) {
   const { helper_id: payee, gig_id: gigId, card, title, task } = attempt.terms_snapshot;
-  const fees = stripeService.calculateFees(attempt.reserved_cents, await stripeService.getEffectiveFeeRate(payee));
+  const fees = await feeOf(attempt);
+  const kept = taskFee.keptOn(fees);
   const end = await itemHold.endsAt(intent);
   const { data, error } = await supabaseAdmin.from('Payment').insert({
     payer_id: attempt.user_id, payee_id: payee, gig_id: gigId, home_id: task.home_id || null, stripe_payment_intent_id: intent.id, stripe_customer_id: card.customer_id, stripe_payment_method_id: card.stripe_id, stripe_charge_id: end.charge_id,
     amount_total: attempt.reserved_cents, amount_subtotal: attempt.reserved_cents, amount_platform_fee: fees.platformFee, amount_to_payee: fees.amountToPayee, amount_processing_fee: fees.estimatedStripeFee, currency: 'USD',
     payment_status: PAYMENT_STATES.AUTHORIZED, payment_type: 'gig_payment', is_escrowed: true, authorization_expires_at: end.at, payment_attempted_at: attempt.reserved_at, payment_succeeded_at: new Date().toISOString(),
-    description: `Pantopus task: ${title}`, metadata: itemHold.metadataOf(attempt),
+    description: `Pantopus task: ${title}`, metadata: { ...itemHold.metadataOf(attempt), ...kept.metadata }, ...kept.columns,
   }).select('*').single();
   if (!error) return data;
   if (error.code !== '23505') throw failed('Payment not recorded', error);
@@ -362,12 +371,30 @@ async function recover(attempt, now) {
   if (!ref) { await tellUnknown(attempt); return 'unknown'; }
   return after(await settle(attempt, 'nothing', { ref, why: 'stopped' }));
 }
-/** Stripe hasn't said for a while. Said once: they can't pay anybody by hand meanwhile either. */
+/**
+ * Stripe hasn't said for a while. Said once: they can't pay anybody by hand meanwhile either. Its push waits for the end of their quiet hours and of "Pause all", and one that
+ * couldn't go or be held right now goes with the next round of held pushes (push_deferred_until). The notice stands before the attempt says so: a stop in between tells nobody twice.
+ */
 async function tellUnknown(attempt) {
-  if (!(await note(attempt, 'unknown'))) return;
-  tellPoster(attempt);
+  if (did(attempt, 'unknown')) return;
   const { gig_id: gigId, title } = attempt.terms_snapshot;
-  await standing.notify(attempt.user_id, { title: `Still checking the payment: ${title}`, body: unknownLine(attempt), link: `pantopus://gigs/${gigId}/bids`, key: `task-hold:${attempt.id}:unknown`, ruleId: (await rowOf(attempt))?.id, kind: REFUSED_RUN });
+  const key = `task-hold:${attempt.id}:unknown`;
+  const paused = await isPaused(attempt.user_id);
+  const told = await standing.notify(attempt.user_id, { title: `Still checking the payment: ${title}`, body: unknownLine(attempt), link: `pantopus://gigs/${gigId}/bids`, key, ruleId: (await rowOf(attempt))?.id, kind: REFUSED_RUN,
+    metadata: { task_hold_id: attempt.id, push_deferred_until: new Date().toISOString() }, push: !paused });
+  if (!told) {
+    const { data, error } = await supabaseAdmin.from('Notification').select('id').eq('user_id', attempt.user_id).eq('idempotency_key', key).limit(1);
+    if (error) throw failed('Notice read failed', error);
+    if (!data.length) return; // not stored: the next round tells them
+  }
+  if (await note(attempt, 'unknown')) tellPoster(attempt);
+}
+/** For the push of that notice, when it is due: true once the bank has answered, a later time while they have quiet hours or paused everything, or false: it goes. */
+async function unknownPushDropped({ user_id: userId, metadata }) {
+  const attempt = await readAttempt(metadata.task_hold_id);
+  if (attempt?.dispatch_state !== 'claiming') return true;
+  if (await isPaused(userId)) return new Date(Date.now() + 5 * 60 * 1000);
+  return (await require('../../heldPushes').pushWindow(userId, { fallbackTz: DEFAULT_TIMEZONE })).until || false;
 }
 const unknownLine = (attempt) => `I’ve asked your bank to hold ${words.dollars(attempt.reserved_cents)}, and it hasn’t answered yet. You haven’t been charged, and nobody is booked. I’ll tell you as soon as I know.`;
 
@@ -398,4 +425,4 @@ async function sweep(now = Date.now()) {
   return done;
 }
 
-module.exports = { BOOKED_RUN, REFUSED_RUN, consider, planOf, hoursOf, whyLine, unknownLine, noteRefused, sweep, readAttempt, attempts, readAll, each, did, note, rpc, rowOf, letItGo, failed };
+module.exports = { BOOKED_RUN, REFUSED_RUN, consider, planOf, hoursOf, whyLine, unknownLine, unknownPushDropped, noteRefused, sweep, readAttempt, attempts, readAll, each, did, note, rpc, rowOf, letItGo, failed };

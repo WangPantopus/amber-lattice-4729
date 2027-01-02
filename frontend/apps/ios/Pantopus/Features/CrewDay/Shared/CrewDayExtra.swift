@@ -149,16 +149,19 @@ struct CrewDayExtraSheet: View {
     @State private var pressed = false
     private let startText: String
 
-    init(page: CrewDayHomePageDTO, prices: Bool, model: CrewDayHomeModel) {
+    init(page: CrewDayHomePageDTO, prices: Bool, model: CrewDayHomeModel, suggestion: CrewDayPackageFit? = nil) {
         self.page = page
         self.prices = prices
         self.model = model
         // A worker's note starts the proposal: nothing is typed twice.
-        let note = prices ? page.home.extraNote : nil
-        startText = note?.description ?? ""
+        let note = prices && suggestion == nil ? page.home.extraNote : nil
+        startText = suggestion?.label ?? note?.description ?? ""
+        _cents = State(initialValue: suggestion?.moreCents)
         _text = State(initialValue: startText)
-        _minutes = State(initialValue: note?.minutes ?? 15)
-        _tray = State(initialValue: CrewDayPhotoTray(place: .extra(homeId: page.id), most: 4, kept: note?.photos ?? []))
+        _minutes = State(initialValue: suggestion?.moreMinutes.flatMap { $0 > 0 ? $0 : nil } ?? note?.minutes ?? 15)
+        _tray = State(initialValue: CrewDayPhotoTray(place: .extra(homeId: page.id), most: 4, kept: note?.photos ?? []) {
+            await model.heardNo($0)
+        })
     }
 
     private var words: String {

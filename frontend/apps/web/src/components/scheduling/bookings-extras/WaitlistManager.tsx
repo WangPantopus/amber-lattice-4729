@@ -5,10 +5,10 @@ import { CalendarDays, Users } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
 import type { Booking, SchedulingOwnerRef, WaitlistEntry } from "@pantopus/types";
-import { formatCurrency } from "@pantopus/utils";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { toast } from "@/components/ui/toast-store";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { formatCents } from "@/components/scheduling/public/confirm/confirmUtils";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 import { pillarTokens } from "@/components/scheduling/pillarTokens";
 import { Avatar, SectionOverline } from "./ui";
@@ -61,7 +61,7 @@ function preview(entry: WaitlistEntry, opening: api.scheduling.WaitlistOpening):
     hour: "numeric", minute: "2-digit", timeZoneName: "short",
   });
   return {
-    entry, opening, price: formatCurrency(price_cents / 100, currency),
+    entry, opening, price: price_cents > 0 ? formatCents(price_cents, currency) : "Free",
     when: clock.formatRange(new Date(start_at), new Date(end_at)),
   };
 }

@@ -76,6 +76,26 @@ function pointsAt(ranges) {
 }
 
 /**
+ * Whether each withheld one of the three days could still be at least seven of its nine numbers, beside what is shown. Where nearly
+ * every home opened it, "10+" of 12 pieces on one day leaves exactly one home for each of the other two. There the days are left
+ * out whatever they say, by the ranges alone: that they are missing says nothing. Only from below (paid reads well above Opened's
+ * ten) do the days themselves decide. Missing can then tell that days were small, as three withheld ones would, never a number.
+ */
+function daysKeepPrivate(rounded, ranges) {
+  const fewest = Math.max(...Object.entries(ranges).filter(([key]) => key === 'opened' || INSIDE[key]?.includes('opened')).map(([, [least]]) => least));
+  const fullest = Math.min(...['opened', ...INSIDE.opened].filter((key) => ranges[key]).map((key) => ranges[key][1]));
+  if (fullest < ranges.opened[0] + K - 2) return false;
+  const each = rounded.map((n) => (n === undefined ? [1, K - 1] : [n, most(n)]));
+  return rounded.every((n, i) => {
+    if (n !== undefined) return true;
+    const others = each.filter((_, j) => j !== i);
+    const least = Math.max(1, fewest - others.reduce((sum, [, up]) => sum + up, 0));
+    const up = Math.min(K - 1, fullest - others.reduce((sum, [low]) => sum + low, 0));
+    return up - least >= 6;
+  });
+}
+
+/**
  * The counts a business may see: { key: number }; one left out is withheld. `own` names its own numbers ('paid', 'uses', ...): exact.
  * What is left out is decided by what can be seen alone, so that a line never comes or goes with one home.
  */
@@ -91,9 +111,11 @@ function sift(counts, own = []) {
     if (n !== undefined && !pointsAt({ ...ranges, [key]: [n, most(n)] })) add(key, n, most(n));
   }
   // When they opened it. The three add up to Opened and so narrow it, to seven of its ten homes at the most: they are shown where
-  // even that points at nobody. Not by what the three say, or that they are missing would say it.
+  // even that points at nobody, and where no private day is narrowed too far (daysKeepPrivate). Not by what the three say, or that
+  // they are missing would say it; but for the one case told there.
   const days = [counts.first_day, counts.days_2_3, counts.day_4_on];
-  if (out.opened && days.every((n) => n !== undefined) && !pointsAt({ ...ranges, opened: [out.opened + 2, out.opened + 7] })) out.days = days.map(tens);
+  if (out.opened && days.every((n) => n !== undefined) && !pointsAt({ ...ranges, opened: [out.opened + 2, out.opened + 7] })
+    && daysKeepPrivate(days.map(tens), ranges)) out.days = days.map(tens);
   return out;
 }
 

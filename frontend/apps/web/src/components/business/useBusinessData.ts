@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from '@/components/ui/toast-store';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
+import { isRefusal } from '@/lib/optionalRead';
 import type {
   BusinessUser,
   BusinessProfile,
@@ -60,6 +61,8 @@ export interface UseBusinessDataReturn {
   refresh: () => Promise<void>;
 }
 
+const NO_ACCESS: BusinessAccess = { hasAccess: false, isOwner: false, role_base: null, permissions: [] };
+
 export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -73,7 +76,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [catalog, setCatalog] = useState<Record<string, any>[]>([]);
   const [catalogTotal, setCatalogTotal] = useState<number | undefined>(undefined);
   const [pages, setPages] = useState<Record<string, any>[]>([]);
-  const [access, setAccess] = useState<BusinessAccess>({ hasAccess: false, isOwner: false, role_base: null, permissions: [] });
+  const [access, setAccess] = useState<BusinessAccess>(NO_ACCESS);
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
   const [foundingOffer, setFoundingOffer] = useState<FoundingOfferStatus | null>(null);
   const [features, setFeatures] = useState<BusinessDashboardResponse['features'] | null>(null);
@@ -85,6 +88,10 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [refundAsks, setRefundAsks] = useState<BusinessDashboardResponse['refund_asks']>(null);
   const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
+  // The menu around the page asks for this person's access again when they come back to the tab. The page follows that
+  // answer, without a read of its own: somebody taken off the team keeps nothing of the business in front of them.
+  const seat = useQuery({ ...businessAccessQuery(businessId), enabled: false });
+  const refused = seat.isError && isRefusal(seat.error);
   // The business already on screen. Reading it again after a change stays in the background: the page used to give way to
   // "Loading business…" each time, and whoever was working down a long list lost their search and their place.
   const shown = useRef<string | null>(null);
@@ -164,7 +171,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     catalog,
     catalogTotal,
     pages,
-    access,
+    access: refused ? NO_ACCESS : access.hasAccess && seat.data ? seat.data : access,
     onboarding,
     foundingOffer,
     features,
@@ -176,7 +183,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     refundAsks,
     posConnections,
     loading,
-    error,
+    error: error || (refused ? seat.error?.message || 'No access to this business' : ''),
     refresh,
   };
 }

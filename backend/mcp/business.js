@@ -13,7 +13,8 @@ const { publicHours } = require('../services/scheduling/businessHours');
 const { readByIds } = require('../services/businessMoney/shared');
 const { pickupAt } = require('../services/businessCommerce/soldAt');
 const { trustFor } = require('../services/businessClaim/trust');
-const { text } = require('./sanitize');
+const { isInternalBusinessEmail } = require('../services/businessClaim/internalEmail');
+const { text, website } = require('./sanitize');
 const { toolError } = require('./results');
 
 const USERNAME = /^[a-zA-Z0-9._-]{2,60}$/;
@@ -33,7 +34,7 @@ async function publishedBusiness(username) {
   const user = (users || []).find((row) => row.username === username) || (users || [])[0];
   if (!user) throw missing();
   const { data: profile, error: profileError } = await supabaseAdmin.from('BusinessProfile')
-    .select('business_type, categories, description, website, verification_status, primary_location_id')
+    .select('business_type, categories, description, website, public_phone, public_email, verification_status, primary_location_id')
     .eq('business_user_id', user.id).eq('is_published', true).maybeSingle();
   if (profileError) throw new Error(profileError.message);
   if (!profile) throw missing();
@@ -41,6 +42,20 @@ async function publishedBusiness(username) {
 }
 
 const verified = (status) => PANTOPUS_VERIFIED_STATUSES.has(status);
+
+/**
+ * How a person reaches the business, as its public page shows it to anyone: the phone, email and website its owner put there,
+ * each null where there is none or the owner took it off. Never the account's own email, an address of ours that stands in
+ * for one, or a location's or staff member's number.
+ */
+function publicContact(profile) {
+  const email = text(profile.public_email, 254);
+  return {
+    call: text(profile.public_phone, 30),
+    write: email && !isInternalBusinessEmail(email) ? email : null,
+    website: website(profile.website),
+  };
+}
 
 /** The categories a business chose, as plain words. */
 const categoriesOf = (list) => (Array.isArray(list) ? list : []).map((entry) => text(entry, 40)).filter(Boolean).slice(0, 8);
@@ -121,4 +136,4 @@ async function trustLines(businessUserId) {
   }
 }
 
-module.exports = { USERNAME, publishedBusiness, verified, categoriesOf, areaLabel, publicAddress, locationRows, mainLocation, trustLines };
+module.exports = { USERNAME, publishedBusiness, publicContact, verified, categoriesOf, areaLabel, publicAddress, locationRows, mainLocation, trustLines };

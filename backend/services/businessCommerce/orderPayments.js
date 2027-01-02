@@ -78,6 +78,19 @@ async function sheet(payment, clientSecret) {
 }
 
 /**
+ * What the payment keeps of the order's tax where Pantopus collects it, as the order's stored terms say: the goods and what it cost to bring or
+ * send them, each with its tax, so that a part given back takes its own tax along (shared.heldOrderTax). Null where the shop collects it, where
+ * there is no decision, and where the card pays no tax.
+ */
+function heldTaxOf(order, share) {
+  const terms = order.tax_terms;
+  if (terms?.tax_collected_by !== 'pantopus' || !(share.taxCents > 0)) return null;
+  return { taxed_goods_cents: order.subtotal_cents - (order.discount_cents || 0), goods_tax_cents: terms.goods_tax_cents,
+    taxed_fulfillment_cents: (order.fulfillment_fee_cents || 0) + (order.item_charges_cents || 0),
+    fulfillment_tax_cents: terms.fulfillment_fee_tax_cents + terms.item_charges_tax_cents };
+}
+
+/**
  * Makes the order's PaymentIntent and Payment row. `order` is the row just placed (pending_payment); `priced` is
  * pricing.price's answer; `basis` who brought the customer. Answers { payment, clientSecret }.
  */
@@ -90,6 +103,7 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
   const share = tender().cardShare(order);
   // What the card pays for bringing or sending it: the shop's own money, and nothing Pantopus takes a percentage of.
   const sent = share.feeCents + share.chargesCents;
+  const taxHeld = heldTaxOf(order, share);
   const made = await stripeService().createPaymentIntentForGig({
     payerId: viewer.id,
     guest: guestCheckout.paymentGuest(viewer),
@@ -108,12 +122,18 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
     sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents, ...(sent > 0 ? { fulfillmentCents: sent } : {}),
+      ...(taxHeld ? { taxHeld } : {}),
       // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
       // One that is brought or sent waits until it was delivered.
       payoutAfter: payoutTime(order) },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
   const payment = made.payment || await readPayment(made.paymentId);
+  // A share with the tax in it would pay the shop what isn't its own.
+  if (taxHeld && payment?.metadata?.tax_collected_by !== 'pantopus') {
+    await stripeService().cancelAuthorization(made.paymentId).catch(() => null);
+    throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
+  }
   // Priced as if it were goods, Pantopus would take its percentage of it: such a payment is never asked for.
   if (sent > 0 && Number(payment?.metadata?.fulfillment_cents) !== sent) {
     await stripeService().cancelAuthorization(made.paymentId).catch(() => null);
@@ -162,7 +182,9 @@ async function releaseCoupon(payment) {
  */
 async function authorization(order) {
   if (!order.payment_id) return null;
-  const synced = await stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  const read = () => stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  // A phone can send one tap twice: what the other one noted a moment ago is read again, and is no failure.
+  const synced = await read().catch(() => read());
   return synced?.payment_status || null;
 }
 
