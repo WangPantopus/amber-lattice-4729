@@ -72,6 +72,13 @@ function unread(what, error) {
   return new bookingService.BookingError("We couldn't load this right now. Please try again in a moment.", 503, 'UNAVAILABLE');
 }
 
+/** A write that failed is never answered with "ok". */
+function assertSaved(what, error) {
+  if (!error) return;
+  logger.error('[schedulingPublic] not saved', { what, error: error.message });
+  throw new bookingService.BookingError("We couldn't save this. Please try again in a moment.", 503, 'NOT_SAVED');
+}
+
 const unpublished = (businessId) => isUnpublishedBusiness(businessId).catch((err) => { throw unread('business', err); });
 
 /**
@@ -1121,7 +1128,8 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
     .eq('owner_id', scope.owner_id)
     .maybeSingle());
   if (!existing) {
-    await supabaseAdmin.from('EmailSuppression').insert({ email_hash: emailHash, ...scope, reason: 'invitee_unsubscribe' });
+    const { error } = await supabaseAdmin.from('EmailSuppression').insert({ email_hash: emailHash, ...scope, reason: 'invitee_unsubscribe' });
+    if (error?.code !== '23505') assertSaved('unsubscribe', error); // a second tap got there first: it is saved
   }
   res.json({ ok: true });
 }));
@@ -1336,19 +1344,22 @@ router.post('/poll/:id/vote', optionalAuth, bookingWriteLimiter, validate(pollVo
   // a verified identity. The email path is INSERT-ONLY: a bare emailed key proves nothing,
   // so letting it update would let anyone overwrite an existing vote just by typing the
   // voter's address. Changed answers via email require the organizer to clear the old vote.
+  // New answers are saved together: after a failure none of them is there, and the same vote can be sent again.
   let conflicted = false;
+  const fresh = new Map();
   for (const v of req.body.votes) {
     const existing = found('vote', await supabaseAdmin.from('SchedulingPollVote').select('id, voter_user_id').eq('option_id', v.option_id).eq('voter_key', voterKey).maybeSingle());
     if (existing) {
       if (req.user && req.user.id && existing.voter_user_id === req.user.id) {
-        await supabaseAdmin.from('SchedulingPollVote').update({ value: v.value, voter_name: voterName }).eq('id', existing.id);
+        assertSaved('vote', (await supabaseAdmin.from('SchedulingPollVote').update({ value: v.value, voter_name: voterName }).eq('id', existing.id)).error);
       } else {
         conflicted = true;
       }
     } else {
-      await supabaseAdmin.from('SchedulingPollVote').insert({ poll_id: poll.id, option_id: v.option_id, voter_user_id: req.user ? req.user.id : null, voter_name: voterName, voter_key: voterKey, value: v.value });
+      fresh.set(v.option_id, { poll_id: poll.id, option_id: v.option_id, voter_user_id: req.user ? req.user.id : null, voter_name: voterName, voter_key: voterKey, value: v.value });
     }
   }
+  if (fresh.size) assertSaved('vote', (await supabaseAdmin.from('SchedulingPollVote').insert([...fresh.values()])).error);
   if (conflicted) {
     return res.status(409).json({ error: 'ALREADY_VOTED', message: 'A response already exists for this email. Ask the organizer to reset it if it needs changing.' });
   }
