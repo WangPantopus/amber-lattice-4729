@@ -66,6 +66,7 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.deals.DealBadge
+import app.pantopus.android.ui.screens.gigs.inquiry.businessHasQuoted
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -563,7 +564,7 @@ private fun GigOwnerBidsPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No ${word}s yet",
+                    text = if (businessHasQuoted()) "No helper ${word}s yet" else "No ${word}s yet",
                     fontSize = 13.sp,
                     color = PantopusColors.appTextSecondary,
                 )

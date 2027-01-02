@@ -69,6 +69,7 @@ import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquiryPanel
 import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquirySource
+import app.pantopus.android.ui.screens.gigs.inquiry.withBusinessQuotes
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
@@ -383,7 +384,9 @@ fun GigDetailScreen(
     // Retained originals keep the existing tip action reachable even if task terms changed.
     val myTalks = deals?.let { hiltViewModel<MyTalkViewModel>() }
     val myTalk = myTalks?.let { MyTalkOf(it, state, viewModel.canDiscuss(), deals, showToast) }
-    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start)
+    val task by viewModel.gig.collectAsStateWithLifecycle()
+    val inquiry = TaskInquirySource.of(task, viewModel.viewerIsOwner())
+    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start).withBusinessQuotes(inquiry)
     CompositionLocalProvider(LocalCovering provides covering) {
         ContentDetailShell(
             state = detailState,
@@ -475,8 +478,7 @@ fun GigDetailScreen(
             scrollFooter = {
                 if (state is ContentDetailUiState.Loaded) {
                     GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
-                    val task by viewModel.gig.collectAsStateWithLifecycle()
-                    TaskInquiryPanel(TaskInquirySource.of(task, viewModel.viewerIsOwner()), onOpenQuote)
+                    TaskInquiryPanel(inquiry, onOpenQuote)
                     if (viewModel.isCompletedWorker()) {
                         app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                             onCreateBusiness = onCreateBusiness,

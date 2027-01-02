@@ -72,6 +72,8 @@ private fun isUuid(value: String): Boolean = runCatching { UUID.fromString(value
 data class TaskInquiryUi(
     val choices: TaskBusinessChoicesDto? = null,
     val failed: Boolean = false,
+    /** No business can be asked about this task. */
+    val isNobody: Boolean = false,
     val busy: Boolean = false,
     /** The task or the business isn't what it was: nothing is sent before the task is opened again. */
     val changed: Boolean = false,
@@ -143,11 +145,11 @@ class TaskInquiryViewModel
                     if (!isCurrent(asked)) return@launch
                     if (choices != null && drafts != null) {
                         sessionScope = choices.sessionScope
-                        _ui.update { it.copy(choices = choices, drafts = drafts, reads = it.reads + 1) }
+                        _ui.update { it.copy(choices = choices, drafts = drafts, isNobody = false, reads = it.reads + 1) }
                     } else {
                         // A 404: nobody can be asked about this task, so there is no panel.
                         val isNobody = (answer as? NetworkResult.Failure)?.error == NetworkError.NotFound
-                        _ui.update { it.copy(choices = null, selectedId = null, failed = !isNobody) }
+                        _ui.update { it.copy(choices = null, selectedId = null, failed = !isNobody, isNobody = isNobody) }
                     }
                 }
         }

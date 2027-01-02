@@ -31,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
@@ -44,7 +43,7 @@ import app.pantopus.android.ui.screens.deals.compare.EndedReservationCard
 import app.pantopus.android.ui.screens.deals.compare.ReservedForMe
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.gigs.gigMoney
-import app.pantopus.android.ui.screens.gigs.inquiry.TaskQuotesViewModel
+import app.pantopus.android.ui.screens.gigs.inquiry.businessHasQuoted
 import app.pantopus.android.ui.screens.gigs.pickByLabel
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -60,16 +59,12 @@ private val OFFERS_SHOWN = setOf("pending", "countered", "pending_payment", "acc
 
 /** A business's quote on the task is an offer too, and it is compared further down the same page. */
 @Composable
-private fun NoOffersYet(
-    needNow: Boolean,
-    quotesModel: TaskQuotesViewModel = hiltViewModel(),
-) {
-    val quotes by quotesModel.ui.collectAsStateWithLifecycle()
+private fun NoOffersYet(needNow: Boolean) {
     QuietLine(
         when {
             needNow -> "The first person with a verified home who accepts gets it."
-            quotes.quotes.isNullOrEmpty() -> "Nobody has offered yet. We'll tell you when someone does."
-            else -> "No helper has offered yet. We'll tell you when someone does."
+            businessHasQuoted() -> "No helper has offered yet. We'll tell you when someone does."
+            else -> "Nobody has offered yet. We'll tell you when someone does."
         },
         "gigDetail.bids.empty",
     )
