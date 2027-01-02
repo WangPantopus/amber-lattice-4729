@@ -67,6 +67,9 @@ import app.pantopus.android.ui.screens.deals.compare.Covering
 import app.pantopus.android.ui.screens.deals.compare.LocalCovering
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
+import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquiryPanel
+import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquirySource
+import app.pantopus.android.ui.screens.gigs.inquiry.withBusinessQuotes
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
 import app.pantopus.android.ui.screens.insights.OwnInsights
@@ -98,8 +101,7 @@ fun GigDetailScreen(
         asBusinessUserId: String?,
     ) -> Unit = { _, _, _, _, _ -> },
     onOpenPayouts: () -> Unit = {},
-    /** The poster's profile, from the Posted by card. */
-    onOpenProfile: ((String) -> Unit)? = null,
+    people: GigPersonRoutes = GigPersonRoutes(),
     /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
     onCreateBusiness: () -> Unit = {},
     /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
@@ -380,7 +382,9 @@ fun GigDetailScreen(
     // Retained originals keep the existing tip action reachable even if task terms changed.
     val myTalks = deals?.let { hiltViewModel<MyTalkViewModel>() }
     val myTalk = myTalks?.let { MyTalkOf(it, state, viewModel.canDiscuss(), deals, showToast) }
-    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start)
+    val task by viewModel.gig.collectAsStateWithLifecycle()
+    val inquiry = TaskInquirySource.of(task, viewModel.viewerIsOwner())
+    val detailState = tipRecoveryDetailState(state, tipState).withTerms(myTalk?.start).withBusinessQuotes(inquiry)
     CompositionLocalProvider(LocalCovering provides covering) {
         ContentDetailShell(
             state = detailState,
@@ -445,7 +449,7 @@ fun GigDetailScreen(
             },
             onRetry = { viewModel.load() },
             onMessageCounterparty = openChat,
-            onOpenCounterparty = onOpenProfile,
+            onOpenCounterparty = people.onProfile,
             overflowItems = overflowItems,
             // P1.C — bookmark toggle in the top bar; optimistic flip with
             // revert + toast on failure.
@@ -472,6 +476,7 @@ fun GigDetailScreen(
             scrollFooter = {
                 if (state is ContentDetailUiState.Loaded) {
                     GigLifecycleSections(viewModel, deals, onSuggestNewTime = { showRescheduleSheet = true })
+                    TaskInquiryPanel(inquiry, people.onQuote)
                     if (viewModel.isCompletedWorker()) {
                         app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
                             onCreateBusiness = onCreateBusiness,

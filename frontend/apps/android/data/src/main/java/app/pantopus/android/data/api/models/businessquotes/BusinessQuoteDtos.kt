@@ -100,6 +100,23 @@ data class BusinessQuotesPageDto(
     @Json(name = "next_cursor") val nextCursor: String? = null,
 )
 
+/** One of the customer's own quotes, and the message it came in. */
+@JsonClass(generateAdapter = true)
+data class MyBusinessQuoteDto(
+    val id: String,
+    val business: BusinessQuotePartyDto? = null,
+    @Json(name = "room_id") val roomId: String? = null,
+    @Json(name = "message_id") val messageId: String? = null,
+    @Json(name = "created_at") val createdAt: String,
+)
+
+/** `GET /api/quotes/mine`: a page of them. Every one has to be read: a quote left out would look like none was sent. */
+@JsonClass(generateAdapter = true)
+data class MyBusinessQuotesPageDto(
+    val quotes: List<MyBusinessQuoteDto>,
+    @Json(name = "next_cursor") val nextCursor: String? = null,
+)
+
 /**
  * A chat message's `quote`, read on its own: a value that can't be read leaves the message's own line in the chat
  * instead of failing the page it came with.

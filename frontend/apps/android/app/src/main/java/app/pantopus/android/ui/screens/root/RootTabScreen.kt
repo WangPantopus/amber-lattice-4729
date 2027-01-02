@@ -244,6 +244,7 @@ import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
+import app.pantopus.android.ui.screens.contentdetail.GigPersonRoutes
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
 import app.pantopus.android.ui.screens.contentdetail.ListingDetailScreen
@@ -2467,6 +2468,8 @@ private object ChildRoutes {
         initials: String,
         verified: Boolean,
         asBusinessUserId: String? = null,
+        /** The message to open at. */
+        scrollToMessageId: String? = null,
     ): String {
         fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
         return "chat/room/${enc(roomId)}?" +
@@ -2478,7 +2481,7 @@ private object ChildRoutes {
             "&$CHAT_ONLINE_KEY=false" +
             "&$CHAT_TIER_NAME_KEY=" +
             "&$CHAT_TIER_RANK_KEY=" +
-            "&$CHAT_SCROLL_TO_KEY=" +
+            "&$CHAT_SCROLL_TO_KEY=${enc(scrollToMessageId.orEmpty())}" +
             "&$CHAT_TOPIC_TYPE_KEY=" +
             "&$CHAT_TOPIC_REF_ID_KEY=" +
             "&$CHAT_TOPIC_TITLE_KEY=" +
@@ -9074,8 +9077,24 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     GigDetailScreen(
                         deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
+                        people =
+                            remember(navController) {
+                                GigPersonRoutes(
+                                    onProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                                    onQuote = { roomId, messageId, name ->
+                                        navController.navigate(
+                                            ChildRoutes.chatConversationRoom(
+                                                roomId = roomId,
+                                                displayName = name,
+                                                initials = name.take(1).uppercase(),
+                                                verified = false,
+                                                scrollToMessageId = messageId,
+                                            ),
+                                        )
+                                    },
+                                )
+                            },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                        onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
                         onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
