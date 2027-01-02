@@ -105,7 +105,7 @@ class TasksMapViewModelTests {
         result: NetworkResult<GigsInBoundsResponse> = NetworkResult.Success(GigsInBoundsResponse(gigs)),
         location: LocationProvider = mockLocation(),
     ): TasksMapViewModel {
-        coEvery { repo.inBounds(any(), any(), any(), any(), any()) } returns result
+        coEvery { repo.inBounds(any(), any(), any(), any(), any(), any()) } returns result
         return TasksMapViewModel(
             repo,
             location,
@@ -115,7 +115,7 @@ class TasksMapViewModelTests {
 
     /** VM with a scripted sequence of in-bounds responses. */
     private fun vmSequenced(vararg results: NetworkResult<GigsInBoundsResponse>): TasksMapViewModel {
-        coEvery { repo.inBounds(any(), any(), any(), any(), any()) } returnsMany results.toList()
+        coEvery { repo.inBounds(any(), any(), any(), any(), any(), any()) } returnsMany results.toList()
         return TasksMapViewModel(repo, mockLocation(), SavedStateHandle())
     }
 
