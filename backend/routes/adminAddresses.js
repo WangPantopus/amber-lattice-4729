@@ -7,7 +7,7 @@
  *   GET  /             how many we keep, hold and removed
  *   GET  /keys         which key they are sealed with
  *   POST /find         { find, why, reference }: an order's number or an email, in the body so that it is in no address bar or log
- *   POST /:orderId     { action: 'show' | 'remove' | 'keep' | 'let_go', why, reference }
+ *   POST /:orderId     { action, why, reference, ask? }: show, ask (a second admin), allow (their yes), remove, keep, let_go, let_go_legal
  */
 
 const express = require('express');

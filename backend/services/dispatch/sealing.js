@@ -11,8 +11,8 @@
  *  - Without the key nothing is sealed and nothing opens: the routes refuse a note (503) and go on without one.
  *  - The plain text is never logged, never put in an error and never sent to a model.
  *
- * Stored as `v1:<key>:<iv>:<tag>:<ciphertext>`, each part base64url. `<key>` says which key sealed it and nothing about that key;
- * texts from before January 2027 don't have it and open all the same.
+ * Stored as `v1:<iv>:<tag>:<ciphertext>`, each part base64url. Only while a key is being changed it is `v1:<key>:<iv>:<tag>:<ciphertext>`:
+ * `<key>` says which key sealed it and nothing about that key. Both open at any time; the short form opens on older servers too.
  *
  * To change a key (P35), for any purpose: move the old value to `<name>_PREV` and set the new one. From then on the new one seals and both
  * open. `scripts/reseal-addresses.js` seals the older ones again; once it says that none is left, `<name>_PREV` may go. Not before.
@@ -57,7 +57,9 @@ function seal(scope, plain, id) {
   const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv, { authTagLength: TAG_BYTES });
   cipher.setAAD(binding(scope.purpose, id));
   const sealed = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
-  return [VERSION, idOf(secret), part(iv), part(cipher.getAuthTag()), part(sealed)].join(':');
+  // A server from before January 2027 opens the short form alone, so the key is named only where it has to be told from the one before.
+  const named = key(`${scope.keyName}_PREV`) ? [idOf(secret)] : [];
+  return [VERSION, ...named, part(iv), part(cipher.getAuthTag()), part(sealed)].join(':');
 }
 
 function openWith(secret, [iv, tag, body], aad) {

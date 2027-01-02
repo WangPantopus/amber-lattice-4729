@@ -1172,12 +1172,19 @@ export interface KeptAddressOrder {
   /** When it goes by itself. Null while something keeps it. */
   goes_at: string | null;
   why_kept: string[];
-  can: { show: boolean; remove: boolean; keep: boolean; let_go: boolean };
+  /** Other admins who asked to open it in the last day and wait for a second admin's yes. */
+  asks: { id: string; who: string; why: string; reference: string; at: string }[];
+  /** This admin asked, and nobody has said yes yet. */
+  waits: boolean;
+  /** For the reason and number it was looked up with. */
+  can: { show: boolean; ask: boolean; remove: boolean; keep: boolean; let_go: boolean; let_go_legal: boolean };
 }
 export interface KeptAddress { recipient: string; street: string; unit?: string; city: string; state: string; zip: string; phone?: string; way_in?: string }
 /** Why somebody looks, chosen, with the number of the email or case. Both stay on record. */
 export interface AddressRequestAbout { why: 'asked_what_we_keep' | 'asked_to_remove' | 'delivery_dispute' | 'legal'; reference: string }
-export async function getKeptAddresses(): Promise<{ kept: number; held: number; late: number; long: number; removed: number; notes: number; notes_late: number; can_keep: boolean }> {
+/** Paid for, and nobody touched it for 90 days: somebody has to bring it or give the money back. */
+export interface WaitingAddressOrder { id: string; number: string; shop: string; since: string }
+export async function getKeptAddresses(): Promise<{ kept: number; held: number; late: number; long: number; removed: number; notes: number; notes_late: number; can_keep: boolean; waiting_count: number; waiting: WaitingAddressOrder[] }> {
   return get('/api/admin/addresses');
 }
 export interface SealedKind { kind: string; name: string; key: { name: string; now: 'set' | 'none' | 'not_a_key'; older: 'set' | 'none' | 'not_a_key' }; current: number; older: number; unopened: number; old_key_may_go: boolean }
@@ -1188,6 +1195,6 @@ export async function getAddressKeys(): Promise<{ kinds: SealedKind[] }> {
 export async function findKeptAddresses(find: string, about: AddressRequestAbout): Promise<{ orders: KeptAddressOrder[]; notes: number; more: boolean }> {
   return post('/api/admin/addresses/find', { find, ...about });
 }
-export async function actOnKeptAddress(id: string, action: 'show' | 'remove' | 'keep' | 'let_go', about: AddressRequestAbout): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
-  return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about });
+export async function actOnKeptAddress(id: string, action: 'show' | 'ask' | 'allow' | 'remove' | 'keep' | 'let_go' | 'let_go_legal', about: AddressRequestAbout, ask?: string): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
+  return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about, ...(ask ? { ask } : {}) });
 }

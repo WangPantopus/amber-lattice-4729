@@ -1,7 +1,8 @@
 'use client';
 
 // Addresses we keep for orders (backend/services/businessCommerce/addressRequests.js): somebody asks what we keep, or to have it removed sooner, or a
-// delivery is in dispute and it has to stay. Every look is written down with why. An address itself shows only for an order in dispute.
+// delivery is in dispute, or a court or an authority asks, and it has to stay. Every look is written down with why. An address itself shows only for a
+// real dispute, or after a second admin said yes.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -26,8 +27,7 @@ const BUTTON = 'min-h-[44px] rounded-lg border border-app-border px-4 text-sm fo
 const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50';
 const INPUT = 'mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text';
 const WHY: [About['why'], string][] = [['asked_what_we_keep', 'They ask what we keep'], ['asked_to_remove', 'They ask to have it removed'], ['delivery_dispute', 'The delivery is in dispute'], ['legal', 'A court or an authority asks']];
-/** Only these are a reason to keep one past its day. */
-const MAY_KEEP: About['why'][] = ['delivery_dispute', 'legal'];
+const NUMBER = /^(EM|CASE|LEGAL)-\d{3,8}$/i;
 const STATUS: Record<string, string> = { pending_payment: 'Waiting for payment', placed: 'Waiting for the shop', accepted: 'Accepted', preparing: 'Being prepared', ready: 'Ready', completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled', expired: 'Not accepted in time', no_show: 'Not picked up' };
 const KEY: Record<string, string> = { set: 'set', none: 'not set', not_a_key: 'set, but not a usable key' };
 
@@ -85,7 +85,7 @@ export default function AdminAddressesPage() {
           </div>
         ) : (
           <>
-            <p className="text-sm text-app-text-secondary">The address of a delivery goes by itself 30 days after the order is completed, and 7 days after one that never left the shop was cancelled. Here you answer somebody who asks about theirs. Every look is written down.</p>
+            <p className="text-sm text-app-text-secondary">The address of a delivery goes by itself 30 days after the order is completed, and 7 days after one that never left the shop was cancelled. One that nobody touched for 90 days starts the same 30, unless it is paid for. Here you answer somebody who asks about theirs. Every look is written down.</p>
             {problem ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{problem} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div>
               : !standing ? <div role="status" aria-label="Loading" className="h-28 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" /> : <Numbers standing={standing} />}
 
@@ -103,12 +103,12 @@ export default function AdminAddressesPage() {
                 </div>
                 <div>
                   <label htmlFor={`${id}-reference`} className="block text-sm font-semibold text-app-text">Number of the email or case</label>
-                  <input id={`${id}-reference`} value={reference} onChange={(event) => { setReference(event.target.value); setFound(null); }} autoComplete="off" spellCheck={false} maxLength={60} className={`${INPUT} min-h-[44px]`} aria-describedby={`${id}-hint`} />
+                  <input id={`${id}-reference`} value={reference} onChange={(event) => { setReference(event.target.value); setFound(null); }} autoComplete="off" spellCheck={false} maxLength={14} className={`${INPUT} min-h-[44px]`} placeholder="EM-4411" aria-describedby={`${id}-hint`} />
                 </div>
               </div>
-              <p id={`${id}-hint`} className="mt-2 text-xs text-app-text-secondary">Both stay on record with your name. Don’t put a person’s name or address in the number.</p>
+              <p id={`${id}-hint`} className="mt-2 text-xs text-app-text-secondary">Write EM- for an email, CASE- for a case or LEGAL- for a court or an authority, then 3 to 8 digits. Both stay on record with your name.</p>
               {refused ? <p role="alert" className="mt-2 text-sm text-app-error">{refused}</p> : null}
-              <button type="submit" disabled={busy || !why || find.trim().length < 3 || reference.trim().length < 2} className={`mt-3 ${MAIN}`}>{busy ? 'Looking…' : 'Look it up'}</button>
+              <button type="submit" disabled={busy || !why || find.trim().length < 3 || !NUMBER.test(reference.trim())} className={`mt-3 ${MAIN}`}>{busy ? 'Looking…' : 'Look it up'}</button>
             </form>
 
             {found ? (
@@ -132,7 +132,7 @@ export default function AdminAddressesPage() {
 
 function Numbers({ standing }: { standing: Standing }) {
   const rows: [string, number, boolean?][] = [
-    ['Addresses kept now', standing.kept], ['Kept longer for a refund or dispute', standing.held], ['Removed in the last 30 days', standing.removed],
+    ['Addresses kept now', standing.kept], ['Kept longer for a refund, a dispute or the law', standing.held], ['Removed in the last 30 days', standing.removed],
     ['On orders open for over 30 days', standing.long, standing.long > 0], ['Should be gone for over a day', standing.late, standing.late > 0],
     ['Notes on how to get in', standing.notes], ['Notes that should be gone', standing.notes_late, standing.notes_late > 0],
   ];
@@ -142,6 +142,14 @@ function Numbers({ standing }: { standing: Standing }) {
       <dl className="grid gap-x-8 gap-y-1 rounded-xl border border-app-border p-4 text-sm sm:grid-cols-2" data-testid="admin-addresses-numbers">
         {rows.map(([words, count, warn]) => <div key={words} className="flex items-baseline justify-between gap-3 py-1"><dt className="text-app-text-secondary">{words}</dt><dd className={`font-semibold tabular-nums ${warn ? 'text-app-warning' : 'text-app-text'}`}>{count.toLocaleString('en-US')}</dd></div>)}
       </dl>
+      {standing.waiting_count > 0 ? (
+        <section className="mt-3 rounded-xl border border-app-border p-4 text-sm" data-testid="admin-addresses-waiting">
+          <h2 className="font-semibold text-app-text">{standing.waiting_count === 1 ? '1 paid order that nobody touched for 90 days' : `${standing.waiting_count.toLocaleString('en-US')} paid orders that nobody touched for 90 days`}</h2>
+          <p className="mt-1 text-app-text-secondary">Somebody has to bring these or give the money back. Until then their addresses don’t go by themselves.</p>
+          <ul className="mt-2 max-h-64 divide-y divide-app-border overflow-y-auto">{standing.waiting.map((order) => <li key={order.id} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="min-w-0 break-words text-app-text">{order.number} · {order.shop}</span><span className="text-app-text-secondary">since {day(order.since)}</span></li>)}</ul>
+          {standing.waiting_count > standing.waiting.length ? <p className="mt-2 text-app-text-secondary">The oldest {standing.waiting.length} are shown.</p> : null}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -152,11 +160,11 @@ function OneOrder({ order, about, onChanged, onStale }: { order: Order; about: A
   const [address, setAddress] = useState<api.admin.KeptAddress | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const go = async (step: Step, said?: (now: Order) => string) => {
+  const go = async (step: Step, said?: (now: Order) => string, ask?: string) => {
     if (busy) return;
     setBusy(true); setRefused('');
     try {
-      const now = await api.admin.actOnKeptAddress(order.id, step, about);
+      const now = await api.admin.actOnKeptAddress(order.id, step, about, ask);
       setAddress(now.address ?? null);
       onChanged(now.order);
       if (said) toast.success(said(now.order));
@@ -171,9 +179,17 @@ function OneOrder({ order, about, onChanged, onStale }: { order: Order; about: A
     if (await confirmStore.open({ title: 'Remove this address?', description: `The address of ${order.number} is deleted now, with the photo of the delivery. Nobody can bring it back, also not for a later dispute.`, confirmLabel: 'Remove it', cancelLabel: 'Leave it', variant: 'destructive' })) await go('remove', () => 'Removed.');
   };
   const keep = async () => {
-    if (await confirmStore.open({ title: 'Keep it for a dispute?', description: `The address of ${order.number} doesn’t go by itself any more, until you say that the dispute is over. Admins can open it meanwhile.`, confirmLabel: 'Keep it', cancelLabel: 'Not now' })) await go('keep', () => 'It stays until you let it go.');
+    const words = about.why === 'legal' ? { title: 'Keep it for a court or an authority?', description: `The address of ${order.number} doesn’t go by itself any more, until an admin says that they don’t need it now. The end of a card dispute doesn’t change that.` }
+      : { title: 'Keep it for a dispute?', description: `The address of ${order.number} doesn’t go by itself any more, until the dispute is over: an admin says so, or the card dispute ends.` };
+    if (await confirmStore.open({ ...words, confirmLabel: 'Keep it', cancelLabel: 'Not now' })) await go('keep', () => 'It stays until it is let go.');
   };
-  const mayKeep = order.can.keep && MAY_KEEP.includes(about.why);
+  const letGo = (now: Order) => (now.goes_at ? `It goes on ${day(now.goes_at)}.` : `It stays for now. ${now.why_kept.join(' ')}`);
+  const release = async () => {
+    if (await confirmStore.open({ title: 'They don’t need it any more?', description: `The address of ${order.number} is no longer kept for a court or an authority.`, confirmLabel: 'Let it go', cancelLabel: 'Keep it' })) await go('let_go_legal', letGo);
+  };
+  const allow = async (ask: Order['asks'][number]) => {
+    if (await confirmStore.open({ title: `Let ${ask.who} open this address?`, description: `${ask.who} can open the address of ${order.number} for a day. Your yes stays on record with your name.`, confirmLabel: 'Say yes', cancelLabel: 'Not now' })) await go('allow', () => `${ask.who} can open it for a day.`, ask.id);
+  };
 
   return (
     <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-address-order" data-kept={order.kept}>
@@ -191,12 +207,21 @@ function OneOrder({ order, about, onChanged, onStale }: { order: Order; about: A
           <button type="button" onClick={() => setAddress(null)} className="mt-1 py-2 font-semibold text-violet-700 hover:underline">Hide it</button>
         </div>
       ) : null}
-      {mayKeep && about.why === 'delivery_dispute' ? <p className="mt-2 text-sm text-app-text-secondary">To open the address, keep it for the dispute first.</p> : null}
+      {order.asks.map((ask) => (
+        <div key={ask.id} className="mt-3 rounded-lg border border-app-border p-3 text-sm text-app-text" data-testid="admin-address-ask">
+          <p className="break-words"><span className="font-semibold">{ask.who}</span> asks to open this address. {ask.why}, {ask.reference}.</p>
+          <button type="button" disabled={busy} onClick={() => void allow(ask)} className={`mt-2 ${BUTTON}`}>Say yes</button>
+        </div>
+      ))}
+      {order.waits ? <p className="mt-2 text-sm text-app-text-secondary" data-testid="admin-address-waits">You asked to open it. Another admin has a day to look up this order here and say yes. Then look it up again with the same reason and number.</p> : null}
+      {order.can.ask ? <p className="mt-2 text-sm text-app-text-secondary">To open the address, a second admin has to say yes.{about.why === 'delivery_dispute' ? ' Only a dispute of the card payment, or the customer asking for money back because of the delivery, opens it without one.' : ''}</p> : null}
       {refused ? <p role="alert" className="mt-2 text-sm text-app-error">{refused}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
         {order.can.show && !address ? <button type="button" disabled={busy} onClick={() => void go('show')} className={BUTTON}>Show the address</button> : null}
-        {mayKeep ? <button type="button" disabled={busy} onClick={() => void keep()} className={BUTTON}>Keep it for a dispute</button> : null}
-        {order.can.let_go ? <button type="button" disabled={busy} onClick={() => void go('let_go', (now) => (now.goes_at ? `It goes on ${day(now.goes_at)}.` : `It stays for now. ${now.why_kept.join(' ')}`))} className={BUTTON}>The dispute is over</button> : null}
+        {order.can.ask ? <button type="button" disabled={busy} onClick={() => void go('ask', () => 'Asked. Another admin has to say yes.')} className={BUTTON}>Ask to open it</button> : null}
+        {order.can.keep ? <button type="button" disabled={busy} onClick={() => void keep()} className={BUTTON}>{about.why === 'legal' ? 'Keep it for them' : 'Keep it for a dispute'}</button> : null}
+        {order.can.let_go ? <button type="button" disabled={busy} onClick={() => void go('let_go', letGo)} className={BUTTON}>The dispute is over</button> : null}
+        {order.can.let_go_legal ? <button type="button" disabled={busy} onClick={() => void release()} className={BUTTON}>They don’t need it any more</button> : null}
         {order.can.remove ? <button type="button" disabled={busy} onClick={() => void remove()} className={BUTTON}>Remove it now</button> : null}
       </div>
     </li>

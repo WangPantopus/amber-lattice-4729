@@ -6,10 +6,11 @@
  *  - It is sealed for its one order before it is stored (dispatch/sealing.js, purpose `order_address`), and never in the clear in the
  *    database, a log, an error, a notice, an email, an address bar, a receipt, a search, an export or anything a model reads.
  *  - The buyer sees it while it is kept. The shop sees it only while it is bringing the order, on a tap, and each look is written down
- *    first: without that line nothing is shown. Before it accepts, it hears the state only. Support sees it for an open dispute alone
- *    (addressRequests.js, which also answers who asks what is kept, or to have it removed sooner).
+ *    first: without that line nothing is shown. Before it accepts, it hears the state only. Support sees it for a real dispute, or with
+ *    a second admin's yes (addressRequests.js, which also answers who asks what is kept, or to have it removed sooner).
  *  - It goes by itself: at once when the order ends before the shop accepted it, 7 days after it was called off, 30 days after it was
- *    completed. An open return or dispute stops that clock (hold). What was cleared never comes back; the database sees to all of this.
+ *    completed. One that nobody touched for 90 days starts the same 30, unless somebody paid and still waits. An open return or dispute stops
+ *    that clock (hold), and so does a court's or an authority's request, which only staff set and lift. What was cleared never comes back; the database sees to all of this.
  *  - It is never sent to Square or Shopify.
  *
  * Without its key nothing is stored. What is stored already goes at its time all the same: clearing needs no key.
@@ -200,9 +201,12 @@ async function forShop(orderId, { businessUserId, userId }) {
   return { ...outline(row), address };
 }
 
-/** Support's: for an open dispute only. `note` writes down who looked and why before anything is shown, and throws when it can't (addressRequests.js). */
+/**
+ * Support's. Whether somebody may see it is decided in addressRequests.js, right before: a real dispute, or a second admin's yes. `note` writes
+ * down who looked and why before anything is shown, and throws when it can't.
+ */
 async function forSupport(row, { note }) {
-  if (!row.address_sealed || !row.address_holds.includes('dispute')) return null;
+  if (!row?.address_sealed) return null;
   const address = opened(row);
   await note();
   return address;
@@ -211,7 +215,7 @@ async function forSupport(row, { note }) {
 // ── Holding and clearing ─────────────────────────────────────
 
 /**
- * An open return (`return`, set by orderHelp.js) or card dispute (`dispute`, set by the dispute's own code) keeps the address past its
+ * An open return (`return`, set by orderHelp.js), card dispute (`dispute`, set by the dispute's own code) or legal request (`legal`, by staff alone) keeps the address past its
  * time; lifted, 30 days start again. Safe to repeat. Throws when it couldn't be set, so that the caller tries again.
  */
 async function hold(orderId, kind, on) {
@@ -235,12 +239,15 @@ async function sweep({ steps = 20, size = 200 } = {}) {
   return sum;
 }
 
-/** One order's address goes now, before its time. Never one that is still being brought, or that is held: false then, and nothing is changed. */
+/** One order's address goes now, before its time. Never one that is held or still being brought, unless nobody touched that order for 90 days: false then, and nothing is changed. */
 async function remove(orderId) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: null }).eq('id', orderId)
     .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', UNDER_WAY).select('id');
   if (error) throw unavailable();
-  return data.length > 0;
+  if (data.length > 0) return true;
+  const { data: gone, error: failed } = await supabaseAdmin.rpc('remove_untouched_order_address', { p_order_id: orderId });
+  if (failed) throw unavailable();
+  return gone === true;
 }
 
 /**
