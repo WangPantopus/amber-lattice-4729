@@ -128,6 +128,7 @@ struct VisitRequestView: View {
             }
             DealHeading(text: request.title)
             if let words = request.description, !words.isEmpty { DealNote(text: words) }
+            if request.showsWork { VisitWork(items: request.items, answers: request.answers) }
             // The server's own words, and they end once it is held.
             if request.state == "booked", let line = request.notHeld?.line {
                 DealCard(title: line, tone: .info, identifier: "visitRequest.notHeld")

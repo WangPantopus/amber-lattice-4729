@@ -96,6 +96,9 @@ public struct BookAgainPage: Decodable, Sendable, Hashable {
         public let description: String?
         public let category: String?
         public let includes: [VisitIncluded]?
+        /// The task's own list and its other answers, which go along as they are.
+        public let items: [GigItemDTO]?
+        public let answers: [GigAnswerDTO]?
         public let minutes: Int?
         public let price: Double?
     }
@@ -194,6 +197,9 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
     public let description: String?
     public let category: String?
     public let includes: [VisitIncluded]?
+    /// The finished task's own list and its other answers, which went along with the request.
+    public let items: [GigItemDTO]?
+    public let answers: [GigAnswerDTO]?
     /// What was asked first. It stays so after a change was agreed.
     public let asked: VisitTerms
     public let timeZone: String?
@@ -219,7 +225,7 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, version, role, state, can, title, description, category, includes, asked, change, note, answer, agreed, other, source
-        case sums, card, unpaid
+        case items, answers, sums, card, unpaid
         case notHeld = "not_held"
         case endedBy = "ended_by"
         case timeZone = "time_zone"

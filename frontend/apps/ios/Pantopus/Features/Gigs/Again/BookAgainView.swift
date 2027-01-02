@@ -132,6 +132,7 @@ struct BookAgainView: View {
                 .dealBox()
                 .accessibilityLabel("Describe the work")
                 .accessibilityIdentifier("bookAgain.words")
+            VisitWork(items: page.startFrom.items, answers: page.startFrom.answers, note: VisitWork.goesAlong)
             VisitIncludes(rows: page.startFrom.includes ?? [])
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 time(page)
