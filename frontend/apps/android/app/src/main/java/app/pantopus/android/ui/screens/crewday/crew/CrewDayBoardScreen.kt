@@ -135,7 +135,7 @@ fun CrewDayBoardScreen(
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
-            sheet = null
+            if (!done.late || sheet == CrewDayBoardSheet.Late) sheet = null
             done.notice?.let(toast::success)
         }
     }

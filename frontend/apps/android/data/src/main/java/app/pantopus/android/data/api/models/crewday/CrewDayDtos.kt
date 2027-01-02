@@ -844,6 +844,8 @@ data class CrewDayAskedOfferDto(
 data class CrewDayAskDto(
     val id: String = "",
     val kind: String = "",
+    /** Who asked: `crew` or `household`. */
+    val by: String = "",
     /** `open`, `offered`, `answered`, `refused`, `ended`, `taken_back`, or `moving`: agreed, and the bank isn't done with the old hold. */
     val state: String = "",
     val title: String = "",

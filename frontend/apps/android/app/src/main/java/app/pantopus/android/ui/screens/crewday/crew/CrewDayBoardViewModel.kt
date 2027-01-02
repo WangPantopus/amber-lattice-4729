@@ -352,11 +352,11 @@ class CrewDayBoardViewModel
             val words = unheardWords
             unheardWords = null
             super.refused(error)
-            // The page may have been read by now. Once the homes' new times came with it, the same press would move them again.
-            val heard = (words == LATE_ONCE || words == LATE_UNSURE) && _lateUnheard.value == null
+            // The page may have been read by now. Once the homes' new times came with it, that was said, and the same press would move them again.
+            val heard = words in LATE_WORDS && _lateUnheard.value == null
             when {
                 !heard -> words?.let(::say)
-                !moneyAlone -> say(LATE_SEEN)
+                !moneyAlone -> clearProblem()
             }
         }
 
@@ -373,6 +373,14 @@ class CrewDayBoardViewModel
         fun runningLate(
             minutes: Int,
             date: String,
+        ) {
+            val isOver = problem.value in LATE_WORDS && _lateUnheard.value?.isSamePress() == false
+            if (isOver) readTimesFirst("$LATE$minutes") else sendLate(minutes, date)
+        }
+
+        private fun sendLate(
+            minutes: Int,
+            date: String,
         ) = act("$LATE$minutes", { late ->
             val missed = late.homes.outOfReach()
             _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
@@ -383,13 +391,29 @@ class CrewDayBoardViewModel
             repository.runningLate(dayId, minutes, date, waiting).also { _lateUnheard.value = repository.lateUnheard(dayId) }
         }
 
-        /** The homes' new times came with a read: the card goes, and so do the words that the same may be said again. */
+        /**
+         * The sheet stood open until the unheard press was over, and its words still say that no home is moved twice. The next press would be
+         * a new delay, so this one only reads the homes' times and says so.
+         */
+        private fun readTimesFirst(key: String) {
+            if (!stillReading() || busy.value != null) return
+            working(key)
+            viewModelScope.launch {
+                val day = (read() as? NetworkResult.Success)?.data?.takeIf { it.id == dayId }
+                if (accessLost) return@launch
+                day?.let(::show)
+                working(null)
+                // Where that read showed the new times, it was said already.
+                if (problem.value in LATE_WORDS) say(LATE_OVER)
+            }
+        }
+
+        /** A read shows that the homes were told: the card goes, and so do the words that the same may be said again. */
         private fun lookForLate(day: CrewDayDetailDto) {
             if (!repository.lateSeen(day)) return
             _lateUnheard.value = null
-            if (problem.value != LATE_ONCE && problem.value != LATE_UNSURE) return
-            clearProblem()
-            finish(LATE, LATE_SEEN)
+            if (problem.value in LATE_WORDS) clearProblem()
+            finish(LATE, LATE_SEEN, late = true)
         }
 
         private val _lateUnheard = MutableStateFlow(repository.lateUnheard(dayId))
@@ -575,9 +599,11 @@ class CrewDayBoardViewModel
             /** Refused before it came to any home. */
             private const val TOO_MANY = 429
             private const val LATE_ONCE = "We didn't hear back. You can say the same again now: no home is moved twice."
-            private const val LATE_SEEN = "The homes' times changed since. Look at them before you say it again."
+            private const val LATE_SEEN = "The homes were told. Look at their times before you say it again."
+            private const val LATE_OVER = "That was a while ago, and the homes may know. Look at their times before you say it again."
             private const val LATE_UNSURE =
                 "We didn't hear back, so some homes may know already. Look at the homes' times before you say it again."
+            private val LATE_WORDS = setOf(LATE_ONCE, LATE_UNSURE)
             private const val MESSAGE_ONCE = "We didn't hear back. You can send the same words again now: no home gets them twice."
             private const val MESSAGE_UNSURE =
                 "We didn't hear back, so some homes may have your message already. Look at their messages before you send it again."

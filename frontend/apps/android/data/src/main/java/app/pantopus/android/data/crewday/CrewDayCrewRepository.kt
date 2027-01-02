@@ -361,7 +361,7 @@ open class CrewDayCrewRepository
             dayId: String,
             minutes: Int,
             date: String,
-            waiting: Map<String, String> = emptyMap(),
+            waiting: Map<String, CrewDayToldTime> = emptyMap(),
         ): NetworkResult<CrewDayStep> {
             val pressed = System.currentTimeMillis()
             lateOnItsWay += dayId

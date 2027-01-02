@@ -206,8 +206,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun finish(
         key: String,
         notice: String? = null,
+        late: Boolean = false,
     ) {
-        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice))
+        if (!accessLost) _done.tryEmit(CrewDayDone(key, notice, late))
     }
 
     protected fun working(key: String?) {
