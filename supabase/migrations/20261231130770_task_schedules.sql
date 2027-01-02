@@ -516,8 +516,12 @@ $$;
 
 -- A schedule goes with the account of either person, and its visits stay with the other one, without the link. That link is taken off before the row goes: the account's own
 -- links on the same visit (accepted_by, preferred_helper_id) are cleared in the same step, and that would look for the schedule again and refuse the whole deletion.
+-- Not while a visit is booked or under way: nobody may be left with a visit that has no helper. DELETE /account asks for that first; this is for a visit booked just after.
 CREATE FUNCTION public.unlink_gig_series_visits() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
+ IF EXISTS (SELECT FROM public."Gig" WHERE series_id = OLD.id AND status IN ('assigned', 'in_progress')) THEN
+  RAISE EXCEPTION 'A visit of this schedule is still booked' USING ERRCODE = '23503';
+ END IF;
  UPDATE public."Gig" SET series_id = NULL WHERE series_id = OLD.id;
  RETURN OLD;
 END $$;
