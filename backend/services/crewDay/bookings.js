@@ -740,6 +740,11 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
   return ended;
 }
 
+/** The crew hears that a home left. Of a day it hasn't heard of yet it reads in the morning how many left (./yesAhead.js, tell). */
+async function tellLeft(day, booking, left) {
+  if (booking.status === 'question' || await require('./yesAhead').unheard(day).catch(() => false)) return;
+  await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
+}
 /** POST /bookings/:id/leave: the household leaves, free, any time before the crew starts the work. */
 async function leave(bookingId, who) {
   const { booking, day } = await householdBooking(bookingId, who);
@@ -748,7 +753,7 @@ async function leave(bookingId, who) {
     throw new CrewDayError(409, 'NOT_CANCELLABLE', "The crew has already started, so this can't be cancelled here. Message the crew.");
   }
   const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: who.userId, guard: (q) => q.is('started_at', null) });
-  if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
+  await tellLeft(day, booking, left);
   return left;
 }
 
@@ -766,7 +771,7 @@ async function forgetHousehold(userId) {
     if (rules.LEAVABLE.includes(booking.status) && !booking.started_at) {
       const day = await store.getDay(booking.crew_day_id);
       const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: userId, guard: (q) => q.is('started_at', null) });
-      if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
+      await tellLeft(day, booking, left);
     }
     const { error: cleared } = await supabaseAdmin.from('CrewDayBooking').update({ home_id: null, address_line: null, address_city: null, address_state: null, address_zip: null,
       address_key: null, latitude: null, longitude: null, access_note: null, request_note: null, request_photo_paths: [], updated_at: nowIso() })

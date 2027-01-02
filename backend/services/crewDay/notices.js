@@ -315,11 +315,15 @@ async function lateCannot(day, booking) {
 async function lateForCrew(day, userId, text) {
   await tellCrew(day, { type: visit('late_said'), to: [String(userId)], title: 'What the homes heard', body: text });
 }
-/** `yes`: true, false, or null when nobody answered. */
-async function lateAnswered(day, booking, yes) {
+/** `yes`: true, false, or null when nobody answered. `asker`: who of the crew asked. While the home isn't on the route yet, somebody who only works there hears that an answer came, and not which home it is or how it stands. */
+async function lateAnswered(day, booking, yes, asker = null) {
   const { offer, from } = booking.proposal.late_ask;
   const [later, agreed] = [rules.formatWindow(offer.window_start, offer.window_end), rules.formatWindow(from.window_start, from.window_end)];
-  await crew(day, { type: visit('late_answered'), booking, to: rules.offRoute(booking) ? await planners(day) : null, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
+  if (rules.offRoute(booking)) {
+    const plan = await planners(day);
+    await crew(day, { type: visit('late_answered'), booking, to: plan, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: `${day.title}: ${yes ? `it agreed to ${later}` : `${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}`}. It isn't on the route yet. ${require('./sure').keepsText(booking, day)}` });
+    if (asker && !plan.includes(String(asker)) && (await crewPeople(day)).map(String).includes(String(asker))) await crew(day, { type: visit('late_answered'), to: [String(asker)], title: 'News about your time', body: `${day.title}: whoever plans this day has it. Your page shows the stops to drive to.` });
+  } else await crew(day, { type: visit('late_answered'), booking, title: yes ? `A home says yes: ${later}` : 'A home keeps its hours', body: yes ? `${day.title}: come ${later} today.` : `${day.title}: ${yes === null ? 'no answer, so ' : ''}its visit stays ${agreed}. If you can't make it, offer another day.` });
   if (yes === null) await household(day, booking, { type: visit('late_answered'), title: 'Your visit stays as you agreed', body: `You didn't answer about coming ${offer.early ? 'earlier' : 'later'}, so it stays ${agreed}.`, mail: false });
 }
 async function etaChanged(day, booking) {
@@ -555,7 +559,7 @@ async function homeReserved(day, booking, committed) {
 }
 /** A home that joined at the truck, once its money is held. The page has its address; a notice never does. */
 async function homeJoined(day, booking) {
-  await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)} held`, plain: 'A home joined your route', body: `${day.title}. Its card is held. It's your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
+  await crew(day, { type: 'crew_day_new_booking', title: `A home joined your route: ${m(booking.price_cents)}`, plain: 'A home joined your route', body: `${day.title}. It's on your route now, as your last stop, with its address.`, booking, key: `crew-day-joined:${booking.id}` });
 }
 async function walkUpJoined(day, booking, title) {
   const { arrives_text: arrives } = booking.proposal.walk_up;
@@ -860,15 +864,17 @@ async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
   if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
 }
-/** The crew's yes from before opened this day: it hears so at once, once. */
-async function openedAhead(request, offer, dayId, { homes = null, said, most = null }) {
+/** The crew's yes from before opened this day: it hears so once. `left`: how many of its homes cancelled before the crew heard of it. */
+async function openedAhead(request, offer, dayId, { homes = null, left = 0, said, most = null }) {
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']);
   if (!to.length) return;
-  const many = homes === null ? 'Homes' : homes === 1 ? '1 home' : `${homes} homes`;
-  await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit('opened_ahead'), title: `Your day is open: ${rules.formatDay(offer.service_date, { long: true })}`, body: `${many} near ${request.street_label} reserved, and your calendar was free. The day opened by itself, after the yes your team gave on ${by(said, request)}.${most < offer.capacity ? ` It takes up to ${most} homes, as that yes said. You can change that on the day's page.` : ''} If you can't come, open it now and call it off.`, to, mail: true, link: links.crewDay({ id: dayId, business_user_id: offer.business_user_id }), key: `crew-day-opened-ahead:${offer.id}` });
+  const count = (n) => (n === 1 ? '1 home' : `${n} homes`);
+  const many = homes === null ? 'Homes' : count(homes + left);
+  await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit('opened_ahead'), title: `Your day is open: ${rules.formatDay(offer.service_date, { long: true })}`, body: `${many} near ${request.street_label} reserved, and your calendar was free. The day opened by itself, after the yes your team gave on ${by(said, request)}.${left ? ` ${homes + left === 1 ? 'It has' : left === 1 ? '1 of them has' : `${left} of them have`} cancelled since${homes ? '' : ', so nobody is booked right now'}.` : ''}${most < offer.capacity ? ` It takes up to ${most} homes, as that yes said. You can change that on the day's page.` : ''} If you can't come, open it now and call it off.`, to, mail: true, link: links.crewDay({ id: dayId, business_user_id: offer.business_user_id }), key: `crew-day-opened-ahead:${offer.id}` });
 }
-async function reservationAgain(request, one, text) {
-  await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
+/** `mark`: what makes this news another one. */
+async function reservationAgain(request, one, text, mark = one.updated_at) {
+  await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${mark}`, mail: true, facts: [request.title], why: JOINED });
 }
 async function reservationEnded(request, one, title, text) {
   await people([String(one.user_id)], { type: visit('reservation_ended'), title, body: text, link: requestLink(request), button: 'See your street', ...reservationOf(one), key: `crew-day-reservation-ended:${one.id}`, mail: true, facts: [request.title], why: JOINED });

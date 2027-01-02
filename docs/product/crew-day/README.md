@@ -205,6 +205,16 @@ allow it too.
     with every check of a tap. Whatever isn't known, or isn't free, means that the crew is asked as always. The day takes no more homes than
     that yes named, until the crew raises it. The record says "by itself", after whose yes and from when. The team hears it once; homes read
     only that the crew confirmed (`yesAhead.js`).
+    The same yes can let homes reserve at once, off behind a switch of its own (`instant`) and only on an offer that comes for one home too.
+    The home reads before its tap: "If the crew's calendar is free, you're booked right away. If it isn't, or we can't tell, the crew is
+    asked first." Only a tap that agreed to this opens the day, at any hour, with the calendar read in that tap. It reads so only while
+    the crew can still be asked before the offer and the day run out, and no other crew of that street is checking. An offer that isn't what
+    was sent opens nothing by itself. Homes that reserved it before come along when they agreed to this work at this price; a crew's new name
+    or our own new wording changes nothing. Who doesn't come along hears why, and loses that day only once it is open. From 8 PM to 8 AM only
+    the home that tapped hears at once: all that the opening changes for others, they hear from 8 AM on, once, and a card that needs its home
+    has its time from then. The crew reads then how many homes there are and how many left in the night; its page shows the day at once.
+    What can't open at night goes to the crew in the morning. Known: when the crew taps its own yes in the very moment in which a group is
+    put back, a home can wait on although that day is open, or its visit can end. That is a matter of milliseconds, and nothing is charged.
 
 ## Packages
 

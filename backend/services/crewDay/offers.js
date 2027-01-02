@@ -15,6 +15,7 @@
  *  - A crew that opens a day closes its own other offers over those hours, and nobody else's.
  */
 
+const crypto = require('crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -401,7 +402,7 @@ async function send(requestId, userId, body = {}) {
   const { data: offer, error } = await supabaseAdmin.from('CrewDayProposal').insert({ ...row, request_id: request.id, business_user_id: businessUserId, created_by: userId, follows_id: before?.id || null,
     price_options: await days.withUsualPrices(businessUserId, form.price_options, form), rain_date: form.pilot.rain_date, note, expires_at: expires.toUTC().toISO(), ...(its ? { team_id: its.team_id } : {}) }).select('*').single();
   if (error) throw refusalOf(error) || store.unavailable('offer_send', error);
-  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'offer_sent', data: { offer_id: offer.id, business_user_id: businessUserId, follows_id: offer.follows_id, terms: termsOf(offer), ...(offer.tax_rate_bp > 0 ? {} : { not_taxed: true }) }, visibleTo: 'operator' });
   // So that Pantopus has as long as the offer runs to find somebody.
   if (pilot.takesPart(businessUserId)) await require('./duty').want(request, offer.service_date).catch((err) => logger.warn('crewDay.duty_unasked', { offerId: offer.id, error: err.message }));
   await tellHomes(request, offer, pooled ? 'pooled' : 'sent').catch((err) => logger.warn('crewDay.offer_not_told', { offerId: offer.id, error: err.message }));
@@ -640,18 +641,20 @@ async function calendar(offerId, userId) {
 
 /** Another team of the crew can go than the one it offered: from here on the offer is that team's. */
 const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
-/** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. */
+/** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. `tapped`: the reservation whose home
+ * opened it in its own tap. At `night` that home alone hears at once, and the clock tells everybody else in the morning. */
 async function confirm(offerId, userId, body = {}, more = {}) {
   try {
     return await sayYes(offerId, userId, body, more);
   } catch (err) {
     // Refused for our money rules, or something on our side couldn't be read: either way the crew did answer.
     const why = err.code === 'PAID_ROUTES_PAUSED' ? 'no_room' : !(err.status < 500) ? 'went_wrong' : null;
-    if (why) await tripGroups().refusedByUs(offerId, why).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
+    // By a yes given beforehand nobody of the crew has tapped yet: it is asked now, and can be silent.
+    if (why && !more.ahead) await tripGroups().refusedByUs(offerId, why).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
     throw err;
   }
 }
-async function sayYes(offerId, userId, body, { ahead = null } = {}) {
+async function sayYes(offerId, userId, body, { ahead = null, tapped = null, night = false } = {}) {
   const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
@@ -672,7 +675,9 @@ async function sayYes(offerId, userId, body, { ahead = null } = {}) {
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
   // A yes from beforehand has to be there still, in this very step: whoever took it back is first. What opened by it says so from here on.
-  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso() } } } : {}) }, (q) => {
+  // A server that stopped in the middle of such an opening leaves its marks behind: a tap after that isn't told as one by itself, and nobody waits for the morning.
+  const { opened: stale, night: _gone, ...kept } = offer.worth?.yes_ahead || {};
+  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso(), ...(night ? { night: true } : {}) } } } : stale ? { worth: { ...offer.worth, yes_ahead: kept } } : {}) }, (q) => {
     const open = q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso());
     return ahead ? open.eq('worth->yes_ahead->>id', ahead.id).eq('worth->yes_ahead->>used', ahead.used) : open;
   });
@@ -692,13 +697,13 @@ async function sayYes(offerId, userId, body, { ahead = null } = {}) {
   }
   await finish(taken, request, day, ahead);
   // One that waits for Pantopus's check first gives nobody a visit yet: its homes stay with it (./days.js, review).
-  if (pooled && day.status === 'open') await bringHomes({ ...taken, crew_day_id: day.id }, request, day);
+  if (pooled && day.status === 'open') await bringHomes({ ...taken, crew_day_id: day.id }, request, day, { tapped, night });
   return day.id;
 }
-/** Who reserved a pool's day before it was open has its visit now, and isn't asked to confirm anything. Then the street hears of it. */
-async function bringHomes(offer, request, day) {
-  await require('./reservations').takeAll(offer, day, { opening: true }).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
-  await tellPool(offer, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
+/** Who reserved a pool's day before it was open has its visit now, and isn't asked to confirm anything. Then the street hears of it, at `night` by the clock from 8 AM on (./yesAhead.js). */
+async function bringHomes(offer, request, day, { tapped = null, night = false } = {}) {
+  await require('./reservations').takeAll(offer, day, { opening: true, tapped }).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
+  if (!night) await tellPool(offer, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
 }
 /** The pool's offer that a day came of, or null for any other day. */
 async function pooledOf(day) {
@@ -710,6 +715,15 @@ async function pooledOf(day) {
 const WORDS = ['included', 'excluded', 'outside_only', 'prep_note'];
 const linesOf = (lines) => (lines || []).map((line) => String(line).trim()).filter(Boolean);
 const wordsOf = (one) => JSON.stringify([linesOf(one.included), linesOf(one.excluded), one.outside_only ?? true, (one.prep_note || '').trim()]);
+/** All that a home says yes to in an offer, in a few letters: the day, the hours, the work with what is in it and what isn't, the prices and the tax. */
+const termsOf = (offer) => crypto.createHash('sha256').update(JSON.stringify([offer.service_date, rules.hhmm(offer.window_start), rules.hhmm(offer.window_end), offer.rain_date || null, offer.commitment, offer.min_homes || null, offer.tax_rate_bp || 0, wordsOf(offer),
+  ...[offer.price_options, offer.add_ons].map((list) => (list || []).map((one) => Object.entries(one).sort(([a], [b]) => a.localeCompare(b))))])).digest('hex').slice(0, 20);
+/** Whether the offer is still what its crew sent. Then it is what every home that reserved it read. One without that record isn't known to be. */
+async function asSent(offer) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('crew_day_id', offer.request_id).eq('kind', 'offer_sent').eq('data->>offer_id', String(offer.id)).limit(1);
+  if (error) throw store.unavailable('offer_as_sent', error);
+  return data[0]?.data.terms === termsOf(offer);
+}
 /**
  * Whether the day that came of an offer isn't what the offer said any more: a crew may change a day that waits for Pantopus, or that Pantopus sent back. Another date, other hours, another
  * kind of work than `service`, the one the street asked for, other words about it, a minimum that wasn't there, or another one. Without a minimum it comes in any case, which is never
@@ -743,7 +757,7 @@ async function homesKept(day) {
 async function approved(day) {
   const offer = await pooledOf(day);
   const request = offer && await store.getDay(offer.request_id, { kind: 'request' });
-  if (request) await bringHomes(offer, request, day);
+  if (request) await bringHomes(offer, request, day, { night: require('./yesAhead').waits(offer, request.timezone) });
 }
 
 /** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
@@ -804,11 +818,13 @@ async function finish(offer, request, day, ahead = null) {
   await move(offer, ['opened'], { crew_day_id: day.id, ended_at: nowIso() });
   await store.addEvent({ day: request, actorRole: ahead ? 'system' : 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id, ...(ahead ? { by_itself: true, yes_by: ahead.by, yes_at: ahead.at } : {}) }, visibleTo: 'operator' });
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).in('status', LIVE).neq('id', offer.id);
+  // It opened by itself at night: who waited for one of these hears in the morning (./reservations.js, run).
+  const night = Boolean(ahead) && require('./yesAhead').waits(offer, request.timezone);
   if (error) return void logger.warn('crewDay.offers_not_closed', { offerId: offer.id, error: error.message });
   for (const other of data.filter((o) => overlap(o, { ...offer, team_id: day.team_id }))) {
     /* eslint-disable no-await-in-loop -- a few */
-    const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso() }).catch(() => null);
-    if (closed && other.status === 'chosen' && other.pooled) await tripGroups().giveBack(closed, 'opened another day at that time.').catch((err) => logger.warn('crewDay.group_later', { offerId: other.id, error: err.message }));
+    const closed = await move(other, LIVE, { status: 'closed', ended_at: nowIso(), ...(night ? { worth: { ...other.worth, closed_night: true } } : {}) }).catch(() => null);
+    if (closed && other.status === 'chosen' && other.pooled) await tripGroups().giveBack(closed, 'opened another day at that time.', { later: night }).catch((err) => logger.warn('crewDay.group_later', { offerId: other.id, error: err.message }));
     const theirs = closed && other.status === 'chosen' && !other.pooled ? await store.getDay(other.request_id, { kind: 'request' }) : null;
     if (theirs) await tellHomes(theirs, closed, 'cannot_come').catch(() => {});
     /* eslint-enable no-await-in-loop */
@@ -932,4 +948,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayThatGoes, finish, forCrew, load, move, pooledOf, changedSince, reworded, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { dayThatGoes, finish, tellPool, forCrew, load, move, pooledOf, changedSince, asSent, reworded, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
