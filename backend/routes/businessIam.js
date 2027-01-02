@@ -808,6 +808,8 @@ router.get('/:businessId/audit-log', verifyToken, async (req, res) => {
       // Confirmed Task requests are also private to the chat, outside the team activity log. A task Pantopus showed the
       // business is nothing the team did, and is for those who answer quotes.
       .not('action', 'in', '("quote.asked","inbox.started","quote.request_sent","task.matched")')
+      // Nor what Pantopus support did about a customer's address (services/businessCommerce/addressRequests.js).
+      .not('action', 'like', 'support.order_address%')
       .order('created_at', { ascending: false })
       .range(Number(offset), Number(offset) + Number(limit) - 1);
 

@@ -137,6 +137,9 @@ export function businessTabHref(businessId: string, key: BusinessTabKey): string
   return key === 'overview' ? base : `${base}?tab=${key}`;
 }
 
+/** Ask Pantopus inside this business. */
+export const businessAskPath = (businessId: string) => `/app/businesses/${businessId}/ask`;
+
 /** True on either address of the business's dashboard. */
 export function isBusinessDashboard(pathname: string, businessId: string): boolean {
   return pathname.startsWith(`/app/businesses/${businessId}/dashboard`) || pathname.startsWith(`/app/business/${businessId}/dashboard`);
@@ -258,6 +261,7 @@ export function businessSectionForPath(pathname: string, businessId: string, tab
   const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   if (!base) return null;
   const rest = pathname.slice(base.length);
+  if (/^\/ask(\/|$)/.test(rest)) return 'home';
   if (/^\/(chat|inbox|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
   if (/^\/(catalog|locations)(\/|$)/.test(rest)) return 'catalog';
   if (/^\/(insights|reviews)(\/|$)/.test(rest)) return 'customers';
