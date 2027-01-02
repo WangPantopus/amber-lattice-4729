@@ -83,8 +83,11 @@ export interface ItemDelivery {
   next: { text: string; timezone: string; scheduled_for_at: string; order_by: string };
 }
 
+/** What an item says of being shipped, while its shop really ships it. `text`: when it leaves, where to, and the rest, in words. */
+export interface ItemShipping { fee_text: string; is_free: boolean; text: string }
+
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping };
 
 // ---- The business's settings ----
 
