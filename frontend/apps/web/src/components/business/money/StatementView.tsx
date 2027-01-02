@@ -176,6 +176,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
               ['Refunded', `− ${formatCents(t.refunded_cents)}`],
               ['Pantopus kept', `− ${formatCents(t.pantopus_fee_cents)}`],
               ['Card fees', `− ${formatCents(t.card_fee_cents)}`],
+              ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', `− ${formatCents(t.tax_held_cents)}`]] : []),
             ].map(([k, v]) => <div key={k} className="flex justify-between py-2.5"><dt className="text-app-text">{k}</dt><dd className="tabular-nums">{v}</dd></div>)}
             <div className="flex justify-between py-2.5 font-semibold"><dt>Yours</dt><dd className="tabular-nums">{formatCents(t.yours_cents)}</dd></div>
             <div className="py-2.5">
@@ -199,7 +200,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
                 <p className="text-xs text-app-text-secondary">Card fee on tips {formatCents(t.tip_card_fee_cents)}; Pantopus takes none of a tip</p>
               </div>
             )}
-            {t.tax_cents > 0 && <div className="flex justify-between py-2.5"><dt>Sales tax you collected</dt><dd className="tabular-nums">{formatCents(t.tax_cents)}</dd></div>}
+            {t.tax_cents - (t.tax_held_cents ?? 0) > 0 && <div className="flex justify-between py-2.5"><dt>Sales tax you collected</dt><dd className="tabular-nums">{formatCents(t.tax_cents - (t.tax_held_cents ?? 0))}</dd></div>}
           </dl>
         </div>
       </div>

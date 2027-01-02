@@ -292,6 +292,8 @@ export interface StatementLocation {
   refunded_cents: number;
   pantopus_fee_cents: number;
   card_fee_cents: number;
+  /** Sales tax that Pantopus collected and sends in. */
+  tax_held_cents?: number;
   yours_cents: number;
   paid_out_cents: number;
   waiting_cents: number;
@@ -314,7 +316,7 @@ export interface Statement {
   totals: {
     sales: number; customers: number; paid_cents: number; refunded_cents: number; pantopus_fee_cents: number; card_fee_cents: number;
     yours_cents: number; paid_out_cents: number; waiting_cents: number; disputed_held_cents: number; tax_cents: number;
-    tips_cents: number; tip_card_fee_cents: number; deal_cents: number;
+    tips_cents: number; tip_card_fee_cents: number; deal_cents: number; tax_held_cents?: number;
   };
   by_channel: StatementChannel[];
   new_from_pantopus: { first_name: string; what: string; on: string; way_in: string; paid_cents: number; fee_cents: number }[];
