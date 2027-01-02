@@ -213,8 +213,8 @@ async function answerAsRead(bookingId, who, body) {
   const { offer, return: visit } = caseOf(booking);
   const wanted = { accept: 'accepted', decline: 'declined' }[body.answer];
   if (wanted && offer && offer.id === body.offer_id && offer.status === wanted && visit?.status !== 'reported') return giveBack().pending(booking) ? giveBack().goOn(booking.id) : booking;
-  // Its yes is the payment whose bank hasn't answered: it can't be taken back before we know.
-  if (body.answer === 'decline' && offer && offer.id === body.offer_id && offer.status === 'accepted' && (again.checking(booking) || again.silent(booking))) {
+  // Its yes is the payment whose bank hasn't answered: it can't be taken back before we know. "Still not right" after a return visit is no such no: it takes nothing back.
+  if (body.answer === 'decline' && offer && offer.id === body.offer_id && offer.kind === 'lower_price' && offer.status === 'accepted' && visit?.status !== 'reported' && (again.checking(booking) || again.silent(booking))) {
     throw refuse('BANK_SILENT', `You accepted this offer, and we're still finding out what your bank did with that payment. You can't decline it now. Nothing more is charged meanwhile.`);
   }
   mustBeOpen(booking);
