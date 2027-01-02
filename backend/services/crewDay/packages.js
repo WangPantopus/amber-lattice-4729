@@ -134,7 +134,8 @@ function whyClosed(service) {
 /** A kind of work in the crew's form. The label says it too: that is what every app shows. */
 function choice(service) {
   const [why, { label }] = [whyClosed(service), rules.SERVICES[service]];
-  return why ? { label: `${label} (draft only for now)`, closed_text: why } : { label };
+  // `label` is also what homes read of a day, in the form's preview: that it is a draft only is for whoever fills in the form.
+  return why ? { label, form_label: `${label} (draft only for now)`, closed_text: why } : { label };
 }
 /** Whether the crew confirmed that its insurance covers this very work, where that is asked. */
 const confirmed = (day) => OWN_WORD.includes(day.service) || Boolean(day.price_options?.some((option) => option.package === OTHER && option.covered === true));

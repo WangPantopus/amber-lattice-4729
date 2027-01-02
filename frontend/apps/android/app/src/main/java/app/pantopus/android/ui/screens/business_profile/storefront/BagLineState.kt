@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +43,8 @@ internal data class BagLineState(
     val batchPickup: String? = null,
     /** The things in the bag share no time: a batch can be taken out. */
     val parted: Boolean = false,
+    /** What a big item costs more to ship, while the bag is shipped. */
+    val bigItem: AnnotatedString? = null,
 ) {
     private val takesOut get() = parted && batchPickup != null
     private val isSoldOut get() = gone != null && (gone.available ?: 0) <= 0
@@ -106,6 +109,9 @@ private fun LineWords(
         Text(it, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.batch"))
     }
     Text(MoneyText.money(line.totalCents), color = palette.textSecondary, fontSize = 13.sp)
+    state.bigItem?.takeIf { !state.isMarked && state.gone == null }?.let {
+        Text(it, color = palette.textSecondary, fontSize = 12.5.sp, modifier = Modifier.testTag("checkout.line.bigItem"))
+    }
 }
 
 @Composable
