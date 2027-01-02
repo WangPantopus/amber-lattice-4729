@@ -55,6 +55,7 @@ import { useSettling } from "@/components/takenCareOf/useSettling";
 import BookingMoneyLine from "@/components/scheduling/BookingMoneyLine";
 import SupportLinkedText from "@/components/scheduling/SupportLinkedText";
 import CancelJobButton from "@/components/quotes/CancelJobButton";
+import QuoteVisitTerms from "@/components/quotes/QuoteVisitTerms";
 import BookingAfterVisit from "@/components/scheduling/BookingAfterVisit";
 import BookingSummaryCard from "./BookingSummaryCard";
 import { confirmedPath } from "./bookingPayment";
@@ -440,6 +441,10 @@ export default function ManageBookingPanel({ token }: { token: string }) {
         )}
 
         {view.business && <MessageBusiness business={view.business} pillar={pillar} />}
+
+        {isActive && view.quote_job && (
+          <QuoteVisitTerms quoteId={view.quote_job.quote_id} roomId={view.quote_job.room_id} />
+        )}
 
         {/* Only who booked is told of the business here: the receipts and the review are theirs. */}
         {view.business && (
