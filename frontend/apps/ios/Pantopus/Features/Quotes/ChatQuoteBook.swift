@@ -54,6 +54,10 @@ public enum BusinessQuoteAction: Sendable, Hashable {
     case bookVisit
     /// The customer: call off a job whose visit was unscheduled.
     case cancelJob
+    /// The customer: the message that asks for another visit, after one whose quote offered repeats.
+    case askNextVisit(String)
+    /// The business: a new quote, from the terms of a finished one.
+    case quoteNextVisit(QuoteRepeatOffer, note: String)
 }
 
 /// How an action on a quote went, for the screen to say.
