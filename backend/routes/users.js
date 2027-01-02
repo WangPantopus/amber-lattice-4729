@@ -6620,7 +6620,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     } catch (err) {
       if (!err.reply) throw err;
       logger.warn('Account deletion stopped: a membership could not be ended', { userId, error: err.cause?.message, errorCode: err.cause?.code || null });
-      return res.status(503).json(err.reply);
+      return res.status(err.status).json(err.reply);
     }
 
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.

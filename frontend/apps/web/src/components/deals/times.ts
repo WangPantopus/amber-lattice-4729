@@ -33,7 +33,7 @@ export function fromField(value: string, zone?: Zone): Date | null {
 export const timeField = (at: Date | string | null | undefined, zone?: Zone): string => toField(at, zone).slice(11);
 
 const inZone = (zone: Zone) => (zone ? { timeZone: zone } : {});
-const hourText = (date: Date, zone?: Zone) => {
+export const hourText = (date: Date, zone?: Zone) => {
   const time = timeField(date, zone);
   if (time === '12:00') return 'noon';
   if (time === '00:00') return 'midnight';

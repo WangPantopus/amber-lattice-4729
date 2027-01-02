@@ -466,12 +466,13 @@ async function refundPayment(stripe, opts, { source, reason, key, cents }) {
 // membership with the period as Stripe has it, never as stored here.
 // Returns the refund, or null when nothing is due. When something is due and
 // wasn't given back it throws: NOTHING_PAID for a period nobody paid for,
-// PAYMENT_NOT_FOUND (staff are told) for one without a payment to refund.
+// PAYMENT_NOT_FOUND (staff are told, unless the caller does: `staffHear`) for one
+// without a payment to refund.
 //
 // What Stripe already has is looked up first. A refund made for the same
 // reason is the answer; those we made for another reason come off the sum, so
 // the same days are never given back twice.
-async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request' } = {}) {
+async function issueRefund(membership, { sum = computeProratedRefundCents, reason = 'fan_request', staffHear = true } = {}) {
   if (!membership) throw new Error('issueRefund requires membership');
   if (!membership.stripe_subscription_id) return null;
 
@@ -498,7 +499,7 @@ async function issueRefund(membership, { sum = computeProratedRefundCents, reaso
   const source = invoice ? await shapes.paymentOf(stripe, invoice, opts) : null;
   if (!source) {
     const err = refundError('PAYMENT_NOT_FOUND', 'No payment was found for this period');
-    await tellStaffRefundNotMade(membership, reason, err);
+    if (staffHear) await tellStaffRefundNotMade(membership, reason, err);
     throw err;
   }
 

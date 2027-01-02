@@ -10,7 +10,27 @@ const rules = require('./rules');
 const store = require('./store');
 const { count } = require('./words');
 
-/** Of homes whose bank hasn't answered about a change of cards, and of those whose hold somebody at Pantopus looks into: what the crew may know, and until when their places wait. */
+/** What the crew reads of a home that reserved and isn't one of the stops that stand now (rules.offRoute). Why is the home's affair, and no word or key here tells it. The time can still hint at it, for whoever plans the day. */
+const NOT_YET = 'Isn\'t on the route yet';
+/** Until when it can come back. Null while nobody can say. */
+function backUntil(b, day, now = Date.now()) {
+  const again = require('./again');
+  if (again.lookedInto(b) || again.bankTook(b)) return null;
+  const until = rules.waitsForBank(b) || (b.hold_state !== 'failed' && b.proposal?.letting_go?.lost) ? rules.bankUntil(b, day) : b.hold_fix_by;
+  return Date.parse(until) > now ? new Date(until).toISOString() : null; // Always written alike: the form of a time would tell where it comes from.
+}
+const backText = (b, day) => { const until = backUntil(b, day); return until ? `It can come back until ${rules.formatDeadline(until, day.timezone)}.` : null; };
+/** The same of several at once. */
+function offText(homes, day) {
+  if (!homes.length) return null;
+  const last = homes.map((b) => backUntil(b, day)).filter(Boolean).sort().pop();
+  const when = last ? ` ${homes.length === 1 ? 'It' : 'The last'} can come back until ${rules.formatDeadline(last, day.timezone)}.` : '';
+  return `${count(homes.length, 'home isn\'t', 'homes aren\'t')} on the route yet.${when}`;
+}
+/** The answer to a step at such a home: one for every reason. */
+const notOnRouteYet = (b = null) => new rules.CrewDayError(409, 'NOT_ON_ROUTE_YET', b?.started_at ? 'This can\'t be sent right now. Please try again a little later.' : 'This home isn\'t on the route yet. Go on to the next home, or try again later.');
+
+/** For Pantopus's staff alone. Of homes whose bank hasn't answered about a change of cards, and of those whose hold somebody at Pantopus looks into: what the crew may know, and until when their places wait. */
 function waitingText(waiting, day) {
   if (!waiting.length) return null;
   const { bankTook } = require('./again');
@@ -20,9 +40,16 @@ function waitingText(waiting, day) {
   return [silent.length ? `${silent.length === 1 ? 'One home waits for its bank. It joins if its card holds' : `${silent.length} homes wait for their banks. Each joins if its card holds`} by ${rules.formatDeadline(last, day.timezone)}.` : null,
     looked ? `Pantopus is looking into the card ${looked === 1 ? 'of one home' : `of ${looked} homes`}.` : null].filter(Boolean).join(' ');
 }
-/** The homes a crew can count on, and those whose card was refused or is being changed: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
-function sureHomes(day, rows, { noCount = false } = {}) {
+/** The homes a crew can count on, and those that aren't on the route yet: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. `staff`: with the reasons. */
+function sureHomes(day, rows, { noCount = false, staff = false } = {}) {
   const homes = rows.filter((b) => !rules.asking(b) && rules.sure(b)).length;
+  const off = rows.filter(rules.notHeld);
+  const fixing = staff ? reasonsOf(rows, homes, day) : offText(off, day);
+  const next = noCount && fixing ? 'You can\'t confirm early here until every home is on the route.' : homes ? "Look again, then confirm if it's still right for you." : null;
+  const text = [homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.', fixing, next].filter(Boolean).join(' ');
+  return { homes, fixing: off.length, fixing_text: fixing, text };
+}
+function reasonsOf(rows, homes, day) {
   // Those whose bank owes an answer can do nothing themselves, and no time of their own runs (rules.bankUntil).
   const waiting = rows.filter(rules.waitsForBank);
   const refused = rows.filter((b) => rules.notHeld(b) && !rules.waitsForBank(b));
@@ -31,10 +58,7 @@ function sureHomes(day, rows, { noCount = false } = {}) {
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
   const one = refused.length === 1;
   const mends = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
-  const fixing = [mends, waitingText(waiting, day)].filter(Boolean).join(' ') || null;
-  const next = noCount && fixing ? "You can't confirm early here while a card needs attention." : homes ? "Look again, then confirm if it's still right for you." : null;
-  const text = [homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.', fixing, next].filter(Boolean).join(' ');
-  return { homes, fixing: refused.length + waiting.length, fixing_text: fixing, text };
+  return [mends, waitingText(waiting, day)].filter(Boolean).join(' ') || null;
 }
 /** What the crew's button to go ahead early says, its sheet, and what goes back with the tap (`homes`). Null when no home is sure. */
 function confirmWith(day, rows) {
@@ -73,4 +97,4 @@ async function confirm(day, homes) {
   return store.getDay(day.id);
 }
 
-module.exports = { sureHomes, confirmWith, confirm };
+module.exports = { sureHomes, confirmWith, confirm, NOT_YET, backUntil, backText, notOnRouteYet };

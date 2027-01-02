@@ -1,6 +1,7 @@
 package app.pantopus.android.data.orders
 
 import app.pantopus.android.data.api.models.orders.BusinessOrderDto
+import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.DeliveryPersonDto
 import app.pantopus.android.data.api.models.orders.DeliveryPhotoDto
 import app.pantopus.android.data.api.models.orders.DeliveryProofDto
@@ -11,6 +12,7 @@ import app.pantopus.android.data.api.models.orders.LeaveOutResponse
 import app.pantopus.android.data.api.models.orders.OrderAddressDto
 import app.pantopus.android.data.api.models.orders.OrderAddressResponse
 import app.pantopus.android.data.api.models.orders.SealPhotoDto
+import app.pantopus.android.data.api.models.orders.ShippingStepRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.OrderDeliveryApi
@@ -37,7 +39,7 @@ class PackedPhoto(
     val seal: String?,
 )
 
-/** Orders a shop brings itself. Nothing here keeps or logs what it carries: where a customer lives is in the answer alone. */
+/** Orders a shop brings or ships. Nothing here keeps or logs what it carries: where a customer lives is in the answer alone. */
 @Singleton
 open class OrderDeliveryRepository
     @Inject
@@ -57,6 +59,15 @@ open class OrderDeliveryRepository
             step: DeliveryStepRequest,
             owner: AuthenticatedDispatchGuard? = null,
         ): NetworkResult<BusinessOrderDto> = call { api.move(businessId, orderId, step, owner).order }
+
+        open suspend fun ship(
+            businessId: String,
+            orderId: String,
+            step: ShippingStepRequest,
+        ): NetworkResult<BusinessOrderDto> = call { api.ship(businessId, orderId, step).order }
+
+        open suspend fun arrived(orderId: String): NetworkResult<BuyerOrderDto> =
+            call { api.arrived(orderId, "{}".toRequestBody("application/json; charset=utf-8".toMediaType())).order }
 
         open suspend fun order(
             businessId: String,

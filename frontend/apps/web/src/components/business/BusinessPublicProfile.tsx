@@ -47,11 +47,12 @@ import StorefrontProvider, { useStorefront } from '@/components/storefront/Store
 import { queryKeys } from '@/lib/query-keys';
 import MenuFilters, { useMenu } from '@/components/storefront/MenuFilters';
 import OrderButton from '@/components/storefront/OrderButton';
+import ShopWays from '@/components/storefront/ShopWays';
 import SaveProductButton, { SavedProductsProvider } from '@/components/saved/SaveProduct';
 import OnlyAt from './shared/OnlyAt';
 import { pausedNow, pausedText, storeLine } from '@/components/storefront/storeWords';
 import { useHydrated } from '@/hooks/useHydrated';
-import type { StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
+import type { ShopItem, StorefrontCommerce } from '@pantopus/api/endpoints/storefrontOrders';
 import StoreLoyalty from '@/components/loyalty/StoreLoyalty';
 import StoreGiftCards from '@/components/giftCards/StoreGiftCards';
 import type { LoyaltySummary } from '@pantopus/api/endpoints/loyalty';
@@ -583,7 +584,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
               {ordering && !shop && orderViewerReady && !isTeam && (
                 <button type="button" onClick={showMenu} data-testid="business-order"
                   className="w-full px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition text-center">
-                  Order for pickup
+                  {commerce?.ways?.length ? 'Order' : 'Order for pickup'}
                 </button>
               )}
               {bookPage ? (
@@ -990,6 +991,7 @@ function CatalogTab({ catalog, businessName, locations, hours, specialHours, lef
           {item.duration_minutes && (
             <span className="text-[10px] text-app-text-muted mt-1 inline-block">{item.duration_minutes} min</span>
           )}
+          {(item as ShopItem).ways_text && <p className="mt-1 text-xs text-app-text-secondary" data-testid="item-ways">{(item as ShopItem).ways_text}</p>}
           <OnlyAt ids={item.sold_at_location_ids} locations={locations} />
           <div className={shop ? 'mt-auto [&>div]:flex-wrap [&>button]:min-h-11' : 'contents'}>
             <OrderButton item={item} />
@@ -1004,6 +1006,7 @@ function CatalogTab({ catalog, businessName, locations, hours, specialHours, lef
   return (
     <div className={shop ? 'space-y-4' : 'space-y-6'}>
       {first && renderItem(first)}
+      <ShopWays ways={store?.commerce.ways} />
       <MenuFilters menu={menu} />
       {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">{menu.words.trim() ? `Nothing here matches “${menu.words.trim()}”.` : 'Nothing is for sale here right now.'}</p>}
       {/* What has no group of its own comes after those that have one. */}
