@@ -491,6 +491,8 @@ async function onCanceled(payment) {
   const order = await orderOf(payment);
   if (!order) return null;
   await releaseCoupon(payment);
+  // Two presses at once can have a payment each: the one that isn't the order's is let go, and says nothing about the order.
+  if (order.payment_id && order.payment_id !== payment.id) return null;
   if (['pending_payment', 'placed'].includes(order.status)) await orders().expire(order, { source: 'webhook' });
   return 'canceled';
 }
