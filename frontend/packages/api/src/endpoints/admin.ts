@@ -1005,7 +1005,8 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
  * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
  * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
  * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read. `owed_cents`: won after
- * it was lost, and a person has to give the payee their share of this.
+ * it was lost, and a person still has to give this much back to the payee (or, of a mail campaign, to the business). `given_back`: what they
+ * got so far, and how.
  */
 export interface BankDisputeRow {
   id: string;
@@ -1021,11 +1022,14 @@ export interface BankDisputeRow {
   deadline: string | null;
   closed_at: string | null;
   owed_cents: number | null;
+  given_back: { cents: number; how: 'wallet' | 'outside'; reference: string; at: string; by: string | null }[];
   state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
   sent_at: string | null;
   stop: string | null;
   missing: string[] | null;
 }
+/** Money that somebody at Pantopus put into the payee's wallet since the win: one of these may be what was owed. */
+export interface BankDisputeCredit { id: string; cents: number; about: string | null; at: string }
 /** What would be sent to the bank, word for word, and its version: the press carries it. */
 export interface BankDisputePreview {
   version: string;
@@ -1042,8 +1046,12 @@ export interface BankDisputePreview {
 export async function getBankDisputes(): Promise<{ disputes: BankDisputeRow[] }> {
   return get('/api/admin/payment-ops/disputes');
 }
-export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null }> {
+export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
   return get(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}`);
+}
+/** Writes down how a payee got their money back. Moves no money; the same line again counts once. */
+export async function giveBackBankDispute(id: string, body: { how: 'wallet' | 'outside'; reference: string; cents?: number; left_cents: number }): Promise<{ already: boolean; left_cents: number }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/given-back`, body);
 }
 /** Sends the answer that was read to the bank. The same press again sends nothing twice; 409 CHANGED when something is different by now. */
 export async function sendBankDispute(id: string, version: string): Promise<{ sent: boolean; already: boolean; dispute: BankDisputeRow }> {

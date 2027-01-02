@@ -708,10 +708,10 @@ async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry
   if (!to.length) return false;
   const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
   const subject = owed ? "[Pantopus] Won after a loss: the payee's money needs a person" : again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
-  const say = owed ? 'We lost this dispute, and now the bank decided for us. It gave the money back to Pantopus. The helper or shop has not got their share back: a person has to do that.'
+  const say = owed ? `We lost this dispute, and now the bank decided for us and gave the money back to Pantopus. ${kind === 'Mail campaign' ? 'The campaign stays stopped. The business must get this much of its budget back' : 'The helper or shop must get this much back: their share'}. A person has to do that, and then say so on the page.`
     : again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
     : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.' : 'The bank is deciding. There is nothing to send now.';
-  const facts = [['What was sold', kind], ['Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
+  const facts = [['What was sold', kind], [owed ? 'To give back' : 'Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
   return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
     html: `<p>${escapeHtml(say)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
     label: 'bank-dispute', meta: { id, again: Boolean(again) } });

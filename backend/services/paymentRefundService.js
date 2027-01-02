@@ -271,6 +271,20 @@ async function settleInvoiceAfterRefund(payment) {
     logger.warn('Invoice refund notice skipped', { invoiceId, error: err.message });
   });
 }
+// A dispute that was lost voided the invoice, or counted what the bank took. Won later: it is paid again, less what was refunded.
+async function reopenInvoiceAfterLateWin(payment) {
+  const invoiceId = payment.metadata?.type === 'invoice_payment' && payment.metadata.invoice_id;
+  if (!invoiceId || payment.payment_status === 'refunded_full') return;
+  const back = payment.refunded_amount || 0;
+  const { data: saved, error } = await db.from('BusinessInvoice').update({ refunded_cents: back, status: 'paid' })
+    .eq('id', invoiceId).eq('payment_id', payment.id).not('paid_at', 'is', null).in('status', ['paid', 'void']).gt('refunded_cents', back)
+    .select('id, business_user_id, recipient_user_id, quote_id');
+  if (error) throw fail('The invoice of a dispute could not be saved.', 503);
+  if (!saved?.length) return;
+  await require('./businessCustomers').recountBusinessCustomer(saved[0].business_user_id, saved[0].recipient_user_id);
+  await require('./invoiceBills').onInvoiceRefunded(invoiceId);
+  require('./quotes/quoteCards').wakeCard(saved[0].quote_id);
+}
 // A mail coupon the payment was made with (an invoice, a pay-link, the counter, a booking) comes back with all of the
 // money, while it is still good (coupons/offerRedemptions giveBackFor). Run wherever a refund is recorded, the webhook
 // included; it changes a coupon once and never fails the refund.
@@ -781,6 +795,6 @@ async function recoverRequest(request) {
   return create({ paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
-module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };

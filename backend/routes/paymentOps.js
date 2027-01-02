@@ -725,6 +725,8 @@ router.post('/request-problems/:requestId', async (req, res) => {
 // GET  /api/admin/payment-ops/disputes          the payments that a cardholder disputed with their bank: open ones first, the nearest deadline first
 // GET  /api/admin/payment-ops/disputes/:id      one (a payment's or a mail campaign's id), with what would be sent to the bank and its version
 // POST /api/admin/payment-ops/disputes/:id/send { version }
+// POST /api/admin/payment-ops/disputes/:id/given-back { how: 'wallet' | 'outside', reference, cents, left_cents }: how a payee got their money
+// back after a dispute that was won late. It writes that down, and moves nothing.
 // The answer goes to the bank only by this press, for the version that was read, and once (services/disputeDesk.js). Who pressed stays on the
 // dispute, and in the log. The admins' email links to /app/admin/disputes?dispute=….
 // ============================================================
@@ -764,6 +766,24 @@ router.post('/disputes/:id/send', async (req, res) => {
     // It may have gone out all the same: that press is in the log too.
     if (err.code === 'UNSURE') auditLog('dispute_evidence_unsure', req.user.id, { id: req.params.id, version });
     return disputeFailed(res, err, "That wasn't finished. Press the button again: nothing is sent twice.");
+  }
+});
+
+router.post('/disputes/:id/given-back', async (req, res) => {
+  const { how, cents = null, left_cents: left } = req.body || {};
+  const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+  if (!REFUND_ROW.test(req.params.id) || !Number.isSafeInteger(left) || !['wallet', 'outside'].includes(how) || (how === 'wallet' && !REFUND_ROW.test(reference))) {
+    return res.status(400).json({ error: 'Look at this again.', code: 'INVALID_REQUEST' });
+  }
+  if (how === 'outside' && (reference.length < 3 || reference.length > 200)) return res.status(400).json({ error: 'Say how they got it, with its number. Use 3 to 200 letters.', code: 'REFERENCE_NEEDED' });
+  if (how === 'outside' && !(Number.isSafeInteger(cents) && cents > 0)) return res.status(400).json({ error: 'Say how much they got.', code: 'AMOUNT_NEEDED' });
+  try {
+    const desk = require('../services/disputeDesk');
+    const { already, left: rest } = await desk.givenBack({ id: req.params.id, how, reference, cents, left, adminId: req.user.id });
+    if (!already) auditLog('dispute_given_back', req.user.id, { id: req.params.id, how, reference, left_cents: rest });
+    return res.json({ already, left_cents: rest });
+  } catch (err) {
+    return disputeFailed(res, err, "We don't know if that was saved. Press the button again: nothing is counted twice.");
   }
 });
 

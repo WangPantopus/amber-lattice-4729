@@ -3,7 +3,7 @@
 // Payments that a cardholder disputed with their bank. The email to the admins opens one of them here. An admin reads what we
 // have about the sale and sends it to the bank. Nothing is sent without that press, and a bank takes only one answer.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ChevronRight, ShieldAlert } from 'lucide-react';
@@ -15,6 +15,7 @@ import { formatCents } from '@/components/money/money';
 
 type Dispute = api.admin.BankDisputeRow;
 type Preview = api.admin.BankDisputePreview;
+type Credit = api.admin.BankDisputeCredit;
 
 const PATH = '/app/admin/disputes';
 const HOUR = 60 * 60 * 1000;
@@ -41,7 +42,7 @@ export default function AdminDisputesPage() {
   const one = useSearchParams().get('dispute');
   const [denied, setDenied] = useState(false);
   const [disputes, setDisputes] = useState<Dispute[] | null>(null);
-  const [found, setFound] = useState<{ dispute: Dispute; preview: Preview | null } | null>(null);
+  const [found, setFound] = useState<{ dispute: Dispute; preview: Preview | null; credits?: Credit[] | null } | null>(null);
   const [problem, setProblem] = useState('');
   const reads = useRef(0);
 
@@ -96,7 +97,7 @@ export default function AdminDisputesPage() {
               </div>
             ) : null}
             {!ready ? (problem ? null : <div role="status" aria-label="Loading disputes" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />)
-              : one ? found && <OneDispute key={found.dispute.id} dispute={found.dispute} preview={found.preview} onRead={load} />
+              : one ? found && <OneDispute key={found.dispute.id} dispute={found.dispute} preview={found.preview} credits={found.credits ?? []} onRead={load} />
                 : (
                   <>
                     {owed.length > 0 && (
@@ -136,7 +137,7 @@ function Summary({ dispute, title }: { dispute: Dispute; title: 'h2' | 'h3' }) {
       )}
       {dispute.state === 'late' && dispute.deadline && <p className="mt-1 text-sm text-app-text">The deadline was {when(dispute.deadline)}.</p>}
       {dispute.state === 'sent' && dispute.sent_at && <p className="mt-1 text-sm text-app-text">We answered on {when(dispute.sent_at)}.</p>}
-      {dispute.owed_cents ? <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-owed">We lost this first, and the bank took {formatCents(dispute.owed_cents)}. Now it gave that back to Pantopus. The helper or shop has not got their share back. A person has to do that.</p> : null}
+      {dispute.owed_cents ? <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-owed">We lost this first and won it later. {dispute.campaign ? 'The campaign stays stopped. The business must get' : 'The helper or shop must get'} {formatCents(dispute.owed_cents)} back. A person has to do that.</p> : null}
       {dispute.closed_at && <p className="mt-1 text-sm text-app-text">Decided on {when(dispute.closed_at)}.</p>}
     </>
   );
@@ -162,7 +163,82 @@ const PARTS: [keyof Preview['evidence'], string][] = [
   ['cancellation_policy_disclosure', 'Terms'], ['uncategorized_text', 'What happened'],
 ];
 
-function OneDispute({ dispute, preview, onRead }: { dispute: Dispute; preview: Preview | null; onRead: () => Promise<void> }) {
+/** How the payee got their money back: a line in their wallet, or another way. It only writes that down. */
+function GiveBack({ dispute, credits, onRead }: { dispute: Dispute; credits: Credit[]; onRead: () => Promise<void> }) {
+  const id = useId();
+  const owed = dispute.owed_cents ?? 0;
+  const who = dispute.campaign ? 'the business' : 'the helper or shop';
+  const [how, setHow] = useState(credits[0]?.id ?? 'outside');
+  const [amount, setAmount] = useState((owed / 100).toFixed(2));
+  const [reference, setReference] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const typed = /^\d{1,7}(\.\d{1,2})?$/.test(amount.trim()) ? Math.round(Number(amount) * 100) : 0;
+  const line = credits.find((one) => one.id === how);
+  const cents = line ? line.cents : typed;
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!cents) { setProblem('Say how much they got.'); return; }
+    if (!line && reference.trim().length < 3) { setProblem('Say how they got it, with its number.'); return; }
+    if (cents > owed) { setProblem(`That is more than is owed. ${formatCents(owed)} is owed.`); return; }
+    const sure = await confirmStore.open({ title: `Did ${who} get ${formatCents(cents)}?`, description: `This moves no money. ${dispute.campaign ? 'The business reads it on its campaign.' : cents < owed ? 'They hear of it once they have all of it.' : 'They read that they have it back.'} You can’t undo it here.`, confirmLabel: 'Yes, they have it', cancelLabel: 'Not yet' });
+    if (!sure) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      const { left_cents: left } = await api.admin.giveBackBankDispute(dispute.id, line ? { how: 'wallet', reference: line.id, left_cents: owed } : { how: 'outside', reference: reference.trim(), cents, left_cents: owed });
+      toast.success(left ? `Saved. ${formatCents(left)} is still owed.` : 'Saved. Nothing is owed anymore.');
+      await onRead();
+    } catch (err) {
+      const status = statusOf(err);
+      setProblem(status ? errorText(err, 'That wasn’t saved. Please try again.') : 'We couldn’t tell if that was saved. Press the button again: nothing is counted twice.');
+      if (status === 409) await onRead();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const option = 'flex min-h-[44px] cursor-pointer items-center gap-3 text-sm text-app-text';
+  return (
+    <form onSubmit={(event) => void save(event)} noValidate className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-dispute-give-back">
+      <h2 className="text-base font-semibold text-app-text">How did they get it back?</h2>
+      <p className="mt-1 text-sm text-app-text-secondary">First give {who} the money. Then write it down here. This page moves no money.</p>
+      {credits.length > 0 && (
+        <fieldset className="mt-2">
+          <legend className="sr-only">How they got it</legend>
+          {credits.map((one) => (
+            <label key={one.id} className={option}>
+              <input type="radio" name={`${id}-how`} checked={how === one.id} onChange={() => { setHow(one.id); setProblem(''); }} className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 break-words">In their wallet: {formatCents(one.cents)}, {when(one.at)}{one.about ? `, “${one.about}”` : ''}</span>
+            </label>
+          ))}
+          <label className={option}>
+            <input type="radio" name={`${id}-how`} checked={how === 'outside'} onChange={() => { setHow('outside'); setProblem(''); }} className="h-4 w-4 shrink-0" />
+            <span>Another way</span>
+          </label>
+        </fieldset>
+      )}
+      {!line && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr]">
+          <div>
+            <label htmlFor={`${id}-amount`} className="block text-sm font-semibold text-app-text">How much</label>
+            <input id={`${id}-amount`} inputMode="decimal" autoComplete="off" value={amount} onChange={(event) => { setAmount(event.target.value); setProblem(''); }} className="mt-1.5 min-h-[44px] w-full rounded-lg border border-app-border bg-app-surface px-3 text-base text-app-text" />
+          </div>
+          <div>
+            <label htmlFor={`${id}-reference`} className="block text-sm font-semibold text-app-text">How, and its number</label>
+            <input id={`${id}-reference`} maxLength={200} autoComplete="off" value={reference} onChange={(event) => { setReference(event.target.value); setProblem(''); }} placeholder={dispute.campaign ? 'Refund at Stripe, re_…' : 'Transfer at Stripe, tr_…'} className="mt-1.5 min-h-[44px] w-full rounded-lg border border-app-border bg-app-surface px-3 text-base text-app-text" />
+          </div>
+        </div>
+      )}
+      {problem && <p role="alert" className="mt-3 text-sm text-red-600">{problem}</p>}
+      <button type="submit" disabled={busy} className="mt-3 min-h-[44px] w-full rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50 sm:w-auto">{busy ? 'Saving…' : 'They have it back'}</button>
+    </form>
+  );
+}
+
+function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; preview: Preview | null; credits: Credit[]; onRead: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const missing = dispute.missing ?? [];
@@ -193,9 +269,15 @@ function OneDispute({ dispute, preview, onRead }: { dispute: Dispute; preview: P
         <Summary dispute={dispute} title="h2" />
         {dispute.inquiry && OPEN.includes(dispute.state) && <p className="mt-1 text-sm text-app-text">The bank only asks for now. It has not taken the money. A good answer can stop a dispute.</p>}
         {dispute.paid_cents != null && dispute.amount_cents != null && dispute.paid_cents !== dispute.amount_cents && <p className="mt-1 text-sm text-app-text">The customer paid {formatCents(dispute.paid_cents)} in all.</p>}
-        {dispute.stop && <p className="mt-2 text-sm font-semibold text-app-text">{dispute.stop}</p>}
+        {dispute.stop && !dispute.owed_cents && <p className="mt-2 text-sm font-semibold text-app-text">{dispute.stop}</p>}
+        {dispute.given_back.length > 0 && (
+          <ul className="mt-2 space-y-1 text-sm text-app-text" data-testid="admin-dispute-given">
+            {dispute.given_back.map((one) => <li key={`${one.how}${one.reference}`} className="break-words">{formatCents(one.cents)} was given back {one.how === 'wallet' ? 'in their wallet' : `another way (${one.reference})`}. {one.by} wrote it down on {when(one.at)}.</li>)}
+          </ul>
+        )}
         <p className="mt-2 break-all text-xs text-app-text-secondary">{dispute.dispute_id ? `Dispute ${dispute.dispute_id} · ` : ''}{dispute.campaign ? 'Campaign' : 'Payment'} {dispute.id}</p>
       </div>
+      {dispute.owed_cents ? <GiveBack key={dispute.owed_cents} dispute={dispute} credits={credits} onRead={onRead} /> : null}
       {preview && missing.length > 0 && (
         <section className="rounded-xl border border-app-border bg-app-surface p-4">
           <h2 className="text-base font-semibold text-app-text">Missing or weak</h2>

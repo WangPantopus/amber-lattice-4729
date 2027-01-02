@@ -152,11 +152,10 @@ function matchPaymentSnapshot(query, payment) {
  * @param {string} newStatus - Target payment state
  * @param {object} extraUpdates - Additional columns to update on Payment
  * @param {object|null} expectedPayment - Original financial snapshot to bind atomically
- * @param {function|null} only - One more condition for the same write (services/disputeDesk.js onlyWhile)
  * @returns {object} Updated payment record
  * @throws {Error} If transition is invalid or payment not found
  */
-async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, expectedPayment = null, only = null) {
+async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, expectedPayment = null) {
   if (expectedPayment && expectedPayment.id !== paymentId) throw new Error('Payment identity changed');
   // Fetch current payment
   const { data: payment, error: fetchErr } = await supabaseAdmin
@@ -191,7 +190,6 @@ async function transitionPaymentStatus(paymentId, newStatus, extraUpdates = {}, 
     .eq('id', paymentId)
     .eq('payment_status', currentStatus);
   if (expectedPayment) updateQuery = matchPaymentSnapshot(updateQuery, expectedPayment);
-  if (only) updateQuery = only(updateQuery);
   const { data: updated, error: updateErr } = await updateQuery.select().single();
 
   if (updateErr || !updated) {
