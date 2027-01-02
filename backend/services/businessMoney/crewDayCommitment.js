@@ -161,7 +161,7 @@ async function mustFit({ inputs, now, owner, charges, key = null }) {
     const there = charge.key ? counted.filter(row => row.key === charge.key && row.business_user_id === owner) : [];
     return sum + (there.length === 1 ? Math.max(0, charge.cents - there[0].cents) : commitment.atRisk(charge, config));
   }, 0);
-  if (!whole(added) || added > limit - outstanding || limit <= outstanding) throw closed('room');
+  if (!whole(added) || (charges.length ? added > 0 && added > limit - outstanding : limit <= outstanding)) throw closed('room');
   return { config, outstanding, limit };
 }
 
@@ -229,7 +229,12 @@ async function checkCommitment({ key, target, attemptId, expectedVersion, charge
 /**
  * Before a day opens: whether these charges, { cents } each, would find room with this crew now. The same questions as for a home that books, without
  * a visit, a mark or a claim. It keeps no room and promises none: each home still goes through checkCommitment. Without charges: whether any is left.
- * For a visit that counts already and is to cost more: { key: 'home:<id>', cents: its new total }, asked right before the new total is written.
+ *
+ * For a visit that counts already and whose sales tax changed, at the same price before tax: { key: 'home:<id>', cents: its new total }. Ask only when that
+ * total is higher, right before it is written: one that is the same or lower puts nothing more at risk. Dearer work or an extra asks for its own room
+ * through checkCommitment, with a claim. Nothing is kept here, so if another home books in the same moment the limit can be over by this one rise.
+ * That is accepted: the next booking counts anew.
+ *
  * Answers true, or throws PAID_ROUTES_PAUSED with the same `reason`, or HOLD_UNSURE where something can't be read.
  */
 async function mayCommit({ businessUserId, charges = [] }) {
