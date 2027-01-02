@@ -241,12 +241,12 @@ function quoteParts(row, page) {
   if (!found) return null;
   const card = quoteCards.cardFromRow(found, 'customer');
   const paid = page.quoteInvoices.filter((i) => i.quote_id === row.id).sort((a, b) => Date.parse(a.paid_at) - Date.parse(b.paid_at));
+  const sums = quoteCards.paidAndBack(paid);
   return {
-    kind_text: 'Quote', way_in: null, title: card.title, status_text: card.label, detail_text: card.visit_text || card.detail_text,
+    kind_text: 'Quote', way_in: null, title: card.title, status_text: card.label, detail_text: card.visit_text || (card.state === 'done' ? null : card.detail_text), // what came back stands beside it
     starts_at: card.start_at, ends_at: card.start_at && card.duration_min ? new Date(Date.parse(card.start_at) + card.duration_min * 60000).toISOString() : null,
     when_text: card.when_text, time_zone: card.time_zone,
-    amount: card.total_cents, paid: paid.reduce((sum, i) => sum + i.total_cents, 0),
-    refunded: paid.reduce((sum, i) => sum + (i.status === 'void' ? i.total_cents : i.refunded_cents || 0), 0),
+    amount: card.total_cents, paid: sums.paid, refunded: sums.back,
     due: row.action === 'answer_quote' ? card.deposit_cents : 0, due_at: row.action === 'answer_quote' ? card.expires_at : null,
     action_text: 'See the quote', payments: paid.map((i) => i.payment_id),
     receipts: paid.map((i) => receipt(PART_WORDS[i.quote_part] || 'Receipt', 'invoice', i.id, i.total_cents, i.paid_at)),

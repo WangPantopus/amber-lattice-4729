@@ -807,10 +807,11 @@ async function claimDue(kind, now, leaseMs) {
   if (error) throw new Error(`Due rules read failed: ${error.message}`);
   const mine = [];
   for (const rule of data || []) {
+    const claimedAt = new Date().toISOString();
     const { data: claimed } = await supabaseAdmin.from('AgentRule')
-      .update({ next_run_at: new Date(now + leaseMs).toISOString(), updated_at: new Date().toISOString() })
+      .update({ next_run_at: new Date(now + leaseMs).toISOString(), updated_at: claimedAt })
       .eq('id', rule.id).eq('enabled', true).eq('next_run_at', rule.next_run_at).select('id');
-    if (claimed && claimed.length) mine.push(rule);
+    if (claimed && claimed.length) mine.push({ ...rule, claimed_at: claimedAt });
   }
   return mine;
 }
@@ -820,6 +821,22 @@ async function pausedMeanwhile(rule) {
   if (!(await pauses.isPaused(rule.user_id))) return false;
   await moveOn(rule, { next_run_at: rule.next_run_at });
   return true;
+}
+
+/**
+ * When a rule was last looked at, and when a look failed, for Taken care of ("Checked at 7:00 PM"): kept in its own config, so that
+ * an evening with nothing to send isn't the same as one that couldn't be read. Only while nothing else wrote to the rule since it was
+ * claimed: what a run or its owner saved meanwhile is never written over. Not kept, the page says less; the run itself goes on.
+ */
+async function noteLook(rule, now, { failed = false } = {}) {
+  const config = { ...rule.config, [failed ? 'check_failed_at' : 'checked_at']: new Date(now).toISOString() };
+  try {
+    const { error } = await supabaseAdmin.from('AgentRule').update({ config }).eq('id', rule.id).eq('updated_at', rule.claimed_at).select('id');
+    if (error) throw new Error(error.message);
+    rule.config = config;
+  } catch (err) {
+    logger.warn('rules.look_not_noted', { ruleId: rule.id, error: err.message });
+  }
 }
 
 /** A plan for people nearby that this host already posted at that start (a run that stopped after posting), or null. Never a private one. */
@@ -933,6 +950,7 @@ async function runPlanRepeats({ now = Date.now() } = {}) {
     } catch (err) {
       // The claim runs out and the next tick tries again.
       logger.warn('rules.plan_repeat_failed', { ruleId: rule.id, error: err.message });
+      await noteLook(rule, now, { failed: true });
     }
   }
   if (due.length) logger.info('rules.plan_repeats', { claimed: due.length, posted });
@@ -993,6 +1011,7 @@ async function runPickupReminder(rule, now) {
   // Only days the household set: a city schedule nobody confirmed never sends a reminder.
   const calendar = await composeForHomeId(home.id, { userId: memberId, now: new Date(now) });
   const signal = buildTomorrowPickupSignal(calendar, zone, [], new Date(now));
+  await noteLook(rule, now);
   if (!signal) return moveOn(rule, tomorrow);
   const { date, kinds = [], moved } = signal.data;
   const setter = await firstName(rule.user_id);
@@ -1035,6 +1054,7 @@ async function runPickupReminders({ now = Date.now() } = {}) {
       if ((await runPickupReminder(rule, now)) === true) sent += 1;
     } catch (err) {
       logger.warn('rules.pickup_reminder_failed', { ruleId: rule.id, error: err.message });
+      await noteLook(rule, now, { failed: true });
     }
   }
   if (sent) logger.info('rules.pickup_reminders', { claimed: due.length, sent });
