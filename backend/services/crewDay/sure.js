@@ -10,25 +10,23 @@ const rules = require('./rules');
 const store = require('./store');
 const { count } = require('./words');
 
-/** What the crew reads of a home that reserved and isn't one of the stops that stand now (rules.offRoute). Why is the home's affair, and no word or key here tells it. The time can still hint at it, for whoever plans the day. */
+/** What the crew reads of a home that reserved and isn't one of the stops that stand now (rules.offRoute). Why is the home's affair: no word, key or time here tells it. */
 const NOT_YET = 'Isn\'t on the route yet';
-/** Until when it can come back. Null while nobody can say. */
-function backUntil(b, day, now = Date.now()) {
-  const again = require('./again');
-  if (again.lookedInto(b) || again.bankTook(b)) return null;
-  const until = rules.waitsForBank(b) || rules.holdLost(b) ? rules.bankUntil(b, day) : b.hold_fix_by;
-  return Date.parse(until) > now ? new Date(until).toISOString() : null; // Always written alike: the form of a time would tell where it comes from.
+/** What to do about it meanwhile. It goes by the day and the visit's date alone, so it is the same for every reason. Nothing once that date is over. */
+function lookAgain(date, day, now = new Date()) {
+  if (day.commitment === 'conditional' && !day.confirmed_at) return ' Look again before the day is decided.';
+  if (date < rules.todayIn(day.timezone, now)) return '';
+  return ` Look again ${now < require('./access').eveningBefore(date, day.timezone) ? 'the evening before' : 'before you go there'}.`;
 }
-const backText = (b, day) => { const until = backUntil(b, day); return until ? `It can come back until ${rules.formatDeadline(until, day.timezone)}.` : null; };
-/** The same of several at once. */
+const keepsText = (b, day) => `It keeps its spot for now.${lookAgain(b.service_date, day)}`;
+/** The same of several at once, by the first of their dates that is still to come. */
 function offText(homes, day) {
   if (!homes.length) return null;
-  const last = homes.map((b) => backUntil(b, day)).filter(Boolean).sort().pop();
-  const when = last ? ` ${homes.length === 1 ? 'It' : 'The last'} can come back until ${rules.formatDeadline(last, day.timezone)}.` : '';
-  return `${count(homes.length, 'home isn\'t', 'homes aren\'t')} on the route yet.${when}`;
+  const dates = homes.map((b) => b.service_date).sort();
+  return `${count(homes.length, 'home isn\'t', 'homes aren\'t')} on the route yet. ${homes.length === 1 ? 'It keeps its spot' : 'They keep their spots'} for now.${lookAgain(dates.find((date) => date >= rules.todayIn(day.timezone)) || dates[0], day)}`;
 }
-/** The answer to a step at such a home: one for every reason. */
-const notOnRouteYet = (b = null) => new rules.CrewDayError(409, 'NOT_ON_ROUTE_YET', b?.started_at ? 'This can\'t be sent right now. Please try again a little later.' : 'This home isn\'t on the route yet. Go on to the next home, or try again later.');
+/** The answer to a step at such a home: one for every reason. A home that its page shows on the route (rules.offRoute) never reads here that it isn't. */
+const notOnRouteYet = (b) => new rules.CrewDayError(409, 'NOT_ON_ROUTE_YET', !rules.offRoute(b) ? 'This can\'t be sent right now. Please try again a little later.' : 'This home isn\'t on the route yet. Go on to the next home, or try again later.');
 
 /** For Pantopus's staff alone. Of homes whose bank hasn't answered about a change of cards, and of those whose hold somebody at Pantopus looks into: what the crew may know, and until when their places wait. */
 function waitingText(waiting, day) {
@@ -105,4 +103,4 @@ async function confirm(day, homes) {
   return store.getDay(day.id);
 }
 
-module.exports = { sureHomes, confirmWith, confirm, NOT_YET, backUntil, backText, notOnRouteYet };
+module.exports = { sureHomes, confirmWith, confirm, NOT_YET, keepsText, notOnRouteYet };

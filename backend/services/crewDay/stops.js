@@ -66,7 +66,7 @@ const withStop = (booking, fields) => ({ ...(booking.proposal || {}), stop: { ..
  * where the home is or how to get in, and allows nothing: every press is checked when it arrives.
  */
 function onDay(booking, day) {
-  if (!ON_ROUTE.includes(booking.status) || !day.confirmed_at || booking.missed_at || booking.hold_state === 'failed' || rules.offRoute(booking) || stopped(booking)) return null;
+  if (!ON_ROUTE.includes(booking.status) || !day.confirmed_at || booking.missed_at || !rules.stillServed(booking) || stopped(booking)) return null;
   const from = DateTime.fromISO(booking.service_date, { zone: day.timezone }).startOf('day');
   if (booking.service_date < rules.todayIn(day.timezone)) return null;
   return { from: from.toUTC().toISO(), until: from.plus({ days: 1 }).toUTC().toISO(), report: true,
