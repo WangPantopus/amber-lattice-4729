@@ -555,7 +555,7 @@ function taxNote(day, rows, known) {
   return by.length || day.tax_rate_bp > 0 ? require('./workTax').note(by) : null;
 }
 
-/** GET /:id/crew: the whole day for its crew. */
+/** GET /:id/crew: the whole day for its crew, and without its homes for who opens none of them (./closedDay.js). */
 async function crewDay(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireCrew(day, userId);
@@ -571,19 +571,22 @@ async function crewDay(dayId, userId) {
   const paid = pilot.within(routes, 'crew', day);
   const taken = committedIn(rows, day);
   const walk = await walkUp.look(day);
+  // Whoever plans the day sees when somebody is busy outside Pantopus; whoever only works it doesn't.
+  const planned = reader.canEdit ? await require('./places').withOutside(day) : day;
   const priced = await compare.forCrew(day, { seesMoney: reader.seesMoney, rows });
   const confirmWith = reader.canEdit && day.status === 'open' && !day.confirmed_at && Date.parse(day.decide_by) > Date.now() ? require('./sure').confirmWith(day, rows) : null;
-  return {
-    ...offer(day), ...dayCard(day, rows, reader), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
+  const opens = reader.canEdit || reader.onRoute;
+  const whole = {
+    ...offer(day), ...dayCard(day, rows, { ...reader, opens }), walk_ups: walkUp.crewView(day, reader.canEdit), business_user_id: day.business_user_id, crew: store.publicCrew(facts), can_edit: reader.canEdit, on_route: reader.onRoute, manager_phone: managerPhone,
     // Pantopus called this day off: there is nothing left to share, change or call off.
-    editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
+    editable_fields: reader.canEdit && !off ? days.editableFields(day) : [], ...(reader.canEdit ? { form_version: days.formVersion(day) } : {}), center: { latitude: day.center_latitude, longitude: day.center_longitude }, radius_m: day.radius_m,
     show_count: day.show_count, discoverable: day.discoverable, minutes_per_home: day.minutes_per_home, places: reader.canEdit ? await require('./places').view(day) : null, mix: reader.canEdit ? lengths.view(day, rows) : null, busy: day.busy, tax_rate_bp: day.tax_rate_bp, not_taxed: day.pilot?.not_taxed === true, tax_text: days.taxText(day),
     assigned_user_ids: day.assigned_user_ids, price_options: priced, add_ons: day.add_ons, repeat_of: day.repeat_of,
     money: known ? await money.summary(day, rows, known) : null, tax_note: known ? taxNote(day, rows, known) : null,
     // "Running late" and a message to every home are done once for each number the app gives a press (`client_request_id`): only where this stands may a page say "press again" after a lost answer.
     once_numbers: true,
     groups: GROUPS.map(([key, label]) => ({ key, label, homes: homes.filter((h) => (h.moved_text && h.state.label === h.moved_text ? 'moved' : h.state.group) === key) })).filter((g) => g.homes.length),
-    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, day, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
+    routes: (await Promise.all(dates.map((date) => routeOn(date, rows, homeOf, planned, bookings.isTaking(day) ? null : walk && walk.open)))).filter((r, i) => r.total || r.off_route.length || (i === 0 && !answers.length)),
     rain: answers.length ? { ...datesView(day.proposed_dates, day), accepted: answers.filter((b) => b.new_date_choice && b.new_date_choice.date !== 'cancel').length, waiting: answers.filter((b) => b.status === 'new_dates').length,
       declined: answers.filter((b) => b.status === 'cancelled').length } : null,
     // The homes that are sure, for going ahead early; `committed` counts the spots taken, also by one whose card was refused.
@@ -600,14 +603,16 @@ async function crewDay(dayId, userId) {
     past_customers: reader.canEdit && paid.open ? await hearAgain.count(day) : 0,
     invitations_opened: count || 0, credits: await require('./funds').ofDay(day, { money: reader.seesMoney }),
   };
+  return opens ? whole : require('./closedDay').of(whole, { day, rows, homes, seesMoney: reader.seesMoney });
 }
 
-/** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). `teamNames`: with teams (./teams.js). */
-function dayCard(day, rows, { onRoute = false, teamNames = null } = {}) {
+/** A day in the crew's list. `onRoute`: whether whoever reads it works that route (./access.js). `teamNames`: with teams (./teams.js). `opens` false: whoever reads
+ * it opens none of its homes, and learns from no word or count that one of them waits for an answer; `seesMoney` counts only then. */
+function dayCard(day, rows, { onRoute = false, teamNames = null, opens = true, seesMoney = false } = {}) {
   const taken = committedIn(rows, day);
-  const asks = rows.filter((b) => words.crewHome(b, day, { needsReply: messages.needsReply(b) && !rules.ENDED.includes(b.status) }).group === 'needs_reply').length;
+  const asks = !opens ? 0 : rows.filter((b) => words.crewHome(b, day, { needsReply: messages.needsReply(b) && !rules.ENDED.includes(b.status) }).group === 'needs_reply').length;
   return { id: day.id, title: day.title, street_label: day.street_label, city: day.city, service_date: day.service_date, date_text: rules.formatDay(day.service_date, { long: true }), window_text: windowText(day.window_start, day.window_end),
-    status: day.status, state: words.crewDay(day, rows, { onRoute }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code, ...(teamNames ? { team_name: teamNames.get(day.team_id) || null } : {}) };
+    status: day.status, state: words.crewDay(day, rows, { onRoute, opens, seesMoney }), capacity: day.capacity, min_homes: day.min_homes, committed: taken, needs_reply: asks, share_url: brought.marked(shareUrl(day), 'crew'), code: day.share_code, ...(teamNames ? { team_name: teamNames.get(day.team_id) || null } : {}) };
 }
 
 /** GET /business/:id: a crew's days, what they need, and whether it can open one. */
@@ -621,7 +626,11 @@ async function crewList(businessUserId, userId) {
   const [rowsOf, teamNames] = await Promise.all([store.bookingsByDay(list.data.map((d) => d.id)), teams.names(businessUserId)]);
   const all = list.data.map((day) => ({ day, rows: rowsOf.get(String(day.id)).filter((b) => !rules.asking(b)) }));
   await debits.mark(all.flatMap(({ rows }) => rows.filter(b => b.status === 'done')));
-  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => dayCard(day, rows, { onRoute: access.worksRoute(day, userId, canEdit), teamNames }));
+  const seesMoney = canEdit || (await days.crewAccess(businessUserId, userId, 'finance.view')).hasAccess;
+  const cardsIn = (statuses) => all.filter(({ day }) => statuses.includes(day.status)).map(({ day, rows }) => {
+    const onRoute = access.worksRoute(day, userId, canEdit);
+    return dayCard(day, rows, { onRoute, teamNames, opens: canEdit || onRoute, seesMoney });
+  });
   const active = cardsIn(['open', 'in_progress', 'pending_review']).reverse();
   const asks = require('./requests');
   const fee = await money.shareOf({ business_user_id: businessUserId }, 10000);
@@ -635,7 +644,7 @@ async function crewList(businessUserId, userId) {
     my_stops: myStops, can_edit: canEdit, paid_routes: pilot.forCrew(await paidRoutes.view('crew'), businessUserId), pilot: { ...pilot.view(businessUserId), ...(canEdit ? { weeks_taken: await weeksTaken(businessUserId), next_route: await nextRoute(businessUserId) } : {}) }, readiness: { ready: ready.ready, missing: ready.missing, documents_verified: ready.documents_verified, can_offer: ready.can_offer, offer_missing: ready.offer_missing, offer_text: ready.offer_text }, fee_pct: fee.fee_pct,
     needs_you: [...cardsIn(['awaiting_crew', 'declined']), ...active.filter((d) => d.needs_reply > 0), ...cardsIn(['done']).filter(require('./reported').waits)], active: active.filter((d) => !d.needs_reply), drafts: cardsIn(['draft']), past: cardsIn(['done', 'cancelled']).filter((d) => !require('./reported').waits(d)).slice(0, 50),
     requests, requests_note: canEdit && !requests.length ? await asks.noneWaitingText(businessUserId) : null, usual_prices: prices, templates, hold_texts: canEdit ? cards.heldWhenTexts() : null, tax_note: canEdit ? require('./workTax').NOTES.open : null,
-    services: rules.SERVICE_KEYS.map((key) => ({ key, label: rules.SERVICES[key].label, day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
+    services: rules.SERVICE_KEYS.map((key) => ({ key, ...packages.choice(key), day_title: rules.SERVICES[key].day, included: rules.SERVICES[key].included })),
     limits: { capacity: rules.CAPACITY.max, horizon_days: rules.HORIZON_DAYS, decide_before_hours: rules.DECIDE_BEFORE_HOURS, rain_days: await days.rainDays() },
   };
 }
