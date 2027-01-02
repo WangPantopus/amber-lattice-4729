@@ -6371,6 +6371,17 @@ const businessOwnershipRequired = {
   code: 'BUSINESS_OWNERSHIP_REQUIRED',
 };
 
+/** What deleting the account ends at once, in sentences for the sheet that asks. Read when it opens. */
+router.get('/account/leaving', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json({ notices: await require('../services/leavingMemberships').notices(req.user.id) });
+  } catch (err) {
+    logger.error('Could not read what an account deletion ends', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: "We couldn't check what ends with your account. Please try again.", code: 'LEAVING_UNAVAILABLE' });
+  }
+});
+
 router.delete('/account', verifyToken, requireStepUp('delete_account'), requireStrongestStepUpForDeletion, async (req, res) => {
   const userId = req.user.id;
   logger.info('Account deletion requested', { userId, stepUpMethod: req.stepUp?.method || null });
@@ -6596,6 +6607,18 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
+    // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
+    // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
+    const leavingMemberships = require('../services/leavingMemberships');
+    try {
+      const ended = await leavingMemberships.endAll(userId);
+      if (ended) logger.info('Account deletion ended memberships', { userId, ended });
+    } catch (err) {
+      if (!err.reply) throw err;
+      logger.warn('Account deletion stopped: a membership could not be ended', { userId, error: err.cause?.message, errorCode: err.cause?.code || null });
+      return res.status(503).json(err.reply);
+    }
+
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
 
@@ -6815,6 +6838,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
     const cameSince = await moneyCame();
     if (cameSince) return stopDeletion('bookings', cameSince.table || null, cameSince);
+    const running = await leavingMemberships.anyRunning(userId).catch((error) => error);
+    if (running) return stopDeletion('memberships', 'PersonaMembership', running === true ? { code: 'MEMBERSHIP_BEGUN' } : running);
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;

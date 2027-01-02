@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
+import { launchFeatures } from '@/lib/featureFlags';
 
 // Trains the person is the primary organizer of that are live. When their account
 // is deleted, each one with a co-organizer passes to them and the others are removed
@@ -17,6 +18,9 @@ function organizerNotice(count: number): string {
   return `You organize ${count} active Support Trains. Each one with a co-organizer passes to them. The others are removed with your account, along with their schedules and signups. To keep a train going, add a co-organizer first.`;
 }
 
+// Said when the memberships can't be read: money is involved, so it isn't left out.
+const ANY_MEMBERSHIP = "A paid membership you have ends today. The rest of the time you paid for isn't paid back.";
+
 interface AccountDeleteModalProps {
   open: boolean;
   /** Why the last try didn't go through, in the server's words. */
@@ -29,6 +33,7 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [organizedTrains, setOrganizedTrains] = useState(0);
+  const [ending, setEnding] = useState<string[]>([]);
   const titleId = useId();
   const descriptionId = useId();
   const confirmInputId = useId();
@@ -50,6 +55,10 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
       .catch(() => {
         if (!cancelled) setOrganizedTrains(0);
       });
+    api.users
+      .getAccountLeaving()
+      .then((res) => { if (!cancelled) setEnding(res?.notices || []); })
+      .catch(() => { if (!cancelled) setEnding(launchFeatures.beacon ? [ANY_MEMBERSHIP] : []); });
     return () => {
       cancelled = true;
     };
@@ -155,6 +164,10 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
             <p className="text-sm text-app-secondary mb-4">
               Before deleting your account, close your businesses or transfer ownership and leave each business. Things other people rely on, like bills, tasks and documents in a shared home, stay with them without your name.
             </p>
+
+            {ending.map((notice, index) => (
+              <p key={index} className="text-sm text-app-secondary mb-4">{notice}</p>
+            ))}
 
             {organizedTrains > 0 && (
               <p className="text-sm text-app-secondary mb-4">{organizerNotice(organizedTrains)}</p>
