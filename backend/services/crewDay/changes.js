@@ -126,7 +126,7 @@ async function proposeDates(dayId, userId, body = {}) {
   const alone = Boolean(rain) && Array.isArray(body.dates) && body.dates.length === 1 && body.dates[0]?.date === rain.date;
   const bound = pilot.binds(day);
   // In the pilot a day moves for rain to its own rain date and to no other, and each home says yes to it by itself.
-  if (bound && !alone) throw new CrewDayError(409, 'PILOT_HOURS', rain ? `In the pilot, rain moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'In the pilot, rain moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.');
+  if (bound && !alone) throw new CrewDayError(409, 'PILOT_HOURS', `${day.pilot.no_limits ? 'Rain' : 'In the pilot, rain'} ${rain ? `moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.'}`);
   const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
   const dates = parseDates(day, asked, 1);
   if (alone) {

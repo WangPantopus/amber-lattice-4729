@@ -36,7 +36,7 @@ const LACKS = {
     const now = await paid.standing();
     const three = now.config.on ? now.gates : gates.all({ config: now.config, stopped: now.stopped, alarm: await require('./alarms').readiness(), product: await gates.product(),
       full: !now.config.missing.length && now.outstanding_cents >= now.ceiling_cents ? 'There is no room for more at risk.' : null, untold: lost.reason(await lost.unsettled()) });
-    const limits = require('./switches').RULES.in_pilot ? [...pilot.configured().missing, ...when(!require('./trials').allowed(), 'No trial is allowed yet (CREW_DAY_PILOT_STAGE).')] : [];
+    const limits = !pilot.setting.ended() ? [...pilot.configured().missing, ...when(!require('./trials').allowed(), 'No trial is allowed yet (CREW_DAY_PILOT_STAGE).')] : [];
     return { missing: [...await paid.lacks?.() || [], ...three.flatMap((gate) => [...gate.reasons, ...when(gate.no_new_day, gate.no_new_day)]), ...limits] };
   },
   alarms: async () => { const why = require('./alarms').lacks(); return { missing: when(why, why) }; },
@@ -76,4 +76,14 @@ async function of(key) {
   }
 }
 
-module.exports = { of };
+/** What stays closed or as it was once the pilot's limits end, for staff beside that setting: { partly, open_days }. `open_days` is null while the database doesn't say. */
+async function withoutLimits() {
+  const open = () => supabaseAdmin.from('CrewDay').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']).eq('pilot->>payout_rules', '1');
+  const [{ missing }, all, free] = await Promise.all([tax(), open(), open().eq('pilot->>no_limits', 'true')]);
+  const unread = all.error || free.error;
+  if (unread) logger.warn('crewDay.open_days_not_counted', { error: unread.message });
+  return { partly: ['Driveways and windows open only with a package.', ...when(missing.length, 'Driveways, windows and yard work can\'t open yet: their sales tax can\'t be looked up.')],
+    open_days: unread ? null : { with_limits: all.count - free.count, without_limits: free.count } };
+}
+
+module.exports = { of, withoutLimits };

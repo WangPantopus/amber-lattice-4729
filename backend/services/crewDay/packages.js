@@ -114,12 +114,22 @@ function parse(list, existing, service, { priceOf, newId, kept }) {
 const rawMinutes = (options, raw) => (has(options) ? options : raw);
 
 /**
- * Before homes or a street see it. Packages need their switch. A kind of work that is new needs an answer on its tax as soon as its switch is on, also
- * with the crew's own options.
+ * Whether the tax of this work has to be looked up: a kind that is new, as soon as its switch is on, and on every day without the pilot's limits (./pilot.js). There
+ * the founder's one kind of work doesn't stand in front of it any more, and a crew's own word is never enough.
+ */
+const looksUpTax = (day, free) => Boolean(kindOf(day.service)?.isNew) && (on(day.service) || free);
+
+/**
+ * Before homes or a street see it. Packages need their switch. A kind of work that is new needs an answer on its tax, also with the crew's own options (looksUpTax).
+ * Without the pilot's limits, work that a crew's insurance may leave out opens only with the packages: that is where the crew confirms that it is covered.
  */
 async function mayBeSeen(day) {
   if (has(day.price_options) && !on(day.service)) throw refusedOff();
-  if (kindOf(day.service)?.isNew && on(day.service)) await require('./workTax').mustKnowDay(day);
+  const free = require('./pilot').setting.ended();
+  if (looksUpTax(day, free)) await require('./workTax').mustKnowDay(day);
+  if (free && kindOf(day.service)?.covered && !day.price_options?.some((option) => option.package === OTHER && option.covered === true)) {
+    throw new CrewDayError(409, 'PACKAGES_NEEDED', `${rules.SERVICES[day.service].label} opens only with the two packages for now. There you confirm that your insurance covers it. You can keep this day as a draft.`);
+  }
 }
 
 // ── What a home answers ────────────────────────────────────────
@@ -259,7 +269,7 @@ async function current(b, day, { claimed = false } = {}) {
 
 /** Recheck the exact private offer and destination before the card is used. */
 async function mustStillStand(b, day, body) {
-  if (!applies(b, day) && !(kindOf(day.service)?.isNew && on(day.service))) return b;
+  if (!applies(b, day) && !looksUpTax(day, day.pilot?.no_limits === true)) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
   const tax = await require('./workTax').mustKnowHome(day, b, {
