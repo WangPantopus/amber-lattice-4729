@@ -101,8 +101,7 @@ fun AccountDeleteSheet(
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
-    organizedLiveTrainCount: Int = 0,
-    /** What ends with the account today, in the server's sentences. */
+    /** What ends with the account today: paid memberships in the server's sentences, then the Support Trains. */
     leavingNotices: List<String> = emptyList(),
     /** "Open your wallet" under the refusal; null when it isn't about the wallet. */
     onOpenWallet: (() -> Unit)? = null,
@@ -150,8 +149,7 @@ fun AccountDeleteSheet(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = Spacing.s3),
         )
-        val endings = leavingNotices + listOfNotNull(organizedLiveTrainCount.takeIf { it > 0 }?.let(::accountDeleteOrganizerNotice))
-        endings.forEach { notice ->
+        leavingNotices.forEach { notice ->
             Text(
                 text = notice,
                 style = PantopusTextStyle.body,

@@ -343,8 +343,9 @@ private fun DeleteAccountSheetHost(
             errorMessage = deleteAccountError,
             onCancel = { viewModel.dismissDeleteSheet() },
             onConfirm = { viewModel.confirmDeleteAccount(activity) },
-            organizedLiveTrainCount = organizedLiveTrainCount,
-            leavingNotices = leavingNotices,
+            leavingNotices =
+                leavingNotices +
+                    listOfNotNull(organizedLiveTrainCount.takeIf { it > 0 }?.let(::accountDeleteOrganizerNotice)),
             onOpenWallet =
                 {
                     viewModel.dismissDeleteSheet()
