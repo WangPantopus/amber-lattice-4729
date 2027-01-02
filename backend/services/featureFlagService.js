@@ -141,6 +141,16 @@ async function isFeatureEnabledOrThrow(flagName, user) {
 }
 
 /**
+ * Whether this person has every one of these at this moment, past what is held here: for a job, right before it says or does something by itself, as
+ * somebody may have switched it off on another server a second ago. One read for all of them. Throws when they can't be read.
+ */
+async function areFeaturesEnabledNow(flagNames, user) {
+  const { data, error } = await supabaseAdmin.from('FeatureFlag').select('flag_name, enabled_globally, enabled_for_internal_team, beta_user_ids').in('flag_name', flagNames);
+  if (error) throw new Error(`Feature flags read failed: ${error.message}`);
+  return flagNames.every((name) => _flagAllowsUser(data.find((flag) => flag.flag_name === name), user));
+}
+
+/**
  * Whether this person has had it without a break since then, for a switch that notes when it went off and who kept it (`limits.offs`, the automatic hold's). For a page: the database decides before
  * anything is done (hold_switch_since). Unread, nothing speaks against it.
  */
@@ -187,6 +197,7 @@ async function setFlag(flagName, updates = {}) {
 module.exports = {
   isFeatureEnabled,
   isFeatureEnabledOrThrow,
+  areFeaturesEnabledNow,
   isOnForSomebody,
   hadSince,
   getFlag,

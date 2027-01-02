@@ -130,8 +130,7 @@ async function finalize(gig, bid, actorId = gig.user_id) {
     p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId, p_payment_id: paymentId,
   }, 'gig');
 }
-/** `left`: not its poster's word but the clock's (endLeft), so only while Stripe says that nobody paid. `again`: the clock finishes its poster's own word, which a hold doesn't stop. */
-async function abort(gig, bid, actorId = gig.user_id, { left = false, again = false } = {}) {
+async function abort(gig, bid, actorId = gig.user_id) {
   const args = { p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId };
   const { data: active, error: activeError } = await db.from('GigPaymentAcceptance').select('*')
     .eq('gig_id', gig.id).eq('bid_id', bid.id).eq('payer_id', gig.user_id)
@@ -153,7 +152,7 @@ async function abort(gig, bid, actorId = gig.user_id, { left = false, again = fa
   }
   // Its poster cancels what the clock had begun to end: that stands, whatever the bank says meanwhile (endLeft).
   const theirs = async () => {
-    if (left || !active) return;
+    if (!active) return;
     const { error } = await db.from('GigPaymentAcceptance').update({ recovery_error: null }).eq('id', active.id).eq('recovery_error', BY_CLOCK);
     if (error) throw Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
   };
@@ -165,7 +164,7 @@ async function abort(gig, bid, actorId = gig.user_id, { left = false, again = fa
   if (!result.attempt?.payment_id) throw conflict('Cancellation could not be prepared');
   // The cancellation fence blocks finalization until provider cancellation is
   // confirmed. An unknown provider outcome retains the same durable identity.
-  await stripeService.cancelAuthorization(result.attempt.payment_id, ...(left || again ? [{ askStripe: true, neverPaid: left, newAnswer: true }] : []));
+  await stripeService.cancelAuthorization(result.attempt.payment_id);
   return rpc('cancel_paid_gig_acceptance_as_actor', { ...args, p_complete: true }, 'bid');
 }
 
@@ -179,6 +178,8 @@ const LEASE_MS = 15 * 60 * 1000;
 const BY_CLOCK = 'ended_by_clock';
 // The same once both people heard that it ended (jobs/expirePendingPaymentBids.js).
 const BY_CLOCK_TOLD = 'ended_by_clock_told';
+// On an open one whose payer heard that the bank holds the money. Not left to the notice's own key: that goes when they delete the notice.
+const HELD_TOLD = 'payer_told_of_hold';
 const unread = () => Object.assign(new Error('Payment recovery is unavailable. Please retry.'), { statusCode: 503 });
 
 /** The bank asked its question at `at`: the payer's time begins again there. Never shorter than it was, and nothing once the checkout is being ended. */
@@ -197,7 +198,24 @@ async function bankSays(paymentId) {
   return (await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id)).status;
 }
 /**
- * The payer's time is over. It ends the way abort ends it: marked under the task's lock, so that nobody can be booked from it any more; canceled at Stripe; and only
+ * Ends this very attempt, in abort's three steps. By its id, and not as the newest of the offer: its poster may have canceled it and begun another one while Stripe was asked.
+ * finalize locks the attempt's row and books only from `pending`, so whichever of the two is first stands. `own`: its poster's word, which a hold doesn't stop. Answers whether it ended now.
+ */
+async function endThis(gig, bid, attempt, own) {
+  if (!own) {
+    const { data: marked, error } = await db.from('GigPaymentAcceptance').update({ state: 'canceling', updated_at: new Date().toISOString() })
+      .eq('id', attempt.id).in('state', ['pending', 'canceling']).eq('recovery_error', BY_CLOCK).select('id').maybeSingle();
+    if (error) throw unread();
+    if (!marked) return false;
+  }
+  await stripeService.cancelAuthorization(attempt.payment_id, { askStripe: true, neverPaid: !own, newAnswer: true });
+  const { data: still, error } = await db.from('GigPaymentAcceptance').select('id').eq('id', attempt.id).eq('state', 'canceling').maybeSingle();
+  if (error) throw unread();
+  // While it is open no other can begin, and this step closes only one whose own payment is canceled.
+  return still ? !(await rpc('cancel_paid_gig_acceptance_as_actor', { p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: gig.user_id, p_complete: true }, 'bid')).reused : false;
+}
+/**
+ * The payer's time is over. It ends the way abort ends it: marked, so that nobody can be booked from it any more; canceled at Stripe; and only
  * with Stripe's own "canceled" the offer, the hours and the task are let go. Paid, being paid, or no answer: nothing is let go, and the next round asks again.
  * A payment that came in between goes on like any other: the mark is taken back, and its payer hears once that it waits for them. What its poster canceled themself
  * and Stripe didn't confirm is finished here too, a hold included: that was their word. One server at a time has an attempt (recovery_after), or one could take the
@@ -215,11 +233,17 @@ async function endLeft(gig, bid) {
   if (claimError) throw unread();
   if (!mine) return null;
   const goesOn = async (held = false) => {
-    const { data: back, error: backError } = await db.from('GigPaymentAcceptance').update({ state: 'pending', recovery_error: null, updated_at: new Date().toISOString() })
+    const told = open.recovery_error === HELD_TOLD;
+    const { data: back, error: backError } = await db.from('GigPaymentAcceptance').update({ state: 'pending', recovery_error: told ? HELD_TOLD : null, updated_at: new Date().toISOString() })
       .eq('id', open.id).in('state', ['pending', 'canceling']).eq('recovery_error', BY_CLOCK).select('id');
     if (backError) throw unread();
     // Not where its poster has canceled it meanwhile.
-    if (held && back.length) await require('./deals/reserve').tellHeld(open).catch((err) => logger.warn('gig_acceptance.payer_not_told', { acceptanceId: open.id, error: err.message }));
+    if (!held || told || !back.length) return null;
+    try {
+      if (!(await require('./deals/reserve').tellHeld(open))) return null;
+      const { error: noteError } = await db.from('GigPaymentAcceptance').update({ recovery_error: HELD_TOLD }).eq('id', open.id).eq('state', 'pending').is('recovery_error', null);
+      if (noteError) throw noteError;
+    } catch (err) { logger.warn('gig_acceptance.payer_not_told', { acceptanceId: open.id, error: err.message }); }
     return null;
   };
   const own = open.state === 'canceling' && open.recovery_error !== BY_CLOCK;
@@ -227,7 +251,7 @@ async function endLeft(gig, bid) {
     const before = await bankSays(open.payment_id);
     if (own) {
       if (!LEFT.has(before)) return null;
-      return (await abort(gig, bid, gig.user_id, { again: true })).reused ? null : open;
+      return await endThis(gig, bid, open, true) ? open : null;
     }
     if (!NEVER_PAID.has(before)) return await goesOn(before === 'requires_capture');
     // The bank is asking and nobody told us when it began: their time begins now, once.
@@ -237,8 +261,7 @@ async function endLeft(gig, bid) {
       await questionShown(open.payment_id, Date.now());
       return null;
     }
-    const ended = await abort(gig, bid, gig.user_id, { left: true });
-    return ended.reused ? null : open;
+    return await endThis(gig, bid, open, false) ? open : null;
   } catch (err) {
     const now = await bankSays(open.payment_id).catch(() => null);
     if (!own && now && !NEVER_PAID.has(now)) return await goesOn(now === 'requires_capture');

@@ -273,7 +273,12 @@ async function unnoted(bookingId, id) {
  * then on nothing of that request can reach a card.
  */
 async function ending(bookingId, given) {
-  const booking = await money().readBooking(bookingId);
+  let booking = await money().readBooking(bookingId);
+  // Another card was being asked after a refused one when that server went away: taken up as by the clock, which remembers what its bank hasn't spoken about, or gives the home its time again.
+  if (money().leftAsking(booking)) {
+    await money().takeUp(bookingId);
+    booking = await money().readBooking(bookingId);
+  }
   // The line after the visit: whatever that tap did to the visit, its line has known before.
   let line = await withLater(bookingId, await read(bookingId, given.try_id));
   const got = seen(booking, line);
