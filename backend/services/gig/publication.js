@@ -16,6 +16,7 @@ const { getActiveMembership, hasPermission } = require('../../utils/businessPerm
 const { canonicalGigCategory, VALID_CATEGORIES } = require('../magicTaskService');
 const { tellsTooMuch } = require('../publicSearchPages');
 const eligibility = require('../gigEligibility');
+const { openToAll, withoutPrivateVisits } = require('../gigSides');
 const { needsOtherLicenseReview } = require('../dispatch/trades');
 
 const COLUMNS = [
@@ -36,19 +37,11 @@ const live = gig => [gig.deadline, gig.scheduled_start, gig.schedule_end_at, gig
   gig.event_details?.shiftStart ?? null, gig.event_details?.shiftEnd ?? null]
   .every(at => at === null || (timestamp(at) && Date.parse(at) > Date.now()));
 
-// A Task can be finished and still count as a post. A private visit never
-// counts, even after an invitation expires or the series itself is removed.
-function withoutPrivateVisits(query) {
-  return query
-    .is('direct_invite_status', null).is('direct_invite_expires_at', null)
-    .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
-}
-
+// A Task can be finished and still count as a post.
 function countPostedTasks(userId, since) {
-  const { onlyReleasedGigs } = require('../gigSides');
   const posts = db.from('Gig').select('id', { count: 'exact', head: true })
     .eq('user_id', userId).gte('created_at', since);
-  return withoutPrivateVisits(onlyReleasedGigs(posts));
+  return openToAll(posts);
 }
 
 async function released({ gigId, scopeVersion, expectedCutoff }) {
@@ -178,12 +171,13 @@ function suggestsAbsence(text) {
     || /\b(?:(?:vacant|empty|unoccupied) (?:house|home|apartment)|(?:house|home|apartment) (?:is|will be|s) (?:vacant|empty|unoccupied))\b/.test(words);
 }
 
-function intakeChecks(gigId) {
+function intakeChecks(gigId, withOffers = false) {
   return [
     // Suppress outreach as soon as an offer or checkout can be in flight. Do not
     // infer expiry, rejection or release from an open Task alone.
+    // `withOffers`: for a business the task was already shown to, an offer still waiting for an answer is no end.
     db.from('GigBid').select('id').eq('gig_id', gigId)
-      .in('status', ['pending', 'countered', 'pending_payment', 'accepted']).limit(1),
+      .in('status', [...(withOffers ? [] : ['pending', 'countered']), 'pending_payment', 'accepted']).limit(1),
     db.from('GigPaymentAcceptance').select('id').eq('gig_id', gigId)
       .in('state', ['initializing', 'pending', 'canceling']).limit(1),
     // A Home conversion has a receipt even when origin_home_id is null. It needs its own release rules.
@@ -193,7 +187,8 @@ function intakeChecks(gigId) {
 
 // The current poster may ask a business about an ordinary Task. Keep the
 // loaded snapshot inside the service. It contains private fields.
-async function inquiryTask(gigId, actorId, version, question) {
+// `toRead`: also once new questions have stopped (`asking` false), for what the poster already sent and got.
+async function inquiryTask(gigId, actorId, version, question, { withOffers = false, toRead = false } = {}) {
   if (isLaunchFeatureEnabled('open_gigs') !== true || !isUuid(gigId) || !isUuid(actorId)) return null;
   const { data: row, error } = await db.from('Gig').select('scope_version, undo_expires_at')
     .eq('id', gigId).eq('user_id', actorId).eq('created_by', actorId).eq('status', 'open').maybeSingle();
@@ -208,21 +203,25 @@ async function inquiryTask(gigId, actorId, version, question) {
   const { data: actor, error: unread } = await db.from('User').select('id').eq('id', actorId)
     .eq('account_type', 'individual').maybeSingle();
   if (unread) throw unread;
-  if (!actor || !(await permittedPoster(gig)) || !(await openForQuestions(gigId))) return null;
+  if (!actor || !(await permittedPoster(gig))) return null;
+  const asking = await openForQuestions(gigId, withOffers);
+  if (!asking && !toRead) return null;
   const work = await ordinaryWork(gig, require('../../utils/clinicalDirectory').clinicalDirectoryOnly, question);
   if (!work) return null;
   return {
-    category: gig.category, title: gig.title, description: gig.description, work,
+    asking, category: gig.category, title: gig.title, description: gig.description, work,
     scopeVersion: key.scopeVersion, updatedAt: gig.updated_at, licences: eligibility.licencesNeeded(gig),
     point: gigShownPoint(parsePoint(gig.exact_location), gig),
+    shown: { price: gig.price, pay_type: gig.pay_type, schedule_type: gig.schedule_type, scheduled_start: gig.scheduled_start,
+      time_window_start: gig.time_window_start, time_window_end: gig.time_window_end },
     excludes: businessId => excluded(gig, businessId, false),
-    current: async () => isDeepStrictEqual(gig, await released(key)) && await openForQuestions(gigId)
+    current: async () => isDeepStrictEqual(gig, await released(key)) && await openForQuestions(gigId, withOffers) === asking
       && isLaunchFeatureEnabled('open_gigs') === true,
   };
 }
 
-async function openForQuestions(gigId) {
-  const reads = await Promise.all(intakeChecks(gigId));
+async function openForQuestions(gigId, withOffers) {
+  const reads = await Promise.all(intakeChecks(gigId, withOffers));
   if (reads.some(({ error, data }) => error || !Array.isArray(data))) throw new Error('Task availability unavailable');
   return reads.every(({ data }) => data.length === 0);
 }

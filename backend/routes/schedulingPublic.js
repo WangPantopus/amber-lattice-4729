@@ -22,6 +22,7 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
+const { samePress, sameMoment, forgetPresses, forgetPressesOf } = require('../middleware/samePress');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
@@ -29,6 +30,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
+const { otherWays } = require('../services/scheduling/serviceWays');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -307,14 +309,21 @@ async function loadPageEventType(slug, eventTypeSlug) {
 
 router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
-  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  // Switched off or paused: the answer older apps know, with what else the business offers for this service, if anything.
+  const instead = async () => {
+    const other = isValidSlug(req.params.slug) && isValidSlug(req.params.eventTypeSlug)
+      ? await otherWays({ slug: req.params.slug, eventTypeSlug: req.params.eventTypeSlug, viewerId: req.user?.id }) : null;
+    if (other) res.set('Cache-Control', 'private, no-store');
+    return other ? { other_ways: other } : {};
+  };
+  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND', ...await instead() });
   const from = req.query.from;
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   const tz = req.query.tz || page.timezone;
   // Paused page: no bookable times, surface the paused state instead of an empty grid.
   if (page.is_paused) {
-    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [] });
+    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [], ...await instead() });
   }
   // Multi-duration event types: the grid must be generated at the length the invitee picked,
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
@@ -609,7 +618,7 @@ async function assertBookingReview(req, eventType) {
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
@@ -731,7 +740,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
@@ -967,7 +976,7 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
     summary: serviceNameOf(booking, eventType) || 'Appointment',
     description: eventType ? eventType.description || '' : '',
     location: (await placeForGuest(booking, eventType)).calendar,
-    attendeeEmail: booking.invitee_email || undefined,
+    // Not the guest's email: the link may have been passed on. The file in their own email names them.
     method: cancelled ? 'CANCEL' : 'REQUEST',
     sequence: booking.ics_sequence || 0, // monotonic iTIP revision (migration 167)
   });
@@ -975,6 +984,12 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
   res.setHeader('Content-Disposition', 'attachment; filename="invite.ics"');
   res.send(ics);
 }));
+
+/** Its checkout ended this booking: the same request sent again books afresh, and isn't given the old booking's answer. */
+function forgetBooking(req, res, booking) {
+  forgetPresses(req, res, () => {});
+  if (booking.invitee_user_id) forgetPressesOf(booking.invitee_user_id);
+}
 
 // The guest's payment sheet closed: only Stripe says whether it was paid. A business's booking is charged and confirmed
 // here (or by the webhook, or the sweep, whichever is first); asking again is harmless.
@@ -991,6 +1006,7 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
   if (settled ? !settled.paid : ctx.booking.owner_type === 'business' || bookingService.hasNoPayment(ctx.booking)) {
     const open = ['pending', 'confirmed'].includes(booking.status);
+    if (!open) forgetBooking(req, res, ctx.booking);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
@@ -1013,6 +1029,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
     if (err.code === 'BOOKING_IN_PROGRESS') {
       return res.status(409).json({ error: 'PAYMENT_IN_PROGRESS', message: 'Your payment is still going through. Please try again in a moment.' });
     }
+    if (err.code === 'BOOKING_CLOSED') forgetBooking(req, res, ctx.booking);
     if (err instanceof bookingService.BookingError && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.code, message: err.message });
     logger.warn('[schedulingPublic] way to pay unchecked', { bookingId: ctx.booking.id, error: err.message });
     return res.status(503).json(unchecked);
@@ -1021,7 +1038,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });
 
-router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/reschedule', bookingWriteLimiter, sameMoment, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   try {
@@ -1035,7 +1052,7 @@ router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRes
 
 const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', null) });
 
-router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/cancel', bookingWriteLimiter, sameMoment, forgetPresses, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
@@ -1045,6 +1062,7 @@ router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelS
   }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
+    if (ctx.booking.invitee_user_id) forgetPressesOf(ctx.booking.invitee_user_id);
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
@@ -1086,7 +1104,7 @@ const waitlistSchema = Joi.object({
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses, validate(waitlistSchema), asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
@@ -1145,6 +1163,24 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     desired_to: to || null,
   };
   res.set('Cache-Control', 'private, no-store');
+  // Somebody who already has every booking this service allows them would wait for nothing: no opening can be booked. Said
+  // only to the account itself; for an email alone it would tell a stranger about somebody's booking. A request that was
+  // saved before gets its receipt below.
+  if (inviteeUserId) {
+    const { data: saved, error: savedError } = id
+      ? await supabaseAdmin.from('SchedulingWaitlist').select('id').eq('id', id).maybeSingle() : { data: null };
+    if (savedError) throw savedError;
+    try {
+      if (!saved) await bookingService.assertWaitlistInvitee(eventType, { user_id: inviteeUserId, email });
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      const full = err.code === 'PER_BOOKER_CAP_REACHED';
+      return res.status(full ? 422 : err.statusCode).json({
+        error: err.code,
+        message: full ? 'You already have as many bookings as this service allows at a time. See them in My bookings.' : err.message,
+      });
+    }
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
     .insert(id ? { ...entry, id } : entry).select('id, status').single();
   if (!error) return res.status(201).json({ waitlist: data });

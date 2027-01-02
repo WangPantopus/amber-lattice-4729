@@ -91,7 +91,7 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
       ) : failed ? <SomeFailed onRetry={retry} /> : null}
       {active.length > 0 && (
         <section className="mb-6" data-testid="activity-pickup-orders">
-          <h2 className={HEADING}>{active.some((order) => order.delivery) ? 'Orders' : 'Pickup orders'}</h2>
+          <h2 className={HEADING}>{active.some((order) => order.delivery || order.shipping) ? 'Orders' : 'Pickup orders'}</h2>
           <ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul>
         </section>
       )}
@@ -161,7 +161,7 @@ function BookingsSegment({ signedIn, onReview, first }: { signedIn: boolean; onR
 }
 
 const HISTORY: { key: HistoryView; label: string; query: Parameters<typeof useTransactions>[1]; empty: [string, string] }[] = [
-  { key: 'receipts', label: 'Receipts', query: { filter: 'receipts' }, empty: ['No receipts yet', 'Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders.'] },
+  { key: 'receipts', label: 'Receipts', query: { filter: 'receipts' }, empty: ['No receipts yet', 'Bills, bookings, quotes and Tasks you pay show up here. For a pickup order, open it under Orders.'] },
   { key: 'quotes', label: 'Quotes', query: { filter: 'all', kind: ['quote'] }, empty: ['No quotes yet', 'Ask a business for a quote on its page; it answers here and in your chat.'] },
   { key: 'all', label: 'Everything', query: { filter: 'all' }, empty: ['Nothing here yet', 'When you pay a business, book one, or get a quote or an invoice, it shows up here.'] },
 ];
@@ -209,7 +209,7 @@ function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boole
       {view === 'all' && <MyThings enabled={signedIn} onRows={setThingRows} />}
       {body}
       {view === 'all' && <FinishedDispatches enabled={signedIn} onRows={setFinishedRows} />}
-      {/* These lists are what a person has with businesses. What they paid straight to somebody stands in the payment history. */}
+      {/* These lists are what a person has with businesses. What they paid straight to somebody, and tips, stand in the payment history. */}
       {(view === 'receipts' || view === 'all') && (
         <Link href="/app/settings/payments?tab=history" className="mt-6 flex items-center gap-3 rounded-xl border border-app-border px-4 py-3 text-left transition hover:bg-app-hover" data-testid="activity-paid-people">
           <Users className="h-5 w-5 shrink-0 text-app-text-muted" aria-hidden />

@@ -161,7 +161,7 @@ class PlanChecksViewModel
         /** Refunds the guest's paid check: all of it ([dollars] null), or a part typed in dollars. */
         fun refund(dollars: String?) {
             val row = _ui.value.refunding ?: return
-            val checkId = row.check?.id ?: return
+            val check = row.check ?: return
             val cents = dollars?.let(::centsOf)
             if (dollars != null && cents == null) {
                 _ui.update { it.copy(error = "Type the amount in dollars.") }
@@ -170,7 +170,7 @@ class PlanChecksViewModel
             if (_ui.value.busy) return
             _ui.update { it.copy(busy = true, error = null) }
             viewModelScope.launch {
-                when (val result = checksRepository.refundCheck(planId, checkId, cents)) {
+                when (val result = checksRepository.refundCheck(planId, check.id, cents, check.refundedCents)) {
                     is NetworkResult.Success -> _ui.update { it.copy(busy = false, refunding = null, list = result.data) }
                     is NetworkResult.Failure -> _ui.update { it.copy(busy = false, error = result.error.planMessage) }
                 }

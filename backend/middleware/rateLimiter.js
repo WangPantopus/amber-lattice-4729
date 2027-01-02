@@ -722,6 +722,7 @@ const bookingNudgeLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   keyGenerator: (req) => `booking-nudge:${req.params.id}`,
+  skipFailedRequests: true, // one that wasn't sent isn't one of the day's notes
   message: { error: 'This booking has had its notes for today. Try again tomorrow.' },
 });
 

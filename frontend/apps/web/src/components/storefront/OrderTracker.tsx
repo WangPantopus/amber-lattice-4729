@@ -29,7 +29,8 @@ import { reorder } from './bag';
 import CarSide from './CarSide';
 import { became, finishBag, letGoOf, unfinishedCheckout } from './lastCheckout';
 import DeliveryCard from './DeliveryCard';
-import { badgeOf, closedNote, headline, holdText, paidLine, STATUS_TONE, stepsOf } from './orderWords';
+import ShippingCard, { shippingSaid } from './ShippingCard';
+import { badgeOf, closedNote, headline, holdText, paidLine, STATUS_TONE, stepsOf, sentOf } from './orderWords';
 import PriceLines from './PriceLines';
 import { clockTime, orderProblem, otherZone } from './storeWords';
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from './useOrders';
@@ -58,6 +59,7 @@ export default function OrderTracker({ id }: { id: string }) {
   /** Where a delivery's address stands while it is being changed: up with the order, or below what can be done. */
   const [held, setHeld] = useState<boolean | null>(null);
   const [reporting, setReporting] = useState(0);
+  const [asking, setAsking] = useState(0);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
@@ -209,11 +211,12 @@ export default function OrderTracker({ id }: { id: string }) {
 
   const shop = order.business;
   const shopPage = shop.username ? `/b/${encodeURIComponent(shop.username)}` : null;
-  const { delivery } = order;
+  // Brought by the shop, or sent by a carrier: nothing here is about a counter then.
+  const comes = sentOf(order);
   const { steps, at: step = -1 } = stepsOf(order);
   const over = closedNote(order);
   // Something is wrong with it, or late: what they can do comes before where it goes.
-  const wants = Boolean(delivery?.line) && !delivery?.is_called_off;
+  const wants = Boolean(comes?.line) && !comes?.is_called_off;
   const low = held ?? wants;
   const onMissing = !guest && reportsItems(order) ? () => setReporting((count) => count + 1) : undefined;
   const zone = otherZone(order.pickup_timezone, order.scheduled_for_at);
@@ -301,32 +304,32 @@ export default function OrderTracker({ id }: { id: string }) {
         <section className="rounded-2xl border border-violet-200 bg-app-business-bg p-5" data-testid="pickup-pass">
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
-              {!over && order.status !== 'completed' && !order.pickup_code_required && !delivery && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">{order.car_side ? 'They bring it to your car' : 'Show at the counter'}</p>}
+              {!over && order.status !== 'completed' && !order.pickup_code_required && !comes && <p className="text-xs font-semibold uppercase tracking-wide text-app-text-secondary">{order.car_side ? 'They bring it to your car' : 'Show at the counter'}</p>}
               {/* Nobody asks for the number at the door: where it is comes first. */}
-              {delivery ? (
+              {comes ? (
                 <>
                   <p className="text-sm font-medium text-app-text-secondary">Order {order.order_number} · {paidLine(order)}{order.payment_state === 'partially_refunded' ? '' : ` · ${order.total_text}`}</p>
                   <h1 className="text-3xl font-extrabold tracking-tight text-app-business"><span role="status" aria-live="polite" data-testid="order-headline">{order.status === 'placed' ? headline(order) : badgeOf(order).text}</span></h1>
                 </>
               ) : <h1 className="text-3xl font-extrabold tracking-tight text-app-business">Order {order.order_number}</h1>}
             </div>
-            {!delivery && (
+            {!comes && (
               <div className="text-right">
                 <p className="text-xs font-medium text-app-text-secondary">{paidLine(order)}</p>
                 <p className="text-xl font-bold tabular-nums text-app-text">{order.total_text}</p>
               </div>
             )}
           </div>
-          {!delivery && <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>}
-          {delivery && !over && <DeliveryLines order={order} now={new Date()} />}
-          {order.receipt_line && !delivery && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
-          {order.scheduled_pickup_text && !over && order.status !== 'completed' && delivery?.state !== 'back' && (
+          {!comes && <p className={`mt-3 inline-block rounded-full px-3 py-1 text-sm font-semibold ${(order.pickup_proof !== 'unconfirmed' && STATUS_TONE[order.status]) || 'bg-app-surface text-app-text'}`} role="status" aria-live="polite" data-testid="order-headline">{headline(order)}</p>}
+          {comes && !over && <DeliveryLines order={order} now={new Date()} />}
+          {order.receipt_line && !comes && <p className="mt-3 text-sm text-app-text" data-testid="order-receipt-line">{order.receipt_line}</p>}
+          {order.scheduled_pickup_text && !over && order.status !== 'completed' && comes?.state !== 'back' && (
             <p className="mt-3 flex items-start gap-2 text-sm text-app-text" data-testid="order-scheduled">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-app-business" aria-hidden />
-              <span>{delivery ? 'Planned for' : 'Pickup time:'} <span className="font-semibold">{order.scheduled_pickup_text}</span>{zone && ` (${zone}, where the business is)`}</span>
+              <span>{comes ? 'Planned for' : 'Pickup time:'} <span className="font-semibold">{order.scheduled_pickup_text}</span>{zone && ` (${zone}, where the business is)`}</span>
             </p>
           )}
-          {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : delivery?.is_called_off || delivery?.how === 'collected' ? null : (
+          {over ? <p className="mt-3 text-sm text-app-text">{over}</p> : comes?.is_called_off || order.delivery?.how === 'collected' ? null : (
             <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Where your order is">
               {steps.map((label, index) => {
                 const done = step > index;
@@ -334,7 +337,7 @@ export default function OrderTracker({ id }: { id: string }) {
                 return (
                   <li key={label} aria-current={now ? 'step' : undefined} className={`text-center text-xs font-semibold ${done || now ? 'text-app-text' : 'text-app-text-muted'}`}>
                     <span className={`mb-1.5 block h-1.5 rounded-full ${done ? 'bg-green-600' : now ? 'bg-violet-600' : 'bg-app-border'}`} aria-hidden />
-                    <span className="inline-flex items-center gap-1">{done && !delivery && <Check className="h-3 w-3 text-green-600" strokeWidth={3} aria-hidden />}{label}</span>
+                    <span className="inline-flex items-center gap-1">{done && !comes && <Check className="h-3 w-3 text-green-600" strokeWidth={3} aria-hidden />}{label}</span>
                   </li>
                 );
               })}
@@ -354,7 +357,12 @@ export default function OrderTracker({ id }: { id: string }) {
           onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); }} />
       )}
 
-      {delivery && !low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? false : null)} onMissing={onMissing} />}
+      {order.shipping && (
+        <ShippingCard key={`ship-${order.id}`} order={order} guest={guest} onHelp={!guest && order.help?.reasons.length ? () => setAsking((count) => count + 1) : undefined} onStale={() => void queryClient.invalidateQueries({ queryKey: ORDERS_KEY })}
+          onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); void queryClient.invalidateQueries({ queryKey: ORDERS_KEY }); }} />
+      )}
+
+      {comes && !low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? false : null)} onMissing={onMissing} />}
 
       {order.pickup_code && (
         <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border border-app-border bg-app-surface p-5" data-testid="pickup-code">
@@ -375,12 +383,12 @@ export default function OrderTracker({ id }: { id: string }) {
         </section>
       )}
 
-      {((directions && !delivery) || (guest && wants) || getAuthToken() !== null || order.can_cancel || CLOSED.has(order.status)) && !pending && (
+      {((directions && !comes) || (guest && wants) || getAuthToken() !== null || order.can_cancel || CLOSED.has(order.status)) && !pending && (
         <div className="flex flex-wrap gap-2">
           {CLOSED.has(order.status) && shopPage && (
             <button type="button" onClick={again} data-testid="order-again" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-semibold text-white hover:bg-violet-700"><RotateCcw className="h-4 w-4" aria-hidden /> Order again</button>
           )}
-          {directions && !delivery && !CLOSED.has(order.status) && <MapsButton place={directions} className={action}><MapPin className="h-4 w-4" aria-hidden /> Directions</MapsButton>}
+          {directions && !comes && !CLOSED.has(order.status) && <MapsButton place={directions} className={action}><MapPin className="h-4 w-4" aria-hidden /> Directions</MapsButton>}
           {getAuthToken() !== null && <button type="button" onClick={() => void message()} disabled={busy !== null} className={action}><MessageCircle className="h-4 w-4" aria-hidden /> {busy === 'message' ? 'Opening…' : 'Message'}</button>}
           {guest && wants && shopPage && <Link href={shopPage} className={action} data-testid="reach-shop"><Store className="h-4 w-4" aria-hidden /> How to reach {shop.name}</Link>}
           {order.can_cancel && <button type="button" onClick={() => void cancel()} disabled={busy !== null} data-testid="order-cancel" className={`${action} text-red-600`}>{busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}</button>}
@@ -390,21 +398,21 @@ export default function OrderTracker({ id }: { id: string }) {
       {order.status === 'completed' && !guest && getAuthToken() !== null && <ReorderReminder key={order.id} orderId={order.id} pickedUpAt={order.completed_at} zone={order.pickup_timezone} />}
 
       {order.help && !guest && (
-        <OrderHelp key={order.id} order={order} reporting={reporting} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+        <OrderHelp key={order.id} order={order} reporting={reporting} asking={asking} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
-      {delivery && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} onMissing={onMissing} />}
+      {comes && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} onMissing={onMissing} />}
 
       <section className="rounded-2xl border border-app-border bg-app-surface p-5">
-        {shop.pickup_instructions && !order.car_side && !CLOSED.has(order.status) && (
+        {shop.pickup_instructions && !order.shipping && !order.car_side && !CLOSED.has(order.status) && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text"><span className="font-semibold">Pickup:</span> {shop.pickup_instructions}</p>
         )}
-        {shop.pickup_instructions && !order.car_side && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+        {shop.pickup_instructions && !order.shipping && !order.car_side && !shop.location_address && !CLOSED.has(order.status) && !pending && (
           <p className="-mt-2 mb-4 text-sm text-app-text-secondary">{shop.name} keeps its street private. {getAuthToken() !== null ? 'If you need it, send a message to ask.' : 'If you need it, its page says how to reach it.'}</p>
         )}
         {/* A business that works from a home keeps its address to itself. */}
-        {!delivery && !shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
+        {!comes && !shop.pickup_instructions && !shop.location_address && !CLOSED.has(order.status) && !pending && (
           <p className="mb-4 rounded-xl bg-app-surface-sunken p-3 text-sm text-app-text">{shop.name} hasn’t said where to pick this up. {getAuthToken() !== null ? 'Send a message to ask.' : 'Its page says how to reach it.'}</p>
         )}
         <h2 className="mb-2 text-sm font-semibold text-app-text">What you ordered</h2>
@@ -421,10 +429,11 @@ export default function OrderTracker({ id }: { id: string }) {
           ))}
         </ul>
         {order.customer_note && <p className="mt-2 text-sm text-app-text-secondary">Your note: “{order.customer_note}”</p>}
-        <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
+        <PriceLines priced={order} reward={order.loyalty_reward_applied} giftCard={order.gift_card ? { last4: order.gift_card.last4, appliedText: order.gift_card.applied_text, refundedText: order.gift_card.refund_text ? order.gift_card.refunded_text : null, dueLabel: 'On your card', dueText: order.amount_due_text ?? order.total_text } : null}
           refundedText={order.refunded_cents ? order.refunded_text : null} returned={order.refund} className="mt-3 border-t border-app-border-subtle pt-2" />
         {/* Its own card above says the same, with what can be done about it. */}
         {order.refund?.note && !order.help?.title && <p className="mt-2 text-sm font-semibold text-app-text" data-testid="order-returned-note">{order.refund.note}</p>}
+        {order.gift_card?.refund_text && (order.refunded_cents ?? 0) < order.total_cents && <p className="mt-2 text-sm text-app-text-secondary" data-testid="order-gift-refund">{order.gift_card.refund_text}</p>}
         {order.paid_with && <p className="mt-2 text-sm text-app-text-secondary" data-testid="order-paid-with">{order.paid_with}</p>}
       </section>
 
@@ -441,7 +450,16 @@ export default function OrderTracker({ id }: { id: string }) {
 
 /** What to know about a delivery now: since when it is on its way, how it was delivered, or what the server says to do. */
 function DeliveryLines({ order, now }: { order: BuyerOrder; now: Date }) {
-  const { delivery } = order;
+  const { delivery, shipping } = order;
+  if (shipping) {
+    const words = shippingSaid(order);
+    return (
+      <>
+        {words && <p className="mt-2 text-sm text-app-text" data-testid="delivery-said">{words}</p>}
+        {shipping.line && <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-app-text" role="status" data-testid="delivery-line">{shipping.line}</p>}
+      </>
+    );
+  }
   if (!delivery) return null;
   const at = (iso: string | null) => clockTime(iso, now);
   const said = order.status === 'completed' ? [delivery.how_text, at(delivery.delivered_at)].filter(Boolean).join(' at ')

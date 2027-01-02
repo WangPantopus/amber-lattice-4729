@@ -619,6 +619,24 @@ async function notifyRefundSentBack({ payment, refundId, refundRowId, returnedAt
   return deliver({ to, subject, text, html, label: 'refund-sent-back', meta: { paymentId: payment.id, refundId } });
 }
 
+/** A refund, or letting go of a card's hold, that Stripe turned down or didn't finish in several tries. Told once; it goes on once a day. */
+async function notifyRefundNotThrough({ request, payment, tries, refused }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const what = request.operation === 'release' ? 'Letting go of a card hold' : 'A refund';
+  const amount = `$${(request.amount_cents / 100).toFixed(2)}`;
+  const words = [
+    `${what} of ${amount} did not go through: Stripe ${refused ? 'refused it' : 'did not finish it'} ${tries} times. It is tried again once a day.`,
+    `Look at the payment at Stripe to see why.${request.operation === 'release' ? '' : ' If you give the money back there, Pantopus sees that before its next try and sends nothing.'}`,
+  ];
+  const ids = [['Payment at Stripe', payment.stripe_payment_intent_id], ['Payment in Pantopus', payment.id], ['Refund request', request.id]];
+  return deliver({ to, subject: `[Pantopus] ${what} of ${amount} does not go through`,
+    text: [...words, ids.map(([name, id]) => `${name}: ${id}`).join('\n')].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('\n')}
+<ul>${ids.map(([name, id]) => `<li>${escapeHtml(name)}: <code>${escapeHtml(id)}</code></li>`).join('')}</ul>`,
+    label: 'refund-not-through', meta: { paymentId: payment.id, requestId: request.id } });
+}
+
 /**
  * The bank sent back the refund of something bought from Pantopus itself (a stamp book, a mail campaign, a property value review
  * packet) or from a creator. None of them is among the payments that /app/admin/refunds lists, so this email is all there is of it.
@@ -687,6 +705,16 @@ async function notifyTaskFee({ requestId, dueAt }) {
   const say = 'Somebody asked us to look at the late fee of a task they canceled. Nothing is charged before you decide, and there is no fee when nobody does in time.';
   return deliver({ to, subject: '[Pantopus] A late fee needs a look', text: [say, `Decide by: ${dueAt}`, url].join('\n\n'),
     html: `<p>${escapeHtml(say)}</p><ul><li>Decide by: ${escapeHtml(dueAt)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-fee', meta: { requestId } });
+}
+
+/** Somebody opened a support case for a task (services/gigCases.js). Only its number and its deadline: who and what are on its page. */
+async function notifyTaskCase({ caseId, caseNo, dueText }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/handovers?case=${encodeURIComponent(caseId)}`;
+  const say = 'Something went wrong with a task, and one of its two people asked us for help.';
+  return deliver({ to, subject: `[Pantopus] Case ${caseNo} needs a look`, text: [say, `Answer by: ${dueText}`, url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul><li>Answer by: ${escapeHtml(dueText)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-case', meta: { caseId } });
 }
 
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
@@ -1037,9 +1065,11 @@ module.exports = {
   notifyClaimsStillWaiting,
   notifyReportToReview,
   notifyRefundSentBack,
+  notifyRefundNotThrough,
   notifyOwnRefundSentBack,
   notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
+  notifyTaskCase,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,

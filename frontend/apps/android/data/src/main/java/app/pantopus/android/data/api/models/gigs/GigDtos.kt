@@ -57,6 +57,8 @@ data class GigCreator(
     @Json(name = "gigs_completed") val gigsCompleted: Int? = null,
     /** The identity serializer's kind: `business` when a business posted the task. */
     val type: String? = null,
+    /** Offer history verified against payments. Absent on servers that only report raw completion totals. */
+    @Json(name = "paid_task_count") val paidTaskCount: Int? = null,
 ) {
     fun resolvedDisplayName(): String =
         displayName?.takeIf { it.isNotEmpty() }
@@ -179,6 +181,11 @@ data class GigDto(
     val requirements: List<GigRequirementDto>? = null,
     /** Goes up when what a bid answers changes; a bid names the one it was written for. */
     @Json(name = "scope_version") val scopeVersion: Int? = null,
+    /** Last write to the task. An editor returns to the latest version if this has changed. */
+    @Json(name = "updated_at") val updatedAt: String? = null,
+    /** The private detail response names the helper separately from the accepted_by account ID. */
+    @Json(name = "acceptedBy") val acceptedHelper: GigCreator? = null,
+    @Json(name = "worker_completed_at") val workerCompletedAt: String? = null,
     /** The poster's window. */
     @Json(name = "time_window_start") val timeWindowStart: String? = null,
     @Json(name = "time_window_end") val timeWindowEnd: String? = null,
@@ -529,6 +536,12 @@ data class CreateGigBody(
     val requirements: List<RequirementPickDto>? = null,
     /** Required on create; an edit omits it to keep the stored point. */
     val location: CreateGigLocation?,
+    /** PATCH only. Echo the original server value, including its offset and fractional seconds. */
+    @Json(name = "expected_updated_at") val expectedUpdatedAt: String? = null,
+    @Json(name = "quiet_edit") val quietEdit: Boolean? = null,
+    /** An edit moves both ends of the poster’s existing window with its start. */
+    @Json(name = "time_window_start") val timeWindowStart: String? = null,
+    @Json(name = "time_window_end") val timeWindowEnd: String? = null,
 )
 
 /**

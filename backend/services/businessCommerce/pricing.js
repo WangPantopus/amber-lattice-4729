@@ -37,7 +37,7 @@ const DISCOVERED = new Set(['business_map', 'search', 'global_search', 'business
 // 'assistant': Pantopus's own suggestion (services/ideas/orders.js). It counts as the business's own customer, the lower fee,
 // until the founder decides (docs/product/autopilot-v2/14-ordering-contract.md, question 1); so it isn't in DISCOVERED.
 const WAYS_IN = new Set([...DISCOVERED, 'business_page', 'reorder', 'assistant']);
-const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, modifiers, '
+const ITEM_COLUMNS = 'id, business_user_id, category_id, name, kind, status, price_cents, is_orderable, fulfillment_modes, big_item_cents, modifiers, '
   + 'track_inventory, stock_quantity, in_stock, prep_minutes, available_at_location_ids, external_provider, last_synced_at, updated_at, details';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -152,7 +152,7 @@ const COUPON_REASONS = {
  * Nothing is written or held. Answers null when none was sent, else
  * { applied: true, redemption, discountCents, label, campaignId, deliveryId } or { applied: false, reason, error, deliveryId }.
  */
-async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null, brought = false, forLater = Boolean(body.scheduled_for_at) }) {
+async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCents, lineItems, paymentIntentId = null }) {
   const deliveryId = body.offer_delivery_id || null;
   const code = body.coupon_code || null;
   const redemptionId = body.offer_redemption_id || null;
@@ -160,11 +160,7 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
   const refused = (reason, error) => ({ applied: false, reason, error, deliveryId });
   if (!viewer?.id) return refused('sign_in_required', 'Sign in to use a coupon.');
   if (paymentMode !== 'prepaid') return refused('prepaid_only', 'Coupons come off card orders. To use it at pickup, show it at the counter.');
-  // A coupon is kept for an order for an hour at most, and an order for a later time may wait for its answer overnight. Until it
-  // can be kept that long, it isn't taken: never a total that the charge could not keep to. Nothing is held or used up.
-  // An order that is brought always has such a time, so it is said at once, before one is chosen.
-  if (brought) return refused('not_for_later', "Your coupon can't be used for a delivery yet, so it isn't in this total. It stays saved.");
-  if (forLater) return refused('not_for_later', "Your coupon can't be used for a later pickup time yet, so it isn't in this total. It stays saved.");
+  // It stays with its order until the shop has answered, however long that may take (20261229401190): also a parcel's two days, or a pickup next week.
   const coupons = require('../coupons/offerRedemptions');
   try {
     let id = redemptionId;
@@ -247,6 +243,8 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
       line_total_cents: (item.price_cents + cents) * line.quantity, in_stock: inStock,
       // Brought only where the shop said so for this very thing; a batch is picked up in its own window.
       delivers: (item.fulfillment_modes || []).includes('local_delivery') && !batches.batchOf(item),
+      // Shipped only where the shop said so, never what is made to order, and a big item with its own charge.
+      ships: (item.fulfillment_modes || []).includes('shipping') && !batches.batchOf(item), big_item_cents: item.big_item_cents ?? null,
       picks: !item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'),
     });
   }
@@ -262,9 +260,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const window = batches.sharedWindow([...new Set(bag.map((line) => itemOf.get(line.catalog_item_id)))], nowMs, settings.slot_interval_minutes);
   const prepMinutes = prep || settings.default_prep_minutes;
   const coupon = await couponFor({
-    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId, brought: Boolean(bring),
-    // A batch that can't be picked up now is for later before a time is chosen: no total that goes up with the time.
-    forLater: Boolean(body.scheduled_for_at) || batches.nowRefusal(window, prepMinutes, { nowMs })?.code === 'PICKUP_TIME_NEEDED',
+    body, businessUserId, viewer, paymentMode, subtotalCents: subtotal, paymentIntentId,
     lineItems: lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
   });
   // The business's punch card, and the reward the buyer asked to use (never beside a coupon: assertOneSource).
@@ -277,7 +273,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const tax = brought ? brought.taxCents : Math.round((sale * settings.tax_rate_bps) / 10000);
   const total = sale + tax + tip + (brought ? brought.feeCents + brought.chargesCents : 0);
   // A gift card pays after everything else is worked out, and changes none of it.
-  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied), cardOrders });
+  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, cardTaxCents: tender().cardTaxOf(brought?.taxTerms, tax), network, keepCard: Boolean(coupon?.applied), cardOrders });
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);

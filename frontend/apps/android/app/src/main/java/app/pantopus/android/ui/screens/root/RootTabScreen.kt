@@ -203,6 +203,7 @@ import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ORDER_KEY
@@ -816,6 +817,11 @@ internal fun composeListingRoute(): String = ChildRoutes.COMPOSE_LISTING
 
 /** Posting a task, as Create or ask's "Post a task" opens it. */
 internal fun postTaskRoute(): String = ChildRoutes.composeGig(GigsCategory.All.key)
+
+/** The Marketplace, and the list of open tasks. */
+internal fun marketplaceRoute(): String = ChildRoutes.MARKETPLACE
+
+internal fun tasksRoute(): String = ChildRoutes.GIGS_FEED
 
 /** A seller's offers on an item. */
 internal fun listingOffersRoute(listingId: String): String = ChildRoutes.listingOffers(listingId)
@@ -1876,9 +1882,13 @@ private object ChildRoutes {
      *  the owner's gig editor (My Tasks → Edit). */
     const val QUICK_POST_GIG_CATEGORY_KEY = "category"
     const val QUICK_POST_GIG_EDIT_ID_KEY = PostGigV1ViewModel.EDIT_GIG_ID_KEY
+
+    /** Only Insights offers an edit that must stop when an offer or checkout arrives. */
+    const val QUICK_POST_GIG_QUIET_KEY = "quiet"
     const val QUICK_POST_GIG =
         "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY={$QUICK_POST_GIG_CATEGORY_KEY}" +
-            "&$QUICK_POST_GIG_EDIT_ID_KEY={$QUICK_POST_GIG_EDIT_ID_KEY}"
+            "&$QUICK_POST_GIG_EDIT_ID_KEY={$QUICK_POST_GIG_EDIT_ID_KEY}" +
+            "&$QUICK_POST_GIG_QUIET_KEY={$QUICK_POST_GIG_QUIET_KEY}"
 
     /** Nearby map opened from the Gigs feed map-toggle — seeded with the
      *  active category so the same filter applies on the map. */
@@ -2296,7 +2306,12 @@ private object ChildRoutes {
     fun quickPostGig(category: String): String = "gigs/quick-post?$QUICK_POST_GIG_CATEGORY_KEY=${words(category)}"
 
     /** P4 — open the quick-post V1 screen as the owner's gig editor. */
-    fun editGig(gigId: String): String = "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}"
+    fun editGig(
+        gigId: String,
+        quiet: Boolean = false,
+    ): String =
+        "gigs/quick-post?$QUICK_POST_GIG_EDIT_ID_KEY=${java.net.URLEncoder.encode(gigId, "UTF-8")}" +
+            if (quiet) "&$QUICK_POST_GIG_QUIET_KEY=true" else ""
 
     /** @deprecated Legacy path — resolves to [tasksMap]. */
     fun nearbyMapForGigs(category: String): String = tasksMap(category)
@@ -3043,7 +3058,7 @@ private fun insightRoute(action: InsightActionDto): String? {
         "edit_listing" -> ChildRoutes.editListing(id)
         "new_listing" -> ChildRoutes.COMPOSE_LISTING
         "see_offers" -> if (action.about == "task") ChildRoutes.gigDetail(id) else ChildRoutes.listingOffers(id)
-        "edit_task" -> ChildRoutes.editGig(id)
+        "edit_task" -> id.takeIf { it.isNotBlank() }?.let { ChildRoutes.editGig(it, quiet = true) }
         "new_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key)
         "find_tasks" -> ChildRoutes.GIGS_FEED
         else -> null
@@ -4412,6 +4427,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOwner -> {
+                // `?tab=money&payment=`: Money opens that payment once it has loaded.
+                if (pending.section == "money") pending.opens?.let { BusinessPaymentWanted.want(pending.businessId, it) }
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.
@@ -9032,6 +9049,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
                         onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
                         onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
+                        onEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
@@ -9079,6 +9097,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 type = NavType.StringType
                                 nullable = true
                                 defaultValue = null
+                            },
+                            navArgument(ChildRoutes.QUICK_POST_GIG_QUIET_KEY) {
+                                type = NavType.BoolType
+                                defaultValue = false
                             },
                         ),
                 ) { entry ->
@@ -10791,6 +10813,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             navController.navigate(ChildRoutes.item(id)) { popUpTo(ChildRoutes.DISPATCH) { inclusive = true } }
                         },
                         onOpenCrewDay = { group, business -> navController.navigate(ChildRoutes.crewDay(group, business)) },
+                        onEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
                         onOpenRoom = { roomId, name, asBusiness ->
                             navController.navigate(
                                 ChildRoutes.chatConversationRoom(
@@ -11012,6 +11035,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         refusal = "You don't have permission to see this business's money.",
                         allows = { access -> access.canOpenMoney },
                         onBack = { navController.popBackStack() },
+                        onRefused = BusinessPaymentWanted::clear,
                     ) { access ->
                         BusinessMoneyScreen(
                             canOpenPayouts = access.canOpenPayments,
@@ -12394,6 +12418,9 @@ private fun otherRouteForGoTo(key: String): String? =
         "marketplace" -> ChildRoutes.MARKETPLACE.takeIf { LaunchFeatures.marketplace }
         "post_task" -> ChildRoutes.quickPostGig(GigsCategory.All.key).takeIf { LaunchFeatures.openGigs }
         "my_tasks" -> ChildRoutes.MY_TASKS.takeIf { LaunchFeatures.openGigs }
+        "tasks" -> ChildRoutes.GIGS_FEED.takeIf { LaunchFeatures.openGigs }
+        "your_week" -> TakenCarePages.WEEK
+        "home_away" -> TakenCarePages.atHome()
         "messages" -> PantopusRoute.Messages.path
         "new_message" -> ChildRoutes.NEW_MESSAGE
         "new_group" -> ChildRoutes.NEW_GROUP
@@ -12811,6 +12838,7 @@ private fun BusinessModeTab(
                     refusal = "You don't have permission to see this business's money.",
                     allows = { it.canOpenMoney },
                     onBack = home,
+                    onRefused = BusinessPaymentWanted::clear,
                 ) { gate ->
                     BusinessMoneyScreen(
                         canOpenPayouts = gate.canOpenPayments,

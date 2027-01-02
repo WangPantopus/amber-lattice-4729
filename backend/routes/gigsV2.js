@@ -26,7 +26,8 @@ const taskAddress = require('../services/taskAddress');
 const gigEligibility = require('../services/gigEligibility');
 const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
-const { recover } = require('../services/legacyGigAuthorization');
+const taskFee = require('../services/taskFee');
+const { recover, declinedKey, tellHelperNotHeld } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -122,7 +123,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     const gigPrice = Number(gig.price);
     let customerId = null;
-    let platformFee = null;
+    let fee = null;
     if (!replay && gig.deadline && Date.parse(gig.deadline) <= Date.now()) {
       return res.status(409).json({ code: 'expired', error: 'This task is no longer accepting helpers' });
     }
@@ -131,8 +132,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       if (unpayable) return res.status(unpayable.status).json(unpayable.body);
       try {
         customerId = await stripeService.getOrCreateCustomer(gig.user_id);
-        const rate = await stripeService.getEffectiveFeeRate(helperId);
-        platformFee = stripeService.calculateFees(Math.round(gigPrice * 100), rate).platformFee;
+        fee = await taskFee.taskFee({ posterId: gig.user_id, helperId, gigId, amountCents: Math.round(gigPrice * 100) });
       } catch (paymentErr) {
         logger.error('Instant accept: payer setup unavailable', { gigId, error: paymentErr.message });
         return res.status(503).json({ code: 'payer_payment_required', error: 'The task owner’s payment setup is unavailable. Please try again later.' });
@@ -141,9 +141,10 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // Reserve the payment and assignment in one transaction before any intent, on the card the owner chose for this
     // task while posting. Without one, only the owner may start checkout through assigned authorization recovery.
-    const { data: reservation, error: reserveError } = await supabaseAdmin.rpc('reserve_instant_gig', {
+    const { data: reservation, error: reserveError } = await supabaseAdmin.rpc(fee?.version ? 'reserve_instant_gig_with_basis' : 'reserve_instant_gig', {
       p_gig_id: gigId, p_helper_id: helperId, p_updated_at: gig.updated_at,
-      p_customer_id: customerId, p_platform_fee: platformFee,
+      p_customer_id: customerId, p_platform_fee: fee?.platformFee ?? null,
+      ...(fee?.version ? { p_fee_basis: fee.basis, p_fee_version: fee.version } : {}),
     });
     if (reserveError || !reservation) {
       logger.error('Instant accept reservation failed', { gigId, error: reserveError?.message });
@@ -169,11 +170,15 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // Hold the money now, so the helper sets off knowing it is there. If the bank refuses or the answer is lost, the
     // assignment stands and the owner is asked for the payment, as for a task without a saved card.
+    let refused = false;
+    let declined = null;
     let paymentHeld = updated.payment_status === PAYMENT_STATES.AUTHORIZED;
     if (reservation.onCard || (reservation.reused && gigPrice > 0 && !paymentHeld)) {
       try {
         const hold = await recover({ gigId, scheduler: true, mode: reservation.onCard ? 'resume' : 'check', expectedPaymentId: updated.payment_id });
         paymentHeld = hold.authorizationReady === true;
+        refused = hold.recoveryState === 'failed';
+        if (hold.recoveryState === 'action_required' && hold.paymentStatus === PAYMENT_STATES.AUTHORIZATION_FAILED) declined = hold.authorizationAttemptId;
         if (hold.paymentStatus) updated.payment_status = hold.paymentStatus;
       } catch (holdErr) {
         logger.warn('Instant accept: the hold on the saved card is not confirmed', { gigId, code: holdErr.code, error: holdErr.message });
@@ -193,7 +198,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         metadata: { gig_id: gigId },
       }, { ringsAll: true });
 
-      if (gigPrice > 0 && !paymentHeld) {
+      // (After a card that was refused, recover() has asked for another one.)
+      if (gigPrice > 0 && !paymentHeld && !refused) {
         // A payment hold can start only a day before the task, and the hourly job reminds the owner then.
         const opensLater = Date.parse(gig.scheduled_start) - Date.now() > 24 * 60 * 60 * 1000;
         await tellPoster(gig, {
@@ -205,8 +211,12 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           icon: '💳',
           link: `/gigs/${gigId}`,
           metadata: { gig_id: gigId, required_status: PAYMENT_STATES.AUTHORIZED },
+          // The hourly job looks after a declined card, and doesn't ask for it twice.
+          ...(declined ? { idempotencyKey: declinedKey(declined) } : {}),
         }, { ringsAll: true });
       }
+      // They are about to set off. (After a card that was refused, recover() has told them.)
+      if (declined) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });
     }

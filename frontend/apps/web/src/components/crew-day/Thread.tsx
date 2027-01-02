@@ -11,14 +11,16 @@ const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'shor
  * The private conversation of one home with its crew: the messages, each quote as it was sent, and what happened. A
  * message never changes a price; the box says so.
  */
-export default function Thread({ items, side, other, canWrite, onSend, startOpen = false, plainQuotes = false }: {
-  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean;
+export default function Thread({ items, side, other, canWrite, onSend, onUnsent, startOpen = false, plainQuotes = false }: {
+  items: crewDays.CrewDayThreadItem[]; side: 'household' | 'crew'; other: string; canWrite: boolean; onSend: (text: string) => Promise<void>; /** The box holds words that aren't sent, or is sending them. */ onUnsent?: (unsent: boolean) => void; startOpen?: boolean; /** A price nobody can take now, and that wasn't replaced: how it stands is said above. */ plainQuotes?: boolean;
 }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [all, setAll] = useState(startOpen);
   const end = useRef<HTMLDivElement>(null);
+  const unsent = canWrite && (busy || text.trim() !== '');
+  useEffect(() => { onUnsent?.(unsent); }, [unsent, onUnsent]);
   // Only somebody's own message moves the page: a line that comes in by itself never does, whatever they are about to press.
   const count = items.length;
   const sent = useRef(false);

@@ -8,6 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const taskFee = require('../services/taskFee');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
@@ -288,9 +289,10 @@ function metadataMatches(metadata = {}, expected = {}) {
   return Object.entries(expected).every(([key, value]) => String(metadata?.[key] || '') === String(value));
 }
 
-function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
+function checkoutIdempotencyKey({ payerId, checkout, letGo = 0, fee = null }) {
   if (checkout.gigId) {
-    return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
+    // Stripe refuses the same key with anything else in it for a day: another fee is another key.
+    return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}${fee?.version ? `:${fee.version}:${fee.basis}:${fee.platformFee}` : ''}`;
   }
   // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
   return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}:${checkout.itemRate?.pct}+${checkout.itemRate?.fixed_cents}${letGo ? `:${letGo}` : ''}`;
@@ -500,6 +502,7 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
   // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment && checkout.gigId) return { earlier: existingPayments.find((one) => paymentHasSameTerms(one, { payerId, checkout })) || null };
   if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
@@ -780,6 +783,9 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const existingIntent = await resolveExistingCheckoutIntent({ payerId, checkout });
     assertLeavesSeller({ checkout, existing: existingIntent });
 
+    const begun = existingIntent?.result || existingIntent?.existingPaymentId;
+    const fee = checkout.gigId && !begun ? await taskFee.taskFee({ posterId: payerId, helperId: checkout.payeeId, gigId: checkout.gigId, amountCents: checkout.amount, earlier: existingIntent?.earlier }) : null;
+
     const result = existingIntent?.result || await stripeService.createPaymentIntentForGig({
       payerId,
       payeeId: checkout.payeeId,
@@ -791,7 +797,8 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       metadata: checkout.metadata,
       description: checkout.description,
       itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
-      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
+      fee,
+      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo, fee }),
     });
 
     await linkGigCheckoutPayment({ checkout, result });
@@ -1093,6 +1100,7 @@ function refundError(res, err) {
   // The Marketplace's own refusals say it as `status` (listingOfferService.js).
   return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
     ...(err.gift_card ? { gift_card: err.gift_card } : {}),
+    ...(Number.isInteger(err.refundedCents) ? { already_refunded_cents: err.refundedCents } : {}),
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -1127,6 +1135,8 @@ const adminRefundSchema = Joi.object({
     'work_not_completed', 'other'
   ).required(),
   description: Joi.string().max(500).optional(),
+  // A part: what had been given back before it, as whoever refunds read it. Left out, nothing had been (paymentRefundService.staffPartId).
+  already_refunded_cents: Joi.number().integer().min(0),
   // A gift card of which part was spent: what is still on it, as whoever refunds read it (giftCards.giveBack).
   gift_card_left_cents: Joi.number().integer().min(1).optional()
 });
@@ -1144,8 +1154,9 @@ router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(admi
     if (gift) return res.status(gift.success ? 200 : 202).json(gift);
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
-      paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
+      paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin', staff: true, refundedBefore: req.body.already_refunded_cents,
     });
+    if (result.repeated) result.message = `${require('../services/businessMoney/shared').money(result.refundRequest.amountCents)} was already given back by this request. Nothing more was given back now.`;
     return res.status(result.success ? 200 : 202).json(result);
   } catch (err) { return refundError(res, err); }
 });

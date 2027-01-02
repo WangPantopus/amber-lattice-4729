@@ -25,6 +25,7 @@ const events = () => require('./orderEvents');
 const msOf = (at) => require('./pickupSlots').msOf(at);
 const proof = () => require('./deliveryProof');
 const seal = () => require('./deliverySeal');
+const shipped = () => require('./shippingSteps');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OPEN = ['accepted', 'preparing', 'ready'];
@@ -43,9 +44,10 @@ const invalid = (field, message) => fail(400, 'VALIDATION', message, { field });
 const unavailable = () => fail(503, 'UNAVAILABLE', "We couldn't save that. Please try again.");
 const iso = (at) => views().iso(at);
 
+const WAYS = ['local_delivery', 'shipping'];
 /** An order the shop brings or sends, placed with what that costs. A delivery from before orders carried that is as it always was. */
-const isSent = (order) => Boolean(order?.fulfillment_terms) && ['local_delivery', 'shipping'].includes(order.fulfillment_mode);
-/** One the shop brings itself: the steps here are for it alone. */
+const isSent = (order) => Boolean(order?.fulfillment_terms) && WAYS.includes(order.fulfillment_mode);
+/** One the shop brings itself. The steps of one that it ships are shippingSteps.js's; what was left out, calling off and the address are here for both. */
 const isBrought = (order) => isSent(order) && order.fulfillment_mode === 'local_delivery';
 const stateOf = (order) => order.delivery?.state || 'here';
 const isOut = (order) => isBrought(order) && OPEN.includes(order.status) && stateOf(order) === 'out';
@@ -67,6 +69,7 @@ const isAddressNew = (order) => order.status !== 'placed' && order.delivery?.las
 
 /** The one line about where a delivery stands. `null` where the order's own word says it (accepted, being prepared). */
 function statusText(order) {
+  if (shipped().isShipped(order)) return shipped().statusText(order);
   if (!isBrought(order)) return null;
   if (order.status === 'completed') return order.delivery?.how === 'collected' ? 'Collected' : 'Delivered';
   if (!OPEN.includes(order.status)) return null;
@@ -106,7 +109,8 @@ function keys(order, items, { now = Date.now() } = {}) {
 }
 
 /** What the buyer reads on top: one sentence, and whether the address can still be put right. Asking for the money back here needs an account. */
-function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
+function buyerKeys(order, items, businessName, { now = Date.now(), timeZone = null } = {}) {
+  if (shipped().isShipped(order)) return shipped().buyerKeys(order, items, businessName, { now, timeZone });
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const name = businessName || 'the shop';
@@ -125,7 +129,8 @@ function buyerKeys(order, items, businessName, { now = Date.now() } = {}) {
 }
 
 /** The shop's own: who has it, and `rev`, which every step sends back as `seen`. `people`: user id → first name; `seals`: whether the shop seals every delivery. */
-function shopKeys(order, items, { people = new Map(), now = Date.now(), seals = false } = {}) {
+function shopKeys(order, items, { people = new Map(), now = Date.now(), seals = false, timeZone = null } = {}) {
+  if (shipped().isShipped(order)) return shipped().shopKeys(order, items, { now, timeZone });
   const out = keys(order, items, { now });
   if (!out.delivery) return {};
   const d = order.delivery || {};
@@ -138,6 +143,7 @@ function shopKeys(order, items, { people = new Map(), now = Date.now(), seals = 
 
 /** What a member of the team may do with a delivery now, in place of a pickup's actions. */
 function actions(order, { refund }) {
+  if (shipped().isShipped(order)) return shipped().actions(order, { refund });
   if (!OPEN.includes(order.status)) return [];
   const out = isOut(order);
   // Its money is going back: it only comes back to the shop. The same call-off again finishes one that got stuck.
@@ -154,7 +160,7 @@ function actions(order, { refund }) {
 const REFUSED = {
   ORDER_NOT_FOUND: () => fail(404, 'NOT_FOUND', 'Not found'),
   NOT_ALLOWED: () => fail(403, 'not_allowed', "You can't do this for this shop any more."),
-  NOT_A_DELIVERY: () => fail(409, 'NOT_A_DELIVERY', 'This order is picked up, not delivered.'),
+  NOT_A_DELIVERY: () => fail(409, 'NOT_A_DELIVERY', 'The shop doesn’t bring this order itself.'),
   PERSON_NOT_ALLOWED: () => fail(422, 'VALIDATION', "They can't run this shop's orders, so they can't bring it. Choose somebody else.", { field: 'by' }),
   ORDER_ALREADY_CLOSED: ({ current_status: now, order }) => fail(409, 'ORDER_ALREADY_CLOSED', now === 'cancelled' ? `This order was cancelled.${order?.delivery?.state === 'out' ? ' Please bring it back to the shop.' : ''}` : now === 'completed' ? 'This order was already delivered.' : 'This order is over.', { details: { current_status: now } }),
   DELIVERY_MOVED_ON: () => fail(409, 'DELIVERY_MOVED_ON', 'Somebody on your team was faster. Look at the order again.'),
@@ -241,7 +247,7 @@ async function isKnownRefund(order, payment, request) {
  * a mistyped amount, an old screen or a disputed payment calls nobody back.
  */
 async function endsIt(order, { amountCents = null, expectedRefundedCents = null, clientRequestId }) {
-  if (!isBrought(order) || !OPEN.includes(order.status) || (amountCents !== null && !Number.isSafeInteger(amountCents))) return false;
+  if (!isSent(order) || !OPEN.includes(order.status) || (amountCents !== null && !Number.isSafeInteger(amountCents))) return false;
   const left = await moneyLeft(order);
   if (left.all <= 0 || (amountCents !== null && amountCents !== left.all) || (expectedRefundedCents !== null && expectedRefundedCents !== left.given)) return false;
   if (left.card > 0 && !require('../businessMoney/refunds').refundableOf(left.payment).can_refund) return false;
@@ -253,7 +259,7 @@ async function endsIt(order, { amountCents = null, expectedRefundedCents = null,
  * so. A refund that is refused takes that back; one that is only slow doesn't (settleCalledOff).
  */
 async function whileCalledOff(order, actorId, refund) {
-  if (!isBrought(order) || !OPEN.includes(order.status)) return refund();
+  if (!isSent(order) || !OPEN.includes(order.status)) return refund();
   await callOff(order, { actorId, on: true });
   try {
     return await refund();
@@ -323,7 +329,7 @@ function priceOf(order, items, asked) {
   return { items: out, nothingLeft: lines.every((line) => (gone.get(line.id) || 0) >= line.quantity) };
 }
 
-const CALL_IT_OFF = 'Cancel the order instead: everything goes back, the delivery fee too.';
+const callItOff = (order) => `Cancel the order instead: everything goes back, the ${isBrought(order) ? 'delivery fee' : 'shipping'} too.`;
 
 /**
  * Something of this order isn't there: it stands on the order first, under its lock, and then its money goes back. So nobody leaves the same
@@ -331,7 +337,7 @@ const CALL_IT_OFF = 'Cancel the order instead: everything goes back, the deliver
  * client_request_id, seen_left_out, preview? }. Answers { order, refund: { status: succeeded | pending | refused, amount_cents, amount_text, text? } | null }.
  */
 async function leaveOut(order, body, { actorId, giftCards = false }) {
-  if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
+  if (!isSent(order)) throw REFUSED.NOT_A_DELIVERY();
   const request = String(body?.client_request_id || '').toLowerCase();
   if (!UUID.test(request)) throw invalid('client_request_id', 'This could not be started. Reload and try again.');
   const known = order.delivery?.left_out || [];
@@ -348,17 +354,18 @@ async function leaveOut(order, body, { actorId, giftCards = false }) {
     // A request that doesn't say what its screen showed counts as an old screen. Only asking what it comes to needs none.
     if (body.seen_left_out !== known.length && !(preview && body.seen_left_out === undefined)) throw REFUSED.NOT_IN_IT();
     const { items, nothingLeft } = priceOf(order, (await views().itemsOf([order.id])).get(order.id) || [], asked);
-    if (nothingLeft) throw fail(409, 'NOTHING_LEFT', `Then nothing is left to bring. ${CALL_IT_OFF}`);
+    if (nothingLeft) throw fail(409, 'NOTHING_LEFT', `Then nothing is left to ${isBrought(order) ? 'bring' : 'ship'}. ${callItOff(order)}`);
     let cents = items.reduce((sum, one) => sum + one.cents, 0);
     const left = await moneyLeft(order);
     // What was left out before and is still on its way back is as good as gone.
     const due = known.filter((one) => one.money === 'due').reduce((sum, one) => sum + one.cents, 0);
     // A card can't be given back less than fifty cents, so the least it can is given.
     const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
-    const onCard = cents - Math.max(0, left.gift - due);
+    // Not so where its card gets the tax back beside a gift card: that can be a few cents.
+    const onCard = tender.holdsTaxBesideGift(order, left.payment) ? 0 : cents - Math.max(0, left.gift - due);
     if (onCard > 0 && onCard < least) cents += least - onCard;
     // All that is left would be a refund of the whole order, and end it, with something still to bring.
-    if (cents > 0 && cents > left.parts - due) throw fail(409, 'NOTHING_LEFT', `That is all the money left to give back for a part of this order. ${CALL_IT_OFF}`);
+    if (cents > 0 && cents > left.parts - due) throw fail(409, 'NOTHING_LEFT', `That is all the money left to give back for a part of this order. ${callItOff(order)}`);
     // Only asked what it comes to: nothing is written, and nothing goes back.
     if (preview) return { order, refund: { status: 'preview', amount_cents: cents, amount_text: shared.money(cents) } };
     now = (await step(order, 'left_out', { actorId, more: { request, items, cents, known: known.length } })).order;
@@ -408,7 +415,7 @@ async function payBack(order, entry, { giftCards = false } = {}) {
 
 /** The customer puts the address right while the order isn't on its way: anything within the same building, and another one only where nothing else changes (orderAddress.correct). */
 async function changeAddress(order, body) {
-  if (!isBrought(order)) throw REFUSED.NOT_A_DELIVERY();
+  if (!isSent(order)) throw REFUSED.NOT_A_DELIVERY();
   const now = await require('./orderAddress').correct(order, body);
   // The same address again is no news.
   if (now) await tell(now);
@@ -444,11 +451,11 @@ async function each(query, act, { size = 200 } = {}) {
  * payout of one that was delivered. Answers how many teams heard.
  */
 async function sweep({ now = Date.now() } = {}) {
-  const brought = () => supabaseAdmin.from('BusinessOrder').select('*').eq('fulfillment_mode', 'local_delivery').not('fulfillment_terms', 'is', null);
+  const brought = (ways = WAYS) => supabaseAdmin.from('BusinessOrder').select('*').in('fulfillment_mode', ways).not('fulfillment_terms', 'is', null);
   const at = (ago) => new Date(now - ago).toISOString();
   if (lateTold.size > 20000) lateTold.clear();
   let told = 0;
-  await each(() => brought().in('status', OPEN).or(`pickup_window_end_at.lt."${at(0)}",and(pickup_window_end_at.is.null,accepted_at.lt."${at(DAY_MS)}")`), async (order) => {
+  await each(() => brought(['local_delivery']).in('status', OPEN).or(`pickup_window_end_at.lt."${at(0)}",and(pickup_window_end_at.is.null,accepted_at.lt."${at(DAY_MS)}")`), async (order) => {
     // Counted from when it was due, and in the notice's own key, so nobody hears twice in a day, also from two servers.
     const day = Math.floor((now - dueMs(order)) / DAY_MS);
     if (isCalledOff(order) || lateTold.has(`${order.id}:${day}`)) return;
@@ -456,6 +463,13 @@ async function sweep({ now = Date.now() } = {}) {
     lateTold.add(`${order.id}:${day}`);
     told += 1;
   });
+  const once = (key, act) => async (order, day = 0) => {
+    if (lateTold.has(`${order.id}:${key}:${day}`)) return;
+    await act(order, day);
+    lateTold.add(`${order.id}:${key}:${day}`);
+    told += 1;
+  };
+  await shipped().due(each, { now, late: once('ship', events().shippingLate), quiet: once('ask', events().askArrived) });
   await each(() => brought().not('delivery', 'is', null).gte('updated_at', at(DAY_MS)).lte('updated_at', at(60 * 1000)), async (order) => {
     if ((order.delivery.told || 0) < order.delivery.rev) await tell(order);
   });
@@ -467,4 +481,4 @@ async function sweep({ now = Date.now() } = {}) {
   return told;
 }
 
-module.exports = { OPEN, WHY, HOW, isSent, isBrought, isOut, isLate, isCalledOff, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, priceOf, leaveOut, endsIt, whileCalledOff, changeAddress, sweep };
+module.exports = { OPEN, WAYS, WHY, HOW, isSent, isBrought, isOut, isLate, isCalledOff, dueMs, stateOf, statusText, buyerKeys, shopKeys, actions, move, people, carriersOf, leftOut, tell, priceOf, leaveOut, endsIt, whileCalledOff, changeAddress, sweep };

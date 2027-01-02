@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { CalendarCheck, ChevronRight, FileText, HandCoins, MessageSquareQuote, QrCode, Ticket, Users } from 'lucide-react';
+import { CalendarCheck, ChevronRight, FileText, Hammer, HandCoins, MessageSquareQuote, QrCode, Ticket, Users } from 'lucide-react';
 import { customerTransactions, scheduling } from '@pantopus/api';
 import { buildBookingManagePath } from '@pantopus/utils';
 import { apiError, isPartly, refundedOf } from '@/components/money/money';
@@ -34,6 +34,7 @@ function iconOf(item: Item) {
   if (item.kind === 'quote') return MessageSquareQuote;
   if (item.kind === 'package') return Ticket;
   if (item.kind === 'plan') return Users;
+  if (item.kind === 'task') return Hammer;
   if (item.way_in === 'person_request') return HandCoins;
   return item.way_in === 'counter_qr' ? QrCode : FileText;
 }

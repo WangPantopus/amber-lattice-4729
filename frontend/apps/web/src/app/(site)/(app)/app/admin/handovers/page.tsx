@@ -14,6 +14,8 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import TaskFees from './TaskFees';
 import TaskEndings from './TaskEndings';
+import TaskCases from './TaskCases';
+import OpenMoney from './OpenMoney';
 import TaskBookings from './TaskBookings';
 import RequestProblems from './RequestProblems';
 
@@ -47,6 +49,10 @@ export default function AdminHandoversPage() {
   const task = params.get('task');
   /** One request, from the email about it. */
   const request = params.get('request');
+  /** One support case, from the email or the notice about it, by its id or its number. */
+  const taskCase = params.get('case');
+  /** One amount that nobody could place, by its subject. */
+  const money = params.get('money');
   const [denied, setDenied] = useState(false);
   const [problems, setProblems] = useState<Problem[] | null>(null);
   const [failed, setFailed] = useState('');
@@ -64,10 +70,10 @@ export default function AdminHandoversPage() {
     }
   }, [one]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : request ? `?request=${request}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`${PATH}${one ? `?offer=${one}` : fee ? `?fee=${fee}` : task ? `?task=${task}` : request ? `?request=${request}` : taskCase ? `?case=${encodeURIComponent(taskCase)}` : money ? `?money=${encodeURIComponent(money)}` : ''}`)}`); return; }
     setProblems(null);
     void load();
-  }, [router, load, one, fee, task, request]);
+  }, [router, load, one, fee, task, request, taskCase, money]);
 
   return (
     <div className="min-h-screen bg-app-surface">
@@ -85,12 +91,14 @@ export default function AdminHandoversPage() {
           </div>
         ) : (
           <>
-            {fee || task ? null : <RequestProblems only={request} />}
-            {fee || request ? null : <TaskEndings only={task} />}
-            {task || request ? null : <TaskFees only={fee} />}
-            {fee || task || request || one ? null : <TaskBookings />}
-            {fee || task || request ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
-            {fee || task || request ? null : <>
+            {fee || task || request || one || money ? null : <TaskCases only={taskCase} />}
+            {fee || task || request || one || taskCase ? null : <OpenMoney only={money} />}
+            {fee || task || taskCase || money ? null : <RequestProblems only={request} />}
+            {fee || request || taskCase || money ? null : <TaskEndings only={task} />}
+            {task || request || taskCase || money ? null : <TaskFees only={fee} />}
+            {fee || task || request || taskCase || money || one ? null : <TaskBookings />}
+            {fee || task || request || taskCase || money ? null : <h2 className="pt-2 text-lg font-bold text-app-text">Handovers</h2>}
+            {fee || task || request || taskCase || money ? null : <>
             <p className="text-sm text-app-text-secondary">A buyer or a seller says that something went wrong with an item. Talk to both, then say here what happens. Nobody can charge a card from here: only the buyer’s own yes does.</p>
             {one && <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>}
             {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button></div> : null}

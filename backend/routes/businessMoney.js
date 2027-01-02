@@ -22,6 +22,7 @@
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
  *                                             money for finance.view); /:userId/history their dealings
  *     PATCH /:businessId/customers/:userId/meta  the team's tags and private note on a customer (business_insights_v2)
@@ -38,6 +39,7 @@ const Joi = require('joi');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses } = require('../middleware/samePress');
 const logger = require('../utils/logger');
 const invoiceBills = require('../services/invoiceBills');
 const { actingForBusiness, audit } = require('../services/businessActing');
@@ -422,7 +424,7 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
  * POST /:businessId/invoices — send a named invoice to a person the business knows (services/businessMoney/invoices). The
  * business must be able to take card payments into its own payout account (W4).
  */
-router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema), async (req, res) => {
+router.post('/:businessId/invoices', verifyToken, samePress, forgetPresses, validate(createInvoiceSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     if (!(await actingFor(req, res, 'finance.manage'))) return;
@@ -529,7 +531,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
 });
 
 /** PATCH /:businessId/invoices/:invoiceId — void an unpaid invoice or pay-link. */
-router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => {
+router.patch('/:businessId/invoices/:invoiceId', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { businessId, invoiceId } = req.params;
     const acting = await actingFor(req, res, 'finance.manage');
@@ -633,7 +635,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
 // ============ PAY-LINKS AND THE COUNTER QR (business_pay_links) ============
 
 const createPayLinkSchema = Joi.object({
-  line_items: lineItemsSchema.required(),
+  line_items: lineItemsSchema.optional(),
   tax_cents: Joi.number().integer().min(0).optional(),
   tips_on: Joi.boolean().optional(),
   memo: Joi.string().max(1000).allow('', null).optional(),
@@ -644,12 +646,14 @@ const createPayLinkSchema = Joi.object({
   client_request_id: Joi.string().uuid().optional(),
   // One of the business's bookings, whose guest has no account: the link becomes its bill.
   booking_id: Joi.string().uuid().allow(null).optional(),
-});
+  // One of its shop orders that is paid at pickup: the order says what is asked, so there are no items, tax or note to send.
+  order_id: Joi.string().uuid().optional(),
+}).xor('line_items', 'order_id').without('order_id', ['tax_cents', 'memo', 'booking_id']);
 
 /**
  * POST /:businessId/pay-links — a single-use pay-link (https://pantopus.com/pay/<token>), optionally emailed once. A
  * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }; with a
- * `booking_id` that has a link already, that one, with 200.
+ * `booking_id` or an `order_id` that has a link already, that one, with 200.
  */
 router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema), async (req, res) => {
   try {
@@ -663,13 +667,12 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
       const [standing] = await businessRows([bill.standing]);
       return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });
     }
-    const subtotal = subtotalOf(req.body.line_items);
-    const options = await tipsAndTax(req, res, subtotal);
+    const options = await tipsAndTax(req, res, subtotalOf(req.body.line_items || []));
     if (!options) return;
     const made = await payLinks.createPayLink({
       businessId, actorId: req.user.id, lineItems: req.body.line_items, taxCents: options.taxCents, tipsOn: options.tipsOn,
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
-      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
+      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill, orderId: req.body.order_id || null,
     });
     // One line for a link, however often the same request is sent: an answer that repeats one made nothing.
     if (!made.email?.repeated) {
@@ -677,7 +680,7 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
         targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
     }
     const [row] = await businessRows([made.invoice]);
-    res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
+    res.status((bill || req.body.order_id) && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {
     sendError(res, err, 'Failed to make the payment link', 'Create pay-link error');
   }
@@ -745,6 +748,8 @@ const counterSchema = Joi.object({
   offer_redemption_id: Joi.string().uuid().allow(null),
   // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
   offer_code: Joi.string().trim().max(40).allow('', null),
+  // Their own shop order that is paid at pickup, when they pay from it: `amount_cents` is the order's total.
+  order_id: Joi.string().uuid(),
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
@@ -753,7 +758,7 @@ router.post('/:businessId/counter-pay/quote', verifyToken, couponCodeLimiter, va
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
       amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id,
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id, orderId: req.body.order_id || null,
     }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Counter quote error');
@@ -772,7 +777,7 @@ router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, coup
     const sheet = await payLinks.startCounter({
       businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }),
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), orderId: req.body.order_id || null,
     });
     res.json(sheet);
   } catch (err) {
@@ -860,12 +865,37 @@ router.get('/:businessId/statement', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     if (!(await actingFor(req, res, 'finance.view'))) return;
-    const statement = await require('../services/businessStatement').statementFor(businessId, req.query.month);
+    const { statementFor, monthRange } = require('../services/businessStatement');
+    const statement = await statementFor(businessId, req.query.month);
     if (!statement) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
-    return res.json(statement);
+    // A month that is over can be compared, where that is on (the route below).
+    const over = Date.parse(monthRange(statement.month, statement.time_zone).to) <= Date.now();
+    const comparison = over && await isFeatureEnabled('closed_month_report', String(businessId));
+    return res.json(comparison ? { ...statement, closed_month_report: true } : statement);
   } catch (err) {
     logger.error('Statement failed', { businessId: req.params.businessId, error: err.message });
     return res.status(500).json({ error: 'Failed to load the statement' });
+  }
+});
+
+/**
+ * GET /:businessId/statement/comparison?month=YYYY-MM — a month that is over, by product and location
+ * (services/businessInsights/closedMonth). The month is all a client gives. `report` is null when it can't be shown.
+ */
+router.get('/:businessId/statement/comparison', verifyToken, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const on = await Promise.all(['business_statement', 'closed_month_report'].map((flag) => isFeatureEnabled(flag, String(businessId))));
+    if (!on.every(Boolean)) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    const { month } = req.query;
+    if (typeof month !== 'string' || !month || !require('../services/businessStatement').monthRange(month)) {
+      return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json(await require('../services/businessInsights/closedMonth').monthReport({ businessUserId: businessId, actorUserId: req.user.id, month }));
+  } catch (err) {
+    return sendError(res, err, 'Failed to load the comparison', 'Closed month comparison failed');
   }
 });
 

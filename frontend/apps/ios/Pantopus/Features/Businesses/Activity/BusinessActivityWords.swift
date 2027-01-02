@@ -118,7 +118,8 @@ enum BusinessActivityWords {
         "business_file.unhide": "Showed a line in the business file again",
         "business_file.respond": "Answered a line in the business file",
         "business_file.unrespond": "Removed an answer in the business file",
-        "claim_founding_offer": "Claimed the founding offer"
+        "claim_founding_offer": "Claimed the founding offer",
+        "assistant.visit_moved": "Approved a new time for a visit"
     ]
 
     /// Where an action without words of its own happened, by what its code contains; the first that fits.
