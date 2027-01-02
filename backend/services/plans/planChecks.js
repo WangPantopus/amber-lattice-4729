@@ -678,7 +678,11 @@ async function staffList(user, postId) {
   };
 }
 
-/** POST /api/plans/:id/checks/:checkId/refund (staff): all, or { amount_cents }, until 48 hours after the plan ends. */
+/**
+ * POST /api/plans/:id/checks/:checkId/refund (staff): all, or a part as { amount_cents, already_refunded_cents }, until 48 hours
+ * after the plan ends. A part says what had been given back before it, as the list showed it (left out: nothing), so the same
+ * press arriving twice gives it back once.
+ */
 async function refund(user, postId, checkId, body = {}) {
   const { plan, viewer } = await loadFor(user, postId, { staff: true });
   if (!require('./planService').isUuid(checkId)) fail(404, 'not_found', 'This check isn\'t available.');
@@ -687,21 +691,31 @@ async function refund(user, postId, checkId, body = {}) {
   const end = new Date(plan.post.event_end_date || plan.post.event_date).getTime();
   if (Date.now() > end + AFTER_END_MS) fail(409, 'refund_closed', 'Refunds here close 48 hours after the plan ends. Pantopus support can still help.');
   const { data: payment } = await supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, tip_cents, payment_status').eq('id', check.payment_id).maybeSingle();
-  const left = payment.amount_total - (payment.refunded_amount || 0);
+  let before = payment.refunded_amount || 0;
+  let left = payment.amount_total - before;
   if (left <= 0 || payment.payment_status === 'refunded_full') fail(409, 'already_refunded', 'This check is already refunded.');
   let amount = null;
   if (body.amount_cents !== undefined && body.amount_cents !== null) {
     amount = Number(body.amount_cents);
+    before = Number(body.already_refunded_cents ?? 0);
+    if (!Number.isInteger(before) || before < 0) fail(422, 'validation', 'Look at this check again.', { field: 'already_refunded_cents' });
+    left = payment.amount_total - before;
     // A part leaves the tip alone (02-payments 6); all of it returns the tip too.
     const most = left - (payment.tip_cents || 0);
     if (!Number.isInteger(amount) || amount < 50 || amount > left) fail(422, 'validation', `Refund $0.50 up to ${money(left)}.`, { field: 'amount_cents' });
     if (amount < left && amount > most) fail(422, 'validation', `A part can be up to ${money(most)}; the tip stays with the business unless you refund all of it.`, { field: 'amount_cents' });
-    if (amount === left) amount = null;
   }
   const back = amount ?? left;
   const result = await require('../paymentRefundService').create({
-    paymentId: payment.id, amount, reason: 'requested_by_customer', description: 'Plans: check_refund',
-    actorId: viewer.id, actorMode: 'policy', requestId: planPaid().uuidFrom(`plan-check-refund:${check.id}:${payment.refunded_amount || 0}:${back}`),
+    paymentId: payment.id, amount, reason: 'requested_by_customer', description: 'Plans: check_refund', actorId: viewer.id, actorMode: 'policy',
+    staff: true,
+    ...(amount === null ? { requestId: planPaid().uuidFrom(`plan-check-refund:${check.id}:${before}:${back}`) } : { refundedBefore: body.already_refunded_cents === undefined ? null : before }),
+  }).catch((err) => {
+    if (err.code === 'REFUND_ACTIVE') return fail(409, 'refund_active', err.message.replace('this payment', 'this check'));
+    if (err.code !== 'ALREADY_REFUNDED') throw err;
+    if (amount === null) return fail(409, 'already_refunded', 'Everything on this check was already given back. Nothing more was refunded now.');
+    return fail(409, 'already_refunded', `${money(err.refundedCents)} of this check was already refunded, and nothing more was refunded now. ${body.already_refunded_cents === undefined
+      ? 'To refund more, update the app or open this plan on pantopus.com.' : 'Look at it again before you refund more.'}`);
   });
   if (!result?.success) fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment.");
   if (amount !== null) await planPaid().repriceAfterPartialRefund(payment.id);
@@ -710,7 +724,7 @@ async function refund(user, postId, checkId, body = {}) {
     userId: check.recipient_user_id, type: 'plan_refunded', plan, recipientIsIn: true,
     title: `${businessName} refunded ${money(back)}`, body: `${plan.post.title}. A bank can take a few days.`,
     link: `/plans/${plan.post_id}`, metadata: { opens: 'check', check_id: check.id, amount_cents: back },
-    idempotencyKey: `plan-check-refund:${check.id}:${payment.refunded_amount || 0}:${back}`,
+    idempotencyKey: `plan-check-refund:${check.id}:${before}:${back}`,
   });
   return staffList(user, postId);
 }

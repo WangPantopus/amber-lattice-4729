@@ -125,9 +125,8 @@ final class PlanChecksModel {
             cents = part
         }
         do {
-            try await show(api.request(
-                PlansEndpoints.refundCheck(planId: planId, checkId: check.id, PlanCheckRefundBody(amountCents: cents))
-            ))
+            let body = PlanCheckRefundBody(amountCents: cents, alreadyRefundedCents: cents == nil ? nil : check.refundedCents)
+            try await show(api.request(PlansEndpoints.refundCheck(planId: planId, checkId: check.id, body)))
             toast = "Refund sent"
             return nil
         } catch {
