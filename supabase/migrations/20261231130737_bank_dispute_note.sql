@@ -97,9 +97,9 @@ BEGIN
  charged:=public.payment_captured_amount(p);
  SELECT coalesce(sum(amount_cents) FILTER(WHERE status='succeeded'),0),coalesce(bool_or(status IN ('pending','requires_action')),false)
   INTO given_back,pending FROM public."PaymentRefundReceipt" WHERE payment_id=p.id;
- pending:=pending OR EXISTS(SELECT FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND status IN ('pending','requires_action'));
  SELECT coalesce(sum(d.amount_cents) FILTER(WHERE d.status='lost'),0),coalesce(bool_or(NOT public.bank_dispute_over(d.status)),false)
   INTO taken,is_open FROM public.bank_disputes_in(p.dispute) d;
+ pending:=pending OR EXISTS(SELECT FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND status IN ('pending','requires_action'));
  p.dispute_id:=p.dispute->>'id';
  p.dispute_status:=CASE WHEN is_open THEN (SELECT d.status FROM public.bank_disputes_in(p.dispute) d
    WHERE NOT public.bank_dispute_over(d.status) ORDER BY d.id=p.dispute->>'id' DESC,d.id LIMIT 1)
@@ -164,7 +164,7 @@ CREATE OR REPLACE FUNCTION public.settle_payment_dispute(p_payment_id uuid, p_re
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' SET lock_timeout TO '5s'
 AS $function$
-DECLARE p public."Payment"; was public."Payment"; n jsonb:=p_note; given_back bigint; by_bank bigint:=0;
+DECLARE p public."Payment"; was public."Payment"; n jsonb:=p_note; given_back bigint; by_bank bigint:=0; gone bigint;
 BEGIN
  SELECT * INTO p FROM public."Payment" WHERE id=p_payment_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND'); END IF;
@@ -188,6 +188,15 @@ BEGIN
    dispute_evidence_submitted_at=CASE WHEN p.dispute IS NOT NULL AND (n->>'id' IS DISTINCT FROM p.dispute->>'id' OR n->>'grown_at' IS DISTINCT FROM p.dispute->>'grown_at')
     THEN (n->'sent'->>'at')::timestamptz ELSE dispute_evidence_submitted_at END
    WHERE id=p.id;
+  -- Lost, with a refund of ours still open and less left than it is for: the customer has the money from the bank, so it ends here. Stripe never
+  -- took it on, and it isn't sent anymore (claim_payment_refund). Should Stripe have made it after all, its receipt says so, and counts. One that
+  -- is part of calling off a task ends with the task (finish_gig_stop).
+  SELECT coalesce(sum(d.amount_cents) FILTER(WHERE d.status='lost'),0)+greatest((n->>'refunded_before')::bigint,(SELECT coalesce(sum(r.amount_cents),0)
+    FROM public."PaymentRefundReceipt" r WHERE r.payment_id=p.id AND r.status='succeeded'))
+   INTO gone FROM public.bank_disputes_in(n) d HAVING bool_and(public.bank_dispute_over(d.status)) AND bool_or(d.status='lost');
+  UPDATE public."PaymentRefundRequest" r SET status='canceled',provider_status='the bank took the money in a dispute',lease_token=NULL,lease_until=NULL,
+   updated_at=clock_timestamp() WHERE r.payment_id=p.id AND r.operation='refund' AND r.status='pending' AND r.provider_refund_id IS NULL
+   AND r.amount_cents>public.payment_captured_amount(p)-gone AND NOT EXISTS(SELECT FROM public."GigStopRequest" g WHERE g.id=r.id);
  END IF;
  p:=public.apply_payment_dispute(p.id);
  RETURN jsonb_build_object('row',to_jsonb(p),'changed',p IS DISTINCT FROM was);
