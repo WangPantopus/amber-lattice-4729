@@ -71,20 +71,38 @@ struct BusinessNeedsYouList: View {
         }
     }
 
+    private struct Tone {
+        let dot: Color
+        let ink: Color
+        let ground: Color
+    }
+
+    private func tone(of need: BusinessNeedsYouDTO.Need) -> Tone {
+        if need.isUrgent(asOf: list.asOf) {
+            return Tone(dot: Theme.Color.errorSolid, ink: Theme.Color.error, ground: Theme.Color.errorBg)
+        }
+        if need.isYourTurn {
+            return Tone(dot: Theme.Color.warningSolid, ink: Theme.Color.warning, ground: Theme.Color.warningBg)
+        }
+        return Tone(dot: Theme.Color.appTextMuted, ink: Theme.Color.appTextSecondary, ground: Theme.Color.appSurface)
+    }
+
+    /// "Your turn · Accept or decline by 3:20 PM".
+    private func line(of need: BusinessNeedsYouDTO.Need) -> Text {
+        let turn = Text(need.turnText).fontWeight(.semibold)
+        guard let line = need.line, !line.isEmpty else { return turn }
+        return turn + Text(" \u{00B7} \(line)")
+    }
+
     private func card(_ need: BusinessNeedsYouDTO.Need, opens: Bool) -> some View {
-        let isUrgent = need.isUrgent(asOf: list.asOf)
-        let tone = isUrgent
-            ? (dot: Theme.Color.errorSolid, ink: Theme.Color.error, ground: Theme.Color.errorBg)
-            : need.isYourTurn
-            ? (dot: Theme.Color.warningSolid, ink: Theme.Color.warning, ground: Theme.Color.warningBg)
-            : (dot: Theme.Color.appTextMuted, ink: Theme.Color.appTextSecondary, ground: Theme.Color.appSurface)
+        let colors = tone(of: need)
         return HStack(spacing: Spacing.s3) {
-            Circle().fill(tone.dot).frame(width: 9, height: 9).accessibilityHidden(true)
+            Circle().fill(colors.dot).frame(width: 9, height: 9).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(need.title)
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
-                (Text(need.turnText).fontWeight(.semibold) + Text(need.line.map { " \u{00B7} \($0)" } ?? ""))
+                line(of: need)
                     .scaledFont(13.5)
                     .foregroundStyle(Theme.Color.appText)
             }
@@ -92,14 +110,14 @@ struct BusinessNeedsYouList: View {
             .multilineTextAlignment(.leading)
             Spacer(minLength: Spacing.s0)
             if opens {
-                Icon(.chevronRight, size: 16, color: tone.ink).accessibilityHidden(true)
+                Icon(.chevronRight, size: 16, color: colors.ink).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         // Two in a row are as tall as the taller.
         .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity, alignment: .leading)
-        .background(tone.ground, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .background(colors.ground, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay {
             if !need.isYourTurn {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
