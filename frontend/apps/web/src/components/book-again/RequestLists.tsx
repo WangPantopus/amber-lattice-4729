@@ -11,7 +11,9 @@ import { useGigListSession } from '@/hooks/useGigListSession';
 import { launchFeatures } from '@/lib/featureFlags';
 import { LISTS_KEY, dayOf, firstName, momentOf, priceOf, refusalOf, whenOf } from './words';
 
-const WAITING = ['asked', 'suggested'];
+const OVER = ['declined', 'passed', 'no_answer', 'taken_back', 'ended'];
+/** Still going on, as is one in a state this page doesn't know yet. Booked ones are among the ordinary tasks. */
+const goesOn = (request: gigRequests.GigRequest) => !OVER.includes(request.state) && request.state !== 'booked';
 const LOOK = { icon: Lock, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-200' };
 const pathOf = (id: string) => `/app/gigs/requests/${id}`;
 
@@ -40,15 +42,15 @@ function outcome(request: gigRequests.GigRequest, name: string): string {
   if (state === 'passed') return 'You passed on the change';
   if (state === 'no_answer') return by === role ? 'You didn’t answer in time' : `${name} didn’t answer in time`;
   if (state === 'taken_back') return by === role ? 'You took it back' : `${name} took the change back`;
-  return 'This request has ended';
+  return state === 'ended' ? 'This request has ended' : 'Open it to see where it stands';
 }
 
 /** My tasks: requests that wait, those that lately came to nothing, and the helpers of finished tasks. */
 export function YourRequests() {
   const read = useRequests();
   const sent = read.data?.sent ?? [];
-  const waiting = sent.filter((request) => WAITING.includes(request.state));
-  const ended = sent.filter((request) => !WAITING.includes(request.state) && request.state !== 'booked').slice(0, 3);
+  const waiting = sent.filter(goesOn);
+  const ended = sent.filter((request) => OVER.includes(request.state)).slice(0, 3);
   return (
     <>
       <CouldNotRead error={read.error} retry={() => void read.refetch()} />
@@ -95,7 +97,7 @@ function PastHelpers({ asked }: { asked: Set<string | undefined> }) {
 /** My bids: what somebody asked of this person alone. */
 export function AskedOfYou() {
   const read = useRequests();
-  const received = read.data?.received.filter((request) => WAITING.includes(request.state)) ?? [];
+  const received = read.data?.received.filter(goesOn) ?? [];
   return (
     <>
       <CouldNotRead error={read.error} retry={() => void read.refetch()} />
