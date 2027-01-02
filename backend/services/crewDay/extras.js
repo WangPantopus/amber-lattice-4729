@@ -94,7 +94,8 @@ async function spareMinutes(booking, day, minutes, { now = Date.now(), adding = 
   const typed = own ? day.busy || [] : [];
   const busy = outside.length ? places.together([...typed, ...outside]) : typed;
   const free = days.freeMinutes(from, to, busy);
-  const next = busy.map((job) => rules.localInstant(booking.service_date, job.start, day.timezone)).filter((job) => job > start).sort((a, b) => a - b)[0];
+  // Each start for itself: one that follows work under way, or begins within it, ends the free time too.
+  const next = [...typed, ...outside].map((job) => rules.localInstant(booking.service_date, job.start, day.timezone)).filter((job) => job > start).sort((a, b) => a - b)[0];
   const untilNext = next ? next.diff(start, 'minutes').minutes : Infinity;
   return Math.floor(Math.min(free - here - others.reduce((sum, b) => sum + left(b), 0), untilNext - here));
 }
