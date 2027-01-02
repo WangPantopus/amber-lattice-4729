@@ -29,6 +29,7 @@ const { cardFrom } = require('../deals/spend/taskTimes');
 const taskFee = require('../taskFee');
 const acceptance = require('../gigPaymentAcceptance');
 const stripeService = require('../../stripe/stripeService');
+const { isNoAnswer } = require('../../stripe/noAnswer');
 const eligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
 const holds = require('../gigHold');
@@ -348,11 +349,10 @@ async function ask(user, sourceId, body, again = false) {
 
 // gigPaymentAcceptance asks for a new payment for ten minutes at most, under one key. Two more, and no request of it can be on its way.
 const QUIET_MS = 12 * 60 * 1000;
-/**
- * Stripe turned the request itself down, so nothing was made by it: it isn't valid (400), or what it names isn't there (404, as a card that is gone). Nothing else
- * says so. 409 idempotency_key_in_use has the same type and means the opposite: the first request under this key is still at work, and may yet hold the money.
- */
-const turnedDown = (err) => err.type === 'StripeInvalidRequestError' && [400, 404].includes(err.statusCode) && err.code !== 'idempotency_key_in_use';
+/** Stripe turned the request itself down, as with a card that is gone there: nothing was made by it. Never while isNoAnswer says that the outcome isn't known. */
+const turnedDown = (err) => err.type === 'StripeInvalidRequestError' && !isNoAnswer(err);
+/** A conflict of our own, which has no type of Stripe's: the time for asking is over, or the booking was refused. */
+const ourConflict = (err) => err.statusCode === 409 && !/^Stripe/.test(err.type || '');
 /**
  * Lets go of whatever the bank has for this request, before it waits for the poster again. Throws while that isn't sure. `refused`:
  * Stripe turned the request itself down (turnedDown), which makes no payment. Without one there is nothing to cancel,
@@ -369,6 +369,13 @@ async function letGo(gig, bid, refused) {
     if (!saved && !(await stripeService.recoverGigPayment(open)) && await rpc('close_task_checkout', { p_acceptance_id: open.id }) === true) return;
   }
   await acceptance.abort(gig, bid || { id: open.bid_id }, gig.user_id);
+}
+/** Whether this open checkout is a private visit's in its last two minutes, when letGo may have read Stripe's list already (gigPaymentAcceptance.turnedUp). */
+async function closesSoon(checkout) {
+  if (Date.now() - Date.parse(checkout.created_at) < QUIET_MS - 2 * 60 * 1000) return false;
+  const { data: gig, error } = await db.from('Gig').select('direct_invite_source_id').eq('id', checkout.gig_id).maybeSingle();
+  if (error) throw unread('request', error);
+  return Boolean(gig?.direct_invite_source_id);
 }
 /** Why these two can't be booked any more, whatever the bank says: its time has come, one blocked the other, an account or the home changed. Null: they can. */
 async function overFor(gig) {
@@ -423,8 +430,7 @@ async function hold(gig) {
       if (!bank) why = refused ? 'declined' : 'unknown';
       // No answer yet: it may be held. It stays as it is, and the clock asks Stripe again under the same key. A conflict of ours is an answer: the time for
       // asking is over, or the booking was refused. So is a block that came meanwhile: what is held is let go of now.
-      const ours = err.statusCode === 409 && !/^Stripe/.test(err.type || '');
-      if (!bank && !refused && !ours) {
+      if (!bank && !refused && !ourConflict(err)) {
         over = await overFor(now).catch(() => null);
         if (!over && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
       }
@@ -622,4 +628,4 @@ async function guard(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, sweep, guard };
+module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, closesSoon, sweep, guard };
