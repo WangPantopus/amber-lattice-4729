@@ -164,7 +164,8 @@ const INCOME_KINDS = {
 };
 
 function activityKind(tx) {
-  if (tx.type === 'gig_income') return INCOME_KINDS[tx.origin] || 'Income';
+  // With no payment left to tell by, it keeps the name it always had.
+  if (tx.type === 'gig_income') return INCOME_KINDS[tx.origin] || (tx.payment_id ? 'Income' : 'Task Income');
   return ACTIVITY_KINDS[tx.type] || 'Adjustment';
 }
 

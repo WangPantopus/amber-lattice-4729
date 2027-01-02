@@ -48,11 +48,12 @@ const WALLET_INCOME_LABELS: Record<string, string> = {
 };
 
 /** What a wallet entry is called in the history. */
-export function walletTxLabel(tx: { type: string; origin?: string | null; description?: string | null }): string {
+export function walletTxLabel(tx: { type: string; origin?: string | null; description?: string | null; payment_id?: string | null }): string {
   // A resident's reward for a verified read of local mail (Wave E, Tier E3) is its own kind of earning.
   if (tx.type === 'earn_ad_income') return 'Local mail reward';
   if (tx.type === 'gig_income') {
-    if (tx.origin) return WALLET_INCOME_LABELS[tx.origin] || 'Income';
+    // With no payment left to tell by, it keeps the name it always had.
+    if (tx.origin) return WALLET_INCOME_LABELS[tx.origin] || (tx.payment_id ? 'Income' : WALLET_INCOME_LABELS.task);
     // A server older than `origin`: an invoice is known by its description.
     if (tx.description?.startsWith('Invoice')) return 'Invoice Income';
   }

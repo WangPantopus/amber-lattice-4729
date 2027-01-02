@@ -17,6 +17,7 @@ interface WalletTransaction {
   balance_after: number;
   description: string | null;
   origin?: string | null;
+  payment_id?: string | null;
   status: string;
   counterparty?: { id: string; username: string; name: string; profile_picture_url: string | null } | null;
   created_at: string;

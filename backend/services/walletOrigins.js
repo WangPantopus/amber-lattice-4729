@@ -3,7 +3,8 @@
 /**
  * What a wallet entry came from: `origin`, in the words of Payment.sold_type ('task', 'tip', 'invoice', 'catalog_order', …). Every income is typed
  * 'gig_income' (installed phones know that word), so the type doesn't say. Since 20261231130450 an income keeps what its payment says was sold
- * (metadata.sold_type); an older one, and one whose payment doesn't say, is read from its payment here. What can't be told is 'unknown', never a guess.
+ * (metadata.sold_type); an older one, and one whose payment doesn't say, is read from its payment here. One whose payment went with a deleted account still
+ * says in its description that it was an invoice. What can't be told is 'unknown', never a guess.
  * Null where nothing was sold: a withdrawal, an adjustment or a reward with no payment behind it.
  */
 
@@ -27,7 +28,7 @@ function soldBy(payment) {
     || (payment.payment_type === 'gig_payment' && payment.gig_id ? 'task' : UNKNOWN);
 }
 
-/** The same entries (type, payment_id, metadata), each with its `origin`. A payment that can't be read leaves 'unknown': the history still opens. */
+/** The same entries (type, description, payment_id, metadata), each with its `origin`. A payment that can't be read leaves 'unknown': the history still opens. */
 async function withOrigins(entries) {
   const kept = (entry) => (entry.metadata?.sold_type && entry.metadata.sold_type !== UNKNOWN ? entry.metadata.sold_type : null);
   const ids = [...new Set(entries.filter((entry) => entry.payment_id && !kept(entry)).map((entry) => entry.payment_id))];
@@ -37,7 +38,8 @@ async function withOrigins(entries) {
   const originOf = (entry) => {
     if (kept(entry)) return kept(entry);
     if (entry.payment_id) return sold.get(entry.payment_id) || UNKNOWN;
-    return entry.type === 'tip_income' ? 'tip' : entry.type === 'gig_income' ? UNKNOWN : null;
+    if (entry.type === 'tip_income') return 'tip';
+    return entry.type !== 'gig_income' ? null : entry.description?.startsWith('Invoice') ? 'invoice' : UNKNOWN;
   };
   return entries.map((entry) => ({ ...entry, origin: originOf(entry) }));
 }
