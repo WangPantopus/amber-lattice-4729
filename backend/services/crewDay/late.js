@@ -152,8 +152,11 @@ const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cann
  */
 async function once(day, date, minutes, userId, run, { press = null, near = true } = {}) {
   const said = { date, minutes, ...(press ? { press } : {}) };
-  const { data: same, error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', said).limit(1).maybeSingle() : {};
+  const { data: pressed = [], error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', { press }).limit(10) : {};
   if (unread) throw store.unavailable('late_press', unread);
+  const same = pressed.find(({ data }) => data.date === date && data.minutes === minutes) || null;
+  // A number is for one press: with another length, or for another date, it isn't that press again, and nobody is moved without knowing it.
+  if (!same && pressed.length) throw new CrewDayError(409, 'PRESS_CHANGED', `This was sent before for ${pressed[0].data.minutes} minutes, so nothing was done now. Look at the homes' times, then choose again how late you are.`);
   const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('late_before', error);
   // 60, then 90, then 60 again is a new 60: what the first one asked is over.
