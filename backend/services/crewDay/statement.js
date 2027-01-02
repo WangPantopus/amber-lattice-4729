@@ -60,7 +60,7 @@ function homeOf(b, index, day, share, payments) {
   // Stopped work has no price until one is agreed or support decides.
   if (!paid && b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') return { ...base, state: NO_PRICE, payout: { key: 'none', text: 'Not paid yet', at: null } };
   // In no sum, as if it had never been there, and said on its own line.
-  if (money.notComing(payments)) return { ...base, state: NOT_COMING, net_cents: 0, final: true, not_coming: true, payout: { key: 'none', text: words.NEVER, at: null } };
+  if (paid && money.notComing(payments)) return { ...base, state: NOT_COMING, net_cents: 0, final: true, not_coming: true, payout: { key: 'none', text: words.NEVER, at: null } };
   if (b.status === 'refunded') {
     const total = add(payments, 'amount_total');
     return { ...base, state: 'Refunded', paid_cents: total, refunded_cents: total, fee_cents: 0, card_fee_cents: 0, net_cents: 0, final: true, counted: true, payout: payoutOf(payments, day, b) };
