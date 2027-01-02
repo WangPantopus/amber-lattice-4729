@@ -391,10 +391,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, lead, aft
       const taxCents = tax ? parseDollars(tax) : 0;
       const extra = { ...(depositCents ? { deposit_cents: depositCents } : {}), ...(taxCents ? { tax_cents: taxCents } : {}) };
       const asked = leadId
-        ? api.localRequests.previewQuote(businessId, leadId, { line_items: priced, ...extra }).then((result) => {
-          if (live) shownBasis.current = result.fee_basis;
-          return result;
-        })
+        ? api.localRequests.previewQuote(businessId, leadId, { line_items: priced, ...extra })
         : inviteId
         ? api.dispatch.previewInvite(inviteId, {
           quote_cents: priced.reduce((sum, line) => sum + line.amount_cents * (line.quantity ?? 1), 0) + (taxCents || 0),
@@ -405,6 +402,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, lead, aft
       asked.then((result) => {
         if (!live) return;
         setPreview(result);
+        shownBasis.current = ('fee_basis' in result && result.fee_basis) || null;
         if (result.time_zone) setZone(result.time_zone);
         setPayoutsRefused(false);
         // Allowed again: the role's refusal goes.
@@ -569,7 +567,9 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, lead, aft
     kept.set(keepKey, { draft, pending: pending.current });
     setBusy(true);
     try {
-      const sent = await api.businessQuotes.sendQuote(businessId, { ...body, client_request_id: pending.current.id });
+      const sent = await api.businessQuotes.sendQuote(businessId, {
+        ...body, ...(replacing && shownBasis.current ? { fee_basis: shownBasis.current } : {}), client_request_id: pending.current.id,
+      });
       finished.current = true;
       kept.delete(keepKey);
       setQuoteCard(queryClient, sent.card);
@@ -590,6 +590,7 @@ function QuoteForm({ businessId, customer, replacing, initial, invite, lead, aft
       if (refused.field === 'catalog_item_id') {
         setDraft((now) => ({ ...now, lines: now.lines.map((line) => ({ ...line, serviceId: undefined })) }));
       }
+      if (refused.code === 'QUOTE_TERMS_CHANGED') setPricedAgain((count) => count + 1);
       // Set up payouts is said in its own block, under the deposit (with or without a preview to hand).
       if (refused.code === 'PAYOUTS_NOT_READY') setPayoutsRefused(true);
       else setProblem({ message: refused.message, code: refused.code, field: refused.field === 'deposit_cents' ? 'deposit' : refused.field });

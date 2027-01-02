@@ -358,6 +358,8 @@ async function preview(businessId, body, { basis: given = null } = {}) {
     deposit_error: wrong,
     deposit_choices: choices.map((choice) => ({ ...choice, text: money(choice.cents) })),
     time_zone: zone,
+    // Who brought the customer, as priced here: a changed quote for a task sends it back.
+    fee_basis: basis,
   };
 }
 
@@ -432,9 +434,12 @@ async function send({ businessId, businessName, actorId, body, invited = false, 
   if (replacesId) {
     const old = await businessQuote(businessId, replacesId);
     if (!same(old.customer_user_id, customerId)) throw notFound();
+    // A changed quote for a task stays one. It is charged as its own form showed: if that has changed since, nothing is sent.
+    if (old.source_gig_id) {
+      source = { gigId: old.source_gig_id, basis: await quoteFeeBasis({ businessUserId: businessId, customerUserId: customerId }) };
+      if (body.fee_basis && body.fee_basis !== source.basis) throw fail(409, 'QUOTE_TERMS_CHANGED', 'What you get for this has changed. Check it and send again.');
+    }
     await settlePayments(old);
-    // A changed quote for a task stays one. It is charged as its own form just showed.
-    if (old.source_gig_id) source = { gigId: old.source_gig_id, basis: await quoteFeeBasis({ businessUserId: businessId, customerUserId: customerId }) };
   }
 
   const { data, error } = await supabaseAdmin.rpc('send_business_quote', {

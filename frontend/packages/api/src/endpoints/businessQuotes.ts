@@ -134,6 +134,8 @@ export interface BusinessQuotePreview {
   /** The business's time zone, when the server says it: a time typed in the form is meant there. */
   time_zone?: string | null;
   deposit_choices?: { label: string; cents: number; text: string }[];
+  /** Who brought the customer, as priced here. An older server doesn't say. */
+  fee_basis?: 'pantopus' | 'own';
 }
 
 export const previewQuote = (businessId: string, data: BusinessQuotePreviewInput) =>
@@ -152,6 +154,8 @@ export interface BusinessQuoteDraft extends Omit<BusinessQuotePreviewInput, 'cus
   catalog_item_id?: string | null;
   /** "Change quote": the quote this one replaces. */
   replaces_quote_id?: string | null;
+  /** With it: the `fee_basis` its preview showed. 409 QUOTE_TERMS_CHANGED, and nothing sent, when a task's quote has another by now. */
+  fee_basis?: 'pantopus' | 'own';
 }
 
 export const sendQuote = (businessId: string, data: BusinessQuoteDraft) =>
