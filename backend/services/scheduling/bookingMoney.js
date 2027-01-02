@@ -230,6 +230,16 @@ function canCollect(booking, described) {
   return isOwing(booking, described) && Boolean(booking.invitee_user_id);
 }
 
+/** True when its customer deleted their account (leavingCustomer), so there is nobody to send a link to. One the business typed in
+ * may have no name and no email either: then the bill it had says so. */
+async function customerLeft(booking) {
+  if (booking.created_via !== 'manual') return !booking.invitee_name && !booking.invitee_email;
+  if (!booking.balance_invoice_id) return false;
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('recipient_left_at').eq('id', booking.balance_invoice_id).maybeSingle();
+  if (error) throw error;
+  return Boolean(data?.recipient_left_at);
+}
+
 /**
  * What a pay-link would ask for, when the business can't bill what is left only because its guest has no account: for
  * filling in the form the apps already have. Null when there is nothing to ask for, or this business has no pay-links.
@@ -239,6 +249,7 @@ function canCollect(booking, described) {
  */
 async function payLinkFor(booking, described, serviceName) {
   if (!isOwing(booking, described) || booking.invitee_user_id) return null;
+  if (await customerLeft(booking)) return null;
   const { PAY_LINK_MIN, PAY_LINK_MAX } = payLinks();
   const cents = described.balance_cents;
   if (cents < PAY_LINK_MIN || cents > PAY_LINK_MAX) return null;

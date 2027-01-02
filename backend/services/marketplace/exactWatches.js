@@ -214,13 +214,13 @@ const ALREADY = {
 };
 
 /**
- * Starts a watch on one exact item, or starts the one there is again.
+ * What a watch on one exact item would be, and how things stand now. Nothing is started or written.
  * @param {{ userId: string, itemId: string, optionIds?: string[], locationId?: string|null, wish: 'stock'|'price'|'pickup', cents?: number,
  *   day?: string, days?: number }} asked
- * @returns {Promise<{ watch: object, updated: boolean }>}
- * @throws {status: 400, code} WATCH_MET when it is so already, WATCH_LIMIT when ten run, WATCH_ITEM, WATCH_DAY
+ * @returns {Promise<{ item: object, exact: object, until: string|undefined, price_cents: number, now: object }>} `price_cents`: the item with its options
+ * @throws {status: 400, code} WATCH_MET when it is so already, WATCH_ITEM, WATCH_DAY
  */
-async function startItem({ userId, itemId, optionIds = [], locationId = null, wish, cents, day, days }) {
+async function readItem({ userId, itemId, optionIds = [], locationId = null, wish, cents, day }) {
   const { data: item, error } = await supabaseAdmin.from('BusinessCatalogItem').select(ITEM_COLUMNS).eq('id', itemId).maybeSingle();
   if (error) throw new Error(`Failed to read the item: ${error.message}`);
   if (!item || item.status !== 'active' || item.is_orderable !== true) throw refused("This item can't be ordered here any more.", 'WATCH_ITEM');
@@ -232,7 +232,7 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
       throw err;
     }
   };
-  const { selected } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds, { soldOutToo: true }));
+  const { selected, cents: optionCents } = await answer(async () => require('../businessCommerce/pricing').chosenOptions(item, optionIds, { soldOutToo: true }));
   const place = await answer(() => orders().pickupSlots(item.business_user_id, { locationId, itemIds: item.details?.batch ? [item.id] : [] }));
   const zone = place.timezone || DEFAULT_ZONE;
   if (wish === 'pickup' && !place.scheduled_pickup_enabled) throw refused("This shop doesn't take orders for a later time.", 'WATCH_DAY');
@@ -247,7 +247,17 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
   const now = await look(userId, exact);
   if (now.no) throw refused(now.no, 'WATCH_ITEM');
   if (now.met) throw refused(ALREADY[wish](now), 'WATCH_MET');
+  return { item, exact, until, price_cents: item.price_cents + optionCents, now };
+}
 
+/**
+ * Starts a watch on one exact item, or starts the one there is again. `days`: for how long.
+ * @returns {Promise<{ watch: object, updated: boolean }>}
+ * @throws what readItem throws, and WATCH_LIMIT when ten run
+ */
+async function startItem({ days, ...asked }) {
+  const { item, exact, until } = await readItem(asked);
+  const { userId, wish } = asked;
   const { watch, updated, full, gone } = await start({
     user_id: userId, query: item.name.slice(0, 200),
     // A pickup watch ends with its day, however far off that is.
@@ -258,4 +268,4 @@ async function startItem({ userId, itemId, optionIds = [], locationId = null, wi
   return { watch, updated };
 }
 
-module.exports = { WISHES, itemLink, factsOf, look, goOn, tell, startItem };
+module.exports = { WISHES, itemLink, factsOf, look, goOn, tell, readItem, startItem };

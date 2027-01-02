@@ -477,11 +477,14 @@ async function businessRows(all, { opensHouses = false } = {}) {
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;
+    delete out.recipient_left_at;
     // Someone paying right now without an account is the business's to see only once they have paid.
     if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
     else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
+    // Whom it was for is gone: still the business's bill, and it is never told why.
+    if (inv.recipient_left_at) Object.assign(out, { recipient: { id: null, name: 'A customer' }, unpayable: true });
     // Who paid it says more than the address it was made for.
     if (out.recipient && payLinks.isAddress(inv.customer_label)) out.customer_label = null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
@@ -499,8 +502,8 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
     let query = supabaseAdmin.from('BusinessInvoice')
       .select('*', { count: 'exact' })
       .eq('business_user_id', businessId)
-      // Checks at a plan (B5) are on the plan's guest list, not here.
-      .is('plan_post_id', null)
+      // Checks at a plan (B5) are on the plan's guest list, not here, unless their guest left and isn't on it any more.
+      .or('plan_post_id.is.null,recipient_left_at.not.is.null')
       .or(NOT_AN_UNPAID_COUNTER_ROW)
       .or(NOT_AN_UNPAID_DEPOSIT)
       .or(NOT_AN_UNCHARGED_VISIT)
@@ -551,9 +554,9 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, samePress, forgetP
     if (req.body?.status !== 'void') return res.status(400).json({ error: 'Only voiding is supported via PATCH', code: 'INVALID_STATUS' });
     if (!UUID.test(String(invoiceId))) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
 
-    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part')
+    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part, recipient_left_at')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
-    if (fetchErr || !invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (fetchErr || !invoice || (invoice.plan_post_id && !invoice.recipient_left_at)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.status === 'paid') return res.status(400).json({ error: 'Cannot void a paid invoice', code: 'ALREADY_PAID' });
     if (invoice.status === 'void') return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
     // A quote's deposit goes with its quote, never alone: an open quote would be left with nothing to accept it by.
