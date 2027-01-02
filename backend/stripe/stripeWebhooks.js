@@ -142,11 +142,11 @@ router.post('/', async (req, res) => {
         break;
 
       case 'account.application.authorized':
-        await handleAccountAuthorized(event.data.object);
+        await handleAccountAuthorized(event.account);
         break;
 
       case 'account.application.deauthorized':
-        await handleAccountDeauthorized(event.data.object);
+        await handleAccountDeauthorized(event.account);
         break;
 
       // ============ SETUP INTENT EVENTS ============
@@ -546,24 +546,32 @@ async function handleAccountUpdated(account) {
   }
 }
 
-async function handleAccountAuthorized(application) {
-  logger.info('Account authorized', { accountId: application.account });
+// For both, the event's object is the application. Whose account it is stands on the event itself (`event.account`).
+async function handleAccountAuthorized(accountId) {
+  if (!accountId) { logger.error('Account authorized, and Stripe named no account'); return; }
+  logger.info('Account authorized', { accountId });
 }
 
-async function handleAccountDeauthorized(application) {
-  logger.info('Account deauthorized', { accountId: application.account });
+/** They disconnected from us, or closed their account at Stripe: nothing can be paid out to it any more. What they are owed waits in their wallet. */
+async function handleAccountDeauthorized(accountId) {
+  if (!accountId) { logger.error('Account deauthorized, and Stripe named no account: nothing was changed'); return; }
+  logger.info('Account deauthorized', { accountId });
 
-  assertSupabaseOk(await supabaseAdmin
+  const { data: known, error } = await supabaseAdmin
     .from('StripeAccount')
     .update({
       charges_enabled: false,
       payouts_enabled: false,
+      card_payments_enabled: false,
+      transfers_enabled: false,
       onboarding_completed: false,
       updated_at: new Date().toISOString(),
     })
-    .eq('stripe_account_id', application.account), 'Connect account deauthorization record failed', {
-    accountId: application.account,
-  });
+    .eq('stripe_account_id', accountId)
+    .select('id');
+  assertSupabaseOk({ error }, 'Connect account deauthorization record failed', { accountId });
+  // No error: Stripe would send it again for days, and there is nothing of ours to change.
+  if (!known?.length) logger.warn('Account deauthorized that we don\'t know', { accountId });
 }
 
 // ============================================================
