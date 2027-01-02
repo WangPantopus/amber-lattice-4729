@@ -20,10 +20,25 @@ data class AIConversationDto(
     @Json(name = "updated_at") val updatedAt: String? = null,
 )
 
+/** `GET /api/ai/health`: what this server can do for the assistant. */
+@JsonClass(generateAdapter = true)
+data class AIHealthResponse(
+    /** It keeps what is asked inside a business apart. */
+    @Json(name = "business_ask") val businessAsk: Int? = null,
+)
+
 /** `GET /api/ai/conversations` envelope. */
 @JsonClass(generateAdapter = true)
 data class AIConversationsResponse(
     val conversations: List<AIConversationDto>,
+    /** The business these were asked inside; null for the person's own. */
+    val business: AIAskedBusinessDto? = null,
+)
+
+/** The business an answer of the assistant is for, as the server says it. */
+@JsonClass(generateAdapter = true)
+data class AIAskedBusinessDto(
+    val id: String,
 )
 
 /**
@@ -36,6 +51,8 @@ data class AIConversationMessagesResponse(
     val conversationId: String,
     val title: String? = null,
     val messages: List<AIConversationMessageDto> = emptyList(),
+    /** The business it was begun in; null for the person's own. */
+    val business: AIAskedBusinessDto? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -45,11 +45,14 @@ function distanceOf(metres) {
 
 const refOf = (row) => ({ id: row.business_user_id, name: row.name || row.username, username: row.username, avatar_url: row.profile_picture_url || null });
 
-/** Published businesses with a place within `miles` of the point, nearest first as the database lists them. */
-async function nearby({ lat, lon }, miles, limit = NEARBY_READ) {
+/**
+ * Published businesses with a place within `miles` of the point, nearest first as the database lists them, each by its nearest
+ * place. `mainOnly`: by their main place alone, so that those with only a branch here use up none of `limit`.
+ */
+async function nearby({ lat, lon }, miles, limit = NEARBY_READ, { mainOnly = false } = {}) {
   const { data, error } = await supabaseAdmin.rpc('find_businesses_nearby', {
     p_center_lat: lat, p_center_lon: lon, p_radius_meters: Math.round(miles * MILE), p_viewer_home_id: null,
-    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null,
+    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null, ...(mainOnly ? { p_main_only: true } : {}),
   });
   if (error) {
     logger.warn('dispatch.candidates_unread', { error: error.message });

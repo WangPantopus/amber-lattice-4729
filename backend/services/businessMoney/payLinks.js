@@ -23,6 +23,7 @@ const logger = require('../../utils/logger');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const shared = require('./shared');
 const invoicePayments = require('./invoicePayments');
+const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
@@ -342,13 +343,26 @@ async function emailHeld(email, businessId) {
 }
 
 /**
+ * Who a link is for, as the business wrote it, else the address that was typed for it. It stays when the email didn't go, so a link that was ever made
+ * for one person never reads as one for everybody (moments/businessMoments.js madeForSomeone). Only the business sees it.
+ */
+const labelOf = (name, typed = null) => String(name || '').trim().slice(0, 120) || (typed ? String(typed).slice(0, 120) : null);
+/** The label is an address, not a name somebody gave: another address takes its place. */
+const isAddress = (label) => /^[^\s@]+@[^\s@]+$/.test(label || '');
+
+/**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
- * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ * @param {{ id: string, bookingId: string, guestName?: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
+ * @param {string} [orderId]  the link asks for a shop order that is paid at pickup (orderPayment.js): the order says what, and a second ask answers the same link
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
-  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null }) {
+  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null, orderId = null }) {
+  const order = orderId ? await orderPayment.billOf({ businessId, orderId }) : null;
+  const existingLink = order && await orderPayment.byLink(orderId);
+  if (existingLink) return sendAgain(existingLink, recipientEmail);
+  if (order) ({ line_items: lineItems, tax_cents: taxCents, memo } = order);
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount_cents * (item.quantity || 1), 0);
   const total = subtotal + taxCents;
   if (total < PAY_LINK_MIN || total > PAY_LINK_MAX) {
@@ -363,12 +377,14 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     .digest('hex').slice(0, 32) : null;
   const itemsKey = (items) => JSON.stringify((items || []).map((item) => [item.description, item.amount_cents, item.quantity || 1]));
   const sameRequest = (row) => itemsKey(row.line_items) === itemsKey(lineItems) && (row.tax_cents || 0) === taxCents
-    && Boolean(row.tips_on) === Boolean(tipsOn) && (row.recipient_email || null) === email && (row.memo || null) === (memo || null);
+    && Boolean(row.tips_on) === Boolean(tipsOn) && (row.memo || null) === (memo || null)
+    // Without an address: nothing was emailed yet, or it didn't go. Asked with one, it goes there now (sendAgain).
+    && (!row.recipient_email || row.recipient_email === email);
   if (id && !bill) {
     const { data: existing } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
     if (existing) {
       if (!sameRequest(existing)) throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
-      return { invoice: existing, email: { sent: Boolean(existing.recipient_email), repeated: true } };
+      return sendAgain(existing, recipientEmail);
     }
   }
   const depositBasis = bill && shared.bookingBillBasis(bill);
@@ -394,15 +410,20 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     status: 'sent',
     due_date: dueDate || null,
     memo: memo || null,
-    customer_label: customerLabel ? String(customerLabel).slice(0, 120) : null,
-    recipient_email: email,
+    customer_label: labelOf(customerLabel, email || bill?.guestName),
+    // The address it went to, or is going to now.
+    recipient_email: held ? null : email,
     pay_link_token: newToken(),
     way_in: 'pay_link',
     started_by: 'business',
+    ...(order ? { business_order_id: order.business_order_id } : {}),
   };
   const { data: invoice, error } = await (id
     ? supabaseAdmin.from('BusinessInvoice').upsert({ ...row, id }, { onConflict: 'id', ignoreDuplicates: true })
     : supabaseAdmin.from('BusinessInvoice').insert(row)).select().maybeSingle();
+  // Asked twice at once for one order: the other one made the link.
+  const other = order && error?.code === '23505' ? await orderPayment.byLink(orderId) : null;
+  if (other) return sendAgain(other, recipientEmail);
   if (error) throw new Error(`Failed to make the payment link: ${error.message}`);
   if (!invoice) {
     const { data: raced } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
@@ -411,7 +432,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
       return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
     }
     if (bill) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    if (raced && sameRequest(raced)) return { invoice: raced, email: { sent: Boolean(raced.recipient_email), repeated: true } };
+    if (raced && sameRequest(raced)) return sendAgain(raced, recipientEmail);
     throw fail(409, 'PAY_LINK_REQUEST_REUSED', 'This request was already used for a different payment link.');
   }
   if (bill) {
@@ -422,17 +443,58 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
       throw err;
     }
   }
-  let emailResult = { sent: false };
-  if (email) {
-    if (held) {
-      emailResult = { sent: false, reason: held, text: held === 'opted_out'
-        ? 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.'
-        : 'Not emailed: that address has had enough payment requests today. Share the link another way.' };
-    } else {
-      emailResult = await sendPayLinkEmail(invoice);
+  if (!email) return { invoice, email: { sent: false } };
+  if (held) return { invoice, email: { sent: false, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
+  return firstEmail(invoice);
+}
+
+const UNPAID_LINK = ['sent', 'viewed', 'overdue'];
+const NOT_EMAILED = {
+  opted_out: 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.',
+  sent_elsewhere: 'Not emailed: this link already went to another address. Share the link another way.',
+  limit: 'Not emailed: that address has had enough payment requests today. Share the link another way.',
+};
+
+/**
+ * Emails a link to the address that was just put on it. When it didn't go, the address is taken off again, so that the next press tries it, or
+ * another address. Until then nobody else sends this link: sendAgain takes only one without an address.
+ */
+async function firstEmail(invoice) {
+  const email = await sendPayLinkEmail(invoice);
+  if (email.sent) return { invoice, email };
+  const { data: was, error } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: null })
+    .eq('id', invoice.id).eq('recipient_email', invoice.recipient_email).select().maybeSingle();
+  if (error) logger.warn('payLinks.address_kept', { invoiceId: invoice.id, error: error.message });
+  return { invoice: was || invoice, email };
+}
+
+/**
+ * A link that is there already, asked for again. With an address, one that went nowhere yet is sent there now, once however often it is
+ * asked. It goes to one address only, so that asking again never mails people anew. Answers as createPayLink.
+ */
+async function sendAgain(invoice, typed) {
+  const email = typed ? String(typed).trim().toLowerCase() : null;
+  if (!email || email === invoice.recipient_email) return { invoice, email: { sent: Boolean(invoice.recipient_email), repeated: true } };
+  const held = invoice.recipient_email ? 'sent_elsewhere' : await emailHeld(email, invoice.business_user_id);
+  if (held) {
+    if (!invoice.customer_label) {
+      const { error } = await supabaseAdmin.from('BusinessInvoice').update({ customer_label: labelOf(null, email) }).eq('id', invoice.id).is('customer_label', null);
+      if (error) throw new Error(`Failed to save who the link is for: ${error.message}`);
     }
+    return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
   }
-  return { invoice, email: emailResult };
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice')
+    .update({ recipient_email: email, ...(!invoice.customer_label || isAddress(invoice.customer_label) ? { customer_label: labelOf(null, email) } : {}) }).eq('id', invoice.id)
+    .in('status', UNPAID_LINK).is('recipient_email', null).select().maybeSingle();
+  if (error) throw new Error(`Failed to save the link's address: ${error.message}`);
+  if (!data) {
+    const now = (invoice.business_order_id ? await orderPayment.byLink(invoice.business_order_id)
+      : (await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', invoice.id).maybeSingle()).data) || invoice;
+    // Another press was first, and whether its e-mail goes isn't known yet; or the link asks for nothing any more.
+    return { invoice: now, email: { sent: false, repeated: true, ...(UNPAID_LINK.includes(now.status) ? { reason: 'sending', text: 'This link is being emailed right now.' } : {}) } };
+  }
+  const made = await firstEmail(data);
+  return { ...made, email: { ...made.email, repeated: true } };
 }
 
 async function sendPayLinkEmail(invoice, { isReminder = false } = {}) {
@@ -554,15 +616,23 @@ async function counterPage(username, viewer = null) {
   return out;
 }
 
-/** The counter's quote for an amount the customer typed (nothing saved): the server's lines and tip choices. */
-async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null }) {
+/** The bill of the customer's own order, if they pay one (orderPayment.js); what they were shown has to be its total. */
+async function orderBill(businessId, orderId, customerId, amount) {
+  const order = await orderPayment.billOf({ businessId, orderId, customerId });
+  if (order.total_cents !== amount) throw fail(409, 'ORDER_TOTAL', `This order is ${shared.money(order.total_cents)}. Check it and pay again.`);
+  return order;
+}
+
+/** The counter's quote for an amount the customer typed, or for their order (nothing saved): the server's lines and tip choices. */
+async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null, orderId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
-  const draft = { subtotal_cents: amount, tax_cents: 0, discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
+  const order = orderId && await orderBill(businessId, orderId, viewerId, amount);
+  const draft = { subtotal_cents: amount, tax_cents: 0, ...(order || {}), discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
   // A mail coupon the customer brought (Wave E): priced as the payment will be, nothing held yet.
   const coupon = offerRedemptionId && viewerId ? await invoicePayments.couponFor({
-    ...draft, business_user_id: businessId, way_in: 'counter_qr', line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }],
+    line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }], ...draft, business_user_id: businessId, way_in: 'counter_qr',
   }, viewerId, offerRedemptionId) : null;
   const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(draft, coupon), tipCents);
   return invoicePayments.quote(draft, business.name, { tipCents: tip, coupon });
@@ -590,6 +660,7 @@ async function payOwnRow(row, viewer, { reused = () => false, corrected = {}, ..
       way_in: 'counter_qr',
       started_by: 'customer',
     }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+    if (error?.code === '23505' && row.business_order_id) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This order is being paid right now. Check back in a moment.');
     if (error) throw new Error(`Failed to start the counter payment: ${error.message}`);
     invoice = data || await read();
   }
@@ -608,17 +679,19 @@ async function payOwnRow(row, viewer, { reused = () => false, corrected = {}, ..
 
 /**
  * A customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the payment sheet.
- * A retry with the same client_request_id answers the same invoice.
+ * A retry with the same client_request_id answers the same invoice; for an order of theirs (`orderId`), every try does.
  */
-async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
+async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null, orderId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   const { isBlocked } = require('../blockService');
   if (viewer.id && await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
-  const note = memo ? String(memo).trim().slice(0, 60) : '';
-  const id = crypto.createHash('sha256')
+  const order = orderId && await orderBill(businessId, orderId, viewer.id, amount);
+  const begun = order && await orderPayment.atCounter(orderId, viewer.id);
+  const note = order ? order.memo : memo ? String(memo).trim().slice(0, 60) : '';
+  const id = begun ? begun.id : crypto.createHash('sha256')
     .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${viewer.guest ? `guest-${viewer.guest.ref}` : String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32);
   return payOwnRow({
@@ -632,13 +705,14 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
     fee_basis: 'own',
     total_cents: amount,
     memo: note || null,
+    ...(order || {}),
   }, viewer, {
-    tipCents, expectedTotalCents, offerRedemptionId, reused: (invoice) => invoice.subtotal_cents !== amount || (invoice.memo || '') !== note,
+    tipCents, expectedTotalCents, offerRedemptionId, reused: (invoice) => invoice.subtotal_cents + (invoice.tax_cents || 0) !== amount || (invoice.memo || '') !== note || (invoice.business_order_id || null) !== (orderId || null),
   });
 }
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES, takesPayments,
-  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendPayLinkEmail, stopEmails,
+  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendAgain, isAddress, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, countersOpen, counterQuote, startCounter, payOwnRow, businessByUsername, emailHeld,
 };

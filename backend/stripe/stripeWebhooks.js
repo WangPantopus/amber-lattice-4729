@@ -30,6 +30,7 @@ const walletSettlement = require('../services/walletSettlementService');
 const { paymentSubject } = require('../services/paymentSubject');
 const { capturedFeeCents } = require('./gigPaymentProof');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
+const shapes = require('./subscriptionShapes');
 const {
   getAudienceIdentityById,
   getOrCreateAudienceIdentityForUser,
@@ -325,6 +326,9 @@ router.post('/', async (req, res) => {
       default:
         logger.info('Unhandled webhook event type', { type: event.type });
     }
+    // Money at Stripe that no payment of ours knows goes on the staff's list, and leaves it once Stripe lets it go. Neither throws.
+    if (['payment_intent.succeeded', 'payment_intent.amount_capturable_updated'].includes(event.type)) await require('../services/moneyCases').noteUnknown(event.data.object);
+    if (event.type === 'payment_intent.canceled') await require('../services/moneyCases').noteGone(event.data.object);
 
     // Mark event as processed and release the concurrency lease
     const { error: processedError } = await supabaseAdmin
@@ -1123,6 +1127,8 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // The bank said yes only after the checkout was closed.
+  if (!payment && paymentIntent.metadata?.acceptance_attempt_id) return require('../services/gigPaymentAcceptance').turnedUp(paymentIntent);
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
@@ -2204,6 +2210,12 @@ function tsToIso(ts) {
   return new Date(ts * 1000).toISOString();
 }
 
+// A membership's dates for a period of Stripe's; none when it isn't known, so
+// that what is stored stays.
+function periodColumns(period) {
+  return period ? { current_period_start: tsToIso(period.start), current_period_end: tsToIso(period.end) } : {};
+}
+
 function stripeAccountOpts(stripeAccountId) {
   return stripeAccountId ? { stripeAccount: stripeAccountId } : {};
 }
@@ -2521,8 +2533,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     status: mapSubscriptionStatus(subscription.status),
     stripe_customer_id: subscription.customer || null,
     stripe_subscription_id: subscription.id,
-    current_period_start: tsToIso(subscription.current_period_start),
-    current_period_end: tsToIso(subscription.current_period_end),
+    ...periodColumns(shapes.periodOf(subscription)),
     cancel_at_period_end: !!subscription.cancel_at_period_end,
     trial_end: tsToIso(subscription.trial_end),
     updated_at: new Date().toISOString(),
@@ -2614,8 +2625,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
     cancel_at_period_end: !!subscription.cancel_at_period_end,
-    current_period_start: tsToIso(subscription.current_period_start),
-    current_period_end: tsToIso(subscription.current_period_end),
+    ...periodColumns(shapes.periodOf(subscription)),
     updated_at: new Date().toISOString(),
   };
   if (subscription.canceled_at) {
@@ -2683,9 +2693,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
-  const periodEndIso = subscription.current_period_end
-    ? tsToIso(subscription.current_period_end)
-    : null;
+  const periodEndIso = tsToIso(shapes.periodOf(subscription)?.end);
   const deletedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
@@ -2738,15 +2746,16 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
 // usage-counting query (P1.5 / P1.11 / P1.12) returns 0 used in the
 // new period without deleting any rows. Audience-profile §7.3 step 1.
 async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
-  if (!invoice?.subscription) return;
+  const subscriptionId = shapes.subscriptionOf(invoice);
+  if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id')
-    .eq('stripe_subscription_id', invoice.subscription)
+    .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
     invoiceId: invoice.id,
-    subscriptionId: invoice.subscription,
+    subscriptionId,
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
@@ -2754,7 +2763,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.
   if (await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
-    await cancelPersonaSubscription(invoice.subscription, stripeAccountId, membership.persona_id);
+    await cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id);
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
@@ -2764,8 +2773,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
     .update({
-      current_period_start: tsToIso(invoice.period_start),
-      current_period_end: tsToIso(invoice.period_end),
+      ...periodColumns(shapes.periodPaid(invoice)),
       status: 'active',
       updated_at: new Date().toISOString(),
     })
@@ -2781,15 +2789,16 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
 // §7.3: capabilities still work for a few days while Stripe retries;
 // after retry exhaustion subscription.deleted fires.
 async function handlePersonaInvoicePaymentFailed(invoice) {
-  if (!invoice?.subscription) return;
+  const subscriptionId = shapes.subscriptionOf(invoice);
+  if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id, fan_handle')
-    .eq('stripe_subscription_id', invoice.subscription)
+    .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_payment_failed.lookup_error', {
     invoiceId: invoice.id,
-    subscriptionId: invoice.subscription,
+    subscriptionId,
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
@@ -2811,7 +2820,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   // can fire this multiple times. Flagged as a follow-up in
   // docs/email-firewall-audit-2026-05-08.md §6.
   const ctx = await resolvePersonaEmailContext({
-    subscriptionId: invoice.subscription,
+    subscriptionId,
     personaId: membership.persona_id,
     fanUserId: membership.user_id,
     tierId: membership.tier_id,
@@ -2822,37 +2831,45 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
       toEmail: ctx.toEmail,
       fanHandle: ctx.fanHandle,
       personaDisplayName: ctx.personaDisplayName,
-    }, { subscriptionId: invoice.subscription, personaId: membership.persona_id });
+    }, { subscriptionId, personaId: membership.persona_id });
+  }
+}
+
+// The membership's subscription behind a charge an event names, or null. No
+// answer from Stripe throws, so that the event comes again; what Stripe doesn't
+// know is logged and passed over. The platform's own charges aren't looked up.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata) {
+  if (!stripeAccountId) return null;
+  const opts = stripeAccountOpts(stripeAccountId);
+  try {
+    return await shapes.subscriptionOfCharge(stripe,
+      typeof charge === 'string' ? await stripe.charges.retrieve(charge, opts) : charge, opts);
+  } catch (err) {
+    logger.warn(operation, { ...metadata, error: err.message });
+    if (err?.code === 'resource_missing') return null;
+    throw err;
   }
 }
 
 // charge.refunded — co-called from the existing case branch. The
 // branch chases charge → invoice → subscription to find a persona
 // membership; if none, this is a gig/marketplace refund and we leave
-// it to the existing handler.
+// it to the existing handler. Only a charge given back whole ends the
+// membership, and only one of the running period: after a part (unused days for
+// a missed reply) the fan keeps the access they paid for, and the subscription
+// says when it ends.
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
-  if (!charge?.refunds?.data?.length) return;
-  if (!charge.invoice) return;
-  let invoice = null;
-  let subscription = null;
-  try {
-    invoice = await stripe.invoices.retrieve(charge.invoice, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.charge_refunded.invoice_lookup_failed', {
-      chargeId: charge.id, error: err.message,
-    });
-    return;
-  }
-  if (!invoice?.subscription) return;
-  try {
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.charge_refunded.subscription_lookup_failed', {
-      chargeId: charge.id, error: err.message,
-    });
-    return;
-  }
+  if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
+  const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
+    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
   if (!subscription?.metadata?.persona_id) return;
+  // An earlier month given back whole leaves this one, which is paid for. (The
+  // first payment may be a little older than the period it begins.)
+  const period = shapes.periodOf(subscription);
+  if (period && charge.created < period.start - 60 * 60) {
+    logger.info('persona.charge_refunded.earlier_period', { chargeId: charge.id, subscriptionId: subscription.id });
+    return;
+  }
 
   const refundedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
@@ -2875,6 +2892,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     return;
   }
 
+  // Stripe would go on billing, and the next paid invoice would make the
+  // membership active again. A failure throws, so the event comes again:
+  // unlike after a chargeback, no block catches it later.
+  if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id);
+  }
+
   logger.info('persona.charge_refunded', {
     chargeId: charge.id, subscriptionId: subscription.id,
   });
@@ -2891,10 +2915,7 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
   let subscription = null;
   try {
     const charge = await stripe.charges.retrieve(chargeId, opts);
-    if (!charge?.invoice) return;
-    const invoice = await stripe.invoices.retrieve(charge.invoice, opts);
-    if (!invoice?.subscription) return;
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, opts);
+    subscription = await shapes.subscriptionOfCharge(stripe, charge, opts);
   } catch (err) {
     logger.error('persona.refund_failed.lookup_failed', { refundId: refund.id, chargeId, error: err.message });
     return;
@@ -2919,35 +2940,8 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
 // refunds: charge → invoice → subscription.
 async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null) {
   if (!dispute?.charge) return;
-  let charge = null;
-  let invoice = null;
-  let subscription = null;
-  try {
-    charge = await stripe.charges.retrieve(dispute.charge, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.charge_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
-  if (!charge?.invoice) return;
-  try {
-    invoice = await stripe.invoices.retrieve(charge.invoice, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.invoice_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
-  if (!invoice?.subscription) return;
-  try {
-    subscription = await stripe.subscriptions.retrieve(invoice.subscription, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.subscription_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
+  const subscription = await subscriptionOfEventCharge(dispute.charge, stripeAccountId,
+    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id });
   let personaId = subscription?.metadata?.persona_id;
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
@@ -3057,6 +3051,7 @@ module.exports.personaWebhookHandlers = {
   handlePersonaInvoicePaid,
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,
+  handlePersonaRefundFailed,
   handlePersonaChargeDisputeCreated,
   mapSubscriptionStatus,
 };

@@ -61,14 +61,17 @@ const DEFINITE_TRANSFER_FAILURES = new Set([
   'StripePermissionError',
   'StripeAuthenticationError',
 ]);
+// Our key wasn't let in. That refuses this request, and says nothing about an earlier one under the same key.
+const NOT_LET_IN = new Set(['StripePermissionError', 'StripeAuthenticationError']);
 
 /**
  * Settle a withdrawal whose transfer call failed. A request with the same key may have completed
  * the transfer meanwhile: then the withdrawal is paid out. A refusal for good reverses the debit
- * (the reversal credit has its own key, so it credits once). Anything else keeps the debit: the
+ * (the reversal credit has its own key, so it credits once). `repeated`: an earlier request went out
+ * under this key, and its outcome isn't known. Anything else keeps the debit: the
  * outcome is unknown, and the next request with this key settles it (503, the client keeps the key).
  */
-async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey }) {
+async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey, repeated = false }) {
   const { data: current, error: readErr } = await supabaseAdmin
     .from('WalletTransaction')
     .select('*')
@@ -80,7 +83,7 @@ async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotency
   }
   if (current?.stripe_transfer_id) return current;
   if (current?.status === 'reversed') throw withdrawalError('WITHDRAWAL_NOT_COMPLETED', WITHDRAWAL_NOT_COMPLETED);
-  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr)) {
+  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr) || (repeated && NOT_LET_IN.has(stripeErr.type))) {
     logger.error('withdrawal transfer outcome unknown', {
       userId, amount, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr?.message,
     });
@@ -181,7 +184,7 @@ async function settleRepeatedWithdrawal(tx, { userId, amount, stripe, stripeAcco
     return { ...tx, stripe_transfer_id: transfer.id };
   } catch (stripeErr) {
     logger.warn('Repeated withdrawal request could not settle yet', { userId, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr.message });
-    return settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey });
+    return settleFailedTransfer(tx, stripeErr, { userId, amount, idempotencyKey, repeated: true });
   }
 }
 
@@ -633,18 +636,22 @@ class WalletService {
 
     // Money the payer's bank is disputing stays in the wallet until the dispute is settled. The debit below checks it
     // again under the wallet's lock, so withdrawals made at once can't each take it.
+    // Mail rewards that wait for a tax ID stay there the same way; everything else can leave.
     const hold = await this.getDisputeHold(userId);
-    if (hold.cents > 0) {
+    const rewards = await require('./campaignMoney/earn').rewardHold(userId, { fresh: true });
+    const keptCents = hold.cents + rewards.cents;
+    const onHold = (availableCents) => (hold.cents > 0
+      ? Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, waitingCents: rewards.cents, availableCents })
+      : Object.assign(new Error('Mail rewards wait for a tax ID'), { code: 'TAX_INFO_REQUIRED', waitingCents: rewards.cents, availableCents }));
+    if (keptCents > 0) {
       const wallet = await this.getWallet(userId);
-      const availableCents = Math.max(0, Number(wallet?.balance || 0) - hold.cents);
+      const availableCents = Math.max(0, Number(wallet?.balance || 0) - keptCents);
       if (amount > availableCents) {
         // The same key sent again while its first request was debiting: that debit is why less is free now. Its
         // answer is that first withdrawal (the lookup above ran before the row was there).
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
-        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
-          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents,
-        });
+        throw onHold(availableCents);
       }
     }
 
@@ -658,8 +665,8 @@ class WalletService {
       p_idempotency_key: idempotencyKey,
       p_metadata: { stripe_account_id: stripeAccount.stripe_account_id, request_nonce: requestNonce },
       // With a hold, the wallet_debit that keeps it in the wallet (20261210040000); it takes every parameter.
-      ...(hold.cents > 0 ? {
-        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: hold.cents,
+      ...(keptCents > 0 ? {
+        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: keptCents,
       } : {}),
     });
 
@@ -676,9 +683,7 @@ class WalletService {
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
-        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
-          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents: Number.isFinite(available) ? Math.max(available, 0) : 0,
-        });
+        throw onHold(Number.isFinite(available) ? Math.max(available, 0) : 0);
       }
       logger.error('Failed to debit wallet for withdrawal', { userId, amount, error: error.message });
       throw new Error(error.message || 'Insufficient balance');
@@ -739,6 +744,11 @@ class WalletService {
   /** See settleUnsettledWithdrawals above: withdrawals with no transfer recorded are sent, recorded or given back. */
   settleUnsettledWithdrawals(options) {
     return settleUnsettledWithdrawals(options);
+  }
+
+  /** See above: reads Stripe's list, and changes nothing. */
+  findWithdrawalTransfer(stripe, tx, accountId) {
+    return findWithdrawalTransfer(stripe, tx, accountId);
   }
 
   /** See recordWithdrawalTransfer above: Stripe's transfer.created for a wallet withdrawal. */

@@ -99,6 +99,23 @@ async function transition(dispatchId, from, to, patch) {
   throw refusalOf(data, dispatchId);
 }
 
+/** Why a requester calls their own request off, by choice (the words tasks use). Kept for them, and never told to who was asked. */
+const CANCEL_REASONS = ['changed_plans', 'found_someone_else', 'too_expensive', 'other'];
+
+/** `transition` to `cancelled`, with the requester's reason when they gave one: both are written, or neither. */
+async function cancelAs(dispatchId, from, patch, reason = null) {
+  if (!reason) return transition(dispatchId, from, 'cancelled', patch);
+  const { data, error } = await supabaseAdmin.rpc('cancel_dispatch_with_reason', {
+    p_dispatch_id: dispatchId, p_from_statuses: from, p_patch: patch, p_reason: reason,
+  });
+  if (error) {
+    logger.error('dispatch.transition_failed', { dispatchId, to: 'cancelled', error: error.message, code: error.code });
+    throw unavailable();
+  }
+  if (data?.ok) return data;
+  throw refusalOf(data, dispatchId);
+}
+
 // What a run of the clock looks at, page by page, so that rows which can't be helped never hide the ones behind them. The most
 // is far above real use.
 const EVERY_PAGE = 200;
@@ -187,6 +204,6 @@ function refusalOf(answer, dispatchId) {
 }
 
 module.exports = {
-  ACTIVE, CLOSED, OPEN_FOR_QUOTES, WORKING,
-  readDispatch, readInvite, invitesOf, inviteFor, page, everyRow, transition, refusalOf, inTurns,
+  ACTIVE, CLOSED, OPEN_FOR_QUOTES, WORKING, CANCEL_REASONS,
+  readDispatch, readInvite, invitesOf, inviteFor, page, everyRow, transition, cancelAs, refusalOf, inTurns,
 };

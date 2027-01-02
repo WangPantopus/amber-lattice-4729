@@ -30,13 +30,15 @@ function withWord(proposal, id, word) {
   if (late.some((one) => one.invoice_id === id)) return { ...proposal, late_holds: late.map((one) => (one.invoice_id === id ? { ...one, ...word } : one)) };
   return { ...proposal, letting_go: { ...mark, said: { ...mark.said, [id]: { ...mark.said?.[id], ...word } } } };
 }
+/** What stays on the visit of a hold that is over: its bank had taken the money of one of `over`, and nothing of it is left there, so all of it went back. */
+const backOf = (over) => (over.some((one) => one.taken_cents) ? { gave_back: { at: new Date().toISOString() } } : {});
 /** The same `proposal` without those of `ended`, and itself where that changes nothing. `first`: the mark's own may go too, and the next one takes its place. */
 function without(proposal, ended, { first = false } = {}) {
   const { late_holds: late = [], ...rest } = proposal;
   const left = late.filter((one) => !ended.has(one.invoice_id));
   const next = first && ended.has(rest.letting_go.invoice_id) && !rest.letting_go.also?.length && left.length ? left.shift() : null;
   if (!next && left.length === late.length) return proposal;
-  return { ...rest, ...(next ? { letting_go: { ...next, lost: true } } : {}), ...(left.length ? { late_holds: left } : {}) };
+  return { ...rest, ...backOf(remembered(proposal).filter((one) => ended.has(one.invoice_id))), ...(next ? { letting_go: { ...next, lost: true } } : {}), ...(left.length ? { late_holds: left } : {}) };
 }
 
 /** What the bank has said it took, by the newest of these records; null when it never said so. It is on record before anybody is told of it and before the visit has it, so it holds from then on. */
@@ -82,11 +84,13 @@ async function unsettled(now = Date.now()) {
   }).filter((one) => one.holds.length);
 }
 
+/** Beside money that was taken for a visit that ended or moved: staff read what its home was promised. */
+const GIVES_BACK = 'The visit was cancelled, missed or moved, and its home reads that we give back what it doesn\'t owe.';
 /** For staff's list, in the shape its other waiting payments have. */
 function line({ booking, holds, since }, day) {
   const untold = ({ told, nobody }) => (told ? '' : nobody ? ' Nobody on staff was told: somebody needs a staff account.' : ' Nobody on staff was told yet.');
   return { unanswered: true, since_text: `Since ${rules.formatDeadline(since, day?.timezone)}`,
-    text: holds.map((one) => (one.taken_cents ? `The bank has taken ${rules.formatReceipt(one.taken_cents)}, and our record says that this hold ended. Nothing goes back by itself. Look at the payment and decide.${untold(one)}`
+    text: holds.map((one) => (one.taken_cents ? `The bank has taken ${rules.formatReceipt(one.taken_cents)}, and our record says that this hold ended. Nothing goes back by itself. Look at the payment and decide.${require('./again').offItsDay(booking) ? ` ${GIVES_BACK}` : ''}${untold(one)}`
       : `The hold of ${rules.formatReceipt(one.cents ?? booking.price_cents)} is lost or was let go, and the bank hasn't said whether anything of it stands. It is asked again every ten minutes.${untold(one)}`)).join(' ') };
 }
 /** The reason that closes the people's gate, or null. */
@@ -96,4 +100,4 @@ function reason(list) {
   return n ? `Nobody on staff could be told about ${n === 1 ? 'a card hold' : `${n} card holds`} that ${n === 1 ? 'needs' : 'need'} a decision. ${late.some((one) => one.nobody) ? 'Give somebody a staff account.' : 'It is tried again every ten minutes.'}` : null;
 }
 
-module.exports = { SILENT_MS, TELLING_MS, remembered, wordOf, withWord, without, takenBy, takenBills, unsettled, line, reason };
+module.exports = { GIVES_BACK, SILENT_MS, TELLING_MS, remembered, backOf, wordOf, withWord, without, takenBy, takenBills, unsettled, line, reason };

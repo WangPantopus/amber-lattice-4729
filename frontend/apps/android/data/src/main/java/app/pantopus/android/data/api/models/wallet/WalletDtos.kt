@@ -57,6 +57,30 @@ data class WalletWithdrawalRecoveryDto(
                 ) == true
 }
 
+private val INCOME_LABELS =
+    mapOf(
+        "task" to "Task Income",
+        "tip" to "Tip Received",
+        "invoice" to "Invoice Income",
+        "pay_link" to "Invoice Income",
+        "invoice_tip" to "Invoice Income",
+        "booking" to "Booking Income",
+        "booking_deposit" to "Booking Income",
+        "booking_tip" to "Booking Income",
+        "package" to "Package Income",
+        "plan_spot" to "Plan Income",
+        "plan_bill" to "Plan Income",
+        "plan_tip" to "Plan Income",
+        "catalog_order" to "Shop Order Income",
+        "catalog_item" to "Shop Order Income",
+        "gift_card" to "Gift Card Income",
+        "marketplace_order" to "Marketplace Sale",
+        "dispatch" to "Request Income",
+        "cancellation_fee" to "Cancellation Fee",
+        "donation" to "Donation",
+        "gift" to "Gift",
+    )
+
 @JsonClass(generateAdapter = true)
 data class WalletTransactionDto(
     val id: String,
@@ -80,7 +104,25 @@ data class WalletTransactionDto(
     @Json(name = "stripe_transfer_id") val stripeTransferId: String? = null,
     @Json(name = "counterparty_id") val counterpartyId: String? = null,
     @Json(name = "created_at") val createdAt: String? = null,
-)
+    @Json(name = "payment_id") val paymentId: String? = null,
+    /**
+     * What was sold (`task | tip | invoice | catalog_order | …`, `unknown`); null where nothing was, and from a
+     * server older than it.
+     */
+    val origin: String? = null,
+) {
+    /**
+     * What an income is called, in the web wallet's words (`walletTxLabel`, packages/ui-utils/src/wallet-constants.ts).
+     * Null for anything else, and for an income from a server that doesn't say what was sold.
+     */
+    val incomeLabel: String?
+        get() {
+            if (type == "earn_ad_income") return "Local mail reward"
+            if (type != "gig_income" || origin.isNullOrEmpty()) return null
+            // With no payment left to tell by, it keeps the name it always had.
+            return INCOME_LABELS[origin] ?: if (paymentId == null) "Task Income" else "Income"
+        }
+}
 
 // GET /api/wallet/pending-release — backend/routes/wallet.js:160
 @JsonClass(generateAdapter = true)
