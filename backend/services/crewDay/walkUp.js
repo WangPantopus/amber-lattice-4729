@@ -244,10 +244,12 @@ async function keep(booking, now = Date.now()) {
       (q) => money.asRead(read)(thisTry(booking)(q).eq('hold_state', 'placed').eq('invoice_id', booking.invoice_id)));
     if (held) return { booking: held, day };
     current = await money.readBooking(booking.id);
-    if (current.status === 'booked' || current.hold_state !== 'placed') break;
+    if (mark(current)?.state === 'joined' || current.hold_state !== 'placed') break;
     /* eslint-enable no-await-in-loop */
   }
-  return current.status === 'booked' && mark(current)?.state === 'joined' ? { booking: current, day, before: true } : { gone: true };
+  if (current.status === 'booked' && mark(current)?.state === 'joined') return { booking: current, day, before: true };
+  // Still this try, and its card holds: only the write didn't get through. The clock finishes it (run).
+  return current.hold_state === 'placed' && mark(current)?.try === mark(booking).try ? { later: true } : { gone: true };
 }
 
 /** The crew and the home hear, once, when it has joined. */
@@ -258,6 +260,7 @@ async function tell(day, booking, who = {}) {
   await notices.homeJoined(day, booking).catch(() => {});
 }
 
+const LATER = () => new CrewDayError(503, 'HOLD_UNSURE', 'Your card holds, but we couldn\'t finish your visit just now. We try again by ourselves in a few minutes. Refresh to see where it stands.');
 const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank. There\'s no visit yet. Try again in a moment.');
 
 /**
@@ -341,6 +344,7 @@ async function settle(held, who = {}) {
     await undo(held);
     throw TAKEN();
   }
+  if (became.later) throw LATER();
   if (became.gone) throw UNSURE();
   if (!became.before) await tell(became.day, became.booking, who);
   return became.booking;

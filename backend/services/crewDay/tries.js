@@ -141,7 +141,9 @@ const currentVisit = async (id, who) => (await require('./bookings').householdBo
 
 /** Whether something of this visit is still being asked, or will be by itself, besides the tap `id`. */
 const pending = (b, id = null, now = Date.now()) => Boolean(money().claimLive(b.hold_claimed_at) || money().claimLive(b.charge_claimed_at) || b.proposal?.letting_go || b.proposal?.late_holds || b.proposal?.claim || b.extra?.claim
-  || (b.proposal?.try && b.proposal.try.id !== id) || again.unanswered(b)
+  || (b.proposal?.try && b.proposal.try.id !== id) || again.silent(b) || again.unanswered(b)
+  // Nothing was taken so far, but its hold stands, and it is taken once the report is closed: that tap isn't over.
+  || (again.answered(b) && b.proposal.case.known_open === true)
   || (b.status === 'done' && b.problem_status !== 'open' && (b.household_confirmed_at || (b.charge_due_at && Date.parse(b.charge_due_at) <= now))));
 
 /**
@@ -341,7 +343,7 @@ async function settle(bookingId, who, raw) {
 // ── The tap ────────────────────────────────────────────────────
 
 const refuse = (code, message, line, booking) => Object.assign(new CrewDayError(409, code, message), { try: view(line, booking) });
-const notNow = (b) => (again.unanswered(b) ? `${again.SILENT} Nothing was asked for this one.` : 'Something else of this visit is still under way, so nothing was asked for this one.');
+const notNow = (b) => (again.silent(b) || again.unanswered(b) ? `${again.SILENT} Nothing was asked for this one.` : 'Something else of this visit is still under way, so nothing was asked for this one.');
 /** An answer that asks no card: "Decline", "Help", and "It's right now" after a payment whose bank is silent. It doesn't wait for that payment, and the visit's note stays the payment's. */
 const asksNoCard = (way, booking, said) => (way === 'problem-answer' && require('./cases').asksNoCard(booking, said)) || (way === 'extra-answer' && said.approve === false);
 
@@ -365,7 +367,9 @@ async function noted(bookingId, note) {
     /* eslint-disable no-await-in-loop -- one after the other */
     const now = await money().readBooking(bookingId);
     const other = now.proposal?.try;
-    if (other && other.id !== note.id) {
+    // An earlier tap whose bank has said that nothing was taken, and whose visit has a report open since: an answer to that report takes its place.
+    const passed = other && again.answered(now) && Date.parse(other.at) < Date.parse(now.proposal.case.known_at);
+    if (other && other.id !== note.id && !passed) {
       const theirs = await read(bookingId, other.id);
       if (theirs && !ENDED.includes(theirs.state) && !ENDED.includes((await look(bookingId, theirs, LEFT_ALONE_MS.other)).state)) return null;
       if (await unnoted(bookingId, other.id)) continue; // eslint-disable-line no-continue
@@ -418,7 +422,7 @@ async function run(way, { bookingId, who, body }, act) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
     const now = await money().readBooking(booking.id);
     // The same words as without a number (./cases.js, acceptLower).
-    if (way === 'problem-answer' && again.silent(now)) throw refuse('BANK_SILENT', again.OFFER_WAITS, ended, now);
+    if (way === 'problem-answer' && again.silent(now)) throw refuse('BANK_SILENT', require('./cases').answersReturn(now) ? again.RIGHT_WAITS : again.OFFER_WAITS, ended, now);
     throw refuse('TRY_ASKED', notNow(now), ended, now);
   }
   const open = await turn(booking.id, line, 'asked', way === 'card' ? { checking_setup: Boolean(said.setup_intent_id && said.yes) } : {});

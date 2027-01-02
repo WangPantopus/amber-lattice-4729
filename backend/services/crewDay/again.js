@@ -182,15 +182,20 @@ const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.ho
  * bank's answer: money.runCharges goes on asking.
  * Whoever refuses a card or ends a hold takes the yes off. So it counts while it is written, also where less is due by now: extra work may have been paid from its own hold since. */
 const unanswered = (b) => b.status === 'payment_failed' && (Boolean(payOf(b)?.approved) || firstOpen(b));
-/** The same, or a charge of finished work that began before its report: neither paid nor refused, and the report stops only what comes after it. `known_tries`: up to that charge the bank has said that it took nothing (./money.js, askWhileReported). */
-const silent = (b) => unanswered(b) || (b.status === 'done' && b.problem_status === 'open' && (Boolean(b.charge_claimed_at) || (Boolean(payOf(b)?.approved) && triesSince(b) > 0) || (b.charge_attempts > (b.proposal?.case?.known_tries || 0) && Boolean(b.household_confirmed_at))));
+/** Its report is open, and the bank has said that up to its last charge nothing was taken (`known_tries`, ./money.js, askWhileReported). A hold, and a yes, may still stand: nothing is charged before the report is closed. */
+const answered = (b) => b.problem_status === 'open' && !b.charge_claimed_at && b.proposal?.case?.known_tries !== undefined && (b.charge_attempts || 0) <= b.proposal.case.known_tries;
+/**
+ * `unanswered`, or a charge of finished work that began before its report: neither paid nor refused, and the report stops only what comes after it. Whoever began it, the home, the clock or staff:
+ * finished work counts a try only when its charge begins. One that turned back before it asked anything counts too, until the next run has asked the bank.
+ */
+const silent = (b) => !answered(b) && (unanswered(b) || (b.status === 'done' && b.problem_status === 'open' && (Boolean(b.charge_claimed_at) || b.charge_attempts > 0)));
 /** What its home reads of that while its report is open: no promise that nothing was charged, and no new charge either. */
 const SILENT_CASE = 'We\'re still asking your bank whether your last payment went through. We don\'t charge your card again until your report is settled.';
 /** Its charge was begun after the home's "Looks good", or after its time to look, and it is neither paid nor refused: that tap's answer is missing too. Not while a report is open: then nothing is asked. */
 const begun = (b) => b.status === 'done' && b.problem_status !== 'open' && (Boolean(b.charge_claimed_at) || Boolean(payOf(b)?.approved)
   || (b.charge_attempts > 0 && (Boolean(b.household_confirmed_at) || Date.parse(b.charge_due_at) <= Date.now())));
 /** `payment_unknown`: set where the page is built, when the record and the bank together leave it open whether a payment stands (./money.js, openPayment). Nothing is offered to pay then. */
-const checking = (b) => (b.status === 'done' && (asksBank(b) || begun(b))) || (b.status === 'payment_failed' && (asksBank(b) || unanswered(b) || b.payment_unknown === true));
+const checking = (b) => (b.status === 'done' && (asksBank(b) || begun(b))) || (b.status === 'payment_failed' && (asksBank(b) || (unanswered(b) && !answered(b)) || b.payment_unknown === true));
 
 /** Finished work that is charged by itself when its household's time is over: its hold stands until then, or was never needed. */
 const chargesItself = (b) => b.status === 'done' && !asks(b) && (neverHeld(b) || Date.parse(endsAt(b)) > Date.parse(b.charge_due_at || new Date().toISOString()));
@@ -203,6 +208,8 @@ function mark(b, total, { by, said = null }) {
 
 /** Why an answer that needs a card, or a new sum, waits: a payment of this visit was pressed and its bank hasn't said what it did with it. */
 const SILENT = 'We\'re still finding out what your bank did with the last payment.';
+/** "It's right now" meanwhile, where it would charge. */
+const RIGHT_WAITS = `${SILENT} Please say in a few minutes that it's right now.`;
 /** A yes to a lower price meanwhile: refused, and the offer waits. */
 const OFFER_WAITS = `${SILENT} You can accept this offer once we know. It stays open until then.`;
 
@@ -264,7 +271,9 @@ function yesFrom(b, said, total = b.price_cents) {
   if (said.total_cents !== shown.total_cents || String(said.card_last4 ?? '') !== String(shown.card_last4 ?? '')) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
   }
-  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0, apart_cents: apart(b) };
+  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0,
+    // A lower price gives back what was paid for extra work and asks for all of it in one: nothing of it is paid by then.
+    apart_cents: total === b.price_cents ? apart(b) : 0 };
 }
 
 /** What a visit that waits, or whose new card was refused, says to its household. `gone`: the payment company let the earlier hold go. */
@@ -293,4 +302,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { OFFER_WAITS, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

@@ -252,14 +252,17 @@ async function askHelp(day, booking, who) {
   return asked;
 }
 
+/** Whether what waits for the household's answer is the crew's return visit: an open offer is newer than any. */
+const answersReturn = (booking) => caseOf(booking).return?.status === 'reported' && caseOf(booking).offer?.status !== 'open';
 /** Whether this answer asks no card and leaves the sum and the card of a yes alone: it never waits for a payment that is under way (./tries.js). */
 function asksNoCard(booking, body = {}) {
-  const { offer, return: visit } = caseOf(booking);
+  const { offer } = caseOf(booking);
   if (['help', 'decline'].includes(body.answer)) return true;
-  if (body.answer !== 'accept') return false;
+  // Said to another offer than the one that stands by now: what it asks is for the answer itself to find out.
+  if (body.answer !== 'accept' || !offer || offer.id !== body.offer_id) return false;
   // "It's right now" charges finished work at once. After a payment that didn't go through the clock goes on with the yes there is.
-  if (visit?.status === 'reported' && offer?.status !== 'open') return booking.status !== 'done';
-  return offer?.kind === 'finish';
+  if (answersReturn(booking)) return booking.status !== 'done';
+  return offer.kind === 'finish';
 }
 
 /** The return visit was reported. "It's right now" closes the case and lets the money go on; "still not right" gives it back to the crew. */
@@ -279,7 +282,7 @@ async function afterReturn(day, booking, who, said, chargeOk = null) {
 
 /** What closing a case by agreement writes. */
 const closed = (booking, resolution, offer = null, pay = null) => ({ problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(),
-  proposal: { ...withCase(booking, { closed_by: 'agreement', ...(offer ? { offer: { ...offer, status: 'accepted', answered_at: nowIso() } } : {}) }), ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}) } });
+  proposal: { ...withCase(booking, { closed_by: 'agreement', ...(offer ? { offer: { ...offer, status: 'accepted', answered_at: nowIso() } } : {}) }), ...(pay ? { pay: { ...again.payOf(booking), ...pay, ...(pay.approved ? { first: null } : {}) } } : {}) } });
 
 const giveBack = () => require('./giveBack');
 /** All of what the two sides agreed on is back: the case is closed and the payout goes on. `booking` carries the finished refund. */
@@ -464,8 +467,9 @@ function returnDays(day) {
 
 /** Before a lower price is accepted while its payment isn't clear, and no words of a tap that pays stand there (again.words): what accepting leads to, or why it waits. */
 function beforeAccepting(booking, offer) {
-  if (offer.kind !== 'lower_price' || !offer.total_cents || booking.status === 'paid') return null;
+  if (offer.kind !== 'lower_price' || booking.status === 'paid') return null;
   if (again.silent(booking)) return `${again.SILENT} You can accept this offer once we know.`;
+  if (!offer.total_cents) return null;
   return again.checking(booking) ? `If you accept, nothing is charged yet. We ask you to pay ${rules.formatReceipt(offer.total_cents)} once your bank has answered.` : null;
 }
 
@@ -518,4 +522,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { asksNoCard, answerCover, propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { answersReturn, asksNoCard, answerCover, propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };
