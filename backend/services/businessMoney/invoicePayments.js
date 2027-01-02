@@ -32,6 +32,7 @@ const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
 const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
+const { asSold } = require('./feeCorrection');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -350,7 +351,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     if (existing && !guestCheckout.isPayerOf(existing, viewer)) {
       throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
     }
-    if (depositBasis && (!existing || existing.sold_type !== 'booking' || existing.fee_basis !== depositBasis)) {
+    if (depositBasis && (!existing || existing.sold_type !== 'booking' || asSold(existing).fee_basis !== depositBasis)) {
       throw shared.paymentCheckFailed();
     }
     if (existing) {
