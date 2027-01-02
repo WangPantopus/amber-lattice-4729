@@ -419,6 +419,44 @@ async function tellStaffRefundNotMade(membership, reason, err) {
   }
 }
 
+// One refund of a payment for a reason. What Stripe has already is looked up
+// first: one for the same reason is the answer. `cents` makes the sum from what
+// was given back before: { ours, all }; nothing left means that the earlier one
+// stands.
+async function refundPayment(stripe, opts, { source, reason, key, cents }) {
+  const made = async () => (await stripe.refunds.list({ ...source, limit: 100 }, opts)).data;
+  const failed = (refund) => ['failed', 'canceled'].includes(refund.status);
+  const same = (refund) => refund.metadata?.pantopus_reason === reason && !failed(refund);
+  const earlier = await made();
+  const standing = earlier.filter((refund) => !failed(refund));
+  const before = standing.find(same);
+  if (before) return before;
+  const total = (refunds) => refunds.reduce((sum, refund) => sum + refund.amount, 0);
+  const amount = cents({ ours: total(standing.filter((refund) => refund.metadata?.pantopus_reason)), all: total(standing) });
+  if (amount <= 0) return standing[0];
+
+  // One refund per payment and reason. The amount stays out of the key: it
+  // shrinks as the period runs, so two requests a moment apart ask for
+  // different amounts, and Stripe answers the second with the first refund or
+  // an idempotency error, never a second refund. Only one that failed makes
+  // room for another.
+  const again = earlier.filter((refund) => refund.metadata?.pantopus_reason === reason).length;
+  const idempotencyKey = `${key}:${source.payment_intent || source.charge}:${reason}${again ? `:${again}` : ''}`;
+  let refund;
+  try {
+    refund = await stripe.refunds.create({
+      ...source, amount, reason: 'requested_by_customer', metadata: { pantopus_reason: reason },
+    }, { ...opts, idempotencyKey });
+  } catch (err) {
+    const other = err?.type === 'StripeIdempotencyError' || err?.code === 'idempotency_key_in_use'
+      ? (await made()).find(same) : null;
+    if (!other) throw err;
+    return other;
+  }
+  if (failed(refund)) throw refundError('REFUND_FAILED', 'The refund failed at Stripe');
+  return refund;
+}
+
 // Gives unused days of the current period back. `sum` makes the amount of the
 // membership with the period as Stripe has it, never as stored here.
 // Returns the refund, or null when nothing is due. When something is due and
@@ -459,43 +497,39 @@ async function issueRefund(membership, { sum = computeProratedRefundCents, reaso
     throw err;
   }
 
-  const made = async () => (await stripe.refunds.list({ ...source, limit: 100 }, opts)).data;
-  const failed = (refund) => ['failed', 'canceled'].includes(refund.status);
-  const same = (refund) => refund.metadata?.pantopus_reason === reason && !failed(refund);
-  const earlier = await made();
-  const standing = earlier.filter((refund) => !failed(refund));
-  const before = standing.find(same);
-  if (before) return before;
-  const total = (refunds) => refunds.reduce((cents, refund) => cents + refund.amount, 0);
-  let amount = due - total(standing.filter((refund) => refund.metadata?.pantopus_reason));
-  // Never more than is left of what the fan paid on that invoice.
-  if (Number.isFinite(invoice.amount_paid)) amount = Math.min(amount, invoice.amount_paid - total(standing));
-  if (amount <= 0) return standing[0];
-
-  // One refund per membership, payment and reason. The amount stays out of the
-  // key: it shrinks as the period runs, so two requests a moment apart ask for
-  // different amounts, and Stripe answers the second with the first refund or
-  // an idempotency error, never a second refund. Only one that failed makes
-  // room for another.
-  const again = earlier.filter((refund) => refund.metadata?.pantopus_reason === reason).length;
-  const idempotencyKey = `persona-sub-refund:${membership.id}:${source.payment_intent || source.charge}:${reason}${again ? `:${again}` : ''}`;
-  let refund;
-  try {
-    refund = await stripe.refunds.create({
-      ...source, amount, reason: 'requested_by_customer', metadata: { pantopus_reason: reason },
-    }, { ...opts, idempotencyKey });
-  } catch (err) {
-    const other = err?.type === 'StripeIdempotencyError' || err?.code === 'idempotency_key_in_use'
-      ? (await made()).find(same) : null;
-    if (!other) throw err;
-    return other;
-  }
-  if (failed(refund)) throw refundError('REFUND_FAILED', 'The refund failed at Stripe');
+  const refund = await refundPayment(stripe, opts, {
+    source,
+    reason,
+    key: `persona-sub-refund:${membership.id}`,
+    // Never more than is left of what the fan paid on that invoice.
+    cents: ({ ours, all }) => Math.min(due - ours, Number.isFinite(invoice.amount_paid) ? invoice.amount_paid - all : Infinity),
+  });
 
   logger.info('persona_lifecycle.refund_issued', {
-    membershipId: membership.id, refundId: refund.id, amountCents: amount, reason,
+    membershipId: membership.id, refundId: refund.id, amountCents: refund.amount, reason,
   });
   return refund;
+}
+
+// An invoice paid after the membership was over goes back whole. Returns the
+// refund, or null when nothing was paid.
+async function refundInvoice(invoice, { stripeAccountId, reason }) {
+  if (!(invoice.amount_paid > 0)) return null;
+  const stripe = getStripeClient();
+  const opts = { stripeAccount: stripeAccountId };
+  const source = await shapes.paymentOf(stripe, invoice, opts);
+  if (!source) throw refundError('PAYMENT_NOT_FOUND', 'No payment was found for this invoice');
+  return refundPayment(stripe, opts, { source, reason, key: `persona-invoice-refund:${invoice.id}`, cents: ({ all }) => invoice.amount_paid - all });
+}
+
+/** Stripe's own no, which trying again doesn't change: not a lost connection. */
+const refused = (err) => err?.code === 'REFUND_FAILED' || (err?.statusCode >= 400 && err.statusCode < 500 && ![409, 429].includes(err.statusCode));
+
+/** The period a membership is in, from Stripe: { start, end } in seconds, or null. */
+async function periodAtStripe(membership) {
+  const stripeAccountId = await getStripeAccountId(membership.persona?.user_id);
+  if (!stripeAccountId) throw new Error('Connected Stripe account not found for persona owner');
+  return shapes.periodOf(await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, { stripeAccount: stripeAccountId }));
 }
 
 // Compute the prorated refund amount for a fan whose current period
@@ -550,6 +584,9 @@ module.exports = {
   cancelAtPeriodEnd,
   cancelSubscriptionImmediately,
   issueRefund,
+  refundInvoice,
+  refused,
+  periodAtStripe,
   tellStaffRefundNotMade,
   computeProratedRefundCents,
 };

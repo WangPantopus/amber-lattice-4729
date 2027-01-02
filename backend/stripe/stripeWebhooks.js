@@ -2260,14 +2260,18 @@ async function personaOwnerStripeAccountId(personaId) {
 // A failed read throws, so Stripe redelivers instead of the event granting
 // access to a fan the Beacon blocked.
 async function isPersonaFanBlocked(personaId, fanUserId) {
+  return !!await personaBlockOf(personaId, fanUserId);
+}
+
+async function personaBlockOf(personaId, fanUserId) {
   const result = await supabaseAdmin
     .from('PersonaBlock')
-    .select('id')
+    .select('id, created_at')
     .eq('persona_id', personaId)
     .eq('blocked_user_id', fanUserId)
     .maybeSingle();
   assertSupabaseOk(result, 'persona.subscription.block_lookup_error', { personaId });
-  return !!result.data;
+  return result.data || null;
 }
 
 // What customer.subscription.created decides about a persona subscription:
@@ -2314,6 +2318,25 @@ async function endOrphanedPersonaSubscription(subscription, stripeAccountId, ope
   logger.info('persona.subscription.orphaned', { subscriptionId: subscription.id, operation, ended });
 }
 
+// A payment that came after the membership was over (`sinceMs`) goes back
+// whole: an invoice still a draft at a block, a checkout opened before it. One
+// paid earlier is left: its unused days were decided when the membership ended.
+// A failure throws, so the event comes again; staff hear of a refusal once.
+async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null }) {
+  const paidAt = invoice.status_transitions?.paid_at;
+  if (!stripeAccountId || !paidAt || !(paidAt * 1000 >= sinceMs)) return;
+  const lifecycle = require('../services/personaSubscriptionLifecycleService');
+  try {
+    const refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
+    logger.info('persona.invoice_paid.given_back', { invoiceId: invoice.id, subscriptionId, refundId: refund?.id || null });
+  } catch (err) {
+    if (err.code === 'PAYMENT_NOT_FOUND' || lifecycle.refused(err)) {
+      await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `paid_after_end:${invoice.id}`, err);
+    }
+    throw err;
+  }
+}
+
 // An invoice paid for a membership whose fan or creator has no account any
 // more (a checkout paid, or a renewal, after they left). The subscription is
 // ended; the money isn't given back by itself. Staff hear of it, once for
@@ -2322,7 +2345,15 @@ async function paidForNobody(invoice, stripeAccountId) {
   if (!stripeAccountId || !(invoice.amount_paid > 0)) return;
   const operation = 'persona.invoice_paid';
   const subscription = await stripe.subscriptions.retrieve(shapes.subscriptionOf(invoice), stripeAccountOpts(stripeAccountId));
-  if (!await personaSubscriptionOrphaned(subscription?.metadata, operation)) return;
+  const meta = subscription?.metadata || {};
+  if (!await personaSubscriptionOrphaned(meta, operation)) {
+    // A blocked fan who paid a checkout they had opened before.
+    const block = meta.persona_id && meta.fan_user_id ? await personaBlockOf(meta.persona_id, meta.fan_user_id) : null;
+    if (!block || !(await personaSubscriptionBinding(subscription, stripeAccountId, operation)).bound) return;
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, meta.persona_id);
+    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId: subscription.id });
+    return;
+  }
   await endOrphanedPersonaSubscription(subscription, stripeAccountId, operation);
   const staff = await require('../services/crewDay/caseFile').staff();
   if (!staff.length) logger.error('persona.invoice_paid.nobody_to_tell', { invoiceId: invoice.id, amountPaid: invoice.amount_paid });
@@ -2807,7 +2838,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, persona_id, user_id, tier_id')
+    .select('id, persona_id, user_id, tier_id, status')
     .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
@@ -2822,12 +2853,22 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
 
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.
-  if (await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
+  const block = await personaBlockOf(membership.persona_id, membership.user_id);
+  if (block) {
     await cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id);
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
+    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId, membershipId: membership.id });
     return;
+  }
+  // Over here: active again only if the subscription still runs at Stripe.
+  if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
+    if (['canceled', 'incomplete_expired'].includes(subscription.status)) {
+      await givePaidAfterEndBack(invoice, stripeAccountId, subscription.ended_at * 1000, { subscriptionId, membershipId: membership.id });
+      return;
+    }
   }
 
   assertSupabaseRows(await supabaseAdmin
