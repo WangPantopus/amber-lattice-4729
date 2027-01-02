@@ -1413,6 +1413,8 @@ public struct GigBusinessChoices: Decodable, Sendable, Hashable {
     public let scopeVersion: Int
     public let updatedAt: String
     public let service: String
+    /// False once somebody has offered: only the businesses already asked are listed. An older server doesn't say.
+    public let asking: Bool?
     public let businesses: [GigBusinessChoice]
 }
 

@@ -70,9 +70,20 @@ private struct InquiryPanel: View {
         onOpenChat?(conversation)
     }
 
+    private func heading(_ choices: GigBusinessChoices) -> String {
+        if choices.asking == false { return "Businesses you asked" }
+        return expanded ? "Who to ask" : "Local businesses you can ask"
+    }
+
+    private func explanation(_ choices: GigBusinessChoices) -> String {
+        choices.asking == false
+            ? "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+            : "These businesses list \(choices.service.lowercased()). Ask about availability and the full price."
+    }
+
     @ViewBuilder private func content(_ choices: GigBusinessChoices) -> some View {
         HStack {
-            Text(expanded ? "Who to ask" : "Local businesses you can ask")
+            Text(heading(choices))
                 .scaledFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Spacing.s2)
             if choices.businesses.count > 2 {
@@ -86,7 +97,7 @@ private struct InquiryPanel: View {
         if choices.businesses.isEmpty {
             Text("No local business matched this task. Your task stays open.").scaledFont(15)
         } else {
-            Text("These businesses list \(choices.service.lowercased()). Ask about availability and the full price.")
+            Text(explanation(choices))
                 .scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
             ForEach(choices.businesses.prefix(expanded ? choices.businesses.count : 2)) { business in
                 Divider()
