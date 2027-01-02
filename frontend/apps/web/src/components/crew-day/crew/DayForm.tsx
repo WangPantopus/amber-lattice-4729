@@ -223,7 +223,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const [jobs, setJobs] = useState<crewDays.CrewJob[] | null>(null);
   const [otherTeams, setOtherTeams] = useState<crewDays.CrewJob[]>([]);
   /** When somebody is busy in a calendar outside Pantopus: shown and counted, and never saved in `busy`, where it would outlast that calendar. */
-  const [outside, setOutside] = useState<Omit<crewDays.CrewJob, 'id' | 'calendar'>[]>([]);
+  const [calendarTimes, setCalendarTimes] = useState<Omit<crewDays.CrewJob, 'id' | 'calendar'>[]>([]);
   const automatic = useRef<Form['busy'] | null>(null);
   // While the pilot runs, its crews say how long one home takes, for a day and for an offer: always asked, not only beside other work.
   const asksMinutes = Boolean(pilot || crew.teams.length);
@@ -268,7 +268,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   useEffect(() => {
     setJobs(null);
     setOtherTeams([]);
-    setOutside([]);
+    setCalendarTimes([]);
     if (!(useTime || asksMinutes) || !date || pantopus || crew.loading || crew.why) return undefined;
     let live = true;
     crewDays.crewJobs(businessId, date, { ...query, day: dayId }).then((r) => {
@@ -277,7 +277,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       const others = r.jobs.filter((job) => job.id !== dayId && !job.other_team);
       setOtherTeams(r.jobs.filter((job) => job.id !== dayId && job.other_team));
       setJobs(others);
-      setOutside((r.calendar_times ?? []).filter((time) => !time.other_team));
+      setCalendarTimes((r.calendar_times ?? []).filter((time) => !time.other_team));
       if (useTime) {
         const before = automatic.current;
         const proposed = others.map(({ start, end }) => ({ start, end }));
@@ -290,8 +290,8 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   }, [businessId, dayId, date, useTime, asksMinutes, pantopus, usualMinutes, query, crew.loading, crew.why]);
 
   // What else takes that day's time. A pilot crew is one team, so its calendar counts also where it lists nothing here.
-  const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : []), ...outside], [useTime, asksMinutes, form.busy, jobs, outside]);
-  const listed = jobs && [...new Set([...jobs, ...outside].map((job) => `${job.what}, ${job.time_text}`))];
+  const taken = useMemo(() => [...(useTime ? form.busy : []), ...(asksMinutes ? jobs ?? [] : []), ...calendarTimes], [useTime, asksMinutes, form.busy, jobs, calendarTimes]);
+  const listed = jobs && [...new Set([...jobs, ...calendarTimes].map((job) => `${job.what}, ${job.time_text}`))];
   // The server's own number for an open day can be longer than its longest kind: a home reserved one that is gone since, and counts with it until it leaves.
   const stays = !can('minutes_per_home') && hasOwn(start.price_options) && (start.minutes_per_home ?? 0) > (longest(start.price_options) ?? 0) ? start.minutes_per_home ?? 0 : 0;
   const counts = Math.max(form.minutes_per_home ?? 0, stays);
