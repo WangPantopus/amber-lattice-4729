@@ -2287,13 +2287,66 @@ async function personaSubscriptionBinding(subscription, stripeAccountId, operati
   return { bound, blocked };
 }
 
+// True when the Beacon or the fan a subscription names has no account any
+// more. Nobody can have this membership, so the subscription is ended.
+async function personaSubscriptionOrphaned(meta, operation) {
+  if (!meta?.persona_id || !meta?.fan_user_id) return false;
+  const [persona, fan] = await Promise.all([
+    supabaseAdmin.from('PublicPersona').select('id').eq('id', meta.persona_id).maybeSingle(),
+    supabaseAdmin.from('User').select('id').eq('id', meta.fan_user_id).maybeSingle(),
+  ]);
+  assertSupabaseOk(persona, `${operation}.persona_lookup_error`, { personaId: meta.persona_id });
+  assertSupabaseOk(fan, `${operation}.fan_lookup_error`, { personaId: meta.persona_id });
+  return !persona.data || !fan.data;
+}
+
+// Ends such a subscription, unless this event says that it is over already.
+async function endOrphanedPersonaSubscription(subscription, stripeAccountId, operation) {
+  if (['canceled', 'incomplete_expired'].includes(subscription.status)) return;
+  const ended = await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata?.persona_id);
+  logger.info('persona.subscription.orphaned', { subscriptionId: subscription.id, operation, ended });
+}
+
+// An invoice paid for a membership whose fan or creator has no account any
+// more (a checkout paid, or a renewal, after they left). The subscription is
+// ended; the money isn't given back by itself. Staff hear of it, once for
+// each invoice. Nothing for one whose created event may still be on its way.
+async function paidForNobody(invoice, stripeAccountId) {
+  if (!stripeAccountId || !(invoice.amount_paid > 0)) return;
+  const operation = 'persona.invoice_paid';
+  const subscription = await stripe.subscriptions.retrieve(invoice.subscription, stripeAccountOpts(stripeAccountId));
+  if (!await personaSubscriptionOrphaned(subscription?.metadata, operation)) return;
+  await endOrphanedPersonaSubscription(subscription, stripeAccountId, operation);
+  const staff = await require('../services/crewDay/caseFile').staff();
+  if (!staff.length) logger.error('persona.invoice_paid.nobody_to_tell', { invoiceId: invoice.id, amountPaid: invoice.amount_paid });
+  const { createNotification } = require('../services/notificationService');
+  for (const { id: userId } of staff) {
+    await createNotification({
+      userId,
+      type: 'membership_paid_after_leaving',
+      title: `${require('../services/businessMoney/shared').money(invoice.amount_paid)} was paid for a membership nobody has`,
+      body: `The member or the creator has deleted their account, and the subscription is ended. Nothing was refunded. At Stripe: invoice ${invoice.id}, account ${stripeAccountId}.`,
+      icon: '⚠️',
+      metadata: { invoice_id: invoice.id },
+      context: 'personal',
+      idempotencyKey: `membership-paid-after-leaving:${invoice.id}:${userId}`,
+      orThrow: true,
+    });
+  }
+}
+
 // Later events find a persona subscription's membership by its id. When no
 // membership has it, the event is acknowledged without a write only if
 // customer.subscription.created never records one for this subscription
 // (the fan is blocked, or the subscription isn't bound to the Beacon it
 // names). Otherwise it throws as before, so Stripe redelivers the event
-// after the created event has written the membership.
+// after the created event has written the membership. One whose Beacon or
+// fan is gone is ended.
 async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
+  if (await personaSubscriptionOrphaned(subscription?.metadata, operation)) {
+    await endOrphanedPersonaSubscription(subscription, stripeAccountId, operation);
+    return;
+  }
   const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
   if (bound && !blocked) {
     logger.error(operation, { ...metadata, error: 'no rows affected' });
@@ -2471,6 +2524,12 @@ async function resolveAudienceIdentityForSubscriptionMetadata(meta) {
 async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = null) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) return;
+
+  // A checkout paid after the fan's or the creator's account was deleted.
+  if (await personaSubscriptionOrphaned(meta, 'persona.subscription.created')) {
+    await endOrphanedPersonaSubscription(subscription, stripeAccountId, 'persona.subscription.created');
+    return;
+  }
 
   // The subscription must name a tier of the Beacon it names and, when it
   // comes from a connected account, sit on that Beacon owner's account.
@@ -2740,8 +2799,11 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
 // entries live in the previous period's window; rolling means the
 // usage-counting query (P1.5 / P1.11 / P1.12) returns 0 used in the
 // new period without deleting any rows. Audience-profile §7.3 step 1.
-async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
-  if (!invoice?.subscription) return;
+async function handlePersonaInvoicePaid(paidInvoice, stripeAccountId = null) {
+  // Since Stripe's 2025 API an invoice names its subscription under `parent`.
+  const named = paidInvoice?.subscription || paidInvoice?.parent?.subscription_details?.subscription;
+  if (!named) return;
+  const invoice = { ...paidInvoice, subscription: typeof named === 'string' ? named : named.id };
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
     .select('id, persona_id, user_id, tier_id')
@@ -2752,7 +2814,10 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
     subscriptionId: invoice.subscription,
   });
   const { data: membership } = membershipResult;
-  if (!membership) return;
+  if (!membership) {
+    await paidForNobody(invoice, stripeAccountId);
+    return;
+  }
 
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.

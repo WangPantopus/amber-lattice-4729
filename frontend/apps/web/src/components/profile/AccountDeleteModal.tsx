@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
+import { launchFeatures } from '@/lib/featureFlags';
 
 // Trains the person is the primary organizer of that are live. When their account
 // is deleted, each one with a co-organizer passes to them and the others are removed
@@ -150,6 +151,12 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
                 <span className="text-red-500 mt-0.5">•</span>
                 <span>Your upcoming bookings and waitlist requests, which are canceled</span>
               </li>
+              {launchFeatures.beacon && (
+                <li className="flex items-start gap-2">
+                  <span className="text-red-500 mt-0.5">•</span>
+                  <span>Your paid memberships, which end right away with nothing back. Members of your own Beacon get the days they don&apos;t use back, from your payout account</span>
+                </li>
+              )}
             </ul>
 
             <p className="text-sm text-app-secondary mb-4">

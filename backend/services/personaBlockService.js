@@ -49,14 +49,13 @@ const GOODWILL_FLOOR_CENTS = 100;
 
 // Compute the prorated refund amount for a fan whose current period
 // has remaining days. Returns 0 when the period is already over or
-// when the membership has no priced tier.
-function computeProratedRefund(membership) {
+// when the membership has no priced tier. `now`: the moment it ended.
+function computeProratedRefund(membership, now = Date.now()) {
   const priceCents = membership?.tier?.price_cents;
   if (!priceCents || priceCents <= 0) return 0;
   if (!membership.current_period_start || !membership.current_period_end) return 0;
   const start = new Date(membership.current_period_start).getTime();
   const end   = new Date(membership.current_period_end).getTime();
-  const now   = Date.now();
   if (end <= now || end <= start) return 0;
   const totalMs = end - start;
   const remainingMs = end - now;

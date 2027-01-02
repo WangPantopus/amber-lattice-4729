@@ -408,7 +408,9 @@ async function paidWith(stripe, invoice, opts) {
 // optional — Stripe defaults to a full refund if not provided.
 // Returns the Stripe refund object or null when there's no chargeable
 // invoice (shouldn't happen in practice, defensive guard).
-async function issueRefund(membership, { amountCents, reason } = {}) {
+// `once`: a refund of that charge for the same reason is looked for first,
+// and answered instead of a second one. Stripe forgets a key after a day.
+async function issueRefund(membership, { amountCents, reason, once = false } = {}) {
   if (!membership) throw new Error('issueRefund requires membership');
   if (!membership.stripe_subscription_id) return null;
   // Guard against an accidental full refund. Stripe treats an omitted
@@ -447,6 +449,12 @@ async function issueRefund(membership, { amountCents, reason } = {}) {
   // key: it shrinks as the period runs, so two requests a moment apart ask for
   // different amounts, and Stripe answers the second with the first refund or
   // an idempotency error, never a second refund.
+  if (once) {
+    const { data: earlier } = await stripe.refunds.list({ ...source, limit: 100 }, opts);
+    const same = (earlier || []).find((refund) => refund.metadata?.pantopus_reason === refundPayload.metadata.pantopus_reason
+      && !['failed', 'canceled'].includes(refund.status));
+    if (same) return same;
+  }
   const idempotencyKey = `persona-sub-refund:${membership.id}:${source.charge || source.payment_intent}:${refundPayload.metadata.pantopus_reason}`;
   const refund = await stripe.refunds.create(refundPayload, { ...opts, idempotencyKey });
 
