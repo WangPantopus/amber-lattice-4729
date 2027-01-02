@@ -151,6 +151,8 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     @KeptPart var accessNote: String?
     @Kept var hasAccessNote: Bool
     @KeptPart var problem: CrewDayProblemDTO?
+    /// The dates it was offered last, while it waits for another day.
+    @KeptPart var newDates: CrewDayDatesDTO?
     /// When its address, and how to get in, open for this reader; nil once open, or when they won't.
     @KeptPart var addressOpensText: String?
     @KeptPart var accessOpensText: String?
@@ -215,6 +217,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
+        case newDates = "proposal"
         case aboutText = "about_text"
         case movedText = "moved_text"
         case addressShared = "address_shared"

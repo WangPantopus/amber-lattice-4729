@@ -43,7 +43,7 @@ enum CrewDayArrived {
         case "extra", "extra_note", "withdraw_extra":
             old.extra?.id != new.extra?.id || old.extraWaiting?.id != new.extraWaiting?.id
                 || old.extraNote?.description != new.extraNote?.description
-        default: report(key, old.problem, new.problem)
+        default: answer(key, old.problem, new.problem)
         }
     }
 
@@ -57,7 +57,8 @@ enum CrewDayArrived {
         case "agree_date": became(["offered", "answered", "moving"], before.asks, now.asks)
         case "keep_date": became(["refused"], before.asks, now.asks)
         case "ask_end": became(["taken_back"], before.asks, now.asks)
-        case "new_time": new.status == "new_dates" && (old.status != new.status || old.state.line != new.state.line)
+        // Every offer of dates has its own number, also one with the same dates.
+        case "new_time": new.newDates?.dates.isEmpty == false && old.newDates?.id != new.newDates?.id
         default: nil
         }
     }
@@ -121,6 +122,16 @@ enum CrewDayArrived {
         }
     }
 
+    /// What the crew says to a report. An explanation shows nowhere but in its history.
+    private static func answer(_ key: String, _ before: CrewDayProblemDTO?, _ now: CrewDayProblemDTO?) -> Bool {
+        switch key {
+        case "case_finish", "case_lower_price": now?.offer != nil && before?.offer?.id != now?.offer?.id
+        case "case_appeal": before?.can?.appeal == true && now?.can?.appeal == false
+        case "case_returned": before?.can?.finishDone == true && now?.status == "open" && now?.can?.finishDone == false
+        default: false
+        }
+    }
+
     private static func request(_ visit: CrewDayVisitDTO) -> [String] {
         guard let request = visit.request else { return [] }
         return [request.optionId, request.note ?? ""] + request.addOnIds + request.photos.map(\.path)
@@ -160,15 +171,16 @@ struct CrewDayPress {
     let said: String
     var at = Date()
 
-    /// After half an hour without an answer the same words are meant anew.
-    var isOver: Bool {
-        Date().timeIntervalSince(at) > 30 * 60
+    /// After half an hour without an answer the same words are meant anew. Minutes never are: sent anew they would move every home
+    /// a second time.
+    func isOver(_ key: String) -> Bool {
+        key == "message" && Date().timeIntervalSince(at) > 30 * 60
     }
 }
 
 extension CrewDayPageModel {
     func number(of key: String, saying said: String) -> String {
-        if let press = unanswered[key], press.said == said, !press.isOver {
+        if let press = unanswered[key], press.said == said, !press.isOver(key) {
             unanswered[key]?.at = Date()
             return press.number
         }
