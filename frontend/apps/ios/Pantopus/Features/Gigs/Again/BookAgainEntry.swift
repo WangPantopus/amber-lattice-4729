@@ -90,12 +90,13 @@ struct VisitRequestCards: View {
     @State private var session = AuthManager.shared.requestSessionGeneration
     @Environment(\.scenePhase) private var scenePhase
 
+    /// A step this version doesn't know may still run: it is never put with the ended ones.
     private var waiting: [VisitRequest] {
-        requests.filter(\.isWaiting)
+        requests.filter { $0.isWaiting || !$0.isKnown }
     }
 
     private var ended: [VisitRequest] {
-        requests.filter { !$0.isWaiting }
+        requests.filter { !$0.isWaiting && $0.isKnown }
     }
 
     var body: some View {

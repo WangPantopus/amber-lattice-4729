@@ -7,10 +7,10 @@ import app.pantopus.android.data.api.models.gigs.VisitAnswerBody
 import app.pantopus.android.data.api.models.gigs.VisitRequestDto
 import app.pantopus.android.data.api.models.gigs.VisitTermsDto
 import app.pantopus.android.data.api.net.NetworkError
-import app.pantopus.android.data.api.net.NetworkMonitor
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.VisitRequestRepository
 import app.pantopus.android.data.gigs.VisitWent
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job

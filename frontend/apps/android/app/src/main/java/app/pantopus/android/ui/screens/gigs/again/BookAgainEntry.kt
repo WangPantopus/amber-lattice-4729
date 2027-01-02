@@ -112,7 +112,8 @@ internal fun VisitRequestCards(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.loadList() }
     val list by viewModel.list.collectAsStateWithLifecycle()
     var showsEnded by rememberSaveable { mutableStateOf(false) }
-    val (waiting, ended) = (if (side == VisitSide.Sent) list.sent else list.received).partition { it.isWaiting }
+    // A step this version doesn't know may still run: it is never put with the ended ones.
+    val (waiting, ended) = (if (side == VisitSide.Sent) list.sent else list.received).partition { it.isWaiting || !it.isKnown }
     if (waiting.isEmpty() && ended.isEmpty()) return
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.s4).padding(top = Spacing.s3),

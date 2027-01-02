@@ -6,10 +6,10 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.gigs.BookAgainPageDto
 import app.pantopus.android.data.api.models.gigs.VisitAskBody
 import app.pantopus.android.data.api.net.NetworkError
-import app.pantopus.android.data.api.net.NetworkMonitor
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.gigs.VisitRequestRepository
 import app.pantopus.android.data.gigs.VisitWent
+import app.pantopus.android.data.network.NetworkMonitor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
