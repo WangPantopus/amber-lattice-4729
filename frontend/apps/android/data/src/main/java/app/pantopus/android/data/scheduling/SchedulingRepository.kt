@@ -390,11 +390,9 @@ open class SchedulingRepository
         open suspend fun collectBalance(
             owner: SchedulingOwner,
             bookingId: String,
-            clientRequestId: String,
+            body: CollectBalanceRequest,
         ): NetworkResult<CollectBalanceDto> =
-            safeApiCall {
-                api.collectBalance(owner.basePath, bookingId, CollectBalanceRequest(clientRequestId), owner.ownerType, owner.ownerId)
-            }
+            safeApiCall { api.collectBalance(owner.basePath, bookingId, body, owner.ownerType, owner.ownerId) }
 
         open suspend fun approveBooking(
             owner: SchedulingOwner,

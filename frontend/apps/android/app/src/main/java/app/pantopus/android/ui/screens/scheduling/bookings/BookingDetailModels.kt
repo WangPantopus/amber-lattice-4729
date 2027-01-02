@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.scheduling.bookings
 import app.pantopus.android.data.api.models.scheduling.BookingActionsDto
 import app.pantopus.android.data.api.models.scheduling.BookingDetailResponse
 import app.pantopus.android.data.api.models.scheduling.BookingDto
+import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.models.scheduling.BookingParticipantDto
 import app.pantopus.android.data.api.models.scheduling.BookingTeamPersonDto
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
@@ -92,8 +93,8 @@ data class BookingDetailData(
     val cancelText: String? = null,
     /** Set while this person may send the bill for what's left. */
     val collectText: String? = null,
-    /** Asked first, as the web does: "Priya Shah gets a bill to pay by card." */
-    val collectAsk: String? = null,
+    /** Asked first, as the web does. */
+    val collectAsk: CollectAsk? = null,
     /** A cancelled one's refund, in the server's words for the business (decision 10, Dec 8). */
     val refund: RefundShown? = null,
     /** A quote's visit: what Cancel offers (unschedule it, or cancel the job), as the server words them. */
@@ -241,7 +242,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
-        collectAsk = collectAsk(),
+        collectAsk = collectText()?.let { asksToCollect(it, money ?: booking.money, booking.inviteeName) },
         refund = refundShown(),
         cancelChoices = cancelChoices(),
         payLink = payLinkPrefill(),
@@ -302,12 +303,35 @@ private fun BookingDetailResponse.payLinkPrefill(): BookingPayLink? {
     )
 }
 
-/** Under "Collect $160.00?", as the web asks it. */
-private fun BookingDetailResponse.collectAsk(): String? {
-    if (collectText() == null) return null
-    val who = booking.inviteeName?.trim()?.takeIf { it.isNotEmpty() } ?: "The customer"
-    return "$who gets a bill to pay by card."
+/** "Collect $160.00?", as the web asks it: only the sum they say yes to is billed. */
+data class CollectAsk(
+    val title: String,
+    val text: String,
+    val cents: Int?,
+    /** It changed after they said yes, and they are asked again. */
+    val changed: Boolean = false,
+) {
+    /** The same question with what is left [now]. */
+    fun again(now: BookingMoneyDto): CollectAsk =
+        CollectAsk(
+            title = "${collectWords(now)}?",
+            text = if (changed) text else "What’s left to pay just changed. Nothing was sent yet. $text",
+            cents = now.balanceCents,
+            changed = true,
+        )
 }
+
+private fun asksToCollect(
+    words: String,
+    money: BookingMoneyDto?,
+    inviteeName: String?,
+): CollectAsk {
+    val who = inviteeName?.trim()?.takeIf { it.isNotEmpty() } ?: "The customer"
+    return CollectAsk("$words?", "$who gets a bill to pay by card.", money?.balanceCents)
+}
+
+private fun collectWords(money: BookingMoneyDto?): String =
+    money?.balanceText?.takeIf { it.isNotBlank() }?.let { "Collect $it" } ?: "Collect the balance"
 
 /** Someone the server named, as the Reassign sheet shows people. */
 internal fun BookingTeamPersonDto.toMemberOption(): MemberOption {
@@ -317,7 +341,7 @@ internal fun BookingTeamPersonDto.toMemberOption(): MemberOption {
 
 private fun BookingDetailResponse.collectText(): String? {
     if (actions?.collectBalance != true) return null
-    return (money ?: booking.money)?.balanceText?.takeIf { it.isNotBlank() }?.let { "Collect $it" } ?: "Collect the balance"
+    return collectWords(money ?: booking.money)
 }
 
 /**
