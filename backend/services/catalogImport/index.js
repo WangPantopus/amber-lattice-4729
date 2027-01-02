@@ -9,7 +9,7 @@
  * server went away is found out when it is next read.
  *
  * AI reads only for photos, PDFs and pages that declare nothing, at most 5 times in 24 hours and 15 in 30 days for a
- * business; the other lanes never use it and keep working past the limit. Uploads are held in memory for the read and
+ * business, and never while the business has paused Pantopus's help; the other lanes never use it and keep working past the limit. Uploads are held in memory for the read and
  * never stored; a job keeps the items, the site's host and path or the file's name, and nothing else of the source.
  */
 
@@ -29,6 +29,7 @@ const { existingItems, matcher } = require('./duplicates');
 const { readReview } = require('./review');
 const { publishCatalog } = require('./autoWire');
 const ai = require('./aiReading');
+const { businessPaused } = require('../ai/businessPause');
 const { ImportError, failure, invalid, asImportError, suggestedFor } = require('./errors');
 
 const WAIT_MS = 4000;
@@ -197,6 +198,7 @@ const isEarlier = (a, b) => a.created_at < b.created_at || (a.created_at === b.c
  * other: the one made first looks again until the other has stepped back, so one of them reads, and never both.
  */
 async function takeAiTurn(job) {
+  if (await businessPaused(job.business_user_id)) throw failure('AI_PAUSED', { lane: job.lane });
   if (!ai.available()) throw failure('AI_UNAVAILABLE', { lane: job.lane });
   const mark = async (tokens) => {
     const { error } = await supabaseAdmin.from(TABLE).update({ ai_tokens_used: tokens }).eq('id', job.id);

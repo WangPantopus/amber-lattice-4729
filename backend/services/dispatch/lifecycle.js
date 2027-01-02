@@ -621,8 +621,9 @@ async function attention({ user, dispatchId, businessId = null }) {
  *  - The requester, once scheduled: free while no deposit is paid. With one paid, the deposit is the business's to
  *    refund (Wave C's rule): 409 DEPOSIT_PAID with the two ways on (message the business; report a problem).
  *  - The accepted business, while scheduled or on the way: Wave C's own call-off, the deposit refunded in full first.
+ * `reason` is the requester's, if they chose one (store.CANCEL_REASONS); from whoever does the job none is kept.
  */
-async function cancel({ user, dispatchId, businessId = null }) {
+async function cancel({ user, dispatchId, businessId = null, reason = null }) {
   const party = await partyOf(user, dispatchId, businessId).catch(async (err) => {
     // A dispatch with nobody accepted has only its requester.
     if (err.code !== 'NOT_FOUND') throw err;
@@ -632,7 +633,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
   if (dispatch.status === 'cancelled') return { dispatchId: dispatch.id, ...(party.side === 'business' ? { actedFor: actedFor(dispatch) } : {}) };
   // With no Wave C quote behind it (a favor, paid help, a Crew Day): called off freely by either side until the work
   // is reported done, and any card hold is let go in full.
-  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user);
+  if (!dispatch.linked_quote_id && ['favor', 'individual_paid', 'crew_day'].includes(dispatch.route_mode)) return cancelOnRail(dispatch, party, user, reason);
   const quote = dispatch.linked_quote_id ? (await quoteLink.readQuotes([dispatch.linked_quote_id])).get(String(dispatch.linked_quote_id).toLowerCase()) : null;
 
   if (party.side === 'business') {
@@ -666,7 +667,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
       }
     }
     if (['drafting', 'routing', 'offers_ready'].includes(dispatch.status)) {
-      await store.transition(dispatch.id, ['drafting', 'routing', 'offers_ready'], 'cancelled', { actor: 'origin', actor_id: user.id });
+      await store.cancelAs(dispatch.id, ['drafting', 'routing', 'offers_ready'], { actor: 'origin', actor_id: user.id }, reason);
       return { dispatchId: dispatch.id };
     }
   }
@@ -693,7 +694,7 @@ async function cancel({ user, dispatchId, businessId = null }) {
         { dispatchId: dispatch.id, room_id: job.room_id || null, paid_text: money(paid), doors: ['message_business', 'attention'] });
     }
   }
-  const moved = await store.transition(dispatch.id, ['scheduled', 'changed', 'in_motion'], 'cancelled', { actor: 'origin', actor_id: user.id });
+  const moved = await store.cancelAs(dispatch.id, ['scheduled', 'changed', 'in_motion'], { actor: 'origin', actor_id: user.id }, reason);
   if (!moved.replayed && !job) await quoteLink.cancelledNotices(moved.dispatch, { by: 'requester' });
   return { dispatchId: dispatch.id };
 }
@@ -733,7 +734,7 @@ async function completeBySystem(dispatch) {
  * Cancel for a dispatch on the dispatch rail or with no money at all. The status moves first; the hold is let go
  * right after, and again by the sweep if that fails (a hold on a cancelled dispatch is never taken).
  */
-async function cancelOnRail(dispatch, party, user) {
+async function cancelOnRail(dispatch, party, user, reason) {
   const before = ['drafting', 'routing', 'offers_ready'];
   const during = ['scheduled', 'changed', 'in_motion'];
   if (party.side === 'business' && !during.includes(dispatch.status)) throw invalidState(dispatch.id);
@@ -748,7 +749,7 @@ async function cancelOnRail(dispatch, party, user) {
       throw invalidState(dispatch.id);
     }
   }
-  const moved = await store.transition(dispatch.id, before.includes(dispatch.status) ? before : during, 'cancelled', actor);
+  const moved = await store.cancelAs(dispatch.id, before.includes(dispatch.status) ? before : during, actor, party.side === 'requester' ? reason : null);
   await releaseHolds(moved.dispatch);
   if (!moved.replayed && dispatch.accepted_fulfiller_id) {
     if (party.side === 'requester' && dispatch.accepted_fulfiller_type === 'person') {

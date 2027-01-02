@@ -68,8 +68,13 @@ public enum DispatchEndpoints {
 
     /// `POST /api/dispatch/:id/cancel` — calls it off (409 `DEPOSIT_PAID` for a requester whose deposit is paid).
     /// Route `backend/routes/dispatch.js` (spec §5.1, addendum `ta-core` D.10).
-    public static func cancel(id: String, businessId: String?) -> Endpoint {
-        Endpoint(method: .post, path: "/api/dispatch/\(id)/cancel", body: DispatchActBody(businessId: businessId), timeout: 40)
+    public static func cancel(id: String, businessId: String?, reason: DispatchCancelReason? = nil) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/dispatch/\(id)/cancel",
+            body: DispatchActBody(businessId: businessId, reason: reason?.rawValue),
+            timeout: 40
+        )
     }
 
     // MARK: - A business's private invites and jobs
