@@ -16,12 +16,17 @@ import { askBeforeLeaving, useBackAsks } from '@/components/takenCareOf/useSettl
 import { askingAdult } from '@/lib/askingAdult';
 import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
+import { CardFact, CardSheet, SumFacts } from './Money';
+import { ENDS_FIRST, ENTER_PRICE, SECONDS, SET_OFF_LATER, bookWords, fits as cardFits, heldWords, isAboutCard, lasts, needsAnother, priceText, tableOf, typedPrice } from './money';
 import { CARD, FIELD, Fact, Includes, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
 import { LEAVE, LISTS_KEY, OFFLINE, OVER, UNHELD, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
 
 type GigRequest = gigRequests.GigRequest;
 type Extra = Omit<Parameters<typeof gigRequests.answerGigRequest>[1], 'version' | 'answer'>;
+type Card = gigRequests.GigRequestCard;
+/** The card of the poster's next yes, and the way to another one. */
+type Paying = { card: Card | null; choose: () => void };
 type Send = (answer: gigRequests.GigRequestAnswer, extra?: Extra) => Promise<void>;
 
 const back = (role?: GigRequest['role']) => (role === 'helper' ? '/app/my-bids' : '/app/my-gigs');
@@ -46,6 +51,9 @@ export default function RequestPage({ requestId }: { requestId: string }) {
   const [form, setForm] = useState<'suggest' | 'no' | null>(null);
   const [sending, setSending] = useState<gigRequests.GigRequestAnswer | null>(null);
   const [problem, setProblem] = useState('');
+  /** Another card than the one it was asked with. */
+  const [chosen, setChosen] = useState<Card | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const pressed = useRef(false);
   const { isOnline: online } = useOnlineStatus();
   /** Something is typed into the open form. */
@@ -69,7 +77,11 @@ export default function RequestPage({ requestId }: { requestId: string }) {
       const { request: now } = await askingAdult(() => gigRequests.answerGigRequest(requestId, { version: request.version, answer, ...extra }));
       if (!session.isCurrent()) return;
       await leave();
+      // A read that began before this answer knows less.
+      await queryClient.cancelQueries({ queryKey: key });
       queryClient.setQueryData(key, now);
+      setChosen(null);
+      setChoosing(false);
       shut();
       window.scrollTo({ top: 0 });
     } catch (error) {
@@ -79,8 +91,14 @@ export default function RequestPage({ requestId }: { requestId: string }) {
         queryClient.setQueryData(key, refused.newest);
         // What they typed stays, unless there is nothing left to send it for.
         if (form && !refused.newest.can.includes(form)) { await leave(); setForm(null); setTyped(false); }
-      } else if (refused.lost || refused.missing) void read.refetch();
+      } else if (refused.lost || refused.missing) {
+        // The bank may have been asked, and only the answer got lost: what stands now says it.
+        const { data: now } = await read.refetch();
+        if (!session.isCurrent()) return;
+        if (now && now.version !== request.version) { setChosen(null); setChoosing(false); shut(); return; }
+      }
       setProblem(refused.line);
+      if (request.role === 'poster' && isAboutCard(refused.code)) setChoosing(true);
     } finally {
       pressed.current = false;
       setSending(null);
@@ -107,12 +125,24 @@ export default function RequestPage({ requestId }: { requestId: string }) {
   const off = sending !== null || !online;
   const shown = online ? problem : OFFLINE;
   const answering = helper && request.state === 'asked' && !open;
+  const terms = tableOf(request);
+  const pays = request.can.includes('pay');
+  const card = chosen ?? request.card ?? null;
+  const picking = choosing && !helper && terms.price > 0 && (pays || request.can.includes('yes'));
+  const wrong = request.unpaid?.line ?? (!card ? null : card.expired ? `${card.name} has expired` : lasts(card, terms) ? null : ENDS_FIRST);
+  const paying = { card, choose: () => { setProblem(''); setChoosing(true); } };
   return (
     <PageFrame title={title} back={back(request.role)} onBack={open ? () => void closeForm() : undefined} testId="gig-request" width={answering ? 'max-w-5xl' : 'max-w-2xl'}>
       {open === 'suggest' ? <Suggest request={request} name={name} off={off} sending={sending !== null} problem={shown} onProblem={setProblem} onTyped={setTyped} send={send} />
         : open === 'no' ? <SayNo name={name} off={off} sending={sending !== null} problem={shown} onTyped={setTyped} send={send} />
           : answering ? <Asked request={request} name={name} off={off} sending={sending} problem={shown} send={send} onForm={(next) => { setProblem(''); setForm(next); }} />
-            : <Standing request={request} name={name} off={off} sending={sending} problem={['asked', 'suggested', 'unpaid'].includes(request.state) ? shown : problem} send={send} />}
+            : <Standing request={request} name={name} off={off} sending={picking ? null : sending} problem={picking ? '' : ['asked', 'suggested', 'unpaid'].includes(request.state) ? shown : problem} send={send} paying={paying} />}
+      {picking && (
+        <CardSheet reason={wrong} problem={shown} without={needsAnother(request) ? request.card?.id : null} chosen={card?.id ?? null} known={request.card ? [request.card] : []}
+          button={(one) => (pays ? bookWords(name, terms, one) : 'Use this card')} held={pays ? (one) => heldWords(terms, one, null) : undefined} busy={sending !== null} online={online}
+          onUse={(one) => { if (pays) { void send('pay', { card_id: one.id }); return; } setChosen(one); setProblem(''); setChoosing(false); }}
+          onClose={() => setChoosing(false)} />
+      )}
     </PageFrame>
   );
 }
@@ -150,7 +180,7 @@ function Asked({ request, name, off, sending, problem, send, onForm }: { request
             <Fact label="When">{when}</Fact>
             <Fact label="Takes about">{lengthOf(asked.minutes)}</Fact>
             <Where request={request} />
-            <Fact label="Price">{priceOf(asked.price)}</Fact>
+            {request.sums ? <SumFacts sums={request.sums} name={name} helper /> : <Fact label="Price">{priceOf(asked.price)}</Fact>}
           </dl>
         </section>
       </div>
@@ -159,12 +189,14 @@ function Asked({ request, name, off, sending, problem, send, onForm }: { request
         {fits === 'busy' && <Said tone="warning" icon={CalendarX} title="Your calendar has something then" testId="fits-busy">Free that time first{can.includes('suggest') ? ', or suggest another one' : ''}. {name} isn’t told that you’re busy.</Said>}
         {fits === 'unclear' && <Said tone="plain" icon={CalendarClock} title="Check your own calendar" testId="fits-unclear">We couldn’t tell whether you’re free then.</Said>}
         {asked.price === 0 && <p className="text-[14px] leading-5 text-app-text-secondary">This visit is free: {name} doesn’t pay you for it here. You get the address once you say yes.</p>}
+        {asked.price > 0 && <p className="text-[14px] leading-5 text-app-text-strong">{SET_OFF_LATER}</p>}
         {problem && <Problem>{problem}</Problem>}
         {can.includes('yes') && (
           <button type="button" onClick={() => void send('yes')} disabled={off} data-testid="request-yes" className={`w-full ${FILLED_BUTTON}`}>
             {sending === 'yes' ? 'Saying yes…' : asked.price > 0 ? `Accept for ${priceOf(asked.price)}` : 'Accept this free visit'}
           </button>
         )}
+        {sending === 'yes' && asked.price > 0 && <p role="status" className="text-center text-[14px] font-semibold text-app-text-strong">{SECONDS}</p>}
         <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
           {can.includes('suggest') && <button type="button" onClick={() => onForm('suggest')} disabled={off} data-testid="request-suggest" className={QUIET_BUTTON}>Suggest a change</button>}
           {can.includes('no') && <button type="button" onClick={() => onForm('no')} disabled={off} data-testid="request-no" className={QUIET_BUTTON}>Can’t make it</button>}
@@ -179,13 +211,18 @@ function Suggest({ request, name, off, sending, problem, onProblem, onTyped, sen
   const [start, setStart] = useState(() => toField(asked.start, zone));
   const [minutes, setMinutes] = useState(asked.minutes);
   const [note, setNote] = useState('');
+  /** A free visit stays free here. */
+  const priced = asked.price > 0;
+  const [price, setPrice] = useState(() => priceText(asked.price));
   const from = fromField(start, zone);
   const suggest = () => {
     if (!from) { onProblem('Choose a day and time.'); return; }
     if (from.getTime() <= Date.now()) { onProblem('Choose a time that is still ahead.'); return; }
     const change = { start: from.toISOString(), minutes };
-    if (sameTime(change, asked)) { onProblem('Change the time or the length first.'); return; }
-    void send('suggest', { ...change, price: asked.price, note: note.trim() || null });
+    const amount = priced ? typedPrice(price) : asked.price;
+    if (amount === null) { onProblem(ENTER_PRICE); return; }
+    if (sameTime(change, asked) && amount === asked.price) { onProblem(priced ? 'Change the time, the length or the price first.' : 'Change the time or the length first.'); return; }
+    void send('suggest', { ...change, price: amount, note: note.trim() || null });
   };
   return (
     <div className="space-y-5">
@@ -193,6 +230,18 @@ function Suggest({ request, name, off, sending, problem, onProblem, onTyped, sen
       <section className={CARD}>
         <p className="mb-4 text-[15px] leading-6 text-app-text"><span className="text-app-text-secondary">{name} asked for</span> <strong>{whenOf(asked, zone)}</strong></p>
         <WhenFields start={start} minutes={minutes} zoneName={otherClock(zone, from ?? new Date(asked.start))} onStart={(value) => { setStart(value); onTyped(true); }} onMinutes={(value) => { setMinutes(value); onTyped(true); }} disabled={sending} />
+        {priced && (
+          <>
+            <label className={`mt-4 ${LABEL}`}>
+              Your price
+              <span className="relative block">
+                <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-app-text-secondary">$</span>
+                <input value={price} inputMode="decimal" autoComplete="off" maxLength={12} onChange={(e) => { setPrice(e.target.value); onTyped(true); }} disabled={sending} data-testid="suggest-price" className={`${FIELD} pl-7`} />
+              </span>
+            </label>
+            <p className="mt-1.5 text-[13px] leading-5 text-app-text-secondary">This is what {name} pays. What you get of it stands on your request once it is sent.</p>
+          </>
+        )}
         <label className={`mt-4 ${LABEL}`}>
           A short note (optional)
           <textarea value={note} maxLength={500} rows={3} onChange={(e) => { setNote(e.target.value); onTyped(true); }} disabled={sending} data-testid="suggest-note" className={FIELD} />
@@ -249,7 +298,7 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
       : `You both said yes. We’re asking your bank to hold ${priceOf((change ?? asked).price)}. This can take a few minutes.` };
     case 'unpaid': return { tone: 'info', icon: Info, title: 'Not booked yet', line: helper
       ? 'You both said yes, but the money isn’t held. Please don’t set off. We’ll tell you when it is.'
-      : [request.unpaid?.line ?? 'The money isn’t held.', request.can.includes('pay') ? `Reload the page to do this.${until ? ` You have until ${momentOf(until)}.` : ''}` : ''].filter(Boolean).join(' ') };
+      : [request.unpaid?.line ?? 'The money isn’t held.', request.can.includes('pay') ? (until ? `You have until ${momentOf(until)}.` : '') : ''].filter(Boolean).join(' ') };
     case 'booked': return { tone: 'good', icon: CalendarCheck, title: helper ? `You’re booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}` : `${name} is booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}`, line: 'It’s an ordinary task of the two of you now. Nobody else can see it.' };
     case 'declined': return helper
       ? { tone: 'plain', icon: X, title: 'You said no', line: `${name} was told. Nothing is booked.` }
@@ -273,7 +322,7 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
   }
 }
 
-function Standing({ request, name, off, sending, problem, send }: { request: GigRequest; name: string; off: boolean; sending: string | null; problem: string; send: Send }) {
+function Standing({ request, name, off, sending, problem, send, paying }: { request: GigRequest; name: string; off: boolean; sending: string | null; problem: string; send: Send; paying: Paying }) {
   const router = useRouter();
   const { role, state, can, asked, change, agreed, time_zone: zone, source, other } = request;
   const helper = role === 'helper';
@@ -285,6 +334,16 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
   const settled = agreed ?? (unheld || state === 'not_paid' ? change ?? asked : null);
   const choosing = state === 'suggested' && !helper && change;
   const day = change ? new Date(change.start).toLocaleDateString('en-US', { ...(zone ? { timeZone: zone } : {}), weekday: 'long' }) : '';
+
+  const terms = tableOf(request);
+  /** The same card can't do it: only another one is offered. */
+  const another = needsAnother(request);
+  /** A yes to a price needs a card that is good until the visit is over. */
+  const wantsCard = Boolean(choosing) && terms.price > 0 && !cardFits(paying.card, terms);
+  const held = helper ? (unheld ? null : SET_OFF_LATER)
+    : state === 'asked' ? heldWords(terms, paying.card, `${name} says yes`)
+    : state === 'suggested' ? heldWords(terms, paying.card, 'you say yes')
+    : state === 'unpaid' && !another ? heldWords(terms, paying.card, null) : null;
 
   const takeBack = async () => {
     const ok = await confirmStore.open({
@@ -298,7 +357,7 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
   return (
     <div className="space-y-5">
       <Said tone={said.tone} icon={said.icon} title={said.title} testId={`request-${state}`}>{said.line}</Said>
-      {request.not_held?.line && <Said tone="warning" icon={Info} title={request.not_held.line} testId="request-not-held">{''}</Said>}
+      {request.not_held?.line && <Said tone={['later', 'asking'].includes(request.not_held.state) ? 'info' : 'warning'} icon={Info} title={request.not_held.line} testId="request-not-held" />}
 
       <section className={CARD}>
         {choosing && <div className="mb-3"><Person person={other} line={other?.rating != null ? `${other.rating.toFixed(1)} from ${other.reviews} ${other.reviews === 1 ? 'review' : 'reviews'}` : 'You worked together before'} /></div>}
@@ -316,13 +375,36 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
         {request.note && !over && <p className="mt-2 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{helper ? `${name} wrote` : 'You wrote'}: “{request.note}”</p>}
       </section>
 
-      {problem && <Problem>{problem}</Problem>}
+      {request.sums && known && (
+        <section className={CARD} aria-label="The money" data-testid="request-money">
+          <dl className="divide-y divide-app-border-subtle">
+            <SumFacts sums={request.sums} name={name} helper={helper} />
+            {!helper && state !== 'holding' && <Fact label="Held now">$0</Fact>}
+            {!helper && <CardFact card={paying.card} onChoose={can.includes('yes') || can.includes('pay') ? paying.choose : undefined} disabled={off} />}
+          </dl>
+          {held && <p className="mt-2 text-[14px] leading-5 text-app-text-strong" data-testid="request-held">{held}</p>}
+        </section>
+      )}
 
+      {problem && <Problem>{problem}</Problem>}
+      {sending && ['yes', 'pay'].includes(sending) && terms.price > 0 && <p role="status" className="text-[14px] font-semibold text-app-text-strong">{SECONDS}</p>}
+
+      {can.includes('pay') && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {another ? <button type="button" onClick={paying.choose} disabled={off} data-testid="request-card" className={FILLED_BUTTON}>{request.card ? 'Choose another card' : 'Choose a card'}</button> : (
+            <>
+              <button type="button" onClick={() => void send('pay', { card_id: request.card?.id })} disabled={off} data-testid="request-pay" className={FILLED_BUTTON}>{bookWords(name, terms, request.card ?? null)}</button>
+              <button type="button" onClick={paying.choose} disabled={off} data-testid="request-other-card" className={QUIET_BUTTON}>Choose another card</button>
+            </>
+          )}
+        </div>
+      )}
       {choosing && (
         <>
-          <p className="text-[14px] leading-5 text-app-text-secondary">If you say yes, {name} is booked. If you say no, this request ends. {name} can suggest only one change.</p>
+          <p className="text-[14px] leading-5 text-app-text-secondary">{change.price > 0 ? '' : `If you say yes, ${name} is booked. `}If you say no, this request ends. {name} can suggest only one change.</p>
           <div className="grid gap-2 sm:grid-cols-2">
-            {can.includes('yes') && <button type="button" onClick={() => void send('yes')} disabled={off} data-testid="change-yes" className={FILLED_BUTTON}>{sending === 'yes' ? 'Booking…' : sameTime(change, asked) ? 'Yes, that works' : `Yes, ${day} works`}</button>}
+            {can.includes('yes') && wantsCard && <button type="button" onClick={paying.choose} disabled={off} data-testid="change-card" className={FILLED_BUTTON}>{paying.card ? 'Choose another card' : 'Choose a card'}</button>}
+            {can.includes('yes') && !wantsCard && <button type="button" onClick={() => void send('yes', change.price > 0 ? { card_id: paying.card?.id } : undefined)} disabled={off} data-testid="change-yes" className={FILLED_BUTTON}>{sending === 'yes' ? 'Booking…' : sameTime(change, asked) ? 'Yes, that works' : `Yes, ${day} works`}</button>}
             {can.includes('no') && <button type="button" onClick={() => void send('no')} disabled={off} data-testid="change-no" className={QUIET_BUTTON}>{sending === 'no' ? 'Saying no…' : 'No, thanks'}</button>}
           </div>
         </>

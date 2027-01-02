@@ -29,7 +29,7 @@ export function Person({ person, line }: { person: gigRequests.GigRequestPerson 
 }
 
 /** "When … Sat, Jan 16, 9–11 AM": one line, or two when there is no room. */
-export function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
       <dt className="text-[14px] text-app-text-secondary">{label}</dt>

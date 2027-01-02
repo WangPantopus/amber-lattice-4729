@@ -1,5 +1,4 @@
 import type { gigRequests } from '@pantopus/api';
-import { formatCurrency } from '@pantopus/utils';
 import { otherClock, rangeText } from '@/components/deals/times';
 
 type Terms = Pick<gigRequests.GigRequestTerms, 'start' | 'minutes'>;
@@ -43,7 +42,9 @@ export function lengthOf(minutes: number): string {
   if (!hours) return `${rest} minutes`;
   return `${hours} ${hours === 1 ? 'hour' : 'hours'}${rest ? ` ${rest} min` : ''}`;
 }
-export const priceOf = (dollars: number): string => (dollars > 0 ? formatCurrency(dollars).replace(/\.00$/, '') : 'Free');
+/** "$65", "$72.50", "$0" */
+export const moneyOf = (dollars: number): string => `$${dollars.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(dollars) ? 0 : 2, maximumFractionDigits: 2 })}`;
+export const priceOf = (dollars: number): string => (dollars > 0 ? moneyOf(dollars) : 'Free');
 
 export const sameTime = (a: Terms, b: Terms): boolean => Date.parse(a.start) === Date.parse(b.start) && a.minutes === b.minutes;
 

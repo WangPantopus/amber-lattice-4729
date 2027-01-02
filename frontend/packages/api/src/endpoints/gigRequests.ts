@@ -5,7 +5,8 @@ import type { RequirementRow } from './deals';
 
 /** `holding`: both said yes and the bank is being asked. `unpaid`: nothing is held. Nobody is booked in either. `not_paid`: it wasn't held in time. */
 export type GigRequestState = 'asked' | 'suggested' | 'holding' | 'unpaid' | 'booked' | 'declined' | 'passed' | 'no_answer' | 'not_paid' | 'taken_back' | 'ended';
-export type GigRequestAnswer = 'yes' | 'no' | 'suggest' | 'take_back';
+/** `pay`: the poster's alone, once both said yes and nothing is held. */
+export type GigRequestAnswer = 'yes' | 'no' | 'suggest' | 'take_back' | 'pay';
 export type GigRequestReason = 'busy' | 'break' | 'private';
 
 /** `price` in dollars, `minutes` whole. */
@@ -26,6 +27,24 @@ export interface GigRequestPerson {
 
 export interface GigRequestSource { id: string; title: string; price: number; done_at: string }
 
+/** In dollars, as the server works them out: what the poster pays, what Pantopus keeps of it and what the helper gets. */
+export interface GigRequestSums { total: number; fee: number; helper_gets: number; /** The lower fee of two who worked together before. */ repeat: boolean }
+
+/** One of the poster's own cards, for the poster alone. */
+export interface GigRequestCard {
+  id: string;
+  /** "Visa ending in 4242" */
+  name: string;
+  brand: string | null;
+  last4: string | null;
+  is_default: boolean;
+  expired: boolean;
+  /** A visit that is over by then has its money held at the last yes, a later one the day before. Null: not known. */
+  held_at_once_until: string | null;
+  /** By when a visit has to be over on this card. Null: not known. */
+  good_until: string | null;
+}
+
 /** What may be asked from a finished task, before the form. */
 export interface BookAgain {
   can_ask: boolean;
@@ -39,7 +58,10 @@ export interface BookAgain {
   same_place: boolean;
   time_zone: string | null;
   cancellation_policy: string;
-  paid: { allowed: boolean; until: string | null; line: string | null };
+  /** Of the price that was asked about. Null for a free visit; missing on an older server. */
+  sums?: GigRequestSums | null;
+  /** Not `allowed`: only a free visit can be asked for. */
+  paid: { allowed: boolean; until: string | null; line: string | null; cards?: GigRequestCard[] };
   rules: { answer_hours: number; furthest_days: number; shortest_minutes: number; longest_minutes: number; changes: number };
 }
 
@@ -50,7 +72,7 @@ export interface GigRequest {
   state: GigRequestState;
   ended_by: 'poster' | 'helper' | null;
   /** The only answers that may be offered. */
-  can: (GigRequestAnswer | 'pay')[];
+  can: GigRequestAnswer[];
   title: string;
   description: string;
   category: string;
@@ -65,6 +87,10 @@ export interface GigRequest {
   note: string | null;
   answer: { reason: 'busy' | 'break' | null; note: string | null } | null;
   agreed: GigRequestTerms | null;
+  /** Of what is on the table, while it waits. */
+  sums?: GigRequestSums | null;
+  /** The poster's alone: what the money is held on with their next yes. */
+  card?: GigRequestCard | null;
   /** Only while it is `unpaid`, and filled in for the poster alone: why nothing is held, in words to show as they are. */
   unpaid?: { why: string | null; line: string | null; another_card: boolean | null } | null;
   /** Only once booked, while no money is held, yet or any more, or its hold ends before the visit: `line` is shown as it is, to both. */
@@ -88,10 +114,13 @@ export interface NewGigRequest extends GigRequestTerms {
   title?: string;
   description?: string;
   note?: string | null;
+  /** Needed with a price: that card and that sum are what the poster says yes to. */
+  card_id?: string | null;
 }
 
-/** 404: not offered here (switched off, or not this person's finished task). */
-export const getBookAgain = (gigId: string) => get<BookAgain>(`/api/gigs/${encodeURIComponent(gigId)}/book-again`);
+/** 404: not offered here (switched off, or not this person's finished task). `price`: the sums of another price than last time's. */
+export const getBookAgain = (gigId: string, price?: number) =>
+  get<BookAgain>(`/api/gigs/${encodeURIComponent(gigId)}/book-again`, price === undefined ? undefined : { price });
 
 export const sendGigRequest = (gigId: string, body: NewGigRequest) =>
   post<{ first: boolean; request: GigRequest }>(`/api/gigs/${encodeURIComponent(gigId)}/book-again`, body);
@@ -104,5 +133,5 @@ export const getGigRequest = (requestId: string) => get<{ request: GigRequest }>
 /** A refusal that comes with `request` in its data carries the newest one. */
 export const answerGigRequest = (
   requestId: string,
-  body: { version: number; answer: GigRequestAnswer; reason?: GigRequestReason; note?: string | null } & Partial<GigRequestTerms>,
+  body: { version: number; answer: GigRequestAnswer; reason?: GigRequestReason; note?: string | null; /** With the poster's yes to a price, and with `pay`. */ card_id?: string | null } & Partial<GigRequestTerms>,
 ) => post<{ first: boolean; request: GigRequest }>(`/api/gigs/requests/${encodeURIComponent(requestId)}/answer`, body);
