@@ -46,6 +46,7 @@ const ASK_ALL = 'ask_all';
 const ASK_ONE = 'ask';
 /** Asked before and not open to a second question from here: the customer has one to answer, or has said no. */
 const ASKED_BEFORE = new Set(['asked', 'not_told', 'kept']);
+const BEFORE_A_TAP = 'Nothing is sent until you tap. Each visit stays where it is until its own customer says yes. A new time isn’t held for them.';
 const BY_HAND = 'Open Bookings to move visits yourself.';
 
 const ms = (value) => Date.parse(value);
@@ -225,7 +226,7 @@ async function plan(args, { seat, zone, user, userId, moves, pages }) {
   const made = card(CARD, {
     title: `Move ${counted(planned.length, 'visit', 'visits')} to after ${clock}`,
     lines: [line('Business', oneBranch ? `${business.name}, ${oneBranch}` : business.name), line('Day', day1), line('Stay as they are', stay)],
-    warnings: [...cantWords, 'Nothing is sent until you tap. Each visit stays where it is until its own customer says yes. A new time isn’t held for them.'],
+    warnings: [...cantWords, BEFORE_A_TAP],
     expiresAt: isoOf(Math.min(Date.now() + GOOD_FOR_MS, ...planned.flatMap(({ visit, to }) => [ms(visit.start_at), ms(to)]))),
   });
   const path = `/api/ai/business/visit-moves/${made.id}/ask`;
@@ -443,10 +444,12 @@ async function bringUpToDate(user, seat, messages, { pages = false } = {}) {
         const asked = booking ? newTimes.stateOf(booking) : null;
         const answer = !booking ? 'This visit isn’t here any more.' : answerWords(asked, booking.start_at, zone, one.new_start_at) || (used ? 'Not asked.' : null);
         if (booking && !['agreed', 'moved', 'canceled'].includes(asked?.state)) open.push(one.who);
-        return answer ? { ...one, lines: [...one.lines, { label: 'Answer', value: answer }] } : one;
+        // Once asked, the old time is how it was: the answer says how it is.
+        const lines = used ? one.lines.map((each) => (each.label === 'Now' ? { ...each, label: 'Before' } : each)) : one.lines;
+        return answer ? { ...one, lines: [...lines, { label: 'Answer', value: answer }] } : one;
       });
       const now = used ? { label: 'Still open', value: open.length ? open.join(', ') : 'Nothing. Every visit is settled.' } : null;
-      item.draft = { ...item.draft, draft: { ...card, items, lines: [...card.lines, ...(now ? [now] : [])], ...(off ? { expires_at: new Date().toISOString() } : {}) } };
+      item.draft = { ...item.draft, draft: { ...card, items, warnings: (card.warnings || []).filter((words) => !used || words !== BEFORE_A_TAP), lines: [...card.lines, ...(now ? [now] : [])], ...(off ? { expires_at: new Date().toISOString() } : {}) } };
     }
   } catch (err) {
     logger.warn('business_ask.moves_unread', { businessId: seat.business.id, error: err.message });
