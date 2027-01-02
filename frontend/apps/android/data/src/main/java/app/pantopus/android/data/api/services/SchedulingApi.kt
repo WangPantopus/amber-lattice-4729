@@ -549,6 +549,15 @@ interface SchedulingApi {
         @Body body: HostRescheduleRequest,
     ): BookingResponse
 
+    /** `POST /api/scheduling/bookings/:id/complete`: the visit is done. */
+    @POST("api/{base}/bookings/{id}/complete")
+    suspend fun completeBooking(
+        @Path(value = "base", encoded = true) base: String,
+        @Path("id") bookingId: String,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
+    ): BookingResponse
+
     /** `POST /api/scheduling/bookings/:id/no-show`. */
     @POST("api/{base}/bookings/{id}/no-show")
     suspend fun markNoShow(
