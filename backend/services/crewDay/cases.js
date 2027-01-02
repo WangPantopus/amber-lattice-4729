@@ -475,6 +475,12 @@ function beforeAccepting(booking, offer) {
   return again.checking(booking) ? `If you accept, nothing is charged yet. We ask you to pay ${rules.formatReceipt(offer.total_cents)} once your bank has answered.` : null;
 }
 
+/**
+ * Its home's own yes to this very offer is running, or nobody knows yet how it ended: a no from another device would only meet that yes. On a paid visit no card is asked, and no clock takes a note
+ * off that a stopped server left (./money.js, runCharges): there it counts for a moment only.
+ */
+const yesUnderWay = (booking, offer) => Boolean(offer?.id) && booking.proposal?.try?.offer_id === offer.id && (booking.status !== 'paid' || Date.now() - Date.parse(booking.proposal.try.at) < 30 * 1000);
+
 /** The case as one side reads it, beside today's fields. `reader`: { canEdit, onRoute, seesMoney } for the crew. */
 async function view(booking, day, side, events, reader = {}) {
   const now = caseOf(booking);
@@ -494,8 +500,8 @@ async function view(booking, day, side, events, reader = {}) {
     ...require('./caseFile').facts(booking, day, side),
     offer: offer ? {
       id: offer.id, kind: offer.kind, status: offer.status, note: offer.note,
-      // Whether its home can say yes, or no, this very moment: a lower price waits for a bank that is silent, a no doesn't. What was accepted can't be declined.
-      ...(side === 'household' ? { can_accept: open && offer.status === 'open' && !(offer.kind === 'lower_price' && booking.status !== 'paid' && again.silent(booking)), can_decline: open && offer.status === 'open' } : {}), photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
+      // Whether its home can say yes, or no, this very moment: a lower price waits for a bank that is silent, a no doesn't, unless it is that offer's own yes that has no answer yet. What was accepted can't be declined.
+      ...(side === 'household' ? { can_accept: open && offer.status === 'open' && !(offer.kind === 'lower_price' && booking.status !== 'paid' && again.silent(booking)), can_decline: open && offer.status === 'open' && !yesUnderWay(booking, offer) } : {}), photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
       total_cents: showMoney ? offer.total_cents ?? null : null, tax_cents: showMoney ? offer.tax_cents ?? null : null, back_cents: showMoney ? offer.back_cents ?? null : null,
       answer_by_text: open && offer.status === 'open' ? [side === 'household' ? beforeAccepting(booking, offer) : null, answerBy].filter(Boolean).join(' ') || null : null,
       // What the tap that accepts has to say when it also pays: the sum, the card and what becomes of the hold.

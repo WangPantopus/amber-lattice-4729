@@ -913,7 +913,7 @@ async function letGo(booking) {
     const end = async (invoiceId) => {
       const paid = await closeInvoice(invoiceId);
       const payment = paid?.payment_id ? await rail().readPayment(paid.payment_id) : null;
-      // All of it is back already, by a dispute that its home won for one: no refund is asked for, it would never go out.
+      // All of it is back already, for one by a dispute that Stripe calls lost: a refund would give it a second time.
       if (payment && (payment.refunded_amount || 0) >= payment.amount_total) return;
       if (paid) await require('../paymentRefundService').create({ paymentId: paid.payment_id, amount: null, reason: 'other', actorId: null, actorMode: 'policy', requestId: backId(paid.id), description: 'Crew Day extra work given back' });
     };
@@ -1981,7 +1981,7 @@ async function extrasGone(booking) {
  */
 const TO_APPROVE = ['requires_payment_method', 'requires_confirmation', 'requires_action'];
 async function openPayment(booking) {
-  const quiet = (b) => b?.status === 'payment_failed' && !again.unfinished(b);
+  const quiet = (b) => b?.status === 'payment_failed' && (!again.unfinished(b) || again.backFirst(b));
   if (!quiet(booking)) return null;
   try {
     if (await require('./debits').underWay(booking.id)) return null;
