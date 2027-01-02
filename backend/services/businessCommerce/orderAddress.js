@@ -6,12 +6,13 @@
  *  - It is sealed for its one order before it is stored (dispatch/sealing.js, purpose `order_address`), and never in the clear in the
  *    database, a log, an error, a notice, an email, an address bar, a receipt, a search, an export or anything a model reads.
  *  - The buyer sees it while it is kept. The shop sees it only while it is bringing the order, on a tap, and each look is written down
- *    first: without that line nothing is shown. Before it accepts, it hears the state only. Support sees it for an open dispute alone.
+ *    first: without that line nothing is shown. Before it accepts, it hears the state only. Support sees it for an open dispute alone
+ *    (addressRequests.js, which also answers who asks what is kept, or to have it removed sooner).
  *  - It goes by itself: at once when the order ends before the shop accepted it, 7 days after it was called off, 30 days after it was
  *    completed. An open return or dispute stops that clock (hold). What was cleared never comes back; the database sees to all of this.
  *  - It is never sent to Square or Shopify.
  *
- * Nothing takes an address yet: no order for delivery can be placed, and without its key nothing is stored.
+ * Without its key nothing is stored. What is stored already goes at its time all the same: clearing needs no key.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -24,6 +25,8 @@ const unavailable = () => fail(503, 'UNAVAILABLE', "We couldn't open the address
 const COLUMNS = ['address_sealed', 'address_state', 'address_clear_after', 'address_cleared_at', 'address_holds'];
 // While the shop has something to bring. A delivered, called-off or refused order shows it no address.
 const BRINGING = new Set(['accepted', 'preparing', 'ready']);
+// Paid for, or about to be, and not yet there: nobody takes its address away.
+const UNDER_WAY = '(pending_payment,placed,accepted,preparing,ready)';
 const STATES = new Set(('AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC PR VI GU AS MP').split(' '));
 
 /** An order without anything of its address, for whatever passes orders on. */
@@ -162,9 +165,9 @@ function opened(row) {
 }
 
 /** The line that somebody looked: who, which order, why. Never what. Throws when it can't be written, and then nothing is shown. */
-async function noteLook(row, { userId, as, reason = null }) {
+async function noteLook(row, { userId }) {
   const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({ business_user_id: row.business_user_id, actor_user_id: userId,
-    action: 'order.address_shown', target_type: 'BusinessOrder', target_id: row.id, metadata: { as, ...(reason ? { reason } : {}) } });
+    action: 'order.address_shown', target_type: 'BusinessOrder', target_id: row.id, metadata: { as: 'shop' } });
   if (error) {
     logger.error('orderAddress.look_not_noted', { orderId: row.id, code: error.code });
     throw unavailable();
@@ -192,21 +195,16 @@ async function forShop(orderId, { businessUserId, userId }) {
   if (!may?.hasAccess) throw fail(403, 'NOT_ALLOWED', "You can't see this order's address.");
   if (!row.address_sealed || !BRINGING.has(row.status)) return { ...outline(row), address: null };
   const address = opened(row);
-  await noteLook(row, { userId, as: 'shop' });
+  await noteLook(row, { userId });
   return { ...outline(row), address };
 }
 
-/** Support's: for an open dispute only, with a reason. `role` is read by the route at this request, never from a session. */
-async function forSupport(orderId, { userId, role, reason }) {
-  const why = String(reason || '').trim().slice(0, 300);
-  if (role !== 'admin') throw fail(403, 'NOT_ALLOWED', 'Not allowed');
-  if (why.length < 8) throw fail(422, 'VALIDATION', 'Say why you need it.', { field: 'reason' });
-  const row = await fresh(orderId);
-  if (!row) throw fail(404, 'NOT_FOUND', 'Not found');
-  if (!row.address_sealed || !row.address_holds.includes('dispute')) return { ...outline(row), address: null };
+/** Support's: for an open dispute only. `note` writes down who looked and why before anything is shown, and throws when it can't (addressRequests.js). */
+async function forSupport(row, { note }) {
+  if (!row.address_sealed || !row.address_holds.includes('dispute')) return null;
   const address = opened(row);
-  await noteLook(row, { userId, as: 'support', reason: why });
-  return { ...outline(row), address };
+  await note();
+  return address;
 }
 
 // ── Holding and clearing ─────────────────────────────────────
@@ -236,15 +234,23 @@ async function sweep({ steps = 20, size = 200 } = {}) {
   return sum;
 }
 
+/** One order's address goes now, before its time. Never one that is still being brought, or that is held: false then, and nothing is changed. */
+async function remove(orderId) {
+  const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: null }).eq('id', orderId)
+    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', UNDER_WAY).select('id');
+  if (error) throw unavailable();
+  return data.length > 0;
+}
+
 /**
  * Somebody deletes their account: theirs go now, but for an order that is being paid or on its way, or one held; those go by the rule above
  * (one never paid goes when its checkout runs out).
  */
 async function forget(userId) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').update({ address_sealed: null }).eq('customer_user_id', userId)
-    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', '(pending_payment,placed,accepted,preparing,ready)').select('id');
+    .not('address_sealed', 'is', null).eq('address_holds', '{}').not('status', 'in', UNDER_WAY).select('id');
   if (error) throw new Error(error.message);
   return (data || []).length;
 }
 
-module.exports = { COLUMNS, configured, checked, keep, keepFirst, same, correct, without, outline, forBuyer, forShop, forSupport, hold, sweep, forget };
+module.exports = { COLUMNS, configured, checked, keep, keepFirst, same, correct, without, outline, fresh, forBuyer, forShop, forSupport, hold, remove, sweep, forget };

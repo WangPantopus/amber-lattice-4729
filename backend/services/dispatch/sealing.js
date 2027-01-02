@@ -11,7 +11,11 @@
  *  - Without the key nothing is sealed and nothing opens: the routes refuse a note (503) and go on without one.
  *  - The plain text is never logged, never put in an error and never sent to a model.
  *
- * Stored as `v1:<iv>:<tag>:<ciphertext>`, each part base64url.
+ * Stored as `v1:<key>:<iv>:<tag>:<ciphertext>`, each part base64url. `<key>` says which key sealed it and nothing about that key;
+ * texts from before January 2027 don't have it and open all the same.
+ *
+ * To change a key (P35), for any purpose: move the old value to `<name>_PREV` and set the new one. From then on the new one seals and both
+ * open. `scripts/reseal-addresses.js` seals the older ones again; once it says that none is left, `<name>_PREV` may go. Not before.
  */
 
 const crypto = require('crypto');
@@ -25,6 +29,11 @@ function key(name) {
   const hex = String(process.env[name] || '').trim();
   return /^[0-9a-f]{64}$/i.test(hex) ? Buffer.from(hex, 'hex') : null;
 }
+
+/** The keys that may open a text: the one that seals, and the one before it while it is being changed. */
+const keysOf = (scope) => [key(scope.keyName), key(`${scope.keyName}_PREV`)].filter(Boolean);
+/** Which key it is: short, always the same for one key, and nothing of the key can be read from it. */
+const idOf = (secret) => crypto.createHmac('sha256', secret).update('pantopus-sealing-key').digest('hex').slice(0, 8);
 
 const keyMissing = () => fail(503, 'ACCESS_KEY_MISSING', "We can't keep an access note safely right now. Leave it out and add it later, or try again.");
 const part = (buffer) => buffer.toString('base64url');
@@ -48,22 +57,17 @@ function seal(scope, plain, id) {
   const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv, { authTagLength: TAG_BYTES });
   cipher.setAAD(binding(scope.purpose, id));
   const sealed = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
-  return [VERSION, part(iv), part(cipher.getAuthTag()), part(sealed)].join(':');
+  return [VERSION, idOf(secret), part(iv), part(cipher.getAuthTag()), part(sealed)].join(':');
 }
 
-/** No value is returned without the matching purpose, key and record. */
-function open(scope, sealed, id) {
-  const secret = key(scope.keyName);
-  const parts = String(sealed || '').split(':');
-  const [version, iv, tag, body] = parts;
-  if (!secret || parts.length !== 4 || version !== VERSION || !iv || !tag || !body || !UUID.test(String(id || ''))) return null;
+function openWith(secret, [iv, tag, body], aad) {
   try {
     const ivBytes = Buffer.from(iv, 'base64url');
     const tagBytes = Buffer.from(tag, 'base64url');
     // Exactly the lengths this file writes: a shortened tag would be a far weaker check, and Node accepts one unless told.
     if (ivBytes.length !== IV_BYTES || tagBytes.length !== TAG_BYTES) return null;
     const decipher = crypto.createDecipheriv('aes-256-gcm', secret, ivBytes, { authTagLength: TAG_BYTES });
-    decipher.setAAD(binding(scope.purpose, id));
+    decipher.setAAD(aad);
     decipher.setAuthTag(tagBytes);
     return Buffer.concat([decipher.update(Buffer.from(body, 'base64url')), decipher.final()]).toString('utf8');
   } catch {
@@ -71,11 +75,45 @@ function open(scope, sealed, id) {
   }
 }
 
+/** { text, older }, `older` when it takes the key before; null without the matching purpose, key and record. */
+function opening(scope, sealed, id) {
+  const parts = String(sealed || '').split(':');
+  const version = parts.shift();
+  const named = parts.length === 4 ? parts.shift() : null;
+  if (version !== VERSION || parts.length !== 3 || !parts.every(Boolean) || !UUID.test(String(id || ''))) return null;
+  const now = key(scope.keyName);
+  for (const secret of keysOf(scope)) {
+    if (named !== null && named !== idOf(secret)) continue;
+    const text = openWith(secret, parts, binding(scope.purpose, id));
+    if (text !== null) return { text, older: !now || !secret.equals(now) };
+  }
+  return null;
+}
+
+/** No value is returned without the matching purpose, key and record. */
+const open = (scope, sealed, id) => opening(scope, sealed, id)?.text ?? null;
+
+/** What a stored text needs (reseal): 'current', 'older' (sealed with the key before) or 'unopened' (neither key opens it). Never what it says. */
+function stateOf(scope, sealed, id) {
+  const found = opening(scope, sealed, id);
+  if (!found) return 'unopened';
+  return found.older ? 'older' : 'current';
+}
+
+/** What is set here, for staff: never a key or a part of one. `older`: none, set, or not_a_key (something is there that can't be used). */
+function keysHere(scope) {
+  const before = `${scope.keyName}_PREV`;
+  return { name: scope.keyName, now: key(scope.keyName) ? 'set' : process.env[scope.keyName] ? 'not_a_key' : 'none',
+    older: key(before) ? 'set' : process.env[before] ? 'not_a_key' : 'none' };
+}
+
 function scoped(scope) {
   return Object.freeze({
     configured: () => Boolean(key(scope.keyName)),
     seal: (plain, id) => seal(scope, plain, id),
     open: (sealed, id) => open(scope, sealed, id),
+    stateOf: (sealed, id) => stateOf(scope, sealed, id),
+    keysHere: () => keysHere(scope),
   });
 }
 

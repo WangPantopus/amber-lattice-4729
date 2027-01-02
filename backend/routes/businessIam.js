@@ -807,6 +807,8 @@ router.get('/:businessId/audit-log', verifyToken, async (req, res) => {
       // only so the business's Insights and the quote's way in can be counted (routes/businesses.js recordQuoteAsk).
       // Confirmed Task requests are also private to the chat, outside the team activity log.
       .not('action', 'in', '("quote.asked","inbox.started","quote.request_sent")')
+      // Nor what Pantopus support did about a customer's address (services/businessCommerce/addressRequests.js).
+      .not('action', 'like', 'support.order_address%')
       .order('created_at', { ascending: false })
       .range(Number(offset), Number(offset) + Number(limit) - 1);
 
