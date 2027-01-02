@@ -2361,6 +2361,17 @@ async function endOrLeaveToStaff(membershipId, end) {
   }
 }
 
+// Its end at Stripe failed, so it may charge once more. Without the paid level,
+// that charge doesn't bring the membership back. Throws when it can't be taken.
+async function takePaidLevel(membershipId, personaId) {
+  const { data: free } = assertSupabaseOk(await supabaseAdmin.from('PersonaTier')
+    .select('id').eq('persona_id', personaId).eq('rank', 1).maybeSingle(),
+  'persona.subscription.free_level_error', { membershipId });
+  if (!free) throw new Error(`persona.subscription: no free level for ${membershipId}`);
+  assertSupabaseOk(await supabaseAdmin.from('PersonaMembership').update({ tier_id: free.id }).eq('id', membershipId),
+    'persona.subscription.free_level_error', { membershipId });
+}
+
 // From when on (ms) a payment goes back of somebody who had left on the day
 // `left`; what of their subscription still runs is ended. 0: it ran until now,
 // and that day counts. Else Stripe's end does. What was paid between the two may
@@ -3059,12 +3070,7 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
     await endOrLeaveToStaff(refundedRows[0].id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id)
       .catch(async (err) => {
-        // It may charge once more. Without the paid level, that charge doesn't bring the membership back.
-        const level = await require('../services/personaSubscriptionLifecycleService').getTierByRank(subscription.metadata.persona_id, 1);
-        if (level) {
-          assertSupabaseOk(await supabaseAdmin.from('PersonaMembership').update({ tier_id: level.id }).eq('id', refundedRows[0].id),
-            'persona.charge_refunded.level_error', { chargeId: charge.id, subscriptionId: subscription.id });
-        }
+        await takePaidLevel(refundedRows[0].id, subscription.metadata.persona_id);
         throw err;
       }));
   }
@@ -3207,7 +3213,7 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
 
   // Stripe would keep billing the disputed subscription. The cancel is
   // best effort here: should it fail, the block makes the next billing
-  // event for this subscription cancel it.
+  // event for this subscription cancel it. Refused for good, staff finish it.
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
     try {
       await cancelPersonaSubscription(subscription.id, stripeAccountId, personaId);
@@ -3215,6 +3221,10 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
       logger.warn('persona.dispute.cancel_failed', {
         disputeId: dispute.id, subscriptionId: subscription.id, error: err.message,
       });
+      if (disputedMembership.id) {
+        await takePaidLevel(disputedMembership.id, personaId);
+        await endOrLeaveToStaff(disputedMembership.id, () => { throw err; }).catch((again) => { if (again !== err) throw again; });
+      }
     }
   }
 

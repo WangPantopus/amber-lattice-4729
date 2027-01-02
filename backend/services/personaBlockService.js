@@ -102,7 +102,9 @@ async function revokeActiveMembership({
       // It may charge once more. Without the paid level, that charge doesn't
       // bring the membership back once the block is taken away.
       const free = await lifecycle.getTierByRank(membership.persona_id, 1);
-      if (free) level = { tier_id: free.id };
+      // Not found at this moment: 'removed' does the same at any level, and the
+      // block goes on.
+      level = free ? { tier_id: free.id } : { status: 'removed' };
       logger.warn('persona_block.cancel_failed', {
         membershipId: membership.id, source, error: err.message,
       });
