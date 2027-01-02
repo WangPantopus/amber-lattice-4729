@@ -63,6 +63,7 @@ const notificationService = require('../services/notificationService');
 const rateLimit = require('express-rate-limit');
 const { pipeline } = require('stream/promises');
 const { randomUUID } = require('crypto');
+const { idFrom } = require('../utils/sentTwice');
 const { namesHold } = require('../utils/typedWords');
 const CHAT_DELETED_REDACT_DAYS = Math.max(parseInt(process.env.CHAT_DELETED_REDACT_DAYS || '180', 10) || 180, 1);
 const REDACTED_DELETED_MESSAGE = '[deleted message]';
@@ -3458,21 +3459,19 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
     const uid1 = userId < otherUserId ? userId : otherUserId;
     const uid2 = userId < otherUserId ? otherUserId : userId;
 
-    // Try to find existing topic
-    let query = supabaseAdmin
-      .from('ConversationTopic')
-      .select('*')
-      .eq('conversation_user_id_1', uid1)
-      .eq('conversation_user_id_2', uid2)
-      .eq('topic_type', topicType);
+    // Try to find existing topic. Two people can have several without a reference from before: the first one counts.
+    const findTopic = () => {
+      const query = supabaseAdmin
+        .from('ConversationTopic')
+        .select('*')
+        .eq('conversation_user_id_1', uid1)
+        .eq('conversation_user_id_2', uid2)
+        .eq('topic_type', topicType);
+      return (topicRefId ? query.eq('topic_ref_id', topicRefId) : query.is('topic_ref_id', null))
+        .order('created_at', { ascending: true }).limit(1).maybeSingle();
+    };
 
-    if (topicRefId) {
-      query = query.eq('topic_ref_id', topicRefId);
-    } else {
-      query = query.is('topic_ref_id', null);
-    }
-
-    const { data: existing } = await query.maybeSingle();
+    const { data: existing } = await findTopic();
 
     if (existing) {
       // Update last_activity_at
@@ -3493,6 +3492,8 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
     const { data: topic, error } = await supabaseAdmin
       .from('ConversationTopic')
       .insert({
+        // The unique index leaves out topics without a reference: their id admits one when two requests arrive at once.
+        ...(topicRefId ? {} : { id: idFrom('conversation-topic', uid1, uid2, topicType) }),
         conversation_user_id_1: uid1,
         conversation_user_id_2: uid2,
         topic_type: topicType,
@@ -3503,6 +3504,10 @@ router.post('/conversations/:otherUserId/topics', verifyToken, validate(createTo
       .select()
       .single();
 
+    if (error?.code === '23505') {
+      const { data: first } = await findTopic();
+      if (first) return res.json({ topic: first, created: false });
+    }
     if (error) {
       logger.error('Error creating conversation topic', { requestId: req.requestId, userId, otherUserId, error: error.message });
       return res.status(500).json({ error: 'Failed to create topic' });

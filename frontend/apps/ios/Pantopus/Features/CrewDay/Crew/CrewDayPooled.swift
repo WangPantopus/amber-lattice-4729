@@ -13,6 +13,9 @@ enum CrewDayPooledWords {
     static let fewYet = "When several homes with a listed price say this works, you read it here."
     static let opening = "Opening it books nobody: homes that said yes hear it now, and each one confirms the work and the total "
         + "for itself."
+    /// Where homes can reserve an offer before its day is open.
+    static let openingReserved = "Homes that reserved this day are on it at once. Homes that only said it works hear it now, and "
+        + "confirm for themselves."
 }
 
 /// Takes an offer back. On a street that shares its offers every home's yes goes with it, so it is asked first.

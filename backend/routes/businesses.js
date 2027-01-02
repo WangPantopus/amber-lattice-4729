@@ -113,6 +113,7 @@ const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
 const businessActing = require('../services/businessActing');
 const serviceBooking = require('../services/scheduling/serviceBooking');
+const serviceWays = require('../services/scheduling/serviceWays');
 const { businessCardExtras } = require('../services/businessMap/live');
 const { schedulingOn } = require('../services/scheduling/schedulingShared');
 const businessInsights = require('../services/businessInsights');
@@ -3289,7 +3290,7 @@ async function withServiceBooking(req, res, permission, run) {
     if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
     return res.json({ booking: await run({ businessId, itemId, actorUserId: req.user.id }) });
   } catch (err) {
-    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.fix ? { fix: err.fix } : {}), ...(err.visits ? { visits: err.visits } : {}) });
+    if (err.safe) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.way ? { way: err.way } : {}), ...(err.fix ? { fix: err.fix } : {}), ...(err.visits ? { visits: err.visits } : {}) });
     logger.error('Service booking error', { businessId: req.params.businessId, itemId: req.params.itemId, error: err.message });
     return res.status(503).json({ error: "That didn't go through. Please try again.", code: 'UNAVAILABLE' });
   }
@@ -3307,6 +3308,17 @@ router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(
   async ({ businessId, itemId, actorUserId }) => {
     const { note } = await serviceBooking.setServiceBooking({ businessId, itemId, actorUserId, body: req.body });
     return { ...await serviceBooking.readServiceBooking({ businessId, itemId, canChange: true }), note };
+  }));
+
+const wayKeys = () => Joi.array().items(Joi.string().valid(...serviceWays.WAYS)).unique().required();
+/**
+ * POST /:businessId/catalog/items/:itemId/ways — what else customers can do with the service (services/scheduling/serviceWays.js):
+ * `ways`, all that are wanted, and `seen`, those the sheet opened with. Booking itself stays as it is.
+ */
+router.post('/:businessId/catalog/items/:itemId/ways', verifyToken, validate(Joi.object({ ways: wayKeys(), seen: wayKeys() })), (req, res) => withServiceBooking(req, res, 'catalog.edit',
+  async ({ businessId, itemId, actorUserId }) => {
+    await serviceWays.setServiceWays({ businessId, itemId, actorUserId, ways: req.body.ways, seen: req.body.seen });
+    return serviceBooking.readServiceBooking({ businessId, itemId, canChange: true });
   }));
 
 
@@ -4391,6 +4403,10 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       trustFor(bizUser.id, req.user || null), asking, ...businessCardExtras(bizUser.id, req.user?.id)]);
     // The business's punch card, and whether this viewer can buy its gift cards (Phase C1; never throws).
     const extras = await pageExtras({ businessUserId: bizUser.id, viewer: req.user || null, commerce: storefront.commerce || null });
+    // What else a customer can do with a service, where its business chose more than booking (never throws).
+    const services = await serviceBooking.attachWays(askForQuote.withAskQuote(await catalog, canAsk), {
+      businessId: bizUser.id, viewerId: req.user?.id, chosen: storefront.ways, page: { profile, locations: locations || [], hours: allHours, canAsk },
+    });
 
     res.json({
       business: bizUser,
@@ -4403,7 +4419,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         ...defaultPage,
         blocks: defaultBlocks,
       } : null,
-      catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      catalog: services,
       catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...extras,
