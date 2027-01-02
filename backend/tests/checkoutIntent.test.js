@@ -20,6 +20,9 @@ jest.mock('../stripe/stripeService', () => ({
   createEphemeralKey: jest.fn(),
   itemRate: jest.fn().mockResolvedValue({ pct: 5, fixed_cents: 250 }),
   itemFee: jest.requireActual('../stripe/stripeService').itemFee,
+  // The route decides a task's fee, so that it is in the key (services/taskFee.js).
+  getEffectiveFeeRate: jest.fn().mockResolvedValue(15),
+  calculateFees: jest.requireActual('../stripe/stripeService').calculateFees,
 }));
 const stripeService = require('../stripe/stripeService');
 
@@ -166,6 +169,7 @@ describe('POST /api/payments/intent — PaymentSheet params', () => {
     expect(args.homeId).toBe('home-1');
     expect(args.description).toBe('Pantopus gig: Hang lights');
     expect(args.idempotencyKey).toBe(`payment-intent:gig:${GIG_ID}:${PAYER_ID}:9275`);
+    expect(args.fee).toMatchObject({ platformFee: 1391, amountToPayee: 7884, version: null });
     expect(args.itemRate).toBeNull();
     expect(args.metadata).toEqual({
       type: 'gig_checkout',
