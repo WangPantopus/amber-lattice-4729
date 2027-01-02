@@ -6802,6 +6802,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
+    // ── 3e2. Payment links a business emailed to their confirmed address ──
+    // The link stays the business's, and sends that address no reminder any more.
+    try {
+      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
+    } catch (err) {
+      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
+    }
+
     // ── 3f. Bookings: the address a business was to come to ──────
     // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
     // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
@@ -6815,12 +6823,6 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
     } catch (err) {
       return stopDeletion('booking_addresses', 'Booking', err);
-    }
-    // A payment link a business emailed to that address stays the business's, and sends it no reminder any more.
-    try {
-      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
-    } catch (err) {
-      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
     }
 
     // Whom the last email goes to, once the account is gone (4c).
