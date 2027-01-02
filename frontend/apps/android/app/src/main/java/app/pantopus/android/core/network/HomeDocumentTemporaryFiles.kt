@@ -5,8 +5,8 @@ import java.io.IOException
 import java.util.UUID
 
 /**
- * Keep private previews/exports (Home documents, the emergency card, residency letters) for this process and
- * account; background sharing stays valid. They go at the next launch and at sign-out.
+ * Keep private previews/exports (Home documents, the emergency card, residency letters, a business's statement) for this
+ * process and account; background sharing stays valid. They go at the next launch and at sign-out.
  */
 object HomeDocumentTemporaryFiles {
     private fun root(cacheDirectory: File) = File(cacheDirectory, "home-document-files")
@@ -20,6 +20,10 @@ object HomeDocumentTemporaryFiles {
                 (it.isFile && it.name.startsWith("doc-preview-") && it.extension == "pdf") ||
                 (it.isFile && it.name.startsWith("emergency-card-") && it.extension == "pdf")
         }?.forEach { it.deleteRecursively() }
+        // Earlier builds kept a business's monthly statements beside the other shared files.
+        File(cacheDirectory, "share").listFiles()
+            ?.filter { it.isFile && it.name.startsWith("pantopus-statement-") && it.extension == "csv" }
+            ?.forEach { it.delete() }
     }
 
     fun makeExportDirectory(cacheDirectory: File): File {

@@ -9,7 +9,7 @@ import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
 import SafetyWays from '@/components/deals/SafetyWays';
 import { toast } from '@/components/ui/toast-store';
 
-interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void }
+interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; /** What the button that led here is called, where that isn't what the step is called: "Cancel this booking". */ label?: string }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
   ['found_someone_else', 'Found someone else'], ['too_expensive', 'Bids too expensive'],
   ['emergency', 'Emergency'], ['other', 'Other']];
@@ -27,8 +27,11 @@ export default function GigStopDialog(props: Props) {
   const [reason, setReason] = useState<GigStopReason | '' | typeof NOT_SAID>(props.initialReason ?? '');
   const [customReason, setCustomReason] = useState('');
   const action = state.attempt?.action ?? props.action;
-  const title = stopActionLabel(action);
-  const requiresReason = action === 'cancel';
+  const title = action === props.action && props.label ? props.label : stopActionLabel(action);
+  const requiresReason = state.preview?.reason_needed ?? action === 'cancel';
+  /** Not needed, and still worth saying: an emergency isn't a late cancellation. */
+  const mayGiveReason = state.preview?.reason_needed === false && !!(state.preview.reasons?.length || state.preview.private_reasons);
+  const late = !state.attempt ? (state.chosen ?? state.preview)?.late_line ?? null : null;
   /** The terms for the chosen reason: a private one can waive the late fee. */
   const chosen = state.chosen;
   const terms = state.attempt?.terms ?? (chosen ?? state.preview)?.terms;
@@ -138,8 +141,9 @@ export default function GigStopDialog(props: Props) {
             {financial === 'refund' && <p className="text-sm">A refund of the remaining captured payment must be confirmed before this action completes.</p>}
           </> : !state.error && <p role="status">Loading current task action details…</p>}
         {state.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
-        {!state.attempt && (state.preview?.eligible || onlyWaived) && requiresReason && <div>
-          <p className="text-sm font-medium text-app-text-strong mb-2">What happened?</p>
+        {late && <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-app-warning" data-testid="stop.late">{late}</p>}
+        {!state.attempt && (state.preview?.eligible || onlyWaived) && (requiresReason || mayGiveReason) && <div>
+          <p className="text-sm font-medium text-app-text-strong mb-2">{requiresReason ? 'What happened?' : 'What happened? You don’t have to say.'}</p>
           {/* What the other person reads, and what only Pantopus does, as the server lists them; an older server has one list. */}
           {[{ title: hidden ? `The ${props.isOwner ? 'helper' : 'poster'} reads this` : null, list: onlyWaived ? [] : hidden && state.preview?.reasons ? state.preview.reasons.map((one): [GigStopReason, string] => [one.key, one.label]) : props.isOwner ? ownerReasons : workerReasons },
             { title: hidden?.line ?? null, list: hidden?.choices.map((one): [GigStopReason | typeof NOT_SAID, string] => [one.key ?? NOT_SAID, one.label]) ?? [] }].map((group, at) => group.list.length > 0 && <div key={at} className="space-y-1.5 mb-3">

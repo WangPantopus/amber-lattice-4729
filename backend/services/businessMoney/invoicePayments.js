@@ -336,11 +336,20 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const svc = stripeService();
   // A Crew Day's house: who brought it depends on who pays, so a guest who corrects their email may be priced anew.
   const crewDayBasis = isCrewDay(invoice) ? await require('./crewDayLinks').basisFor(invoice, viewer) : null;
+  // Check a booking's deposit before reusing a sheet as well as before making
+  // one. An uncertain price never authorizes cancelling or recapturing a hold.
+  const way = wayOf(invoice);
+  const booked = ['invoice', 'pay_link'].includes(way) && !invoice.quote_id
+    ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null;
+  const depositBasis = shared.bookingBasis(booked?.soldType, booked?.basis);
   // One live payment per invoice.
   if (invoice.payment_id) {
     const existing = await readPayment(invoice.payment_id);
     if (existing && !guestCheckout.isPayerOf(existing, viewer)) {
       throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
+    }
+    if (depositBasis && (!existing || existing.sold_type !== 'booking' || existing.fee_basis !== depositBasis)) {
+      throw shared.paymentCheckFailed();
     }
     if (existing) {
       let status;
@@ -392,7 +401,6 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const payeeId = await payeeFor(invoice);
   if (!payeeId && person) throw fail(409, 'THEY_CANNOT_RECEIVE', `${businessName} can't take payments yet.`);
   if (!payeeId) throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, shared.CANNOT_RECEIVE.error);
-  const way = wayOf(invoice);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
   // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
   // its deposit was: one sale, so a small deposit never buys the rest a lower rate. A quote's invoice without that (its
@@ -405,8 +413,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     : null;
   // A home on a street day is priced at the basis its invoice was made with (crewDay/money.basisFor).
   const visitBasis = isCrewDayVisit(invoice) ? invoice.fee_basis : null;
-  let basis = crewDayBasis || quoteBasis || visitBasis || 'own';
-  if (!crewDayBasis && !quoteBasis && !visitBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
+  let basis = depositBasis || crewDayBasis || quoteBasis || visitBasis || 'own';
+  if (!depositBasis && !crewDayBasis && !quoteBasis && !visitBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
     basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, gigId: invoice.gig_id });
   }
   // A person's name never goes on the payer's card statement.
@@ -414,16 +422,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const prior = invoice.stripe_payment_intent_id || 'first';
   // Each payment this payer started for this invoice counts: one that was let go (a lost claim, an expired hold) is
   // never handed back by Stripe's idempotency for the next try, while two identical taps at once still share one.
-  const [{ count: attempts, error: attemptsError }, booked, billHeldUntil] = await Promise.all([
+  const [{ count: attempts, error: attemptsError }, billHeldUntil] = await Promise.all([
     (guest ? supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('metadata->>guest_ref', guest.ref)
       : supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }).eq('payer_id', viewer.id)).eq('metadata->>invoice_id', invoice.id),
-    // A booking's bill (Wave C) is one sale with it: priced with its deposit, and paid out with it when it's paid before the visit.
-    ['invoice', 'pay_link'].includes(way) && !invoice.quote_id ? require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null,
     // A quote's final bill paid before its visit is paid out when its deposit is: 48 hours after the visit.
     invoice.quote_id && !isDeposit(invoice) ? quotes().billPayoutAfter(invoice.quote_id) : null,
   ]);
   if (attemptsError) throw fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't check this payment. Please try again in a moment.");
-  const saleBasis = booked?.basis || basis;
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: invoice.business_user_id });
   const createIntent = visit ? svc.createVisitPaymentIntent : svc.createPaymentIntentForGig;
   const made = await createIntent.call(svc, {
@@ -448,14 +453,14 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     description: (person ? `Payment to ${businessName} via Pantopus` : `${businessName} via Pantopus`).slice(0, 200),
     statementDescriptorSuffix: suffix,
     idempotencyKey: `invoice-pay:${invoice.id}:${guest ? `guest-${guest.ref}` : viewer.id}:${priced.total_cents}:${tip}:${prior}:${attempts || 0}${coupon ? `:${coupon.redemption.id}` : ''}${attemptKey ? `:${attemptKey}` : ''}`,
-    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis: saleBasis, tipCents: tip, taxCents: priced.tax_cents,
+    sale: { soldType: booked?.soldType || soldTypeOf(invoice), soldId: invoice.id, basis, tipCents: tip, taxCents: priced.tax_cents,
       payoutAfter: depositOf ? quotes().depositPayoutAfter(depositOf) : booked?.payoutAfter || billHeldUntil || null },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
 
   // The invoice points at its one live payment; a concurrent start that got there first wins and this one is let go.
   let claim = supabaseAdmin.from('BusinessInvoice').update({
-    payment_id: made.paymentId, stripe_payment_intent_id: made.paymentIntentId, fee_basis: saleBasis,
+    payment_id: made.paymentId, stripe_payment_intent_id: made.paymentIntentId, fee_basis: basis,
     fee_cents: Number.isInteger(made.payment?.amount_platform_fee) ? made.payment.amount_platform_fee : invoice.fee_cents,
     status: invoice.status === 'sent' ? 'viewed' : invoice.status,
   }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);

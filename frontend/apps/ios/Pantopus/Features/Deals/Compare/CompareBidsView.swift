@@ -10,62 +10,6 @@
 
 import SwiftUI
 
-/// Where a link or a button to Compare bids leads: this page, or the task's own while `gig_scope` is off for the person.
-struct CompareBidsScreen: View {
-    let gigId: String
-    /// A link to one bid opens it.
-    var opensBid: String?
-    let onBack: @MainActor () -> Void
-    let onOpenProfile: @MainActor (String) -> Void
-    /// The task's own page, where it isn't the one under this.
-    var onOpenTask: (@MainActor () -> Void)?
-    @Environment(RootTabModel.self) private var tabs: RootTabModel?
-    /// The switch has been asked about in this session.
-    @State private var isKnown = GigScopeFlags.shared.isOn
-
-    var body: some View {
-        Group {
-            if GigScopeFlags.shared.isOn {
-                CompareBidsView(
-                    gigId: gigId,
-                    opens: opensBid.map(CompareBidsView.Opened.bid),
-                    onBack: onBack,
-                    onOpenProfile: onOpenProfile,
-                    onOpenTask: onOpenTask ?? openTask
-                )
-            } else if isKnown {
-                GigDetailView(
-                    viewModel: GigDetailViewModel(gigId: gigId),
-                    onBack: onBack,
-                    onOpenChat: { chat in
-                        guard case let .room(room) = chat.mode else { return }
-                        if let tabs { tabs.openLink("pantopus://chat/\(room)") } else {
-                            DeepLinkRouter.shared.handle(path: "pantopus://chat/\(room)")
-                        }
-                    },
-                    onOpenProfile: onOpenProfile
-                )
-            } else {
-                VStack(spacing: 0) {
-                    DealTopBar(title: "Compare bids", onBack: onBack)
-                    DealSkeleton().padding(.horizontal, Spacing.s4)
-                    Spacer(minLength: 0)
-                }
-                .background(Theme.Color.appBg)
-            }
-        }
-        .task {
-            _ = await GigScopeFlags.shared.isSureOn()
-            isKnown = true
-        }
-    }
-
-    private func openTask() {
-        let link = "pantopus://gigs/\(gigId)"
-        if let tabs { tabs.openLink(link) } else { DeepLinkRouter.shared.handle(path: link) }
-    }
-}
-
 struct CompareBidsView: View {
     /// What stands beside the list, or over it on an iPhone.
     enum Opened: Hashable {
@@ -84,6 +28,10 @@ struct CompareBidsView: View {
     /// The discussion that was just begun, and what it says of that.
     @State private var begun: GigTalkBegun?
     @State private var instructing: LetPantopusModel?
+    /// "Book one helper for me", its hours, and the way out of what it booked.
+    @State private var booking: BookingAsk?
+    @State private var hours: HoursOfDeal?
+    @State private var stop: GigStopViewModel?
     @State private var highlighted: Opened?
     private let opens: Opened?
     private let onBack: @MainActor () -> Void
@@ -193,12 +141,15 @@ struct CompareBidsView: View {
                 model: sheet,
                 onUse: { _ in
                     instructing = nil
-                    Task { await model.read() }
+                    askToBook(sheet.bookingAsk)
                 },
                 onManual: { instructing = nil },
                 onClose: { instructing = nil }
             )
         }
+        .asksToBook($booking, gigId: model.gigId, onChange: instruct) { said($0) }
+        .changesHoldHours($hours) { said($0, $1) }
+        .modifier(CancelsBooking(stop: $stop, booking: model.page?.automaticBooking) { Task { await model.read() } })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("compareBids")
     }
@@ -298,7 +249,12 @@ struct CompareBidsView: View {
 
     @ViewBuilder
     private func rows(_ page: GigCompareResponse, isBeside: Bool) -> some View {
-        if model.hired == nil { stands(page, isBeside: isBeside) }
+        if model.hired == nil {
+            stands(page, isBeside: isBeside)
+            if let before = page.beforeBooking, let dealId = page.liveDeal?.id {
+                BeforeBookingLine(before: before, dealId: dealId) { hours = $0 }
+            }
+        }
         if bids.isEmpty {
             if model.hired == nil, talks.isEmpty, let empty = page.empty {
                 EmptyState(icon: .copy, headline: empty.title, subcopy: empty.line ?? "")
@@ -378,7 +334,7 @@ struct CompareBidsView: View {
                 )
             } else if model.isTaskOver == false, DealAgentFlags.shared.isOn {
                 LetPantopusCard(page: page, isOffers: model.speaksOfOffers, identifier: "compareBids.letPantopus") {
-                    instructing = LetPantopusModel(gigId: model.gigId, ruleId: page.liveDeal?.id)
+                    instruct()
                 }
             }
         }
@@ -393,7 +349,7 @@ private extension CompareBidsView {
         let isPicked = page.recommendation?.bidId == bid.id
         if let words = model.overOthers, bid.id == model.others.first?.id { DealOverline(text: words) }
         Group {
-            if isPicked, !isBeside, model.paying == nil {
+            if isPicked, !isBeside, !bids.contains(where: \.isBeingPaid) {
                 CompareBidPicked(bid: bid, why: page.recommendation?.line, review: review(bid)) { open(.bid(bid.id)) }
             } else {
                 CompareBidCard(
@@ -403,7 +359,8 @@ private extension CompareBidsView {
                     isPicked: isPicked,
                     isUnderBest: model.best != nil,
                     tellsWhy: !bids.contains(where: \.isBeingPaid),
-                    isWaiting: page.reservation.map { $0.bidId != bid.id } ?? false
+                    isWaiting: page.reservation.map { $0.bidId != bid.id } ?? false,
+                    isAsked: page.isAsked(bid)
                 ) { open(.bid(bid.id)) }
             }
         }
@@ -420,7 +377,11 @@ private extension CompareBidsView {
     /// Whoever is booked or reserved, over the bids.
     @ViewBuilder
     func stands(_ page: GigCompareResponse, isBeside: Bool) -> some View {
-        if let booked = page.booked {
+        if let booking = page.automaticBooking {
+            BookedByItselfCard(gigId: model.gigId, booking: booking, badge: page.booked?.badge, zone: model.zone, onOpenTask: onOpenTask) {
+                stop = model.cancelsBooking()
+            }
+        } else if let booked = page.booked {
             DealCard(
                 title: booked.title,
                 line: [booked.line, booked.button].compactMap(\.self).joined(separator: "\n"),
@@ -466,6 +427,25 @@ private extension CompareBidsView {
                 ReservationReceiptRow(gigId: model.gigId, bidId: released.bidId, about: model.bid(released.bidId)?.inTwo)
             }
         }
+    }
+
+    func instruct() {
+        instructing = LetPantopusModel(gigId: model.gigId, ruleId: model.page?.liveDeal?.id)
+    }
+
+    /// The page after the sheet, once that has closed.
+    func askToBook(_ next: BookingAsk?) {
+        Task {
+            await model.read()
+            guard let next else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            booking = next
+        }
+    }
+
+    func said(_ words: String?, _ kind: ToastKind = .success) {
+        if let words { model.toast = ToastMessage(text: words, kind: kind) }
+        Task { await model.read() }
     }
 
     var mayTap: Bool {

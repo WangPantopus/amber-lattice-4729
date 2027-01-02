@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.deals.AutomaticBookingDto
+import app.pantopus.android.data.api.models.gigs.GigBidDto
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.deals.DealSwitches
@@ -29,6 +31,8 @@ import app.pantopus.android.ui.screens.deals.bid.otherClock
 import app.pantopus.android.ui.screens.deals.bid.rangeWords
 import app.pantopus.android.ui.screens.deals.bid.zone
 import app.pantopus.android.ui.screens.deals.bid.zoned
+import app.pantopus.android.ui.screens.deals.compare.BookedForMe
+import app.pantopus.android.ui.screens.deals.compare.IAmBooked
 import app.pantopus.android.ui.screens.deals.compare.TaskInstructionsCard
 import app.pantopus.android.ui.screens.gigs.aboutLength
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -47,7 +51,8 @@ import java.util.Locale
 
 /** The ways from a task to the deal agent's pages. */
 class GigDealRoutes(
-    val onBid: (BidPurpose) -> Unit,
+    /** The form, with the version of the task that is on the screen as it opens. */
+    private val bid: (BidPurpose, readKey: String?) -> Unit,
     val onCompare: () -> Unit,
     val onAskForChange: (bidId: String) -> Unit,
     /** The one sheet; null while `deal_agent` is off. */
@@ -58,7 +63,14 @@ class GigDealRoutes(
     /** What the bid form left to say once it closed: "Bid submitted." */
     val said: StateFlow<String?>,
     val onSaid: () -> Unit,
-)
+    /** The receipt of a booking that Pantopus made, by the offer. */
+    val onReceipt: (bidId: String) -> Unit,
+) {
+    /** Which version of the task this page shows (21-hiring-hold-contract.md, section 5.3); set by the page itself. */
+    internal var readKey: () -> String? = { null }
+
+    val onBid: (BidPurpose) -> Unit = { purpose -> bid(purpose, readKey()) }
+}
 
 /** What the helper is asked for; null on a task from before, and while the switch is off. */
 internal val GigDto.askedOfHelpers: Int? get() = requirements?.takeIf { DealSwitches.isScopeOn }?.count { it.isForHelper }
@@ -107,8 +119,34 @@ internal fun ComparePanel(
                 kind = CareButtonKind.Filled,
             )
         }
-        routes.onHandleIt?.let { TaskInstructionsCard(gig.id, it) }
+        routes.onHandleIt?.let { TaskInstructionsCard(gig.id, it, routes.onCompare) }
     }
+}
+
+/** Whom Pantopus booked by itself, for each of the two; it stands over the payment and the steps of the task. */
+@Composable
+internal fun AutomaticBookingSection(
+    booking: AutomaticBookingDto,
+    gig: GigDto,
+    bids: List<GigBidDto>,
+    viewModel: GigDetailViewModel,
+    routes: GigDealRoutes?,
+) {
+    val place = Modifier.padding(horizontal = Spacing.s5).padding(top = Spacing.s4)
+    val cancel: (String) -> Unit = { viewModel.openTaskStop(it) }
+    if (!viewModel.viewerIsOwner()) {
+        IAmBooked(booking, cancel, viewModel::silentRefetch, place)
+        return
+    }
+    val booked = bids.firstOrNull { it.status?.lowercase() == "accepted" && (gig.acceptedBy == null || it.userId == gig.acceptedBy) }
+    BookedForMe(
+        booking,
+        onCancel = cancel,
+        onReceipt = routes?.let { ways -> booked?.let { { ways.onReceipt(it.id) } } },
+        onSeen = viewModel::bookingSeen,
+        onTime = viewModel::silentRefetch,
+        modifier = place,
+    )
 }
 
 /** First on the page for a helper whose bid waits for them, once the task asks for something else than it did. */
