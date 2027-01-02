@@ -64,6 +64,12 @@ async function moreOf(offer, request) {
 /** Whether a home's tap may open this very day at once, and its crew can still be asked where it doesn't: both are what the home reads. */
 const atOnce = async (offer, request, now = new Date()) => mayOpen(offer, request) && await tripGroups().stillAsked(offer, request, now) === true;
 const mayOpen = (offer, request) => Boolean(yesOf(offer)?.at_once) && on(true) && offers().standing(offer) === 'pending' && offer.commitment !== 'conditional' && yesOf(offer).seen === versionOf(offer, request) && !Object.hasOwn(offer.worth, 'min_proceeds_cents');
+/** Whether the crew hasn't heard of this day: it opened by itself at night. In the morning it hears how many homes there are then, and how many left. */
+async function unheard(day) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select('worth').eq('crew_day_id', day.id).eq('status', 'opened').not('worth->yes_ahead->>night', 'is', null).is(TOLD, null).limit(1);
+  if (error) throw store.unavailable('yes_ahead_unheard', error);
+  return data.length > 0;
+}
 /** Opened at night, and only the home that did it knows so far. */
 const waits = (offer, timezone) => Boolean(yesOf(offer)?.night) && !yesOf(offer).told && !tripGroups().mayHear(new Date(), timezone);
 const without = ({ yes_ahead: _gone, ...worth }) => worth;
@@ -220,11 +226,13 @@ async function press(offer, request, now = new Date(), tapped = null) {
     if (!(await store.readiness(offer.business_user_id)).documents_verified) return no('documents');
     if (!await calendars.readAnew(await offers().dayThatGoes(offer, request))) return no('calendar_unread');
     if (late()) return no('night');
+    // The homes' own yes was to what the crew sent. Changed since, by whatever: it is asked.
+    if (!await offers().asSent(offer)) return no('not_as_sent');
     const night = !tripGroups().mayHear(at(), request.timezone);
     if (night && await askedElsewhere(offer)) return no('asked_elsewhere');
     mine = await claim(offer, yes);
     if (!mine) return no('claimed');
-    await tripGroups().onlyAgreed(mine);
+    await tripGroups().onlyAgreed(mine, { night });
     const group = await tripGroups().view(mine, request);
     if (group.state !== 'checking' || group.waits_for_pantopus || group.stops < needsOf(mine) || group.stops > yes.most_homes) { await unclaim(mine.id, yes); return no('homes'); }
     const dayId = await offers().confirm(mine.id, yes.by, { version: group.version, stops: group.stops, total_cents: group.total_cents }, { ahead: yesOf(mine), tapped: tapped?.id, night });
@@ -247,8 +255,10 @@ async function tell(offerId, request, homes = null) {
     const day = await store.getDay(offer.crew_day_id, { kind: 'offer' });
     if (day && NOT_YET.includes(day.status)) return;
     if (day && day.status !== 'cancelled') {
-      const many = homes || (await store.bookingsByDay([day.id])).get(String(day.id))?.filter((b) => rules.COMMITTED.includes(b.status)).length || null;
-      await require('./notices').openedAhead(request, offer, day.id, { homes: many, said: yes.at, most: yes.most_homes });
+      const all = homes ? [] : (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+      const left = all.filter((b) => b.cancelled_by === 'household' && b.cancelled_at && Date.parse(b.cancelled_at) >= Date.parse(yes.opened)).length;
+      const many = homes || all.filter((b) => rules.COMMITTED.includes(b.status)).length;
+      await require('./notices').openedAhead(request, offer, day.id, { homes: many || left ? many : null, left, said: yes.at, most: yes.most_homes });
     }
     await offers().move(offer, ['opened'], { worth: { ...offer.worth, yes_ahead: { ...yes, told: nowIso() } } }, (q) => q.eq(MINE, yes.id));
   } catch (err) { logger.warn('crewDay.yes_ahead_untold', { offerId, error: err.message }); }
@@ -301,4 +311,4 @@ async function run() {
   return { yes_ahead_ended: ended };
 }
 
-module.exports = { HOME_TEXT, on, atOnce, waits, forCrew, say, takeBack, press, run, versionOf };
+module.exports = { HOME_TEXT, on, atOnce, waits, unheard, forCrew, say, takeBack, press, run, versionOf };

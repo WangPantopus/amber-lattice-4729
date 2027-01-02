@@ -69,6 +69,14 @@ const hourOf = (now, timezone) => DateTime.fromJSDate(now).setZone(timezone).hou
 const isStaffed = (now, timezone) => hourOf(now, timezone) >= ASKED.from && hourOf(now, timezone) < ASKED.to;
 /** Whether people may be told of something that they didn't just do themselves. At night it waits for the morning. */
 const mayHear = (now, timezone) => hourOf(now, timezone) >= ASKED.from && hourOf(now, timezone) < LAST_HOUR;
+/** The next 8 AM there. */
+function nextMorning(now, timezone) {
+  const here = DateTime.fromJSDate(now).setZone(timezone);
+  const morning = here.set({ hour: ASKED.from, minute: 0, second: 0, millisecond: 0 });
+  return here < morning ? morning : morning.plus({ days: 1 });
+}
+/** Whether a crew of this street is checking already, and no other is asked meanwhile. */
+const isBusy = (theirs) => !switches.on('routes_at_once') && theirs.some(isGroup);
 
 /** What the crew read, in a few letters: another home, another work or another sum is another group. */
 const versionOf = (members) => crypto.createHash('sha256').update(JSON.stringify(members.map(({ reservation, option }) => [reservation.id, option.id, option.price_cents, option.consent_at]).sort())).digest('hex').slice(0, 16);
@@ -93,13 +101,13 @@ async function hasTime(offer, asked, at) {
 }
 /** Whether this crew can still be asked, now or from 8 AM on: only then may a home read that it is. */
 async function stillAsked(offer, asked, now = new Date()) {
-  const here = DateTime.fromJSDate(now).setZone(asked.timezone);
-  const morning = here.set({ hour: ASKED.from, minute: 0, second: 0, millisecond: 0 });
   const open = isStaffed(now, asked.timezone);
-  const at = open ? here : here < morning ? morning : morning.plus({ days: 1 });
+  const at = open ? DateTime.fromJSDate(now) : nextMorning(now, asked.timezone);
   // In the morning the clock needs a moment for it.
   if (Date.parse(offer.expires_at) <= at.plus({ hours: open ? 0 : 1 }).toMillis()) return false;
-  return !(await quietCrews((await pool.street(asked)).map((one) => one.id))).has(String(offer.business_user_id)) && hasTime(offer, asked, at.toJSDate());
+  const street = (await pool.street(asked)).map((one) => one.id);
+  if (isBusy([...(await offers().rowsOf(street)).values()].flat())) return false;
+  return !(await quietCrews(street)).has(String(offer.business_user_id)) && hasTime(offer, asked, at.toJSDate());
 }
 
 // Only the current home of the person who reserved, at the same address.
@@ -123,7 +131,7 @@ async function form(request, now = new Date(), tapped = null) {
   const rows = await offers().rowsOf(street.map((one) => one.id));
   const all = street.flatMap((asked) => (rows.get(String(asked.id)) || []).map((offer) => ({ offer, asked })));
   const alone = !switches.on('routes_at_once');
-  if (alone && all.some(({ offer }) => isGroup(offer))) return 0;
+  if (isBusy(all.map(({ offer }) => offer))) return 0;
   if (!all.some(({ offer }) => offers().standing(offer) === 'pending')) return 0;
   const at = runningFrom(now);
   const quiet = await quietCrews(street.map((one) => one.id));
@@ -220,24 +228,23 @@ async function send(offer, asked, members, now, tapped = null) {
 
 // ── While the crew checks ──────────────────────────────────────
 
-/** Homes of this group that have a block with its crew by now are given back before the crew's yes counts for them. Nobody is told why: to the crew it is a home that left. */
-async function withoutBlocked(offer) {
+/** Homes of this group that have a block with its crew by now are given back before the crew's yes counts for them. Nobody is told why: to the crew it is a home that left. `later`: what such a home hears waits for the morning. */
+async function withoutBlocked(offer, { later = false } = {}) {
   const members = await membersOf(offer);
   const blocks = await streetBlocks.between(members.map(({ reservation }) => reservation.user_id), [offer.business_user_id]);
   let gone = 0;
   for (const { reservation, option } of members.filter((one) => blocks.has(one.reservation.user_id, offer.business_user_id))) {
     // eslint-disable-next-line no-await-in-loop -- hardly ever one
-    await reservations().release(reservation, { tell: false, from: ['assigned'], tried: [String(offer.id)], without: option.id });
+    await reservations().release(reservation, { tell: false, from: ['assigned'], tried: [String(offer.id)], without: option.id, said: reservations().GONE, later });
     gone += 1;
   }
   if (gone) await homeLeft(offer.id);
 }
-/** For a day that opens by a yes given beforehand: only homes without a block that agreed to exactly what this offer says now. */
-async function onlyAgreed(offer) {
-  await withoutBlocked(offer);
-  const other = [];
-  for (const one of await membersOf(offer)) if (!await reservations().agreedTo(offer, one.option)) other.push(one); // eslint-disable-line no-await-in-loop -- eight at most
-  for (const { reservation, option } of other) await reservations().release(reservation, { tell: false, from: ['assigned'], tried: [String(offer.id)], without: option.id }); // eslint-disable-line no-await-in-loop -- hardly ever one
+/** For a day that opens by a yes given beforehand: only homes without a block that agreed to this work at this price. The others just wait again. Only an open day takes this choice from them (./reservations.js, takeAll). */
+async function onlyAgreed(offer, { night = false } = {}) {
+  await withoutBlocked(offer, { later: night });
+  const other = (await membersOf(offer)).filter(({ option }) => !reservations().agreedTo(offer, option));
+  for (const { reservation } of other) await reservations().back(reservation, ['assigned'], { since: reservation.assigned_at }); // eslint-disable-line no-await-in-loop -- hardly ever one
   if (other.length) await homeLeft(offer.id);
 }
 
@@ -251,7 +258,7 @@ async function homeLeft(offerId) {
   // While a yes from beforehand is being used, the crew and the homes haven't heard of this group: whoever put it together goes on (send).
   const untold = Boolean(offer.worth?.yes_ahead) && !await wasSent(offer);
   if (switches.on('replacements') && isOn()) {
-    for (const { reservation, option } of (await reservations().waitingFor(offer.id)).filter((one) => one.reservation.status === 'open')) {
+    for (const { reservation, option } of (await reservations().waitingFor(offer.id)).filter((one) => one.reservation.status === 'open' && (!untold || reservations().agreedTo(offer, one.option)))) {
       try {
         // A replacement is checked against everyone who stayed.
         if (!await stillTogether(offer, request, [...members, { reservation }])) continue; // eslint-disable-line no-await-in-loop, no-continue
@@ -292,14 +299,14 @@ async function over(offer, request, reason) {
   await giveBack(ended, null);
 }
 
-/** The offer isn't with its crew any more: its homes wait again, each with what became of it. `why`: a sentence after the crew's name, or null. */
-async function giveBack(offer, why) {
+/** The offer isn't with its crew any more: its homes wait again, each with what became of it. `why`: a sentence after the crew's name, or null. `later`: they hear in the morning. */
+async function giveBack(offer, why, { later = false } = {}) {
   const facts = await store.crewFacts([offer.business_user_id]);
   const name = facts.get(String(offer.business_user_id))?.name || 'The crew';
   const text = why ? `${name} ${why}` : `Too few homes were left for ${name} on ${rules.formatDay(offer.service_date, { long: true })}.`;
   for (const { reservation } of await membersOf(offer)) {
     // eslint-disable-next-line no-await-in-loop -- eight at most
-    await reservations().release(reservation, { from: ['assigned'], tried: [String(offer.id)], text }).catch((err) => logger.warn('crewDay.reservation_not_released', { reservationId: reservation.id, error: err.message }));
+    await reservations().release(reservation, { from: ['assigned'], tried: [String(offer.id)], text, later }).catch((err) => logger.warn('crewDay.reservation_not_released', { reservationId: reservation.id, error: err.message }));
   }
   const request = await store.getDay(offer.request_id, { kind: 'request' });
   if (request) await form(request).catch((err) => logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }));
@@ -444,4 +451,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, mayHear, stillAsked, onlyAgreed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, mayHear, nextMorning, stillAsked, onlyAgreed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };
