@@ -22,6 +22,7 @@
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/gross-sales          the month before any fee, by place and sales tax; gross-sales.csv the same as a spreadsheet
  *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
  *                                             money for finance.view); /:userId/history their dealings
@@ -924,6 +925,32 @@ router.get('/:businessId/statement.csv', verifyToken, async (req, res) => {
     return res.status(500).json({ error: 'Failed to load the statement' });
   }
 });
+
+/**
+ * GET /:businessId/gross-sales?month=YYYY-MM — what the business sold before any fee, by place and sales tax, for its own taxes, with each refund
+ * in the month it was made (services/businessMoney/grossSales). `.csv` is the same as a spreadsheet. Staff with finance.view only, behind the statement's
+ * switch. No customer is named in it.
+ */
+async function sendGrossSales(req, res, asFile) {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return undefined;
+    const { grossSales, grossSalesCsv } = require('../services/businessMoney/grossSales');
+    const report = typeof req.query.month === 'string' && req.query.month ? await grossSales(businessId, req.query.month) : null;
+    if (!report) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    res.set('Cache-Control', 'no-store');
+    if (!asFile) return res.json(report);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="pantopus-gross-sales-${report.month}.csv"`);
+    return res.send(grossSalesCsv(report));
+  } catch (err) {
+    logger.error('Gross sales failed', { businessId: req.params.businessId, error: err.message });
+    return res.status(500).json({ error: 'Failed to load the gross sales' });
+  }
+}
+router.get('/:businessId/gross-sales', verifyToken, (req, res) => sendGrossSales(req, res, false));
+router.get('/:businessId/gross-sales.csv', verifyToken, (req, res) => sendGrossSales(req, res, true));
 
 // ============ PEOPLE YOU KNOW (business_statement or business_insights_v2) ============
 
