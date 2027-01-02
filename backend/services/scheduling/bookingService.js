@@ -79,6 +79,12 @@ function versionReviewed(booking, reviewed) {
   return booking.updated_at;
 }
 
+/** For what only speaks about a booking: refused when it was moved, handed over or called off since it was read. */
+function assertReviewed(booking, reviewed) {
+  if (reviewed && ['cancelled', 'declined'].includes(booking.status)) throw changedSince();
+  versionReviewed(booking, reviewed);
+}
+
 async function getEventTypeById(id) {
   const { data } = await supabaseAdmin.from('EventType').select('*').eq('id', id).maybeSingle();
   return data || null;
@@ -2290,6 +2296,7 @@ async function declineProposedReschedule(bookingId) {
 }
 
 module.exports = {
+  assertReviewed,
   letGoCouponCheckout,
   couponBookingTerms,
   BookingError,
