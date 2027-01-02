@@ -32,6 +32,8 @@ final class ChatQuotePresenter {
     private(set) var access: BusinessMoneyAccessDTO?
     /// A quote typed and not sent: closing the sheet keeps it for this customer.
     @ObservationIgnored private var unsent: QuoteSendViewModel?
+    /// The same for the next visit after a finished quote, kept apart from a blank one's.
+    @ObservationIgnored private var unsentNext: (after: String, model: QuoteSendViewModel)?
     /// What opens once the full quote has closed.
     @ObservationIgnored private var next: (@MainActor () -> Void)?
 
@@ -63,6 +65,7 @@ final class ChatQuotePresenter {
 
     func sent(_ model: QuoteSendViewModel) {
         if unsent === model { unsent = nil }
+        if unsentNext?.model === model { unsentNext = nil }
         send = nil
     }
 
@@ -74,6 +77,16 @@ final class ChatQuotePresenter {
 
     func open(_ card: BusinessQuoteCardDTO) {
         detail = QuoteDetailTarget(id: card.id)
+    }
+
+    /// A note can hold what the price leaves out: the first visit only, what's excluded, how to cancel. The card in the
+    /// chat doesn't show it, so the whole quote opens, unless it stands beside the chat. So it does when it can't be read.
+    func termsAreRead(_ card: BusinessQuoteCardDTO, in book: ChatQuoteBook) async -> Bool {
+        if let whole = try? await book.detail(card.id) {
+            if (whole.note ?? "").isEmpty || (detailIsBeside && detail?.id == card.id) { return true }
+        }
+        open(card)
+        return false
     }
 
     /// A changed quote is a new one: where the old one stands beside the conversation, the new one takes its place.
@@ -111,12 +124,8 @@ final class ChatQuotePresenter {
         case .done:
             run(openInvoice) { await book.markDone(card, businessId: businessId) }
         case .revise:
-            guard let customer = chat.businessCustomer ?? card.customerRecipient else { return }
-            let offersTax = offersTax
-            show {
-                self.send = QuoteSendViewModel(
-                    businessId: businessId, customer: customer, replacing: card, offersTax: offersTax
-                )
+            write(chat.businessCustomer ?? card.customerRecipient) {
+                QuoteSendViewModel(businessId: businessId, customer: $0, replacing: card, offersTax: self.offersTax)
             }
         case .bill:
             let offersTax = offersTax
@@ -124,9 +133,37 @@ final class ChatQuotePresenter {
         case .calendar:
             show { self.calendar = card }
         case .seeNewQuote:
-            guard let id = card.replacedByMessageId else { return }
-            show { self.detail = QuoteDetailTarget(id: id) }
+            showQuote(card.replacedByMessageId)
+        case let .askNextVisit(words):
+            // An ordinary message in this conversation: it shows there as it goes out, and can be tried again there.
+            show { Task { await chat.sendRichMessage(messageText: words, messageType: "text", metadata: [:]) } }
+        case let .quoteNextVisit(offer, note):
+            write(chat.businessCustomer ?? card.customerRecipient) {
+                self.nextVisit(businessId: businessId, customer: $0, after: card, offer: offer, note: note)
+            }
         }
+    }
+
+    private func showQuote(_ id: String?) {
+        guard let id else { return }
+        show { self.detail = QuoteDetailTarget(id: id) }
+    }
+
+    /// Opens the quote form for this customer; nothing to open without one.
+    private func write(_ customer: InvoiceRecipientDTO?, _ model: (InvoiceRecipientDTO) -> QuoteSendViewModel) {
+        guard let customer else { return }
+        let model = model(customer)
+        show { self.send = model }
+    }
+
+    private func nextVisit(
+        businessId: String, customer: InvoiceRecipientDTO, after card: BusinessQuoteCardDTO, offer: QuoteRepeatOffer, note: String
+    ) -> QuoteSendViewModel {
+        if let unsentNext, unsentNext.after == card.id { return unsentNext.model }
+        let model = QuoteSendViewModel(businessId: businessId, customer: customer, offersTax: offersTax)
+        model.startNextVisit(after: card.title, offer: offer, note: note)
+        unsentNext = (card.id, model)
+        return model
     }
 
     /// Opens it now, or once the full quote's sheet has closed.
@@ -306,6 +343,7 @@ private struct ChatQuoteDetail: ViewModifier {
             inPanel: inPanel,
             book: chat.quotes,
             toast: $presenter.toast,
+            offersNextVisit: chat.actingBusinessId == nil ? chat.roomClosedNote == nil && !chat.isSending : presenter.offersQuote,
             onAction: { action, card in presenter.act(action, on: card, chat: chat, openInvoice: openInvoice) },
             onClose: { presenter.detail = nil }
         )
