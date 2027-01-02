@@ -37,7 +37,7 @@ enum LocalRequestRows {
     /// What each row opens, by its id.
     static func requests(in answer: Answer) -> [String: LocalRequestDTO] {
         guard case let .list(list) = answer else { return [:] }
-        return Dictionary(list.leads.map { (rowId($0), $0) }) { $1 }
+        return Dictionary(uniqueKeysWithValues: list.leads.map { (rowId($0), $0) })
     }
 
     static func section(

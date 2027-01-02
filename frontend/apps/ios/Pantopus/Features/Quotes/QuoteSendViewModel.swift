@@ -329,11 +329,6 @@ final class QuoteSendViewModel: Identifiable {
         if let previous, sendError == previous { sendError = nil }
     }
 
-    private func refuseUnpriced() -> BusinessQuoteSentResponse? {
-        sendError = previewError ?? Self.notPriced
-        return nil
-    }
-
     // MARK: - Sending
 
     /// `POST …/quotes`. The sent quote, or nil when it stays (the sentence is in `sendError`).
@@ -352,11 +347,10 @@ final class QuoteSendViewModel: Identifiable {
         guard let requestId = pending?.id else { return nil }
         var body = draft
         body.clientRequestId = requestId
-        guard let endpoint = sendEndpoint(body) else { return refuseUnpriced() }
         isSending = true
         defer { isSending = false }
         do {
-            let sent: BusinessQuoteSentResponse = try await api.request(endpoint)
+            let sent: BusinessQuoteSentResponse = try await api.request(sendEndpoint(body))
             pending = nil
             return sent
         } catch {
@@ -376,7 +370,7 @@ private extension QuoteSendViewModel {
             let items = try QuoteDraft.items(lines).get()
             let deposit = try QuoteDraft.amount(extras.contains(.deposit) ? depositText : "", named: "deposit").get()
             let tax = try QuoteDraft.amount(extras.contains(.tax) ? taxText : "", named: "sales tax").get()
-            if let noteProblem { return .failure(DraftError(noteProblem)) }
+            if let problem = noteProblem ?? unpriced { return .failure(DraftError(problem)) }
             let hasTime = extras.contains(.when)
             return .success(SendBusinessQuoteRequest(
                 customerUserId: customerId,

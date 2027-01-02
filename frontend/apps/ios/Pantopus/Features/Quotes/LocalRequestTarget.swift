@@ -54,18 +54,21 @@ extension QuoteSendViewModel {
             ?? BusinessQuotesEndpoints.preview(businessId: businessId, body: body)
     }
 
-    /// Where the draft goes; nil for a local request whose figures aren't here yet: the fee that was shown goes with it.
-    func sendEndpoint(_ body: SendBusinessQuoteRequest) -> Endpoint? {
+    /// Where the draft goes. To a local request, with the fee that was shown.
+    func sendEndpoint(_ body: SendBusinessQuoteRequest) -> Endpoint {
         guard let localRequest else { return BusinessQuotesEndpoints.send(businessId: businessId, body: body) }
-        guard !isPreviewing, let basis = preview?.feeBasis else { return nil }
         return LocalRequestEndpoints.quote(
             businessId: businessId,
             taskId: localRequest.lead.id,
-            body: LocalRequestQuote(body, feeBasis: basis)
+            body: LocalRequestQuote(body, feeBasis: preview?.feeBasis ?? "")
         )
     }
 
-    static let notPriced = "We\u{2019}re still working out what you get. Try again in a moment."
+    /// Why a local request's quote can't go out yet: what the business gets for it isn't on the form.
+    var unpriced: String? {
+        guard localRequest != nil, isPreviewing || preview?.feeBasis == nil else { return nil }
+        return previewError ?? "We\u{2019}re still working out what you get. Try again in a moment."
+    }
 
     /// A refusal that changes more than the sentence under the button.
     func heed(_ error: any Error) {
