@@ -90,10 +90,12 @@ internal fun VisitMoneyRows(
 /** What follows for the money from the next yes. */
 private fun VisitRequestDto.heldWords(card: VisitCardDto?): String? {
     val terms = agreedTime.terms
+    // Nothing is said to be held on a card that has expired, ends before the visit, or is gone.
+    val canPay = card != null && !card.expired && VisitMoneyWords.lasts(card, terms)
     return when {
         isHelpers -> VisitMoneyWords.SET_OFF_LATER.takeIf { !isAgreed }
-        state == "asked" -> VisitMoneyWords.held(terms, card, "when $otherName says yes")
-        state == "suggested" -> VisitMoneyWords.held(terms, card, "when you say yes")
+        state == "asked" && canPay -> VisitMoneyWords.held(terms, card, "when $otherName says yes")
+        state == "suggested" && canPay -> VisitMoneyWords.held(terms, card, "when you say yes")
         state == "unpaid" && !needsAnotherCard -> VisitMoneyWords.held(terms, card, VisitMoneyWords.NOW)
         else -> null
     }
