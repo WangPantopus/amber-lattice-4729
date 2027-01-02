@@ -46,40 +46,54 @@ interface Member {
 
 type HoursMissing = "hours" | "location" | "staff";
 
-/** No day has a time until hours are set: what is missing, and where it is added. */
-function NoHours({ missing, businessId, hostId, owner }: {
+/** No day has a time until hours are set: what is missing, and where whoever can set it does that. */
+function NoHours({ missing, businessId, hostId, hostName, owner }: {
   missing: HoursMissing;
   businessId: string;
   hostId: string | null;
+  hostName?: string;
   owner: SchedulingOwnerRef;
 }) {
-  const said = {
+  const me = useMe();
+  // Opening hours are the business's; a person's working hours are only theirs to change.
+  const mine = Boolean(hostId && me.data?.id === hostId);
+  const who = hostName?.split(/\s+/)[0];
+  const locations = businessTabHref(businessId, "locations");
+  const said: { title: string; text: string; label?: string; href?: string } = {
     hours: {
       title: "No opening hours yet",
-      text: "This visit can move only to a time inside your opening hours, or inside the working hours of whoever does it. Neither is set.",
+      text: "A visit can’t be moved while your opening hours aren’t set. Add them, and the times show here.",
       label: "Add your hours",
+      href: locations,
     },
     location: {
       title: "Your hours need an address",
       text: "Your opening hours are set, but not where they count. Add the address, and the times show here.",
       label: "Add your address",
+      href: locations,
     },
-    staff: {
+    staff: mine && hostId ? {
+      title: "You haven’t set your working hours",
+      text: "This service goes by the working hours of whoever does it. Set yours, and the times show here.",
+      label: "Set your hours",
+      href: `/app/scheduling/business/members/${encodeURIComponent(hostId)}/hours${ownerQueryString(owner)}`,
+    } : {
       title: "No working hours yet",
-      text: "This service is booked by the working hours of whoever does it, and they aren't set for this visit.",
-      label: "Set working hours",
+      text: who
+        ? `This service goes by the working hours of whoever does it, and ${who} hasn’t set any. Only ${who} can.`
+        : "This service goes by the working hours of whoever does it, and nobody has set any. Each person sets their own.",
     },
   }[missing];
-  const href = missing !== "staff" ? businessTabHref(businessId, "locations")
-    : `${hostId ? `/app/scheduling/business/members/${encodeURIComponent(hostId)}/hours` : "/app/scheduling/business/team-availability"}${ownerQueryString(owner)}`;
   return (
     <div role="status" data-testid="reschedule-no-hours"
       className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">
       <p className="text-[15px] font-bold leading-5 tracking-tight text-app-text-strong">{said.title}</p>
       <p className="mt-2 max-w-[290px] text-[13px] leading-[18px] text-app-text-secondary">{said.text}</p>
-      <Link href={href} className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border border-app-border bg-app-surface text-sm font-bold text-app-text hover:bg-app-hover">
-        {said.label}
-      </Link>
+      {said.href && (
+        <Link href={said.href} className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border border-app-border bg-app-surface text-sm font-bold text-app-text hover:bg-app-hover">
+          {said.label}
+        </Link>
+      )}
     </div>
   );
 }
@@ -367,7 +381,8 @@ export default function RescheduleReassignSheet({
               selected={selected?.start ?? null}
               pillar={pillar}
               noTimes={hoursMissing && owner.ownerType === "business" && owner.ownerId
-                ? <NoHours missing={hoursMissing} businessId={owner.ownerId} hostId={booking.host_user_id ?? null} owner={owner} />
+                ? <NoHours missing={hoursMissing} businessId={owner.ownerId} hostId={booking.host_user_id ?? null}
+                    hostName={members.find((m) => m.id === booking.host_user_id && m.name !== "Current")?.name} owner={owner} />
                 : undefined}
             />
           )}
