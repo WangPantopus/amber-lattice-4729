@@ -1421,6 +1421,7 @@ async function charge(row, { reason = 'due', quiet = false, card = null, once = 
       const refused = await chargeExtra(day, booking, hold, mayAsk); // eslint-disable-line no-await-in-loop -- one card at a time
       if (refused) {
         // What is left to pay becomes one charge, for the next card: this extra joins the visit's own part again.
+        await notUnderWay(booking.invoice_id);
         await closeInvoice(booking.invoice_id);
         await mustBeGone(booking, booking.invoice_id);
         await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.filter((h) => h.id !== hold.id) }));
@@ -1445,6 +1446,7 @@ async function charge(row, { reason = 'due', quiet = false, card = null, once = 
     if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) return await stuck(day, booking, `payment ${result.paymentStatus}`);
     if (result.outcome !== 'paid') {
       // No hold to take (it ran out, or was never placed): the old payment is closed, and only then the card is asked, or its household.
+      await notUnderWay(booking.invoice_id);
       const paid = await closeInvoice(booking.invoice_id);
       if (paid) return (await onInvoicePaid(paid)) || readBooking(booking.id);
       await mustBeGone(booking, booking.invoice_id);
@@ -1483,6 +1485,12 @@ async function mustBeGone(booking, invoiceId) {
   });
   if (!gone) throw new Error('the bank has not said that the earlier hold is gone');
 }
+/** A bill whose payment its bank is still working on isn't closed: it may be paid any moment. Throws then, and the charge looks again at its next turn. */
+async function notUnderWay(invoiceId) {
+  const invoice = invoiceId ? await rail().readInvoice(invoiceId) : null;
+  const payment = invoice?.payment_id && invoice.status !== 'paid' ? await rail().readPayment(invoice.payment_id) : null;
+  if (payment?.stripe_payment_intent_id) await takenAtBank(payment.stripe_payment_intent_id);
+}
 /** Takes one extra's own hold, or asks its card again when that is gone. Answers why the card refused, or null once paid. */
 async function chargeExtra(day, booking, hold, mayAsk) {
   const invoice = await rail().readInvoice(hold.invoice_id);
@@ -1490,6 +1498,7 @@ async function chargeExtra(day, booking, hold, mayAsk) {
   let result = live ? await rail().finalize(invoice.id, { source: 'crew_day' }) : { outcome: 'none' };
   if (result.outcome === 'not_paid' && ['authorized', 'capture_pending'].includes(result.paymentStatus)) throw new Error(`extra ${result.paymentStatus}`);
   if (result.outcome !== 'paid') {
+    await notUnderWay(hold.invoice_id);
     const paid = await closeInvoice(hold.invoice_id);
     if (!paid) await mustBeGone(booking, hold.invoice_id);
     if (paid) result = { outcome: 'paid', invoice: paid };
