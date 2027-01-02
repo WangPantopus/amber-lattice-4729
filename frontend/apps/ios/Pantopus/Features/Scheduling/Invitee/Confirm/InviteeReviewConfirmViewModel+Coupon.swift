@@ -17,6 +17,8 @@ enum ReviewCoupon: Equatable {
     case applied(OfferPreviewResponse)
     /// Not known whether it can be used: it stays, and can be asked about again.
     case unread(message: String)
+    /// Another checkout holds it: somebody at home's, or their own booking whose answer was lost.
+    case inUse(message: String)
     /// It can't be used here: the price reads in full, and the coupon isn't sent.
     case refused(message: String)
 
@@ -47,7 +49,7 @@ extension InviteeReviewConfirmViewModel {
     var couponWaitLabel: String? {
         switch coupon {
         case .checking: "Checking coupon…"
-        case .unread: "Check your coupon first"
+        case .unread, .inUse: "Check your coupon first"
         case .absent, .applied, .refused: nil
         }
     }
@@ -89,7 +91,7 @@ extension InviteeReviewConfirmViewModel {
             return answer.booking?.payNowText == nil ? .unread(message: Self.couponUnread) : .applied(answer)
         } catch {
             let words = MoneyErrorBody.message(for: error, fallback: Self.couponUnread)
-            if MoneyErrorBody.from(error)?.code == "COUPON_IN_USE" { return .unread(message: words) }
+            if MoneyErrorBody.from(error)?.code == "COUPON_IN_USE" { return .inUse(message: words) }
             switch error as? APIError {
             case .unauthorized, .clientError(status: 429, _), nil: return .unread(message: Self.couponUnread)
             case .notFound: return .refused(message: Self.notTaken("It can't be used on this booking."))
@@ -113,7 +115,9 @@ extension InviteeReviewConfirmViewModel {
         }
         guard let code = error.code, code == "ALREADY_REDEEMED" || code.hasPrefix("COUPON_") else { return false }
         let words = error.userMessage
-        if code == "COUPON_IN_USE" || code == "COUPON_UNAVAILABLE" {
+        if code == "COUPON_IN_USE" {
+            coupon = .inUse(message: words ?? "This coupon is being used in another checkout right now.")
+        } else if code == "COUPON_UNAVAILABLE" {
             coupon = .unread(message: words ?? Self.couponUnread)
         } else {
             coupon = .refused(message: Self.notTaken(words ?? "It can't be used on this booking."))
@@ -145,17 +149,24 @@ struct ReviewCouponNote: View {
             ConfirmBanner(tone: .info, icon: .ticket, title: "Checking your coupon…")
                 .accessibilityIdentifier("bookingCoupon.checking")
         case let .unread(message):
-            ConfirmBanner(
-                tone: .warning,
-                icon: .ticket,
+            waiting(title: message, message: "The price above is without it.")
+        case let .inUse(message):
+            // Closing the booking drops the coupon; the offer and its link bring it along again, the business's page doesn't.
+            waiting(
                 title: message,
-                message: "The price above is without it.",
-                linkLabel: "Try again"
-            ) { viewModel.checkCoupon() }
-                .accessibilityIdentifier("bookingCoupon.unread")
+                message: "If you already booked, it's in My bookings. "
+                    + "To book without the coupon, close this and book from the business's page."
+            )
         case let .refused(message):
             ConfirmBanner(tone: .warning, icon: .ticket, title: message)
                 .accessibilityIdentifier("bookingCoupon.note")
         }
+    }
+
+    private func waiting(title: String, message: String) -> some View {
+        ConfirmBanner(tone: .warning, icon: .ticket, title: title, message: message, linkLabel: "Try again") {
+            viewModel.checkCoupon()
+        }
+        .accessibilityIdentifier("bookingCoupon.unread")
     }
 }
