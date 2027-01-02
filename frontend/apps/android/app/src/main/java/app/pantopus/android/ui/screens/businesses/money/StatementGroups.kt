@@ -142,13 +142,14 @@ private fun LocationCard(
             modifier = Modifier.semantics { heading() },
         )
         if (row.locationId == null) Note("These sales do not say where they were made.")
-        if (row.sales > 0) {
+        if (row.sales > 0 || row.feeCorrectedCents != 0) {
             AmountRow("Sales", "${row.sales}")
             AmountRow("Paid by customers", MoneyText.money(row.paidCents))
             if (row.refundedCents > 0) AmountRow("Refunded", MoneyText.money(-row.refundedCents))
             AmountRow("Pantopus kept", MoneyText.money(-row.pantopusFeeCents))
             AmountRow("Card fees", MoneyText.money(-row.cardFeeCents))
             if (row.taxHeldCents > 0) AmountRow("Sales tax Pantopus sends in", MoneyText.money(-row.taxHeldCents))
+            if (row.feeCorrectedCents != 0) AmountRow("Fees corrected", signedMoney(row.feeCorrectedCents))
             AmountRow("Yours", MoneyText.money(row.yoursCents), bold = true)
             AmountRow("Paid out", MoneyText.money(row.paidOutCents))
             AmountRow("On its way", MoneyText.money(row.waitingCents))

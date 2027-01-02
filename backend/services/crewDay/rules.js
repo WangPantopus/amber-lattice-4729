@@ -110,17 +110,24 @@ const betweenCards = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.h
 const changingCard = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'placed' && Boolean(b.proposal?.letting_go && b.proposal.new_card);
 /** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
 const notHeld = (b) => cardRefused(b) || betweenCards(b) || changingCard(b);
+/**
+ * After a card that was refused, or a hold that was let go for it, another one was asked, and nobody knows how that ended. The refusal is the earlier card's: from the write that claims the visit for the new one, before its bank is
+ * asked, nobody says any more that nothing is held or charged. The claim ends with the bank's answer, or the visit names this very bill instead (./money.js, afterSilentCard, takeUpClaims).
+ */
+const unknownCard = (b) => (b.proposal?.letting_go ? (cardRefused(b) || betweenCards(b)) && Boolean(b.proposal.letting_go.silent) : cardRefused(b) && Boolean(b.hold_claimed_at));
 /** Its bank owes an answer about a change of cards: whether the earlier hold is gone, or whether the new card is held. Nothing of it is the home's fault, and no other card is offered or taken. */
-const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go));
+const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go || b.hold_claimed_at));
 /** Reserved, and not one of the stops that stand now: what its crew reads of it is that alone, never why (./sure.js). Work that began goes on, and a stop or a missed visit says what it is itself. */
 const offRoute = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && !stopped(b) && (notHeld(b) || Boolean(b.proposal?.letting_go?.lost));
+/** Whoever works there still needs its address and the ways to stop: work that began keeps them whatever its card does, until it is done or called off. */
+const stillServed = (b) => Boolean(b.started_at) || (!notHeld(b) && !b.proposal?.letting_go?.lost);
 /**
  * How long it keeps its place while its bank says nothing (the owner of payments, January 1): until the crew's route is made, 6 PM the evening before. A change made later than that has an hour. Only
  * for silence: once a card was refused, `hold_fix_by` counts.
  */
 function bankUntil(b, day) {
   const route = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
-  const since = b.proposal?.letting_go?.since || b.proposal?.swap_at;
+  const since = b.proposal?.letting_go?.since || (unknownCard(b) && b.hold_claimed_at) || b.proposal?.swap_at;
   return (since ? DateTime.max(route, DateTime.fromISO(since).plus({ hours: 1 })) : route).toUTC().toISO();
 }
 /** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
@@ -369,6 +376,7 @@ module.exports = { backTo, bankPaid,
   changingCard,
   notHeld,
   offRoute,
+  stillServed,
   sure,
   WORK_DONE,
   doneFree,
@@ -385,7 +393,7 @@ module.exports = { backTo, bankPaid,
   HOLD_WITHIN_HOURS,
   DECIDE_HELD_HOURS,
   holdRule,
-  byHeldCards, betweenCards, swapTime, waitsForBank, bankUntil,
+  byHeldCards, betweenCards, swapTime, unknownCard, waitsForBank, bankUntil,
   holdHours,
   holdsCards,
   holdWords,

@@ -259,7 +259,16 @@ function rentalOf(row, acceptedInvite, files = new Map()) {
 /** A day as the item's home has it (the zone kept in its packet; the engine's default for an older row). */
 const dayOf = (at, row) => (at ? coreScope.dayLabel(at, coreScope.zoneOf(row.scope_packet)) : null);
 
-function ownerText(row, offers) {
+/** Everything was given back, and the bank hasn't confirmed all of it yet: nothing of it stays with the owner meanwhile. */
+function refundWaits(row, payments = []) {
+  if (row.completion_proof?.giving_back) return true;
+  return ['confirmed', 'recorded'].includes(row.status) && payments.some((payment) => payment.state === 'refund_pending')
+    && payments.every((payment) => ['refund_pending', 'refunded', 'released', 'none'].includes(payment.state));
+}
+
+function ownerText(row, offers, payments) {
+  // eslint-disable-next-line global-require
+  if (refundWaits(row, payments)) return require('../payments').PENDING_WORDS;
   const back = comesBack(row.route_mode);
   switch (row.status) {
     case 'drafting': return 'Not up yet';
@@ -280,7 +289,9 @@ function ownerText(row, offers) {
   }
 }
 
-function otherText(row) {
+function otherText(row, payments) {
+  // eslint-disable-next-line global-require
+  if (refundWaits(row, payments)) return require('../payments').PENDING_WORDS;
   const back = comesBack(row.route_mode);
   switch (row.status) {
     case 'scheduled': return row.completion_proof?.handoff ? 'The owner says it was handed off. Confirm you have it.'
@@ -367,7 +378,7 @@ function forOwner(row, ctx) {
   const view = {
     ...base(row, 'requester', scope.forViewer(packet, { owner: true }, ctx.photos)),
     status,
-    status_text: ownerText(row, offers),
+    status_text: ownerText(row, offers, ctx.payments),
     cancel_note: cancelNote(row, 'requester'),
     home_id: row.home_id || null,
     routing_expires_at: iso(row.routing_expires_at),
@@ -401,14 +412,14 @@ function forOwner(row, ctx) {
       handed_off: status === 'scheduled' && !comesBack(row.route_mode) && !row.completion_proof?.handoff,
       confirm_return: comesBack(row.route_mode) && ['in_motion', 'reported_done'].includes(status),
       answer_window: status === 'changed',
-      attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (paid && ['confirmed', 'recorded'].includes(status)),
+      attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (paid && ['confirmed', 'recorded'].includes(status) && !refundWaits(row, ctx.payments)),
       // A problem the two may end themselves: the owner calls it off (everything given back); for a free or lent item
       // the owner may also say it is sorted.
-      resolve_give_back: status === 'needs_attention' && !disputed(row),
+      resolve_give_back: status === 'needs_attention' && !disputed(row) && !row.completion_proof?.giving_back,
       resolve_sorted: status === 'needs_attention' && !paid && !disputed(row),
       // After the capture and before the payout the owner may give it all back.
       // Everything taken comes back in one tap, so only while none of it has been paid out (as the refund requires).
-      refund: paid && ['confirmed', 'recorded'].includes(status) && ((taken) => taken.length > 0 && taken.every((payment) => !payment.paid_out))(
+      refund: paid && ['confirmed', 'recorded'].includes(status) && ((taken) => taken.length > 0 && taken.every((payment) => !payment.paid_out && payment.state !== 'refund_pending'))(
         (ctx.payments || []).filter((payment) => payment.captured_cents > payment.refunded_cents)),
       propose_deposit: depositSettleable(row),
     },
@@ -437,7 +448,7 @@ function forOther(row, ctx) {
     return {
       ...base(row, 'fulfiller', scope.forViewer(packet, { owner: false }, ctx.photos)),
       status,
-      status_text: otherText(row),
+      status_text: otherText(row, ctx.payments),
       cancel_note: cancelNote(row, 'fulfiller'),
       ...agreedAmounts(row),
       scheduled_window: windowOf(row.scheduled_start_at, row.scheduled_end_at),
@@ -465,9 +476,9 @@ function forOther(row, ctx) {
         ask_window: status === 'scheduled' && !row.completion_proof?.handoff,
         // Someone nearby may collect it for them, where the owner allows it (a sale or a giveaway).
         pickup_run: status === 'scheduled' && !back && !row.completion_proof?.handoff && packet.terms?.allow_runner === true,
-        attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (isPaid(row.route_mode) && ['confirmed', 'recorded'].includes(status)),
+        attention: ['scheduled', 'changed', 'in_motion', 'reported_done'].includes(status) || (isPaid(row.route_mode) && ['confirmed', 'recorded'].includes(status) && !refundWaits(row, ctx.payments)),
         // The one whose money it is may say it is sorted; for a free or lent item they may call it off.
-        resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode) && !disputed(row),
+        resolve_sorted: status === 'needs_attention' && isPaid(row.route_mode) && !disputed(row) && !row.completion_proof?.giving_back,
         resolve_give_back: status === 'needs_attention' && !isPaid(row.route_mode),
         answer_deposit: depositSettleable(row) && Boolean(row.completion_proof?.deposit_proposal) && !row.completion_proof.deposit_proposal.declined_at,
       },

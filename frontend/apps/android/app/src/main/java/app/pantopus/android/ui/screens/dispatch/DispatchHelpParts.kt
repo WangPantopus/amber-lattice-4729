@@ -116,6 +116,7 @@ private fun stateWords(payment: DispatchPaymentDto): String? =
         "authorized" -> "Held on the card"
         "capture_pending", "captured" -> if (payment.paidOut == true) "Paid out" else "Paid"
         "released" -> "Released"
+        "refund_pending" -> "Refund asked for, not confirmed yet"
         "refunded" -> if (payment.refundNote == null) "Refunded" else REFUND_CAME_BACK
         "refunded_part" -> if (payment.refundNote == null) "Partly refunded" else REFUND_CAME_BACK
         "frozen" -> "On hold while the team looks"

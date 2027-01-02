@@ -661,6 +661,10 @@ async function resolve({ user, dispatchId, outcome }) {
   // A bank's dispute is decided by the bank and the Pantopus team, never by a tap here.
   if (row.completion_proof?.problem?.kind === 'dispute') throw invalidState(row.id, "The card's bank is looking at this payment. The Pantopus team will be in touch.");
   const confirmedBefore = Boolean(row.confirmed_at);
+  if (row.completion_proof?.giving_back) {
+    if (outcome === 'give_back' && party.side === 'owner') return money().afterGiveBack(row);
+    throw invalidState(row.id, 'The money is being given back already. This ends by itself once the bank has confirmed it.');
+  }
   const note = { by: party.side, outcome, at: new Date().toISOString() };
   const proof = { ...(row.completion_proof || {}), resolved: note, call_off: undefined };
 
@@ -682,15 +686,12 @@ async function resolve({ user, dispatchId, outcome }) {
   if (paid && party.side !== 'owner') throw notFound();
   // The money first: nothing is closed with a card still held or a payment still kept. Whether anything had been
   // taken (and so is refunded) is read from the payments themselves, so a second try ends the same way as the first.
-  const gaveBack = paid ? await money().giveBackAll(row, 'payee_gave_back') : { refunded: false };
+  const gaveBack = paid ? await money().giveBackAll(row) : { refunded: false };
+  // Not confirmed by the bank yet: it is called off, and the other person told, once the money is back.
+  if (gaveBack.pending) return money().awaitRefund(row, { how: 'called_off', keep: { resolved: note } });
   const moved = await store.transition(row.id, ['needs_attention'], gaveBack.refunded ? 'refunded' : 'cancelled', { actor: 'system', completion_proof: proof });
   await floor.endFloor(row.id);
-  if (!moved.replayed) {
-    await notices.update({ ...moved.dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id }, party.side === 'owner' ? 'other' : 'owner', {
-      key: 'gave-back', title: 'Called off',
-      body: `The ${notices.titleOf(row)} was called off.${paid ? ' Everything paid or held on the card is being given back in full.' : ''}`,
-    });
-  }
+  if (!moved.replayed) await notices.calledOff({ ...moved.dispatch, accepted_fulfiller_id: row.accepted_fulfiller_id }, party.side === 'owner' ? 'other' : 'owner', { paid });
   return moved.dispatch;
 }
 

@@ -669,7 +669,7 @@ async function drop(row, { wait = true } = {}) {
   const { error } = await supabaseAdmin.from(LINKS).delete().eq('id', row.calendar_id);
   if (error) throw store.unavailable('calendar_disconnect', error);
   await cleaned(row.business_user_id);
-  const told = key ? giveBack(row.link.provider, key, row.link.user_id) : !providers.endsThere(row.link.provider);
+  const told = key ? giveBack(row.link.provider, key, row.link.user_id) : row.link.status === 'revoked' || !providers.endsThere(row.link.provider); // Taken back over there: nothing is left to give back.
   return wait ? told : null;
 }
 /** Somebody left the business (../businessMembershipService.js), or a team of it ended (./teams.js): what they connected for it goes, whatever the switch says. The clock does what fails. */

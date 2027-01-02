@@ -40,8 +40,10 @@ const ASKED_OPEN = ['scheduled', 'changed', 'in_motion', 'reported_done', 'needs
 const ASKED_SETTLED = ['confirmed', 'recorded'];
 const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 const TEXT = {
-  household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.' },
-  crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.' },
+  household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.',
+    unpriced: 'This offer has no price you can choose yet. The crew can send a new one. Nothing was reserved, and no card was used.' },
+  crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.',
+    unpriced: 'Give at least one option a price first. A day where every price comes after a look can\'t open yet.', sent: 'This offer has no price a home can choose. Send a new one with at least one price.' },
 };
 const money = () => require('./money');
 
@@ -79,8 +81,9 @@ async function taken() {
     const back = p.refunded_amount || 0;
     const sent = p.payment_status === 'transferred' || Boolean(p.transfer_completed_at);
     // What the crew has of it and hasn't given back, or will get.
-    const gaveBack = sent ? Math.min(p.amount_to_payee, recovery?.recovered_amount || 0) : 0;
-    const crew = sent ? p.amount_to_payee - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
+    const got = p.amount_to_payee + require('../businessMoney/feeCorrection').walletCents(p);
+    const gaveBack = sent ? Math.min(got, recovery?.recovered_amount || 0) : 0;
+    const crew = sent ? got - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
     const request = byRequest.has(p.id);
     return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
@@ -247,6 +250,49 @@ async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = 
 }
 
 /**
+ * What a day needs room for before it is promised to anybody: { cents, charges }, its least number of homes at its dearest price, tax or its estimate included. A day that
+ * comes in any case needs `visits`: one, or both of Trial A (./trials.js, visitsToHold). An option that gets its own price after a look has none yet, and nobody knows who takes paid
+ * add-ons: such a home asks for its own room when it reserves, so a day with either can still fill up before its minimum, as it can when something else is reserved first. Where no
+ * option has a price that can be read there is no sum, and nothing that is unknown fits.
+ */
+function leastOf({ commitment: kind, min_homes: least, price_options: options }, visits = 1) {
+  const homes = kind === 'conditional' ? Math.max(1, least || 1) : visits;
+  const prices = (options || []).filter((one) => !one.needs_look).map((one) => one.price_cents);
+  const known = prices.length > 0 && prices.every((cents) => Number.isSafeInteger(cents) && cents > 0);
+  return { cents: known ? homes * Math.max(...prices) : Infinity, charges: homes };
+}
+/** Nothing that waiting changes: a price is missing, and that is what whoever asks reads. `sent`: in an offer that went out already, which nobody can change. */
+const unpriced = (reader, sent = false) => (reader === 'crew' && sent ? new CrewDayError(409, 'NEEDS_PRICE', TEXT.crew.sent) : reader === 'crew' ? new CrewDayError(422, 'VALIDATION', TEXT.crew.unpriced, { field: 'price_options' }) : new CrewDayError(409, 'NEEDS_PRICE', TEXT.household.unpriced));
+/** Before an offer is sent: one without any price could never be chosen, and can't be changed any more. */
+function mustHavePrice(offer) {
+  if (!Number.isFinite(leastOf(offer).cents)) throw unpriced('crew');
+}
+/**
+ * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
+ * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
+ */
+async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how } = {}) {
+  const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const known = Number.isFinite(least.cents);
+  await mustBeOpen(reader, { ...(known ? least : {}), ...how });
+  if (!known) throw unpriced(reader, sent);
+}
+/**
+ * For staff, whether the next route finds room: { needs_cents, room_cents, fits, from }. `from`: the first day on which there is room if nothing else is taken, or null
+ * where nobody knows: something that counts has no end yet. `most_cents`: the whole limit, where even that is too small for it, else null.
+ */
+function roomAhead(now, { cents, charges }, business = null) {
+  const limit = business ? commitment.businessCeiling(now.config, business) : { own: false };
+  const left = (list, most) => Math.max(0, most - riskOf(list));
+  const fits = (counted) => roomFor({ ...now, counted }, null, cents, charges, business);
+  const ends = [...new Set(now.counted.map((one) => one.until).filter(Boolean))].sort((a, b) => Date.parse(a) - Date.parse(b));
+  const fitsNow = fits(now.counted);
+  const most = Math.min(now.ceiling_cents, limit.own ? limit.cents : Infinity);
+  return { needs_cents: cents + charges * now.config.extra_cents, most_cents: cents + charges * now.config.extra_cents > most ? most : null, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
+    from: fitsNow ? null : ends.find((end) => fits(now.counted.filter((one) => !one.until || Date.parse(one.until) > Date.parse(end)))) || null };
+}
+
+/**
  * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
  * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
  */
@@ -372,4 +418,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run, gatesFor };
+module.exports = { TEXT, standing, take, mustBeOpen, mustHoldLeast, mustHavePrice, leastOf, roomAhead, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run, gatesFor };
