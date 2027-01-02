@@ -55,7 +55,7 @@ public extension PlansEndpoints {
         Endpoint(method: .post, path: "\(base)/\(planId)/checks", query: biz(), body: body)
     }
 
-    /// `POST /api/plans/:id/checks/:checkId/refund` (staff) `{}` or `{ amount_cents }` — answers the staff list;
+    /// `POST /api/plans/:id/checks/:checkId/refund` (staff) `{}` or `{ amount_cents, already_refunded_cents }` — answers the staff list;
     /// `409 refund_closed` 48 hours after the plan ends. Route `backend/routes/plans.js:455`.
     static func refundCheck(planId: String, checkId: String, _ body: PlanCheckRefundBody) -> Endpoint {
         Endpoint(method: .post, path: "\(base)/\(planId)/checks/\(checkId)/refund", query: biz(), body: body)

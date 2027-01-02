@@ -81,20 +81,27 @@ function hasVisitTerms(terms) {
   return Boolean(terms?.crew_day_booking_id && ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some(key => Object.hasOwn(terms, key)));
 }
 
+/**
+ * The work and the sales tax inside a visit's price, in cents: the work to the nearest cent, and the tax is the rest. Not every price is some whole
+ * amount and its tax rounded ($40.00 at 8.8% is $36.76 and $3.24, and 8.8% of $36.76 is $3.23), so nobody may ask that of a price. Where one is, this is it.
+ */
+function splitVisit(total, rate) {
+  const work = Math.round((total * 10000) / (10000 + rate));
+  return { work, tax: total - work };
+}
+
 // A separately determined visit retains its original processing cost after
 // capture. Rebuild the remaining service from the cumulative inclusive amount, to
 // the nearest cent. The tax is the rest of it: a refund need not leave a sum that
 // some whole price and its tax add up to ($58.79 at 8.9% is $53.99 and $4.80).
 function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePct, card, cardBy }) {
   const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
-  const tax = n => Math.floor((n * rate + 5000) / 10000);
   if (![total, remaining, pretax, taxCents, card].every(cents) || !total || remaining > total
     || !Number.isInteger(rate) || rate < 0 || rate > 10000
     || !['crew', 'pantopus'].includes(collector) || !['business', 'pantopus'].includes(cardBy)
     || !Number.isFinite(feePct) || feePct < 0 || feePct > 100
-    || pretax + taxCents !== total || tax(pretax) !== taxCents) return null;
-  const saleEndCents = Math.round((remaining * 10000) / (10000 + rate));
-  const taxEndCents = remaining - saleEndCents;
+    || pretax + taxCents !== total || splitVisit(total, rate).work !== pretax) return null;
+  const { work: saleEndCents, tax: taxEndCents } = splitVisit(remaining, rate);
   const withheldTaxCents = collector === 'pantopus' ? taxEndCents : 0;
   const platformFeeCents = Math.floor((saleEndCents * Math.round(feePct * 100)) / 10000);
   const businessCardFeeCents = cardBy === 'business' && remaining > 0 ? card : 0;
@@ -389,7 +396,7 @@ const refundedSince = () => fail(409, 'REFUND_STATE_CHANGED', 'This payment chan
  * refundable }. Throws errors with statusCode/code/message safe to show.
  */
 async function refundBusinessPayment({ businessId, paymentId, amountCents = null, reason = 'requested_by_customer', note = null,
-  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false }) {
+  clientRequestId, actorId, expectedRefundedCents = null, rewardBack = false, small = false, pressed = null }) {
   let payment = await readPayment(paymentId);
   if (!payment || String(businessOf(payment)).toLowerCase() !== String(businessId).toLowerCase()) {
     throw fail(404, 'NOT_FOUND', 'Payment not found.');
@@ -455,7 +462,7 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
       reason: priorRequest ? priorRequest.reason : (['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer'),
       description: priorRequest ? priorRequest.description : (note ? `${words}: ${String(note).slice(0, 200)}` : words),
       // The same refund is finished as it was started, also when a colleague sends it again: it stays the first person's.
-      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore,
+      actorId: priorRequest ? priorRequest.actor_id : actorId, actorMode: 'policy', requestId, businessPartial: true, beforePayout: true, refundedBefore, pressed,
     });
   } catch (err) {
     // The held sessions follow this request's own row: given back when it failed, kept held while it is still going
@@ -474,9 +481,10 @@ async function refundBusinessPayment({ businessId, paymentId, amountCents = null
         REFUNDED_SINCE: [409, refundedSince().code, refundedSince().message],
         PAYMENT_CHANGED: [409, 'payment_changed', 'This payment just changed. Open it again.'] };
       const [status, code, message] = map[err.code] || [err.statusCode, err.code, err.message];
-      throw fail(status, code, message);
+      throw fail(status, code, message, { refundRequest: err.refundRequest });
     }
-    throw fail(503, 'refund_pending', "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.");
+    throw fail(503, 'refund_pending', err.code === 'refund_refused' ? "Stripe refused it for now. Nothing went back yet. We'll try again, and you can too."
+      : "The refund hasn't gone through yet. Try again in a moment; it won't be refunded twice.", { refundRequest: err.refundRequest });
   }
   if (!result?.success) {
     // Stripe refused it for good: nothing came back, so neither do the sessions stay taken. Still with Stripe: held.
@@ -611,6 +619,8 @@ async function onRefundRecorded(payment) {
   }
   // A home on a street day shows its refund, whoever made it.
   if (payment?.metadata?.crew_day_booking_id) await require('../crewDay/money').onRefundRecorded(payment);
+  // A task's payment is priced and paid out by the wallet: only what its customer paid in all is counted again.
+  if (payment?.gig_id && payment.payer_id) await require('../businessCustomers').recountBusinessCustomer(businessOf(payment), payment.payer_id);
   if (!payment || payment.gig_id || !REPRICEABLE.includes(kindOf(payment))) return;
   // A hold with no refund request yet may be the one about to be reserved: only one left behind is given back here.
   if (kindOf(payment) === 'package') await settlePackageHolds(payment, { orphanMinutes: LEFT_BEHIND_MINUTES });
@@ -665,7 +675,7 @@ async function assertRefundable(paymentId, clientRequestId) {
 }
 
 module.exports = {
-  hasVisitTerms, visitShare,
+  hasVisitTerms, splitVisit, visitShare,
   REPRICEABLE, isBusinessRepriceablePayment, kindOf, businessOf, repricedShare, repriceAfterPartialRefund, refundableOf,
   packageCreditOf, assertRefundable, amountRefusal, MIN_REFUND_CENTS, refundBusinessPayment, cardFeeOwedByBusiness, revokedSessions, settlePackageHolds, onRefundRecorded, rewardChosen, rewardRefundsSince, isPaymentOfOrder, requestIdFor, uuidFrom,
 };
