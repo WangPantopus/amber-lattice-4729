@@ -93,12 +93,14 @@ async function quietCrews(requestIds) {
 /** Whether this offer could go to its crew now, with time to answer and for homes to be served. */
 async function canBeAsked(offer, asked, quiet, now, tapped) {
   if (offers().standing(offer) !== 'pending' || quiet.has(String(offer.business_user_id))) return false;
-  return isStaffed(now, asked.timezone) ? hasTime(offer, asked, now) : Boolean(tapped) && require('./yesAhead').atOnce(offer, asked, now);
+  return isStaffed(now, asked.timezone) ? hasTime(offer, asked, now) : Boolean(tapped) && require('./yesAhead').atOnce(offer, asked, now, tapped);
 }
 async function hasTime(offer, asked, at) {
   if (offers().lacksDuty(offer, asked) || !offers().fits(offer, asked.timezone, offers().confirmBy(at, asked.timezone))) return false;
   return !(await offers().check(offer, asked)).clash;
 }
+/** How many homes one trip of this offer takes. */
+const roomOf = (offer) => Math.min(offer.capacity, fits.roomFor(offer.capacity, offers().windowMinutes(offer), offer.minutes_per_home));
 /** Whether this crew can still be asked, now or from 8 AM on: only then may a home read that it is. */
 async function stillAsked(offer, asked, now = new Date()) {
   const open = isStaffed(now, asked.timezone);
@@ -151,7 +153,7 @@ async function form(request, now = new Date(), tapped = null) {
   }, { atOnce: 4, ms: Infinity });
   const areas = await Promise.all(could.map(({ offer, asked }) => teams.groupArea(offer, asked)));
   const { trips } = groups.match({ homes: [...homes.values()], offers: could.map(({ offer }, i) => ({ id: offer.id, area: areas[i], crew: String(offer.business_user_id), date: offer.service_date, from: rules.hhmm(offer.window_start), to: rules.hhmm(offer.window_end),
-    room: Math.min(offer.capacity, fits.roomFor(offer.capacity, offers().windowMinutes(offer), offer.minutes_per_home)), ...(needsOf(offer) > 1 ? { min_homes: needsOf(offer) } : {}) })) });
+    room: roomOf(offer), ...(needsOf(offer) > 1 ? { min_homes: needsOf(offer) } : {}) })) });
   let sent = 0;
   // The fullest first: without several routes at once it is the only one for now.
   for (const trip of [...trips].sort((a, b) => b.homes.length - a.homes.length)) {
@@ -451,4 +453,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, mayHear, nextMorning, stillAsked, onlyAgreed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, mayHear, nextMorning, roomOf, stillAsked, onlyAgreed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };

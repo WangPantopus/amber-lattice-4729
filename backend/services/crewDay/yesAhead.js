@@ -61,8 +61,12 @@ async function moreOf(offer, request) {
     .map(async (option) => (await require('./money').shareOf({ business_user_id: offer.business_user_id }, option.price_cents, rules.taxInside(option.price_cents, offer.tax_rate_bp))).net_cents));
   return hashOf([left, await require('./teams').groupArea(offer, request)]);
 }
-/** Whether a home's tap may open this very day at once, and its crew can still be asked where it doesn't: both are what the home reads. */
-const atOnce = async (offer, request, now = new Date()) => mayOpen(offer, request) && await tripGroups().stillAsked(offer, request, now) === true;
+/**
+ * Whether a home's tap may open this very day at once, and its crew can still be asked where it doesn't: both are what the home reads. Not while as many others wait for that day as it
+ * has room for: then it could open without this home. `tapped`: the reservation it is making this very moment.
+ */
+const atOnce = async (offer, request, now = new Date(), tapped = null) => mayOpen(offer, request) && await tripGroups().stillAsked(offer, request, now) === true
+  && (await require('./reservations').waitingFor(offer.id)).filter(({ reservation }) => String(reservation.id) !== String(tapped)).length < tripGroups().roomOf(offer);
 const mayOpen = (offer, request) => Boolean(yesOf(offer)?.at_once) && on(true) && offers().standing(offer) === 'pending' && offer.commitment !== 'conditional' && yesOf(offer).seen === versionOf(offer, request) && !Object.hasOwn(offer.worth, 'min_proceeds_cents');
 /** Whether the crew hasn't heard of this day: it opened by itself at night. In the morning it hears how many homes there are then, and how many left. */
 async function unheard(day) {
