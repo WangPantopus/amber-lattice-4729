@@ -8,16 +8,19 @@
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { recover } = require('../services/legacyGigAuthorization');
+const { recover, tellRefused, tellDeclined } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { tellPoster } = require('../services/gigSides');
 const logger = require('../utils/logger');
 
-async function authorizeUpcomingGigs() {
+async function holdOrCallOff() {
   const now = new Date();
   const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+
+  // A hold that failed in this run is left to its poster until the next one.
+  const justFailed = new Set();
 
   // ─── Part 1: Authorize gigs starting within 24h ───
   try {
@@ -49,10 +52,20 @@ async function authorizeUpcomingGigs() {
 
         if (result.authorizationReady) {
           logger.info('authorizeUpcomingGigs: authorized', { gigId: gig.id, paymentId: gig.payment_id });
+        } else if (result.recoveryState === 'failed') {
+          // Stripe made no payment. recover() has told both people.
+          justFailed.add(gig.id);
         } else if (result.recoveryState === 'action_required') {
           // Off-session auth failed — notify the requester
           logger.warn('authorizeUpcomingGigs: auth failed (SCA required)', { gigId: gig.id });
 
+          // Declined just now, with nobody at the page: both hear it once, and the poster has until the next run.
+          if (result.paymentStatus === PAYMENT_STATES.AUTHORIZATION_FAILED) {
+            justFailed.add(gig.id);
+            await tellDeclined({ payment: { id: gig.payment_id, payer_id: gig.user_id, payee_id: gig.accepted_by }, gig, attemptId: result.authorizationAttemptId });
+            continue;
+          }
+          // A payment page that was opened and left.
           await tellPoster(gig, {
             type: 'payment_auth_failed',
             title: 'Payment authorization failed',
@@ -116,6 +129,7 @@ async function authorizeUpcomingGigs() {
     logger.info('authorizeUpcomingGigs: auto-cancelling gigs with failed auth', { count: failedGigs.length });
 
     for (const gig of failedGigs) {
+      if (justFailed.has(gig.id)) continue;
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;
@@ -154,6 +168,12 @@ async function authorizeUpcomingGigs() {
   } catch (err) {
     logger.error('authorizeUpcomingGigs: Part 2 failed', { error: err.message });
   }
+}
+
+async function authorizeUpcomingGigs() {
+  await holdOrCallOff();
+  // After the tasks that were called off: their people have heard that, and nothing else is to be done.
+  await tellRefused().catch((err) => logger.error('authorizeUpcomingGigs: the holds that failed were not told', { error: err.message }));
 }
 
 module.exports = authorizeUpcomingGigs;

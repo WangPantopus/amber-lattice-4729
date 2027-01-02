@@ -98,8 +98,15 @@ const isOpen = gig => gig?.status === 'open' && !gig.accepted_by && !gig.payment
 /** `reason`: a private one that was chosen, whose terms these are then. Heard only behind the switch of the late fee (gigLateFee.js), for this `user`. */
 async function preview({ gigId, actorId, action, reason = null, user = null }) {
   const on = user ? await lateFee.isOn(user) : false;
-  const data = await rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action,
+  const look = () => rpc('read_gig_stop_preview', { p_gig_id: gigId, p_actor_id: actorId, p_action: action,
     ...(on && lateFee.PRIVATE.includes(reason) ? { p_reason: reason } : {}) });
+  let data = await look();
+  if (data.unavailableReason === 'PROVIDER_OUTCOME_UNKNOWN' && data.payment?.payer_id) {
+    // A hold was asked for and its answer never came: Stripe is looked at now, instead of in the next run.
+    const known = await require('./legacyGigAuthorization').recover({ gigId, actorId: data.payment.payer_id, expectedPaymentId: data.payment.id, mode: 'check' })
+      .catch((err) => { logger.warn('An open hold could not be checked before a stop', { gigId, code: err.code }); return null; });
+    if (known?.paymentChanged) data = await look();
+  }
   const said = reasonsFor(action);
   // A payment page that was left is let go with the task (execute), so it stands in the way of nothing.
   const left = data.eligible !== true && data.unavailableReason === 'PAYMENT_REVIEW' && ENDS_OPEN.has(action) && isOpen(data.gig)
