@@ -165,10 +165,13 @@ function asks(b, total = b.price_cents) {
   return total === b.price_cents || (total < b.price_cents && takesLess()) ? null : WHY.lower;
 }
 
-/** The household said yes to exactly what is due now, on the card that is saved now. */
+/** The household said yes to exactly what is due now, on the card that is saved now. `apart_cents`: what was paid for extra work when it said so. */
 function approved(b) {
   const yes = payOf(b)?.approved;
-  return Boolean(yes) && yes.total_cents === rules.dueCents(b) && yes.payment_method_id === b.payment_method_id;
+  if (!yes || yes.payment_method_id !== b.payment_method_id) return false;
+  // Extra work that this very yes has paid since is no new sum: the rest is still what its home said yes to.
+  const since = yes.apart_cents === undefined ? 0 : apart(b) - yes.apart_cents;
+  return since >= 0 && yes.total_cents - since === rules.dueCents(b);
 }
 
 /** Its bank is still being asked about an earlier hold: until it has answered nobody can say that nothing was charged, and no card is asked. */
@@ -244,7 +247,7 @@ function words(b, total = b.price_cents, { accepting = false } = {}) {
   const button = `${accepting ? 'Accept and pay' : 'Pay'} ${m(due)}`;
   const was = heldCents(b);
   // What a payment that waits says of its hold stands above the button already.
-  const then = why === WHY.ended ? ` Your bank ended the earlier hold, so ${apart(b) ? 'the rest wasn\'t' : 'nothing was'} charged.` : why === WHY.changed ? ' The total changed after you reserved.'
+  const then = why === WHY.ended ? ` The earlier hold has ended, so ${apart(b) ? 'the rest wasn\'t' : 'nothing was'} charged.` : why === WHY.changed ? ' The total changed after you reserved.'
     : why === BANK ? ' Your bank will ask you to approve it.' : was && !waits(b) && b.status !== 'payment_failed' ? ` The earlier hold of ${m(was)} is let go.` : '';
   return { total_cents: due, card_last4: b.card_last4, card_text: cards.label(b), button, text: `${button}${total === b.price_cents ? onCards(b, due) : ` with ${cards.label(b)}.`}${then}` };
 }
@@ -259,7 +262,7 @@ function yesFrom(b, said, total = b.price_cents) {
   if (said.total_cents !== shown.total_cents || String(said.card_last4 ?? '') !== String(shown.card_last4 ?? '')) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
   }
-  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0 };
+  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0, apart_cents: apart(b) };
 }
 
 /** What a visit that waits, or whose new card was refused, says to its household. `gone`: the payment company let the earlier hold go. */
@@ -274,7 +277,7 @@ function household(b, crewName, gone) {
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';
-  if (b.charge_failure === WHY.ended) return { title: 'Approve your payment again', body: `The work is done and ${due} is due to ${crewName}. Your bank ended the hold on your card${apart(b) ? `. ${nothing(b)}` : ', so nothing was charged.'} ${how}` };
+  if (b.charge_failure === WHY.ended) return { title: 'Approve your payment again', body: `The work is done and ${due} is due to ${crewName}. The hold on your card has ended${apart(b) ? `. ${nothing(b)}` : ', so nothing was charged.'} ${how}` };
   if (b.charge_failure === WHY.changed) return { title: 'Approve your payment', body: `The work is done and ${due} is due to ${crewName}. The total changed after you reserved${apart(b) ? `. ${nothing(b)}` : ', so nothing was charged yet.'} ${how}` };
   return { title: 'Approve your payment again', body: `${pay?.by === 'household' ? `You accepted ${due}` : `Pantopus support lowered the price to ${due}`}. ${nothing(b)}${hold} ${how}` };
 }

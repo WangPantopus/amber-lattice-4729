@@ -1039,11 +1039,17 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
     if (!free?.gone) throw asksBank(free?.booking || booking);
     ({ booking } = free);
   }
+  // The same card, after its bank was asked to approve it: the home may have done that, with the answer lost. Its bank is asked about that hold first, and a new one is only needed where it doesn't stand.
+  if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && booking.hold_failure === 'authentication_required' && booking.invoice_id && booking.payment_method_id === card.payment_method_id) {
+    const now = await checkCard(booking.id);
+    if (now?.hold_state === 'placed') return { booking: now, approve: null };
+    if (now && isMeant({ ...booking, hold_attempts: now.hold_attempts }, now)) booking = now;
+  }
   if (rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'placed') return swapCard(booking, day, card, checked, agreed);
   // Finished work with an earlier payment still open: its bank is asked about that one first, and this card only takes its place once that one is gone (charge).
   if (booking.status === 'payment_failed' && booking.invoice_id && booking.payment_method_id !== card.payment_method_id) return afterCharge(await charge(booking, { reason: 'new_card', quiet: true, card }), day);
   // Finished work: this card, given now, is the yes to be charged what is due. It stays on record until the bank has answered.
-  const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso(), tries: booking.charge_attempts || 0 } }) } : {};
+  const yes = booking.status === 'payment_failed' ? { proposal: again.withPay(booking, { approved: { total_cents: rules.dueCents(booking), payment_method_id: card.payment_method_id, at: nowIso(), tries: booking.charge_attempts || 0, apart_cents: booking.price_cents - rules.dueCents(booking) } }) } : {};
   // Only on the visit as it was when its home said yes: another card may have taken its place since (./paymentYes.js, take).
   // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
   const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
@@ -1216,7 +1222,7 @@ async function newCard(booking, card) {
     const now = await readBooking(booking.id);
     if (now?.status !== 'payment_failed' || now.charge_claimed_at !== booking.charge_claimed_at || now.price_cents !== booking.price_cents) break;
     const ours = await patch(now.id, { ...card, invoice_id: null, hold_state: null, hold_expires_at: null,
-      proposal: again.withPay(now, { first: null, approved: { total_cents: rules.dueCents(now), payment_method_id: card.payment_method_id, at: nowIso(), tries: (now.charge_attempts || 1) - 1 } }) }, asRead(now));
+      proposal: again.withPay(now, { first: null, approved: { total_cents: rules.dueCents(now), payment_method_id: card.payment_method_id, at: nowIso(), tries: (now.charge_attempts || 1) - 1, apart_cents: now.price_cents - rules.dueCents(now) } }) }, asRead(now));
     if (ours) return ours;
     /* eslint-enable no-await-in-loop */
   }
@@ -1790,6 +1796,18 @@ async function bankSays(intentId) {
   }
 }
 
+/** The holds for extra work of which their bank says that nothing is left, as `extras_gone` on the page (openPayment). Only read; a silent bank names none. */
+async function extrasGone(booking) {
+  const gone = [];
+  const named = rules.extraHolds(booking).filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
+  if (!named.length) return gone;
+  const written = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, metadata, payment_status, stripe_payment_intent_id').eq('metadata->>crew_day_booking_id', booking.id), 'extras_gone');
+  for (const payment of written.filter((one) => named.includes(one.metadata?.invoice_id))) {
+    if (OVER.includes(payment.payment_status) || (payment.payment_status === 'authorized' && await bankSays(payment.stripe_payment_intent_id).catch(() => null) === 'canceled')) gone.push(payment.metadata.invoice_id); // eslint-disable-line no-await-in-loop -- one, as a rule
+  }
+  return gone;
+}
+
 /**
  * For the home whose answer to "Pay" got lost: 'none' when it is certain that no payment of this unpaid visit is open or being processed, 'approval' when the one it points at waits for the home at
  * its bank and nothing else does, 'approved' when its bank has that approval already and only our check of it is missing, 'held' when nothing but holds for extra work that the visit names stand, null for everything else and for whatever isn't known. Only read, nothing is let go or taken. The record decides; where it leaves a payment undecided its bank is
@@ -2065,7 +2083,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  openPayment, notCounted, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  extrasGone, openPayment, notCounted, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.

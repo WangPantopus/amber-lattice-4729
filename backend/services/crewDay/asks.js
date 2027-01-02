@@ -161,4 +161,4 @@ function view(b, day, side, { crewName = 'The crew', canEdit = false } = {}) {
   }).sort((x, y) => (y.state === 'open') - (x.state === 'open'));
 }
 
-module.exports = { may, sharing, carried, ended, withPhotos, ask, answer, takeBack, view };
+module.exports = { change, may, sharing, carried, ended, withPhotos, ask, answer, takeBack, view };

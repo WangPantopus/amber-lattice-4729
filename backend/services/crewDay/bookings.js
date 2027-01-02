@@ -509,9 +509,12 @@ async function requestPhotos(bookingId, who, paths, covered = false) {
   if (!rules.LEAVABLE.includes(booking.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "Photos can't be added now.");
   const valid = require('./photos').validPaths(booking, 'request', paths, { min: 0, max: 3 });
   if (!valid) throw invalid('Add up to three photos.', 'photo_paths');
-  const had = booking.request_photo_paths || [];
-  const onlyCovered = covered && valid.filter((path) => !had.includes(path)).length <= had.filter((path) => !valid.includes(path)).length;
-  return transition(booking, [booking.status], { request_photo_paths: valid, ...(onlyCovered ? {} : asks.withPhotos(booking, valid)) });
+  return asks.change(booking, (now) => {
+    if (!rules.LEAVABLE.includes(now.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "Photos can't be added now.");
+    const had = now.request_photo_paths || [];
+    const onlyCovered = covered && valid.filter((path) => !had.includes(path)).length <= had.filter((path) => !valid.includes(path)).length;
+    return { request_photo_paths: valid, ...(onlyCovered ? {} : asks.withPhotos(now, valid)) };
+  });
 }
 
 /** POST /bookings/:id/share-address { on }: whether the crew may read the address while it works out this home's price. */
@@ -520,7 +523,11 @@ async function shareAddress(bookingId, who, body = {}) {
   if (typeof body.on !== 'boolean') throw invalid('Say whether to share your address.', 'on');
   if (!access.pricedByCrew(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
   if (access.shared(booking) === body.on) return booking;
-  const updated = await transition(booking, [booking.status], { proposal: asks.sharing(booking, body.on) });
+  // The crew may be asking something this very moment: its question stays.
+  const updated = await asks.change(booking, (now) => {
+    if (!access.pricedByCrew(now)) throw new CrewDayError(409, 'NOT_EDITABLE', "The crew isn't working out a price for you now, so your address stays closed.");
+    return { proposal: asks.sharing(now, body.on) };
+  });
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: body.on ? 'address_shared' : 'address_closed', visibleTo: 'both' });
   return updated;
 }
