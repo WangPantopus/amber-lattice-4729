@@ -440,7 +440,7 @@ private struct CrewDayLeaveSheet: View {
         let reserved = visit.agreement != nil || wasReserved
         CrewDaySheet(
             title: reserved ? "Cancel your visit?" : "Close your request?",
-            line: "\(visit.day.title), \(visit.visit.dateText)",
+            line: "\(visit.day.title), \(visit.visit.text)",
             closes: "Close",
             isBusy: model.busy != nil,
             onClose: model.close

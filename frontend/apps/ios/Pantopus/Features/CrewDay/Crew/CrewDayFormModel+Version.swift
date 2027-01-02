@@ -9,7 +9,15 @@
 import Foundation
 
 extension CrewDayFormModel {
-    static let behindWords = "Somebody changed this day while you were typing. Nothing was saved."
+    var isBehind: Bool {
+        behind != nil
+    }
+
+    /// Once a save had no answer nobody can say that nothing was saved.
+    private var behindWords: String {
+        savedUnheard ? "This day changed since you opened it. Your last save may have arrived. Load the new version to check."
+            : "Somebody changed this day while you were typing. Nothing was saved."
+    }
 
     /// The form as it would be sent, by the server's names. What isn't said is left out.
     func values() throws -> [String: NSObject] {
@@ -41,9 +49,16 @@ extension CrewDayFormModel {
         do {
             let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: day, body))
         } catch {
-            if ["CHANGED", "NOT_EDITABLE"].contains(CrewDayErrors.code(error) ?? "") { isBehind = true }
+            switch CrewDayErrors.code(error) {
+            case "CHANGED": behind = behindWords
+            // The day may only have moved on by itself: the server says what it is.
+            case "NOT_EDITABLE": behind = CrewDayErrors.message(error)
+            default: break
+            }
             // Its answer got lost, and it may have arrived all the same. Where that can't be read either, the first fault stays.
-            guard CrewDayErrors.leavesOpen(error), await (try? isSavedAlready()) == true else { throw error }
+            guard CrewDayErrors.leavesOpen(error) else { throw error }
+            savedUnheard = true
+            guard await (try? isSavedAlready()) == true else { throw error }
         }
     }
 
@@ -67,21 +82,34 @@ extension CrewDayFormModel {
         // Whether the form asks for minutes goes by it.
         fresh.teams = teams
         fresh.stand(on: list)
-        if let now = fresh.began, now == began, day.status == saved.status, day.form.version == saved.form.version,
+        if isSameForm(fresh, day, saved), day.status == saved.status,
            Set(day.editableFields) == Set(saved.editableFields), day.team == saved.team,
            Set(day.assignedUserIds) == Set(saved.assignedUserIds) {
             return false
         }
         if let now = fresh.began, try stands(in: now), isTeamThere(day) { return true }
-        isBehind = true
-        throw CrewDayNotStarted(words: Self.behindWords)
+        behind = behindWords
+        throw CrewDayNotStarted(words: behindWords)
     }
 
-    /// Everything typed here reads the same there. A new price has no number yet, so the numbers don't count.
+    /// Nobody set anything of it anew. The server's version decides: what moves by itself, like the places beside a calendar, isn't
+    /// in it. An older server has none, and there the values are compared without those places, unless they were changed here.
+    private func isSameForm(_ fresh: CrewDayFormModel, _ day: CrewDayDetailDTO, _ saved: CrewDayDetailDTO) -> Bool {
+        if let then = saved.form.version, let now = day.form.version { return then == now }
+        guard var now = fresh.began, var then = began else { return false }
+        if draft.capacity == original.capacity {
+            for name in ["capacity", "min_homes"] { (now[name], then[name]) = (nil, nil) }
+        }
+        return now == then
+    }
+
+    /// Everything typed here reads the same there. What only went along with it may have been worked out anew.
     private func stands(in now: [String: NSObject]) throws -> Bool {
         let mine = try values()
-        let names = changedNames(mine)
-        return !(names.isEmpty && teamToSend == nil) && names.allSatisfy { Self.unnumbered(mine[$0]) == Self.unnumbered(now[$0]) }
+        var names = changedNames(mine)
+        if draft.decideBy == original.decideBy { names.remove("decide_by") }
+        if draft.minHomes == original.minHomes, draft.isConditional == original.isConditional { names.remove("min_homes") }
+        return !(names.isEmpty && teamToSend == nil) && names.allSatisfy { Self.readBack($0, mine[$0]) == Self.readBack($0, now[$0]) }
     }
 
     private func isTeamThere(_ day: CrewDayDetailDTO) -> Bool {
@@ -89,9 +117,16 @@ extension CrewDayFormModel {
         return day.team?.id == team.id && team.equipment.map(Set.init) == day.team.map { Set($0.equipment.map(\.id)) }
     }
 
-    private static func unnumbered(_ value: NSObject?) -> NSObject? {
-        guard let rows = value as? [[String: NSObject]] else { return value }
-        return rows.map { $0.filter { $0.key != "id" } } as NSArray
+    /// A value as it compares after the server has kept it: a time in other words is the same time, no word about the tax is none,
+    /// and a price comes back with a number of its own and without what it was worked out from.
+    private static func readBack(_ name: String, _ value: NSObject?) -> NSObject? {
+        switch name {
+        case "decide_by": return (value as? String).flatMap(StorefrontTime.date).map { $0 as NSDate } ?? value
+        case "not_taxed": return value ?? NSNumber(value: false)
+        default:
+            guard let rows = value as? [[String: NSObject]] else { return value }
+            return rows.map { $0.filter { !["id", "trip", "same_work"].contains($0.key) } } as NSArray
+        }
     }
 
     /// The form anew, from the day as it stands now. Nil, with its reason, where it can't be read: then this one stays.

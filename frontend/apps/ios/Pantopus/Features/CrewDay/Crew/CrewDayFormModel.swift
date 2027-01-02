@@ -94,7 +94,9 @@ final class CrewDayFormModel {
     /// What the form would have sent before anybody typed (`CrewDayFormModel+Version`). Nil for a new day.
     private(set) var began: [String: NSObject]?
     /// Somebody else changed the day meanwhile: what is typed stands, and the new version comes only when asked for.
-    var isBehind = false
+    var behind: String?
+    /// A save went out and its answer never came.
+    var savedUnheard = false
     /// Said on a form that was just read again.
     var news: String?
     let teamRead = CrewDayTeamRead()
@@ -333,7 +335,7 @@ final class CrewDayFormModel {
             changed()
             return day.id
         } catch {
-            problem = isBehind ? Self.behindWords : CrewDayErrors.message(error)
+            problem = behind ?? CrewDayErrors.message(error)
             await askTeamAgain(after: error)
             if teamRead.replacing { asked += 1 }
             return nil

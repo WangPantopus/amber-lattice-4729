@@ -196,7 +196,7 @@ struct CrewDayPress {
     static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayStateDTO] {
         let stops = day?.routes.first { $0.date == date }?.stops ?? []
         let open = stops.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
-        return Dictionary(open.map { ($0.id, $0.state) }) { first, _ in first }
+        return open.reduce(into: [:]) { $0[$1.id] = $1.state }
     }
 }
 

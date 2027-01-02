@@ -278,7 +278,10 @@ extension String {
     /// For somebody who only works the route: never a sum, nor a sentence about a household's card. What else it says stays.
     var forWorker: String? {
         if contains("$") { return nil }
-        let rest = components(separatedBy: ". ").filter { !$0.localizedCaseInsensitiveContains("card") }.joined(separator: ". ")
+        let parts = components(separatedBy: ". ").filter { part in
+            !["card hold", "their card", "its card", "its bank"].contains { part.localizedCaseInsensitiveContains($0) }
+        }
+        let rest = parts.joined(separator: ". ")
         if rest.isEmpty { return nil }
         return rest.hasSuffix(".") || !hasSuffix(".") ? rest : rest + "."
     }
