@@ -74,6 +74,13 @@ enum CrewDayErrors {
         return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.next
     }
 
+    /// The price that homes still need, where the list was saved without it: its id, or nothing where the server names none.
+    static func optionInUse(_ error: any Error) -> String? {
+        struct Body: Decodable { @Kept var option_id: String }
+        guard code(error) == "OPTION_IN_USE" else { return nil }
+        return MoneyErrorBody.rawBody(of: error).flatMap { try? JSONDecoder().decode(Body.self, from: Data($0.utf8)) }?.option_id ?? ""
+    }
+
     /// Whether a refusal lists what somebody else changed.
     static func namesFields(_ error: any Error) -> Bool {
         struct Body: Decodable { let fields: [String] }
