@@ -406,7 +406,7 @@ export default function OrderTracker({ id }: { id: string }) {
 
       {order.returns && !guest && !isQuietReturn(order.returns) && returned(order.returns)}
       {order.help && !guest && (
-        <OrderHelp key={order.id} order={order} reporting={reporting} asking={asking} writing={writing} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+        <OrderHelp key={`help-${order.id}`} order={order} reporting={reporting} asking={asking} writing={writing} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
 
