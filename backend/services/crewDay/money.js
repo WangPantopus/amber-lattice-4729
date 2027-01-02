@@ -482,7 +482,10 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   // A card was being asked when that server went away: first what its bank knows of that one, whoever wants the next one asked (a new price, another day).
   if (!first && leftAsking(row)) {
     await takeUp(row.id, { quiet: true });
-    return placeHold(await readBooking(row.id), day, { quiet, yes, aloud });
+    const now = await readBooking(row.id);
+    // Somebody else is at it this moment, for example its charge.
+    if (leftAsking(now) && aloud) throw busyNow();
+    return leftAsking(now) ? now : placeHold(now, day, { quiet, yes, aloud });
   }
   // Its hold is being let go, and the bank hasn't said that it is gone.
   if (row.proposal?.letting_go || row.proposal?.late_holds) return row;
@@ -1207,7 +1210,7 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   if (leftAsking(booking)) {
     await takeUp(booking.id, { quiet: true });
     booking = await readBooking(booking.id);
-    if (claimLive(booking.hold_claimed_at)) throw busyNow();
+    if (leftAsking(booking) || claimLive(booking.hold_claimed_at)) throw busyNow();
   }
   // Its new card was asked, and its bank hasn't said whether it holds: no other one is asked before that.
   if (rules.betweenCards(booking)) throw asksBank(booking);
