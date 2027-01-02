@@ -278,7 +278,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
                 <fieldset className="min-w-0">
                   <legend className="mb-1.5 text-xs text-app-text-secondary">What it needs</legend>
                   <NeedsPicker needs={booking.needs} value={draft.needs} onChange={(needs) => patch({ needs })}
-                    owner={{ ownerType: 'business', ownerId: businessId }} disabled={readOnly || busy} />
+                    owner={{ ownerType: 'business', ownerId: businessId }} isClass={booking.is_class} disabled={readOnly || busy} />
                 </fieldset>
               )}
 

@@ -62,6 +62,8 @@ export interface ServiceBooking {
   event_type_slug?: string | null;
   /** What it needs of the business's rooms and equipment. Absent from older servers. */
   needs?: ServiceNeeds;
+  /** Several people share one start, each with a seat of their own. Absent from older servers. */
+  is_class?: boolean;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }
