@@ -38,9 +38,11 @@ struct StorefrontSettingsRow: View {
         .task { await store.read() }
         .sheet(isPresented: $showsSheet) {
             if let settings = store.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: onOpenPayments) { await store.save($0) }
-                    // A long editor: a page-sized sheet on an iPad, as from Orders' gear; phones keep their sheet.
-                    .presentationSizingPageOnIPad()
+                StorefrontSettingsSheet(businessId: store.businessId, settings: settings, onOpenPayments: onOpenPayments) {
+                    await store.save($0)
+                }
+                // A long editor: a page-sized sheet on an iPad, as from Orders' gear; phones keep their sheet.
+                .presentationSizingPageOnIPad()
             }
         }
     }
@@ -101,7 +103,7 @@ struct OrderingSettingsSheet: View {
     var body: some View {
         Group {
             if let settings = store.settings {
-                StorefrontSettingsSheet(settings: settings, onOpenPayments: nil) { await store.save($0) }
+                StorefrontSettingsSheet(businessId: store.businessId, settings: settings, onOpenPayments: nil) { await store.save($0) }
             } else {
                 VStack(spacing: Spacing.s3) {
                     ContentDetailTopBar(title: "Ordering settings", onBack: { dismiss() }, backCloses: true, action: nil)

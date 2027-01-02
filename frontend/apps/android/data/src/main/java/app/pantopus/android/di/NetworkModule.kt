@@ -115,6 +115,7 @@ import app.pantopus.android.data.api.services.HubApi
 import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
 import app.pantopus.android.data.api.services.ListingOffersApi
+import app.pantopus.android.data.api.services.ListingTradesApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
@@ -949,6 +950,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideListingOffersApi(retrofit: Retrofit): ListingOffersApi = retrofit.create(ListingOffersApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideListingTradesApi(retrofit: Retrofit): ListingTradesApi = retrofit.create(ListingTradesApi::class.java)
 
     @Provides
     @Singleton

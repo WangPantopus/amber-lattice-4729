@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
+import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -38,6 +39,8 @@ data class StorefrontItem(
     val looksFirst: Boolean = false,
     /** Its pickup window and last moment to order, where it is offered as a batch. */
     val batch: ItemBatchDto? = null,
+    /** What it costs brought, and when it can come first; null unless the shop brings it. */
+    val delivery: ItemDeliveryDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -46,6 +49,9 @@ data class StorefrontItem(
 
     /** Its link opens its sheet: it can be had, or it is a batch, whose sheet says why it can't. */
     val opensByLink: Boolean get() = canAdd || (orderable && batch != null)
+
+    /** Its delivery as its page says it: nothing while the shop takes no orders ([paused]), or while this can't be had. */
+    fun shownDelivery(paused: Boolean): ItemDeliveryDto? = delivery.takeIf { !paused && orderable && whyNot == null }
 
     /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
     val whyNot: String?
@@ -166,6 +172,7 @@ data class StorefrontItem(
             stockUnsure = dto.stockUnsure == true,
             looksFirst = dto.looksFirst == true,
             batch = dto.batch,
+            delivery = dto.delivery,
         )
     }
 }

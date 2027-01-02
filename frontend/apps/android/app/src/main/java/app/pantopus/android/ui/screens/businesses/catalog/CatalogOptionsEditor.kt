@@ -121,11 +121,13 @@ private fun newOptionId(): String = UUID.randomUUID().toString().replace("-", ""
 @Composable
 internal fun CatalogOptionsEditor(
     groups: List<CatalogOptionGroupDraft>,
+    /** The group counted one by one: it stays chosen by everybody, one at a time. */
+    counted: String? = null,
     onChange: (List<CatalogOptionGroupDraft>) -> Unit,
 ) {
     val set = { changed: CatalogOptionGroupDraft -> onChange(groups.map { if (it.id == changed.id) changed else it }) }
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        groups.forEach { group -> GroupCard(group, set) { onChange(groups.filterNot { it.id == group.id }) } }
+        groups.forEach { group -> GroupCard(group, group.id == counted, set) { onChange(groups.filterNot { it.id == group.id }) } }
         if (groups.size < CatalogOptionGroupDraft.MOST_GROUPS) {
             AddLine("Add options, like sizes or extras", "businessCatalog.editor.options.addGroup") {
                 onChange(groups + CatalogOptionGroupDraft())
@@ -137,6 +139,7 @@ internal fun CatalogOptionsEditor(
 @Composable
 private fun GroupCard(
     group: CatalogOptionGroupDraft,
+    isCounted: Boolean,
     set: (CatalogOptionGroupDraft) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -159,8 +162,15 @@ private fun GroupCard(
             )
             RemoveButton("Remove ${group.name.ifBlank { "these options" }}", onRemove)
         }
-        Rule("They have to choose", group.required) { set(group.copy(required = it)) }
-        Rule("More than one", group.many) { set(group.copy(many = it)) }
+        Rule("They have to choose", group.required, enabled = !isCounted) { set(group.copy(required = it)) }
+        Rule("More than one", group.many, enabled = !isCounted) { set(group.copy(many = it)) }
+        if (isCounted) {
+            Text(
+                "Each ${group.word} has its own count, so people have to choose exactly one.",
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.sp,
+            )
+        }
         group.options.forEach { option ->
             val change = { changed: CatalogOptionDraft ->
                 set(group.copy(options = group.options.map { if (it.id == changed.id) changed else it }))
@@ -200,6 +210,7 @@ private fun GroupCard(
 private fun Rule(
     title: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -207,6 +218,7 @@ private fun Rule(
         Switch(
             checked = checked,
             onCheckedChange = onToggle,
+            enabled = enabled,
             colors = SwitchDefaults.colors(checkedThumbColor = PantopusColors.appTextInverse, checkedTrackColor = PantopusColors.business),
             modifier = Modifier.switchName(title),
         )

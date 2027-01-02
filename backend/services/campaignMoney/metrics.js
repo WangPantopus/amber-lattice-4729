@@ -47,6 +47,58 @@ async function salesBack(campaignId) {
   return back;
 }
 
+const OPEN_ORDER = ['placed', 'accepted', 'preparing', 'ready'];
+const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, transfer_completed_at, metadata';
+
+/**
+ * Paid with this campaign's coupons and no sale yet, or not surely one, in what those payments add to the counted sales:
+ * { waiting, unsaid, unsettled }, each { count, cents }. `waiting` is still to be picked up; `unsaid` closed by the clock with nobody's
+ * word that it was; `unsettled` is in dispute, on its way back, or taken for an order that ended. A coupon is used up when the shop
+ * accepts, which confirms nothing. A booking has money of its own (`booked`), and a scan at the counter was somebody's word.
+ */
+async function notSoldYet(campaignId) {
+  const { readAllRows, readByIds } = require('../businessMoney/shared');
+  const tender = require('../businessCommerce/orderTender');
+  const views = require('../businessCommerce/orderViews');
+  const uses = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption').select(`id, order_total_cents, payment:payment_id!inner(${PAYMENT_COLUMNS})`, { count: 'exact' })
+    .eq('campaign_id', campaignId).eq('status', 'redeemed').is('verified_by_user_id', null).is('booking_id', null).order('id').range(from, to));
+  const orders = await readByIds(uses.map((use) => use.payment.id), (some) => supabaseAdmin.from('BusinessOrder')
+    .select('id, status, pickup_proof, handed_over_by_user_id, accepted_at, completed_at, pickup_window_end_at, payment_id, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, gift_card_id, gift_card_applied_cents')
+    .in('payment_id', some));
+  const orderOf = new Map(orders.map((order) => [order.payment_id, order]));
+  const gifts = await tender.refundedOf(orders.filter((order) => order.gift_card_id && order.gift_card_applied_cents > 0));
+  const out = { waiting: { count: 0, cents: 0 }, unsaid: { count: 0, cents: 0 }, unsettled: { count: 0, cents: 0 } };
+  const partOf = (order, payment) => {
+    if (tender.isUnsettled(payment)) return out.unsettled;
+    // An invoice or a pay link is a sale once it is paid.
+    if (!order) return null;
+    if (OPEN_ORDER.includes(order.status)) return out.waiting;
+    if (views.RELEASED.includes(order.status)) return out.unsettled;
+    // One from before it was written down how it was picked up isn't known to be unconfirmed.
+    return order.pickup_proof && views.unconfirmed(order) ? out.unsaid : null;
+  };
+  for (const { order_total_cents: total, payment } of uses) {
+    const order = orderOf.get(payment.id) || null;
+    const part = partOf(order, payment);
+    if (!part) continue;
+    // What mail_campaign_counts has counted of it, which is what comes off again: nothing, where all of it went back. A refund of an order
+    // comes off its goods, by each means of payment; of an invoice or a pay link, and of an order that ended, off the whole in proportion.
+    let counted;
+    if (order && !views.RELEASED.includes(order.status)) {
+      const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
+      counted = card.left + gift.left;
+    } else {
+      const back = payment.payment_status === 'refunded_full' ? 1 : payment.amount_total > 0 ? Math.min(1, (payment.refunded_amount || 0) / payment.amount_total) : 0;
+      // The database divides to sixteen places and rounds that: a hair under the half goes down.
+      counted = (total || 0) - Math.round((total || 0) * back - 1e-9);
+    }
+    if (counted <= 0) continue;
+    part.count += 1;
+    part.cents += counted;
+  }
+  return out;
+}
+
 /**
  * Adds one campaign up into its count columns, in one read of the database (mail_campaign_counts): how many homes it was
  * delivered to (a later opt-out never lowers it), what they did, and what the coupons' sales brought in so far.
@@ -54,9 +106,10 @@ async function salesBack(campaignId) {
 async function rollupCampaign(campaignId) {
   // The mark comes off first: a read that lands while this is counting marks the campaign again for the next run.
   must(await supabaseAdmin.from('AdCampaign').update({ metrics_dirty: false }).eq('id', campaignId), 'rollup.unmark');
-  const [counted, back] = await Promise.all([
+  const [counted, back, unsold] = await Promise.all([
     supabaseAdmin.rpc('mail_campaign_counts', { p_campaign_id: campaignId }).then((read) => must(read, 'rollup.counts')),
     salesBack(campaignId),
+    notSoldYet(campaignId),
   ]);
   const n = (key) => Number(counted?.[key]) || 0;
   const fields = {
@@ -73,22 +126,54 @@ async function rollupCampaign(campaignId) {
     dismissed_count: n('dismissed'),
     opt_out_count: n('stopped'),
     // Everything else the results page is written from (resultsPage.js), exact and for the server alone.
-    results_counts: { ...counted, sales_back: back.count, booked_back_cents: back.booked_cents },
+    results_counts: { ...counted, sales_back: back.count, booked_back_cents: back.booked_cents, unsold },
   };
   must(await supabaseAdmin.from('AdCampaign').update(fields).eq('id', campaignId), 'rollup.write');
   return fields;
 }
 
-// A booking made with a coupon is paid off, cancelled or billed later, by steps that know nothing of the campaign: a
-// campaign with money still to come is counted again this often.
-const BOOKED_AGAIN_MS = 10 * 60 * 1000;
-let bookedReadAt = 0;
+// What a coupon brought in changes later, by steps that know nothing of the campaign: a booking is paid off or billed, an order picked up
+// or closed by the clock, a dispute opened or decided. Such a campaign is counted again this often.
+const LATER_MS = 10 * 60 * 1000;
+const AT_A_TIME = 200;
+let laterReadAt = 0;
+// Up to when disputes and refunds under way were looked for. After a start, or a while without a look: the last days.
+let movedReadTo = 0;
+const MOVED_BACK_MS = 3 * 24 * 60 * 60 * 1000;
+// Where each of the reads below goes on: with more of them than one run takes, all of them get their turn.
+const reached = {};
 
-async function withMoneyToCome() {
-  if (Date.now() - bookedReadAt < BOOKED_AGAIN_MS) return [];
-  bookedReadAt = Date.now();
-  return must(await supabaseAdmin.from('AdCampaign').select('id').gt('booked_open_cents', 0).eq('metrics_dirty', false)
-    .or(shared.OURS).limit(200), 'rollup.booked') || [];
+async function countedLater() {
+  if (Date.now() - laterReadAt < LATER_MS) return [];
+  const now = Date.now();
+  laterReadAt = now;
+  const some = async (key, of) => {
+    let query = of(supabaseAdmin.from('AdCampaign').select('id')).eq('metrics_dirty', false).or(shared.OURS).order('id').limit(AT_A_TIME);
+    if (reached[key]) query = query.gt('id', reached[key]);
+    const rows = must(await query, `rollup.${key}`) || [];
+    reached[key] = rows.length === AT_A_TIME ? rows[rows.length - 1].id : null;
+    return rows.map((row) => row.id);
+  };
+  // A dispute, or a refund that has only begun: whatever of them moved since the last look, and one look longer.
+  const since = movedReadTo ? movedReadTo - LATER_MS : now - MOVED_BACK_MS;
+  const moved = async () => {
+    const { readAllRows } = require('../businessMoney/shared');
+    const rows = await readAllRows((from, to) => supabaseAdmin.from('OfferRedemption').select('id, campaign_id, payment:payment_id!inner(id)', { count: 'exact' })
+      .eq('status', 'redeemed').not('campaign_id', 'is', null).gte('payment.updated_at', new Date(since).toISOString())
+      .or('dispute_id.not.is.null,payment_status.eq.refund_pending', { referencedTable: 'payment' }).order('id').range(from, to));
+    movedReadTo = now;
+    return rows.map((row) => row.campaign_id);
+  };
+  // One that can't be read is asked again next time, and holds nothing else up.
+  const orNone = (read) => read.catch((err) => { logger.warn('campaignMoney.later_unread', { error: err.message }); return []; });
+  const ids = await Promise.all([
+    orNone(some('booked', (query) => query.gt('booked_open_cents', 0))),
+    orNone(some('unsold', (query) => query.or('results_counts->unsold->waiting->count.gt.0,results_counts->unsold->unsettled->count.gt.0'))),
+    // Counted before what isn't a sale yet stood apart.
+    orNone(some('before', (query) => query.gt('redeemed_online_count', 0).is('results_counts->unsold', null))),
+    orNone(moved()),
+  ]);
+  return [...new Set(ids.flat())].map((id) => ({ id }));
 }
 
 /** The 60-second job: every campaign marked dirty (funded campaigns and free customer notes alike). */
@@ -99,7 +184,7 @@ async function rollupDirty() {
   const arrived = must(await supabaseAdmin.from('AdCampaign').select('id').eq('delivered_count', 0).eq('metrics_dirty', false)
     .not('dispatch_completed_at', 'is', null).lte('starts_at', new Date().toISOString())
     .gte('starts_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).or(shared.OURS).limit(200), 'rollup.arrived') || [];
-  const rows = [...dirty, ...arrived, ...await withMoneyToCome()];
+  const rows = [...dirty, ...arrived, ...await countedLater()];
   let failed = 0;
   for (const row of rows) {
     try { await rollupCampaign(row.id); } catch (err) {
@@ -199,6 +284,7 @@ function salesNote(campaign) {
   const lines = [
     missing > 0 ? `${missing} ${missing === 1 ? 'use' : 'uses'} in store had no amount typed in, so real sales are higher.` : null,
     open > 0 ? `${money(open)} more is booked and not collected yet.` : null,
+    resultsPage.apartText(resultsPage.soldOf(campaign), money),
     back > 0 ? `${money(back)} was refunded.` : null,
   ].filter(Boolean);
   return lines.length ? lines.join(' ') : null;
@@ -276,16 +362,18 @@ const placeOf = (row) => JSON.stringify([row.audience_mode, row.audience_segment
   [...(row.target_zipcodes || [])].sort()]);
 const usesOf = (row) => (Number(row.redeemed_online_count) || 0) + (Number(row.redeemed_instore_count) || 0);
 
-const salesOf = (row) => Number(row.attributed_sales_cents) || 0;
+const salesOf = (row) => resultsPage.soldOf(row).net;
 
 /**
  * The third coupon or more to the same homes in 90 days, over, and with no more uses or sales than the one before:
- * { times, days, reminded }, or null. One still running, or with uses that had no amount, can't be said to have sold no more.
+ * { times, days, reminded }, or null. One still running, with uses that had no amount, or with orders
+ * still to be picked up or settled, or that nobody marked, can't be said to have sold no more.
  */
 async function sameHomesAs(campaign) {
-  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0) return null;
+  const { waiting, unsaid, unsettled } = resultsPage.soldOf(campaign);
+  if (!['settling', 'completed'].includes(campaign.status) || Number(campaign.missing_amount_count) > 0 || waiting.count || unsaid.count || unsettled.count) return null;
   const from = new Date(new Date(campaign.starts_at).getTime() - SAME_HOMES_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents')
+  const rows = must(await supabaseAdmin.from('AdCampaign').select('id, audience_mode, audience_segment, business_location_id, target_zipcodes, creative_payload, starts_at, redeemed_online_count, redeemed_instore_count, attributed_sales_cents, results_counts')
     .eq('business_user_id', campaign.business_user_id).eq('format', 'coupon').not('dispatch_completed_at', 'is', null).neq('id', campaign.id)
     .gte('starts_at', from).lt('starts_at', campaign.starts_at).order('starts_at', { ascending: false }).limit(50), 'same_homes.read') || [];
   const before = rows.filter((row) => placeOf(row) === placeOf(campaign));
@@ -345,7 +433,7 @@ async function metricsFor(campaign, { withPage = false, compare = null } = {}) {
   const { delivered, opened, read, clipped, redeemed } = cellsOf(counts, own, { read: budget ? budget.billed_reads : 0, redeemed: online + inStore });
   const step = (key, label, value) => ({ key, label, ...value, rate_of_delivered: key === 'delivered' ? null : rate(value, delivered) });
 
-  const sales = coupon ? Number(campaign.attributed_sales_cents) || 0 : null;
+  const sales = coupon ? salesOf(campaign) : null;
   const spent = budget ? budget.spent_cents : 0;
   const paper = delivered.count != null ? delivered.count * shared.PAPER_COST_PER_HOME_CENTS : null;
 
