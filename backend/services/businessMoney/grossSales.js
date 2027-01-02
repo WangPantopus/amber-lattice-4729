@@ -64,7 +64,7 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
     const group = groups.get(key) || { ...place, ...zero() };
     groups.set(key, add(group, sums));
     add(totals, sums);
-    lines.push({ payment_id: payment.id, what: whatOf(payment), ...place, ...(terms && !seesPlace(payment) ? { place_code: null, place: null, tax_rate_bp: null, place_hidden: true } : {}), ...line });
+    lines.push({ payment_id: payment.id, what: whatOf(payment), ...place, ...(terms?.jurisdiction_code && !seesPlace(payment) ? { place_code: null, place: null, tax_rate_bp: null, place_hidden: true } : {}), ...line });
   };
   for (const payment of payments) {
     const position = positions.get(payment.id);
