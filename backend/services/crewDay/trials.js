@@ -145,7 +145,8 @@ async function besideThem() {
 }
 const standsAt = async () => next(...await Promise.all([routes(), written(), besideThem()]));
 /** How many visits a day that comes in any case needs room for before it opens (./paidRoutes.js, mustHoldLeast): both of Trial A, which proves nothing with one, else the one it comes for. */
-const visitsToHold = async () => (binds() && (await standsAt()).trial === 'trial_a' ? RULES.trial_a.paid : 1);
+const visitsOf = (where) => (where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+const visitsToHold = async () => (binds() ? visitsOf(await standsAt()) : 1);
 
 /** Why a day of this shape can't be the next route, { message, field }, or null: in the words of its crew. */
 function misfit(where, day) {
@@ -163,17 +164,20 @@ function misfit(where, day) {
 }
 /**
  * Whether there is room for the next route, as far as anybody can say before its day is written: at the prices of the last one. { least, room, text }, or null before the first
- * route and where nothing is known. Only for what is shown: a day's own prices decide when it opens (./paidRoutes.js, mustHoldLeast).
+ * route and where nothing is known. Only for what is shown: a day's own prices decide when it opens (./paidRoutes.js, mustHoldLeast). `business`: the crew whose own limit counts, the last
+ * route's unless it is said.
  */
-function roomNext(where, list, money) {
+function roomNext(where, list, money, business = null) {
+  // While something else is missing nobody knows yet which route is next, and with the pilot's limits ended every day is asked for its own number.
+  if (where.needs.length || !binds()) return null;
   const last = where.trial === 'trial_b' ? where.a : list.filter((route) => route.state === 'over').pop();
   if (!last || !money?.config.on || money.config.missing.length) return null;
   const { leastOf, roomAhead } = require('./paidRoutes');
-  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, visitsOf(where));
   if (!Number.isFinite(least.cents)) return null;
-  const room = roomAhead(money, least, last.day.business_user_id);
+  const room = roomAhead(money, least, business || last.day.business_user_id);
   const m = rules.formatReceipt;
-  const back = room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
+  const back = room.most_cents !== null ? `That is more than the whole limit of ${m(room.most_cents)}, so waiting doesn't help. A smaller minimum or lower prices would.` : room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
   return { ...room, text: room.fits ? null : `At the prices of route ${last.number}, ${count(least.charges, 'home')} ${least.charges === 1 ? 'needs' : 'need'} ${m(room.needs_cents)} of room, and there is ${m(room.room_cents)}. ${back}` };
 }
 const WAIT = 'The pilot has one Crew Day at a time, and the next one isn\'t open yet. Save this day as a draft. Nothing is lost.';
@@ -225,7 +229,7 @@ async function forCrew(businessUserId) {
   const of = (more) => ({ open: true, text: null, commitment: null, capacity: null, min_homes: null, ...more });
   if (where.needs.length || (where.crew && String(businessUserId) !== String(where.crew))) return of({ open: false, text: WAIT });
   // At the prices of the last route: a day with other prices can get another answer when it opens. No word of our limits.
-  const room = roomNext(where, list, await require('./paidRoutes').standing());
+  const room = roomNext(where, list, await require('./paidRoutes').standing(), businessUserId);
   if (room && !room.fits) return of({ open: false, text: require('./paidRoutes').TEXT.crew.paused });
   if (where.trial === 'trial_a') return of({ commitment: 'guaranteed', capacity: RULES.trial_a.capacity, text: `The first paid day is for ${RULES.trial_a.capacity} homes, and you come in any case.` });
   if (where.trial === 'trial_b') return of({ commitment: 'conditional', ...RULES.trial_b, text: `The second paid day is for ${RULES.trial_b.capacity} homes and goes ahead once ${RULES.trial_b.min_homes} reserve.` });
