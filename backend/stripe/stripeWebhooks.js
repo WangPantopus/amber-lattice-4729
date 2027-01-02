@@ -438,6 +438,8 @@ async function reconcileLegacyAuthorization(payment, req) {
         body: `Your payment for "${currentGig?.title || 'a gig'}" needs your attention. Please open payment details to ${action ? 'complete verification' : 'update your payment method'}.`,
         icon: action ? '🔐' : '⚠️', link: `/gigs/${gig.id}`,
         metadata: { gig_id: gig.id, payment_id: payment.id },
+        // The hourly job tells the same of the same attempt (legacyGigAuthorization.tellDeclined).
+        idempotencyKey: require('../services/legacyGigAuthorization').declinedKey(result.authorizationAttemptId),
       });
     }
   }
@@ -1115,6 +1117,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (gigId) req?.app.get('io')?.to(`gig:${gigId}`).emit('gig:payment-update', { gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // A hold for a task whose answer was lost, or that came after its attempt had ended.
+  if (!payment && paymentIntent.metadata?.legacy_authorization_id) {
+    const held = await require('../services/legacyGigAuthorization').turnedUp(paymentIntent);
+    if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
+    return;
+  }
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {
@@ -1401,6 +1409,8 @@ async function stateAfterWonDispute(payment) {
       && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
     return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
   }
+  // An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share).
+  if (payment.sold_type === 'catalog_order' && payment.amount_to_payee === 0 && payment.transfer_completed_at) return PAYMENT_STATES.TRANSFERRED;
   if (payment.stripe_transfer_id
     || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
     return PAYMENT_STATES.TRANSFERRED;

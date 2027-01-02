@@ -217,6 +217,7 @@ export default function GigsBrowsePage() {
   const [mapViewportGigs, setMapViewportGigs] = useState<GigMapPin[]>([]);
   const [mapViewportLoading, setMapViewportLoading] = useState(false);
   const [mapViewportFailed, setMapViewportFailed] = useState(false);
+  const [mapViewportPartial, setMapViewportPartial] = useState(false);
   const [mapSelectedGigId, setMapSelectedGigId] = useState<string | null>(null);
   const [mapHoveredGigId, setMapHoveredGigId] = useState<string | null>(null);
   const activeMapGigId = mapHoveredGigId ?? mapSelectedGigId;
@@ -587,6 +588,7 @@ export default function GigsBrowsePage() {
             onVisibleGigsChange={setMapViewportGigs}
             onLoadingChange={setMapViewportLoading}
             onErrorChange={setMapViewportFailed}
+            onPartialChange={setMapViewportPartial}
             activeGigId={activeMapGigId}
             onPinSelect={(id) => {
               setMapSelectedGigId(id);
@@ -597,6 +599,7 @@ export default function GigsBrowsePage() {
             open={mapDrawerOpen}
             loading={mapViewportLoading}
             error={mapViewportFailed}
+            partial={mapViewportPartial}
             tasks={mapViewportGigs}
             selectedGigId={mapSelectedGigId}
             onClose={() => setMapDrawerOpen(false)}

@@ -27,6 +27,7 @@ import { gigChatHref } from '@/components/gig-detail/gigChatHref';
 import MediaLightbox from '@/components/gig-detail/MediaLightbox';
 import DetailRow from '@/components/gig-detail/DetailRow';
 import TaskInquiry from '@/components/gig-detail/TaskInquiry';
+import SeenByBusinesses from '@/components/gig-detail/SeenByBusinesses';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
@@ -844,6 +845,7 @@ function GigDetails({ gigId }: { gigId: string }) {
                   gigId, actorId: currentUserId, scopeVersion: gig.scope_version, updatedAt: gig.updated_at,
                   start: gig.scheduled_start ?? undefined, fixedPrice: setPrice ? gig.price : undefined,
                 }} />
+                <SeenByBusinesses actorId={currentUserId} gigId={gigId} />
               </ErrorBoundary>
             )}
 
@@ -962,7 +964,7 @@ function GigDetails({ gigId }: { gigId: string }) {
               <PosterCard onAsked={setAskedBid} gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
-              <OfferPicks asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+              <OfferPicks actorId={currentUserId} asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
