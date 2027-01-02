@@ -159,6 +159,7 @@ async function paid(posterId) {
   return { allowed: true, until: null, cards, line: usable ? 'The money is held on your card when both of you have said yes. For a visit further ahead it is held the day before.'
     : 'Add a card first: the money for the visit is held on it.' };
 }
+const HELPER_WAITS = 'The money isn’t held yet. Please don’t set off or start before it is.';
 /** What both read about the money of a booked visit while none is held, yet or any more; null while it is, and for a free one. */
 async function notHeld(gig, helper, otherName) {
   if (gig.status !== 'assigned' || !gig.payment_id) return null;
@@ -172,10 +173,10 @@ async function notHeld(gig, helper, otherName) {
   const at = Date.parse(gig.scheduled_start) - DAY_MS;
   // Its day has come and the bank hasn't answered yet, or is asked in the next run: nobody knows that it failed.
   if (payment.payment_status === 'ready_to_authorize' && at <= Date.now()) {
-    return { state: 'asking', hold_at: null, line: helper ? 'The money isn’t held yet. Don’t set off before it is.' : `We’re asking your bank to hold ${amount}.` };
+    return { state: 'asking', hold_at: null, line: helper ? HELPER_WAITS : `We’re asking your bank to hold ${amount}.` };
   }
   if (payment.payment_status !== 'ready_to_authorize') {
-    return { state: 'failed', hold_at: null, line: helper ? 'The money isn’t held. Don’t set off before it is.' : `${amount} isn’t held. Hold it on the task’s page, or the visit is called off ${Date.parse(gig.scheduled_start) - Date.now() > 2 * 60 * 60 * 1000 ? 'two hours before it starts' : 'soon'}.` };
+    return { state: 'failed', hold_at: null, line: helper ? HELPER_WAITS : `${amount} isn’t held. Hold it on the task’s page, or the visit is called off ${Date.parse(gig.scheduled_start) - Date.now() > 2 * 60 * 60 * 1000 ? 'two hours before it starts' : 'soon'}.` };
   }
   const { card_id: cardId, brand, last4 } = gig.direct_invite_details?.permission || {};
   const card = !helper && cardId ? ` on ${cardName({ card_brand: brand, card_last4: last4 })}` : '';
@@ -431,7 +432,12 @@ async function feeFor(gig, { answer: what }, helper) {
  */
 async function holdMoved(gig) {
   if (!gig.direct_invite_details?.later || gig.status !== 'assigned' || gig.payment_status !== 'ready_to_authorize' || !(Date.parse(gig.scheduled_start) - Date.now() <= DAY_MS)) return;
-  await require('../legacyGigAuthorization').recover({ gigId: gig.id, scheduler: true, mode: 'resume', expectedPaymentId: gig.payment_id });
+  const authorization = require('../legacyGigAuthorization');
+  const hold = await authorization.recover({ gigId: gig.id, scheduler: true, mode: 'resume', expectedPaymentId: gig.payment_id });
+  // Declined, with nobody at the page: both hear it at once, as from the hourly job. A card the bank doesn't know any more is told by recover().
+  if (hold.recoveryState === 'action_required' && hold.paymentStatus === 'authorization_failed') {
+    await authorization.tellDeclined({ payment: { id: gig.payment_id, payer_id: gig.user_id, payee_id: gig.accepted_by }, gig, attemptId: hold.authorizationAttemptId });
+  }
 }
 
 /** @param {'yes'|'no'|'suggest'|'take_back'|'pay'} body.answer */
@@ -520,7 +526,7 @@ async function sweep() {
   const { data: stuck, error } = await db.from('Gig').select('*').eq('direct_invite_status', 'holding').lt('updated_at', new Date(Date.now() - STALE_MS).toISOString()).limit(20);
   if (error) throw unread('holds', error);
   for (const gig of stuck || []) {
-    // eslint-disable-next-line no-await-in-loop -- one bank question after the other
+    // One bank question after the other.
     await pay(gig, 'helper').catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
   }
   return { ended: rows?.length || 0, held: stuck?.length || 0 };
