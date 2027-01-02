@@ -58,6 +58,9 @@ data class VisitRequestUi(
     fun can(answer: VisitAnswer): Boolean = request?.isKnown == true && answer.wire in request.can
 }
 
+/** It may have arrived all the same, and nothing came back of how the request stands now. */
+private val VisitWent.Refused.isUnclear: Boolean get() = request == null && !isGone && !isOffline
+
 /** One private request, for the one of its two people who is signed in. Every answer names the version that was read. */
 @HiltViewModel
 class VisitRequestViewModel
@@ -89,7 +92,9 @@ class VisitRequestViewModel
                             // It went on meanwhile: why an answer didn't go is no longer so.
                             _ui.update {
                                 val same = newest.version == it.request?.version && newest.state == it.request.state
-                                if (same) it else it.copy(refusal = null)
+                                // So is the choice of a card for it.
+                                val sheet = it.sheet.takeIf { open -> open != VisitSheet.Card }
+                                if (same) it else it.copy(refusal = null, sheet = sheet)
                             }
                             show(newest)
                         }
@@ -132,7 +137,8 @@ class VisitRequestViewModel
                     cardId = card,
                 )
             viewModelScope.launch {
-                when (val went = visits.answer(id, body)) {
+                val went = visits.answer(id, body)
+                when (went) {
                     is VisitWent.Done -> {
                         show(went.request)
                         _ui.update { it.copy(sheet = null, chosen = null) }
@@ -150,6 +156,9 @@ class VisitRequestViewModel
                     }
                 }
                 _ui.update { it.copy(busy = null) }
+                // The bank may have been asked, and only the answer got lost: what stands now says it.
+                val isMoneys = answer == VisitAnswer.Yes || answer == VisitAnswer.Pay
+                if (isMoneys && (went as? VisitWent.Refused)?.isUnclear == true) load()
             }
         }
 

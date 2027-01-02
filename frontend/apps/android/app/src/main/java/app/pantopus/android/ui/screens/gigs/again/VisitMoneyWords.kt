@@ -7,6 +7,7 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.screens.settings.payments.PaymentMethod
 import java.time.Duration
+import java.time.Instant
 
 /**
  * What a private visit with a price says: when the poster's card is held and charged, and, below, where a request stands once
@@ -75,22 +76,24 @@ internal object VisitMoneyWords {
     fun lasts(
         card: VisitCardDto,
         terms: VisitTermsDto,
-    ): Boolean = isOverBy(card.goodUntil, terms) != false
+    ): Boolean {
+        val last = gigInstant(card.goodUntil)
+        val ends = terms.ends
+        return last == null || ends == null || ends < last
+    }
 
     /** Null: not known of this card. */
     private fun isHeldAtOnce(
         terms: VisitTermsDto,
         card: VisitCardDto?,
-    ): Boolean? = isOverBy(card?.heldAtOnceUntil, terms)
-
-    private fun isOverBy(
-        last: String?,
-        terms: VisitTermsDto,
     ): Boolean? {
-        val until = gigInstant(last)
-        val ends = gigInstant(terms.start)?.plus(Duration.ofMinutes((terms.minutes ?: 0).toLong()))
-        return if (until == null || ends == null) null else ends <= until
+        val last = gigInstant(card?.heldAtOnceUntil)
+        val ends = terms.ends
+        return if (last == null || ends == null) null else ends <= last
     }
+
+    private val VisitTermsDto.ends: Instant?
+        get() = gigInstant(start)?.plus(Duration.ofMinutes((minutes ?: 0).toLong()))
 }
 
 /** The same card can't do it, or it is gone. */
