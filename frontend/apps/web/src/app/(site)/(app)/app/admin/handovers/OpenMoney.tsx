@@ -26,6 +26,9 @@ const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold t
 const QUIET = 'min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50';
 const LINK = 'font-semibold text-violet-700 hover:underline';
 
+const CHARGE = { refund: 'Given back', dispute: 'Disputed', refund_failed: 'Refund sent back by the bank', payment: 'Paid, and no membership here' };
+/** What a charge's own number is, where it isn't the charge's. */
+const NUMBER = { refund: null, dispute: 'Dispute', refund_failed: 'Refund', payment: 'Invoice' };
 const sum = (cents: number, currency: string) => (currency === 'usd' ? formatCents(cents) : `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`);
 
 function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onStale: () => void }) {
@@ -92,8 +95,8 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
         <ul className="mt-2 space-y-1 text-sm text-app-text" aria-label="Charges" data-testid="admin-money-charges">
           {row.charges.map((one) => (
             <li key={`${one.what}${one.id}`} className="break-words">
-              {one.what === 'dispute' ? 'Disputed' : 'Given back'}{one.cents != null ? `: ${sum(one.cents, one.currency ?? 'usd')}` : ''}, {when(one.at)}{one.settled ? ' · looked at before' : ''}
-              <span className="block text-xs text-app-text-secondary">Charge {one.charge}{one.what === 'dispute' ? ` · Dispute ${one.id}` : ''}{one.customer ? ` · Customer ${one.customer}` : ''} · Account {one.account}</span>
+              {CHARGE[one.what] ?? 'Charge'}{one.cents != null ? `: ${sum(one.cents, one.currency ?? 'usd')}` : ''}, {when(one.at)}{one.settled ? ' · looked at before' : ''}
+              <span className="block text-xs text-app-text-secondary">{[one.charge && `Charge ${one.charge}`, NUMBER[one.what] && `${NUMBER[one.what]} ${one.id}`, one.subscription && `Subscription ${one.subscription}`, one.customer && `Customer ${one.customer}`, `Account ${one.account}`].filter(Boolean).join(' · ')}</span>
             </li>
           ))}
         </ul>

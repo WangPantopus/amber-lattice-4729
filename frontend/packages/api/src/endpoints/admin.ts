@@ -1248,8 +1248,8 @@ export interface OpenMoneyRow {
   payment_id: string | null;
   intent_id: string | null;
   event: string | null;
-  /** Charges given back or disputed on a Stripe account that is closed to us. `settled`: looked at before a later one came. Absent from older servers. */
-  charges?: { id: string; what: 'refund' | 'dispute'; charge: string; account: string; cents?: number; currency?: string; customer?: string; at: string; settled?: boolean }[];
+  /** What Stripe told us of charges on an account that is closed to us. `refund`: given back. `refund_failed`: the bank sent the refund back. `payment`: paid, and no membership here. `settled`: looked at before a later one came. Absent from older servers. */
+  charges?: { id: string; what: 'refund' | 'dispute' | 'refund_failed' | 'payment'; charge?: string; subscription?: string; account: string; cents?: number; currency?: string; customer?: string; at: string; settled?: boolean }[];
   owner: { id: string; name: string; you: boolean } | null;
   log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
   can: ('take' | 'close' | 'resolve' | 'reopen')[];

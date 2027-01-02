@@ -7,8 +7,8 @@
  *  - What is unresolved is read from the payments, refunds, withdrawals and Stripe's messages themselves, each time. Nothing has to be reported for it, and
  *    what clears up by itself leaves the list.
  *  - Three things have no such trace, so they are written down when they happen: a payment at Stripe that we have no record of (noteUnknown), a hold whose
- *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js), and a charge given back or
- *    disputed on an account that Stripe doesn't let us into any more (noteUnreadable).
+ *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js), and what Stripe
+ *    tells us of a charge on an account that it doesn't let us into any more (noteUnreadable).
  *  - Who has one and what they wrote is a row of GigIncident with the type 'money_case', one for each `subject` (payment:<id>, withdrawal:<id>, refund:<id>,
  *    event:<id>, account:<id of our StripeAccount>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
  *
@@ -51,7 +51,7 @@ const KINDS = {
   half_back: { title: 'An item that was given back in part, with the rest paid out', next: 'Its owner gave everything back, and one payment had gone to them already. Agree with them how the rest goes back, then refund it.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   account_gone: { title: 'Money in a wallet, and its owner’s Stripe account was disconnected', next: 'Nothing can be paid out to them, and the money stays in their wallet. Ask them what happened. Once Stripe says that we can reach their account again, they open their payment settings, and then it can be paid out. An account they closed can’t be replaced in Pantopus yet: please don’t pay anybody by hand.' },
-  charge_unread: { title: 'A charge was given back or disputed on a Stripe account that is closed to us', next: '' },
+  charge_unread: { title: 'Charges on a Stripe account that is closed to us', next: '' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
   refund_refused: { title: 'A refund that didn’t go through', next: (what) => {
     const sum = (cents) => require('./businessMoney/shared').money(cents);
@@ -66,7 +66,13 @@ const KINDS = {
   unknown_taken: { title: 'Stripe took a payment we have no record of', next: 'Somebody was charged, and nothing of ours knows what for. Nobody is paid for it until it is found out.' },
 };
 /** What staff do about the charges that an account's case keeps (noteUnreadable), beside whatever else is wrong with it. */
-const CHARGES_NEXT = 'Stripe told us of the charges below, and we can’t read what they were for. Nobody’s membership was changed. Look at each charge at Stripe by hand; if Stripe doesn’t show it to us there either, ask the creator. If it paid for a membership with them and its money went back, that membership has to end here too. This page can’t do that: whoever looks after Pantopus’s code does.';
+const CHARGES_NEXT = 'Stripe told us of the charges below, and we can’t read what they were for. Nobody’s membership was changed. Look at each charge at Stripe by hand; if Stripe doesn’t show it to us there either, ask the creator.';
+const CHARGE_NEXT = {
+  went_back: 'If it paid for a membership with them and its money went back, that membership has to end here too. This page can’t do that: whoever looks after Pantopus’s code does.',
+  refund_failed: 'Where the bank sent a refund back, the member didn’t get that money, and the creator still owes it to them.',
+  payment: 'Where somebody paid and has no membership here, they paid on a page that was open before the account was closed to us. We can’t give it back or end it: the creator has to do both at Stripe.',
+};
+const chargesNext = (charges) => [CHARGES_NEXT, ...new Set(charges.filter((one) => !one.settled).map((one) => CHARGE_NEXT[one.what] || CHARGE_NEXT.went_back))].join(' ');
 const SOLD = {
   task: 'A task', tip: 'A tip', invoice: 'An invoice', pay_link: 'A payment link', invoice_tip: 'A tip on an invoice', booking: 'A booking', booking_deposit: 'A booking deposit', booking_tip: 'A tip on a booking', package: 'A package',
   plan_spot: 'A spot in a plan', plan_bill: 'A plan’s bill', plan_tip: 'A tip in a plan', catalog_order: 'A shop order', catalog_item: 'A shop item', gift_card: 'A gift card', marketplace_order: 'A Marketplace sale', dispatch: 'A request',
@@ -307,7 +313,7 @@ async function list({ adminId, find = null }, now = Date.now()) {
     const charges = chargesOf(row);
     const next = open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || (typeof kind.next === 'function' ? kind.next(problem) : kind.next) : null;
     return {
-      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem && charges.some((one) => !one.settled) ? [next, CHARGES_NEXT].filter(Boolean).join(' ') : next,
+      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem && charges.some((one) => !one.settled) ? [next, chargesNext(charges)].filter(Boolean).join(' ') : next,
       /** Open, and nothing is wrong any more; resolved, and our records still say the same. */
       cleared: open && !problem, still: !open && still, sold: what.sold || null, amount_cents: what.cents ?? null, currency: String(what.currency || 'usd').toLowerCase(), since: what.since || row?.created_at || null,
       payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null, charges,
@@ -585,9 +591,10 @@ async function noteGone(intent) {
 }
 
 /**
- * Stripe told us of a charge that was given back or disputed on an account it doesn't let us into any more, so nobody here can read what it was for. It goes on
+ * Stripe told us of a charge on an account it doesn't let us into any more, so nobody here can read what it was for or how it stands. It goes on
  * that account's case, beside the ones before it; the same one said again changes nothing. A resolved case opens again for a new one, and then nobody has it.
- * `one`: { id: the charge, or the dispute, what: 'refund' | 'dispute', charge, cents, currency, customer }. Unlike the others here it throws when it isn't on
+ * `one`: { id, what, charge, subscription, cents, currency, customer }, with `what` 'refund' (given back; id is the charge), 'dispute', 'refund_failed' (the bank
+ * sent the refund back) or 'payment' (paid, and no membership here; id is the invoice). Unlike the others here it throws when it isn't on
  * the list: then Stripe's message has to come again. False when the account is none of ours.
  */
 async function noteUnreadable(stripeAccountId, one) {
@@ -596,7 +603,7 @@ async function noteUnreadable(stripeAccountId, one) {
   const subject = `account:${account.id}`;
   const at = new Date().toISOString();
   const charge = Object.fromEntries(Object.entries({ ...one, account: stripeAccountId, at }).filter(([, value]) => value != null && value !== ''));
-  const news = () => { logger.error('A charge was given back or disputed on a Stripe account that is closed to us', { subject, what: charge.what, chargeId: charge.charge }); return true; };
+  const news = () => { logger.error('Stripe told of a charge on an account that is closed to us', { subject, what: charge.what, id: charge.id }); return true; };
   const first = { kind: 'charge_unread', since: at, payee_id: account.user_id, reported: 'charge_unread', reported_since: at };
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const row = await ensure(subject, withCharges(first, [charge]));
