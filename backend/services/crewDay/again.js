@@ -167,10 +167,11 @@ const asksBank = (b) => Boolean(b.proposal?.letting_go);
 /** Its card is being asked this very moment, before the work: nobody has refused it, and nothing is held yet. Whatever an earlier card did is no news now. */
 const asking = (b) => rules.ON_ROUTE.includes(b.status) && !b.started_at && b.hold_state !== 'placed' && !asksBank(b) && require('./money').claimLive(b.hold_claimed_at);
 /** A yes is on record and the bank's answer isn't, or an earlier payment is being asked about: nobody can say yet whether money moved, and nobody pays a second time. No clock ends it, only the
- * bank's answer: money.runCharges goes on asking. */
-const unanswered = (b) => b.status === 'payment_failed' && (approved(b) || firstOpen(b));
+ * bank's answer: money.runCharges goes on asking.
+ * Whoever refuses a card or ends a hold takes the yes off. So it counts while it is written, also where less is due by now: extra work may have been paid from its own hold since. */
+const unanswered = (b) => b.status === 'payment_failed' && (Boolean(payOf(b)?.approved) || firstOpen(b));
 /** Its charge was begun after the home's "Looks good", or after its time to look, and it is neither paid nor refused: that tap's answer is missing too. Not while a report is open: then nothing is asked. */
-const begun = (b) => b.status === 'done' && b.problem_status !== 'open' && (Boolean(b.charge_claimed_at) || approved(b)
+const begun = (b) => b.status === 'done' && b.problem_status !== 'open' && (Boolean(b.charge_claimed_at) || Boolean(payOf(b)?.approved)
   || (b.charge_attempts > 0 && (Boolean(b.household_confirmed_at) || Date.parse(b.charge_due_at) <= Date.now())));
 /** `payment_unknown`: set where the page is built, when the record and the bank together leave it open whether a payment stands (./money.js, openPayment). Nothing is offered to pay then. */
 const checking = (b) => (b.status === 'done' && (asksBank(b) || begun(b))) || (b.status === 'payment_failed' && (asksBank(b) || unanswered(b) || b.payment_unknown === true));
