@@ -266,33 +266,34 @@ async function giveBack(offer, why) {
 async function timeChanged(offer) {
   for (const { reservation } of await membersOf(offer)) await reservations().protect(reservation, offer.confirm_by); // eslint-disable-line no-await-in-loop -- eight at most
 }
-/** Its crew said yes, and Pantopus took nothing new just then (./offers.js, confirm). Written down once for this group: if its time runs out now, the crew wasn't silent. */
-async function refusedByUs(offerId) {
+/** Its crew said yes, and Pantopus took nothing new just then, or something failed on our side (./offers.js, confirm): `why` is one of OURS. Written down once for this group: if its time runs out now, the crew wasn't silent. */
+async function refusedByUs(offerId, why) {
   const offer = await offers().load(offerId);
   if (!offer || !isGroup(offer) || await saidYes(offer)) return;
-  await store.addEvent({ day: await store.getDay(offer.request_id, { kind: 'request' }), actorRole: 'system', kind: KINDS.refused, data: { offer_id: offer.id }, visibleTo: 'operator' });
+  await store.addEvent({ day: await store.getDay(offer.request_id, { kind: 'request' }), actorRole: 'system', kind: KINDS.refused, data: { offer_id: offer.id, why }, visibleTo: 'operator' });
 }
+/** What kept its yes from counting, or null where it gave none. */
 async function saidYes(offer) {
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('kind', KINDS.refused).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', KINDS.refused).eq('data->>offer_id', String(offer.id)).gte('created_at', offer.chosen_at).limit(1);
   if (error) throw store.unavailable('groups_refused', error);
-  return data.length > 0;
+  return data[0]?.data.why || null;
 }
 /** Whether its page has no button for its yes just now, because Pantopus takes nothing new (./offers.js, calendar). What can't be read closes that page too. */
 const keptFromIt = async (offer, request) => !require('./pilot').within(await require('./paidRoutes').view('crew'), 'crew', offers().dayOf(offer, request), null, { duty: false }).open;
-/** Of these offers the ids of those that ended as a group because Pantopus took nothing new. */
-async function pausedOf(list) {
+/** Of these offers those that ended as a group because of Pantopus: Map(id => 'no_room' | 'went_wrong'). */
+async function endedByUs(list) {
   const ids = list.filter((offer) => offer.pooled === true).map((offer) => String(offer.id));
-  if (!ids.length) return new Set();
-  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', KINDS.over).eq('data->>reason', 'no_room').in('data->>offer_id', ids).limit(1000);
+  if (!ids.length) return new Map();
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', KINDS.over).in('data->>reason', ['no_room', 'went_wrong']).in('data->>offer_id', ids).limit(1000);
   if (error) throw store.unavailable('groups_paused', error);
-  return new Set(data.map((e) => e.data.offer_id));
+  return new Map(data.map((e) => [e.data.offer_id, e.data.reason]));
 }
 // What was missing at Pantopus: that is never the crew's silence, and it may be asked again.
-const OURS = { no_duty: 'Pantopus had nobody on duty.', no_room: 'new paid visits were paused at Pantopus.' };
+const OURS = { no_duty: 'Pantopus had nobody on duty.', no_room: 'new paid visits were paused at Pantopus.', went_wrong: 'something went wrong at Pantopus.' };
 /** Its time to answer ran out (./offers.js, end): after silence it isn't asked for this street for a while, a short group just ends. */
 async function ranOut(offer, request, { ours = false } = {}) {
   const short = (await membersOf(offer)).length < needsOf(offer);
-  const missing = ours ? 'no_duty' : await saidYes(offer) || (!short && await keptFromIt(offer, request)) ? 'no_room' : null;
+  const missing = ours ? 'no_duty' : await saidYes(offer) || (!short && await keptFromIt(offer, request) ? 'no_room' : null);
   if (missing) {
     await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: missing }, visibleTo: 'operator' });
     await notices().offerForCrew(request, offer, missing).catch(() => {});
@@ -351,7 +352,7 @@ async function forCrew(list, requestOf) {
     if (isGroup(offer)) {
       const group = await view(offer, requestOf.get(String(offer.request_id)), { changed: told?.data.replaced === true }); // eslint-disable-line no-await-in-loop -- a few offers of one crew
       out.set(String(offer.id), { group, title: group.title, text: [group.text, group.answer_by_text && `${group.answer_by_text}.`].filter(Boolean).join(' ') });
-    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && told.data.reason === 'no_room' ? { title: 'New paid visits were paused at Pantopus', text: 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.' } : told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
+    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && ['no_room', 'went_wrong'].includes(told.data.reason) ? { title: `${told.data.reason === 'no_room' ? 'New paid visits were paused' : 'Something went wrong'} at Pantopus`, text: 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.' } : told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
   }
   return out;
 }
@@ -402,4 +403,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, pausedOf, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };

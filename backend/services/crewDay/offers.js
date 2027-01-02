@@ -433,11 +433,11 @@ async function lastNo(requestIds, offers) {
   const last = new Map();
   for (const id of requestIds) {
     const no = (offers.get(String(id)) || []).filter((o) => o.status === 'declined' || (o.chosen_at && standing(o) === 'expired')).sort((a, b) => Date.parse(a.chosen_at) - Date.parse(b.chosen_at)).pop();
-    if (no) last.set(String(id), { offer: no, note: null, paused: false });
+    if (no) last.set(String(id), { offer: no, note: null, ours: null });
   }
   if (!last.size) return last;
-  const paused = await tripGroups().pausedOf([...last.values()].map((one) => one.offer));
-  for (const one of last.values()) one.paused = paused.has(String(one.offer.id));
+  const ours = await tripGroups().endedByUs([...last.values()].map((one) => one.offer));
+  for (const one of last.values()) one.ours = ours.get(String(one.offer.id)) || null;
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', 'offer_declined').in('crew_day_id', [...last.keys()]).limit(1000);
   if (error) throw store.unavailable('offer_notes', error);
   for (const one of last.values()) one.note = data.find((e) => e.data.offer_id === one.offer.id)?.data.note || null;
@@ -449,7 +449,7 @@ const forHomesNo = (no, request, facts) => {
   const crew = facts.get(String(no.offer.business_user_id));
   const day = rules.formatDay(no.offer.service_date, { long: true });
   if (missedByUs(no.offer, request)) return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: false, by_pantopus: true, note: null, text: `Pantopus had nobody on duty ${day}, so ${crew?.name || 'the crew'} couldn't come. Nothing was reserved or charged. We're still looking.` };
-  if (no.paused) return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: false, by_pantopus: true, note: null, text: `New paid visits were paused at Pantopus, so ${crew?.name || 'the crew'} couldn't come ${day}. Nothing was reserved or charged. We're still looking.` };
+  if (no.ours) return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: false, by_pantopus: true, note: null, text: `${no.ours === 'no_room' ? 'New paid visits were paused' : 'Something went wrong'} at Pantopus, so ${crew?.name || 'the crew'} couldn't come ${day}. Nothing was reserved or charged. We're still looking.` };
   return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: no.offer.status === 'declined', note: no.note,
     text: no.offer.status === 'declined' ? `${crew?.name || 'The crew'} can't come ${day}. Nothing was reserved or charged.` : `${crew?.name || 'The crew'} didn't confirm ${day} in time. Nothing was reserved or charged.` };
 };
@@ -646,7 +646,8 @@ async function confirm(offerId, userId, body = {}, more = {}) {
     return await sayYes(offerId, userId, body, more);
   } catch (err) {
     // Refused for our money rules, or something on our side couldn't be read: either way the crew did answer.
-    if (err.code === 'PAID_ROUTES_PAUSED' || !(err.status < 500)) await tripGroups().refusedByUs(offerId).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
+    const why = err.code === 'PAID_ROUTES_PAUSED' ? 'no_room' : !(err.status < 500) ? 'went_wrong' : null;
+    if (why) await tripGroups().refusedByUs(offerId, why).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
     throw err;
   }
 }
