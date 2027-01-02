@@ -222,7 +222,7 @@ async function settle(subscription, opts, { personaId, fanUserId }) {
 /**
  * A subscription of theirs that runs and that no page here leads to: one paid before pages were written down, or longer ago than we look
  * back. Checkout makes a new customer each time, so there is none to ask for. Stripe's search finds it by what we wrote on it. It can be a
- * minute behind: one paid just now is found by its page.
+ * minute behind: one paid just now is found by its page. Stripe has no search for businesses in India: a creator there sells no paid level.
  */
 async function findRunning(opts, who) {
   const found = await reader(opts)(getStripeClient().subscriptions.search({
