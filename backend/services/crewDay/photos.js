@@ -23,6 +23,8 @@ function unavailable() {
   return new CrewDayError(503, 'UNAVAILABLE', "Photos can't be saved right now. Please try again in a minute.");
 }
 
+/** Whether photos are kept here at all. */
+const stores = () => Boolean((process.env.GIG_COMPLETION_BUCKET || '').trim());
 /** The private bucket, checked once per process to be private. */
 async function bucket() {
   const name = (process.env.GIG_COMPLETION_BUCKET || '').trim();
@@ -144,4 +146,4 @@ async function signedUrls(paths = []) {
   }
 }
 
-module.exports = { store, sentBy, remove, inFolder, setAside, validPaths, readableReportPhoto, signedUrls, PURPOSES };
+module.exports = { stores, store, sentBy, remove, inFolder, setAside, validPaths, readableReportPhoto, signedUrls, PURPOSES };

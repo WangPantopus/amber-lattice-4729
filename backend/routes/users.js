@@ -6582,8 +6582,15 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
-    // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
-    await require('../services/crewDay/bookings').forgetHousehold(userId);
+    // Street visits they reserved: the crew hears, and whatever they gave goes before the account does. One that isn't settled, or
+    // that can't be cleared now, ends the deletion here.
+    try {
+      await require('../services/crewDay/bookings').forgetHousehold(userId);
+    } catch (err) {
+      logger.warn('Account deletion refused: street visits could not be cleared', { userId, errorCode: err.code, status: err.status });
+      if (err.status === 409) return res.status(409).json({ error: err.message, code: err.code });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
