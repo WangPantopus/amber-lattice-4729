@@ -227,9 +227,16 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
 
 /** Some homes couldn't be written: nobody reads that all of them know, and the same press goes on with the rest. */
 const NOT_ALL = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t reach every home just now. Please try again. Homes that were told don\'t hear it twice.');
-/** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
-async function runningLate(day, rows, { userId, minutes, date, press = null }) {
-  return once(day, date, minutes, userId, async (mark, since) => {
+/** What a press did, counted from its homes. */
+function resultOf(date, homes) {
+  const n = (kind) => homes.filter((one) => one.kind === kind).length;
+  return { date, moved: n('told'), told: n('told'), asked: n('asked'), cannot: n('cannot'), text: sentence(homes), homes };
+}
+/** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. `planner`: who doesn't plan the day reads nothing of a home that isn't on the route now; it hears of the delay all the same. */
+async function runningLate(day, rows, { userId, minutes, date, press = null, planner = true }) {
+  const off = new Set(planner ? [] : rows.filter(rules.offRoute).map((b) => String(b.id)));
+  const readable = (result) => (off.size ? resultOf(result.date, result.homes.filter((one) => !off.has(String(one.id)))) : result);
+  return readable(await once(day, date, minutes, userId, async (mark, since) => {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
     let missed = 0;
@@ -256,18 +263,18 @@ async function runningLate(day, rows, { userId, minutes, date, press = null }) {
       }
     }
     if (press && missed) throw NOT_ALL();
-    const n = (kind) => homes.filter((one) => one.kind === kind).length;
-    const result = { date, moved: n('told'), told: n('told'), asked: n('asked'), cannot: n('cannot'), text: sentence(homes), homes };
+    const result = resultOf(date, homes);
     // An app made before this shows no list: whoever said it hears it as well.
-    if (result.asked || result.cannot) await notices().lateForCrew(day, userId, result.text).catch(() => {});
+    const said = readable(result);
+    if (said.asked || said.cannot) await notices().lateForCrew(day, userId, said.text).catch(() => {});
     return result;
-  }, { press });
+  }, { press }));
 }
 
 /** Before the tap: what each choice would do, for whoever is on the route. Null when there is nothing to say. */
-function preview(day, rows, now = Date.now()) {
+function preview(day, rows, { planner = true, now = Date.now() } = {}) {
   if (!pilot.binds(day) || !['open', 'in_progress'].includes(day.status)) return null;
-  const homes = rows.filter((b) => waits(b) && b.service_date === rules.todayIn(day.timezone) && !rules.asking(b));
+  const homes = rows.filter((b) => waits(b) && b.service_date === rules.todayIn(day.timezone) && !rules.asking(b) && (planner || !rules.offRoute(b)));
   if (!homes.length) return null;
   return { choices: CHOICES.map((minutes) => {
     const kinds = homes.map((b) => kindOf(b, day, minutes, now).kind);
