@@ -267,7 +267,7 @@ function agreement(b, day) {
   return digest([day.id, day.business_user_id, day.service, day.timezone, ...listFor(b, day),
     b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
     b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
-    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, again: _again, ...item }) => item)]);
+    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, again: _again, taken_off: _off, ...item }) => item)]);
 }
 const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
 const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});

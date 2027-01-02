@@ -249,6 +249,9 @@ function basePart(b) {
   return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
 }
 
+/** What was taken off a visit's price, in cents: as a line of its own, or inside the one line of a visit whose own sales tax was confirmed (./workTax.js, loweredTo). */
+const takenOff = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'credit' ? -item.price_cents : item.taken_off?.cents || 0), 0);
+
 /** What was charged for extra work and had gone back before the visit was paid, in cents: a line of its own, so that the lines still add up to all that was taken (./money.js, asTaken). */
 const givenBackBefore = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'given_back' ? item.price_cents : 0), 0);
 /** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
@@ -377,7 +380,7 @@ const bankPaid = (debit) => ['settled', 'returned'].includes(debit?.state) && !/
 /** Where money of this visit goes back to: what paid it. `bank_debit` is set by whoever read the visit (./debits.js, mark). */
 const backTo = (b) => (!bankPaid(b.bank_debit) ? 'card' : extraHolds(b).length ? 'card and bank account' : 'bank account');
 
-module.exports = { backTo, bankPaid,
+module.exports = { takenOff, backTo, bankPaid,
   asking,
   DEFAULT_TIMEZONE,
   SERVICES,

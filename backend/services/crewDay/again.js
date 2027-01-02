@@ -141,7 +141,7 @@ const waits = (b) => b.status === 'payment_failed' && Object.values(WHY).include
 /** Finished work whose card was never held. */
 const neverHeld = (b) => !b.invoice_id && !b.hold_state && !payOf(b);
 /** The same, and nothing was added or taken off since: what was agreed at reservation covers its one charge (money.reservedFor has the sum). */
-const asReserved = (b) => neverHeld(b) && !(b.line_items || []).some((item) => ['extra', 'credit'].includes(item.kind));
+const asReserved = (b) => neverHeld(b) && !(b.line_items || []).some((item) => ['extra', 'credit'].includes(item.kind) || item.taken_off);
 
 /** Every hold of this visit still stands, for all that is agreed. */
 function stands(b, now = Date.now()) {

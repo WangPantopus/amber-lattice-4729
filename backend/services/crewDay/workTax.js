@@ -71,6 +71,29 @@ async function forHome(day, booking, { pretaxCents = null, next = false } = {}) 
     return { ok: false, code: 'UNAVAILABLE' };
   }
 }
+/**
+ * A lower price for a visit whose own tax was looked up, once its work is done or stopped and before it is paid: the same answer as forHome, from the decision it has. Nothing is looked up. With
+ * prices before tax its total can be one cent below `totalCents`, so whoever offers it shows `terms.total_cents`.
+ */
+async function lowered(day, booking, totalCents) {
+  const visit = { ...booking, quote_no: (booking.quote_no || 0) + 1 };
+  const option = (day.price_options || []).find((one) => one.id === booking.option_id);
+  const binding = Object.freeze({ package: option?.package || null, quote_no: visit.quote_no, location_revision: require('./guests').placeMark(booking), package_revision: require('./packages').revision(visit, day) });
+  const basis = await require('./money').agreedBasis(day, booking, { strict: true });
+  const said = await visitTax().lowerVisit({ day, booking: visit, basis, binding, totalCents });
+  if (said?.ok) return said;
+  if (said?.code === 'PRICE_TOO_LOW') throw new CrewDayError(422, 'VALIDATION', 'That is too little for a card. Take less off, or take the whole price off.', { field: 'total_cents' });
+  throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+}
+/** What it writes, all in one move: the sums, the next quote and its one line, with a whole new tax decision. No line of its own for what was taken off: a visit's terms take one line. `by`: 'crew' or 'support'. */
+function loweredTo(day, booking, said, by) {
+  const [{ again: _again, taken_off: before, ...item }] = booking.line_items;
+  const { total_cents: total, tax_cents: tax, pretax_cents: pretax } = said.terms;
+  const line = { ...item, price_cents: total, ...(item.price_convention === 'tax_added' ? { pretax_cents: pretax } : {}), ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) };
+  const next = { ...booking, price_cents: total, tax_cents: tax, quote_no: said.binding.quote_no, line_items: [line] };
+  return { price_cents: total, tax_cents: tax, quote_no: next.quote_no, line_items: [{ ...line, taken_off: { cents: (before?.cents || 0) + booking.price_cents - total, by },
+    tax_basis: { ...basisOf(said), agreement: require('./packages').agreement(next, day) } }] };
+}
 /** The same at the yes, for a price with tax inside: what the lookup says has to be the tax in it. */
 async function mustKnowHome(day, booking) {
   const said = await forHome(day, booking);
@@ -103,4 +126,4 @@ const NOTES = {
 /** `by`: who collects it for each home that paid, as its payment says ('crew' or 'pantopus'). Of nobody yet: what is true either way. */
 const note = (by = []) => { const all = new Set(by.filter(Boolean)); return all.size > 1 ? NOTES.both : NOTES[[...all][0]] || NOTES.open; };
 
-module.exports = { NOTES, note, source, canPrice, answer, forDay, forHome, basisOf, mustKnowDay, mustKnowHome, notKnownFor, staysOnDate, cantMove };
+module.exports = { NOTES, note, source, canPrice, answer, forDay, forHome, lowered, loweredTo, basisOf, mustKnowDay, mustKnowHome, notKnownFor, staysOnDate, cantMove };
