@@ -508,7 +508,7 @@ async function payLinkBill({ businessId, bookingId, lineItems }) {
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
     if (billed) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
-    return { id, bookingId: booking.id, onMade, ...balanceTerms(described, basis, lineItems) };
+    return { id, bookingId: booking.id, guestName: booking.invitee_name || 'Booking', onMade, ...balanceTerms(described, basis, lineItems) };
   }
   // One another tap made, or a try that was cut short before it was on its booking.
   if (!standing.pay_link_token) throw fail(409, 'ALREADY_BILLED', 'This booking already has a bill.');
