@@ -13,6 +13,7 @@ const again = require('./again');
 const store = require('./store');
 const words = require('./words');
 const debits = require('./debits');
+const statement = require('../businessStatement');
 const money = require('./money');
 const reads = require('./reads');
 const photos = require('./photos');
@@ -202,11 +203,11 @@ async function pilot() {
   const homes = (statuses) => count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).in('status', statuses));
   const [opened, quotes, reserved, finished, problemsSeen, payments] = await Promise.all([
     events('invitation_opened'), events('quote_sent'), events('quote_accepted'), homes(rules.WORK_DONE), count(supabaseAdmin.from('CrewDayBooking').select('id', { count: 'exact', head: true }).not('problem_kind', 'is', null)),
-    read(supabaseAdmin.from('Payment').select('amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, payment_status').not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1000), 'pilot_payments')]);
+    read(supabaseAdmin.from('Payment').select(statement.PAYMENT_COLUMNS).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1000), 'pilot_payments')]);
   const sum = (key) => days.reduce((total, d) => total + (Number(d.pilot?.[key]) || 0), 0);
   const kept = payments.filter((p) => p.payment_status !== 'refunded_full');
   return { days_held: days.filter((d) => d.status === 'done').length, invitations_opened: opened, quotes_sent: quotes, reserved, jobs_done: finished, problems: problemsSeen,
-    collected_cents: payments.reduce((t, p) => t + p.amount_total - (p.refunded_amount || 0), 0), fee_cents: kept.reduce((t, p) => t + (p.amount_platform_fee || 0), 0),
+    collected_cents: payments.reduce((t, p) => t + p.amount_total - (p.refunded_amount || 0), 0), fee_cents: kept.reduce((t, p) => t + statement.lineOf(p).fee, 0),
     card_fees_cents: kept.reduce((t, p) => t + (p.amount_processing_fee || 0), 0),
     travel_minutes_saved: sum('travel_minutes_saved'), support_minutes: sum('support_minutes'), outreach_minutes: sum('outreach_minutes') };
 }
