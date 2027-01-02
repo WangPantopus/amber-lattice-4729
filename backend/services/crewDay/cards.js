@@ -149,6 +149,16 @@ async function paidWith(booking) {
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
 }
+/** Of a visit that was paid in parts, in the words its Pay button had (./again.js, onCards): "$217.60 for the visit with Visa ending 4242, and $54.40 for the extra work with Visa ending 1881." Null for one payment. */
+async function partsText(booking) {
+  const extras = rules.extraHolds(booking);
+  if (!extras.length) return null;
+  const parts = await paidParts(booking).catch(() => []);
+  const visit = `${rules.formatReceipt(rules.basePart(booking).price_cents)} for the visit`;
+  if (parts.length === 1) return `${visit} and ${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
+  return all.length ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+}
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
   const parts = await paidParts(booking).catch(() => []);
@@ -191,10 +201,16 @@ function holdText(totalCents, commitment) {
 }
 
 /** The hold of a visit that is booked, told to its household: that it stands, when it comes on this very day, or what is wrong with it, in the words of the visit's own page (./words.js). */
-function heldLine(day, booking) {
+const heldLine = (day, booking) => require('./again').truly(booking, lineOfHold(day, booking));
+function lineOfHold(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
+  if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
+  if (rules.waitsForBank(booking)) {
+    return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
+      + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
+  }
   if (booking.hold_state === 'failed') {
     const { LOST, CONFIRM } = require('./again');
     const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
@@ -262,4 +278,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, partsText, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };

@@ -98,6 +98,18 @@ public enum BusinessMoneyEndpoints {
         )
     }
 
+    /// `GET /api/businesses/:businessId/statement/comparison?month=YYYY-MM` — route
+    /// `backend/routes/businessMoney.js:881`. `finance.view`; 404 while its
+    /// switch is off. The first answer for a month is the only one it can have.
+    public static func closedMonth(businessId: String, month: String) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/businesses/\(businessId)/statement/comparison",
+            query: ["month": month],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `GET /api/businesses/:businessId/statement.csv?month=YYYY-MM` — route
     /// `backend/routes/businessMoney.js:938`. A `text/csv` attachment.
     public static func statementCSV(businessId: String, month: String) -> Endpoint {
