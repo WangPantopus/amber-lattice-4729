@@ -189,6 +189,11 @@ async function inShares({ day, basis, binding, terms, convention }) {
  * up again: place, day and rate are the visit's own, and after a quarter a lookup may not know them any more. Name one of two: `totalCents`, the most that
  * its home pays now, or `pretaxCents`, for a price before tax. A price before tax has no total for every cent, so its total can be one cent below `totalCents`:
  * show `terms.total_cents`. `booking` has its next quote_no, and everything else as its home agreed to it.
+ *
+ *  - Only for a price that is really lower. Money that came another way (an extra paid before, a credit, what Pantopus pays for) is a payment: the taxed sum
+ *    stays whole there, or too little tax is counted.
+ *  - The caller holds the visit's claim and has made sure that no hold or charge for the old sum is open. The new terms_ref goes into the visit together with
+ *    the new sums. For the tax a lower total needs no new yes; whether the card may be asked again without one is the caller's rule.
  */
 async function lowerVisit({ day, booking, basis, binding, totalCents = null, pretaxCents = null }) {
   if (!['own', 'pantopus'].includes(basis)) throw new TypeError('lowerVisit needs the basis of the fee');
