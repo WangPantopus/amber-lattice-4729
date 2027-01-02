@@ -90,27 +90,29 @@ function DayResult({ businessId, day, busy, problem, onCosts }: { businessId: st
   const costs = day.own_costs;
   const mark = day.estimate ? 'Estimate' : day.settled ? null : 'Not final yet';
   const lost = day.left_cents !== null && day.left_cents < 0;
+  // Nobody can say yet what any home of this day leaves: every number is 0 and means nothing, so the sentence stands alone.
+  const unknown = day.working?.all === true ? day.working.text : null;
   return (
     <div className="space-y-5">
       <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
         <h2 id="crew-day-result" tabIndex={-1} className="scroll-mt-4 text-sm font-semibold text-white/85 outline-none">{day.street_text}, {day.date_text}, {day.homes_text}</h2>
         {mark && <p className="mt-2 inline-block rounded-full border border-white/40 px-2.5 py-0.5 text-[0.8125rem] font-semibold leading-5">{mark}</p>}
-        <p className="mt-1 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{day.result_text.replace(/^-/, '−')}</p>
-        <p className="mt-2 text-sm leading-5 text-white/85">{day.result_line}</p>
+        {unknown ? <p className="mt-2 text-sm font-medium leading-5 text-white">{unknown}</p> : <><p className="mt-1 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{day.result_text.replace(/^-/, '−')}</p>
+        <p className="mt-2 text-sm leading-5 text-white/85">{day.result_line}</p></>}
       </section>
-      <Card title="What it is made of">
-        <Rows rows={[{ label: day.estimate ? "You'd get" : 'You get', value: dollars(day.net_cents) }, ...(day.tax_cents ? [{ label: 'Sales tax', value: dollars(-day.tax_cents) }] : []),
+      <Card title={unknown ? 'Your own costs' : 'What it is made of'}>
+        {!unknown && <Rows rows={[{ label: day.estimate ? "You'd get" : 'You get', value: dollars(day.net_cents) }, ...(day.tax_cents ? [{ label: 'Sales tax', value: dollars(-day.tax_cents) }] : []),
           ...(costs.work_cents !== null ? [{ label: 'Your work', value: dollars(-costs.work_cents) }] : []), ...(costs.trip_cents !== null ? [{ label: 'Your trip', value: dollars(-costs.trip_cents) }] : []),
           { label: day.left_cents === null ? 'Before your own costs' : lost ? 'Less than it cost you' : day.estimate ? "You'd keep" : 'Left for you', value: dollars(day.result_cents), strong: true },
-          ...(day.crew_minutes && day.minutes_text ? [{ label: day.minutes_text, value: time(day.crew_minutes) }] : []), ...(day.per_hour_cents !== null ? [{ label: 'For each hour', value: dollars(day.per_hour_cents) }] : [])]} />
+          ...(day.crew_minutes && day.minutes_text ? [{ label: day.minutes_text, value: time(day.crew_minutes) }] : []), ...(day.per_hour_cents !== null ? [{ label: 'For each hour', value: dollars(day.per_hour_cents) }] : [])]} />}
         {costs.note && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{costs.note}”</p>}
-        {day.tax_note && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_note}</p>}
-        {day.notes.map((note) => <p key={note} className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{note}</p>)}
+        {!unknown && day.tax_note && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_note}</p>}
+        {!unknown && day.notes.map((note) => <p key={note} className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{note}</p>)}
         {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
         <div className="mt-4 flex flex-wrap gap-2.5"><button type="button" className={`${hasCosts(day) ? secondaryButton : crewButton} !w-auto`} disabled={busy} onClick={onCosts}><Busy on={busy}>{hasCosts(day) ? 'Change your costs' : 'Add what it cost you'}</Busy></button>
           <Link href={`/app/businesses/${businessId}/crew-days/d/${day.id}/statement`} className={`${secondaryButton} !w-auto`}>See every dollar</Link></div>
       </Card>
-      <DayWorth day={day} />
+      {!unknown && <DayWorth day={day} />}
     </div>
   );
 }
@@ -254,7 +256,7 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
             <Card title="Your days"><ul className="-mx-2 divide-y divide-app-border-subtle">{all.map((each) => (
               <li key={each.id}><button type="button" aria-current={each.id === day?.id ? 'true' : undefined} onClick={() => { picked.current = each.id !== shown; setBeside(''); setShown(each.id); }} className={`flex min-h-14 w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-app-hover ${each.id === day?.id ? 'bg-app-business-bg' : ''}`}>
                 <span className="min-w-0 flex-1"><span className="block break-words font-semibold leading-6 text-app-text">{each.street_text}</span><span className="block text-[0.8125rem] leading-5 text-app-text-secondary">{each.date_text}, {each.homes_text}</span></span>
-                <span className="flex-none text-right"><span className="block font-semibold tabular-nums text-app-text">{each.result_text.replace(/^-/, '−')}</span>{(each.estimate || !each.settled || each.left_cents === null) && <span className="block text-[0.8125rem] text-app-text-secondary">{each.estimate ? 'Estimate' : !each.settled ? 'Not final yet' : 'Before costs'}</span>}</span>
+                <span className="flex-none text-right">{each.working?.all !== true && <span className="block font-semibold tabular-nums text-app-text">{each.result_text.replace(/^-/, '−')}</span>}{(each.estimate || !each.settled || each.left_cents === null) && <span className="block text-[0.8125rem] text-app-text-secondary">{each.estimate ? 'Estimate' : !each.settled ? 'Not final yet' : 'Before costs'}</span>}</span>
                 <ChevronRight className="h-5 w-5 flex-none text-app-text-muted" aria-hidden /></button></li>))}</ul></Card>)}
           {problem && <Problem>{problem.text}</Problem>}
           {next && <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void more()}><Busy on={busy === 'more'}>Earlier days</Busy></button>}

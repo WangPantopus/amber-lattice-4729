@@ -69,6 +69,9 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
   const { state, lines, tax, delayed, open, homes } = now;
   // Somebody who may see only the money opens no home from here.
   const opens = now.homes_open !== false;
+  // No home's share is known: the sums are 0 and mean nothing, and `state` says the sentence.
+  const unknown = now.working?.all === true;
+  const openText = open && (unknown && state.text === now.working?.text ? open.text.replace(now.working.text, '').trim() : open.text);
   return (
     <div className={page}>
       {back}
@@ -81,16 +84,16 @@ export default function StatementPage({ businessId, dayId }: { businessId: strin
           <div className="space-y-5">
             <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
               <h2 className="text-sm font-semibold text-white/85">{state.title}</h2>
-              <p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(state.amount_cents)}</p>
+              {!unknown && <p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(state.amount_cents)}</p>}
               <p className="mt-2 text-sm leading-5 text-white/85">{state.text}</p>
               {now.payout_note && <p className="mt-2 text-sm font-medium leading-5 text-white">{now.payout_note}</p>}
             </section>
             {delayed && <StateCard tone="warn" title={delayed.text}>{opens && delayed.homes?.length ? <div className="flex flex-wrap gap-2">{delayed.homes.map((id) => <Link key={id} href={`${dayHref}?home=${id}`} className={`${secondaryButton} !w-auto`}>Open {homes.find((home) => home.id === id)?.label ?? 'the home'}</Link>)}</div> : null}</StateCard>}
-            <Card title="Every dollar">
+            {unknown ? openText && <p className="px-1 text-sm leading-5 text-app-text-strong">{openText}</p> : <Card title="Every dollar">
               <Rows rows={lines.map((line) => ({ label: line.label, value: dollars(line.amount_cents), strong: line.key === 'net' }))} />
               {tax && <p className="mt-3 text-[0.8125rem] leading-5 text-app-text-secondary">{tax.text}</p>}
-              {open && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{open.text}</p>}
-            </Card>
+              {open && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{openText}</p>}
+            </Card>}
           </div>
           <div className="space-y-5">
             <Card title="By home"><ul className="divide-y divide-app-border-subtle">{homes.map((home, i) => (
