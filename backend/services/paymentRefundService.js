@@ -760,13 +760,13 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     else await verifyProvider(payment, release);
     // A business's own refund (Wave A) is reserved only while the payment is still held, under its row lock, so it can
     // never race the payout (reserve_business_payment_refund); every other refund reserves as before.
-    const locked = beforePayout || staffPart;
+    const compares = staffPart || refundedBefore !== null;
+    const locked = beforePayout || compares;
     const reserved = await rpc(locked ? 'reserve_business_payment_refund' : 'reserve_payment_refund', { p_payment_id: paymentId, p_request_key: id,
       p_actor_id: actorId, p_actor_mode: actorMode, p_amount: amount, p_reason: reason, p_description: description,
-      // What was refunded when whoever asks looked at it, for a business's own refund and a part by staff: compared under the same
-      // lock. Staff gives back a part after the payout too.
-      p_expected: { ...snapshot(payment), ...(staffPart ? { refunded_before: refundedBefore ?? 0, after_payout: true }
-        : locked && refundedBefore !== null ? { refunded_before: refundedBefore } : {}) },
+      // What was refunded when whoever asks looked at it, for a part by staff and for anybody else who says it: compared under the same
+      // lock. Only a business's own refund (`beforePayout`) is refused once the payment was paid out.
+      p_expected: { ...snapshot(payment), ...(compares ? { refunded_before: refundedBefore ?? 0 } : {}), ...(compares && !beforePayout ? { after_payout: true } : {}) },
       p_operation: release ? 'release' : 'refund' })
       .catch(async (err) => { throw staff && ALREADY_BACK.has(err.code) ? await alreadyBack(paymentId, amount) : err; });
     request = reserved.request; payment = reserved.payment;
