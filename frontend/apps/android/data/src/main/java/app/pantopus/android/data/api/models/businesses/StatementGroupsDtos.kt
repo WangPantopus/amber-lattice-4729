@@ -39,6 +39,8 @@ data class StatementLocationDto(
     @Json(name = "refunded_cents") val refundedCents: Int,
     @Json(name = "pantopus_fee_cents") val pantopusFeeCents: Int,
     @Json(name = "card_fee_cents") val cardFeeCents: Int,
+    /** Sales tax Pantopus collects and sends in; only where there is any. */
+    @Json(name = "tax_held_cents") val taxHeldCents: Int = 0,
     @Json(name = "yours_cents") val yoursCents: Int,
     @Json(name = "paid_out_cents") val paidOutCents: Int,
     @Json(name = "waiting_cents") val waitingCents: Int,

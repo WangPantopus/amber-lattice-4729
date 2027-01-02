@@ -182,7 +182,12 @@ struct StatementLocationsSection: View {
             if row.refundedCents > 0 { lines.append(Line(id: "refunded", label: "Refunded", value: "− \(money(row.refundedCents))")) }
             lines += [
                 Line(id: "kept", label: "Pantopus kept", value: "− \(money(row.pantopusFeeCents))"),
-                Line(id: "cardFees", label: "Card fees", value: "− \(money(row.cardFeeCents))"),
+                Line(id: "cardFees", label: "Card fees", value: "− \(money(row.cardFeeCents))")
+            ]
+            if let held = row.taxHeldCents, held > 0 {
+                lines.append(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"))
+            }
+            lines += [
                 Line(id: "yours", label: "Yours", value: money(row.yoursCents), bold: true),
                 Line(id: "paidOut", label: "Paid out", value: money(row.paidOutCents)),
                 Line(id: "waiting", label: "On its way", value: money(row.waitingCents))

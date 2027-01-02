@@ -219,7 +219,12 @@ struct StatementAddsUpSection: View {
             Line(id: "paid", label: "Paid by customers", value: money(totals.paidCents)),
             Line(id: "refunded", label: "Refunded", value: "− \(money(totals.refundedCents))"),
             Line(id: "kept", label: "Pantopus kept", value: "− \(money(totals.pantopusFeeCents))"),
-            Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))"),
+            Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))")
+        ]
+        if let held = totals.taxHeldCents, held > 0 {
+            lines.append(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"))
+        }
+        lines += [
             Line(id: "yours", label: "Yours", value: money(totals.yoursCents), bold: true),
             Line(id: "paidOut", label: "Paid out", value: money(totals.paidOutCents)),
             Line(id: "waiting", label: "On its way", value: money(totals.waitingCents))
