@@ -93,8 +93,11 @@ const shownWays = (item, chosen, page) => {
   return chosen.map((key) => all[key].way).filter(Boolean);
 };
 
-/** What the business's page shows anyone of where it is, when it is open and how it is reached. Throws when it can't be read. */
-async function readPage(businessId, { viewerId = null } = {}) {
+/**
+ * What the business's page shows anyone of where it is, when it is open and how it is reached. `items`: the services it is read
+ * for; a draft counts, as it will once it is published. Throws when it can't be read.
+ */
+async function readPage(businessId, { items, viewerId = null }) {
   const [{ data: profile, error }, { data: rows, error: placesError }] = await Promise.all([
     supabaseAdmin.from('BusinessProfile').select('business_type, public_phone, website').eq('business_user_id', businessId).maybeSingle(),
     supabaseAdmin.from('BusinessLocation').select(PUBLIC_LOCATION_COLUMNS).eq('business_user_id', businessId).eq('is_active', true).order('sort_order'),
@@ -102,7 +105,7 @@ async function readPage(businessId, { viewerId = null } = {}) {
   if (error || placesError) throw error || placesError;
   const [times, canAsk] = await Promise.all([
     publicHours((rows || []).map(toPublicBusinessLocation)),
-    canAskQuote({ businessId, businessType: profile?.business_type, viewerId }),
+    canAskQuote({ businessId, businessType: profile?.business_type, items, viewerId }),
   ]);
   return { profile: profile || {}, ...times, canAsk };
 }
@@ -136,7 +139,7 @@ async function otherWays({ slug, eventTypeSlug, viewerId = null }) {
     ]);
     if (unpublished || blocked) return null;
     const [shown, { data: business, error: businessError }] = await Promise.all([
-      readPage(businessId, { viewerId }),
+      readPage(businessId, { items: [item], viewerId }),
       supabaseAdmin.from('User').select('name, username').eq('id', businessId).maybeSingle(),
     ]);
     if (businessError) throw businessError;
@@ -175,18 +178,18 @@ const sameKeys = (one, other) => one.join() === other.join();
  * booking on or off and tells nobody. Doing it twice changes nothing. Throws errors that carry { statusCode, code, safe }.
  */
 async function setServiceWays({ businessId, itemId, actorUserId, ways, seen }) {
-  const page = await readPage(businessId);
   const asked = inOrder(ways);
   const { data, error, unchanged } = await saveUnchanged({
     businessUserId: businessId, itemId, select: 'id', columns: 'name, description, kind, details, available_at_location_ids',
-    write: (item) => {
+    write: async (item) => {
       if (!KINDS.has(item.kind)) throw fail(422, 'NOT_BOOKABLE', 'Only a service, class or rental has these choices.');
       const now = chosenOf(item);
       if (sameKeys(asked, now)) return null;
       if (!sameKeys(inOrder(seen), now)) throw fail(409, 'WAYS_CHANGED', 'Somebody else changed this. Look again before you save.');
       // One that was on may stay without what it needs: customers don't see it until that is back.
-      const all = offered(item, page);
-      const lacking = asked.find((key) => !now.includes(key) && !all[key].way);
+      const added = asked.filter((key) => !now.includes(key));
+      const all = added.length ? offered(item, await readPage(businessId, { items: [item] })) : {};
+      const lacking = added.find((key) => !all[key].way);
       if (lacking) throw fail(422, 'WAY_UNAVAILABLE', all[lacking].why_not, { way: lacking, fix: all[lacking].fix });
       const { [DETAIL]: _before, ...rest } = item.details || {};
       return { details: asked.length ? { ...rest, [DETAIL]: asked } : rest };

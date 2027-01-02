@@ -253,7 +253,7 @@ function bookingWay(link, url) {
 async function waysInSheet(item, { link, businessId, canChange }) {
   if (!KINDS.has(item.kind)) return null;
   try {
-    const page = await serviceWays.readPage(businessId);
+    const page = await serviceWays.readPage(businessId, { items: [item] });
     const chosen = serviceWays.chosenOf(item);
     const open = link?.is_active && link.visibility === 'public' && !pageBlocked(link);
     const seen = [...(open ? [bookingWay(link, bookUrl(link.page.slug, link.slug))] : []), ...serviceWays.shownWays(item, chosen, page)];
@@ -578,7 +578,7 @@ async function attachWays(items, { businessId, viewerId = null, chosen, page = n
     const [links, blocked, shown] = await Promise.all([
       linksByItem(chosenItems.filter((item) => item.book_url), 'owner_type, slug, is_active, visibility, requires_approval, price_cents, deposit_cents, pay_when', businessId),
       viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
-      page || serviceWays.readPage(businessId, { viewerId }),
+      page || serviceWays.readPage(businessId, { items: chosenItems, viewerId }),
     ]);
     if (blocked) return items;
     return items.map((item) => {
