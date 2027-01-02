@@ -89,8 +89,8 @@ struct CrewDayYesAheadCard: View {
                     .accessibilityIdentifier("crewDay.yesAhead.say")
             }
             if yes.can?.takeBack == true {
-                GhostButton(title: "Take it back", isLoading: model.busy == "back", isEnabled: isFree) { await takeBack() }
-                    .accessibilityHint("Takes back the yes. Your offer stays.")
+                GhostButton(title: "Take my yes back", isLoading: model.busy == "back", isEnabled: isFree) { await takeBack() }
+                    .accessibilityHint("Your offer stays.")
                     .accessibilityIdentifier("crewDay.yesAhead.back")
             }
         }
