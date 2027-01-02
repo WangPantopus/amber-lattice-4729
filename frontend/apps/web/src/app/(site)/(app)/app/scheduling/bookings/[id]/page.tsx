@@ -43,6 +43,7 @@ import { PRIMARY_BLUE_CLS } from "@/components/scheduling/pillarTokens";
 import BookingStatusPill from "@/components/scheduling/BookingStatusPill";
 import BookingDetailView from "@/components/scheduling/bookings/BookingDetailView";
 import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
+import Dock from "@/components/scheduling/Dock";
 import RescheduleReassignSheet from "@/components/scheduling/bookings/RescheduleReassignSheet";
 import CancelRefundSheet from "@/components/scheduling/bookings/CancelRefundSheet";
 import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet";
@@ -691,14 +692,6 @@ export default function BookingDetailPage() {
 }
 
 // ── Dock primitives ─────────────────────────────────────────
-
-function Dock({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="sticky bottom-[var(--fab-lift,0px)] z-20 mt-6 flex flex-wrap gap-2.5 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur-md">
-      {children}
-    </div>
-  );
-}
 
 type DockTone = "primary" | "ghost" | "ghost-danger";
 

@@ -17,8 +17,8 @@ import type {
 import Link from "@/components/scheduling/OwnerLink";
 import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import AccessNeeded from "@/components/scheduling/AccessNeeded";
+import Dock from "@/components/scheduling/Dock";
 import { decodeError } from "@/components/scheduling/decodeError";
-import { formatDurationMin } from "@/components/scheduling/insights/format";
 import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import BottomSheet from "@/components/ui/BottomSheet";
 import ErrorState from "@/components/ui/ErrorState";
@@ -72,7 +72,7 @@ export function WalkInLineLink({
 export default function WalkInLine() {
   const biz = useBusinessOwner();
   return (
-    <div className="mx-auto max-w-4xl pb-36">
+    <div className="mx-auto max-w-4xl pb-24">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <SchedulingOwnerProvider owner={biz.owner ?? undefined}>
@@ -248,298 +248,307 @@ function TheLine({
       ? [...WAITS, line.wait.minutes].sort((a, b) => a - b)
       : WAITS;
 
-  // From an hour on, in hours too: "about 2 hr 30 min".
-  const minutes = line.wait.minutes ?? 0;
-  const headline =
-    minutes >= 60
-      ? line.headline.replace(`${minutes} min`, formatDurationMin(minutes))
-      : line.headline;
-  // On a phone above the list, so that one tap calls however long it is; beside it on a wide screen.
-  const next = (where: string) =>
-    (first || (problem && calling)) && (
-      <div className={`space-y-2 ${where}`}>
-        {problem && calling && !adding && !opened && (
-          <p role="alert" className="text-sm text-app-error">
-            {problem}
-          </p>
-        )}
-        {first && (
-          <PrimaryButton onClick={() => void call(first)} loading={busy}>
-            Call {first.name} next
-          </PrimaryButton>
-        )}
-        {first && line.people.length > 1 && (
-          <div className="flex">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void skip(first)}
-              className={SECOND}
-            >
-              Skip {first.name}
-            </button>
-          </div>
-        )}
-      </div>
-    );
+  // Pinned along the bottom on a phone, so that one tap calls however long the line is; beside it on a wide screen.
+  const next = (first || (problem && calling)) && (
+    <>
+      {problem && calling && !adding && !opened && (
+        <p role="alert" className="basis-full text-sm text-app-error">
+          {problem}
+        </p>
+      )}
+      {first && (
+        <PrimaryButton onClick={() => void call(first)} loading={busy}>
+          Call {first.name} next
+        </PrimaryButton>
+      )}
+      {first && line.people.length > 1 && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void skip(first)}
+          className={SECOND}
+        >
+          Skip {first.name}
+        </button>
+      )}
+    </>
+  );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
-      <div className="min-w-0 space-y-4">
-        {line.places.length > 1 && (
-          <div>
-            <label htmlFor="line-place" className="sr-only">
-              Place
-            </label>
-            <select
-              id="line-place"
-              value={line.place.id}
-              disabled={busy}
-              onChange={(e) => {
-                setProblem(null);
-                setPlace(e.target.value);
-              }}
-              className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm"
-            >
-              {line.places.map((one) => (
-                <option key={one.id} value={one.id}>
-                  {one.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <Card>
-          <div className="space-y-3 p-4">
+    <>
+      <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
+        <div className="min-w-0 space-y-4">
+          {line.places.length > 1 && (
             <div>
-              <h2
-                className="text-xl font-bold text-app-text"
-                aria-live="polite"
+              <label htmlFor="line-place" className="sr-only">
+                Place
+              </label>
+              <select
+                id="line-place"
+                value={line.place.id}
+                disabled={busy}
+                onChange={(e) => {
+                  setProblem(null);
+                  setPlace(e.target.value);
+                }}
+                className="w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text sm:text-sm"
               >
-                {headline}
-              </h2>
-              <p className="text-sm text-app-text-secondary">
-                {line.wait.set_by_shop
-                  ? "You set this wait for today."
-                  : "A guess from today’s free times."}
-              </p>
+                {line.places.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
             </div>
-            <dl className="space-y-2 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-app-text-secondary">{line.day_text}</dt>
-                <dd className="text-app-text">{line.now_text}</dd>
-              </div>
-              {line.with.map((visit) => (
-                <div
-                  key={visit.booking_id}
-                  className="flex justify-between gap-3"
+          )}
+          <Card>
+            <div className="space-y-3 p-4">
+              <div>
+                <h2
+                  className="text-xl font-bold text-app-text"
+                  aria-live="polite"
                 >
-                  <dt className="min-w-0 break-words text-app-text-secondary">
-                    {visit.host ? `With ${visit.host}` : "Being served"}
-                  </dt>
-                  <dd className="min-w-0 text-right">
-                    <Link
-                      href={`/app/scheduling/bookings/${visit.booking_id}`}
-                      className="break-words text-app-link hover:underline"
-                    >
-                      {visit.name}, since {visit.since_text}
-                    </Link>
-                  </dd>
+                  {line.headline}
+                </h2>
+                <p className="text-sm text-app-text-secondary">
+                  {line.wait.set_by_shop
+                    ? "You set this wait for today."
+                    : "A guess from today’s free times."}
+                </p>
+              </div>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-app-text-secondary">{line.day_text}</dt>
+                  <dd className="text-app-text">{line.now_text}</dd>
                 </div>
-              ))}
-            </dl>
-          </div>
-        </Card>
-        {next("lg:hidden")}
-        {line.people.length > 0 ? (
-          <Card>
-            <ol className="divide-y divide-app-border">
-              {line.people.map((person) => (
-                <li key={person.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setProblem(null);
-                      setOpenId(person.id);
-                    }}
-                    className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-app-hover"
+                {line.with.map((visit) => (
+                  <div
+                    key={visit.booking_id}
+                    className="flex justify-between gap-3"
                   >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-app-surface-sunken text-sm font-bold text-app-text-strong">
-                      {person.number}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-[15px] font-semibold text-app-text">
-                        {person.name}
-                      </span>
-                      <span className="block break-words text-xs text-app-text-secondary">
-                        {person.service}, joined {person.joined_text}
-                      </span>
-                    </span>
-                    {STATES[person.state] && (
-                      <span className="shrink-0 rounded-full bg-app-success-bg px-2.5 py-0.5 text-xs font-semibold text-app-success">
-                        {STATES[person.state]}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ol>
+                    <dt className="min-w-0 break-words text-app-text-secondary">
+                      {visit.host ? `With ${visit.host}` : "Being served"}
+                    </dt>
+                    <dd className="min-w-0 text-right">
+                      <Link
+                        href={`/app/scheduling/bookings/${visit.booking_id}`}
+                        className="break-words text-app-link hover:underline"
+                      >
+                        {visit.name}, since {visit.since_text}
+                      </Link>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </Card>
-        ) : (
+          {line.people.length > 0 ? (
+            <Card>
+              <ol className="divide-y divide-app-border">
+                {line.people.map((person) => (
+                  <li key={person.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProblem(null);
+                        setOpenId(person.id);
+                      }}
+                      className="flex min-h-[60px] w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-app-hover"
+                    >
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-app-surface-sunken text-sm font-bold text-app-text-strong">
+                        {person.number}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-[15px] font-semibold text-app-text">
+                          {person.name}
+                        </span>
+                        <span className="block break-words text-xs text-app-text-secondary">
+                          {person.service}, joined {person.joined_text}
+                        </span>
+                      </span>
+                      {STATES[person.state] && (
+                        <span className="shrink-0 rounded-full bg-app-success-bg px-2.5 py-0.5 text-xs font-semibold text-app-success">
+                          {STATES[person.state]}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          ) : (
+            <Card>
+              <p className="px-6 py-8 text-center text-sm text-app-text-secondary">
+                Nobody is waiting. Add the next person who comes in.
+              </p>
+            </Card>
+          )}
+        </div>
+        <div className="min-w-0 space-y-4">
+          {next && (
+            <div className="hidden flex-wrap gap-2 lg:flex">{next}</div>
+          )}
           <Card>
-            <p className="px-6 py-8 text-center text-sm text-app-text-secondary">
-              Nobody is waiting. Add the next person who comes in.
+            <div className="space-y-2 p-4" role="group" aria-label="The wait">
+              <h2 className="text-[15px] font-semibold text-app-text">
+                Change the wait
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {[...waits, null].map((minutes) => {
+                  const on = line.wait.set_by_shop
+                    ? line.wait.minutes === minutes
+                    : minutes === null;
+                  return (
+                    <button
+                      key={minutes ?? "auto"}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={busy}
+                      onClick={() => {
+                        if (!on) void setWait(minutes);
+                      }}
+                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm ${on ? "border-app-business bg-app-business-bg font-semibold text-app-business" : "border-app-border-strong bg-app-surface text-app-text-strong hover:bg-app-hover"}`}
+                    >
+                      {on && <Check className="h-3.5 w-3.5" aria-hidden />}
+                      {minutes === null ? "Work it out" : `${minutes} min`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+          <Card>
+            <div className="flex items-center gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-semibold text-app-text">
+                  {line.open ? "Line is open" : "Line is closed for today"}
+                </p>
+                <p className="text-xs text-app-text-secondary">
+                  {line.open
+                    ? "You can add people who come in"
+                    : "Nobody new can join. Whoever waits keeps their place."}
+                </p>
+              </div>
+              <Toggle
+                on={line.open}
+                label="Line is open"
+                disabled={busy}
+                onChange={(next) => void (next ? open() : close())}
+              />
+            </div>
+          </Card>
+          {line.open && (
+            <Card>
+              <button
+                type="button"
+                disabled={busy || !line.services.length}
+                onClick={() => {
+                  setProblem(null);
+                  setAdding(true);
+                }}
+                className="flex w-full items-center gap-3 p-4 text-left hover:bg-app-hover disabled:opacity-60"
+              >
+                <IconDisc icon={Plus} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold text-app-text">
+                    Add someone at the door
+                  </span>
+                  <span className="block text-xs text-app-text-secondary">
+                    {line.services.length
+                      ? "Just a first name"
+                      : "First switch on a service that is done here, for one customer at a time"}
+                  </span>
+                </span>
+              </button>
+            </Card>
+          )}
+          {problem && !calling && !adding && !opened && (
+            <p role="alert" className="text-sm text-app-error">
+              {problem}
             </p>
-          </Card>
+          )}
+        </div>
+        {adding && (
+          <AddSheet
+            line={line}
+            busy={busy}
+            problem={problem}
+            onClose={() => setAdding(false)}
+            onAdd={async (name, service) => {
+              const added = await run(
+                () =>
+                  api.scheduling.addToWalkInLine(
+                    {
+                      name,
+                      event_type_id: service,
+                      location_id: line.place.id,
+                    },
+                    owner,
+                  ),
+                { done: `${name} is in line.` },
+              );
+              if (added) setAdding(false);
+            }}
+          />
         )}
-      </div>
-      <div className="min-w-0 space-y-4">
-        {next("hidden lg:block")}
-        <Card>
-          <div className="space-y-2 p-4" role="group" aria-label="The wait">
-            <h2 className="text-[15px] font-semibold text-app-text">
-              Change the wait
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {[...waits, null].map((minutes) => {
-                const on = line.wait.set_by_shop
-                  ? line.wait.minutes === minutes
-                  : minutes === null;
-                return (
+        {opened && (
+          <BottomSheet
+            open
+            onClose={() => {
+              if (!busy) setOpenId(null);
+            }}
+            title={opened.name}
+            subhead={`${opened.service}, joined ${opened.joined_text}`}
+          >
+            <div className="space-y-2">
+              {problem && (
+                <p role="alert" className="text-sm text-app-error">
+                  {problem}
+                </p>
+              )}
+              <PrimaryButton onClick={() => void call(opened)} loading={busy}>
+                Call {opened.name} now
+              </PrimaryButton>
+              <div className="flex flex-wrap gap-2">
+                {opened.number < line.people.length && (
                   <button
-                    key={minutes ?? "auto"}
                     type="button"
-                    aria-pressed={on}
                     disabled={busy}
-                    onClick={() => {
-                      if (!on) void setWait(minutes);
-                    }}
-                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm ${on ? "border-app-business bg-app-business-bg font-semibold text-app-business" : "border-app-border-strong bg-app-surface text-app-text-strong hover:bg-app-hover"}`}
+                    onClick={() => void skip(opened)}
+                    className={SECOND}
                   >
-                    {on && <Check className="h-3.5 w-3.5" aria-hidden />}
-                    {minutes === null ? "Work it out" : `${minutes} min`}
+                    Skip
                   </button>
-                );
-              })}
-            </div>
-          </div>
-        </Card>
-        <Card>
-          <div className="flex items-center gap-3 p-4">
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-semibold text-app-text">
-                {line.open ? "Line is open" : "Line is closed for today"}
-              </p>
-              <p className="text-xs text-app-text-secondary">
-                {line.open
-                  ? "You can add people who come in"
-                  : "Nobody new can join. Whoever waits keeps their place."}
-              </p>
-            </div>
-            <Toggle
-              on={line.open}
-              label="Line is open"
-              disabled={busy}
-              onChange={(next) => void (next ? open() : close())}
-            />
-          </div>
-        </Card>
-        {line.open && (
-          <Card>
-            <button
-              type="button"
-              disabled={busy || !line.services.length}
-              onClick={() => {
-                setProblem(null);
-                setAdding(true);
-              }}
-              className="flex w-full items-center gap-3 p-4 text-left hover:bg-app-hover disabled:opacity-60"
-            >
-              <IconDisc icon={Plus} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold text-app-text">
-                  Add someone at the door
-                </span>
-                <span className="block text-xs text-app-text-secondary">
-                  {line.services.length
-                    ? "Just a first name"
-                    : "First switch on a service that is done here, for one customer at a time"}
-                </span>
-              </span>
-            </button>
-          </Card>
-        )}
-        {problem && !calling && !adding && !opened && (
-          <p role="alert" className="text-sm text-app-error">
-            {problem}
-          </p>
-        )}
-      </div>
-      {adding && (
-        <AddSheet
-          line={line}
-          busy={busy}
-          problem={problem}
-          onClose={() => setAdding(false)}
-          onAdd={async (name, service) => {
-            const added = await run(
-              () =>
-                api.scheduling.addToWalkInLine(
-                  {
-                    name,
-                    event_type_id: service,
-                    location_id: line.place.id,
-                  },
-                  owner,
-                ),
-              { done: `${name} is in line.` },
-            );
-            if (added) setAdding(false);
-          }}
-        />
-      )}
-      {opened && (
-        <BottomSheet
-          open
-          onClose={() => {
-            if (!busy) setOpenId(null);
-          }}
-          title={opened.name}
-          subhead={`${opened.service}, joined ${opened.joined_text}`}
-        >
-          <div className="space-y-2">
-            {problem && (
-              <p role="alert" className="text-sm text-app-error">
-                {problem}
-              </p>
-            )}
-            <PrimaryButton onClick={() => void call(opened)} loading={busy}>
-              Call {opened.name} now
-            </PrimaryButton>
-            <div className="flex flex-wrap gap-2">
-              {opened.number < line.people.length && (
+                )}
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void skip(opened)}
+                  onClick={() => void remove(opened)}
                   className={SECOND}
                 >
-                  Skip
+                  Take off the line
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void remove(opened)}
-                className={SECOND}
-              >
-                Take off the line
-              </button>
+              </div>
             </div>
-          </div>
-        </BottomSheet>
+          </BottomSheet>
+        )}
+      </div>
+      {next && (
+        <Dock className="lg:hidden">
+          {next}
+          {first && line.open && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void close()}
+              className={SECOND}
+            >
+              Close the line
+            </button>
+          )}
+        </Dock>
       )}
-    </div>
+    </>
   );
 }
 

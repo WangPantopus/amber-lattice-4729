@@ -14,6 +14,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { readByIds } = require('../businessMoney/shared');
+const { minutesText } = require('../deals/words');
 const availabilityService = require('./availabilityService');
 const bookingService = require('./bookingService');
 const { whereOf } = require('./bookingPlace');
@@ -144,7 +145,7 @@ async function readLine(businessId, { locationId = null } = {}) {
   const people = await waitingAt(shop);
   const setByShop = Number.isInteger(shop.settings.wait_min);
   const [minutes, served] = await Promise.all([setByShop ? shop.settings.wait_min : guessWait(shop, people), servedNow(shop)]);
-  const waitText = minutes === null ? 'no time left today' : minutes ? `about ${minutes} min` : 'no wait';
+  const waitText = minutes === null ? 'no time left today' : minutes ? `about ${minutesText(minutes)}` : 'no wait';
   const names = new Map(shop.services.map((service) => [service.id, service.name]));
   const now = DateTime.now().setZone(shop.zone);
   return {
