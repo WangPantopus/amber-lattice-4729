@@ -30,6 +30,7 @@ const again = require('./again');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
+const accessNote = require('./accessNote');
 const asks = require('./asks');
 const paidRoutes = require('./paidRoutes');
 const pilot = require('./pilot');
@@ -116,7 +117,7 @@ async function transition(booking, from, given, also = (q) => q) {
   const marks = given.proposal === undefined ? {} : money.marksOf(booking);
   const { fields, still, wrote } = require('./tries').fenced(booking.id, Object.keys(marks).length ? { ...given, proposal: { ...marks, ...given.proposal } } : given);
   const guard = given.proposal === undefined || marks.letting_go ? also : (q) => also(q).is('proposal->letting_go', null);
-  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...fields, updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
+  const { data, error } = await still(guard(supabaseAdmin.from('CrewDayBooking').update({ ...accessNote.withSealed(fields, booking.id), updated_at: nowIso() }).eq('id', booking.id).in('status', from)))
     .select('*').maybeSingle();
   if (error) {
     // A home that is reserved and picked a new date, on a day that mixes lengths (./lengths.js).
@@ -753,7 +754,7 @@ async function forgetHousehold(userId) {
       if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
     }
     const { error: cleared } = await supabaseAdmin.from('CrewDayBooking').update({ home_id: null, address_line: null, address_city: null, address_state: null, address_zip: null,
-      address_key: null, latitude: null, longitude: null, access_note: null, request_note: null, request_photo_paths: [], updated_at: nowIso() })
+      address_key: null, latitude: null, longitude: null, ...accessNote.NONE, request_note: null, request_photo_paths: [], updated_at: nowIso() })
       .eq('id', booking.id).in('status', rules.ENDED);
     if (cleared) throw store.unavailable('forget_address', cleared);
     /* eslint-enable no-await-in-loop */
