@@ -432,6 +432,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   // The helper sees only the area until the agreed time (services/deals/spend/taskBooking.js).
   delete safe.address_from;
   if (taskAddress.isHeldBack(gig, viewerId)) taskAddress.holdBack(safe);
+  // Whoever took the task doesn't read that the poster had somebody else in mind for it.
+  if (viewerId && String(gig.accepted_by) === String(viewerId) && String(gig.preferred_helper_id) !== String(viewerId)) delete safe.preferred_helper_id;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
