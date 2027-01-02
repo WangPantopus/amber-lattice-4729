@@ -66,6 +66,22 @@ const createSavedSearchSchema = Joi.object({
   notify: searchSettings.notify.optional(),
 }).with('previous', ['radius_miles', 'notify']);
 
+// Several kinds of work at once, or [null] for any task: one saved search each. `previous` is each one as it was reviewed.
+const severalSchema = Joi.object({
+  categories: Joi.array().items(Joi.string().trim().min(1).max(100)).min(1).max(8)
+    .allow(null).required(),
+  ...searchSettings,
+  previous: Joi.array().max(8).items(Joi.object({
+    id: Joi.string().uuid().required(),
+    version: Joi.string().pattern(REVIEW_VERSION).required(),
+    category: Joi.string().max(100).allow(null).required(),
+    latitude: searchSettings.latitude,
+    longitude: searchSettings.longitude,
+    radius_miles: searchSettings.radius_miles,
+    notify: searchSettings.notify,
+  })),
+});
+
 const updateSavedSearchSchema = Joi.object({
   name: Joi.string().max(120).allow('', null),
   notify: Joi.boolean(),
@@ -251,6 +267,50 @@ router.post('/saved-searches', verifyToken, validate(createSavedSearchSchema, {
   } catch (err) {
     logger.error('Create saved search failed', { error: err.message, userId });
     res.status(500).json({ error: 'Failed to save search' });
+  }
+});
+
+/**
+ * POST /api/gigs/saved-searches/several
+ * Up to eight kinds of work, or any task (`categories` null), with one area, distance and alert setting: all are saved or
+ * none. Without `previous` nothing is written: the answer is each kind as it is saved now (null: not yet), with the
+ * version a later save has to name. A kind that is paused starts again only when it was reviewed as paused.
+ */
+router.post('/saved-searches/several', verifyToken, validate(severalSchema, { hide: ['latitude', 'longitude', 'previous'] }), async (req, res) => {
+  const userId = req.user.id;
+  const gone = () => res.status(503).json({ error: 'Could not confirm your alerts. Look at them before you try again.' });
+  try {
+    const { categories, previous, ...settings } = req.body;
+    const kinds = categories ? categories.map((kind) => canonicalGigCategory(kind)) : [null];
+    if (new Set(kinds).size !== kinds.length) return res.status(400).json({ error: 'Choose each kind of work once.' });
+    for (const category of kinds) {
+      const refusal = await saveRefusal(userId, { category });
+      if (refusal) return res.status(refusal.status).json(refusal.body);
+    }
+    const before = new Map((previous || []).map(({ category, ...one }) => [canonicalGigCategory(category) || null, one]));
+    const choices = kinds.map((category) => {
+      const was = before.get(category);
+      return was ? { category, previous: was, resume: settings.notify && !was.notify } : { category };
+    });
+    const { data, error } = await supabaseAdmin.rpc('save_gig_searches', {
+      p_user_id: userId, p_filters: settings, p_choices: choices, p_apply: Boolean(previous),
+    });
+    if (error?.code === 'PT409' && error.message === 'TASK_SEARCH_LIMIT') {
+      return res.status(409).json({ code: 'TASK_SEARCH_LIMIT', error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches` });
+    }
+    if (error?.code === 'PT409' || error?.code === 'PT404' || error?.code === '23505') return changed(res);
+    if (error?.code === 'PT400') return res.status(400).json({ error: 'Check your search settings.' });
+    if (error || !Array.isArray(data) || data.length !== kinds.length) return gone();
+    const searches = data.map((one) => (one.id ? one : null));
+    if (searches.some((one) => one && one.user_id !== userId)) return gone();
+    // An old name can carry a restriction even where the kind doesn't.
+    const blocked = searches.map((one) => one && directoryMessage(one)).find(Boolean);
+    if (blocked && !previous) return res.status(422).json({ code: 'DIRECTORY_ONLY', error: blocked });
+    if (previous && searches.some((one) => !one || !sameSettings(one, settings))) return changed(res);
+    return res.json({ searches });
+  } catch (err) {
+    logger.error('Save several searches failed', { error: err.message, userId });
+    return gone();
   }
 });
 

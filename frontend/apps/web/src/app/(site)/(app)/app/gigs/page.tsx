@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { FindWorkLink } from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
@@ -688,6 +689,7 @@ export default function GigsBrowsePage() {
                         findPlace={findChosenArea}
                       />
                     )}
+                    <Link href="/app/gigs/alerts" className="inline-flex min-h-8 shrink-0 items-center text-xs font-semibold text-primary-600 hover:underline" data-testid="gigs.alerts">Task alerts</Link>
                   </div>
                 )}
 
