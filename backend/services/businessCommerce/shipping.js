@@ -86,8 +86,8 @@ function stands(stored) {
   return now.enabled === true && !now.wrong.length && !now.unset.length && fulfillmentPrice.waysOf(stored).shipping !== null;
 }
 
-/** What the shop's team sees and can change. */
-async function teamView(businessUserId, stored) {
+/** What the shop's team sees and can change. `items`: how many of those people can order it ships (orderableItems.shipped); `mayChoose`: whether this person may choose them. */
+async function teamView(businessUserId, stored, { items = null, mayChoose = false } = {}) {
   const { unset, wrong, ...now } = resolve(stored);
   const state = await homeState(businessUserId);
   const cannot = cannotTurnOn(state);
@@ -98,8 +98,9 @@ async function teamView(businessUserId, stored) {
     : cannot ? 'Shipping is on, but customers can’t get it right now. '
       + (stillMissing().length ? 'Pantopus has to set something up again; there’s nothing you need to do.' : 'Add your shop’s state in Locations & Hours: you ship within it.')
       : stands(stored) ? 'Shipping is on. It starts when you take orders.' : 'Shipping is on, but customers can’t get it: something below isn’t right.';
+  const nothing = ships && items && !items.shipped ? 'Shipping is on, but you haven’t chosen any item that you ship.' : null;
   // `unset`: never saved, numbers to start with. `wrong`: not right as saved.
-  return { ...now, enabled: on, state, unset, wrong, ships, can_turn_on: cannot === null, why_not: on ? waits : cannot };
+  return { ...now, enabled: on, state, ...(items ? { items } : {}), can_choose_items: mayChoose, unset, wrong, ships, can_turn_on: cannot === null, why_not: on ? waits || nothing : cannot };
 }
 
 /** What's wrong with a change, or true: settings.CHECKS asks it as it asks each of its own. Throws with the key it is about. */
@@ -132,4 +133,4 @@ async function mayStand(businessUserId, stored, change) {
   if (open) throw invalid(open, `Choose ${names[open]} first.`);
 }
 
-module.exports = { resolve, check, moneyKey, merged, mayStand, homeState, teamView };
+module.exports = { stands, resolve, check, moneyKey, merged, mayStand, homeState, teamView };

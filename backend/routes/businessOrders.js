@@ -82,6 +82,7 @@ const { dueOf } = require('../services/businessCommerce/orderTender');
 const orderHelp = require('../services/businessCommerce/orderHelp');
 const shipping = require('../services/businessCommerce/shipping');
 const deliverySteps = require('../services/businessCommerce/deliverySteps');
+const shippingSteps = require('../services/businessCommerce/shippingSteps');
 const deliveryProof = require('../services/businessCommerce/deliveryProof');
 const deliverySeal = require('../services/businessCommerce/deliverySeal');
 const orderAddress = require('../services/businessCommerce/orderAddress');
@@ -339,23 +340,26 @@ atTheCounter('counter-payment', (order, body, by) => orders.counterPayment(order
 
 // ── An order the shop brings (services/businessCommerce/deliverySteps.js) ──
 // A step that comes too late carries the order as it stands, so the screen shows what a colleague did.
-businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, verifyToken, financialWriteLimiter, async (req, res) => {
+const stepRoute = (act) => async (req, res) => {
   try {
     if (!(await actingFor(req, res, 'orders.manage'))) return;
     const order = await teamOrder(req, res);
     if (!order) return;
     const view = async (one) => orders.viewForBusiness(one, await permsOf(req), await giftView(req));
     try {
-      res.json({ order: await view(await deliverySteps.move(order, req.body || {}, { actorId: req.user.id })) });
+      res.json({ order: await view(await act(order, req.body || {}, { actorId: req.user.id })) });
     } catch (err) {
-      if (!['DELIVERY_MOVED_ON', 'ORDER_ALREADY_CLOSED'].includes(err.code)) throw err;
+      if (!['DELIVERY_MOVED_ON', 'SHIPPING_MOVED_ON', 'ORDER_ALREADY_CLOSED'].includes(err.code)) throw err;
       const now = await orders.readOrder(order.id).then((one) => (one ? view(one) : null)).catch(() => null);
       res.status(err.statusCode).json({ error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}), ...(now ? { order: now } : {}) });
     }
   } catch (err) {
     sendError(res, err, 'Order delivery error');
   }
-});
+};
+businessRouter.post('/:businessId/orders/:orderId/delivery', privateAnswer, verifyToken, financialWriteLimiter, stepRoute(deliverySteps.move));
+// One the shop ships: { step: ship | number | said | back | lost, seen, carrier?, number?, why? } (services/businessCommerce/shippingSteps.js).
+businessRouter.post('/:businessId/orders/:orderId/shipping', privateAnswer, verifyToken, financialWriteLimiter, stepRoute(shippingSteps.move));
 
 // The photo of a delivery left at the door (services/businessCommerce/deliveryProof.js): kept while it is on its way, then said with the step "done".
 const proofUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 8 } }).single('photo');
@@ -504,6 +508,13 @@ async function ownDelivery(req, stored) {
   return delivery.teamView(businessId, stored, { items, mayChoose });
 }
 
+/** And its shipping. */
+async function ownShipping(req, stored) {
+  const { businessId } = req.params;
+  const [items, mayChoose] = await Promise.all([orderableItems.shipped(businessId), has(req, 'catalog.edit')]);
+  return shipping.teamView(businessId, stored, { items, mayChoose });
+}
+
 businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken, async (req, res) => {
   try {
     if (!(await actingFor(req, res, ['orders.manage', 'catalog.edit']))) return;
@@ -513,7 +524,7 @@ businessRouter.get('/:businessId/commerce-settings', privateAnswer, verifyToken,
       // Its own delivery. The settings open without it.
       ownDelivery(req, read.profile?.commerce_settings)
         .catch((err) => { logger.warn('Delivery settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
-      shipping.teamView(req.params.businessId, read.profile?.commerce_settings)
+      ownShipping(req, read.profile?.commerce_settings)
         .catch((err) => { logger.warn('Shipping settings not read', { businessId: req.params.businessId, error: err.message }); return null; }),
       // What its gift cards still hold, read before card orders are turned off. The settings open without it.
       perms.settings.manage ? giftCards.openNote(req.params.businessId, { amount: Boolean(perms.settings.money) })
@@ -539,7 +550,7 @@ businessRouter.patch('/:businessId/commerce-settings', privateAnswer, verifyToke
     }
     const view = await orderableItems.withCounts(req.params.businessId, settingsOf.teamView(saved.settings, { payoutReady: saved.payoutReady, perms: perms.settings }));
     res.json({ commerce_settings: { ...view, ...(req.body.delivery === undefined ? {} : { delivery: await ownDelivery(req, saved.stored) }),
-      ...(req.body.shipping === undefined ? {} : { shipping: await shipping.teamView(req.params.businessId, saved.stored) }) } });
+      ...(req.body.shipping === undefined ? {} : { shipping: await ownShipping(req, saved.stored) }) } });
   } catch (err) {
     sendError(res, err, 'Commerce settings update error');
   }
@@ -582,24 +593,40 @@ businessRouter.post('/:businessId/catalog/items/orderable', privateAnswer, verif
   }
 });
 
-// Which items the shop brings itself: `add` from now on, `remove` not any more. It says nothing of whether the shop delivers at all.
-businessRouter.post('/:businessId/catalog/items/brought', privateAnswer, verifyToken, async (req, res) => {
+// Which items the shop brings itself, and which it ships: `add` from now on, `remove` not any more. It says nothing of whether the shop does either at all.
+for (const [key, way, words] of [['brought', undefined, 'bring'], ['shipped', orderableItems.SHIPPING, 'ship']]) {
+  businessRouter.post(`/:businessId/catalog/items/${key}`, privateAnswer, verifyToken, async (req, res) => {
+    try {
+      if (!(await actingFor(req, res, 'catalog.edit'))) return;
+      const { businessId } = req.params;
+      const [add, remove] = ['add', 'remove'].map((one) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[one]));
+      if (add.error || remove.error || !(add.value.length + remove.value.length)) {
+        return res.status(400).json({ error: `Choose the items you ${words}.`, code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
+      }
+      if (add.value.some((id) => remove.value.includes(id))) return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: 'add' });
+      const updated = await orderableItems.setBrought(businessId, add.value, true, way) + await orderableItems.setBrought(businessId, remove.value, false, way);
+      if (updated) {
+        await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
+          targetId: null, metadata: { count: updated, changes: { [key]: true } } }).catch(() => null);
+      }
+      res.json({ updated, items: await orderableItems[key](businessId) });
+    } catch (err) {
+      sendError(res, err, 'Brought items error');
+    }
+  });
+}
+
+// What one of a big item costs to ship besides the shop's fee: { big_item_cents } or null. It decides what somebody is charged, so finance.manage too.
+businessRouter.patch('/:businessId/catalog/items/:itemId/big-item', privateAnswer, verifyToken, async (req, res) => {
   try {
-    if (!(await actingFor(req, res, 'catalog.edit'))) return;
-    const { businessId } = req.params;
-    const [add, remove] = ['add', 'remove'].map((key) => catalogItems.itemIds.min(0).default([]).validate(req.body?.[key]));
-    if (add.error || remove.error || !(add.value.length + remove.value.length)) {
-      return res.status(400).json({ error: 'Choose the items you bring.', code: 'VALIDATION', field: add.error ? 'add' : 'remove' });
-    }
-    if (add.value.some((id) => remove.value.includes(id))) return res.status(400).json({ error: 'Choose each item once.', code: 'VALIDATION', field: 'add' });
-    const updated = await orderableItems.setBrought(businessId, add.value, true) + await orderableItems.setBrought(businessId, remove.value, false);
-    if (updated) {
-      await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'bulk_update_catalog', targetType: 'BusinessCatalogItem',
-        targetId: null, metadata: { count: updated, changes: { brought: true } } }).catch(() => null);
-    }
-    res.json({ updated, items: await orderableItems.brought(businessId) });
+    if (!(await actingFor(req, res, 'catalog.edit')) || !(await actingFor(req, res, 'finance.manage'))) return;
+    const cents = req.body?.big_item_cents ?? null;
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.itemId) || !(await orderableItems.setBigItem(req.params.businessId, req.params.itemId, cents))) return res.status(404).json(NOT_FOUND);
+    await audit({ businessUserId: req.params.businessId, actorUserId: req.user.id, action: 'update_catalog_item', targetType: 'BusinessCatalogItem', targetId: req.params.itemId,
+      metadata: { changes: { big_item_cents: cents } } }).catch(() => null);
+    res.json({ big_item_cents: cents });
   } catch (err) {
-    sendError(res, err, 'Brought items error');
+    sendError(res, err, 'Big item error');
   }
 });
 
@@ -785,6 +812,18 @@ buyerRouter.put('/:orderId/address', knownViewer, tokenLimiter, ownAddress(async
   await deliverySteps.changeAddress(order, req.body || {});
   return orderAddress.forBuyer(order.id, { mine: true });
 }));
+
+// "It arrived", of a parcel: whoever ordered it, signed in or with the proof their email got. The link alone never says it, as the shop's payout starts to count.
+buyerRouter.post('/:orderId/arrived', knownViewer, tokenLimiter, async (req, res) => {
+  try {
+    const order = await buyerOrder(req, res);
+    if (!order) return;
+    if (!req.user && !guestProof.proven(order, proofOf(req))) throw guestProof.needed();
+    res.json(await buyerAnswer(req, await shippingSteps.arrived(order, req.user ? { how: 'buyer', actorId: req.user.id } : { how: 'guest' })));
+  } catch (err) {
+    sendError(res, err, 'Order arrived error');
+  }
+});
 
 // "I'm here", at the car (services/businessCommerce/carSide.js): the proven buyer's, as the pickup code is. Taken back when tapped too early.
 const hereRoute = (act) => [knownViewer, tokenLimiter, async (req, res) => {
