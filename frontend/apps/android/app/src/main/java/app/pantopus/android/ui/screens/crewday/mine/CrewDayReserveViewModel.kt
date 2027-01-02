@@ -18,6 +18,7 @@ import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.reservationTry
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardAsk
 import app.pantopus.android.ui.screens.crewday.visit.CrewDayCardResult
@@ -126,8 +127,42 @@ class CrewDayReserveViewModel
         private suspend fun lookedUp(page: CrewDayReservationDto): CrewDayReservationDto {
             val note = notes.of(place(page.homeId))
             if (note != null && !notes.isUnderWay(note)) return settled(page.homeId, note) ?: page
-            _unsure.value = note != null && busy.value != YES
+            _unsure.value = (note != null && busy.value != YES) || lost?.let { it.homeId == page.homeId } == true
             return page
+        }
+
+        /** A yes without a number that got no answer: its home, and the reservation that stood there before it. */
+        private class Lost(
+            val homeId: String?,
+            val before: CrewDayMyReservationDto?,
+        )
+
+        private var lost: Lost? = null
+
+        /** Without a number only what stands on the page by now is an answer. One home has one reservation: another yes makes no second. */
+        private suspend fun lookFor(was: Lost) {
+            when (val answer = repository.reservation(id, was.homeId)) {
+                is NetworkResult.Success -> {
+                    lost = null
+                    _unsure.value = false
+                    val mine = answer.data.mine
+                    if (mine != null && mine != was.before && mine.status != RESERVATION_ENDED) {
+                        over()
+                    } else {
+                        backToChoosing()
+                        say("We don't see it here. Look at your request before you try again.")
+                    }
+                    show(answer.data)
+                }
+                is NetworkResult.Failure -> {
+                    say(UNSURE)
+                    // Not this person's any more: the page closes as with every other read.
+                    if (CrewDayUiState.Error(answer.error).closed) {
+                        working(null)
+                        refresh()
+                    }
+                }
+            }
         }
 
         /** Asking closes a yes that never arrived. No card is charged or held by any of it. Null: no answer to that either. */
@@ -156,6 +191,11 @@ class CrewDayReserveViewModel
             working(CHECK)
             viewModelScope.launch {
                 val note = notes.of(place(home))
+                val was = lost?.takeIf { note == null && it.homeId == home }
+                if (was != null) {
+                    lookFor(was)
+                    return@launch working(null)
+                }
                 // Asked about while it is still on its way, its number would be closed under it.
                 val open = note != null && notes.isUnderWay(note)
                 if (open) say(UNSURE)
@@ -391,8 +431,14 @@ class CrewDayReserveViewModel
         }
 
         private suspend fun notReserved(error: NetworkError) {
-            val answered = error.code.let { it != null && it < SERVER_FAULT }
-            if (!answered) return say("We don't know whether that worked. Look at your request before you try again.")
+            if (error.leavesOpen) {
+                val page = state.value.loaded
+                val was = Lost(page?.homeId, page?.mine)
+                lost = was
+                _unsure.value = true
+                _agreed.value = false
+                return lookFor(was)
+            }
             when (error.crewDayCode) {
                 "CHANGED" -> freshWords("A price or a day just changed. Read it again before you reserve.")
                 else -> {
@@ -452,8 +498,15 @@ class CrewDayReserveViewModel
         fun leave() {
             if (_unsure.value) return say(UNSURE)
             step(LEAVE) {
+                val home = state.value.loaded?.mine?.homeId
+                val answer = repository.leaveReservation(id, home)
+                val error = (answer as? NetworkResult.Failure)?.error
+                // It may have arrived with only its answer lost: the page says so then, and only one that still stands is a fault.
+                val mayBeOut = error != null && (error.leavesOpen || error.crewDayCode == "NO_RESERVATION")
+                val now = if (mayBeOut) repository.reservation(id, home) as? NetworkResult.Success else null
+                val left = now?.takeIf { (it.data.mine?.status ?: RESERVATION_ENDED) == RESERVATION_ENDED }
                 // The same yes sent after this would be a new reservation: none may be left waiting.
-                repository.leaveReservation(id, state.value.loaded?.mine?.homeId).also { if (it is NetworkResult.Success) over() }
+                (left ?: answer).also { if (it is NetworkResult.Success) over() }
             }
         }
 
@@ -472,11 +525,16 @@ class CrewDayReserveViewModel
             private const val SETUP = "crewDay.reserve.setup"
             private val FORM_REFUSED = setOf("WALLET_NOT_HERE", "WALLET_FORM_OLD")
             private const val CARD_SAVED = "crewDay.reserve.cardSaved"
-            private const val SERVER_FAULT = 500
             private const val DONE = "done"
-            private const val UNSURE = "We don't know yet whether that worked. Nothing is done twice. Check again in a moment."
+            private const val UNSURE = "We don't know yet whether that worked. Check again in a moment."
         }
     }
+
+private val NO_ANSWER = setOf(408, 429)
+private val REFUSED = 400..499
+
+/** Nobody knows whether it arrived: no answer at all, a server fault, or one that only says to wait. */
+private val NetworkError.leavesOpen: Boolean get() = code.let { it == null || it !in REFUSED || it in NO_ANSWER }
 
 private fun CrewDayReserveOfferDto.pick(): CrewDayPick =
     CrewDayPick(offerId, (options.firstOrNull { it.suggested } ?: options.singleOrNull())?.optionId.orEmpty())

@@ -59,6 +59,19 @@ internal const val RESERVATION_ENDED = "ended"
 /** It can still be left: no visit came of it yet. */
 internal val CrewDayReservationLineDto.waits: Boolean get() = status == OPEN || status == ASSIGNED
 
+internal val CrewDayMyReservationDto.waits: Boolean get() = status == OPEN || status == ASSIGNED
+
+private const val NOTHING_HELD = "Reserving doesn't hold or charge anything yet."
+
+/** Certain only until a crew said yes, for a visit can have its hold by then, and not while a yes is out that nobody answered. */
+@Composable
+private fun nothingHeld(viewModel: CrewDayReserveViewModel): Boolean {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val unsure by viewModel.unsure.collectAsStateWithLifecycle()
+    val mine = state.loaded?.mine
+    return !unsure && (mine == null || mine.waits || mine.status == RESERVATION_ENDED)
+}
+
 /** A crew is checking it. */
 internal val CrewDayReservationLineDto.checked: Boolean get() = status == ASSIGNED
 
@@ -89,7 +102,8 @@ fun CrewDayReserveScreen(
             if (done.key == CrewDayReserveViewModel.LEAVE) onBack()
         }
     }
-    val mine = state.loaded?.mine?.takeUnless { changing || it.status == RESERVATION_ENDED }
+    // One that became a visit meanwhile is shown as that: there is nothing left to change.
+    val mine = state.loaded?.mine?.takeUnless { (changing && it.waits) || it.status == RESERVATION_ENDED }
     val sending = busy == CrewDayReserveViewModel.YES
     val back: () -> Unit =
         when {
@@ -146,7 +160,7 @@ private fun Choosing(
     val may = page.can.reserve || page.mine?.can?.change == true
     Column(modifier = Modifier.fillMaxSize()) {
         CrewDayColumn(modifier = Modifier.weight(1f)) {
-            Text("Nothing is held now, and nothing is charged.", style = smallBold, color = PantopusColors.appText)
+            if (nothingHeld(viewModel)) Text(NOTHING_HELD, style = smallBold, color = PantopusColors.appText)
             // While a reservation is changed it stays with its home.
             if (page.mine?.can?.change != true) WhichHome(page, viewModel)
             if (!may) {
@@ -297,7 +311,7 @@ private fun ReadAndAgree(
         key(words.version) {
             CrewDayColumn(modifier = Modifier.weight(1f)) {
                 val days = words.alternatives.size
-                Text("Nothing is held now, and nothing is charged.", style = smallBold, color = PantopusColors.appText)
+                if (nothingHeld(viewModel)) Text(NOTHING_HELD, style = smallBold, color = PantopusColors.appText)
                 Text(
                     listOfNotNull(
                         if (days > 1) {
@@ -326,7 +340,8 @@ private fun ReadAndAgree(
                 }
                 CrewDayCard(title = "Your card") {
                     val which = if (changing) "The one you saved stays." else "We save it now."
-                    CrewDayQuiet("$which Nothing is held until 24 to 48 hours before your visit.")
+                    val held = if (nothingHeld(viewModel)) " Nothing is held until 24 to 48 hours before your visit." else ""
+                    CrewDayQuiet("$which$held")
                     if (changing) {
                         CrewDayButton(
                             "Use another card",
@@ -432,9 +447,7 @@ private fun Mine(
             CrewDayHeading("What you agreed to")
             mine.alternatives.forEach { day -> key(day.offerId) { AgreedDay(day) { WordsAgreedTo(day.consentText) } } }
         }
-        mine.card?.let { card ->
-            CrewDayQuiet("Card: ${card.label}." + if (mine.status == OPEN || mine.status == ASSIGNED) " Nothing is held yet." else "")
-        }
+        mine.card?.let { card -> CrewDayQuiet("Card: ${card.label}.") }
         if (mine.can.change) {
             CrewDayButton(
                 if (mine.can.renew) "Keep or change my reservation" else "Change my reservation",
