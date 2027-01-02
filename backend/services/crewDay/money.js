@@ -982,8 +982,9 @@ async function writeOn(bookingId, change) {
   }
   throw store.unavailable('visit_write', new Error('it kept changing'));
 }
-/** Its bank doesn't give these back: from here on they count as paid toward the price (./again.js, dueNow). */
-const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal: again.withPay(now, { stays: [...new Set([...(again.payOf(now)?.stays || []), ...bills])] }) }));
+/** Its bank doesn't give these back: from here on they count as paid toward the price (./again.js, dueNow). The decision to give them back comes off in the same write, so no later turn begins anew. */
+const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal: again.withPay(now, { stays: [...new Set([...(again.payOf(now)?.stays || []), ...bills])],
+  gives_back: (again.payOf(now)?.gives_back || []).filter((bill) => !bills.includes(bill)) }) }));
 /** What came back of one paid extra of a visit that isn't paid, whoever gave it back: it counts for so much less, and once all of it is back the visit names it no longer. What is due has changed, so its home is asked anew. */
 async function extraCameBack(booking, payment) {
   const bill = payment.metadata.invoice_id;
