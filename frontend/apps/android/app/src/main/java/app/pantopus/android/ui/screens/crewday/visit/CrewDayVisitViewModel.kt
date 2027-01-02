@@ -510,14 +510,14 @@ class CrewDayVisitViewModel
             if (busy.value != null || _payNote.value != null) return
             clearProblem()
             working(key)
-            goesOut(by = tap.takeIf { !numbered })
+            goesOut(by = tap.takeIf { !numbered && it in setOf(CrewDayPayTap.Pay, CrewDayPayTap.Card) })
             viewModelScope.launch {
                 val note = noted(tap, numbered = numbered) ?: return@launch
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
 
-        /** Which tap that was, where it went out without a number: a "Pay", or another card for a payment that failed. */
+        /** Which tap that was, where it went out without a number: a "Pay", or another card for a payment that failed. Null for any other. */
         private var sentAs: CrewDayPayTap? = null
 
         /** A step goes to the server whose answer may ask the bank. */
