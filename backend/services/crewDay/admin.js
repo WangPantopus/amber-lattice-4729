@@ -109,7 +109,7 @@ async function households(rows) {
 function visit(b, day, person) {
   const bankWait = debits.pausesCard(b);
   return {
-    id: b.id, crew_day_id: b.crew_day_id, day_title: day.title, who: person ? { name: person.name, email: person.email, account: true } : { name: b.contact_name, email: b.contact_email, account: false },
+    id: b.id, crew_day_id: b.crew_day_id, day_title: day.title, who: person ? { name: person.name, email: person.email, account: true } : { name: b.household_cleared_at ? 'A deleted account' : b.contact_name, email: b.contact_email, account: false },
     address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
     state: words.crewHome(b, day, { staff: true }), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: bankWait ? null : b.charge_due_at,

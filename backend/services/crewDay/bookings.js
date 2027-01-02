@@ -752,29 +752,14 @@ async function leave(bookingId, who) {
   return left;
 }
 
-/**
- * An account is being deleted: its visits the crew hasn't started end free, and nothing of where it lives stays on any of
- * them. (An account with a payment can't be deleted, so a started or finished visit never gets here.)
- */
-async function forgetHousehold(userId) {
-  // First, so that no place that gets free here goes to a reservation of the same person.
-  await require('./reservations').forgetPerson(userId);
-  const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('household_user_id', userId);
-  if (error) throw store.unavailable('forget_household', error);
-  for (const booking of rows || []) {
-    /* eslint-disable no-await-in-loop -- a person's few visits */
-    if (rules.LEAVABLE.includes(booking.status) && !booking.started_at) {
-      const day = await store.getDay(booking.crew_day_id);
-      const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: userId, guard: (q) => q.is('started_at', null) });
-      if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
-    }
-    const { error: cleared } = await supabaseAdmin.from('CrewDayBooking').update({ home_id: null, address_line: null, address_city: null, address_state: null, address_zip: null,
-      address_key: null, latitude: null, longitude: null, access_note: null, request_note: null, request_photo_paths: [], updated_at: nowIso() })
-      .eq('id', booking.id).in('status', rules.ENDED);
-    if (cleared) throw store.unavailable('forget_address', cleared);
-    /* eslint-enable no-await-in-loop */
-  }
+/** A visit that hasn't begun ends because its account is being deleted (./forget.js): as if the household had left, and the crew hears of it. */
+async function leaveFor(userId, booking) {
+  const day = await store.getDay(booking.crew_day_id);
+  const left = await end(day, booking, { by: 'household', reason: 'household', actorUserId: userId, guard: (q) => q.is('started_at', null) });
+  if (booking.status !== 'question') await notices.homeLeft(day, left, rules.COMMITTED.includes(booking.status)).catch(() => {});
 }
+/** An account is being deleted: nothing of the person stays here (./forget.js). */
+const forgetHousehold = (userId) => require('./forget').person(userId);
 
 /** POST /bookings/:id/release { note }: the crew lets a reserved home go, at no charge. */
 async function release(bookingId, userId, body = {}) {
@@ -927,6 +912,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
+  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, leaveFor, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

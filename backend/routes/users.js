@@ -6607,6 +6607,16 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
+    // Street visits they reserved. One that isn't settled, or that can't be cleared now, ends the deletion.
+    const visitsStop = (err) => {
+      logger.warn('Account deletion refused: street visits could not be cleared', { userId, errorCode: err.code, status: err.status });
+      const still = err.ended ? ' Your account is still here, but your upcoming street visits were canceled.' : '';
+      if (err.status === 409) return res.status(409).json({ error: `${err.message}${still}`, code: err.code });
+      return res.status(503).json({ ...ACCOUNT_DELETE_UNAVAILABLE_REPLY, error: `${ACCOUNT_DELETE_UNAVAILABLE_REPLY.error}${still}` });
+    };
+    // Looked at before anything ends: nobody loses a membership for an account that has to stay.
+    try { await require('../services/crewDay/forget').settled(userId); } catch (err) { return visitsStop(err); }
+
     // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
     // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
     // Whatever stops it later, the answer also says which have ended.
@@ -6623,8 +6633,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(err.status).json(err.reply);
     }
 
-    // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
-    await require('../services/crewDay/bookings').forgetHousehold(userId);
+    // The crew hears of the visits, and whatever the person gave for them goes before the account does. What stops the deletion later says that too.
+    try {
+      const canceled = await require('../services/crewDay/bookings').forgetHousehold(userId);
+      if (canceled) ended.push('Your upcoming street visits were canceled.');
+    } catch (err) { return visitsStop(err); }
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
@@ -6872,6 +6885,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const authNotify = require('../services/authNotifyService');
     const lastRecipient = await authNotify.loadRecipient(userId);
 
+    // The calendars they connected for a crew go with the account, and their keys with them: asked while those are still there, told to the other side once the account is gone.
+    const calendarsEnd = await require('../services/crewDay/calendars').goodbye(userId).catch((err) => { logger.warn('Account deletion: connected calendars not read', { userId, error: err.message }); return async () => {}; });
+
     // ── 4. Delete User row ───────────────────────────────────────
     // This triggers ON DELETE CASCADE for ~70+ tables (Posts, Gigs,
     // Wallet, Listings, Notifications, Chat participants, etc.)
@@ -6890,6 +6906,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
+
+    calendarsEnd().catch((err) => logger.warn('Account deletion: connected calendars not told', { userId, error: err.message }));
 
     // ── 4b. Persistent login: sign out everywhere ────────────────
     // Only now that the User row is gone: a failed delete above leaves the
