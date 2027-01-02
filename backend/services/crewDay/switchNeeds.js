@@ -58,6 +58,7 @@ const LACKS = {
     return {};
   },
   mixed_lengths: async () => ({ missing: when(!await require('./lengths').inDatabase(), 'The database doesn\'t count homes by their length yet.') }),
+  tax_added: async () => { const { source } = require('./workTax'); return { missing: [...when(typeof source.ask !== 'function', 'The sales tax of a street isn\'t looked up yet, so such a day can\'t open.'), ...when(typeof source.price !== 'function', 'The sales tax of a home\'s address isn\'t looked up yet, so no home would get a total.')] }; },
   package_driveways: tax,
   package_windows: tax,
   package_yards: tax,
