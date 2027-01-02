@@ -77,9 +77,12 @@ fun BusinessOrdersScreen(
     viewModel: BusinessOrdersViewModel = hiltViewModel(),
     /** Orders the shop brings itself. */
     deliveries: BusinessOrderDeliveryViewModel = hiltViewModel(),
+    /** Orders the shop sends by a carrier. */
+    ships: BusinessOrderShippingViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val brought by deliveries.ui.collectAsStateWithLifecycle()
+    val shipped by ships.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
     LifecycleResumeEffect(Unit) {
@@ -94,10 +97,17 @@ fun BusinessOrdersScreen(
     }
     LaunchedEffect(Unit) { deliveries.changed.collect(viewModel::took) }
     LaunchedEffect(Unit) { deliveries.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
+    LaunchedEffect(Unit) { ships.changed.collect(viewModel::took) }
+    LaunchedEffect(Unit) { ships.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
     // Put away, or another page over it: a tap shows an address again, and is written down again.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { deliveries.leaveAddresses() }
     // Not before the first read: nothing has moved, it isn't there yet.
-    LaunchedEffect(ui.active, ui.loading, ui.failed) { if (!ui.loading && ui.failed == null) deliveries.follow(ui.active) }
+    LaunchedEffect(ui.active, ui.loading, ui.failed) {
+        if (!ui.loading && ui.failed == null) {
+            deliveries.follow(ui.active)
+            ships.follow(ui.active)
+        }
+    }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -140,7 +150,7 @@ fun BusinessOrdersScreen(
                         onRefresh = viewModel::refresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments, brought, deliveries)
+                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments, brought, deliveries, ships)
                     }
                 }
             }
@@ -150,6 +160,7 @@ fun BusinessOrdersScreen(
     DayCountFollows(ui)
     BusinessOrdersSheets(ui, viewModel)
     BusinessOrderDeliverySheets(ui, brought, deliveries)
+    BusinessOrderShippingSheets(ui, shipped, ships)
 }
 
 /** The phone's own notification sound, once, for an order that came in while the queue is open. */
@@ -205,7 +216,9 @@ private fun Queue(
     onOpenPayments: (() -> Unit)?,
     brought: OrderDeliveryUi,
     deliveries: BusinessOrderDeliveryViewModel,
+    ships: BusinessOrderShippingViewModel,
 ) {
+    val shipped by ships.ui.collectAsStateWithLifecycle()
     val rows = ui.orders(ui.tab)
     val list = rememberLazyListState()
     // The order a notice or a link named is kept in view while the queue comes in, until a finger moves the list.
@@ -239,7 +252,7 @@ private fun Queue(
                 order = order,
                 now = now,
                 prepMinutes = ui.prepFor(order),
-                working = order.id in ui.working || order.id in brought.working,
+                working = order.id in ui.working || order.id in brought.working || order.id in shipped.working,
                 focused = order.id == ui.focusId,
                 actions =
                     OrderTicketActions(
@@ -253,6 +266,7 @@ private fun Queue(
                         code = { viewModel.handOver(order, it) },
                         codeProblem = ui.codeProblems[order.id],
                         delivery = deliveries.ticketActions(order, brought),
+                        shipping = ships.ticketActions(order),
                     ),
             )
         }
@@ -393,7 +407,8 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
             OrdersQueueTab.New -> "No new orders" to "They show up here the moment a customer orders. Keep this screen open at the counter."
             OrdersQueueTab.InProgress -> "Nothing in progress" to "Orders you accept move here until they're ready."
             OrdersQueueTab.Ready -> "Nothing waiting for pickup" to "Orders you mark ready wait here for the customer."
-            OrdersQueueTab.OnTheWay -> "Nothing is on its way" to "Orders you deliver show here from when they leave until they arrive."
+            OrdersQueueTab.OnTheWay ->
+                "Nothing is on its way" to "Orders you deliver or ship show here from when they leave until they arrive."
             OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
             OrdersQueueTab.Refunds -> "Nobody is waiting for a refund" to "When a customer asks for their money back, it shows here."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."

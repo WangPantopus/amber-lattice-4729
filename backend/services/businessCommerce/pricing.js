@@ -176,6 +176,10 @@ async function couponFor({ body, businessUserId, viewer, paymentMode, subtotalCe
     return { applied: true, redemption: applied.redemption, discountCents: applied.discountCents, label: applied.label,
       campaignId: applied.campaignId, deliveryId: applied.deliveryId || deliveryId };
   } catch (err) {
+    // What brings it is still to be paid, and some coupons can't be used in the store: those words are for a pickup.
+    if (err?.code === 'COUPON_COVERS_SALE' && ['local_delivery', 'shipping'].includes(body.fulfillment_mode)) {
+      return refused(COUPON_REASONS[err.code] || 'not_applicable', "This coupon covers everything in your bag, so it can't be used for delivery or shipping. It stays saved.");
+    }
     if (err?.statusCode && err.statusCode < 500) return refused(COUPON_REASONS[err.code] || 'not_applicable', err.message);
     return refused('unavailable', "We couldn't check your coupon. Please try again.");
   }

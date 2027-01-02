@@ -99,9 +99,28 @@ internal fun DeliverTo(
                     Chosen(state, home, enabled) { delivery.goTo(null) }
                     if (state.typing) Details(state, enabled, delivery) else ChangeDetails(state, enabled, delivery::startTyping)
                 }
-                if (!state.typing) DeliveryTime(state, enabled, delivery)
+                if (state.isShipped) {
+                    Leaves(ui.preview?.fulfillment?.leavesText)
+                } else if (!state.typing) {
+                    DeliveryTime(state, enabled, delivery)
+                }
                 Quiet("Only staff filling this order see the address. It’s erased 30 days after delivery.")
             }
+    }
+}
+
+/** A shipped one has no time to choose: only when it leaves. */
+@Composable
+private fun Leaves(words: String?) {
+    val palette = commercePalette
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = Modifier.testTag("checkout.delivery.leaves")) {
+        PantopusIconImage(icon = PantopusIcon.Clock, contentDescription = null, size = 16.dp, tint = palette.accent)
+        Text(
+            listOfNotNull(words?.let { "$it." }, "You’ll get tracking if the shop adds it.").joinToString(" "),
+            color = palette.text,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
     }
 }
 
@@ -138,7 +157,7 @@ private fun Homes(
     val shape = RoundedCornerShape(Radii.lg)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         Text(
-            "Where to deliver",
+            if (state.isShipped) "Where to ship" else "Where to deliver",
             color = palette.text,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
@@ -166,7 +185,7 @@ private fun Homes(
             }
         }
         Quiet(
-            "They bring orders to homes you’ve added in Pantopus." +
+            "They ${if (state.isShipped) "ship" else "bring"} orders to homes you’ve added in Pantopus." +
                 if (state.hasWaitingHome) " One of yours isn’t confirmed yet." else "",
         )
     }
@@ -183,7 +202,13 @@ private fun Chosen(
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         PantopusIconImage(icon = PantopusIcon.Truck, contentDescription = null, size = 20.dp, tint = palette.accent)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-            Text("Deliver to ${home.title}", color = palette.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${if (state.isShipped) "Ship" else "Deliver"} to ${home.title}",
+                color = palette.text,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Bold,
+            )
             Quiet(home.line)
             if (!state.typing && state.recipient.isNotEmpty()) Quiet(state.forWhom)
             state.refused?.takeIf { it.field == null }?.let {

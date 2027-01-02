@@ -287,7 +287,7 @@ extension CustomerHubViewModel {
         let sections = [
             pickups.isEmpty ? nil : RowSection(
                 id: "pickups",
-                header: pickups.contains { $0.delivery != nil } ? "Orders" : "Pickup orders",
+                header: pickups.contains { !$0.isPickup } ? "Orders" : "Pickup orders",
                 rows: pickups.map(pickupRow),
                 style: rowStyle
             ),
@@ -313,7 +313,7 @@ extension CustomerHubViewModel {
         RowModel(
             id: "customerHub.pickup.\(order.id)",
             title: order.business.name,
-            subtitle: "\(order.delivery == nil ? "Pickup order" : "Delivery") \(order.orderNumber)",
+            subtitle: "\(order.isPickup ? "Pickup order" : order.shipping == nil ? "Delivery" : "Shipping") \(order.orderNumber)",
             template: .fileChevron,
             leading: .typeIcon(.shoppingBag, background: Theme.Color.businessBg, foreground: Theme.Color.business),
             trailing: .amountWithChip(

@@ -87,7 +87,7 @@ internal fun DeliverySettingsForm(
     CommerceCard {
         OnOrOff(ui) { on -> viewModel.change(DeliveryField.Enabled) { it.copy(on = on) } }
         HorizontalDivider(color = commercePalette.border)
-        ui.switchNote?.let { Note(it) }
+        ui.switchNote?.let { SettingNote(it, "deliverySettings.whyNot") }
         if (ui.canEdit && !ui.canEditMoney) {
             SettingSmall(
                 "You can change how far and when. Only someone who manages the money can change prices or turn this on.",
@@ -126,7 +126,10 @@ private fun OnOrOff(
 }
 
 @Composable
-private fun Note(words: String) {
+internal fun SettingNote(
+    words: String,
+    tag: String,
+) {
     val palette = commercePalette
     Text(
         words,
@@ -139,7 +142,7 @@ private fun Note(words: String) {
                 .clip(RoundedCornerShape(Radii.lg))
                 .background(palette.sunken)
                 .padding(Spacing.s3)
-                .testTag("deliverySettings.whyNot"),
+                .testTag(tag),
     )
 }
 
@@ -182,7 +185,7 @@ internal fun SettingSwitch(
 
 /** Two beside each other, as drawn; one under the other in large text, where half a phone breaks their words. */
 @Composable
-private fun Beside(
+internal fun Beside(
     first: @Composable () -> Unit,
     second: @Composable () -> Unit,
 ) {
@@ -236,53 +239,89 @@ private fun Typed(
     viewModel: DeliverySettingsViewModel,
     box: TypedBox,
 ) {
-    Labelled(box.label, ui.said(box.field), box.field) { TypedAmount(ui, viewModel, box) }
+    Labelled(box.label, ui.said(box.field), "deliverySettings.${box.field.key}") { TypedAmount(ui, viewModel, box) }
 }
 
-/** Its box is the text field: a tap on its edge types too. Left, "5" becomes "$5.00"; refused, it takes the cursor. */
 @Composable
 private fun TypedAmount(
     ui: DeliverySettingsUi,
     viewModel: DeliverySettingsViewModel,
     box: TypedBox,
 ) {
+    SettingAmount(
+        amount =
+            SettingAmountUi(
+                label = box.label,
+                value = box.of(ui.form),
+                placeholder = box.placeholder,
+                tag = "deliverySettings.${box.field.key}",
+                enabled = ui.mayChange(box.field) && !ui.saving,
+                problem = ui.said(box.field),
+                refusals = ui.refusals,
+                isFirst = ui.problems.firstOrNull()?.field == box.field,
+                keyboard = box.keyboard,
+                unit = box.unit,
+            ),
+        onType = { new -> viewModel.change(box.field) { box.with(it, new) } },
+        onLeft = { viewModel.tidy(box.field) },
+    )
+}
+
+/** One typed box and what is said of it. [isFirst]: a refused Save is about it before anything else. */
+internal data class SettingAmountUi(
+    val label: String,
+    val value: String,
+    val placeholder: String,
+    val tag: String,
+    val enabled: Boolean,
+    val problem: String?,
+    val refusals: Int,
+    val isFirst: Boolean,
+    val keyboard: KeyboardType = KeyboardType.Decimal,
+    val unit: String? = null,
+)
+
+/** Its box is the text field: a tap on its edge types too. Left, "5" becomes "$5.00"; refused, it takes the cursor. */
+@Composable
+internal fun SettingAmount(
+    amount: SettingAmountUi,
+    onType: (String) -> Unit,
+    onLeft: () -> Unit,
+) {
     val palette = commercePalette
-    val value = box.of(ui.form)
-    val enabled = ui.mayChange(box.field) && !ui.saving
-    val said = ui.said(box.field)
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    val (typed, onType) = rememberTyped(value, cursorAtEnd = true) { new -> viewModel.change(box.field) { box.with(it, new) } }
+    val (typed, type) = rememberTyped(amount.value, cursorAtEnd = true, onValueChange = onType)
     val focus = remember { FocusRequester() }
     var hadFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(ui.refusals) { if (ui.refusals > 0 && ui.problems.firstOrNull()?.field == box.field) focus.requestFocus() }
-    SettingBox(wrong = said != null, focused = focused, modifier = Modifier.keepsKeyboard()) {
+    LaunchedEffect(amount.refusals) { if (amount.refusals > 0 && amount.isFirst) focus.requestFocus() }
+    SettingBox(wrong = amount.problem != null, focused = focused, modifier = Modifier.keepsKeyboard()) {
         BasicTextField(
             value = typed,
-            onValueChange = onType,
-            enabled = enabled,
+            onValueChange = type,
+            enabled = amount.enabled,
             singleLine = true,
-            textStyle = TextStyle(color = if (enabled) palette.text else palette.textSecondary, fontSize = 16.sp),
+            textStyle = TextStyle(color = if (amount.enabled) palette.text else palette.textSecondary, fontSize = 16.sp),
             cursorBrush = SolidColor(palette.accent),
             interactionSource = source,
-            keyboardOptions = KeyboardOptions(keyboardType = box.keyboard),
+            keyboardOptions = KeyboardOptions(keyboardType = amount.keyboard),
             modifier =
                 Modifier
                     .weight(1f)
                     .focusRequester(focus)
                     .onFocusChanged {
-                        if (hadFocus && !it.isFocused) viewModel.tidy(box.field)
+                        if (hadFocus && !it.isFocused) onLeft()
                         hadFocus = it.isFocused
                     }.semantics {
-                        contentDescription = listOfNotNull(box.label, box.unit?.let { "in $it" }).joinToString(", ")
-                        said?.let { error(it) }
-                    }.testTag("deliverySettings.${box.field.key}"),
+                        contentDescription = listOfNotNull(amount.label, amount.unit?.let { "in $it" }).joinToString(", ")
+                        amount.problem?.let { error(it) }
+                    }.testTag(amount.tag),
             decorationBox = { inner ->
-                if (value.isEmpty()) Text(box.placeholder, color = palette.textSecondary, fontSize = 16.sp)
+                if (amount.value.isEmpty()) Text(amount.placeholder, color = palette.textSecondary, fontSize = 16.sp)
                 inner()
             },
         )
-        box.unit?.let { Text(it, color = palette.textSecondary, fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {}) }
+        amount.unit?.let { Text(it, color = palette.textSecondary, fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {}) }
     }
 }
 
@@ -292,7 +331,7 @@ private fun Days(
     viewModel: DeliverySettingsViewModel,
 ) {
     val words = deliveryDaysWords(ui.form.times)
-    Labelled("Days", ui.said(DeliveryField.Times), DeliveryField.Times, Modifier.comesUp(ui, DeliveryField.Times)) {
+    Labelled("Days", ui.said(DeliveryField.Times), "deliverySettings.times", Modifier.comesUp(ui, DeliveryField.Times)) {
         Chosen(
             "Days",
             words ?: "Choose days",
@@ -311,7 +350,8 @@ private fun Notice(
     viewModel: DeliverySettingsViewModel,
 ) {
     var open by remember { mutableStateOf(false) }
-    Labelled("Least notice", ui.said(DeliveryField.Notice), DeliveryField.Notice, Modifier.comesUp(ui, DeliveryField.Notice)) {
+    val tag = "deliverySettings.notice_minutes"
+    Labelled("Least notice", ui.said(DeliveryField.Notice), tag, Modifier.comesUp(ui, DeliveryField.Notice)) {
         Box {
             Chosen(
                 "Least notice",
@@ -351,7 +391,7 @@ private fun Items(
             items.brought == items.orderable -> "All ${items.orderable}"
             else -> "${items.brought} of ${items.orderable}"
         }
-    Labelled("Items you bring", problem = null, field = null) {
+    Labelled("Items you bring", problem = null, tag = "deliverySettings.items") {
         Chosen(
             "Items you bring",
             words,
@@ -365,10 +405,11 @@ private fun Items(
 }
 
 @Composable
-private fun Labelled(
+internal fun Labelled(
     label: String,
     problem: String?,
-    field: DeliveryField?,
+    /** The field's test tag; what is wrong with it is "<tag>.problem". */
+    tag: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -383,20 +424,20 @@ private fun Labelled(
             modifier = Modifier.clearAndSetSemantics {},
         )
         content()
-        problem?.let { Problem(it, field) }
+        problem?.let { SettingProblem(it, tag) }
     }
 }
 
 @Composable
-private fun Problem(
+internal fun SettingProblem(
     words: String,
-    field: DeliveryField?,
+    tag: String,
 ) = Text(
     words,
     color = commercePalette.down,
     fontSize = 13.sp,
     lineHeight = 18.sp,
-    modifier = Modifier.testTag("deliverySettings.${field?.key}.problem"),
+    modifier = Modifier.testTag("$tag.problem"),
 )
 
 /** The box a field, or a button that opens something, is drawn in. */
@@ -430,7 +471,7 @@ private fun SettingBox(
 /** What is chosen, in a box that opens where it is changed. */
 @Suppress("LongParameterList")
 @Composable
-private fun Chosen(
+internal fun Chosen(
     label: String,
     words: String,
     tag: String,
@@ -537,44 +578,57 @@ private fun TimeBox(
 
 // ---- when it is free, and the seal ----
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FreeFrom(
     ui: DeliverySettingsUi,
     viewModel: DeliverySettingsViewModel,
 ) {
-    val palette = commercePalette
     Column(modifier = Modifier.comesUp(ui, DeliveryField.Line), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "Free delivery from",
-            color = palette.text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { heading() },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val amounts = DeliveryForm.LINES.map { FreeLine.From(it) to "$${it / CENTS}" }
-            (amounts + listOf(FreeLine.Never to "Never", FreeLine.Other to "Other")).forEach { (line, label) ->
-                CommerceChip(
-                    text = label,
-                    selected = ui.form.line == line,
-                    onClick = { viewModel.change(DeliveryField.Line) { it.copy(line = line) } },
-                    enabled = ui.canEditMoney && !ui.saving,
-                    modifier =
-                        Modifier
-                            .semantics { contentDescription = "Free delivery from: $label" }
-                            .testTag("deliverySettings.line.$label"),
-                )
-            }
-        }
+        FreeFromChips(
+            title = "Free delivery from",
+            chosen = ui.form.line,
+            enabled = ui.canEditMoney && !ui.saving,
+            tag = "deliverySettings.line",
+        ) { line -> viewModel.change(DeliveryField.Line) { it.copy(line = line) } }
         if (ui.form.line == FreeLine.Other) {
             Row {
                 Box(Modifier.weight(1f)) { TypedAmount(ui, viewModel, TypedBox.Other) }
                 Box(Modifier.weight(1f))
             }
         }
-        ui.said(DeliveryField.Line)?.let { Problem(it, DeliveryField.Line) }
+        ui.said(DeliveryField.Line)?.let { SettingProblem(it, "deliverySettings.free_from_cents") }
         SettingSmall("We count your prices after specials, before coupons and rewards.")
+    }
+}
+
+/** From when it is free: the usual amounts, never, or another one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun FreeFromChips(
+    title: String,
+    chosen: FreeLine?,
+    enabled: Boolean,
+    tag: String,
+    onChoose: (FreeLine) -> Unit,
+) {
+    Text(
+        title,
+        color = commercePalette.text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.semantics { heading() },
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val amounts = DeliveryForm.LINES.map { FreeLine.From(it) to "$${it / CENTS}" }
+        (amounts + listOf(FreeLine.Never to "Never", FreeLine.Other to "Other")).forEach { (line, label) ->
+            CommerceChip(
+                text = label,
+                selected = chosen == line,
+                onClick = { onChoose(line) },
+                enabled = enabled,
+                modifier = Modifier.semantics { contentDescription = "$title: $label" }.testTag("$tag.$label"),
+            )
+        }
     }
 }
 
@@ -597,19 +651,25 @@ private fun Seal(
                 "the seal is unbroken. Your customer sees both. You need numbered seals or bags for it. This counts at once, also " +
                 "for orders that haven’t left yet.",
         )
-        ui.said(DeliveryField.Seal)?.let { Problem(it, DeliveryField.Seal) }
+        ui.said(DeliveryField.Seal)?.let { SettingProblem(it, "deliverySettings.seal") }
     }
 }
 
-/** What a refused Save is about first comes into sight, so it doesn't look like nothing happened. */
 @Composable
 private fun Modifier.comesUp(
     ui: DeliverySettingsUi,
     field: DeliveryField,
+): Modifier = comesIntoSight(ui.refusals, ui.problems.firstOrNull()?.field == field)
+
+/** What a refused Save is about first comes into sight, so it doesn't look like nothing happened. */
+@Composable
+internal fun Modifier.comesIntoSight(
+    refusals: Int,
+    isFirst: Boolean,
 ): Modifier {
     val place = remember { BringIntoViewRequester() }
-    LaunchedEffect(ui.refusals) {
-        if (ui.refusals == 0 || ui.problems.firstOrNull()?.field != field) return@LaunchedEffect
+    LaunchedEffect(refusals) {
+        if (refusals == 0 || !isFirst) return@LaunchedEffect
         withFrameNanos { }
         place.bringIntoView()
     }

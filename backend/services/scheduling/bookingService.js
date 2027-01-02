@@ -1616,21 +1616,28 @@ function pricedWithCoupon(eventType, netCents) {
   return { ...eventType, price_cents: netCents, deposit_cents: deposit };
 }
 
+const couponUnread = (what, error) => {
+  logger.error('[bookingService] coupon terms unread', { what, error: error.message });
+  return Object.assign(new Error("We couldn't check this coupon. Please try again."), { statusCode: 503, code: 'COUPON_UNAVAILABLE' });
+};
+
 /**
  * What booking a business's service with a mail coupon charges now, leaves for after and gives back, in the words the
  * booking itself will keep: the review before paying shows these in place of the service's own, which are for its
  * full price. Null when this isn't that business's service at that price, or a coupon doesn't go on its booking
- * (couponForBooking's rules).
+ * (couponForBooking's rules). A failed read is no answer: it throws, so that the full price's terms never stand in.
  */
 async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents, addOnIds = [] }) {
   // As the public booking routes: these lookups use ilike, so only a real slug's characters get that far.
   const slugLike = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(slug);
   if (!schedulingOn() || !slugLike(pageSlug) || !slugLike(eventTypeSlug)) return null;
-  const { data: page } = await supabaseAdmin.from('BookingPage').select('id, owner_type, owner_id, is_live')
+  const { data: page, error: pageError } = await supabaseAdmin.from('BookingPage').select('id, owner_type, owner_id, is_live')
     .ilike('slug', pageSlug).maybeSingle();
+  if (pageError) throw couponUnread('page', pageError);
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
-  const { data: service } = await supabaseAdmin.from('EventType').select('*')
+  const { data: service, error: serviceError } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
+  if (serviceError) throw couponUnread('service', serviceError);
   const eventType = service && await withAddOns(service, addOnIds);
   if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
     || !payments.isPriced(eventType) || eventType.requires_approval

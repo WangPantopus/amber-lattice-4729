@@ -124,7 +124,7 @@ final class StorefrontCheckoutModel {
         owner = bags.account
         self.checkout = checkout
         // A link that names a pickup time is for a pickup.
-        delivery.isOn = pickupAt == nil && bags.bag(businessId)?.delivers == true
+        delivery.restore(from: bags.bag(businessId), pickupAt: pickupAt)
     }
 
     var bag: StorefrontBag? {
@@ -263,20 +263,22 @@ final class StorefrontCheckoutModel {
             couponCode: mode == .prepaid && bag.coupon?.deliveryId == nil ? bag.coupon?.code : nil,
             offerDeliveryId: mode == .prepaid ? bag.coupon?.deliveryId : nil,
             wayIn: bag.wayIn,
-            scheduledForAt: isBringing ? delivery.time?.startAt : timeGone ? nil : bag.pickup?.startAt,
-            pickupWindowEndAt: isBringing ? delivery.time?.endAt : timeGone ? nil : bag.pickup?.endAt,
+            scheduledForAt: isBringing ? deliveryTime?.startAt : timeGone ? nil : bag.pickup?.startAt,
+            pickupWindowEndAt: isBringing ? deliveryTime?.endAt : timeGone ? nil : bag.pickup?.endAt,
             appliesReward: mode == .prepaid ? bag.usesReward : nil,
             giftCardId: mode == .prepaid ? bag.giftCardId : nil
         )
         body.toCar = goesToCar
-        body.delivers = isBringing
+        (body.delivers, body.ships) = (isBringing, isShipping)
         body.address = isBringing ? delivery.address : nil
         body.originMarks = bag.originMarks
         return body
     }
 
+    /// Nobody hands a parcel over: no tip is asked for one.
     private func tipCents(on preview: StorefrontPreviewDTO?) -> Int {
-        switch tip {
+        if isShipping { return 0 }
+        return switch tip {
         case .none: 0
         case let .custom(cents): cents
         case let .percent(percent):

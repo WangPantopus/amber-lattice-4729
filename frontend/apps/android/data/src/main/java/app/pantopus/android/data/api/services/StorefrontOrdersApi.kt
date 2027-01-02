@@ -36,6 +36,8 @@ import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
+import app.pantopus.android.data.api.models.orders.ShippedItemsResponse
+import app.pantopus.android.data.api.models.orders.ShippingSettingsResponse
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -342,4 +344,35 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: BroughtItemsRequest,
     ): BroughtItemsResponse
+
+    // ---- shipping ----
+
+    /** The ordering settings again, for their `shipping`. */
+    @GET("api/businesses/{businessId}/commerce-settings")
+    suspend fun shippingSettings(
+        @Path("businessId") businessId: String,
+    ): ShippingSettingsResponse
+
+    /** `{ shipping: { … } }`, only the keys that change; the same rights as delivery's. */
+    @PATCH("api/businesses/{businessId}/commerce-settings")
+    suspend fun updateShippingSettings(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): ShippingSettingsResponse
+
+    /** As the delivery example, without a smallest order. */
+    @GET("api/businesses/{businessId}/commerce-settings/shipping-example")
+    suspend fun shippingExample(
+        @Path("businessId") businessId: String,
+        @Query("fee_cents") feeCents: Int,
+        @Query("free_from_cents") freeFromCents: String,
+        @Query("with_offer") withOffer: Int,
+    ): DeliveryExampleResponse
+
+    /** `catalog.edit`: which items the shop ships. */
+    @POST("api/businesses/{businessId}/catalog/items/shipped")
+    suspend fun chooseShipped(
+        @Path("businessId") businessId: String,
+        @Body body: BroughtItemsRequest,
+    ): ShippedItemsResponse
 }

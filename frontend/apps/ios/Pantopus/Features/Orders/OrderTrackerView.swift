@@ -145,10 +145,13 @@ struct OrderTrackerView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     pass(order)
                     // Nobody said that it was picked up: there is no last step to light.
-                    if !order.isUnconfirmed { OrderSteps(status: order.status, delivery: order.delivery) }
+                    if !order.isUnconfirmed {
+                        OrderSteps(status: order.status, delivery: order.delivery, shipping: order.shipping)
+                    }
                     standing(order)
+                    if let shipping = order.shipping { OrderShippingCard(order: order, shipping: shipping, model: model) }
                     // What they can do comes before where it goes, once something is wrong with it.
-                    if let delivery = order.delivery, delivery.line == nil { deliveryCard(order, delivery) }
+                    if !order.isPickup, comesLine(order) == nil { OrderDeliveryCard(order: order, model: model) }
                     if let side = order.carSide { OrderCarSide(order: order, side: side, model: model) }
                     if let code = order.pickupCode {
                         OrderPickupCode(code: code, isRenewing: model.isRenewingCode) { Task { await model.renewCode() } }
@@ -159,7 +162,7 @@ struct OrderTrackerView: View {
                     buttons(order)
                     if order.status == .completed { OrderReminderCard(model: reminder) }
                     if let help = order.help, help.isChoosing { OrderHelpSection(order: order, help: help, model: model.help) }
-                    if let delivery = order.delivery, delivery.line != nil { deliveryCard(order, delivery) }
+                    if !order.isPickup, comesLine(order) != nil { OrderDeliveryCard(order: order, model: model) }
                 }
                 .placeColumn(.leading, order: 0)
                 VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -174,7 +177,7 @@ struct OrderTrackerView: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await readAgain() }
-        .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready && order.delivery == nil }
+        .sensoryFeedback(.success, trigger: order.status) { _, new in new == .ready && order.isPickup }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the order takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
@@ -241,10 +244,10 @@ struct OrderTrackerView: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let pickup = order.scheduledPickupText, order.delivery?.state != .back {
+                if let pickup = order.scheduledPickupText, order.delivery?.state != .back, order.shipping?.state != .back {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                         Icon(.calendarClock, size: 13, color: Theme.Color.business)
-                        Text("\(order.delivery == nil ? "Pickup" : "Planned for") \(pickup)")
+                        Text("\(order.isPickup ? "Pickup" : "Planned for") \(pickup)")
                             .scaledFont(13.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.appText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -311,7 +314,7 @@ struct OrderTrackerView: View {
 
     @ViewBuilder
     private func actionButtons(_ order: StorefrontOrderDTO) -> some View {
-        if order.delivery == nil, let place = mapsPlace(order.business) {
+        if order.isPickup, let place = mapsPlace(order.business) {
             MapsAsk { ask in
                 quiet("Directions", icon: .navigation) { ask(place) }
                     .accessibilityHint("Asks which maps app to open")
@@ -361,7 +364,7 @@ private extension OrderTrackerView {
 private extension OrderTrackerView {
     func passLabel(_ order: StorefrontOrderDTO) -> String {
         if order.carSide != nil { return "They bring it to your car" }
-        return order.status.isOpen && !order.needsPickupCode && order.delivery == nil ? "Show at the counter" : "Order number"
+        return order.status.isOpen && !order.needsPickupCode && order.isPickup ? "Show at the counter" : "Order number"
     }
 
     func mapsPlace(_ business: StorefrontOrderDTO.Business) -> MapsPlace? {
@@ -418,9 +421,9 @@ private extension OrderTrackerView {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(order.delivery == nil ? "" : "orderTracker.delivery.says")
+                    .accessibilityIdentifier(order.isPickup ? "" : "orderTracker.delivery.says")
             }
-            if let line = order.delivery?.line {
+            if let line = comesLine(order) {
                 StorefrontNotice(icon: .alertCircle, text: line, tone: .warning)
                     .padding(.top, Spacing.s1)
                     .accessibilityIdentifier("orderTracker.delivery.line")
@@ -428,13 +431,15 @@ private extension OrderTrackerView {
         }
     }
 
-    func deliveryCard(_ order: StorefrontOrderDTO, _ delivery: OrderDeliveryDTO) -> some View {
-        OrderDeliveryCard(order: order, delivery: delivery, model: model)
+    /// What there is to know or do now, for one the shop brings or ships.
+    func comesLine(_ order: StorefrontOrderDTO) -> String? {
+        order.delivery?.line ?? order.shipping?.line
     }
 
     func headline(_ order: StorefrontOrderDTO) -> String {
         if order.isUnconfirmed { return "This order was closed" }
         if let delivery = order.delivery, let words = OrderDeliveryWords.headline(order, delivery) { return words }
+        if let shipping = order.shipping, let words = OrderShippingWords.headline(order, shipping) { return words }
         return switch order.status {
         case .pendingPayment: "Checking your card\u{2026}"
         case .placed: justPlaced ? "Order sent! Waiting for \(order.business.name)" : "Waiting for \(order.business.name) to accept"
