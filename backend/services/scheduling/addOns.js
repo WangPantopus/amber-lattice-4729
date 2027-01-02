@@ -58,6 +58,12 @@ function namesText(list) {
 /** "Haircut with Beard trim and Hot towel", for a bill. */
 const inFull = (name, list) => (name && namesText(list) ? `${name} with ${namesText(list)}` : name);
 
+/** What was added to a booking, for an answer about it: names and minutes. Prices are in its money, for whoever may read that. */
+const named = (booking) => {
+  const list = chosenOf(booking);
+  return list.length ? { add_ons: list.map(({ name, minutes }) => ({ name, minutes })) } : {};
+};
+
 const view = (one) => ({ id: one.id, name: one.name, minutes: one.minutes, price_cents: one.price_cents,
   price_text: one.price_cents ? money(one.price_cents) : 'Free', minutes_text: one.minutes ? `+${one.minutes} min` : null });
 
@@ -191,6 +197,6 @@ async function setAddOns({ businessId, itemId, actorUserId, list, seen }) {
 }
 
 module.exports = {
-  DETAIL, MOST, MOST_MINUTES, MOST_CENTS, addOnsOn, chosenOf, withNames, namesText, inFull, view, priceLines,
+  DETAIL, MOST, MOST_MINUTES, MOST_CENTS, addOnsOn, chosenOf, withNames, namesText, inFull, named, view, priceLines,
   offeredOn, withAddOns, lengthWith, ownLengths, sameAddOns, inSheet, setAddOns,
 };

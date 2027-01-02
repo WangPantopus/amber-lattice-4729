@@ -12,7 +12,7 @@ const logger = require('../../utils/logger');
 const { toPublicBusinessLocation } = require('../businessAddressService');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { hasOpenTimes } = require('./businessHours');
-const { chosenOf, withNames } = require('./addOns');
+const { chosenOf, named, withNames } = require('./addOns');
 const { schedulingOn } = require('./schedulingShared');
 
 const WHERE_OF_MODE = { in_person: 'business', ask: 'customer' };
@@ -204,8 +204,7 @@ async function describeBookings(bookings, { viewer, viewerId }) {
     const who = !asCustomer ? 'business' : isCustomer(b, viewerId) ? 'customer' : 'anyone';
     return [b.id, {
       service_name: serviceNameOf(b, type),
-      // What they added, without prices: those are in its money, for whoever may read that.
-      ...(chosenOf(b).length ? { add_ons: chosenOf(b).map(({ name, minutes }) => ({ name, minutes })) } : {}),
+      ...named(b),
       where_text: bookingWhere(b, type, places, who),
       ...(asCustomer ? { with_name: nameOf.get(b.owner_id) || null } : {}),
     }];

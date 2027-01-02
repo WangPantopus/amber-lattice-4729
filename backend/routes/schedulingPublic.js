@@ -974,6 +974,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     ...(booking.owner_type === 'business' && schedulingOn() ? {
       money: closed ? readOnlyMoney(await ownMoney(booking, req.user?.id)) : await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
+      ...addOns.named(booking),
       business: await businessToMessage(booking, req.user?.id),
       // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
       quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,

@@ -569,6 +569,8 @@ export interface OwnerBookingDetail {
   /** A cancelled or declined business booking that took a payment: where that payment is now. */
   cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
+  /** What was added to the service, as it was when it was booked. Absent when nothing was. */
+  add_ons?: { name: string; minutes: number }[];
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
   /** The rooms and equipment a business's booking holds, for its team ("Room 2"). Absent from older servers. */
@@ -906,6 +908,8 @@ export interface BookingManageView {
   money?: BookingMoney | null;
   /** A business's booking: where it is; the customer's own address only for them, signed in. */
   where_text?: string | null;
+  /** What was added to the service, as it was when it was booked. Absent when nothing was. */
+  add_ons?: { name: string; minutes: number }[];
   /** The business, for the customer who booked it, signed in, to write to. */
   business?: { id: string; name: string } | null;
   /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */
