@@ -257,6 +257,8 @@ fun InviteeConfirmFlow(
                             "Check again"
                         } else if (state.usingCredit) {
                             "Book with 1 session"
+                        } else if (state.waitsForCoupon) {
+                            "Check your coupon first"
                         } else {
                             ConfirmUtils.reviewCtaLabel(ConfirmUtils.lessCoupon(args.eventType, state.coupon).chargedNowText, paidEnabled)
                         }
@@ -462,8 +464,8 @@ private fun ConfirmFooter(
                             paidEnabled && state.step != ConfirmStep.Details -> PantopusIcon.Lock
                             else -> null
                         }
-                    // Always there to tap: what's missing is then said where it's missing.
-                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = true, onClick = onPrimary)
+                    // Always there to tap: what's missing is then said where it's missing. A coupon says it above, before the tap.
+                    FilledCta(label = ctaLabel, icon = icon, accent = pillar.accent, enabled = !state.waitsForCoupon, onClick = onPrimary)
                 }
                 note?.let {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
