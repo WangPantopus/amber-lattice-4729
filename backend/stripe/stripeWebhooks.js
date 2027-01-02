@@ -2853,13 +2853,21 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
 // branch chases charge → invoice → subscription to find a persona
 // membership; if none, this is a gig/marketplace refund and we leave
 // it to the existing handler. Only a charge given back whole ends the
-// membership: after a part (unused days for a missed reply) the fan keeps the
-// access they paid for, and the subscription says when it ends.
+// membership, and only one of the running period: after a part (unused days for
+// a missed reply) the fan keeps the access they paid for, and the subscription
+// says when it ends.
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
   const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
     'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
   if (!subscription?.metadata?.persona_id) return;
+  // An earlier month given back whole leaves this one, which is paid for. (The
+  // first payment may be a little older than the period it begins.)
+  const period = shapes.periodOf(subscription);
+  if (period && charge.created < period.start - 60 * 60) {
+    logger.info('persona.charge_refunded.earlier_period', { chargeId: charge.id, subscriptionId: subscription.id });
+    return;
+  }
 
   const refundedResult = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
