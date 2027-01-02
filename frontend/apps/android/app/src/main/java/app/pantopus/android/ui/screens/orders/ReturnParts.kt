@@ -185,7 +185,8 @@ internal fun ReturnProgress(steps: List<ReturnStepDto>) {
                         .clip(RoundedCornerShape(Radii.pill))
                         .background(
                             when {
-                                index == now -> palette.accent
+                                // The last step is an end, as on the order's own steps.
+                                index == now && index < steps.lastIndex -> palette.accent
                                 step.done == true -> palette.up
                                 else -> palette.border
                             },

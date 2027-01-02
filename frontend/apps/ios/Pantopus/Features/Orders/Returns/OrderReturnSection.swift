@@ -292,7 +292,8 @@ private struct ReturnSteps: View {
     }
 
     private func fill(_ index: Int, done: Bool) -> Color {
-        if index == current { return Theme.Color.businessSolid }
+        // The last step is an end, as on the order's own steps.
+        if index == current, index < steps.count - 1 { return Theme.Color.businessSolid }
         return done ? Theme.Color.successSolid : Theme.Color.appSurfaceSunken
     }
 }
