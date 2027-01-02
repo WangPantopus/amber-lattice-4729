@@ -77,6 +77,23 @@ public enum SchedulingPublicEndpoints {
         )
     }
 
+    /// A server that only supports Anyone must refuse this request.
+    static func joinProviderWaitlist(
+        slug: String,
+        eventTypeSlug: String,
+        _ request: ProviderWaitlistRequest,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))/waitlist/with-provider",
+            body: request,
+            authenticated: true,
+            retries: false,
+            dispatchGuard: dispatchGuard
+        )
+    }
+
     /// `POST /api/public/book/:slug/:eventTypeSlug/waitlist` — join the waitlist.
     public static func joinWaitlist(
         slug: String,

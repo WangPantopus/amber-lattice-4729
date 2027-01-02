@@ -14,10 +14,21 @@ import Foundation
 struct MyWaitlistResponse: Decodable {
     let waitlist: [Entry]
 
+    struct Provider: Decodable, Hashable {
+        let name: String?
+        let minutes: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case minutes = "duration_min"
+        }
+    }
+
     struct Entry: Decodable, Identifiable, Hashable {
         let id: String
         let serviceName: String?
         let businessName: String?
+        let provider: Provider?
         let desiredFrom: String?
         let desiredTo: String?
         let createdAt: String
@@ -26,6 +37,7 @@ struct MyWaitlistResponse: Decodable {
             case id
             case serviceName = "service_name"
             case businessName = "business_name"
+            case provider = "provider_request"
             case desiredFrom = "desired_from"
             case desiredTo = "desired_to"
             case createdAt = "created_at"
@@ -68,6 +80,29 @@ public struct WaitlistEntryDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// A request for one provider uses the signed-in account and never includes contact fields.
+struct ProviderWaitlistRequest: Encodable {
+    let actorID: String
+    let serviceID: String
+    let providerID: String
+    let minutes: Int
+    let revision: String
+    let from: String
+    let to: String
+    let requestID: String
+
+    enum CodingKeys: String, CodingKey {
+        case actorID = "expected_actor_id"
+        case serviceID = "expected_event_type_id"
+        case providerID = "requested_host_id"
+        case minutes = "duration_min"
+        case revision = "terms_revision"
+        case from = "desired_from"
+        case to = "desired_to"
+        case requestID = "client_request_id"
+    }
+}
+
 /// `GET /event-types/:id/waitlist` → `{ waitlist }`.
 public struct WaitlistResponse: Decodable, Sendable, Hashable {
     public let waitlist: [WaitlistEntryDTO]
@@ -106,5 +141,36 @@ public struct WaitlistOpeningResponse: Codable, Sendable {
             case currency, timezone
             case serviceName = "service_name"
         }
+    }
+}
+
+/// Only the signed-in recipient can recover the private window behind a public opening.
+struct WaitlistOfferQuery: Encodable, Hashable {
+    let actorID: String
+    let serviceID: String
+    let providerID: String
+    let start: String
+    let minutes: Int
+    let revision: String
+
+    enum CodingKeys: String, CodingKey {
+        case actorID = "expected_actor_id"
+        case serviceID = "event_type_id"
+        case providerID = "requested_host_id"
+        case start = "start_at"
+        case minutes = "duration_min"
+        case revision = "terms_revision"
+    }
+}
+
+struct WaitlistOfferReceipt: Decodable {
+    let waiting: Bool
+    let desiredFrom: String
+    let desiredTo: String
+
+    enum CodingKeys: String, CodingKey {
+        case waiting
+        case desiredFrom = "desired_from"
+        case desiredTo = "desired_to"
     }
 }

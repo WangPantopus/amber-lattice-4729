@@ -38,7 +38,6 @@ final class DiscoverySlotPickerViewModel {
     private(set) var host: BookingHostDTO?
 
     /// Set when a race condition takes a previously selected slot (Frame 6).
-    /// The slot-picker toast "That time was just taken" is shown while this is non-nil.
     /// Cleared whenever the user selects a new slot or changes the date.
     private(set) var takenSlotStart: String?
 
@@ -49,7 +48,9 @@ final class DiscoverySlotPickerViewModel {
     private var opened = false
     /// Bumped on every fetch; stale completions (overlapping nav taps) are dropped.
     private var fetchGeneration = 0
+    private(set) var linkedOpening: BookingSlotAsk.Selection?
     private(set) var openingMinutes: Int?
+    private(set) var openingChanged = false
     private var preferredDate: Date?
 
     private(set) var hostName: String?
@@ -100,6 +101,7 @@ final class DiscoverySlotPickerViewModel {
             phase = .expiredOpening
             return
         }
+        linkedOpening = asked
         openingMinutes = asked?.minutes
         let day = oneOffToken == nil && asked == nil ? BookingSlotAsk.takeDay(slug: slug, eventTypeSlug: eventTypeSlug) : nil
         await loadHostInfo(day: day)
@@ -171,6 +173,16 @@ final class DiscoverySlotPickerViewModel {
         selectedDate = monthAnchor
     }
 
+    /// A notice for one person opens the ordinary page when it no longer fits, never someone else's time as theirs.
+    private func openingRefused() async {
+        guard linkedOpening?.hostID != nil else {
+            phase = .error(message: "This opening changed. Go back to check the service again.")
+            return
+        }
+        (linkedOpening, openingMinutes, selectedSlotStart, openingChanged) = (nil, nil, nil, true)
+        await fetchRange()
+    }
+
     func refresh() async {
         await fetchRange(preserveDay: selectedDate == preferredDate && timezoneId == placeTimezoneId)
     }
@@ -210,21 +222,22 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
-                guard let slots = BookingSlotAsk.offered(
+                // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
+                let chosen = eventType == nil ? linkedOpening?.hostID : host?.id
+                let listed = matchesListing(response)
+                guard linkedOpening?.hostID == nil || listed, let choice = BookingSlotAsk.offered(
                     response,
                     minutes: openingMinutes,
                     slug: eventTypeSlug,
                     eventID: eventType?.id,
-                    host: host
+                    hostID: chosen
                 )
-                else {
-                    phase = .error(message: "This opening changed. Go back to check the service again.")
-                    return
-                }
+                else { return await openingRefused() }
                 eventType = response.eventType
-                activeService = matchesListing(response)
+                activeService = listed
+                host = choice.host ?? host
                 InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = slots
+                rangeSlots = choice.slots
                 offer(response.hosts)
                 switch response.status {
                 case .paused:
@@ -392,7 +405,7 @@ extension DiscoverySlotPickerViewModel {
             current.termsRevision == revision
     }
 
-    /// A service waitlist has no staff field. Never turn a preference into permission to notify for anyone.
+    /// A linked time is a booking option, never an invitation to join another list.
     var waitlistAvailable: Bool {
         LaunchFeatures.publicScheduling && oneOffToken == nil && openingMinutes == nil &&
             phase == .ready && activeService && eventType?.isBookableHere == true &&
@@ -400,30 +413,23 @@ extension DiscoverySlotPickerViewModel {
     }
 
     func makeWaitlist(requests: WaitlistRequests) -> WaitlistJoinViewModel? {
-        guard waitlistAvailable, host == nil, let eventType, let hostName, !hostName.isEmpty,
-              let zone = TimeZone(identifier: timezoneId), let price = waitlistPrice(eventType) else { return nil }
-        let durations = eventType.durations ?? [eventType.defaultDuration].compactMap { $0 }
-        guard let shortest = durations.filter({ $0 > 0 }).min() else { return nil }
+        guard waitlistAvailable, let eventType, let hostName, !hostName.isEmpty,
+              let zone = TimeZone(identifier: timezoneId), let price = eventType.waitlistPrice else { return nil }
+        guard let minutes = eventType.waitlistMinutes(provider: host, roster: hosts) else { return nil }
         return WaitlistJoinViewModel(
             slug: slug,
             eventTypeSlug: eventTypeSlug,
             expectedEventTypeID: eventType.id,
             termsRevision: eventType.termsRevision,
+            takesProvider: eventType.waitlistWithProvider == true,
+            provider: host,
             requests: requests,
             service: eventType.name,
             business: hostName,
             price: price,
-            window: WaitlistWindow(date: selectedDate, zone: zone, minimumMinutes: shortest),
+            window: WaitlistWindow(date: selectedDate, zone: zone, minimumMinutes: minutes),
             client: client
         )
-    }
-
-    private func waitlistPrice(_ service: PublicEventTypeView) -> String? {
-        // A pay-at-visit service reports zero due now. Only its full price belongs here.
-        if let price = service.priceText, !price.isEmpty { return price }
-        guard let cents = service.priceCents, cents >= 0, cents > 0 || service.payText == nil,
-              let currency = service.currency, !currency.isEmpty else { return nil }
-        return EventTypeFormat.price(cents: cents, currency: currency)
     }
 
     private func selectFirstAvailableDayIfNeeded() {
