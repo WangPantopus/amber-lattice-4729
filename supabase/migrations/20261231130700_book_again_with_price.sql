@@ -413,6 +413,8 @@ BEGIN
 END $$;
 CREATE TRIGGER note_gig_stop_money BEFORE INSERT ON public."GigStopRequest" FOR EACH ROW WHEN (NEW.payment_id IS NOT NULL) EXECUTE FUNCTION public.note_gig_stop_money();
 REVOKE ALL ON FUNCTION public.note_gig_stop_money() FROM PUBLIC, anon, authenticated;
+-- The ones that are only replaced above: who may call them stays as it was, and is said here once more.
+REVOKE ALL ON FUNCTION public.gig_request_hours(uuid,uuid,timestamptz,integer), public.send_gig_request(uuid,uuid,uuid,jsonb), public.answer_gig_request(uuid,uuid,integer,text,jsonb), public.keep_private_visit_private(), public.end_gig_requests(integer), public.end_gig_requests_on_block() FROM PUBLIC, anon, authenticated;
 
 -- Only these words are added to the function as it stands. A fee or money back comes only with a cancellation, which has its own words, so "nothing was charged" holds
 -- for all three. (`charge_id` in the stop's copy: a hold stood once and had ended, so "nothing was held" would be untrue.)
