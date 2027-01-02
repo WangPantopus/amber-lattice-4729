@@ -172,10 +172,11 @@ const CARD_WORDS = {
 
 /** The card's words for an order the shop brings, where a pickup's would be untrue: never where it goes, and never that it stands at the door. */
 function deliveryCard(order) {
-  if (!delivery().isBrought(order)) return null;
+  if (!delivery().isSent(order)) return null;
   if (order.status === 'completed') return ['picked_up', delivery().statusText(order)];
   if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being cancelled'];
   if (order.status !== 'ready') return null;
+  if (!delivery().isBrought(order)) return delivery().stateOf(order) === 'out' ? ['on_its_way', 'Shipped'] : ['preparing', delivery().statusText(order)];
   return { out: ['on_its_way', 'On its way'], back: ['preparing', 'Not delivered yet'] }[delivery().stateOf(order)] || ['preparing', 'Packed'];
 }
 
@@ -196,7 +197,8 @@ function liveCard(order, timeZone) {
     sent: ms(order.accept_deadline_at) + HOUR_MS / 12,
     accepted: ms(order.pickup_window_end_at || at || order.accepted_at) + HOUR_MS,
     ready: ms(order.ready_at) + 4 * HOUR_MS,
-    on_its_way: ms(order.delivery?.left_at) + 4 * HOUR_MS,
+    // A parcel is days on its way.
+    on_its_way: ms(order.delivery?.left_at) + (delivery().isBrought(order) ? 4 * HOUR_MS : 7 * DAY_MS),
   }[coming ? 'accepted' : step];
   return {
     over: step === 'picked_up' || step === 'ended',
@@ -204,8 +206,8 @@ function liveCard(order, timeZone) {
     state: {
       step,
       title,
-      line: pickup ? `${delivery().isBrought(order) ? 'Delivery' : 'Pickup'} ${pickup}` : delivery().isBrought(order) ? said : at ? `Ready around ${clock(at, timeZone)}` : said,
-      time: at && !delivery().isBrought(order) ? clock(at, timeZone) : null,
+      line: pickup ? `${delivery().isSent(order) ? 'Delivery' : 'Pickup'} ${pickup}` : delivery().isSent(order) ? said : at ? `Ready around ${clock(at, timeZone)}` : said,
+      time: at && !delivery().isSent(order) ? clock(at, timeZone) : null,
     },
   };
 }
@@ -297,7 +299,9 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     loyalty_reward_applied: order.loyalty_reward_applied === true,
     amount_due_cents: due, amount_due_text: money(due),
     ...(giftCards && gift ? { gift_card: { last4: gift.last4, applied_cents: gift.paidCents, applied_text: money(gift.paidCents),
-      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null } } : {}),
+      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null,
+      // Said only where it isn't the gift card first, as everywhere else.
+      ...(tender().holdsTaxBesideGift(order, payment) ? { refund_text: 'What is refunded goes to the card first, then to the gift card. The sales tax always goes to the card.' } : {}) } } : {}),
     prep_minutes: order.prep_minutes || null,
     ready_by_at: iso(order.ready_by_at),
     accept_deadline_at: iso(order.accept_deadline_at),
@@ -378,9 +382,9 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: delivery().isBrought(order) ? null : carSide.whereToCome(order, business),
+      pickup_instructions: delivery().isSent(order) ? null : carSide.whereToCome(order, business),
     },
-    ...delivery().buyerKeys(order, items, business?.name),
+    ...delivery().buyerKeys(order, items, business?.name, { timeZone: business?.timezone }),
     ...back,
     ...fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)),
     amount_text: rowAmount(order, shared.payment_state, back),
@@ -413,20 +417,20 @@ function guestOutline(order, business) {
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
     // One the shop brings goes another way than one that is picked up: only how far it is, never where to.
-    ...(delivery().isBrought(order) ? { delivery: { state: delivery().stateOf(order), is_called_off: OPEN.includes(order.status) && delivery().isCalledOff(order), collected: order.delivery?.how === 'collected' } } : {}),
+    ...(delivery().isSent(order) ? { [delivery().isBrought(order) ? 'delivery' : 'shipping']: { state: delivery().stateOf(order), is_called_off: OPEN.includes(order.status) && delivery().isCalledOff(order), collected: order.delivery?.how === 'collected' } } : {}),
     is_guest: !order.customer_user_id,
   };
 }
 
 /** A buyer's view without where to pick up: for a guest's page before their email is proven. */
-const withoutPickup = (view) => ({ ...view, business: { ...view.business, location_address: null, latitude: null, longitude: null, pickup_instructions: null } });
+const withoutPickup = (view) => ({ ...view, ...(view.shipping ? { shipping: { ...view.shipping, tracking_number: null, tracking_url: null } } : {}), business: { ...view.business, location_address: null, latitude: null, longitude: null, pickup_instructions: null } });
 
 /** What a member of the team may do with the order now. `perms`: { manage (orders.manage), refund (finance.manage) }. */
 function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) {
   const out = [];
   if (!perms.manage) return out;
-  // One the shop brings has its own steps (deliverySteps.js); before it is accepted it is answered like any other.
-  if (delivery().isBrought(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
+  // One the shop brings or ships has its own steps (deliverySteps.js, shippingSteps.js); before it is accepted it is answered like any other.
+  if (delivery().isSent(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
   if (order.status === 'placed') out.push('accept', 'decline');
@@ -500,7 +504,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
     status_text: unconfirmed(order) ? 'Closed' : delivery().statusText(order) || BUSINESS_STATUS_WORDS[order.status] || order.status,
-    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs, seals }),
+    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs, seals, timeZone }),
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
@@ -568,7 +572,7 @@ async function itemsOf(orderIds) {
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
-    .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
+    .select('id, payer_id, payment_status, sold_type, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
   const returned = await returnedRefunds.ofPayments(rows);
   return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));

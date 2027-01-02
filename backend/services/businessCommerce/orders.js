@@ -57,6 +57,7 @@ const tender = require('./orderTender');
 const steps = require('./deliverySteps');
 const { payWords } = require('./payWords');
 const delivery = require('./orderDelivery');
+const shipping = require('./orderShipping');
 const orderAddress = require('./orderAddress');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -238,8 +239,10 @@ function pickupRefusal(ctx, reason) {
 
 const CANNOT_RECEIVE = { status: 409, code: 'BUSINESS_CANNOT_RECEIVE', message: "This business can't take card payments here yet." };
 
-/** Whether this bag is brought to the customer. At the counter and at the car it is picked up. */
+/** Whether this bag is brought or sent to the customer. At the counter and at the car it is picked up. */
 const isBrought = (body) => delivery.asked(body) !== 'pickup';
+/** Whether it is shipped: that has no time to choose, and leaves within the shop's own days. */
+const isShipped = (body) => delivery.asked(body) === shipping.MODE;
 
 const refusalError = (r) => fail(r.status, r.code, r.message, { ...(r.details ? { details: r.details } : {}), ...(r.field ? { field: r.field } : {}) });
 
@@ -247,7 +250,7 @@ const refusalOf = ({ status, code, error, ...more }) => fail(status, code, error
 
 function modeOf(body) {
   if (!['prepaid', 'pay_at_pickup'].includes(body?.payment_mode)) throw invalid('payment_mode', 'Choose how to pay.');
-  if (isBrought(body) && body.payment_mode !== 'prepaid') throw invalid('payment_mode', "Pay at pickup isn't offered for delivery. Pay by card.");
+  if (isBrought(body) && body.payment_mode !== 'prepaid') throw invalid('payment_mode', `Pay at pickup isn't offered for ${isShipped(body) ? 'shipping' : 'delivery'}. Pay by card.`);
   if (body.location_id !== undefined && body.location_id !== null && !UUID.test(String(body.location_id))) {
     throw invalid('location_id', "That pickup location isn't available.");
   }
@@ -288,9 +291,14 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
   let slot = null;
   let closedNow = false;
-  const open = bring ? await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }) : null;
-  const goes = bring ? delivery.times({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes }) : [];
-  if (bring) {
+  const timed = bring && !isShipped(body);
+  const open = timed ? await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }) : null;
+  const goes = timed ? delivery.times({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes }) : [];
+  if (bring && !timed) {
+    if (priced.bring.refusal) warnings.push(priced.bring.refusal);
+    else if (!bring.address) warnings.push({ status: 422, code: 'ADDRESS_NEEDED', message: 'Enter where it goes.' });
+    closedNow = (await openNow(location)) === false;
+  } else if (bring) {
     // No time it could be answered for now: said with when there is one again.
     const again = goes.length || priced.bring.refusal ? null : delivery.nextOrder({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes });
     if (again) priced.bring.refusal = delivery.refusal('later', again);
@@ -358,7 +366,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     discount_cents: priced.discountCents, discount_text: priced.discountCents > 0 ? `-${shared.money(priced.discountCents)}` : shared.money(0),
     // Not known until there is an address: then it is left out of the total and said to be, never shown as zero.
     ...(bring && !priced.bring.taxKnown ? { tax_cents: null, tax_text: null } : { tax_cents: priced.taxCents, tax_text: shared.money(priced.taxCents) }),
-    ...(bring ? { fulfillment: delivery.view(priced.bring, bring.way, goes) } : {}),
+    ...(bring ? { fulfillment: bring.by.view(priced.bring, bring.way, goes) } : {}),
     ...(ways ? { fulfillment_options: ways } : {}),
     tip_cents: priced.tipCents, tip_text: shared.money(priced.tipCents),
     platform_buyer_fee_cents: 0,
@@ -372,18 +380,20 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
-      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || bring), slot, asksFirst: priced.stockCheck === stockCheck.ASK }),
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || timed), slot, ships: isShipped(body), asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
 
-/** The parts of a request for a bag that is brought: { way, address, pricer }, or null for pickup. Refused where the shop brings nothing now. */
+/** The parts of a request for a bag that is brought or sent: { by (orderDelivery or orderShipping), way, address, pricer }, or null for pickup. Refused where the shop brings nothing now. */
 function bringing(ctx, body, location, viewer, { addressNeeded = false } = {}) {
   if (!isBrought(body)) return null;
-  if (!location || !delivery.isOpen(ctx)) throw refusalError(delivery.refusal('closed'));
+  const by = isShipped(body) ? shipping : delivery;
+  if (!location || !by.isOpen(ctx)) throw refusalError(by.refusal('closed'));
+  if (by === shipping && body.scheduled_for_at) throw invalid('scheduled_for_at', 'An order that is shipped has no time to choose.');
   const address = addressNeeded || body.address ? orderAddress.checked(body.address) : null;
-  const way = delivery.wayOf(ctx);
-  return { way, address, pricer: delivery.pricer({ ctx, way, location, address, day: dayIn(location.timezone), userId: viewer?.id || null }) };
+  const way = by.wayOf(ctx);
+  return { by, way, address, pricer: by.pricer({ ctx, way, location, address, day: dayIn(location.timezone), userId: viewer?.id || null }) };
 }
 
 /** Keeps the address of an order that has none yet. A copy of the request that names another one is another order. */
@@ -581,7 +591,7 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
   // Brought or picked up, at the counter or at the car, and to the same door. A cleared or unopened address never passes for another one's.
   const brought = isBrought(body);
-  if ((order.fulfillment_mode === delivery.MODE) !== brought || carSide.isCarSide(order) !== carSide.asked(body) || (brought && !orderAddress.same(order, body.address))) throw another();
+  if ((steps.WAYS.includes(order.fulfillment_mode) ? order.fulfillment_mode : 'pickup') !== delivery.asked(body) || carSide.isCarSide(order) !== carSide.asked(body) || (brought && !orderAddress.same(order, body.address))) throw another();
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same coupon, reward and gift card, too: any of them would make it another order.
   if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
@@ -658,7 +668,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     // (A reward is asked for here only for an order priced with one: tender.sameAsk.)
     const stub = { loyalty: { applied: body.apply_loyalty_reward === true }, giftCard: null };
     if (!earlier.gift_card_id && tender.sentGiftCard(body)) {
-      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents, network,
+      stub.giftCard = await tender.tenderFor({ businessUserId, body, viewer, paymentMode: mode, totalCents: earlier.total_cents,
+        cardTaxCents: tender.cardTaxOf(earlier.tax_terms, earlier.tax_cents), network,
         keepCard: Boolean(coupon) });
       try {
         if (!stub.giftCard) throw giftCardsOff(body);
@@ -690,7 +701,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   if (!giftCardsOn && tender.sentGiftCard(body)) throw giftCardsOff(body);
 
   const location = await pickupLocation(ctx, body.location_id || null, { brought: isBrought(body) });
-  const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
+  const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want || isShipped(body)) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
   const bring = bringing(ctx, body, location, viewer, { addressNeeded: true });
   if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) throw refusalError(carSide.NOT_OFFERED);
@@ -704,8 +715,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // A later pickup time must be one of the business's slots as they stand now (SLOT_UNAVAILABLE). Whether it is full
   // is the database's to say, as the order is placed (SLOT_FULL below).
   let slot = null;
-  if (bring) {
-    if (priced.bring.refusal) throw refusalError(priced.bring.refusal);
+  if (priced.bring?.refusal) throw refusalError(priced.bring.refusal);
+  if (bring && !isShipped(body)) {
     const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes,
       await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }));
     if (found.refusal) throw refusalError(found.refusal);
@@ -714,7 +725,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
-  } else {
+  } else if (!bring) {
     const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) throw refusalError(refusal);
   }
@@ -748,7 +759,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
       payment_mode: mode,
-      ...(bring ? delivery.orderKeys(priced.bring) : { fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup' }),
+      ...(bring ? bring.by.orderKeys(priced.bring) : { fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup' }),
       ...(viewer.id ? { customer_user_id: viewer.id } : { guest_email: guest.email, guest_name: guest.name, guest_token_hash: receipt.hash }),
       ...(location ? { location_id: location.id } : {}),
       // Order numbers start again with the business's own day, not the UTC day (which turns over mid-afternoon here).
@@ -770,6 +781,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     p_items: priced.lines.map((line) => ({
       catalog_item_id: line.catalog_item_id, quantity: line.quantity, unit_price_cents: line.unit_price_cents, modifiers_cents: line.modifiers_cents,
       selected_modifiers: line.selected_modifiers, ...(line.item_note ? { item_note: line.item_note } : {}),
+      ...(isShipped(body) && shipping.lineCharge(line) ? { fulfillment_charge_cents: shipping.lineCharge(line) } : {}),
     })),
   });
   if (error || !placed) {
@@ -882,6 +894,18 @@ async function withTender(order, priced, viewer) {
   }
 }
 
+/**
+ * The order as it stands once this try's card didn't start. Two presses at once are two tries of one order: where Stripe says that the other one has
+ * asked already, that one gets a few seconds to note its card. Throws when the order can't be read: then nothing is ended.
+ */
+async function afterFailedStart(orderId, err) {
+  for (let more = err?.type === 'StripeIdempotencyError' ? 12 : 0; ; more -= 1) {
+    const order = await readOrder(orderId);
+    if (!order || order.payment_id || order.status !== 'pending_payment' || more <= 0) return order;
+    await new Promise((resolve) => { setTimeout(resolve, 350); });
+  }
+}
+
 /** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
 async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, counted, status }) {
   let order = placedOrder;
@@ -892,7 +916,12 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, coun
     if (!linked.ok) throw closedError(linked.current_status);
     order = linked.order;
   } catch (err) {
-    // No card will ever be asked for this order: it ends now, and its stock goes back.
+    // Another try of this same request has its card, and somebody may hold its form: never ended from here.
+    const now = await afterFailedStart(order.id, err);
+    if (now?.payment_id && now.status === 'pending_payment') return pickUp(now, answer);
+    if (now?.payment_id && now.status !== 'cancelled') return answer(now, 200);
+    if (now?.status === 'pending_payment' && err?.code === 'idempotency_key_in_use') throw unavailable("We couldn't start the payment. Please try again.");
+    // No card will ever be asked for this order: it ends now, and its stock goes back. One that notes its card after this is refused, and shows no form.
     if (started?.payment) await require('../../stripe/stripeService').cancelAuthorization(started.payment.id).catch(() => null);
     const ended = await transition(order.id, ['pending_payment'], 'cancelled', {}).catch(() => null);
     // Its reward and its gift card's money go back with it.
@@ -985,7 +1014,8 @@ async function markAuthorized(order, { source = 'confirm', counted = null } = {}
   if (forDelivery(order) && await tooLateToSend(order, ctx.settings, ctx.settings.auto_accept_prepaid && !(await asks(order)))) return endTooLate(order);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
-    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
+    // One that is shipped has two days, whatever the shop's hours.
+    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings) : order.fulfillment_mode === shipping.MODE ? shipping.acceptDeadline()
       : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
   if (!moved.ok && moved.error === 'COUPON_INVALID') {
@@ -1570,9 +1600,9 @@ async function refundIt(order, { amountCents = null, reason = null, note = null,
 }
 
 /** The refusal of an amount the card's part of a refund can't be, in this order's own figures: the business typed one amount. */
-function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
-  const least = require('../businessMoney/refunds').MIN_REFUND_CENTS;
-  const most = giftLeft + refundable.max_partial_cents;
+function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small = false }) {
+  const least = small ? 1 : require('../businessMoney/refunds').MIN_REFUND_CENTS;
+  const most = giftLeft + (small ? refundable.left_cents - refundable.tip_cents : refundable.max_partial_cents);
   const all = shared.money(giftLeft + cardLeft);
   const tip = refundable.tip_cents > 0 ? '; the tip stays with you unless you refund all of it' : '';
   const words = cardPart < least && refundable.can_partial
@@ -1583,7 +1613,8 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable }) {
 
 /**
  * A refund of an order a gift card paid part or all of: it goes back to the gift card first, up to what the gift card
- * paid and has not got back, then to the buyer's own card through the money engine. Whether the card's part can be
+ * paid and has not got back, then to the buyer's own card through the money engine
+ * (the card first where Pantopus holds its tax: orderTender.cardPartOf). Whether the card's part can be
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
@@ -1596,10 +1627,12 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const cardLeft = cardTaken ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   // Names the order too: the same id sent for another order on the same gift card is another refund.
   const giftKey = `refund:${order.id}:${String(clientRequestId).toLowerCase()}`;
-  const [voided, back, earlier, prior] = await Promise.all([
+  const refundedNow = () => tender.refundedOf([order]).catch(() => { throw unavailable(); });
+  // Read before this request's own line below: what it counts in is then always found there too.
+  let back = await refundedNow();
+  const [voided, earlier, prior] = await Promise.all([
     // A gift card voided since takes nothing back and is owed nothing: what is left is the buyer's own card's part.
     tender.cardVoided(order),
-    tender.refundedOf([order]).catch(() => { throw unavailable(); }),
     // The same request again gives the gift card the same part as the first time, whatever has gone back since. Its
     // line is keyed by the request alone when all of the refund went to the gift card, and by the request and the
     // whole amount asked (`:split:<cents|all>`) when the buyer's card was asked for the rest.
@@ -1614,9 +1647,13 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const toGiftAlone = (row) => row?.idempotency_key === giftKey || row?.idempotency_key === rewardKey;
   const sameRequest = (earlier.data || []).filter((row) => toGiftAlone(row) || row.idempotency_key.startsWith(`${giftKey}:split:`));
   earlier.data = sameRequest[0] || null;
+  if (earlier.data) back = await refundedNow();
   const giftBack = back.get(order.id) || 0;
   const giftLeft = voided ? 0 : order.gift_card_applied_cents - giftBack;
-  const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : Math.min(amountCents, giftLeft);
+  // Where Pantopus holds the order's tax, the buyer's card comes first and every tax goes back to it. Asked again after only the card was asked, nothing is the gift card's.
+  const taxHeld = cardTaken && tender.holdsTaxBesideGift(order, payment);
+  const giftPart = earlier.data ? earlier.data.amount_cents : all ? giftLeft : !taxHeld ? Math.min(amountCents, giftLeft)
+    : prior.data ? 0 : amountCents - tender.cardPartOf(order, payment, giftBack, giftLeft, amountCents);
   const cardPart = all ? cardLeft : amountCents - giftPart;
   // What this request asks for, as its gift card line is keyed: sent again it must ask for the same. A request that
   // went back to the gift card alone and now asks the buyer's card too, or one that asked for another amount, is
@@ -1625,6 +1662,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   const splitKey = `${giftKey}:split:${all ? 'all' : amountCents}`;
   const reusedRefund = () => fail(409, 'REFUND_REQUEST_REUSED', `This refund was already made: ${shared.money(earlier.data.amount_cents)} went back to the gift card. To refund another amount, start a new refund.`);
   if (sameRequest.length > 1) throw reusedRefund();
+  // The card alone was asked the first time, so "all" under the same id is another refund.
+  if (all && prior.data && !earlier.data && giftLeft > 0) {
+    throw fail(409, 'REFUND_REQUEST_REUSED', 'This refund was already made, to the card. To refund another amount, start a new refund.');
+  }
   if (earlier.data && !prior.data && (toGiftAlone(earlier.data)
     // All of it went to the gift card: again it asks for that same amount (nothing more or less of the card), and
     // "all" only when the gift card had all it could take back.
@@ -1654,7 +1695,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     // after: whether the payment can be refunded at all, and this amount of it.
     await refunds.assertRefundable(payment.id, clientRequestId);
     const refundable = refunds.refundableOf(payment);
-    if (refunds.amountRefusal(refundable, cardAmount)) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable });
+    if (refunds.amountRefusal(refundable, cardAmount, { small: taxHeld })) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small: taxHeld });
   }
   const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })
     .catch((err) => logger.warn('businessOrders.refund_notice_skipped', { orderId: order.id, error: err.message }));
@@ -1674,6 +1715,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
       throw fail(409, 'NOT_REFUNDABLE', credited.reason === 'card_voided' ? "The gift card this order was paid with is no longer active, so its part can't go back to it."
         : "We couldn't put the refund back on the gift card. Please try again.", { again: credited.reason !== 'card_voided' });
     }
+    // The same request at the same moment wrote it first, with another split: the card's part worked out here doesn't go with it.
+    if (credited.creditedCents !== giftPart) {
+      throw fail(409, 'REFUND_STATE_CHANGED', 'This refund is already being made. Look at the order again in a moment.', { partly: false });
+    }
     // What a mail coupon brought in is less now, and the card's payment doesn't show it.
     if (payment) {
       await require('../coupons/offerRedemptions').saleChanged(payment)
@@ -1686,7 +1731,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (refundCard) {
     try {
       result = await refunds.refundBusinessPayment({
-        businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount,
+        businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount, small: taxHeld,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
         note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
         rewardBack: rewardBack && (voided || giftBack + (earlier.data ? 0 : giftPart) >= order.gift_card_applied_cents),
@@ -2198,11 +2243,16 @@ async function sweepReminders({ limit = 50, brought = 500 } = {}) {
     .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
     .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
     // Deliveries have a list of their own (dueDeliveries), so that they take no place in this one.
-    .or(`scheduled_for_at.is.null,fulfillment_mode.neq.${delivery.MODE}`)
+    .or(`scheduled_for_at.is.null,fulfillment_mode.neq.${delivery.MODE}`).neq('fulfillment_mode', shipping.MODE)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
   let sent = 0;
-  const due = [...(data || []), ...(await dueDeliveries(now, brought).catch((err) => { logger.warn('businessOrders.delivery_reminders_unread', { error: err.message }); return []; }))];
+  // One that is shipped has two days: its team hears again a day before they end, never after two minutes.
+  const { data: toShip, error: shipError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
+    .eq('fulfillment_mode', shipping.MODE).gt('accept_deadline_at', new Date(now).toISOString())
+    .lte('accept_deadline_at', new Date(now + shipping.ACCEPT_MS / 2).toISOString()).order('accept_deadline_at').limit(limit);
+  if (shipError) throw new Error(shipError.message);
+  const due = [...(data || []), ...(toShip || []), ...(await dueDeliveries(now, brought).catch((err) => { logger.warn('businessOrders.delivery_reminders_unread', { error: err.message }); return []; }))];
   for (const order of due) {
     try {
       if (order.scheduled_for_at && !forDelivery(order)) {

@@ -24,28 +24,35 @@ const SHORT: Record<string, string> = {
 };
 export const shortStatus = (status: Known) => SHORT[status] ?? status.replace(/_/g, ' ');
 
+type Sent = { state: string; is_called_off?: boolean };
+/** Where one stands that comes to them, brought by the shop or sent by a carrier. Undefined for one that is picked up. */
+export const sentOf = <D extends Sent, S extends Sent>(order: { delivery?: D; shipping?: S }): D | S | undefined => order.delivery ?? order.shipping;
+
 /** The steps an order goes through, and which it is at (4: all done; undefined: it ended another way). */
-export function stepsOf(order: { status: Known; pickup_proof?: string | null; delivery?: { state: string } }): { steps: string[]; at: number | undefined } {
+export function stepsOf(order: { status: Known; pickup_proof?: string | null; delivery?: Sent; shipping?: Sent }): { steps: string[]; at: number | undefined } {
   const at = { placed: 0, accepted: 1, preparing: 1, ready: 2, completed: 4 }[order.status as string];
+  // One that was lost is still with the carrier, as far as anybody knows.
+  if (order.shipping) return { steps: ['Sent', 'Accepted', 'Shipped', 'Delivered'], at: at === 2 && !['out', 'lost'].includes(order.shipping.state) ? 1 : at };
   if (!order.delivery) return { steps: ['Sent', 'Accepted', 'Ready', 'Picked up'], at };
   // Packed, or back at the shop: it isn't on its way, whatever happened before.
   return { steps: ['Sent', 'Accepted', 'On its way', 'Delivered'], at: at === 2 && order.delivery.state !== 'out' ? 1 : at };
 }
 
-/** The word on a small badge, on both sides of the counter: an order the shop brings has the server's own ("On its way"). */
-export const badgeOf = (order: { status: Known; status_text?: string; pickup_proof?: string | null; delivery?: { state: string; is_called_off?: boolean } }, words: Record<string, string> = SHORT): { text: string; tone: string } => {
+/** The word on a small badge, on both sides of the counter: an order the shop brings or ships has the server's own ("On its way"). */
+export const badgeOf = (order: { status: Known; status_text?: string; pickup_proof?: string | null; delivery?: Sent; shipping?: Sent }, words: Record<string, string> = SHORT): { text: string; tone: string } => {
   if (order.pickup_proof === 'unconfirmed') return { text: 'Closed', tone: 'bg-app-surface-sunken text-app-text-secondary' };
   const tone = STATUS_TONE[order.status] ?? 'bg-app-surface-sunken text-app-text-secondary';
-  if (order.delivery && order.status_text && (['ready', 'completed'].includes(order.status) || order.delivery.is_called_off)) {
-    return { text: order.status_text, tone: order.status === 'completed' ? tone : order.delivery.is_called_off || order.delivery.state === 'back' ? STATUS_TONE.placed : STATUS_TONE.accepted };
+  const sent = sentOf(order);
+  if (sent && order.status_text && (['ready', 'completed'].includes(order.status) || sent.is_called_off)) {
+    return { text: order.status_text, tone: order.status === 'completed' ? tone : sent.is_called_off || ['back', 'lost'].includes(sent.state) ? STATUS_TONE.placed : STATUS_TONE.accepted };
   }
   return { text: words[order.status] ?? shortStatus(order.status), tone };
 };
 
 /** The line under the order's number: where it is now, with the time it should be ready. */
 export function headline(order: BuyerOrder): string {
-  // One the shop brings: when it is ready says nothing about when it comes.
-  if (order.delivery) return order.status_text || shortStatus(order.status);
+  // One the shop brings or ships: when it is ready says nothing about when it comes.
+  if (sentOf(order)) return order.status_text || shortStatus(order.status);
   const at = clockTime(order.ready_by_at);
   // An order for later: the day and time are the business's own.
   if ((order.status === 'accepted' || order.status === 'preparing') && order.scheduled_pickup_text) return `${shortStatus(order.status)} · Pick up ${order.scheduled_pickup_text}`;
@@ -89,6 +96,6 @@ export function closedNote(order: BuyerOrder): string | null {
       : order.payment_state === 'releasing' ? ' We’re letting go of your card hold. This page says when it’s done.'
       // Charged, and none of it back yet: a refund that is still to come, or a question at the bank.
       : order.payment_state === 'paid' ? ' Your card was charged, and nothing has come back yet. This page says when it does.'
-      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : ', to your gift card first'}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
+      : order.payment_state === 'refunded' || order.payment_state === 'partially_refunded' ? ` ${order.refunded_text ?? 'Your payment'} was refunded${!order.gift_card ? '' : order.amount_due_cents === 0 ? ' to your gift card' : order.gift_card.refunded_text ? `, ${order.gift_card.refunded_text} of it to your gift card` : ''}${order.gift_card && order.amount_due_cents === 0 ? '.' : '; your bank can take a few days.'}` : '';
   return `${why}${money}`;
 }

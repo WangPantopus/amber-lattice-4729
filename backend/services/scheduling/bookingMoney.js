@@ -347,7 +347,8 @@ async function billTerms(booking) {
 
 /**
  * "Collect the balance": an invoice to the guest for what their booking still costs. One bill stands for a booking at a
- * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message }.
+ * time: a second tap, or a second person's, answers the first one, as it was sent. Throws { statusCode, code, message },
+ * and `money` with them when `expected_balance_cents`, the sum the sender was shown, isn't what is left any more.
  * @returns {Promise<{ invoiceId: string, made: boolean }>}
  */
 async function collectBalance({ booking, actorId, body = {} }) {
@@ -367,6 +368,10 @@ async function collectBalance({ booking, actorId, body = {} }) {
   const service = eventType?.name || 'your visit';
   const { id, standing } = await billIdFor(booking);
   if (standing) return resumeBill(booking, standing, terms);
+  // A deposit joined the booking while they were asked "Collect $70.00?": nothing goes out until they saw the new sum.
+  if (body.expected_balance_cents != null && body.expected_balance_cents !== described.balance_cents) {
+    throw Object.assign(fail(409, 'BALANCE_CHANGED', `What's left to pay changed. It is ${described.balance_text} now.`), { money: described });
+  }
   try {
     const { invoice } = await require('../businessMoney/invoices').sendInvoice({
       businessId: booking.owner_id,
@@ -728,9 +733,14 @@ async function settleBillOnCancel(booking, { patient = true } = {}) {
         businessId: booking.owner_id, paymentId: bill.payment_id, reason: 'other', clientRequestId: cancelRequestId(booking),
         note: byBusiness ? 'The booking was cancelled' : 'The customer cancelled the booking in time',
         actorId: byBusiness ? booking.cancelled_by : booking.owner_id,
+        ...(patient ? {} : { pressed: false }), // the sweep asks every few minutes
       });
     } catch (err) {
       if (err.code === 'refunded') return;
+      // Its own refund is on record and open: it is tried again (reconcilePaymentRefunds), or a person at Pantopus looks at it. Given back by hand as
+      // well, the customer would have it twice.
+      if (err.refundRequest?.requestId === businessRefunds().requestIdFor(bill.payment_id, cancelRequestId(booking))
+        && ['pending', 'requires_action'].includes(err.refundRequest.status)) return;
       // Not made yet: Stripe or the database didn't answer, or another refund is going through.
       const notYet = !(err.statusCode < 500) || ['refund_in_progress', 'payment_changed'].includes(err.code);
       if (schedulingOn() && ((patient && notYet) || err.refundRequest?.providerRefundId)) return;

@@ -260,13 +260,16 @@ function sameLink(a, b) {
     && a.attempt?.payment_id === b.attempt?.payment_id;
 }
 
-async function unresolved(payment) {
+/** `intent`: a hold at Stripe that no payment of ours stands for. The staff's list has it by that. */
+async function unresolved(payment, intent = null) {
   const { sendAlert, SEVERITY } = require('../alertingService');
   await sendAlert({
     severity: SEVERITY.CRITICAL, title: 'Item hold needs reconciliation',
     message: 'The payment and automatic purchase records disagree. Check the original hold before taking any action.',
     metadata: { paymentId: payment.id }, dedup_key: `item-hold-binding-${payment.id}`,
   });
+  if (intent) await require('../moneyCases').noteUnknown(intent, { checked: true });
+  else await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'hold_unclear', cents: payment.amount_total, payment_id: payment.id });
   return 'unresolved';
 }
 
@@ -663,7 +666,7 @@ async function watch(now = Date.now()) {
       if (latest.status !== 'requires_capture') continue;
       const attempt = await unrecordedItem(latest);
       if (!attempt || latest.id !== intent.id) {
-        await unresolved({ id: intent.id });
+        await unresolved({ id: intent.id }, latest);
         continue;
       }
       if (attempt.dispatch_state === 'claiming' && latest.created * 1000 > now - 24 * HOUR) continue;
@@ -672,7 +675,7 @@ async function watch(now = Date.now()) {
       if (!attempt.missing && !attempt.payment_id) await insist('mark_item_hold_stopped', { p_attempt_id: attempt.id, p_payment_id: null, p_why: 'NOT_RECORDED' }, 3).catch((err) => logger.error('marketplace.stop_not_finished', { error: err.message }));
       const still = await unrecordedItem(latest);
       if (!still || still.id !== attempt.id || still.payment_id !== attempt.payment_id || still.dispatch_state !== attempt.dispatch_state) {
-        await unresolved({ id: intent.id });
+        await unresolved({ id: intent.id }, latest);
         continue;
       }
       let result = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `hold-watchman:${intent.id}` }).catch(() => null);

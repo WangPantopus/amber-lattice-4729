@@ -23,7 +23,7 @@ export default function MissingSheet({ order, busy, problem, offline, words, onW
   const [counts, setCounts] = useState<Record<string, number>>({});
   const help = order.help!;
   // What was left out was never brought, and its money went back already.
-  const out = (id: string) => (order.delivery?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === id).reduce((sum, item) => sum + item.quantity, 0);
+  const out = (id: string) => ((order.delivery ?? order.shipping)?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === id).reduce((sum, item) => sum + item.quantity, 0);
   const lines = order.items.map((line) => ({ ...line, most: line.quantity - out(line.id) })).filter((line) => line.most > 0).map((line) => ({ ...line, detail: `${line.most} delivered` }));
   const items = lines.filter((line) => counts[line.id] > 0).map((line) => ({ id: line.id, quantity: counts[line.id] }));
   const can = (kind: string) => help.actions.find((action) => action.kind === kind);

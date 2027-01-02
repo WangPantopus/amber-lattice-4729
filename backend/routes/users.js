@@ -3984,9 +3984,9 @@ router.get('/me/activity', verifyToken, async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || 10, 50);
 
     // 1. Gigs posted by user
-    const { data: gigsPosted } = await supabaseAdmin
+    const { data: gigsPosted } = await require('../services/gigSides').withoutRequests(supabaseAdmin
       .from('Gig')
-      .select('id, title, status, created_at')
+      .select('id, title, status, created_at'))
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(limit);
@@ -4343,7 +4343,7 @@ router.get('/:id/stats', verifyToken, async (req, res) => {
     const earningsService = require('../services/earningsService');
 
     const [postedRes, userRow, earningsResult, walletRes] = await Promise.allSettled([
-      supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userId),
+      require('../services/gigSides').withoutRequests(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userId),
       supabaseAdmin.from('User').select('average_rating, review_count, gigs_completed').eq('id', userId).single(),
       earningsService.getEarningsForUser(userId, null, null),
       supabaseAdmin.from('Wallet').select('lifetime_received').eq('user_id', userId).maybeSingle(),
@@ -6800,6 +6800,14 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       }
     } catch (err) {
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
+    }
+
+    // ── 3e2. Payment links a business emailed to their confirmed address ──
+    // The link stays the business's, and sends that address no reminder any more.
+    try {
+      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
+    } catch (err) {
+      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
     }
 
     // ── 3f. Bookings: the address a business was to come to ──────
