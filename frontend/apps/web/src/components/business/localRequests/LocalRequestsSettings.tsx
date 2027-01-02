@@ -195,7 +195,7 @@ export default function LocalRequestsSettings({ businessId }: { businessId: stri
           <h2 className="font-semibold text-app-text">Work you want</h2>
           <p className="mb-3 text-sm text-app-text-secondary">{`Up to ${settings.options.max_kinds} kinds.`}</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Work you want">
-            {settings.options.kinds.map((kind) => (
+            {[...settings.options.kinds].sort((x, y) => Number(y.available) - Number(x.available)).map((kind) => (
               <Chip key={kind.key} chosen={draft.kinds.includes(kind.key)} disabled={busy} onClick={() => toggleKind(kind)}>
                 {kind.label}{!kind.available && <><LockKeyhole className="h-3.5 w-3.5" aria-hidden /><span className="sr-only"> (needs a license)</span></>}
               </Chip>
