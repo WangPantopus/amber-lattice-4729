@@ -12,6 +12,8 @@ interface WalletData {
   lifetime_received: number;
   /** Still owed for a payment refunded or disputed after it reached the wallet; paid from the next earnings. */
   owed_cents?: number;
+  /** Mail rewards that wait for a tax ID on the payout account; not in the balance. */
+  waiting_for_tax_id_cents?: number;
 }
 
 interface WalletBalanceCardProps {
@@ -113,6 +115,12 @@ export default function WalletBalanceCard({
             <p className="text-white text-xs font-medium mt-1" data-testid="wallet-owed">
               ${((walletData?.owed_cents ?? 0) / 100).toFixed(2)} still owed for a refunded or disputed payment. Your next
               earnings pay it first.
+            </p>
+          )}
+          {(walletData?.waiting_for_tax_id_cents ?? 0) > 0 && (
+            <p className="text-white text-xs font-medium mt-1" data-testid="wallet-tax-id">
+              ${((walletData?.waiting_for_tax_id_cents ?? 0) / 100).toFixed(2)} of mail rewards is waiting for your tax ID on your
+              payout account. Everything else can be withdrawn.
             </p>
           )}
           {walletData?.frozen && (
