@@ -10,9 +10,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { isLaunchCutPath } from '@/lib/featureFlags';
 import { PILLAR_PAGES } from '@/lib/site/pillarPages';
 import { tabKeyDown } from './sandboxTabs';
 import styles from './plansTrain.module.css';
+
+const CARDS_OPEN = !isLaunchCutPath('/cards');
 
 /** Compact links for Find work and Buy or sell nearby, shown only while enabled (Blueprint Ch. 06). */
 const TOWN_LINKS = [
@@ -58,14 +61,14 @@ export default function PlansTrainSection() {
         </header>
 
         <div className={styles.storyStrip} aria-label="One Saturday story across Pulse, Plans and Mail">
-          <span className={styles.storyBadge}>One Saturday story</span>
+          <span className={styles.storyBadge}>One Saturday story (example)</span>
           <span>Public Farmers Market on Pulse</span>
           <span aria-hidden="true">→</span>
-          <span>Private picnic draft</span>
+          <span>Private picnic plan</span>
           <span aria-hidden="true">→</span>
-          <span>Friends coordinate food</span>
+          <span>Browser RSVP &amp; bring list</span>
           <span aria-hidden="true">→</span>
-          <span>Thank-you card in Mail</span>
+          <span>{CARDS_OPEN ? 'Thank-you card in Mail' : 'Follow-up note in Mail'}</span>
         </div>
 
         <div className={styles.grid}>

@@ -36,31 +36,30 @@ export function businessFeeCopy(fees: BusinessFees | null): BusinessFeeCopy {
 }
 
 export default function BusinessesSection({ data }: { data: HomePageData }) {
-  const { businessesDisplay, registriesCount } = data.stats;
+  const { businessSourcesLabel } = data.stats;
   return (
     <section className={styles.section} id="businesses" aria-labelledby="home-businesses-title">
       <div className={styles.wrap}>
         <header className={styles.head}>
           <span className={styles.eyebrow}>
-            Level 2 · The street · {businessesDisplay} businesses · {registriesCount} public registries
+            Level 2 · The street · {businessSourcesLabel}
           </span>
           <h2 className={styles.title} id="home-businesses-title">
             What can you get done <em>nearby?</em>
           </h2>
           <p className={styles.lede}>
-            See what local shops are offering, find help and compare ways to save on work around your home.
+            See what local shops have for pickup, find help and compare ways to save on work around your home.
           </p>
         </header>
 
         <BusinessesSandbox
-          businessesDisplay={businessesDisplay}
-          registriesCount={registriesCount}
+          businessSourcesLabel={businessSourcesLabel}
           fees={businessFeeCopy(data.fees)}
         />
 
         <div className={styles.ctaRow}>
-          <Link className={styles.btnLight} href="/businesses">
-            Check a business or license →
+          <Link className={styles.btnLight} href="/pickup">
+            See local pickups →
           </Link>
           <Link className={styles.btnGhost} href="/businesses#for-businesses">
             For businesses

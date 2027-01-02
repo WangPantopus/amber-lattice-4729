@@ -514,8 +514,8 @@ function AskCard() {
                       title="Review watch · Saturday sourdough box"
                       sub="Confirms seller, expiry and notification choice — every purchase needs fresh confirmation"
                       cta="Try the example"
-                      manualHref="#businesses"
-                      manualLabel="Check Shop nearby manually →"
+                      manualHref="/pickup"
+                      manualLabel="Check local pickups manually →"
                       tried={!!tried.watch}
                       onToggle={() => toggleTry('watch')}
                     />

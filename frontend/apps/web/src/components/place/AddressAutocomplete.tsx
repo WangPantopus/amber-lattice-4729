@@ -36,6 +36,12 @@ export interface AddressAutocompleteProps {
   submitLabel?: string;
   /** Text the field opens with, as if typed and chosen (the homepage's sample addresses); remount with a new `key` to change it. */
   initialValue?: string;
+  /** Optional controlled input value so parent draft state and visible text never drift out of sync. */
+  value?: string;
+  /** Notified whenever the visible text changes (typing, selecting a suggestion, or clearing). */
+  onValueChange?: (value: string) => void;
+  /** When true, shows an inline clear button while the field has text. */
+  showClear?: boolean;
 }
 
 const DEBOUNCE_MS = 200;
@@ -51,8 +57,13 @@ export default function AddressAutocomplete({
   ariaLabel,
   submitLabel = 'See your place',
   initialValue,
+  value: controlledValue,
+  onValueChange,
+  showClear = false,
 }: AddressAutocompleteProps) {
-  const [query, setQuery] = useState(initialValue ?? '');
+  const isControlled = controlledValue !== undefined;
+  const [uncontrolledQuery, setUncontrolledQuery] = useState(initialValue ?? '');
+  const query = isControlled ? controlledValue : uncontrolledQuery;
   const [suggestions, setSuggestions] = useState<GeoSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -71,6 +82,23 @@ export default function AddressAutocomplete({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const left = useRef(false);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // If a controlled parent resets or replaces the value externally (e.g. blank clear or sample pick),
+  // drop any inflight autocomplete lookup and stale suggestions immediately.
+  useEffect(() => {
+    if (!isControlled) return;
+    const trimmed = controlledValue.trim();
+    if (trimmed.length < MIN_CHARS) {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      abortRef.current?.abort();
+      setLoading(false);
+      setSuggestions([]);
+      setAnswered(null);
+      setOpen(false);
+      setActiveIndex(-1);
+      setSelected(false);
+    }
+  }, [isControlled, controlledValue]);
 
   const runSearch = useCallback((q: string) => {
     if (abortRef.current) abortRef.current.abort();
@@ -114,7 +142,8 @@ export default function AddressAutocomplete({
   }, []);
 
   const onChange = (value: string) => {
-    setQuery(value);
+    if (!isControlled) setUncontrolledQuery(value);
+    onValueChange?.(value);
     // An answer to the text before this one never lands; what it had listed stays until the next answer.
     abortRef.current?.abort();
     setActiveIndex(-1);
@@ -141,7 +170,8 @@ export default function AddressAutocomplete({
     if (timerRef.current) clearTimeout(timerRef.current);
     abortRef.current?.abort();
     onFallbackChange?.(null);
-    setQuery(s.label);
+    if (!isControlled) setUncontrolledQuery(s.label);
+    onValueChange?.(s.label);
     setSelected(true);
     setOpen(false);
     setSuggestions([]);
@@ -151,13 +181,14 @@ export default function AddressAutocomplete({
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
+      const trimmed = query.trim();
       // The highlighted suggestion, else the first of those for this very text, else the text as it was typed.
-      const first = answered === query.trim() ? suggestions[0] : undefined;
+      const first = answered === trimmed ? suggestions[0] : undefined;
       const meant = open ? suggestions[activeIndex] ?? first : undefined;
       if (meant) {
         e.preventDefault();
         choose(meant);
-      } else if (selected || (onFallbackChange && query.trim().length >= MIN_CHARS)) {
+      } else if (trimmed.length >= MIN_CHARS && (selected || onFallbackChange || isControlled)) {
         e.preventDefault();
         if (timerRef.current) clearTimeout(timerRef.current);
         abortRef.current?.abort();
@@ -204,7 +235,7 @@ export default function AddressAutocomplete({
           onFocus={() => {
             left.current = false;
             if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
-            if (suggestions.length > 0) setOpen(true);
+            if (suggestions.length > 0 && answered === query.trim()) setOpen(true);
           }}
           onBlur={() => {
             left.current = true;
@@ -218,7 +249,22 @@ export default function AddressAutocomplete({
           aria-activedescendant={open && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
           className="flex-1 min-w-0 bg-transparent text-base text-app-text placeholder:text-app-text-muted focus:outline-none -tracking-[0.01em]"
         />
-        {loading ? <Loader2 size={17} className="shrink-0 text-app-text-muted animate-spin" /> : null}
+        {loading ? (
+          <Loader2 size={17} className="shrink-0 text-app-text-muted animate-spin" />
+        ) : showClear && query.length > 0 ? (
+          <button
+            type="button"
+            aria-label="Clear address"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onChange('');
+              inputRef.current?.focus();
+            }}
+            className="shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs text-app-text-muted hover:text-app-text hover:bg-app-hover"
+          >
+            ✕
+          </button>
+        ) : null}
       </div>
 
       {open && suggestions.length > 0 ? (

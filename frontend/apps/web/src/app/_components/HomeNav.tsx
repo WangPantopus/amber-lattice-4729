@@ -47,6 +47,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabi
 export default function HomeNav() {
   const [open, setOpen] = useState(false);
   const [plansMenuOpen, setPlansMenuOpen] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [scale, setScale] = useState(ORBIT);
   const [focused, setFocused] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -60,6 +61,10 @@ export default function HomeNav() {
   const mailOpen = !isLaunchCutPath('/mail');
   const marketplaceOpen = !isLaunchCutPath('/marketplace');
   const gigsOpen = !isLaunchCutPath('/gigs');
+
+  useEffect(() => {
+    setSignedIn(/(?:^|;\s*)pantopus_session=1(?:;|$)/.test(document.cookie));
+  }, []);
 
   // ---------- the scale pill ----------
   useEffect(() => {
@@ -173,12 +178,13 @@ export default function HomeNav() {
   const drawerExplore: Array<{ label: string; href: string; hint?: string }> = [
     { label: 'Place & Home record', href: '/place' },
     { label: 'Today & Around you', href: '/today' },
+    { label: 'Local pickup', href: '/pickup' },
     { label: 'Pulse & Atlas', href: '/pulse' },
     { label: 'Plans', href: '/plans' },
     ...(cardsOpen ? [{ label: 'Keepsake cards', href: '/cards' }] : []),
     ...(mailOpen ? [{ label: 'Mail', href: '/mail' }] : []),
     { label: 'Support Train', href: '/support-train' },
-    ...(gigsOpen ? [{ label: 'Gigs & Find work', href: '/gigs' }] : []),
+    ...(gigsOpen ? [{ label: 'Find work (Gigs)', href: '/gigs' }] : []),
     ...(marketplaceOpen ? [{ label: 'Personal Marketplace', href: '/marketplace' }] : []),
     { label: 'Pricing & fees', href: '/pricing' },
     { label: 'Get the app', href: '#get-the-app', hint: 'iPhone · Android' },
@@ -283,12 +289,23 @@ export default function HomeNav() {
           </div>
 
           <div className={styles.navActions}>
-            <Link className={styles.signIn} href="/login">
-              Sign in
+            <Link className={styles.navBizMobile} href="/businesses#for-businesses">
+              For businesses
             </Link>
-            <a className={styles.navCta} href="#try-pantopus" onClick={focusTryFree}>
-              Try free
-            </a>
+            {signedIn ? (
+              <Link className={styles.navCta} href="/app/today">
+                Open Pantopus
+              </Link>
+            ) : (
+              <>
+                <Link className={styles.signIn} href="/login">
+                  Sign in
+                </Link>
+                <a className={`${styles.navCta} ${styles.navTryFree}`} href="#try-pantopus" onClick={focusTryFree}>
+                  Try free
+                </a>
+              </>
+            )}
             <button
               ref={menuButton}
               type="button"
@@ -381,12 +398,20 @@ export default function HomeNav() {
         </nav>
 
         <div className={styles.drawerActions}>
-          <a className={styles.lightBtn} href="#try-pantopus" onClick={focusTryFree}>
-            Try Pantopus free
-          </a>
-          <Link className={styles.ghostBtn} href="/login" onClick={close}>
-            Sign in
-          </Link>
+          {signedIn ? (
+            <Link className={styles.lightBtn} href="/app/today" onClick={close}>
+              Open Pantopus
+            </Link>
+          ) : (
+            <>
+              <a className={styles.lightBtn} href="#try-pantopus" onClick={focusTryFree}>
+                Try Pantopus free
+              </a>
+              <Link className={styles.ghostBtn} href="/login" onClick={close}>
+                Sign in
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </>

@@ -11,7 +11,7 @@
 // - The other stats have no server read yet; each names where it comes from, and changing one changes every section.
 
 import { getSeasonalSpotlight, type SeasonalSpotlight } from '@/app/_components/seasonalSpotlight';
-import { launchFeatures } from '@/lib/featureFlags';
+import { isLaunchCutPath, launchFeatures } from '@/lib/featureFlags';
 import { comingUp, whenWords } from '@/components/mailbox/cards/cardSearch';
 import { openOccasions, sheetOf, type PublicCardDesigns } from '@/lib/publicShare';
 import { fetchBizJson } from './business';
@@ -20,32 +20,26 @@ import { fetchBusinessFees, type BusinessFees } from './businessFees';
 export interface HomePageData {
   fees: BusinessFees | null;
   stats: {
-    /** U.S. businesses in the public catalog, as the business pages say it, e.g. "30.9M+". */
-    businessesDisplay: string;
-    /** Public registries the business checks read, e.g. 50. */
-    registriesCount: number;
-    /** The most facts one home's county record gives, e.g. 86. */
+    /** Qualified label for business catalog & official public registries (never asserts unverified row counts). */
+    businessSourcesLabel: string;
+    /** The most facts one home's county record gives where available, e.g. 86. */
     homeFactsMax: number;
-    /** Cards in the catalog, rounded down, e.g. "100+". */
-    cardsCatalogDisplay: string;
+    /** Cards in the live catalog when read and enabled (e.g. "100+"), or null when unread/disabled. */
+    cardsCatalogDisplay: string | null;
     /** When the mail comes, every morning in the mailbox's own time zone. */
     mailDeliveryTime: string;
   };
   spotlight: SeasonalSpotlight;
   /** The other days' card pages that are open now, by their page's name ("birthday" is /cards/birthday). */
   cardPages: string[];
-  /** The hero's card door: three stamps, each straight to its card. Empty while the sheet can't be read. */
+  /** The hero's card door: three stamps, each straight to its card. Empty while cards are off or unread. */
   cardStamps: { href: string; stamp: string; title: string; line: string }[];
 }
 
-/** The business catalog's size, as the businesses page and the business lookup say it. */
-const BUSINESSES_DISPLAY = '30.9M+';
-/** The public registries a business check reads (businesses page, business lookup). */
-const REGISTRIES_COUNT = 50;
-/** "Up to 86 facts about one home, from the county's own record" (the Place page). */
+/** Truthful description of business coverage: catalog rows, registry checks, claimed pages and live supply stay distinct. */
+const BUSINESS_SOURCES_LABEL = 'Federal, state & local public registries';
+/** "Up to 86 facts about one home, from the county's own record" (the Place page), where county records exist. */
 const HOME_FACTS_MAX = 86;
-/** What the page said before the card list was read: "more than a hundred cards". */
-const CARDS_CATALOG_FALLBACK = '100+';
 /** The morning mail (backend/services/mailDelivery.js). */
 const MAIL_DELIVERY_TIME = '7:00 a.m.';
 
@@ -75,24 +69,24 @@ function cardStamps(data: PublicCardDesigns | null, today: string): HomePageData
 
 /** The homepage's numbers and seasonal spotlight. `now` is for checking another day; the page passes nothing. */
 export async function getHomePageData(now: Date = new Date()): Promise<HomePageData> {
+  const cardsOpen = !isLaunchCutPath('/cards');
   const [fees, cards] = await Promise.all([
     fetchBusinessFees(),
-    // Kept an hour, as the page: a shorter keep here would re-render the whole page more often.
-    fetchBizJson<PublicCardDesigns>('/api/mailbox/cards/designs', 3600),
+    // Fetch public card designs only while /cards is enabled in this build.
+    cardsOpen ? fetchBizJson<PublicCardDesigns>('/api/mailbox/cards/designs', 3600) : Promise.resolve({ data: null }),
   ]);
-  const count = cardsInCatalog(cards.data);
+  const count = cardsOpen ? cardsInCatalog(cards.data) : 0;
   const spotlight = getSeasonalSpotlight(now);
   return {
     fees,
     stats: {
-      businessesDisplay: BUSINESSES_DISPLAY,
-      registriesCount: REGISTRIES_COUNT,
+      businessSourcesLabel: BUSINESS_SOURCES_LABEL,
       homeFactsMax: HOME_FACTS_MAX,
-      cardsCatalogDisplay: count ? catalogDisplay(count) : CARDS_CATALOG_FALLBACK,
+      cardsCatalogDisplay: count ? catalogDisplay(count) : null,
       mailDeliveryTime: MAIL_DELIVERY_TIME,
     },
     spotlight,
-    cardStamps: cardStamps(cards.data, spotlight.date),
-    cardPages: launchFeatures.cardTable ? openOccasions(cards.data).map((occasion) => occasion.slug) : [],
+    cardStamps: cardsOpen ? cardStamps(cards.data, spotlight.date) : [],
+    cardPages: cardsOpen && launchFeatures.cardTable ? openOccasions(cards.data).map((occasion) => occasion.slug) : [],
   };
 }

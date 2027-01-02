@@ -113,12 +113,10 @@ function claimHref(c: api.businesses.PublicBusinessSearchCandidate): string {
 }
 
 export default function BusinessesSandbox({
-  businessesDisplay,
-  registriesCount,
+  businessSourcesLabel,
   fees,
 }: {
-  businessesDisplay: string;
-  registriesCount: number;
+  businessSourcesLabel: string;
   fees: BusinessFeeCopy;
 }) {
   const [job, setJob] = useState<StreetJob>('shop');
@@ -255,15 +253,15 @@ export default function BusinessesSandbox({
 
                 {sampleFeedback.shop ? <p className={styles.demoDone}>{sampleFeedback.shop}</p> : null}
 
-                {marketplaceOpen ? (
-                  <div className={styles.distinctRow}>
-                    <span>
-                      Buying from someone nearby?{' '}
+                <div className={styles.distinctRow}>
+                  <Link href="/pickup">Check live local pickups →</Link>
+                  {marketplaceOpen ? (
+                    <>
                       <Link href="/marketplace">Personal Marketplace →</Link>
-                    </span>
-                    <Link href="/login?redirectTo=%2Fapp%2Fmarketplace%3Fcreate%3Dtrue">Sell something →</Link>
-                  </div>
-                ) : null}
+                      <Link href="/login?redirectTo=%2Fapp%2Fmarketplace%3Fcreate%3Dtrue">Sell something →</Link>
+                    </>
+                  ) : null}
+                </div>
               </>
             ) : job === 'help' ? (
               <>
@@ -330,7 +328,8 @@ export default function BusinessesSandbox({
                 {gigsOpen ? (
                   <div className={styles.distinctRow}>
                     <span>
-                      Need a one-off neighbor helper? <Link href="/gigs">Post a task →</Link>
+                      Need a one-off helper?{' '}
+                      <Link href="/login?redirectTo=%2Fapp%2Fgigs-v2%2Fnew">Post a task →</Link>
                     </span>
                     <Link href="/gigs">Find work →</Link>
                   </div>
@@ -492,7 +491,7 @@ export default function BusinessesSandbox({
         {/* Lower utility strip: Live business/license lookup + expandable booking & payment education */}
         <div className={styles.streetLower}>
           <form className={styles.searchBox} onSubmit={submitLookup} role="search" aria-label="Check a business or license">
-            <span className={styles.subKicker}>Live lookup · {businessesDisplay} U.S. businesses &amp; {registriesCount} registries</span>
+            <span className={styles.subKicker}>Live record lookup · {businessSourcesLabel}</span>
             <div className={styles.searchRow}>
               <input
                 autoCorrect="off"
@@ -500,8 +499,8 @@ export default function BusinessesSandbox({
                 className={styles.searchInput}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Business name or state license #"
-                aria-label="Business name or state license number"
+                placeholder="Business name or license number"
+                aria-label="Business name or license number"
               />
               <button type="submit" className={styles.btnSky}>
                 {searching ? 'Searching…' : 'Check record'}
@@ -533,13 +532,13 @@ export default function BusinessesSandbox({
                   return (
                     <li key={b.candidate_id} className={styles.result}>
                       <span className={styles.resultKicker}>
-                        {b.already_claimed ? 'On Pantopus · Claimed' : 'Registry record · Unclaimed'}
+                        {b.already_claimed ? 'On Pantopus · Claimed' : 'Registry record · Unclaimed (not bookable)'}
                         {place ? ` · ${place}` : ''}
                       </span>
                       <b>{b.name}</b>
                       {badges ? <span className={styles.resultBadges}>{badges}</span> : null}
                       <Link href={claimHref(b)} className={styles.resultLink}>
-                        {b.already_claimed && b.claimed_username ? 'View their page →' : 'This is mine — claim free →'}
+                        {b.already_claimed && b.claimed_username ? 'View their page →' : 'Own this business? Claim free →'}
                       </Link>
                     </li>
                   );

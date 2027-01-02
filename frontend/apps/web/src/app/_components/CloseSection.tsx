@@ -20,11 +20,15 @@ type Start = 'address' | 'business';
 export default function CloseSection() {
   const router = useRouter();
   const [start, setStart] = useState<Start>('address');
+  const [addressDraft, setAddressDraft] = useState('');
   const [selected, setSelected] = useState<SelectedAddress | null>(null);
-  const [fallbackAddress, setFallbackAddress] = useState<string | null>(null);
   const [business, setBusiness] = useState('');
 
-  const openAddress = (address: string | null) => router.push(address ? `/start?address=${encodeURIComponent(address)}` : '/start');
+  const openAddress = (explicit?: string | null) => {
+    const draft = (explicit ?? addressDraft).trim();
+    const match = selected && selected.label.trim() === draft ? selected.label : draft;
+    router.push(match ? `/start?address=${encodeURIComponent(match)}` : '/start');
+  };
   const openBusiness = (e: FormEvent) => {
     e.preventDefault();
     const q = business.trim();
@@ -59,18 +63,21 @@ export default function CloseSection() {
             <div className={styles.inputRow}>
               <div className={home.field}>
                 <AddressAutocomplete
+                  value={addressDraft}
+                  onValueChange={setAddressDraft}
+                  showClear
                   ariaLabel="Your address"
                   placeholder="Start with any U.S. address"
                   onSelect={(place) => {
                     setSelected(place);
+                    setAddressDraft(place.label);
                     openAddress(place.label);
                   }}
                   onClear={() => setSelected(null)}
-                  onFallbackChange={setFallbackAddress}
-                  onSubmit={() => openAddress(selected?.label ?? fallbackAddress)}
+                  onSubmit={() => openAddress()}
                 />
               </div>
-              <button type="button" className={styles.goBtn} onClick={() => openAddress(selected?.label ?? fallbackAddress)}>
+              <button type="button" className={styles.goBtn} onClick={() => openAddress()}>
                 See your place
               </button>
             </div>
@@ -82,8 +89,8 @@ export default function CloseSection() {
                 className={home.doorInput}
                 value={business}
                 onChange={(e) => setBusiness(e.target.value)}
-                placeholder="Any business name or state license #"
-                aria-label="Search U.S. businesses"
+                placeholder="Business name or license number"
+                aria-label="Business name or license number"
                 maxLength={100}
               />
               <button type="submit" className={styles.goBtn}>

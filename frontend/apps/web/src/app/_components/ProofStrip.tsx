@@ -16,8 +16,8 @@ export default function ProofStrip({ stats }: { stats: HomePageData['stats'] }) 
       line: 'Where county records are available — value, risks and systems with source and scope.',
     },
     {
-      value: `${stats.businessesDisplay} U.S. businesses`,
-      line: `Indexed from ${stats.registriesCount} public registries. Claimed pages, licenses and bookable openings are labeled separately.`,
+      value: 'Public registries',
+      line: 'Catalog coverage, checked official licenses, claimed business pages and live bookable openings are labeled separately.',
     },
     {
       value: 'Source & date shown',
@@ -54,7 +54,7 @@ export default function ProofStrip({ stats }: { stats: HomePageData['stats'] }) 
         </ul>
 
         <details className={styles.sourcesDisclosure}>
-          <summary>Official public sources (County Assessors, FEMA, EPA, USGS &amp; {stats.registriesCount} registries)</summary>
+          <summary>Official public sources (County Assessors, FEMA, EPA, USGS &amp; {stats.businessSourcesLabel})</summary>
           <ul className={styles.sourcePills} aria-label="Official sources">
             <li>
               <Link href="/about/data-sources">County Assessors</Link>
@@ -72,7 +72,7 @@ export default function ProofStrip({ stats }: { stats: HomePageData['stats'] }) 
               <Link href="/about/data-sources">USFS Wildfire</Link>
             </li>
             <li>
-              <Link href="/about/data-sources">{stats.registriesCount} State &amp; Federal Registries</Link>
+              <Link href="/about/data-sources">{stats.businessSourcesLabel}</Link>
             </li>
           </ul>
         </details>

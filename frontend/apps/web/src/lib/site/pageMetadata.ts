@@ -1,14 +1,15 @@
 import type { Metadata } from 'next';
+import { HOME_OG_ALT, HOME_OG_IMAGE_URL, pageOgImageUrl } from './ogRevision';
 import { shareCards } from './shareCards';
 
 const SITE_URL = 'https://pantopus.com';
 
-/** A page's share picture: its own card from src/lib/site when it has one, else the homepage's. */
+/** A page's share picture: its own card from src/lib/site when it has one, else the versioned homepage card. */
 export function shareImage(path: string) {
   const card = shareCards()[path];
   return card
-    ? { url: `/api/og/page?path=${encodeURIComponent(path)}`, width: 1200, height: 630, alt: card.line ? `${card.heading} ${card.line}` : card.heading }
-    : { url: '/api/og/home', width: 1200, height: 630, alt: 'Earth at night with city lights and the words “Real people. Real places. Get things done.”' };
+    ? { url: pageOgImageUrl(path), width: 1200, height: 630, alt: card.line ? `${card.heading} ${card.line}` : card.heading }
+    : { url: HOME_OG_IMAGE_URL, width: 1200, height: 630, alt: HOME_OG_ALT };
 }
 
 /**

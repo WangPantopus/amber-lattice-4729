@@ -151,7 +151,17 @@ function reducedMotion(): boolean {
 /** The page to write each sample's kind of card on (/cards/<name>), while it's open; the rest start from all the cards. */
 const WRITE_ON: Partial<Record<CardKey, string>> = { new_year: 'new-year', valentine: 'valentines-day', thank_you: 'thank-you', any_day: 'birthday' };
 
-export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPages = [] }: { spotlight: SeasonalSpotlight; mailDeliveryTime: string; cardPages?: string[] }) {
+export default function CardTableSandbox({
+  spotlight,
+  mailDeliveryTime,
+  cardPages = [],
+  cardsOpen = true,
+}: {
+  spotlight: SeasonalSpotlight;
+  mailDeliveryTime: string;
+  cardPages?: string[];
+  cardsOpen?: boolean;
+}) {
   const cards = sampleCards(mailDeliveryTime);
   const [pill, setPill] = useState<OccasionPillId>('seasonal');
   const [phase, setPhase] = useState<Phase>('sealed');
@@ -430,7 +440,7 @@ export default function CardTableSandbox({ spotlight, mailDeliveryTime, cardPage
           </button>
         ) : null}
       </div>
-      {open && !busy ? (
+      {open && !busy && cardsOpen ? (
         <Link className={styles.writeOne} href={cardPages.includes(WRITE_ON[key] ?? '') ? `/cards/${WRITE_ON[key]}` : '/cards'} data-testid="homeWriteCard">
           Write one like this, free
         </Link>
@@ -449,13 +459,16 @@ type MailStateKey = 'personal' | 'household' | 'offers';
 export function MailStatesPanel({
   mailDeliveryTime,
   cardsCatalogDisplay,
+  cardsOpen = true,
 }: {
   mailDeliveryTime: string;
-  cardsCatalogDisplay: string;
+  cardsCatalogDisplay: string | null;
+  cardsOpen?: boolean;
 }) {
   const [tab, setTab] = useState<MailStateKey>('personal');
   const [offerExpired, setOfferExpired] = useState(false);
   const [senderMuted, setSenderMuted] = useState(false);
+  const cardsPrefix = cardsCatalogDisplay ? `${cardsCatalogDisplay} keepsake cards` : 'Keepsake cards';
 
   return (
     <div className={`${styles.glass} ${styles.mailPanel}`}>
@@ -491,8 +504,10 @@ export function MailStatesPanel({
             <span className={styles.mailMeta}>Personal drawer · From Maya · Example</span>
             <b>Thank-you note after Saturday’s dinner</b>
             <p>
-              Private to you — open, read or prepare a reply. {cardsCatalogDisplay} keepsake cards are free to send by
-              link and open in any browser with no upsell before opening.
+              Private to you — open, read or prepare a reply.{' '}
+              {cardsOpen
+                ? `${cardsPrefix} are free to send by link and open in any browser with no upsell before opening.`
+                : 'Personal notes, receipts and household notices open calmly without marketing clutter.'}
             </p>
           </div>
         ) : tab === 'household' ? (
@@ -520,11 +535,11 @@ export function MailStatesPanel({
                   : 'Opens the exact item and rechecks stock and eligibility before checkout. Stop any sender in one tap.'}
             </p>
             <div className={styles.mailItemBtns}>
-              <a href="#businesses" className={styles.mailChipGold}>
-                {offerExpired ? 'Check regular pickup' : 'Order for pickup'}
-              </a>
+              <Link href="/pickup" className={styles.mailChipGold}>
+                {offerExpired ? 'Check live local pickups' : 'Check pickup availability'}
+              </Link>
               <button type="button" className={styles.mailChip} onClick={() => setOfferExpired((v) => !v)}>
-                {offerExpired ? 'Reset active offer' : 'Test expired offer'}
+                {offerExpired ? 'Show active offer' : 'What if this offer ended?'}
               </button>
               <button type="button" className={styles.mailChip} onClick={() => setSenderMuted((v) => !v)}>
                 {senderMuted ? 'Unmute sender' : 'Mute sender'}

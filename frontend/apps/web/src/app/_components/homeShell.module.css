@@ -283,6 +283,24 @@
   gap: 14px;
   flex: none;
 }
+.navBizMobile {
+  display: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 200, 255, 0.36);
+  background: rgba(92, 200, 255, 0.1);
+  color: var(--sky);
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.navBizMobile:hover {
+  border-color: var(--sky);
+  color: #a6e3ff;
+}
 .signIn {
   font-size: 0.88rem;
   color: var(--soft);
@@ -517,6 +535,7 @@
 }
 .promptHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -525,6 +544,35 @@
   font-family: var(--serif);
   font-size: 1.18rem;
   color: var(--text);
+}
+.promptToggle {
+  min-height: 34px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 195, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--sky);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.promptToggle:hover {
+  border-color: var(--sky);
+  color: #a6e3ff;
+}
+.helpModeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.resultRecovery {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(160, 195, 255, 0.16);
 }
 .intentRow {
   display: flex;
@@ -1375,6 +1423,11 @@
     margin-left: auto;
     gap: 10px;
   }
+  .navBizMobile {
+    display: inline-flex;
+    min-height: 44px;
+    padding: 6px 11px;
+  }
   .burger {
     display: inline-flex;
   }
@@ -1475,6 +1528,14 @@
   .choiceTile {
     padding-inline: 10px;
     font-size: 0.82rem;
+  }
+  /* On phone widths, the hero launcher sits right below the bar; give "For businesses" clear room beside Sign in & Menu. */
+  .navTryFree {
+    display: none;
+  }
+  .navBizMobile {
+    font-size: 0.78rem;
+    padding: 5px 10px;
   }
 }
 @media (max-width: 380px) {
