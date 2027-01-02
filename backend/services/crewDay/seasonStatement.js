@@ -97,7 +97,7 @@ async function entriesOf(businessId, from, to) {
     const got = receipts.filter((r) => r.payment_id === payment.id && r.status === 'succeeded').sort((a, b) => Date.parse(a.provider_created_at) - Date.parse(b.provider_created_at));
     const recovery = recoveryOf.get(payment.id);
     // Nothing on record says when a dispute was lost: the last change of what was taken back is the nearest there is, and it can move.
-    const moves = movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice: invoiceOf.get(payment.metadata.invoice_id) || null, receipts: got, kept: keptOf(payment, recovery) });
+    const moves = movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice: invoiceOf.get(payment.metadata.invoice_id) || null, receipts: got, kept: keptOf(payment) });
     out.push(...moves.map((one) => ({ ...one, ref: payment.id, ...where(visit?.id, visit?.crew_day_id) })));
   }
   for (const c of credits.data.filter((one) => one.crew_sent_at && one.crew_cents)) out.push({ at: c.crew_sent_at, kind: 'bonus', cents: c.crew_cents, ref: c.id, ...where(c.booking_id, c.crew_day_id), payer_name: c.fund.payer_name });

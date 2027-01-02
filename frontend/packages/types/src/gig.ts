@@ -102,6 +102,8 @@ export interface Gig {
   /** What the poster filled in for this kind of task, as this reader may read it, and a line under it. On the task's own page only. */
   answers?: GigAnswer[] | null;
   answers_note?: string | null;
+  /** Its poster alone: nobody took a Need now task in time, in the server's words. */
+  nobody_took?: { title: string; body: string; hint: string } | null;
   /** The reader blocked the other side of this task: their way out of it. */
   blocked?: { step: 'call_off' | 'leave' | 'end' | 'open'; label: string; line: string } | null;
   scheduled_start?: string | null;

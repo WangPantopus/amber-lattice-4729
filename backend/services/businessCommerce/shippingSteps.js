@@ -139,6 +139,7 @@ const REFUSED = {
   SHIPPING_MOVED_ON: () => moved('Somebody on your team was faster. Look at the order again.'),
   WRONG_STEP: () => moved('That doesn’t fit where this order is now. Look at it again.'),
   NUMBER_NEEDED: () => fail(409, 'NUMBER_NEEDED', 'Add the tracking number first.'),
+  LOOK_FIRST: () => fail(409, 'LOOK_FIRST', 'Open the carrier’s page for this parcel first.'),
   NO_ADDRESS: () => fail(409, 'NO_ADDRESS', 'This order has no address any more, so it can’t be shipped.'),
 };
 
@@ -185,10 +186,11 @@ async function move(order, body, { actorId }) {
 
 /**
  * It is there. `how`: 'buyer' (`actorId` is who ordered it), 'guest' (the route has proven this order's own email now) or 'staff' (`actorId` read it on
- * the carrier's page). Its payout waits 48 hours from here. Any number of times, once.
+ * the carrier's page, which the same person has opened here since it was shipped). Its payout waits 48 hours from here. Any number of times, once.
  */
 async function arrived(order, { how, actorId = null }) {
   if (!isShipped(order)) throw REFUSED.NOT_SHIPPED();
+  if (how === 'staff' && order.status !== 'completed' && order.delivery?.number && !(await hasLooked(order, actorId))) throw REFUSED.LOOK_FIRST();
   const done = await step(order, 'arrived', { actorId, more: { how } });
   await require('./orderPayments').letPayoutRun(done.order);
   if (done.changed) require('./orders').countVisitAgain(done.order);
@@ -206,6 +208,14 @@ async function waiting({ now = Date.now(), limit = 200 } = {}) {
   if (error) throw new Error(error.message);
   return data.map((order) => ({ id: order.id, business_id: order.business_user_id, order_number: order.order_number, total_cents: order.total_cents, state: stateOf(order),
     carrier_name: CARRIERS[order.delivery.carrier]?.name || null, has_number: Boolean(order.delivery.number), shipped_at: iso(order.delivery.left_at), said_delivered_at: iso(order.delivery.said_at), lost_at: iso(order.delivery.lost_at) }));
+}
+
+/** Whether this person opened the carrier's page for this parcel (trackingFor) after it was last shipped. */
+async function hasLooked(order, userId) {
+  const { data, error } = await supabaseAdmin.from('BusinessAuditLog').select('id').eq('business_user_id', order.business_user_id).eq('actor_user_id', userId)
+    .eq('action', 'order.tracking_shown').eq('target_id', order.id).gte('created_at', iso(order.delivery?.left_at) || iso(Date.now())).limit(1);
+  if (error) throw unavailable();
+  return data.length > 0;
 }
 
 /** The carrier's page for one of them. That somebody looked is noted first; without the note nothing is shown. */
