@@ -6,6 +6,10 @@
 -- such a payment by the fee that was taken too (metadata.gig_fee, state 'captured'), and so does recount_business_customer for what a
 -- customer paid. Every other payment is counted as before, to the cent, and which ones are visits is unchanged.
 --
+-- A payment with a refund on its way counts in what its customer paid (paid_count, paid_cents), of every kind of sale, less what had gone back
+-- before. It counted for nothing until the refund was done, so a customer of one sale read as never having paid in the meantime, and a bill made
+-- then got the rate of a customer Pantopus brought. Once the refund is done or has failed, the customer is counted again, as before.
+--
 -- Customers' stored totals: only the records of customers with a captured fee are counted again, at the end of this file. Every other
 -- record stays as it is, also one of a customer with pickup orders, which 20261231130370 has counted.
 -- Both bodies start from 20261231130370.
@@ -114,7 +118,10 @@ BEGIN
       ) f
     WHERE payer_id = p_user_id
       AND (payee_id = p_business_user_id OR metadata->>'business_user_id' = p_business_user_id::text)
-      AND payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial')
+      -- With a refund on its way it is still paid, less what went back before: refunded_amount holds finished refunds only. A hold that is being
+      -- let go has the same status and was never charged.
+      AND (payment_status IN ('captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial')
+        OR (payment_status = 'refund_pending' AND p.captured_at IS NOT NULL))
       AND f.took - coalesce(p.refunded_amount, 0) > 0
   ),
   sold AS (
