@@ -28,6 +28,7 @@ const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
 const { payeeKeeps } = require('../walletSettlementService');
+const { isDisconnected, viewOf } = require('../payoutSetup');
 const { lineOf } = require('../businessStatement');
 const { withOrigins } = require('../walletOrigins');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
@@ -283,7 +284,7 @@ async function bankPayouts(userId) {
 async function payoutAccount(userId) {
   const { data, error } = await supabaseAdmin
     .from('StripeAccount')
-    .select('charges_enabled, payouts_enabled, details_submitted, last_synced_at')
+    .select('stripe_account_id, charges_enabled, payouts_enabled, details_submitted, requirements, last_synced_at')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw new Error(`Payout account read failed: ${error.message}`);
@@ -300,6 +301,9 @@ function payoutsForModel(account, zone) {
   if (account.charges_enabled && account.payouts_enabled) {
     return { set_up: true, status: 'Stripe account connected', screen_says: 'Payouts enabled · Card payments enabled', ...checked };
   }
+  // Disconnected from us: the card in the wallet says it in these words, in place of everything about adding a bank account.
+  const gone = isDisconnected(account) ? viewOf(account) : null;
+  if (gone) return { set_up: false, status: gone.title, screen_says: gone.line, disconnected: true, ...checked };
   return {
     set_up: false,
     status: 'Account verification in progress',
@@ -315,6 +319,7 @@ function withdrawForModel({ availableCents, owedCents, frozen, payouts }) {
   if (frozen) return { can_now: false, screen_says: 'Your wallet is frozen. Please contact support.' };
   const owed = owedCents > 0 ? `Withdrawals paused while ${money(owedCents)} is owed; their next earnings pay it first.` : null;
   if (owed && availableCents < 100) return { can_now: false, screen_says: owed };
+  if (payouts?.disconnected) return { can_now: false, screen_says: `${payouts.status} ${payouts.screen_says}` };
   if (payouts?.set_up === false) return { can_now: false, screen_says: 'Add your bank account before withdrawing.' };
   if (availableCents <= 0) return { can_now: false, screen_says: 'No funds to withdraw.' };
   if (availableCents < 100) return { can_now: false, screen_says: 'The minimum withdrawal is $1.00.' };

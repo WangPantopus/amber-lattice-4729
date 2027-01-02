@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { CreditCard, Wallet } from 'lucide-react';
 import { payments } from '@pantopus/api';
+import PayoutSetupCard from './PayoutSetupCard';
 const {
   getStripeAccount,
   connectStripeAccount,
@@ -27,6 +28,7 @@ export default function StripeConnectOnboarding({
   onComplete,
 }: StripeConnectOnboardingProps) {
   const [account, setAccount] = useState<StripeAccount | null>(null);
+  const [setup, setSetup] = useState<payments.PayoutSetup | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [openingDashboard, setOpeningDashboard] = useState(false);
@@ -41,12 +43,14 @@ export default function StripeConnectOnboarding({
     try {
       const result = await getStripeAccount();
       setAccount(result.account || null);
+      setSetup(result.payout_setup ?? null);
       setLoadError(null);
       if (result.account?.payouts_enabled && result.account?.charges_enabled) {
         onComplete?.();
       }
     } catch (err: unknown) {
       setAccount(null);
+      setSetup(null);
       const status = (err as { statusCode?: number })?.statusCode;
       setLoadError(status === 404 ? null : "Couldn't load payout status. Please try again.");
     } finally {
@@ -117,6 +121,9 @@ export default function StripeConnectOnboarding({
   if (account?.payouts_enabled && account?.charges_enabled) {
     return null;
   }
+
+  // Stripe refused them, or the account was disconnected: its page can't help, so they read the wallet's words and the way to write to us.
+  if (setup?.action === 'support') return <PayoutSetupCard setup={setup} />;
 
   // Determine status
   const hasAccount = !!account;

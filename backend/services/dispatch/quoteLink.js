@@ -309,6 +309,7 @@ async function finishApproval(dispatchId) {
  * C's own "declined" with a kind line; one that had not answered, a short notice), each once. Never throws.
  */
 async function afterScheduled(dispatch) {
+  await require('../crewDay/orBusiness').jobTaken(dispatch);
   try {
     const invites = await store.invitesOf([dispatch.id]);
     const quotes = require('../quotes/quotes');

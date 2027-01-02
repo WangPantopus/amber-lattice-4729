@@ -53,6 +53,12 @@ async function order(dayId, userId, body = {}) {
   return homes[0].service_date;
 }
 
+/** The payment company refused a step in the crew's own tap: the crew reads what it reads of every card that doesn't hold, and the log keeps the rest. */
+const atStripe = (booking) => (err) => {
+  if (!/^Stripe/.test(err?.type || '')) throw err;
+  logger.error('crewDay.stripe_refused', { where: 'on_its_day', bookingId: booking.id, error: err.message, type: err.type, code: err.code });
+  throw notOnRouteYet(booking);
+};
 /**
  * The home, on its own day, with its card holding: what every step of a visit needs first. `late`: work that was started can
  * be reported after midnight too.
@@ -79,7 +85,7 @@ async function onItsDay(bookingId, userId, { late = false } = {}) {
   if (booking.proposal?.letting_go && !booking.started_at) throw notOnRouteYet(booking);
   const held = money.covers(booking, day) ? booking : await money.placeHold(booking, day).catch((err) => {
     // Work that began is reported all the same when nobody can say anything about its card right now.
-    if (!booking.started_at) throw err;
+    if (!booking.started_at) return atStripe(booking)(err);
     logger.warn('crewDay.hold_unread_at_work', { bookingId: booking.id, error: err.message });
     return booking;
   });
