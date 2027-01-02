@@ -79,6 +79,9 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a quiet read may replace the page now (not while something is typed that it would change). */
     protected open val mayRefresh: Boolean get() = _busy.value == null
 
+    /** Whether a quiet read may ask at all: a page that may not change now can still hear that it isn't this person's any more. */
+    protected open val mayAsk: Boolean get() = mayRefresh
+
     /** Only pages that call [closeIfDenied] close for the lifetime of this entry.
      * A new entry starts with an authorized read. An older reply cannot reopen this one.
      */
@@ -130,7 +133,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
 
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
-        if (accessLost || (quiet && !mayRefresh)) return
+        if (accessLost || (quiet && !mayAsk)) return
         val turn = ++asked
         val result = read()
         if (accessLost) return

@@ -212,6 +212,18 @@ internal class CrewSeasonViewModel
                 load()
             }
 
+        /** Nothing here changes by itself, but it may stop being this person's: only a refusal counts, and not one from before the page. */
+        suspend fun checkAccess() {
+            val seen = page
+            if (busy || person == null || seen.loaded == null) return
+            val error = (repository.seasonPlan(business, null) as? NetworkResult.Failure)?.error ?: return
+            val refusal = CrewDayUiState.Error(error)
+            if (page !== seen || !(refusal.closed || error.code == UNAUTHORIZED)) return
+            current = null
+            dismiss()
+            page = refusal
+        }
+
         fun openMonth(id: String) =
             ask {
                 if (page.loaded?.hasMonth(id) != true) return@ask

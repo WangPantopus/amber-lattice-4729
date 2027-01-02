@@ -24,6 +24,7 @@ class CrewDayStatementViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val reports: CrewDayReports,
+        private val loss: CrewDayMoneyLoss,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayStatementDto>() {
         private val dayId: String = kept.get<String>(CrewDayBoardViewModel.DAY_ID_KEY).orEmpty()
@@ -32,6 +33,8 @@ class CrewDayStatementViewModel
 
         /** Somebody who may not see money any more: what was open before goes too. */
         override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() = loss.tell(businessId)
 
         override suspend fun read(): NetworkResult<CrewDayStatementDto> =
             repository.statement(dayId).also { if (it is NetworkResult.Failure) tell(it.error) }
@@ -56,7 +59,7 @@ class CrewDayStatementViewModel
                     is NetworkResult.Failure -> {
                         tell(result.error)
                         val closes = result.error.takesAway || result.error.code == NetworkError.Forbidden.code
-                        if (!closes || !closeIfDenied(result.error)) say(result.error.crewDayMessage)
+                        if (closes && closeIfDenied(result.error)) hasLeft() else say(result.error.crewDayMessage)
                     }
                 }
                 working(null)
