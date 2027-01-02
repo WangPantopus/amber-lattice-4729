@@ -1,4 +1,4 @@
-import { Backpack, CalendarClock, CalendarDays, CalendarSync, Check, CloudRain, CloudSun, Coffee, Columns2, CreditCard, Flag, PauseCircle, Repeat, Search, Sparkles, Store, Sun, Tag, Trash2, Users, Wrench } from 'lucide-react';
+import { Backpack, CalendarClock, CalendarDays, CalendarSync, Check, CloudRain, CloudSun, Coffee, Columns2, CreditCard, Flag, PackageOpen, PauseCircle, Repeat, Search, Sparkles, Store, Sun, Tag, Trash2, Users, Wrench } from 'lucide-react';
 import type { Look } from './parts';
 
 const VIOLET = 'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300';
@@ -15,6 +15,7 @@ const LOOKS: Record<string, Look> = {
   plan_weather: { icon: CloudSun, tile: BLUE },
   plan_alert: { icon: Flag, tile: 'bg-app-home-bg text-app-home' },
   refund_ask: { icon: CreditCard, tile: BLUE },
+  order_return: { icon: PackageOpen, tile: BLUE },
   card: { icon: Check, tile: VIOLET },
   coffee: { icon: Coffee, tile: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' },
   people: { icon: Users, tile: BLUE },

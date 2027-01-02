@@ -88,8 +88,11 @@ export interface ItemDelivery {
 /** What an item says of being shipped, while its shop really ships it. `text`: when it leaves, where to, and the rest, in words. */
 export interface ItemShipping { fee_text: string; is_free: boolean; text: string }
 
+/** What a shop says of somebody who changes their mind: "Send it back within 30 days". Absent while it hasn't said. */
+export interface ReturnRule { days: number; title: string; line: string; /** In a bag or an order: what can't go back. */ cant_line?: string }
+
 /** An item on a shop's page. `stock_unsure`: the shop counted it by hand a while ago, and it may have run out since. */
-export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping; /** "Ships too": only where the shop has more ways than pickup. */ ways_text?: string };
+export type ShopItem = PublicCatalogItem & { stock_unsure?: boolean; /** Where orders are accepted right away, one with this waits for the shop. */ looks_first?: boolean; batch?: ItemBatch; delivery?: ItemDelivery; shipping?: ItemShipping; returns?: ReturnRule; /** "Ships too": only where the shop has more ways than pickup. */ ways_text?: string };
 
 // ---- The business's settings ----
 
@@ -146,6 +149,8 @@ export interface CommerceSettings {
   delivery?: DeliverySettings;
   /** The same of what it sends by a carrier. Absent from an older server. */
   shipping?: ShippingSettings;
+  /** `getCommerceSettings` only. Absent from an older server. */
+  returns?: ReturnSettings;
   /** catalog.manage, finance.manage, and orders.manage or catalog.manage: what this person may change. */
   can_edit: boolean;
   can_edit_money: boolean;
@@ -205,6 +210,21 @@ export interface ShippingSettings {
   why_not: string | null;
 }
 
+export interface ReturnSettings {
+  /** 0: no returns. Null: never chosen, and customers read nothing. */
+  days: 0 | 14 | 30 | null;
+  chosen: boolean;
+  postage: 'customer' | 'shop';
+  by_mail: boolean;
+  in_person: boolean;
+  location_id: string | null;
+  places: { id: string; name: string | null; address: string }[];
+  /** What people can order. `can_change` false: a batch, which never goes back. */
+  items: { id: string; name: string; returnable: boolean; can_change: boolean }[];
+  customers_read: { title: string; line: string } | null;
+}
+export type ReturnSettingsPatch = { days: 0 } | (Pick<ReturnSettings, 'postage' | 'by_mail' | 'in_person' | 'location_id'> & { days: 14 | 30 });
+
 export type ShippingSettingsPatch = Partial<Pick<ShippingSettings, 'enabled' | 'fee_cents' | 'free_from_cents' | 'leaves_within_days'>>;
 
 /** One example order with delivery or shipping settings that aren't saved yet: every amount is the server's, in words. */
@@ -234,6 +254,8 @@ export type CommerceSettingsPatch = Partial<Pick<CommerceSettings,
   /** Only the keys that change. What decides a charge needs finance.manage. */
   delivery?: DeliverySettingsPatch;
   shipping?: ShippingSettingsPatch;
+  /** What a customer may send back, for new orders. Needs finance.manage. */
+  returns?: ReturnSettingsPatch;
   /** By location: only the texts that change; null, and the shop's counts there again. */
   location_words?: Record<string, { pickup_instructions?: string | null; car_side_instructions?: string | null }>;
 };
@@ -471,6 +493,7 @@ export interface OrderPreview {
   tax_text: string | null;
   /** Only for a bag that is brought. */
   fulfillment?: PreviewFulfillment;
+  returns?: ReturnRule;
   /** Pickup and delivery, each for this bag. Absent where the shop doesn't bring orders. */
   fulfillment_options?: FulfillmentOption[];
   tip_cents: number;
@@ -755,6 +778,66 @@ export interface OrderHelp {
   actions: { kind: string; label: string; style: string; id?: string; about?: string }[];
 }
 
+export interface ReturnParcel { carrier: string | null; carrier_name: string | null; number: string | null; tracking_url: string | null; at: string }
+
+/** Somebody changed their mind (docs/product/buying-journey/returns/README.md). Every word and amount is the server's. */
+export interface OrderReturn {
+  /** "rule" (nothing can be asked now), "can_ask", "asked", "accepted", "sent", "refunding", "refunded", "declined", "timed_out", "expired" or "ended". */
+  state: string;
+  rule: ReturnRule | null;
+  title: string | null;
+  line: string | null;
+  facts: string[];
+  progress: { label: string; done: boolean }[];
+  items: { name: string; quantity: number }[];
+  way?: 'mail' | 'in_person' | (string & {});
+  choose: {
+    until: string;
+    until_text: string;
+    reasons: { key: string; label: string }[];
+    ways: { key: string; label: string; line: string | null }[];
+    not_refunded: string | null;
+    /** `back[n - 1]`: what comes back for a count of n. */
+    items: { id: string; name: string; quantity: number; back: { goods_cents: number; tax_cents: number; cents: number }[] }[];
+  } | null;
+  button_text?: string;
+  /** Once the shop said yes. Without a place of the shop, only `words`. */
+  send_to: { name: string | null; line1: string | null; line2: string | null; text: string | null; words?: string | null } | null;
+  carriers?: { key: string; name: string }[];
+  sent: ReturnParcel | null;
+  refund: { cents?: number; text?: string; of_text?: string | null; words?: string | null } | null;
+  has_photo: boolean;
+  /** "start_return", "sent", "keep_it" and "write_to_pantopus"; a client leaves out one it doesn't know. */
+  actions: { kind: string; label: string; style: string; line?: string; about?: string }[];
+}
+
+/** The same return as the shop sees it. Only for someone who may refund. */
+export interface QueueReturn {
+  id: string;
+  state: string;
+  title: string;
+  line: string | null;
+  words: string | null;
+  facts: string[];
+  items: { name: string; quantity: number; goods_cents: number; goods_text: string }[];
+  tax_cents: number;
+  tax_text: string;
+  refund_cents: number;
+  refund_text: string;
+  /** The shop's own reason, as the customer reads it. */
+  refund_words?: string | null;
+  sent: ReturnParcel | null;
+  has_photo: boolean;
+  conditions: { key: string; label: string }[];
+  can_restock: boolean;
+  restock_text: string | null;
+  max_refund_cents?: number;
+  max_refund_text?: string;
+  refund_note?: string;
+  /** "accept_return", "decline_return" and "came_back". */
+  actions: { kind: string; label: string; style: string }[];
+}
+
 /** The buyer's own order. */
 export interface BuyerOrder extends OrderCore {
   /** Only for one the shop brings. */
@@ -765,6 +848,8 @@ export interface BuyerOrder extends OrderCore {
   paid_with?: string | null;
   receipt_line?: string | null;
   help?: OrderHelp | null;
+  /** Only on the order's own page, for whoever bought it with an account. */
+  returns?: OrderReturn;
   /** Only once a bank sent a refund back: these lines in place of the one "Refunded". */
   refund?: ReturnedRefund | null;
 
@@ -835,6 +920,7 @@ export interface QueueOrder extends OrderCore {
     /** While it waits for an answer: "refund" with its `amount_cents` and the request's `ask_id`, and "decline_refund". */
     actions: { kind: string; label: string; style: string; amount_cents?: number; ask_id?: string }[];
   } | null;
+  order_return?: QueueReturn;
   /** The shop's own register. `todo`: the order ended, and somebody has to cancel it there. */
   external_sync: { provider: string; external_order_id: string | null; error: string | null; todo?: string | null } | null;
   show_stripe_unlock_prompt: boolean;
@@ -1018,6 +1104,16 @@ export const askOrderHelp = (orderId: string, data: { reason: string; words: str
 /** Until the shop has answered. */
 export const takeBackOrderHelp = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/help`, undefined, PUBLIC_PAGE);
 
+/** Asks the shop whether something may go back. 409 with the order as it stands, 400 VALIDATION. */
+export const askReturn = (orderId: string, data: { items: { id: string; quantity: number }[]; reason: string; words: string | null; way: string }) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/return`, data, PUBLIC_PAGE);
+export const sayReturnSent = (orderId: string, data: { carrier: string | null; number: string | null }) =>
+  post<{ order: BuyerOrder }>(`${order(orderId)}/return/sent`, data, PUBLIC_PAGE);
+/** They keep it after all. */
+export const endReturn = (orderId: string) => del<{ order: BuyerOrder }>(`${order(orderId)}/return`, undefined, PUBLIC_PAGE);
+/** The shop's photo of what came back: a link that ends after ten minutes, never kept. */
+export const getOwnReturnPhoto = (orderId: string) => get<{ photo_url: string }>(`${order(orderId)}/return/photo`, undefined, PUBLIC_PAGE);
+
 /* "Remind me to order this again" (docs/product/order-again-reminder/api.md). Dates are plain days where the shop is. */
 export interface ReorderChoice { every_days: 7 | 14 | 28; weekday: number; ends_on: string }
 export interface ReorderReminder extends ReorderChoice { id: string; order_id: string; state: 'on' | 'paused'; next_on: string | null; line: string; next_line: string }
@@ -1061,11 +1157,13 @@ export const listMyOrders = (params: { status?: 'active' | 'past' | 'all'; curso
 
 // ---- The business's queue (orders.manage) ----
 
-export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled' | 'refund_asks';
+export type QueueView = 'active' | 'placed' | 'in_progress' | 'ready' | 'completed' | 'scheduled' | 'refund_asks' | 'return_asks';
 
 export interface QueueCounts {
   /** Refunds that are asked for and wait (`order_help`); missing for someone who may not refund. */
   refund_asks?: number;
+  /** Returns that wait for the shop. */
+  return_asks?: number;
   placed: number;
   in_progress: number;
   ready: number;
@@ -1128,6 +1226,14 @@ const sendPhoto = (url: string, photo: File, fields: Record<string, string>) => 
   // At a door the connection is often slow: no limit in total, only on nothing moving.
   return apiRequest<{ order: QueueOrder }>('POST', url, form, { headers: { 'Content-Type': 'multipart/form-data' }, adapter: uploadAdapter });
 };
+/** Yes, or no with a reason the customer reads. `id`: the return this screen shows; another one is 409. */
+export const answerReturn = (businessId: string, orderId: string, data: { id: string; yes: boolean; note?: string }) =>
+  post<{ order: QueueOrder }>(act(businessId, orderId, 'return/answer'), data);
+/** It is back: refunds it, in all or in part. The same `client_request_id` is one refund. */
+export const returnCameBack = (businessId: string, orderId: string, data: { id: string; client_request_id: string; condition: string; restock: boolean; amount_cents: number | null; note: string | null }) =>
+  post<{ order: QueueOrder }>(act(businessId, orderId, 'return/came-back'), data);
+export const sendReturnPhoto = (businessId: string, orderId: string, photo: File, id: string) => sendPhoto(act(businessId, orderId, 'return/photo'), photo, { id });
+export const getReturnPhoto = (businessId: string, orderId: string) => get<{ photo_url: string }>(act(businessId, orderId, 'return/photo'));
 /** The photo of an order at the door, while it is on its way: "left at the door" isn't said without one. From a browser nobody knows when or where it was taken, so it is an upload. The same `client_request_id` keeps the one it kept. */
 export const sendDeliveryPhoto = (businessId: string, orderId: string, photo: File, data: { client_request_id: string; seen: number }) =>
   sendPhoto(act(businessId, orderId, 'delivery-photo'), photo, { client_request_id: data.client_request_id, seen: String(data.seen), source: 'upload' });
@@ -1289,6 +1395,8 @@ export const getPickupDay = (businessId: string, day?: string | null) =>
 export const makeItemsOrderable = (businessId: string, itemIds: string[]) =>
   post<{ updated: number; commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/orderable`, { item_ids: itemIds });
 
+export const chooseReturnableItems = (businessId: string, change: { add: string[]; remove: string[] }) =>
+  post<{ updated: number; returns: ReturnSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/catalog/items/returnable`, change);
 export const getCommerceSettings = (businessId: string) =>
   get<{ commerce_settings: CommerceSettings }>(`/api/businesses/${encodeURIComponent(businessId)}/commerce-settings`);
 

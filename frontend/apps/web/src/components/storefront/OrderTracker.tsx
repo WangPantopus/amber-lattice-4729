@@ -20,6 +20,7 @@ import { useSocketConnected } from '@/hooks/useSocket';
 import { activityHref } from '@/lib/activityHub';
 import { authPageHref } from '@/lib/auth-utils';
 import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import OrderReturn, { isQuietReturn } from '@/components/orderHelp/OrderReturn';
 import OrderHelp, { reportsItems } from '@/components/orderHelp/OrderHelp';
 import ReorderReminder from './ReorderReminder';
 import { asMyself } from './asMyself';
@@ -60,6 +61,7 @@ export default function OrderTracker({ id }: { id: string }) {
   const [held, setHeld] = useState<boolean | null>(null);
   const [reporting, setReporting] = useState(0);
   const [asking, setAsking] = useState(0);
+  const [writing, setWriting] = useState<{ about?: string } | null>(null);
   useEffect(() => {
     if (isToken(id)) setGuest({ token: id, email: '' });
     else {
@@ -195,7 +197,12 @@ export default function OrderTracker({ id }: { id: string }) {
   if (!order) {
     const problem = read.error ? orderProblem(read.error) : null;
     const missing = !problem || problem.status === 404 || problem.status === 401;
-    return (
+    const returned = (mine: NonNullable<BuyerOrder['returns']>) => (
+    <OrderReturn key={`return-${order.id}`} order={order} mine={mine} onWrite={order.help ? (about) => setWriting({ about }) : undefined}
+      onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+      onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
+  );
+  return (
       <div className="py-16 text-center" role="alert" data-testid="order-missing">
         <p className="text-base font-semibold text-app-text">{missing ? 'We couldn’t open this order' : 'This order didn’t load'}</p>
         <p className="mx-auto mt-1 max-w-sm text-sm text-app-text-secondary">
@@ -397,10 +404,13 @@ export default function OrderTracker({ id }: { id: string }) {
 
       {order.status === 'completed' && !guest && getAuthToken() !== null && <ReorderReminder key={order.id} orderId={order.id} pickedUpAt={order.completed_at} zone={order.pickup_timezone} />}
 
+      {order.returns && !guest && !isQuietReturn(order.returns) && returned(order.returns)}
       {order.help && !guest && (
-        <OrderHelp key={order.id} order={order} reporting={reporting} asking={asking} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
+        <OrderHelp key={order.id} order={order} reporting={reporting} asking={asking} writing={writing} onOrder={(now) => { void queryClient.cancelQueries({ queryKey: key }); queryClient.setQueryData(key, (was: { order: BuyerOrder } | undefined) => ({ ...was, order: now })); needsYouChanged(queryClient); }}
           onAgain={async () => { const { data, isError } = await read.refetch(); return isError || !data || data.needs_proof ? undefined : data.order; }} />
       )}
+
+      {order.returns && !guest && isQuietReturn(order.returns) && returned(order.returns)}
 
       {comes && low && <DeliveryCard order={order} guest={guest} onChanging={(open) => setHeld(open ? true : null)} onMissing={onMissing} />}
 

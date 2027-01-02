@@ -14,6 +14,7 @@ import DeclineSheet from '../orders/DeclineSheet';
 import DayCount from '../orders/DayCount';
 import type { OpenAddresses } from '../orders/DeliverySteps';
 import DeliverySettings from '../orders/DeliverySettings';
+import ReturnSettings from '../orders/ReturnSettings';
 import ShippingSettings from '../orders/ShippingSettings';
 import OrderingSettings from '../orders/OrderingSettings';
 import OrderTicket, { type TicketChange } from '../orders/OrderTicket';
@@ -22,11 +23,12 @@ import PrintOrders from '../orders/PrintOrders';
 import QuickStock from '../orders/QuickStock';
 import OrderableNotice, { OrderableDrawer } from '../orders/WhatPeopleCanOrder';
 import RefundSheet from '../orders/RefundSheet';
-import { mayNotSee, queueKey, useActiveQueue, useClosedQueue, useRefundAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
+import { mayNotSee, queueKey, useActiveQueue, useClosedQueue, useAsksQueue, useScheduledQueue, type useBusinessOrdersLive } from '../orders/useOrderQueue';
 
-type View = 'refunds' | 'new' | 'scheduled' | 'progress' | 'ready' | 'out' | 'completed';
+type View = 'refunds' | 'returns' | 'new' | 'scheduled' | 'progress' | 'ready' | 'out' | 'completed';
 const VIEWS: { key: View; label: string; empty: [string, string] }[] = [
   { key: 'refunds', label: 'Refunds asked for', empty: ['Nobody is waiting for a refund', 'When a customer asks for their money back, it shows here.'] },
+  { key: 'returns', label: 'Returns', empty: ['No returns are waiting', 'When a customer wants to send something back, it shows here.'] },
   { key: 'new', label: 'New', empty: ['No new orders', 'New ones show up here by themselves.'] },
   { key: 'scheduled', label: 'Scheduled', empty: ['No orders for later', 'Orders with a pickup time still to come wait here, the next one first.'] },
   { key: 'progress', label: 'In progress', empty: ['Nothing being made', 'Orders you accept move here.'] },
@@ -43,7 +45,7 @@ const viewOf = (order: QueueOrder): View => (order.status === 'placed' ? 'new' :
 const needs = (order: QueueOrder) => { const sent = order.delivery ?? order.shipping; return Number(['back', 'lost'].includes(sent?.state ?? '') || sent?.is_late || sent?.is_called_off); };
 
 /** The counter: every order as it comes in, and what to do with it next (orders.manage). */
-export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openRefunds = false, openSettings = false, onOrderClosed }: {
+export default function OrdersTab({ businessId, username, settings: seen, onSettings, live, isOwner, canEditItems, payoutsHref, openOrderId, openView = null, openSettings = false, onOrderClosed }: {
   businessId: string;
   username?: string | null;
   settings: CommerceSettings | null;
@@ -57,8 +59,8 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   payoutsHref: string | null;
   /** An order a notice links to. */
   openOrderId?: string | null;
-  /** Opens on the refunds that are asked for. */
-  openRefunds?: boolean;
+  /** Opens on the "refunds" that are asked for, or the "returns". */
+  openView?: string | null;
   /** Opens with the ordering settings on top (a mail campaign's suggestion). */
   openSettings?: boolean;
   onOrderClosed?: () => void;
@@ -66,7 +68,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const queue = useActiveQueue(businessId, live.live);
   // The shop's own delivery, and what it ships: a page of its own each within Orders.
   const ownPage = useSearchParams().get('panel');
-  const [view, setView] = useState<View | null>(openRefunds ? 'refunds' : null);
+  const [view, setView] = useState<View | null>(openView === 'refunds' || openView === 'returns' ? openView : null);
   const closed = useClosedQueue(businessId, view === 'completed');
   // Nothing on a server that takes no orders for later, nor for a business that doesn't and has none.
   const laterCount = queue.data?.counts.scheduled;
@@ -105,11 +107,12 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     scheduled: laterCount ?? null,
     completed: null,
     refunds: queue.data?.counts.refund_asks ?? null,
+    returns: queue.data?.counts.return_asks ?? null,
   };
   const waiting = orders.filter((order) => viewOf(order) === 'ready' && order.car_side?.here_at).length;
-  const views = VIEWS.filter((row) => (row.key === 'refunds'
+  const views = VIEWS.filter((row) => (row.key === 'refunds' || row.key === 'returns'
     // It stays while it is looked at, also when the last one was just answered.
-    ? !!counts.refunds || (view === 'refunds' && counts.refunds !== null)
+    ? !!counts[row.key] || (view === row.key && counts[row.key] !== null)
     : row.key === 'out' ? !!counts.out || view === 'out' || hold?.view === 'out'
     : row.key !== 'scheduled' || (laterCount !== undefined && (laterCount > 0 || settings?.scheduled_pickup_enabled === true))));
   // Opens on whatever has something to do: new orders first, then what is being made, then what is waiting, then what is for later.
@@ -117,8 +120,9 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const shownView: View = views.some((row) => row.key === opening) ? opening : 'new';
   const scheduled = useScheduledQueue(businessId, shownView === 'scheduled');
   // A list of its own, read as it is opened; the rest come from the one read of everything still to finish.
-  const refunds = useRefundAsksQueue(businessId, shownView === 'refunds');
-  const list = shownView === 'refunds' ? refunds : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
+  const refunds = useAsksQueue(businessId, 'refund_asks', shownView === 'refunds');
+  const returns = useAsksQueue(businessId, 'return_asks', shownView === 'returns');
+  const list = shownView === 'refunds' ? refunds : shownView === 'returns' ? returns : shownView === 'completed' ? closed : shownView === 'scheduled' ? scheduled : null;
   const shown = list ? (list.data?.pages ?? []).flatMap((page) => page.orders) : orders.filter((order) => (hold?.view === shownView && hold.id === order.id) || viewOf(order) === shownView)
     // Of those on their way, what waits for a decision; at the counter, whoever waits in a car, the longest waiting at the top.
     .sort((a, b) => (shownView === 'out' ? needs(b) - needs(a) : 0) || (a.car_side?.here_at ?? '9').localeCompare(b.car_side?.here_at ?? '9'));
@@ -142,7 +146,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
     if (order.delivery || order.shipping) {
       queryClient.setQueryData([...queueKey(businessId), 'active'], (was: typeof queue.data) => was && { ...was, orders: was.orders.map((row) => (row.id === order.id ? order : row)) });
       const next = viewOf(order);
-      if (shownView !== 'refunds' && (next === 'out' || (next === 'ready' && shownView === 'out'))) setView(next);
+      if (shownView !== 'refunds' && shownView !== 'returns' && (next === 'out' || (next === 'ready' && shownView === 'out'))) setView(next);
     }
     // The count in the tab bar follows at once; the lists are read again for everyone's sake.
     if (order.status !== 'placed') live.setPending(Math.max(0, orders.filter((row) => row.status === 'placed' && row.id !== order.id).length));
@@ -179,6 +183,7 @@ export default function OrdersTab({ businessId, username, settings: seen, onSett
   const nothingToOrder = settings?.ordering_enabled === true && settings.orderable_items === 0;
 
   if (ownPage === 'delivery') return <DeliverySettings businessId={businessId} />;
+  if (ownPage === 'returns') return <ReturnSettings businessId={businessId} />;
   if (ownPage === 'shipping') return <ShippingSettings businessId={businessId} />;
 
   return (

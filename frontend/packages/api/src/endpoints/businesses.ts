@@ -342,6 +342,8 @@ export interface BusinessDashboardResponse {
   crew_day_requests?: { count: number; line: string } | null;
   /** Customers who ask for their money back and wait; absent when there are none, or this person may not refund. */
   refund_asks?: { count: number; line: string; order_id: string | null } | null;
+  /** The same of returns that wait for the shop. */
+  return_asks?: { count: number; line: string; order_id: string | null } | null;
   pos_connections_summary?: PosConnectionSummary[];
 }
 
@@ -432,7 +434,7 @@ export async function getBusinessDashboard(businessId: string): Promise<Business
 /** One thing that waits at a business, in the server's words. */
 export interface BusinessNeed {
   id: string;
-  /** "order", "pickups", "refund_ask", "table", "crew_day_request", "quote_request", "booking_request", "visit_without_worker", "payout_failed", "dispute", "refund_returned"; more may come. */
+  /** "order", "pickups", "refund_ask", "order_return", "table", "crew_day_request", "quote_request", "booking_request", "visit_without_worker", "payout_failed", "dispute", "refund_returned"; more may come. */
   type: string;
   title: string;
   line: string | null;

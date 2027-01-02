@@ -16,7 +16,7 @@ const second = 'min-h-11 rounded-xl border border-app-border px-4 text-sm font-s
 const go = 'min-h-11 flex-1 basis-40 rounded-xl bg-violet-600 px-3 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
 
 /** A photo from this device: on a phone the browser offers its camera first. It is shown here alone until it is sent. */
-function Choose({ file, busy, label, onFile }: { file: File | null; busy: boolean; label: string; onFile: (file: File) => void }) {
+export function Choose({ file, busy, label, onFile }: { file: File | null; busy: boolean; label: string; onFile: (file: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   /** A photo this browser can't draw (HEIC, mostly): the server takes it all the same. */
