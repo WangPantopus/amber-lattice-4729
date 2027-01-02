@@ -98,12 +98,13 @@ const ownPage = (req) => ensurePage(req.scheduling, req.user.id, { zone: req.sch
 
 async function ensureDefaultSchedule(req) {
   const userId = req.user.id;
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: unread } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .select('id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), overrides:AvailabilityOverride(date)')
     .eq('user_id', userId)
     .eq('is_default', true)
     .maybeSingle();
+  if (unread) throw unread;
   if (existing) {
     // Until December 2026 everybody's started Eastern: nine to five there is six in the morning on the Pacific coast.
     // One its person never saved moves to the zone of their own home, and only that: where they are looking or traveling
@@ -121,15 +122,43 @@ async function ensureDefaultSchedule(req) {
     }
     return existing.id;
   }
-  const { data: sched } = await supabaseAdmin
+  const { data: sched, error } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .insert({ user_id: userId, name: 'Working hours', timezone: await startingZone(req), is_default: true, starter: true })
     .select('id')
     .single();
-  await supabaseAdmin
+  // Two first visits at the same moment: the other one made it.
+  if (error?.code === '23505') return otherVisitsSchedule(userId, error);
+  if (error) throw error;
+  const { error: noHours } = await supabaseAdmin
     .from('AvailabilityRule')
     .insert([1, 2, 3, 4, 5].map((wd) => ({ schedule_id: sched.id, weekday: wd, start_time: '09:00:00', end_time: '17:00:00' })));
+  if (noHours) {
+    await takeBackSchedule(sched.id);
+    throw noHours;
+  }
   return sched.id;
+}
+
+/** One just made whose hours couldn't be saved: left behind, it would be an empty week for good. Gone, the next visit starts anew. */
+async function takeBackSchedule(id) {
+  const { data: rules, error } = await supabaseAdmin.from('AvailabilityRule').select('id').eq('schedule_id', id).limit(1);
+  if (!error && rules.length) return;
+  // Not one its person has saved something in since (`chosen`).
+  const { error: kept } = error ? { error } : await supabaseAdmin.from('AvailabilitySchedule').delete().eq('id', id).eq('starter', true);
+  if (kept) logger.error('A schedule without hours could not be taken back', { scheduleId: id, error: kept.message });
+}
+
+/** The schedule another visit just made, once its hours are in (they are saved right after it), so nobody reads it empty. */
+async function otherVisitsSchedule(userId, refused) {
+  for (let look = 1; ; look += 1) {
+    const { data, error } = await supabaseAdmin.from('AvailabilitySchedule').select('id, rules:AvailabilityRule(id)')
+      .eq('user_id', userId).eq('is_default', true).maybeSingle();
+    if (error) throw error;
+    if (!data) throw refused;
+    if (data.rules.length || look === 10) return data.id;
+    await new Promise((done) => { setTimeout(done, 50); });
+  }
 }
 
 // ============================================================
