@@ -270,7 +270,7 @@ async function tell(table, id) {
 }
 
 /**
- * A dispute that we had lost was won, and `about` needs a look: { closed: what the loss closed, or null, refunds: paymentRefundService.missingAfterWin }.
+ * A dispute that we had lost was won, and `about` needs a look: { closed: what the loss closed, or null, refunds: paymentRefundService.missingAfterWin, owed: crewDay/money.js, owedAfterWin }.
  * Kept in the note until an admin was told, once for each win, however often Stripe's message comes. Null: nothing to look at.
  */
 async function noteLateWin(id, about) {
@@ -289,6 +289,25 @@ async function noteLateWin(id, about) {
 async function notePart(id, requestId) {
   const { changed } = await change('Payment', id, (note) => (!note || note.part_due === requestId || note.part_told?.includes(requestId) ? null : { ...note, part_due: requestId }));
   if (changed) await tell('Payment', id);
+}
+
+/** How a refund that we send ourselves goes on (paymentRefundService.goesOn). `task`: it belongs to calling off a task. */
+const goesOutWords = (how, task) => ({
+  soon: `Pantopus sends it by itself, usually within minutes${task ? ', and the task ends with it' : ''}.`,
+  daily: `it didn’t go through several times, so Pantopus tries it once a day by itself.${task ? ' The task ends with it.' : ''}`,
+  unknown: 'Stripe didn’t say what became of an earlier try. Pantopus looks there before it sends anything, and you hear from us if a person has to finish it.',
+}[how === true ? 'soon' : how]); // `true`: kept so by a server from before it said how
+/** What is owed to the home of a street day visit (crewDay/money.js, owedAfterWin). `named`: one of its refunds ended with the loss, and its own line says what to do. */
+function owedWords(owed, named = false) {
+  const cents = require('./businessMoney/shared').money(owed.cents);
+  const first = `${cents} that a home paid for ${owed.payment ? 'its visit' : 'extra work'} is with us again.`;
+  if (owed.counts) return `${first} It counts toward its visit, which isn’t paid yet. If the home pays for the whole visit before that, you find it under Payments of the street days.`;
+  const why = `${first} ${owed.paid ? 'The home has paid for the whole visit without it' : 'Its visit was called off'}, so the home must get this money back.`;
+  if (owed.how) return `${why} Please don’t give it back at Stripe: ${goesOutWords(owed.how)}`;
+  if (named && !owed.payment) return why;
+  if (owed.person) return `${why} Its refund waits for a person: open it in the money cases and do what it says there.`;
+  if (owed.payment) return `${why} Nothing goes out by itself: give ${cents} back once at Stripe, on payment ${owed.payment}, never as a new payment.`;
+  return `${why} Nothing goes out by itself: give it back once at Stripe, on that payment.`;
 }
 
 /** By email and by the payment alerts. True when at least one of them was taken. No names and nothing of the sale: the page has that. */
@@ -321,8 +340,9 @@ async function send({ note, kind, id, again, owed, lateWin = null, part = null }
   }
   if (lateWin) {
     const words = [
+      ...(lateWin.owed ? [owedWords(lateWin.owed, lateWin.refunds.length > 0)] : []),
       ...(lateWin.closed ? [`The ${lateWin.closed} was closed or changed when the bank took the money. The money is back now. Look if it has to be opened again.`] : []),
-      ...lateWin.refunds.map((one) => `A refund of ${money(one.amountCents)} ${one.task ? 'that belongs to calling off a task is still open' : one.open ? 'is still open and isn’t sent by itself' : 'ended when the bank took the money'}. The bank gave that money back to us, so the customer ${one.hasCents ? `has only ${money(one.hasCents)} of this refund now` : 'has nothing of this refund now'}. ${one.goesOut ? 'Please don’t give it back at Stripe: Pantopus sends it by itself, usually within minutes, and the task ends with it.' : one.task ? 'Please don’t give it back at Stripe: the task ends only with our own refund. Whoever looks after Pantopus’s code finishes it together with the task.' : one.open ? 'Give back what is missing at Stripe, and then close the refund on the list.' : 'If they must still get it, give it back at Stripe.'}`),
+      ...lateWin.refunds.map((one) => `A refund of ${money(one.amountCents)} ${one.task ? 'that belongs to calling off a task is still open' : one.open ? 'is still open and isn’t sent by itself' : 'ended when the bank took the money'}. The bank gave that money back to us, so the customer ${one.hasCents ? `has only ${money(one.hasCents)} of this refund now` : 'has nothing of this refund now'}. ${one.goesOut ? `Please don’t give it back at Stripe: ${goesOutWords(one.goesOut, true)}` : one.task ? 'Please don’t give it back at Stripe: the task ends only with our own refund. Whoever looks after Pantopus’s code finishes it together with the task.' : one.open ? 'Give back what is missing at Stripe, and then close the refund on the list.' : 'If they must still get it, give it back at Stripe.'}`),
     ];
     const [mail, alert] = await Promise.all([
       require('./adminAlerts').notifyLateWin({ id, kind, words }),
@@ -730,4 +750,4 @@ async function submit({ id, version, include = [], adminId }) {
   return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, entriesOf, focus, wonLate, noteLateWin, notePart, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { owedWords, merged, look, entriesOf, focus, wonLate, noteLateWin, notePart, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
