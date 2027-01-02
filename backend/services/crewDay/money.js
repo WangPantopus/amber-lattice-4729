@@ -970,12 +970,19 @@ async function refusedForGood(invoiceId) {
   if (error) throw store.unavailable('extra_back', error);
   return ['failed', 'canceled'].includes(data?.status);
 }
-/** Written on the visit as it is now, again when something else was written in between. `change` answers null to leave it. */
+/** Of a visit that is over: some extra work it paid for has no refund on record yet. */
+async function notBegun(booking) {
+  const ids = rules.extraHolds(booking).filter((hold) => hold.paid).map((hold) => backId(hold.invoice_id));
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').in('id', ids);
+  if (error) throw store.unavailable('extra_back', error);
+  return data.length < ids.length;
+}
+/** Written on the visit as it is now, again when something else was written in between. `change` answers null to leave it. What it reads on its way counts only while the visit is still the same. */
 async function writeOn(bookingId, change) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when this one lost a race */
     const now = await readBooking(bookingId);
-    const fields = now && change(now);
+    const fields = now && await change(now);
     if (!fields) return null;
     const done = await patch(bookingId, fields, asRead(now));
     if (done) return done;
@@ -998,6 +1005,11 @@ const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal:
   gives_back: (again.payOf(now)?.gives_back || []).filter((bill) => !bills.includes(bill)) }) }));
 /** What came back of one paid extra of a visit that isn't paid, whoever gave it back: it counts for so much less, and once all of it is back the visit names it no longer. What is due has changed, so its home is asked anew. */
 async function extraCameBack(booking, payment) {
+  await lessOfIt(booking, payment);
+  // Paid in that very moment: then it is money back of a paid visit.
+  if (['paid', 'refunded'].includes((await readBooking(booking.id))?.status)) await onRefundRecorded(payment);
+}
+async function lessOfIt(booking, payment) {
   const bill = payment.metadata.invoice_id;
   const hold = rules.extraHolds(booking).find((one) => one.invoice_id === bill && one.paid);
   const left = payment.amount_total - (payment.refunded_amount || 0);
@@ -1005,6 +1017,7 @@ async function extraCameBack(booking, payment) {
   if (left <= 0) await toldBack(booking, bill, payment.amount_total);
   else await toldBack(booking, bill, payment.refunded_amount, { id: `${bill}:${payment.refunded_amount}`, cents: hold.amount_cents - left });
   await writeOn(booking.id, (now) => {
+    if (['paid', 'refunded'].includes(now.status)) return null;
     const holds = rules.extraHolds(now).flatMap((one) => (one.invoice_id !== bill ? [one] : left <= 0 ? [] : [{ ...one, amount_cents: left, tax_cents: Math.round((one.tax_cents * left) / one.amount_cents) }]));
     return { extra: { ...now.extra, holds }, ...(['done', 'payment_failed'].includes(now.status) && !again.payOf(now)?.approved ? { proposal: again.withPay(now, { unasked: true }) } : {}) };
   });
@@ -1355,12 +1368,13 @@ async function charge(row, { reason = 'due', quiet = false, card = null, once = 
   let booking = await claimCharge(row, card);
   if (!booking) return card ? paidFirst(row) : readBooking(row.id);
   const day = await store.getDay(booking.crew_day_id);
-  const freed = () => patch(booking.id, { charge_claimed_at: null });
+  // Its own claim alone: somebody else may have it by now.
+  const freed = () => unclaimCharge(booking);
   // The clock read it a while ago: a problem or a later time since then goes first.
-  if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return freed();
+  if (booking.problem_status === 'open' || (reason === 'due' && !reviewed(booking))) return await freed() || readBooking(booking.id);
   // Done now, before anything is taken, and then the charge begins anew, once. What can't be done, or read, yet waits for the clock: nothing is offered to pay meanwhile (./again.js, dueNow).
   if (mustLetGo(booking)) {
-    await freed();
+    if (!await freed()) return readBooking(booking.id);
     // A price that was lowered this moment has let go already (chargeLower).
     if (reason !== 'lowered') await letGo(booking);
     let now = await readBooking(booking.id);
@@ -1394,7 +1408,7 @@ async function charge(row, { reason = 'due', quiet = false, card = null, once = 
       }
     }
     // The home's bank account pays in place of the hold, or is under way (./debits.js).
-    if (await require('./debits').takes(booking)) return await freed();
+    if (await require('./debits').takes(booking)) return await freed() || await readBooking(booking.id);
     const ranOut = booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now();
     const invoice = booking.invoice_id ? await rail().readInvoice(booking.invoice_id) : null;
     // Paid already (the server stopped before the home said so) is found here first, whatever the hold's date says. A hold
@@ -1485,7 +1499,29 @@ const QUIET_TRIES = 3;
 const tellStuck = (day, booking, why) => (again.triesSince(booking) === QUIET_TRIES ? notices.chargeStuck(day, booking, why).catch(() => {}) : null);
 async function stuck(day, booking, why) {
   await tellStuck(day, booking, why);
-  return patch(booking.id, { charge_claimed_at: null });
+  return await unclaimCharge(booking) || readBooking(booking.id);
+}
+/** Gives up the charge's claim of this very run. Null when it isn't the visit's any more. */
+const unclaimCharge = (booking) => patch(booking.id, { charge_claimed_at: null }, (q) => q.eq('charge_claimed_at', booking.charge_claimed_at));
+/**
+ * What is written with "paid": the price is all that was taken on the payments this visit names, `refunded_cents` what of it is back already, and each extra counts with all that was taken for it again. So
+ * whatever goes back later begins from what is back now (./giveBack.js, onRefundRecorded, ./reconcile.js). What was taken beyond the price of its work is a line of its own, or its home would read that
+ * the work cost that much. The tax stays what is in the price of the work. `price`: what the work costs. `b`: the visit with the bills it names from now on.
+ */
+async function asTaken(b, price = b.price_cents) {
+  const ids = [b.invoice_id, ...rules.extraHolds(b).filter((hold) => hold.paid).map((hold) => hold.invoice_id)].filter(Boolean);
+  const { data, error } = ids.length ? await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(amount_total, tip_cents, refunded_amount)').in('id', ids) : { data: [] };
+  if (error) throw store.unavailable('paid_read', error);
+  const of = new Map(data.filter((one) => one.payment).map((one) => [one.id, one.payment]));
+  const cents = (payment) => payment.amount_total - (payment.tip_cents || 0);
+  const taken = [...of.values()].reduce((sum, payment) => sum + cents(payment), 0);
+  const back = [...of.values()].reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
+  const over = taken - price;
+  // Only what did go back. Anything else taken beside the price is a difference for the money check, and nothing here explains it away.
+  const more = of.size === ids.length && over > 0 && over <= back ? over : 0;
+  return { price_cents: price + more, refunded_cents: back, ...(back > 0 && back >= taken ? { status: 'refunded' } : {}),
+    ...(more ? { extra: { ...b.extra, holds: rules.extraHolds(b).map((hold) => (hold.paid ? { ...hold, amount_cents: cents(of.get(hold.invoice_id)) } : hold)) },
+      line_items: [...b.line_items, { kind: 'given_back', id: rail().uuidFrom(`crew-day-given-back:${b.id}`), label: 'Charged and given back', price_cents: more }] } : {}) };
 }
 
 /**
@@ -1502,16 +1538,20 @@ async function paidByExtras(day, booking) {
     return told || readBooking(booking.id);
   }
   const short = booking.price_cents - paid;
-  const done = await writeOn(booking.id, (now) => (mine(now) ? { status: 'paid', paid_at: nowIso(), charge_claimed_at: null, charge_failure: null, invoice_id: null, hold_state: null, hold_expires_at: null,
-    price_cents: paid, tax_cents: rules.extraHolds(now).reduce((sum, hold) => sum + hold.tax_cents, 0), proposal: again.withPay(now, { approved: null, first: null, unasked: null }),
-    ...(short ? { line_items: [...now.line_items, { kind: 'credit', id: rail().uuidFrom(`crew-day-short:${now.id}:${now.price_cents}`), label: 'Less than a card can be charged', price_cents: -short }] } : {}) } : null));
+  const shortOf = (now) => (short ? [{ kind: 'credit', id: rail().uuidFrom(`crew-day-short:${now.id}:${now.price_cents}`), label: 'Less than a card can be charged', price_cents: -short }] : []);
+  const done = await writeOn(booking.id, async (now) => (mine(now) ? { status: 'paid', paid_at: nowIso(), charge_claimed_at: null, charge_failure: null, invoice_id: null, hold_state: null, hold_expires_at: null,
+    tax_cents: rules.extraHolds(now).reduce((sum, hold) => sum + hold.tax_cents, 0), proposal: again.withPay(now, { approved: null, first: null, unasked: null }),
+    line_items: [...now.line_items, ...shortOf(now)], ...await asTaken({ ...now, invoice_id: null, line_items: [...now.line_items, ...shortOf(now)] }, paid) } : null));
   if (!done) return readBooking(booking.id);
   await waitWritten(done, day);
-  await store.addEvent({ day, booking: done, actorRole: 'system', kind: 'charged', data: { amount_cents: paid }, visibleTo: 'both' });
+  await store.addEvent({ day, booking: done, actorRole: 'system', kind: 'charged', data: chargedData(done), visibleTo: 'both' });
   await notices.charged(day, done).catch(() => {});
   if (short) await notices.paidByExtra(day, paid, booking.price_cents, true).catch(() => {});
   return done;
 }
+
+/** What its history keeps of a charge: all that was taken, and what of it was back by then. */
+const chargedData = (b) => ({ amount_cents: b.price_cents, ...(b.refunded_cents ? { back_cents: b.refunded_cents } : {}) });
 
 /** The home as it stands after any payment of its own that already went through. */
 async function settled(booking) {
@@ -1618,8 +1658,8 @@ async function chargeFailed(day, booking, failure, { reason, quiet }) {
 async function onInvoicePaid(invoice) {
   const before = await readBooking(invoice.crew_day_booking_id);
   if (before && rules.extraHolds(before).some((h) => h.invoice_id === invoice.id)) return extraPaid(before.id, invoice.id);
-  const paid = await patch(invoice.crew_day_booking_id, { status: 'paid', paid_at: invoice.paid_at || nowIso(), charge_claimed_at: null, invoice_id: invoice.id,
-    charge_failure: null, hold_state: null }, (q) => q.in('status', ['done', 'payment_failed']));
+  const paid = await writeOn(invoice.crew_day_booking_id, async (now) => (['done', 'payment_failed'].includes(now.status) ? { status: 'paid', paid_at: invoice.paid_at || nowIso(), charge_claimed_at: null,
+    invoice_id: invoice.id, charge_failure: null, hold_state: null, ...await asTaken({ ...now, invoice_id: invoice.id }) } : null));
   if (!paid) return null;
   if (before?.invoice_id && before.invoice_id !== invoice.id) {
     await closeInvoice(before.invoice_id).catch((err) => logger.warn('crewDay.hold_left_for_sweep', { bookingId: paid.id, error: err.message }));
@@ -1627,7 +1667,7 @@ async function onInvoicePaid(invoice) {
   if (paid.problem_status === 'open') await pausePayout(paid);
   const day = await store.getDay(paid.crew_day_id);
   await waitWritten(paid, day);
-  await store.addEvent({ day, booking: paid, actorRole: 'system', kind: 'charged', data: { amount_cents: paid.price_cents }, visibleTo: 'both' });
+  await store.addEvent({ day, booking: paid, actorRole: 'system', kind: 'charged', data: chargedData(paid), visibleTo: 'both' });
   await notices.charged(day, paid).catch(() => {});
   return paid;
 }
@@ -1654,6 +1694,8 @@ async function onRefundRecorded(payment) {
   // What was paid for extra work and went back before the whole was charged anew (letGo) is no part of what the visit has paid, however late the bank tells of it.
   const bill = payment.metadata.invoice_id;
   if (bill && !invoicesOf(booking).includes(bill)) {
+    // Nor what its bank gave back in a dispute, or staff at Stripe, with no request of ours: the visit remembers it.
+    if (booking.proposal?.gave_back?.extras?.[bill]) return;
     const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').eq('id', backId(bill)).maybeSingle();
     if (error) throw store.unavailable('extra_back', error);
     if (data) return;
@@ -1739,7 +1781,7 @@ const RUN_MS = 150 * 1000;
 // Letting go comes after the new holds, in the time that is left.
 const STRAYS_MS = 30 * 1000;
 // What went wrong here for something other than the card, until it goes well.
-const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set(), reported: new Set() };
+const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set(), reported: new Set(), ended: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
@@ -2266,6 +2308,10 @@ async function runCharges({ now = new Date() } = {}) {
   // Reported after a payment whose bank hasn't answered: only asked what became of it.
   const reported = (await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', ['done', 'payment_failed']).eq('problem_status', 'open'), 'reported_silent')).filter(again.silent);
   await clock.through('reported', reported, askWhileReported, { ms: RUN_MS, later: later.reported });
+  // Called off, and what was paid for extra work never began to go back: its bank was silent just then. One that began is finished as every refund is.
+  const over = (await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'cancelled').not('extra->holds->0->>id', 'is', null)
+    .lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'ended_extras')).filter((b) => rules.extraHolds(b).some((hold) => hold.paid));
+  await clock.through('ended', over, async (booking) => { if (await notBegun(booking)) await letGo(booking); }, { ms: RUN_MS, later: later.ended });
   // A tap left behind by a server that stopped: its note comes off once its end is known.
   const noted = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, updated_at, proposal').in('status', ['done', 'payment_failed']).not('proposal->try->>id', 'is', null)
     .lte('proposal->try->>at', new Date(now.getTime() - 60 * 1000).toISOString()), 'taps_left');
