@@ -237,6 +237,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
   let intent = await discover(data.payment, data.attempt).catch((err) => { if (isEnded(data.attempt) && err.statusCode === 409) return null; throw err; });
   let ownedLease = null;
   let paymentChanged = false;
+  let refusedNow = false;
   const record = async () => {
     const previousStatus = data.payment.payment_status;
     const previousIntent = data.payment.stripe_payment_intent_id;
@@ -257,13 +258,16 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     checkExpected();
     if (!data.ended) return;
     paymentChanged = true;
+    refusedNow = Boolean(ownedLease);
     logger.warn('A hold ended without a payment at Stripe', { gigId, attemptId: data.attempt.id, refused: Boolean(ownedLease) });
     // (One that was to follow an earlier hold leaves the payment canceled: both know already, jobs/remindAboutHolds.js.)
     if (tell && data.payment.payment_status === 'authorization_failed') {
       await tellNotHeld(data).catch((err) => logger.warn('A hold that failed is told in the next run', { gigId, error: err.message }));
     }
   };
-  const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged });
+  const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged,
+    // For the hourly job: Stripe refused it in this very call, and it isn't the silence of an earlier one.
+    ...(scheduler && refusedNow ? { refused: true } : {}) });
   if (isEnded(data.attempt) && intent) { await letGoLate(intent, data.attempt); intent = null; }
   if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt();
   // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.

@@ -98,6 +98,8 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
     public let pay: Bool
     /// 2B: the one who was paid may give it all back (`POST /:id/refund`).
     public let refund: Bool
+    /// The requester of a finished job: look at what "Save to my home" would keep (`GET /:id/home-save`).
+    public let reviewHomeSave: Bool
 
     static let none = DispatchActionsDTO()
 
@@ -114,12 +116,14 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
         accept = false
         pay = false
         refund = false
+        reviewHomeSave = false
     }
 
     private enum CodingKeys: String, CodingKey {
         case route, approve, cancel, confirm, attention, quote, decline, accept, pay, refund
         case markInMotion = "mark_in_motion"
         case reportDone = "report_done"
+        case reviewHomeSave = "review_home_save"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -136,6 +140,7 @@ public struct DispatchActionsDTO: Decodable, Sendable, Hashable {
         accept = c.lenient(Bool.self, forKey: .accept) ?? false
         pay = c.lenient(Bool.self, forKey: .pay) ?? false
         refund = c.lenient(Bool.self, forKey: .refund) ?? false
+        reviewHomeSave = c.lenient(Bool.self, forKey: .reviewHomeSave) ?? false
     }
 
     var hasBarButtons: Bool {
@@ -290,6 +295,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
     public let attention: DispatchAttentionDTO?
     // The requester:
     public let homeId: String?
+    public let homeLogId: String?
     public let routingExpiresAt: String?
     public let invitedBusinesses: [DispatchBusinessDTO]
     public let quotes: [DispatchQuoteDTO]
@@ -329,6 +335,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         case roomId = "room_id"
         case completionProof = "completion_proof"
         case homeId = "home_id"
+        case homeLogId = "home_log_id"
         case routingExpiresAt = "routing_expires_at"
         case invitedBusinesses = "invited_businesses"
         case pendingApproval = "pending_approval"
@@ -361,6 +368,7 @@ public struct DispatchDTO: Decodable, Sendable, Hashable, Identifiable {
         completionProof = c.lenient(DispatchProofDTO.self, forKey: .completionProof)
         attention = c.lenient(DispatchAttentionDTO.self, forKey: .attention)
         homeId = c.lenient(String.self, forKey: .homeId)
+        homeLogId = c.lenient(String.self, forKey: .homeLogId)
         routingExpiresAt = c.lenient(String.self, forKey: .routingExpiresAt)
         invitedBusinesses = c.lossyList(DispatchBusinessDTO.self, forKey: .invitedBusinesses)
         quotes = c.lossyList(DispatchQuoteDTO.self, forKey: .quotes)

@@ -423,6 +423,8 @@ export interface PreviewGiftCard {
   applied_text: string;
   remaining_balance_cents: number | null;
   remaining_balance_text: string | null;
+  /** Said where Pantopus collects the sales tax: that, and what, their own card pays. Also the start of `before_you_pay`. */
+  tax_text?: string;
   error: string | null;
   reason?: 'not_found' | 'no_balance' | 'prepaid_only' | 'rate_limited' | 'unavailable' | (string & {}) | null;
 }
@@ -710,7 +712,7 @@ interface OrderCore {
   amount_due_cents?: number;
   amount_due_text?: string;
   /** Only on an order a gift card helped pay. */
-  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null } | null;
+  gift_card?: { last4: string; applied_cents: number; applied_text: string; refunded_cents: number; refunded_text: string | null; /** Where it isn't the gift card first: how a refund goes back. */ refund_text?: string } | null;
   /** Phase C1: an order for later, and when it is picked up ("Sun, Dec 20 · 9:00 AM – 9:15 AM", at the business). */
   is_scheduled?: boolean;
   scheduled_for_at?: string | null;

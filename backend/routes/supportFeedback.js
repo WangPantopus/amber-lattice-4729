@@ -20,6 +20,7 @@ const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const { supportFeedbackLimiter } = require('../middleware/rateLimiter');
 const { sendEmail } = require('../services/emailService');
+const { idFrom } = require('../utils/sentTwice');
 const logger = require('../utils/logger');
 
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@pantopus.com';
@@ -52,6 +53,16 @@ function escapeHtml(value) {
 // A person's single-line details go in the email's text; collapse newlines so a field can't forge a line.
 const oneLine = (value) => String(value || '').replace(/\s+/g, ' ').trim() || 'unknown';
 
+// The same message again within ten minutes (the answer got lost, or two presses) is one email, and gets the first one's answer.
+const emails = new Map();
+function emailOnce(key, send) {
+  if (!emails.has(key)) {
+    emails.set(key, send());
+    setTimeout(() => emails.delete(key), 10 * 60 * 1000).unref();
+  }
+  return emails.get(key);
+}
+
 router.post('/feedback', verifyToken, supportFeedbackLimiter, validate(feedbackSchema), async (req, res) => {
   try {
     const { category, message, platform, app_version: appVersion, os_version: osVersion, device } = req.body;
@@ -71,15 +82,17 @@ router.post('/feedback', verifyToken, supportFeedbackLimiter, validate(feedbackS
     const html = `<p>${details.map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${escapeHtml(v)}`).join('<br>')}</p>`
       + `<p style="white-space:pre-wrap">${escapeHtml(message)}</p>`;
 
-    const sent = await sendEmail({
+    const key = idFrom(userId, category, message);
+    const sent = await emailOnce(key, () => sendEmail({
       to: kind.to(),
       subject: `[In-app ${kind.label}] ${oneLine(platform)} ${oneLine(appVersion)}`.slice(0, 120),
       html,
       text,
       headers: email ? { 'Reply-To': email } : undefined,
-    });
+    }).catch((err) => ({ success: false, error: err.message })));
 
     if (!sent.success) {
+      emails.delete(key);
       // Don't tell the app it worked: the person keeps their text and can try again.
       logger.error('support.feedback_not_delivered', { user_id: userId, category, error: sent.error });
       return res.status(503).json({ error: 'We could not send your message right now. Please try again in a moment.' });

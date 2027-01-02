@@ -325,6 +325,9 @@ router.post('/', async (req, res) => {
       default:
         logger.info('Unhandled webhook event type', { type: event.type });
     }
+    // Money at Stripe that no payment of ours knows goes on the staff's list, and leaves it once Stripe lets it go. Neither throws.
+    if (['payment_intent.succeeded', 'payment_intent.amount_capturable_updated'].includes(event.type)) await require('../services/moneyCases').noteUnknown(event.data.object);
+    if (event.type === 'payment_intent.canceled') await require('../services/moneyCases').noteGone(event.data.object);
 
     // Mark event as processed and release the concurrency lease
     const { error: processedError } = await supabaseAdmin
@@ -1409,6 +1412,8 @@ async function stateAfterWonDispute(payment) {
       && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
     return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
   }
+  // An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share).
+  if (payment.sold_type === 'catalog_order' && payment.amount_to_payee === 0 && payment.transfer_completed_at) return PAYMENT_STATES.TRANSFERRED;
   if (payment.stripe_transfer_id
     || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
     return PAYMENT_STATES.TRANSFERRED;
