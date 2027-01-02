@@ -41,7 +41,7 @@ const BASE_CARDS = [
 const aiCards = () => (takenCareOfOn() ? [...BASE_CARDS, 'ask_bar', 'memory', 'follow_up', 'rules', ...(findingThingsOn() ? ['idea', 'order'] : []), ...(itemDealsOn() ? ['item_deals'] : []), ...(dealAgentOn() ? ['deals'] : []), ...(dealAgentOn() || itemDealsOn() ? ['deal_card'] : [])] : BASE_CARDS);
 
 // Inside a business: its own pages behind "business_page", and a card only while the server has one to offer.
-const BUSINESS_CARDS = ['action', 'state', 'link', 'business_page'];
+const BUSINESS_CARDS = ['action', 'state', 'link', 'business_page', 'visit_moves'];
 
 /** Ask inside a business: who it is for as the server says it, or why nothing can be asked there now. */
 export type AskPlace =

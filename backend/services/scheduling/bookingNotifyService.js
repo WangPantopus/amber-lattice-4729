@@ -763,4 +763,4 @@ function waitlistNotice(pageSlug, eventSlug, opening) {
   return { title, body, link, html };
 }
 
-module.exports = { waitlistNotice, sendNote, claimNote, noteSent, letNoteGo, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { waitlistNotice, sendNote, claimNote, noteSent, letNoteGo, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, customerWords, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

@@ -128,7 +128,15 @@ data class ChatAIActionCard(
     val isFinished: Boolean
         get() =
             runs[CARD_SCOPE] is ChatAICardRun.Done ||
-                (otherActions.isEmpty() && items.isNotEmpty() && items.all { runs[it.id] is ChatAICardRun.Done })
+                ((otherActions.isEmpty() || card == VISIT_MOVES) && items.isNotEmpty() && items.all { runs[it.id] is ChatAICardRun.Done })
+
+    /** Several visits: "Ask all" went through, so the rows' own buttons, which do the same, are put away. */
+    val allAsked: Boolean
+        get() = card == VISIT_MOVES && runs[CARD_SCOPE] is ChatAICardRun.Done
+
+    /** And the other way round: every row was asked on its own. */
+    val eachAsked: Boolean
+        get() = card == VISIT_MOVES && isFinished && !allAsked
 
     fun isExpired(now: Instant = Instant.now()): Boolean = expiredOnServer || expiresAt?.isBefore(now) == true
 
@@ -156,6 +164,9 @@ data class ChatAIActionCard(
 
         /** "Fewer like this", apart from the card's other buttons. */
         const val FEWER_SCOPE = "card.fewer"
+
+        /** Asking the customers of several visits about a new time, all at once or one by one. */
+        private const val VISIT_MOVES = "visit_moves"
     }
 }
 

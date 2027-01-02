@@ -90,6 +90,11 @@ extension ChatAIActionCard {
         done(itemId: itemId) != nil
     }
 
+    /// Several visits: "Ask all" and the rows' own buttons do the same, so one that is used up puts the other away.
+    func isAskedOut(rows: Bool) -> Bool {
+        envelope.card == "visit_moves" && (rows ? envelope.items.allSatisfy { isSettled(itemId: $0.id) } : isSettled(itemId: nil))
+    }
+
     /// Whether a tap can go out: nothing in flight, and that row (or the card) neither done nor
     /// past `expires_at`. "Fewer like this" goes out until it has been used.
     func canRun(_ action: AIActionCardDTO.Action, itemId: String?) -> Bool {
@@ -233,7 +238,7 @@ struct AIActionCardView: View {
             }
             if let done = card.done(itemId: item.id) {
                 AIActionDoneRow(done: done)
-            } else {
+            } else if !card.isAskedOut(rows: false) {
                 buttons(item.actions, itemId: item.id, size: .inlineAction)
                 failure(itemId: item.id)
             }
@@ -252,6 +257,8 @@ struct AIActionCardView: View {
         if let done = card.done(itemId: nil) {
             AIActionDoneRow(done: done)
             fewerLikeThisRow
+        } else if card.isAskedOut(rows: true) {
+            EmptyView()
         } else if card.isExpired {
             if !card.hasOnlyFewerLikeThis {
                 Text("This card has expired. Ask again.")
@@ -342,6 +349,7 @@ struct AIActionCardView: View {
         case "plan_message": ("Message", .messageCircle)
         case "post_reply", "post_solve": ("Post", .messageSquare)
         case "review_reply": ("Reply to a review", .messageSquare)
+        case "visit_moves": ("Move visits", .calendarClock)
         case "home_task": ("Task", .checkCircle)
         case "home_task_update": ("Task update", .checkCheck)
         case "home_system": ("Home system", .wrench)

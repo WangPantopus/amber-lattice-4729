@@ -152,6 +152,10 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return `/app/businesses/${m[1]}/dashboard?tab=orders&order=${m[2]}`;
   // One of a business's own pages, under an answer of Ask inside it.
   m = path.match(one(`business/(${UUID})/page/([a-z-]{1,20})`));
+  // Two of its pages that aren't tabs: a day's visits with who answered, and the waiting list.
+  const day = query.get('day') ?? '';
+  if (m && m[2] === 'move-day') return `/app/scheduling/bookings/move-day?ot=business&oid=${m[1]}${/^\d{4}-\d{2}-\d{2}$/.test(day) ? `&day=${day}` : ''}`;
+  if (m && m[2] === 'waiting-list') return `/app/scheduling/waitlist?ot=business&oid=${m[1]}`;
   if (m) return isBusinessTabKey(m[2]) ? businessTabHref(m[1], m[2]) : null;
   // A business's public page, by its username.
   m = path.match(one('business/([a-z0-9_.-]{1,60})'));

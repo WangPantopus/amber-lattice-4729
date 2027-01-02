@@ -51,6 +51,7 @@ const { checkChatBudget, reserveBusinessTurn } = require('./assistantBudget');
 const crewDay = require('./readToolsCrewDay');
 const businessAsk = require('./businessAsk');
 const reviewReply = require('./reviewReply');
+const visitMoves = require('./visitMoves');
 const { noteChatPrompt } = require('./warmup');
 const memory = require('./memory');
 const followUps = require('./followUps');
@@ -1169,7 +1170,7 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
   let wordsOut = false;
   const over = (status, error) => Promise.all([log({ status: wordsOut ? 'ok' : status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
 
-  const [tools, replies] = await Promise.all([businessAsk.toolsFor(turn), businessAsk.repliesFor(turn)]);
+  const [tools, replies, moves] = await Promise.all([businessAsk.toolsFor(turn), businessAsk.repliesFor(turn), businessAsk.movesFor(turn)]);
   const names = tools.map((tool) => tool.name);
   const systemMessages = supportsSystemMessages(CHAT_MODEL);
   const history = sanitizeHistory(conversation.messages).filter((m) => systemMessages || m.role !== 'system');
@@ -1194,7 +1195,7 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
     sseWriter.write('conversation', { conversationId: conversation.id, isNew: !conversationId, business: businessAsk.shownBusiness(turn.seat) });
     result = await runAgentTurn({
       client, model: CHAT_MODEL, effort: CHAT_EFFORT, maxTokens: CHAT_MAX_TOKENS, maxRounds: MAX_TOOL_ROUNDS,
-      system: systemBlocks(prompts.businessChatSystem({ replies, pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
+      system: systemBlocks(prompts.businessChatSystem({ replies, moves, pantopusOnly: scope.pantopusOnly() }), { ttl: '1h' }),
       tools, messages, usage, signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       onText: (delta) => shownText.push(delta),
       onToolStart: (name) => sseWriter.write('status', { tool: names.includes(name) ? name : null, message: businessAsk.statusOf(name) || 'Working on it…' }),
@@ -2263,8 +2264,9 @@ async function displayMessages(stored, { cards = [], startedAt, userId, business
       if (block.name === 'rebook_dispatch' && shown.has('link') && /^pantopus:\/\/crew-day\/[a-hjkmnp-z2-9]{8}$/.test(result?.link?.url || '')) turnLinks.push(result.link);
       // Inside a business: the page each lookup stands for, once a turn, as the chat showed it.
       if (businessId && shown.has('link') && shown.has('business_page')) {
-        const page = businessAsk.linkOf(block.name, result, businessId);
-        if (page && !turnLinks.some((link) => link.url === page.url)) turnLinks.push(page);
+        for (const page of businessAsk.linksOf(block.name, result, businessId)) {
+          if (!turnLinks.some((link) => link.url === page.url)) turnLinks.push(page);
+        }
       }
       // A link button (show_link) goes with this reply's text.
       if (block.name === 'show_link' && result?.link?.url && shown.has('link')) turnLinks.push(result.link);
@@ -2279,6 +2281,8 @@ async function displayMessages(stored, { cards = [], startedAt, userId, business
         if (!shown.has('action')) continue;
         // The deal agent's card has a whole permission on it: an app that can't draw it gets the words alone, never a bare button.
         if (result.draft.card === 'deal_start' && !shown.has('deal_card')) continue;
+        // An app that doesn't know this card wouldn't send its buttons either.
+        if (result.draft.card === visitMoves.CARD && !shown.has(visitMoves.CARD)) continue;
         if (text.trim()) items.push({ role: 'assistant', text: text.trim(), at });
         text = '';
         items.push({ role: 'assistant', draft: { type: 'action', draft: result.draft }, at });
@@ -2339,7 +2343,10 @@ async function getConversationMessages(userId, conversationId, { cards = [], bus
   const messages = await displayMessages(data.messages, { cards, startedAt, userId, businessId: seat?.business.id || null });
   // Each action card's done state, for apps that list "state" (phase 3 contract §4.3).
   if (cards.includes('state')) await cardState.attachStates(userId, messages);
-  if (seat) await reviewReply.closeWhileOff(user || { id: userId }, messages);
+  if (seat) {
+    await reviewReply.closeWhileOff(user || { id: userId }, messages);
+    await visitMoves.bringUpToDate(user || { id: userId }, seat, messages, { pages: cards.includes('business_page') });
+  }
   return { conversationId: data.id, title: data.title, messages, ...(seat ? { business: businessAsk.shownBusiness(seat) } : {}) };
 }
 

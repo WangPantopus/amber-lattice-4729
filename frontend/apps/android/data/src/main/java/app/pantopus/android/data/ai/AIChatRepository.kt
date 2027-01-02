@@ -114,7 +114,7 @@ private const val IDENTITY_CARD = "identity"
 private const val STREAM_READ_TIMEOUT_SECONDS = 60L
 
 /** Inside a business: its one-tap cards and what became of them. Nothing of the person's own is offered there. */
-private val BUSINESS_CARDS = listOf("action", "state")
+private val BUSINESS_CARDS = listOf("action", "state", "visit_moves")
 
 /** What stands in for an answer that isn't for the business that was asked about. */
 private const val NOT_HERE = "This business can\u2019t be asked about right now. Please try again later."

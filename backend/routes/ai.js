@@ -28,6 +28,7 @@
  *   GET|POST /rules, PATCH|DELETE /rules/:id — What Pantopus does for you (standing rules)
  *   GET  /business/visits/:bookingId/times, POST /business/visits/:bookingId/proposals — Another time for one visit of a business
  *   GET  /business/proposals/:id, POST /business/proposals/:id/approve|dismiss — That proposal, and the team member's answer
+ *   POST /business/visit-moves/:cardId/ask — Ask the customers of several visits about the new times planned in Ask
  */
 const express = require('express');
 const Joi = require('joi');
@@ -1134,6 +1135,13 @@ router.post('/business/proposals/:id/approve', verifyToken, businessAskOn, valid
 }));
 router.post('/business/proposals/:id/dismiss', verifyToken, businessAskOn, validate(onScreen), proposalRoute(async (req, res) => {
   res.json({ proposal: await visitProposals.dismiss(req.user, req.params.id, req.body.business_id) });
+}));
+
+// Several visits of a day at once, planned in Ask (services/ai/visitMoves.js). The yes names its card, and one visit of it or none for
+// all; the terms are the stored ones. 200 once anybody was asked, with `card_note` naming who wasn't; otherwise the reason.
+router.post('/business/visit-moves/:cardId/ask', verifyToken, validate(onScreen.keys({ visit_id: Joi.string().uuid() })), proposalRoute(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.json(await require('../services/ai/visitMoves').ask(req.user, req.params.cardId, { businessId: req.body.business_id, visitId: req.body.visit_id || null }));
 }));
 
 // ─── Audio Transcription ─────────────────────────────────────────────────────
