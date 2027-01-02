@@ -7,6 +7,7 @@ import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import type { MagicTaskDraft, ScheduleType, MagicPostResponse } from '@pantopus/types';
 import { inferEngagementMode } from '@/lib/engagementHelpers';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 
 interface DraftPreviewProps {
   draft: MagicTaskDraft;
@@ -189,6 +190,8 @@ export default function DraftPreview({
           <p className="text-sm text-red-700">{error}</p>
         </div>
       )}
+
+      <BusinessesMayAnswer />
 
       {/* CTAs */}
       <div className="space-y-3">
