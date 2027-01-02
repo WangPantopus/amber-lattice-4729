@@ -194,8 +194,10 @@ const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : tota
 
 /** The card that pays for extra work once its own hold is gone: after a refused payment the visit's, before that the one the home approved it with, if it was another one. Null: the visit's. */
 const askedAnew = (b, hold) => (b.status === 'payment_failed' ? null : hold.card || null);
-/** The card its hold stands on, for as long as the time of that hold isn't over; then the one that is asked anew. */
-const extraOn = (b, hold) => (Date.parse(hold.expires_at) > Date.now() ? hold.on || hold.card || null : askedAnew(b, hold));
+/** Whether its hold may stand: its time isn't over, and its bank hasn't said that it ended (`holds_gone`: what this page just heard, ./money.js, openPayment). */
+const mayHold = (b, hold) => Date.parse(hold.expires_at) > Date.now() && !(b.holds_gone || []).includes(hold.invoice_id);
+/** The card its hold stands on, for as long as it may; then the one that is asked anew. */
+const extraOn = (b, hold) => (mayHold(b, hold) ? hold.on || hold.card || null : askedAnew(b, hold));
 /** " with Visa ending 4242: $217.60 for the visit and $54.40 for the extra work.", or each part with its own card. Only the bank knows whether a hold still stands, so it also says what pays if it doesn't. */
 function onCards(b, due) {
   const open = rules.extraHolds(b).filter((hold) => !hold.paid);
@@ -251,7 +253,7 @@ function household(b, crewName, gone) {
   if (checking(b) && asksBank(b)) return { title: lookedInto(b) ? 'We\'re looking into your payment' : 'We\'re checking your payment', body: `${nothing(b)} Your card isn't asked meanwhile, so please don't pay in another way. This page says how it goes on.` };
   if (checking(b)) return { title: 'We\'re still checking with your bank', body: `We find out what happened before any card is asked again, so please don't pay a second time. We'll tell you how it went. Questions? Write to ${process.env.SUPPORT_EMAIL || 'support@pantopus.com'}.` };
   // Its title, button and terms stay as they were before the bank's page: an app compares them before it sends its check. That the bank said yes is said here.
-  if (bankAsks(b) && b.payment_approved) return { title: 'Your bank wants your approval', body: `Your bank approved this payment of ${due} to ${crewName}. It isn't taken yet. Pay with ${cards.label(b)} to finish it now. If you don't, it's taken by itself, usually within ten minutes.` };
+  if (bankAsks(b) && b.payment_approved) return { title: 'Your bank wants your approval', body: `${rules.extraHolds(b).some((hold) => !hold.paid) ? `Your bank approved what it asked you about. Your payment of ${due} to ${crewName} isn't taken yet.` : `Your bank approved this payment of ${due} to ${crewName}. It isn't taken yet.`} Pay with ${cards.label(b)} to finish it now. If you don't, it's taken by itself, usually within ten minutes.` };
   if (bankAsks(b)) return { title: 'Your bank wants your approval', body: `${due} is due to ${crewName}. Your bank only lets this payment through once you approve it with them. ${nothing(b)} Pay with ${cards.label(b)}, or use another card.` };
   if (!waits(b)) return { title: 'Your card didn\'t go through', body: `${cards.label(b).replace(/^y/, 'Y')} was refused. ${nothing(b)}${hold} ${due} is still due to ${crewName}. Use another card to pay.` };
   const how = b.card_last4 ? `Pay with ${cards.label(b)}, or use another card.` : 'Add a card to pay.';

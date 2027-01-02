@@ -1773,6 +1773,8 @@ async function openPayment(booking) {
     if (bills.some((one) => (one.status === 'paid' ? payments.find((p) => p.id === one.payment_id)?.payment_status !== 'refunded_full' : one.status !== 'void' && !payments.some((p) => p.id === one.payment_id)))) return null;
     // A hold for extra work that the visit itself names stands, and everybody knows: it is taken with the next yes (chargeExtra).
     const named = rules.extraHolds(booking).filter((hold) => !hold.paid).map((hold) => hold.invoice_id);
+    // Of these its bank has said that nothing is left, whatever end is written down: the page names their cards no more (./again.js, extraOn).
+    const gone = new Set(payments.filter((one) => OVER.includes(one.payment_status)).map((one) => one.metadata?.invoice_id).filter((one) => named.includes(one)));
     let found = 'none';
     // Refused before the bank had anything to name: nothing of it stands (as in endedAtBank).
     for (const payment of payments.filter((one) => !['canceled', 'refunded_full'].includes(one.payment_status) && !(one.payment_status === 'authorization_failed' && !one.stripe_payment_intent_id))) {
@@ -1780,6 +1782,7 @@ async function openPayment(booking) {
         // It is taken with the next yes only while it stands: for its bank to say.
         const stands = await bankSays(payment.stripe_payment_intent_id); // eslint-disable-line no-await-in-loop -- one, as a rule
         if (!['requires_capture', 'canceled'].includes(stands)) return null;
+        if (stands === 'canceled') gone.add(payment.metadata.invoice_id);
         if (found === 'none' && stands === 'requires_capture') found = 'held';
         continue; // eslint-disable-line no-continue
       }
@@ -1799,6 +1802,7 @@ async function openPayment(booking) {
       if (!own || ![...TO_APPROVE, 'requires_capture'].includes(said) || (said === 'requires_capture' && found === 'approval')) return null;
       found = said === 'requires_capture' ? 'approved' : 'approval';
     }
+    booking.holds_gone = [...gone]; // eslint-disable-line no-param-reassign -- for this page alone, as `payment_unknown` is
     // The visit after them: nothing was begun meanwhile.
     const now = await readBooking(booking.id);
     return quiet(now) && ['invoice_id', 'charge_attempts', 'hold_attempts', 'price_cents', 'payment_method_id'].every((key) => (now[key] ?? null) === (booking[key] ?? null)) ? found : null;
