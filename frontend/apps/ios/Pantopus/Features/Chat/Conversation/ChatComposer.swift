@@ -32,6 +32,8 @@ struct ChatComposer<AttachActions: View>: View {
     /// A15.3 — while the AI reply stream is in flight the send disc
     /// becomes a stop button wired to `onStop`.
     var isStreaming = false
+    /// Asked inside a business, the assistant reads no photos or files: no + there.
+    var takesFiles = true
     let onAttach: @MainActor () -> Void
     /// The attach choices, shown from the + button: on iOS 26 and later a
     /// popover, which points at the view it's shown from.
@@ -50,18 +52,20 @@ struct ChatComposer<AttachActions: View>: View {
         // A15 `.composer` — [+ disc] → [input pill with trailing smile]
         // → [send/stop disc].
         HStack(alignment: .bottom, spacing: Spacing.s2) {
-            Button(action: onAttach) {
-                Icon(.plus, size: 19, strokeWidth: 2, color: Theme.Color.appTextStrong)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.Color.appSurfaceSunken, in: Circle())
-                    .pointerLift(cornerRadius: Radii.pill)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if takesFiles {
+                Button(action: onAttach) {
+                    Icon(.plus, size: 19, strokeWidth: 2, color: Theme.Color.appTextStrong)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.Color.appSurfaceSunken, in: Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Attach")
+                .accessibilityIdentifier("chatComposerAttach")
+                .confirmationDialog("Attach", isPresented: $isAttachMenuPresented, titleVisibility: .visible, actions: attachActions)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Attach")
-            .accessibilityIdentifier("chatComposerAttach")
-            .confirmationDialog("Attach", isPresented: $isAttachMenuPresented, titleVisibility: .visible, actions: attachActions)
 
             // Input pill — smile lives INSIDE the pill on the right.
             HStack(alignment: .bottom, spacing: Spacing.s2) {

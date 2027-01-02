@@ -62,4 +62,14 @@ async function mustKnowHome(day, booking, binding) {
   return terms;
 }
 
-module.exports = { source, answer, mustKnowDay, mustKnowHome };
+/** Who collects the sales tax, for a crew: one sentence, `tax_note` in its list, its day's form and each result. Nobody says that Pantopus reports or pays it before that is set up and was checked. */
+const NOTES = {
+  open: 'Once a home has paid, you see with your payout who collects it.',
+  crew: 'You report and pay it.',
+  pantopus: 'Collected by Pantopus.',
+  both: 'Pantopus collects it for some of these homes. For the others you report and pay it.',
+};
+/** `by`: who collects it for each home that paid, as its payment says ('crew' or 'pantopus'). Of nobody yet: what is true either way. */
+const note = (by = []) => { const all = new Set(by.filter(Boolean)); return all.size > 1 ? NOTES.both : NOTES[[...all][0]] || NOTES.open; };
+
+module.exports = { NOTES, note, source, answer, mustKnowDay, mustKnowHome };

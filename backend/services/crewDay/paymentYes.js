@@ -26,7 +26,7 @@ const TERMS = '2026-12-30';
 const CURRENCY = 'usd';
 
 /** Its bank is being asked about an earlier hold, one or several (./money.js, marksOf). */
-const asksBank = (b) => Boolean(b.proposal?.letting_go || b.proposal?.late_holds);
+const asksBank = (b) => Boolean(b.proposal?.letting_go || b.proposal?.late_holds) || rules.betweenCards(b);
 /** Whether its card may be asked by now: each trip has its own hours, and one that is decided by cards that hold asks them before it is sure (./rules.js). None is asked for a date that nobody at Pantopus is there for yet (./pilot.js). */
 const near = (b, day) => rules.holdsCards(day) && !require('./pilot').unsure(day, b.service_date) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.holdHours(day);
 const CHARGED = `It's charged after the work, ${cards.WHEN}`;
@@ -63,14 +63,19 @@ const staying = (b) => { const words = require('./words'); return rules.extraHol
 const stillSent = (b, to) => Date.parse(b.proposal?.deadline_at) > Date.now() && (b.proposal.dates || []).some((d) => d.date === to.date && rules.hhmm(d.window_start) === rules.hhmm(to.window_start) && rules.hhmm(d.window_end) === rules.hhmm(to.window_end));
 /** What a yes to a date answers: the home's own request with where it stands and until when, or the crew's list of dates. The same day offered once more is another question. */
 const question = (way, b) => (way === 'date' ? ['id', 'state', 'due_at', 'count'].map((key) => require('./askDate').askOf(b)?.[key] ?? null) : way === 'new_date' ? [b.proposal?.id, b.proposal?.deadline_at] : null);
+/** Another card pays what nothing holds yet: extra work with a hold of its own that still stands is taken on the card it is held on, also after another card was given. */
+const apartOn = (b) => rules.extraHolds(b).filter((hold) => !hold.paid && Date.parse(hold.expires_at) > Date.now() && (hold.on || hold.card)).map((hold) => ({ bill: hold.invoice_id, cents: hold.amount_cents, label: cards.label(hold.on || hold.card) }));
 const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
-    // While the bank is asked about an earlier hold no other card is.
+    // While the bank is asked about an earlier hold, or hasn't said whether the new card holds, no other card is.
     if (asksBank(b)) return null;
     if (b.status === 'payment_failed') {
       const cents = rules.dueCents(b);
-      return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, text: `Pay ${m(cents)} with this card now.` };
+      const stay = apartOn(b);
+      const on = stay.filter((one) => !(b.extras_gone || []).includes(one.bill));
+      const rest = cents - on.reduce((sum, one) => sum + one.cents, 0);
+      return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, stay, text: on.length && rest > 0 ? `Pay ${m(cents)} now: ${m(rest)} with this card, and ${on.map((one) => `${m(one.cents)} for extra work with ${one.label}, where it is on hold`).join(', and ')}. If ${on.length > 1 ? 'one of those holds' : 'that hold'} has ended, that part goes on this card too.` : `Pay ${m(cents)} with this card now.` };
     }
     if (rules.asking(b)) return { does: 'hold', cents: b.price_cents, text: `Hold ${m(b.price_cents)} on this card now. ${CHARGED}` };
     if (![...rules.ON_ROUTE, 'new_dates'].includes(b.status)) return null;
@@ -149,7 +154,8 @@ async function page(booking, day) {
 const idOf = (bookingId, way, shown, card) => require('../businessMoney/invoicePayments').uuidFrom(`crew-day-yes:${bookingId}:${way}:${shown}:${card.payment_method_id}`);
 /** Whether this very yes, with this card, has done its work already: the tap that came twice, also after its answer got lost and the visit is paid by now. */
 async function doneBefore(booking, way, shown, card) {
-  if (typeof shown !== 'string' || booking.payment_method_id !== card.payment_method_id) return false;
+  // A card that wasn't used, because the payment from before it went through, isn't the visit's (./again.js, firstPaid).
+  if (typeof shown !== 'string' || (booking.payment_method_id !== card.payment_method_id && !again.firstPaid(booking))) return false;
   // While its card is being asked nobody can say yet what came of it.
   const saved = [...rules.ON_ROUTE, 'new_dates'].includes(booking.status) && !booking.hold_state && !require('./money').claimLive(booking.hold_claimed_at);
   if (!(booking.hold_state === 'placed' || booking.status === 'paid' || saved)) return false;
@@ -225,6 +231,8 @@ async function take(way, { booking, day, who, card = null, walletSetup = null, b
     const own = yeses.find((one) => one.id === id);
     if (walletSetup && own) return { statusOnly: true };
     const others = yeses.filter((one) => one.id !== id);
+    // What is kept is what the home read: also which hold for extra work its bank had ended by then.
+    if (way === 'card' && now.status === 'payment_failed') now.extras_gone = await require('./money').extrasGone(now);
     const what = WAYS[way](now, day, to, on);
     const offered = asOffer(way, now, what, others.length, to);
     // What becomes of the hold by a yes to a date is kept with it. A yes to a card has no such word.

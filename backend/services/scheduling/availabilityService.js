@@ -1046,16 +1046,77 @@ async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
       b.start_at === primary.start_at && b.end_at === primary.end_at);
 }
 
+/** When each of a business's rooms, chairs and equipment is taken between two moments, by unit. */
+async function takenUnits(businessId, first, last, excludeBookingId) {
+  const claims = await calendarRows(() => {
+    const query = supabaseAdmin.from('BusinessResourceClaim')
+      .select('id, unit_id, booking_id, guard_start, guard_end', { count: 'exact' })
+      .eq('business_id', businessId).is('released_at', null)
+      .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
+    // A route has no booking id. Keep its holds on every page when moving an appointment.
+    return excludeBookingId ? query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`) : query;
+  });
+  const busy = new Map();
+  for (const row of claims) {
+    const start = Date.parse(row.guard_start);
+    const end = Date.parse(row.guard_end);
+    if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
+    if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
+    busy.get(row.unit_id).push({ start, end, booking: row.booking_id });
+  }
+  return busy;
+}
+
+/** Which of these holds are the class's own, and of which start: booking id -> start in ms. One seat holds them for its class. */
+async function classHolds(eventType, busy) {
+  const ids = [...new Set([...busy.values()].flat().map((hold) => hold.booking).filter(Boolean))];
+  const seats = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const rows = checked(await supabaseAdmin.from('Booking').select('id, start_at').in('id', ids.slice(i, i + 100)).eq('event_type_id', eventType.id));
+    for (const row of rows) seats.set(row.id, Date.parse(row.start_at));
+  }
+  return seats;
+}
+
+/**
+ * The times with enough free of everything the service needs (businessResources.js): one of three chairs, whoever does
+ * it. A visit being moved keeps its own length and gaps, so neither is compared with the service's here. `seats`: how many
+ * others are in the class at each start; they have its room already, and it only has to be free for this service's breaks.
+ */
+async function withFreeUnits(businessId, eventType, slots, excludeBookingId, { needs, team }, seats) {
+  if (!Array.isArray(needs) || !needs.length || needs.some((need) => !(need.count > 0) || !Array.isArray(need.units))) throw scheduleUnavailable();
+  const collective = eventType.assignment_mode === 'collective';
+  if (collective !== Array.isArray(team)) return []; // changed between the two reads
+  const before = (eventType.buffer_before_min || 0) * MIN_MS;
+  const after = (eventType.buffer_after_min || 0) * MIN_MS;
+  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
+  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+  const isClass = eventType.assignment_mode === 'group';
+  // What a class holds stays with it when the seat that holds it moves away, so such a seat's own hold is read too.
+  const busy = await takenUnits(businessId, first, last, isClass ? null : excludeBookingId);
+  const own = isClass ? await classHolds(eventType, busy) : new Map();
+  return slots.filter((slot) => {
+    if (collective && (slot.eligibleHosts.length !== team.length || !team.every((host) => slot.eligibleHosts.includes(host)))) return false;
+    const inTheWay = ({ start, end, booking }) => start < slot.endMs + after && end > slot.startMs - before
+      && !(own.has(booking) && (own.get(booking) === slot.startMs || (booking === excludeBookingId && !seats?.get(own.get(booking)))));
+    const free = (unit) => !busy.get(unit)?.some(inTheWay);
+    const held = seats?.get(slot.startMs) ? [...busy].filter(([, holds]) => holds.some(({ booking }) => own.get(booking) === slot.startMs)).map(([unit]) => unit) : [];
+    if (held.length) return held.every(free);
+    return needs.every((need) => need.units.filter(free).length >= need.count);
+  });
+}
+
 // Staff time alone is insufficient for a linked service. The private rules
 // return whole alternatives for each qualified host. Never mix two bundles
 // or expose unit identifiers to the booking page.
-async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
+async function withAvailableResources(businessId, eventType, slots, excludeBookingId, seats) {
   if (!eventType.id || !slots.length) return slots;
   const options = checked(await supabaseAdmin.rpc('business_booking_options', {
     p_business_id: businessId,
     p_event_type_id: eventType.id,
   }));
   if (options === null) return slots; // No resource link for this service.
+  if (options?.needs) return withFreeUnits(businessId, eventType, slots, excludeBookingId, options, seats);
   if (!options?.bundles?.length || !Array.isArray(options.durations)
     || options.before !== (eventType.buffer_before_min || 0)
     || options.after !== (eventType.buffer_after_min || 0)) return [];
@@ -1071,22 +1132,7 @@ async function withAvailableResources(businessId, eventType, slots, excludeBooki
   const after = options.after * MIN_MS;
   const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
   const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
-  const claims = await calendarRows(() => {
-    const query = supabaseAdmin.from('BusinessResourceClaim')
-      .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
-      .eq('business_id', businessId).is('released_at', null)
-      .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
-    // A route has no booking id. Keep its holds on every page when moving an appointment.
-    return excludeBookingId ? query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`) : query;
-  });
-  const busy = new Map();
-  for (const row of claims) {
-    const start = Date.parse(row.guard_start);
-    const end = Date.parse(row.guard_end);
-    if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
-    if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
-    busy.get(row.unit_id).push({ start, end });
-  }
+  const busy = await takenUnits(businessId, first, last, excludeBookingId);
 
   const feasible = [];
   for (const slot of slots) {
@@ -1203,7 +1249,7 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
   });
 
   const available = ownerType === 'business'
-    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId)
+    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId, groupSeatCounts)
     : slots;
   const vtz = viewerTimezone || refTz;
   return available.map((s) => ({

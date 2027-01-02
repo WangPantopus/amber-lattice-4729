@@ -15,13 +15,14 @@ import {
   CalendarClock,
   ChevronLeft,
   CircleCheck,
+  DoorOpen,
   EyeOff,
   ListChecks,
   UserCheck,
   X,
 } from "lucide-react";
 import * as api from "@pantopus/api";
-import type { IntakeQuestion } from "@pantopus/types";
+import type { IntakeQuestion, ServiceNeeds } from "@pantopus/types";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import { toast } from "@/components/ui/toast-store";
 import BottomSheet from "@/components/ui/BottomSheet";
@@ -50,6 +51,8 @@ import {
 } from "./fields";
 import PricingFields from "./PricingFields";
 import IntakeQuestionsEditor from "./IntakeQuestionsEditor";
+import { NeedsSheet, needsSummary } from "@/components/scheduling/business/needs";
+import { useCatalogLocked } from "@/components/scheduling/business/useCatalogLocked";
 import {
   DURATION_PRESETS,
   EVENT_TYPE_COLORS,
@@ -91,6 +94,10 @@ export default function EventTypeForm({ id }: { id: string }) {
   );
   const [questions, setQuestions] = useState<IntakeQuestion[]>([]);
   const [intakeOpen, setIntakeOpen] = useState(false);
+  // A business's service: what it needs of its rooms and equipment. Null for anyone else's, and from an older server.
+  const [needs, setNeeds] = useState<ServiceNeeds | null>(null);
+  const [needsOpen, setNeedsOpen] = useState(false);
+  const needsLocked = useCatalogLocked(owner, !isNew);
   const [reminderSummary, setReminderSummary] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -105,6 +112,7 @@ export default function EventTypeForm({ id }: { id: string }) {
         setValues(form);
         setDurationMode(form.durations.length > 1 ? "multiple" : "single");
         setQuestions(detail.questions ?? []);
+        setNeeds(detail.needs ?? null);
         setPhase("ready");
       })
       .catch(() => {
@@ -606,6 +614,14 @@ export default function EventTypeForm({ id }: { id: string }) {
               value={questionsSummary(questions.length)}
               onClick={() => setIntakeOpen(true)}
             />
+            {needs && (
+              <LinkRow
+                icon={DoorOpen}
+                label="What it needs"
+                value={needsSummary(needs)}
+                onClick={() => setNeedsOpen(true)}
+              />
+            )}
             <LinkRow
               icon={Bell}
               label="Reminders"
@@ -655,6 +671,21 @@ export default function EventTypeForm({ id }: { id: string }) {
           }}
         />
       </BottomSheet>
+
+      {needs && needsOpen && (
+        <NeedsSheet
+          eventTypeId={id}
+          owner={owner}
+          needs={needs}
+          isClass={values.assignment_mode === "group"}
+          locked={needsLocked}
+          onClose={() => setNeedsOpen(false)}
+          onSaved={(next) => {
+            setNeeds(next);
+            setNeedsOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

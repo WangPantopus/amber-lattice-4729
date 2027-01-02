@@ -30,6 +30,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
+const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
@@ -193,12 +194,12 @@ function quote(invoice, businessName, { tipCents = 0, coupon = null } = {}) {
 /**
  * The payer's mail coupon on this invoice: what it takes off (services/coupons couponForSale; nothing is written), or
  * the refusal the payer is shown. A coupon comes off a business's invoice, pay-link or counter payment; never a person's
- * request, a plan's check, a quote's deposit or bill, or the price a street was given for its Crew Day.
+ * request, a plan's check, a quote's deposit or bill, a shop order that was priced already, or the price a street was given for its Crew Day.
  * @returns {Promise<null | { redemption: object, discountCents: number, netSaleCents: number, taxCents: number, label: string }>}
  */
 async function couponFor(invoice, payerId, offerRedemptionId) {
   if (!offerRedemptionId) return null;
-  if (isPersonWay(invoice) || isCrewDay(invoice) || isCrewDayVisit(invoice) || invoice.plan_post_id || invoice.quote_id) {
+  if (isPersonWay(invoice) || isCrewDay(invoice) || isCrewDayVisit(invoice) || invoice.plan_post_id || invoice.quote_id || invoice.business_order_id) {
     throw fail(409, 'COUPON_NOT_APPLICABLE', "A coupon can't be used on this payment.");
   }
   return coupons().couponForSale({
@@ -306,6 +307,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     throw fail(shared.OWN_BUSINESS.status, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   }
   if (isCrewDay(invoice)) await checkStreetOpen(invoice);
+  if (invoice.business_order_id && !invoice.payment_id) await orderPayment.checkOpen(invoice);
   // A single-use pay-link is paid only by whoever holds its checkout (claim_pay_link_invoice), while they hold it.
   const holdOnly = Boolean(invoice.pay_link_token) && !invoice.recipient_user_id;
   const guest = viewer.guest || null;
@@ -370,6 +372,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
         await finalize(invoice.id, { paymentId: existing.id, source: 'pay' });
         throw fail(409, 'ALREADY_PAID', 'This has already been paid.');
       }
+      if (invoice.business_order_id) await orderPayment.checkOpen(invoice);
       let intent = null;
       if (existing.stripe_payment_intent_id && status !== PAYMENT_STATES.CANCELED) {
         intent = await svc.retrievePaymentIntent(existing.stripe_payment_intent_id).catch(() => null);
@@ -618,13 +621,14 @@ async function captureAndSettle(paymentId, options = {}) {
 
 /**
  * What must hold before a payment for `invoice` is captured: a person's totals (money between people), a deposit's quote
- * still open, a street day's work done and reviewed, a street's link still taking payments; else nothing.
+ * still open, a street day's work done and reviewed, a street's link still taking payments, a shop order nobody took the money for; else nothing.
  */
 function captureGate(invoice) {
   if (isCrewDay(invoice)) return () => require('./crewDayLinks').mayCapture(invoice);
   if (isCrewDayVisit(invoice)) return () => require('../crewDay/money').mayCapture(invoice);
   if (isDeposit(invoice)) return () => quotes().checkDepositCapture(invoice);
   if (isPersonWay(invoice)) return () => require('../moneyRequests').reserveForCapture(invoice);
+  if (invoice.business_order_id) return () => orderPayment.checkOpen(invoice);
   // A business's invoice, pay-link or counter payment may carry a mail coupon.
   return invoice.plan_post_id || invoice.quote_id ? null : () => checkCouponCapture(invoice);
 }

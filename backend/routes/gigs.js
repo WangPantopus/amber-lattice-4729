@@ -24,6 +24,8 @@ const {
   getBusinessIdsWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
+const { addOnce, idFrom } = require('../utils/sentTwice');
+const { postedOnce, wasPosted } = require('../services/gig/postedOnce');
 const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
@@ -58,7 +60,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, isPrivateVisit, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -71,7 +73,7 @@ const rankingService = require('../services/gig/rankingService');
 const optionalAuth = require('../middleware/optionalAuth');
 const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
-const { canonicalGigCategory } = require('../services/magicTaskService');
+const { canonicalGigCategory, VALID_CATEGORIES } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
 const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
@@ -418,7 +420,7 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
   const safe = withoutInviteAndSeries(gig);
   // Agreed between two people: it never opens for offers, so the apps don't offer that. Only these two are ever sent it.
-  if (gig.direct_invite_status || gig.series_occurrence_index != null) safe.private_visit = true;
+  if (isPrivateVisit(gig)) safe.private_visit = true;
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
@@ -430,6 +432,8 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   // The helper sees only the area until the agreed time (services/deals/spend/taskBooking.js).
   delete safe.address_from;
   if (taskAddress.isHeldBack(gig, viewerId)) taskAddress.holdBack(safe);
+  // Whoever took the task doesn't read that the poster had somebody else in mind for it.
+  if (viewerId && String(gig.accepted_by) === String(viewerId) && String(gig.preferred_helper_id) !== String(viewerId)) delete safe.preferred_helper_id;
   // A task posted for a business (created_by is the team member who posted it) names the business, never the person
   // behind it: who posted or cancelled it reads as the business, except to that person themselves.
   if (safe.created_by && safe.user_id && String(safe.created_by) !== String(safe.user_id)) {
@@ -800,7 +804,47 @@ function gigBiddingClosed(gig) {
   return gig.status !== 'open' || (gig.deadline && Date.parse(gig.deadline) <= Date.now());
 }
 
+// What POST /api/gigs answers of the new task.
+const GIG_CREATED = `
+      id,
+      title,
+      description,
+      price,
+      category,
+      deadline,
+      attachments,
+      exact_location,
+      approx_location,
+      user_id,
+      created_by,
+      beneficiary_user_id,
+      status,
+      accepted_by,
+      accepted_at,
+      created_at,
+      updated_at,
+      estimated_duration,
+      task_archetype,
+      starts_asap,
+      response_window_minutes,
+      engagement_mode,
+      schedule_type,
+      pay_type,
+      pickup_address,
+      dropoff_address,
+      requires_license,
+      scope_description,
+      care_details,
+      logistics_details,
+      remote_details,
+      urgent_details,
+      event_details,
+      requirements,
+      scope_version
+`;
 const createGigSchema = Joi.object({
+  // One for each form: the same one again is the same task (services/gig/postedOnce.js).
+  client_request_id: Joi.string().uuid().allow(null).optional(),
   home_task_source: Joi.object({
     home_id: Joi.string().uuid().required(), task_id: Joi.string().uuid().required(),
     request_id: Joi.string().uuid().required(), expected_updated_at: Joi.string().isoDate().raw().required(),
@@ -1188,11 +1232,27 @@ router.get('/cancellation-policies', (req, res) => {
 
 // -------------------- CREATE --------------------
 
+/** A new task as its poster is answered: its place as numbers, never as the database keeps it. */
+function createdGig(gig, location) {
+  const { exact_location: _exact, approx_location: _approx, ...shown } = withoutInviteAndSeries(gig);
+  const response = { ...shown, location };
+  response.price_style = gigPriceRules.priceStyle(response);
+  withRequirements(response);
+  return response;
+}
+const gigPostedOnce = postedOnce({ columns: GIG_CREATED, answer: (gig) => ({ gig: createdGig(gig, parsePostGISPoint(gig.exact_location)) }) });
+
+/**
+ * GET /api/gigs/posted/:clientRequestId
+ * Whether this person's form with that id was posted: { posted: false }, or { posted: true, gig: { id, status }, already_posted }.
+ */
+router.get('/posted/:clientRequestId', verifyToken, wasPosted);
+
 /**
  * POST /api/gigs
- * Create a new gig
+ * Create a new gig. With `client_request_id`, the same one again answers 200 with the task that was made and `already_posted`.
  */
-router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
+router.post('/', verifyToken, gigPostedOnce, validate(createGigSchema), async (req, res) => {
   // Home-task publication has its own frozen command and replay validation;
   // an original retry must not start failing merely because time has passed.
   const scheduleError = !req.body.home_task_source && gigScheduleError(req.body);
@@ -1255,6 +1315,8 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
   const homeTaskSource = req.body.home_task_source;
   if (homeTaskSource) {
+    // It has its own request, whose words are compared whole.
+    delete req.body.client_request_id;
     res.set('Cache-Control', 'private, no-store');
     if (!requireExpectedSessionScope(req, res, { required: true })) return;
     if (beneficiary_user_id || source_type || source_id || ref_listing_id || location.homeId || location.mode === 'home'
@@ -1406,74 +1468,32 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     const created = homeTaskSource
       ? await homeTaskGigService.publish({ actorId: userId, source: homeTaskSource, command: req.body, gigData })
         .then(result => { conversion = result; return { data: result.gig, error: null }; })
-      : await supabaseAdmin
-      .from('Gig')
-      .insert(gigData)
-      .select(
-        `
-        id,
-        title,
-        description,
-        price,
-        category,
-        deadline,
-        attachments,
-        exact_location,
-        approx_location,
-        user_id,
-        created_by,
-        beneficiary_user_id,
-        status,
-        accepted_by,
-        accepted_at,
-        created_at,
-        updated_at,
-        estimated_duration,
-        task_archetype,
-        starts_asap,
-        response_window_minutes,
-        engagement_mode,
-        schedule_type,
-        pay_type,
-        pickup_address,
-        dropoff_address,
-        requires_license,
-        scope_description,
-        care_details,
-        logistics_details,
-        remote_details,
-        urgent_details,
-        event_details,
-        requirements,
-        scope_version
-      `
-      )
-      .single();
+      : req.postedOnce ? await supabaseAdmin.from('Gig').insert({ id: req.postedOnce.id, ...gigData }).select(GIG_CREATED).single()
+      : await addOnce(['gig', userId, req.body], {
+        add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(GIG_CREATED).single(),
+        read: (ids) => supabaseAdmin.from('Gig').select(GIG_CREATED).in('id', ids),
+        // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+        same: (row) => row.status !== 'cancelled',
+      });
 
     const { data: gig, error } = created;
+    // The same form, sent twice at once: the other one was faster.
+    if (error?.code === '23505' && req.postedOnce && await req.postedOnce.answered()) return;
+    // Sent twice: the task is there, and everybody has been told.
+    const replayed = Boolean(conversion?.replayed || created.repeated);
     if (error) {
       logger.error('Error creating gig', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create gig' });
     }
 
-    // Parse location back to coordinates
-    const response = {
-      ...withoutInviteAndSeries(gig),
-      location: conversion ? parsePostGISPoint(gig.exact_location)
-        : location ? { latitude: location.latitude, longitude: location.longitude } : null,
-    };
-
-    // Remove PostGIS raw strings from response
-    delete response.exact_location;
-    delete response.approx_location;
-    response.price_style = gigPriceRules.priceStyle(response);
-    withRequirements(response);
+    const response = createdGig(gig, conversion ? parsePostGISPoint(gig.exact_location)
+      : location ? { latitude: location.latitude, longitude: location.longitude } : null);
 
     logger.info('Gig created', { gigId: gig.id, userId });
 
     // The new-task banner reaches every connection, including people who
     // have not asked for urgent requests.
-    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
+    const announce = !replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
     if (io && announce) {
       io.emit('gig:new', {
@@ -1487,7 +1507,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     }
 
     // Invalidate browse cache near this gig's location
-    if (!conversion?.replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
+    if (!replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
@@ -1498,7 +1518,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       }
     }
 
-    res.status(conversion?.replayed ? 200 : 201).json({
+    res.status(replayed ? 200 : 201).json({
       message: conversion?.replayed ? 'Original Gig publication confirmed' : 'Gig created successfully',
       ...(conversion ? { publication_receipt: conversion.receipt, replayed: conversion.replayed,
         task_session: { ...getRequestSessionScope(req), home_id: homeTaskSource.home_id } } : {}),
@@ -2831,6 +2851,35 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
+const MAP_ROWS = 100; // the most tasks one look at the map answers
+const MAP_SEARCH_ROWS = 5000; // how many the database goes through for the ones of a kind it can't name
+// How far to look and at how many: more each time, because the nearest may all be from people who are blocked.
+const NEAREST = [[50000, 20], [500000, 200], [20100000, 500]];
+// "Other" is also every task with no category, or with one that isn't on the list.
+const OTHER_CATEGORY = `category.is.null,category.eq.Other,category.not.in.(${VALID_CATEGORIES.map((name) => `"${name}"`).join(',')})`;
+/** A map function's question for one kind (or all), at most `rows` answers. */
+const mapQuery = (name, args, category, rows) => (category === 'Other'
+  ? supabaseAdmin.rpc(name, { ...args, p_category: null, p_limit: MAP_SEARCH_ROWS }).or(OTHER_CATEGORY).limit(rows)
+  : supabaseAdmin.rpc(name, { ...args, p_category: category, p_limit: rows }));
+
+/** The nearest place with a task the map would show this viewer, of the chosen kind; null when there is none. */
+async function nearestTaskPlace({ latitude, longitude, category, status, viewerId }) {
+  for (const [radius, rows] of NEAREST) {
+    const { data, error } = await mapQuery('find_gigs_nearby_v2', {
+      user_lat: latitude,
+      user_lon: longitude,
+      p_radius_meters: radius,
+      p_sort: 'distance',
+      p_include_remote: false,
+      gig_status: status,
+    }, category, rows);
+    if (error) throw error;
+    const [nearest] = await excludeBlockedPosters((data || []).filter((gig) => gig.approx_latitude != null), viewerId);
+    if (nearest) return { latitude: nearest.approx_latitude, longitude: nearest.approx_longitude };
+  }
+  return null;
+}
+
 /**
  * GET /api/gigs/in-bounds
  * Return gig “pins” for the current map viewport using privacy-safe approx_location.
@@ -2869,15 +2918,22 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
     });
 
     // Use v2 RPC with remote gig support and enriched columns
-    const { data, error } = await supabaseAdmin.rpc('find_gigs_in_bounds_v2', {
+    const find = (withRemote) => mapQuery('find_gigs_in_bounds_v2', {
       min_lat,
       min_lon,
       max_lat,
       max_lon,
       gig_status: status,
-      p_include_remote: includeRemote,
-      p_category: category,
-    });
+      p_include_remote: withRemote,
+    }, category, MAP_ROWS);
+    let { data, error } = await find(includeRemote);
+    // Tasks without a place come from everywhere and count in the same newest 100. When that is full, they
+    // push tasks out of the area being looked at: those come first then.
+    if (!error && data?.length >= MAP_ROWS && data.some((gig) => gig.is_remote)) {
+      const placed = await find(false);
+      error = placed.error;
+      data = [...(placed.data || []), ...data.filter((gig) => gig.is_remote)];
+    }
 
     if (error) {
       logger.error('Error fetching gigs in bounds', { error: error.message });
@@ -2940,22 +2996,19 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
       zoom_level: zoomLevel,
     });
 
-    // When viewport is empty, find the nearest activity center
+    // When nothing in the viewport can be pinned, say where the nearest task of this kind is
     let nearest_activity_center = null;
-    if (enriched.length === 0) {
-      const centerLat = (min_lat + max_lat) / 2;
-      const centerLon = (min_lon + max_lon) / 2;
-      const { data: nearestRows } = await supabaseAdmin.rpc('find_nearest_activity_center', {
-        p_center_lat: centerLat,
-        p_center_lon: centerLon,
-        p_content_type: 'gig',
+    if (!enriched.some((gig) => gig.latitude != null)) {
+      nearest_activity_center = await nearestTaskPlace({
+        latitude: (min_lat + max_lat) / 2,
+        longitude: (min_lon + max_lon) / 2,
+        category,
+        status,
+        viewerId: currentUserId,
+      }).catch((err) => {
+        logger.warn('Nearest task not found', { error: err.message });
+        return null;
       });
-      if (nearestRows && nearestRows.length > 0) {
-        nearest_activity_center = {
-          latitude: nearestRows[0].latitude,
-          longitude: nearestRows[0].longitude,
-        };
-      }
     }
 
     // Response is pin-shaped + poster display fields.
@@ -3764,6 +3817,10 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
     const { businessChoices } = require('../services/gig/outreach');
     const view = await businessChoices(req.params.id, req.user.id);
     if (!view) return res.status(404).json({ error: 'No business suggestions for this task.' });
+    // Still a 404: every app and older page shows no card for it. The reason is for a page that was open from before.
+    if (!view.asking && !view.businesses.length) {
+      return res.status(404).json({ error: 'Someone has offered to do this task, so you can’t ask businesses here.', code: 'TASK_NOT_ASKING' });
+    }
     const scope = getRequestSessionScope(req);
     return res.json({ ...view, gigId: req.params.id, actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch {
@@ -6149,6 +6206,10 @@ router.post('/:gigId/confirm-completion', verifyToken, samePress, async (req, re
   }
 });
 
+// A finished task into the poster's home record, only when they ask (services/gigHomeSave.js).
+router.get('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').getRoute);
+router.post('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').postRoute);
+
 /**
  * POST /api/gigs/:gigId/problem
  * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
@@ -6447,7 +6508,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, title, price, payment_id, pay_type, engagement_mode, started_at')
+      .select('id, user_id, accepted_by, status, title, price, payment_id, pay_type, engagement_mode, started_at, direct_invite_status, series_occurrence_index')
       .eq('id', gigId)
       .single();
 
@@ -6651,6 +6712,28 @@ async function approveNewPrice(req, res, gig, order) {
   }
   const mark = (from, fields) => supabaseAdmin.from('GigChangeOrder')
     .update({ ...fields, updated_at: new Date().toISOString() }).eq('id', order.id).eq('status', from).select().maybeSingle();
+  const refusal = await gigNewPrice.yesRefusal(gig, order);
+  if (refusal) {
+    // Nothing was let go. The ask is closed, so it isn't shown again and doesn't keep the helper from starting.
+    const { data: closed, error } = await mark(order.status, { status: 'withdrawn', reviewed_by: null, reviewed_at: null });
+    if (error) return res.status(500).json({ error: 'Failed to approve change order' });
+    if (closed) {
+      if (order.requested_by && String(order.requested_by) === String(gig.accepted_by) && ['assigned', 'in_progress'].includes(gig.status)) {
+        createNotification({
+          userId: order.requested_by,
+          type: 'change_order_rejected',
+          title: `The price stays at ${gigPriceRules.money(gig.price)}`,
+          body: `Price changes aren't available for "${gig.title || 'this task'}". It keeps the price you agreed.`,
+          icon: '❌',
+          link: `/gigs/${gig.id}`,
+          metadata: { gig_id: gig.id, change_order_id: order.id },
+          idempotencyKey: `new-price-unavailable:${order.id}`,
+        });
+      }
+      emitGigUpdate(req, gig.id, 'status-change');
+    }
+    return res.status(refusal.status).json(refusal.body);
+  }
   let approved = order;
   if (order.status === 'pending') {
     const { data, error } = await mark('pending', { status: 'approved', reviewed_by: userId, reviewed_at: new Date().toISOString() });
@@ -6702,7 +6785,7 @@ router.post('/:gigId/change-orders/:orderId/approve', verifyToken, answersNewTim
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, accepted_at, started_at, status, title, price, payment_id, pay_type, engagement_mode, deadline')
+      .select('id, user_id, accepted_by, accepted_at, started_at, status, title, price, payment_id, pay_type, engagement_mode, deadline, direct_invite_status, series_occurrence_index')
       .eq('id', gigId)
       .single();
 
@@ -7123,36 +7206,36 @@ router.post('/:gigId/questions', verifyToken, samePress, forgetPresses, async (r
     const young = await gigEligibility.minorRefusal(userId);
     if (young) return res.status(young.status).json(young.body);
 
-    // Friendly preflight; the database also serializes admission with task changes.
-    // Rate limit: max 5 questions per user per gig
-    const { count, error: countErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .select('id', { count: 'exact', head: true })
-      .eq('gig_id', gigId)
-      .eq('asked_by', userId);
-
-    if (countErr) {
-      return res.status(500).json({ error: 'Failed to check question limit' });
-    }
-    if ((count || 0) >= 5) {
-      return res.status(429).json({ error: 'You can ask up to 5 questions per gig' });
-    }
-
-    const { data: q, error: insertErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .insert({
-        gig_id: gigId,
-        asked_by: userId,
-        question: question.trim(),
-        question_attachments: normalizedAttachments,
-      })
-      .select(
-        `
-        id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
-        asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
-      `
-      )
-      .single();
+    const asked = `
+      id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
+      asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
+    `;
+    // Sent twice, it is one question, also when it was answered in between.
+    const { data: q, error: insertErr, repeated = false } = await addOnce(['gig-question', gigId, userId, question, normalizedAttachments], {
+      read: (ids) => supabaseAdmin.from('GigQuestion').select(asked).in('id', ids),
+      add: async (id) => {
+        // Friendly preflight; the database also serializes admission with task changes.
+        // Rate limit: max 5 questions per user per gig
+        const { count, error: countErr } = await supabaseAdmin
+          .from('GigQuestion')
+          .select('id', { count: 'exact', head: true })
+          .eq('gig_id', gigId)
+          .eq('asked_by', userId);
+        if (countErr) return { data: null, error: countErr };
+        if ((count || 0) >= 5) return { data: null, error: { message: 'GIG_QUESTION_LIMIT' } };
+        return supabaseAdmin
+          .from('GigQuestion')
+          .insert({
+            id,
+            gig_id: gigId,
+            asked_by: userId,
+            question: question.trim(),
+            question_attachments: normalizedAttachments,
+          })
+          .select(asked)
+          .single();
+      },
+    });
 
     if (insertErr) {
       const admission = {
@@ -7167,7 +7250,7 @@ router.post('/:gigId/questions', verifyToken, samePress, forgetPresses, async (r
 
     // Notify gig poster, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
-    if (String(gig.user_id) !== String(userId)) {
+    if (!repeated && String(gig.user_id) !== String(userId)) {
       const askerName = await namingFor(gig.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       tellPoster(gig, {
@@ -7263,6 +7346,8 @@ router.post('/:gigId/questions/:questionId/answer', verifyToken, samePress, asyn
         icon: '✅',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, question_id: questionId },
+        // The same answer sent twice is told once; a changed one is told again.
+        idempotencyKey: `gig-question-answered:${questionId}:${idFrom(answer, normalizedAttachments)}`,
       });
     }
 

@@ -28,11 +28,11 @@ export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.
   const when = walk.arrives_text && !moved ? `${crewName} arrives ${lower(walk.arrives_text)}${walk.done_by_text ? ` and is done by ${lower(walk.done_by_text)}` : ''}. ` : '';
   if (walk.state === 'price') return <StateCard tone="good" title={quote ? `A visit fits today for ${dollars(quote.total_cents)}` : state.title} body={`${when}There's no visit until your card is held.`} deadline={state.deadline_line} />;
   if (walk.state === 'closed') return walk.title ? <NothingToReserve title={walk.title} why={walk.text} /> : <NothingToReserve title={walk.text.replace(/\.$/, '')} />;
-  if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes. Nothing was charged.`} />;
+  if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes.`} />;
   return <StateCard tone="good" title={walk.title ?? state.title} body={`${when}${state.body}`}><p className="text-sm leading-5 text-app-text-strong">{moved ? 'The crew has your address now.' : walk.text}</p></StateCard>;
 }
 
 /** A price that still stands, on a day that takes nobody any more. */
 export function NothingToReserve({ title = "This visit can't be reserved any more", why = '' }: { title?: string; why?: string }) {
-  return <StateCard tone="warn" title={title} body={`${why && `${why} `}You don't have a visit, and nothing was charged. Write to the crew below about another day.`} />;
+  return <StateCard tone="warn" title={title} body={`${why && `${why} `}You don't have a visit. Write to the crew below about another day.`} />;
 }

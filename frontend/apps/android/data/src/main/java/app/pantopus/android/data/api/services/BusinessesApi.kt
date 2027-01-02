@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.businesses.AssistantPauseDto
+import app.pantopus.android.data.api.models.businesses.AssistantPauseRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDashboardResponse
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
@@ -12,6 +14,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessLocationRemovedRe
 import app.pantopus.android.data.api.models.businesses.BusinessLocationUpdateResponse
 import app.pantopus.android.data.api.models.businesses.BusinessLocationsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessMutationMessageResponse
+import app.pantopus.android.data.api.models.businesses.BusinessNeedsYouDto
 import app.pantopus.android.data.api.models.businesses.BusinessOwnerReviewsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicEventRequest
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
@@ -99,6 +102,16 @@ interface BusinessesApi :
     ): BusinessDashboardResponse
 
     /**
+     * `GET /api/businesses/:businessId/needs-you` — what waits for this member at the business, in one list, by what their
+     * role may open at this read. 403 without a role there. Route `backend/routes/businesses.js:1680`.
+     */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/needs-you")
+    suspend fun needsYou(
+        @Path("businessId") businessId: String,
+    ): BusinessNeedsYouDto
+
+    /**
      * `GET /api/businesses/:businessId/catalog/items` — the owner/staff
      * catalog list (requires `catalog.view`). Unlike [publicBusiness] this
      * answers before the profile is published, so the editor's setup
@@ -150,6 +163,19 @@ interface BusinessesApi :
         @Path("businessId") businessId: String,
         @Body body: OwnerLetterRequest,
     ): OwnerLetterDto
+
+    /** `GET /api/businesses/:businessId/assistant-pause` (`profile.edit`). Route `backend/routes/businesses.js`. */
+    @GET("api/businesses/{businessId}/assistant-pause")
+    suspend fun assistantPause(
+        @Path("businessId") businessId: String,
+    ): AssistantPauseDto
+
+    /** Pauses or resumes it for the whole team; same route file. */
+    @PATCH("api/businesses/{businessId}/assistant-pause")
+    suspend fun setAssistantPause(
+        @Path("businessId") businessId: String,
+        @Body body: AssistantPauseRequest,
+    ): AssistantPauseDto
 
     /**
      * `PATCH /api/businesses/:businessId` — update business profile fields.
