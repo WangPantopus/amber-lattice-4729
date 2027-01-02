@@ -51,9 +51,10 @@ final class VisitRequestModel {
         request?.isKnown == true && request?.can.contains(answer.rawValue) == true
     }
 
-    /// What the money is held on with the next yes.
+    /// The card that pays. Another one that was chosen here counts only until the yes it is chosen for: from then on, also when
+    /// that yes came from another device, it is the request's own.
     var card: VisitCard? {
-        chosen ?? request?.card
+        (can(.yes) && !can(.pay) ? chosen : nil) ?? request?.card
     }
 
     func choose(_ card: VisitCard) {
