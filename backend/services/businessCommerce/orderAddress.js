@@ -128,7 +128,7 @@ async function mayMoveTo(order, address) {
 async function correct(order, body) {
   const address = checked(body);
   const row = await fresh(order.id);
-  if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  if (!row?.address_sealed) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more. If it's wrong, ask the shop to cancel this order and place a new one, or write to Pantopus support.");
   const before = opened(row);
   if (COMPARED.every((key) => (address[key] || '') === (before[key] || ''))) return null;
   if (placeOf(address) !== placeOf(before) && !(await mayMoveTo(order, address))) {
@@ -141,9 +141,8 @@ async function correct(order, body) {
   }
   if (data.error === 'ON_ITS_WAY') throw fail(409, 'ON_ITS_WAY', 'It is on its way, so the address can’t be changed now. Ask the shop.');
   if (data.error === 'CHANGED_MEANWHILE') throw fail(409, 'CHANGED_MEANWHILE', 'The address was just changed. Open the order again.');
-  // Kept for a court or an authority (addressRequests.js). Not said why: the customer learns what they can do instead.
-  if (data.error === 'ADDRESS_STAYS') throw fail(409, 'ADDRESS_STAYS', 'The address of this order can’t be changed. If it’s wrong, ask the shop to cancel this order and place a new one, or write to Pantopus support.');
-  if (!data.ok) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more.");
+  // One answer for every other reason: the customer learns what they can do instead.
+  if (!data.ok) throw fail(409, 'ORDER_MOVED_ON', "This order's address can't be changed any more. If it's wrong, ask the shop to cancel this order and place a new one, or write to Pantopus support.");
   return data.order;
 }
 
