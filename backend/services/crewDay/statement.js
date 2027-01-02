@@ -199,7 +199,7 @@ function sumsOnly(statement, timezone) {
     homes_open: false,
     homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
       payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text'], one.payout), at: dayOf(one.payout.at), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
-      state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day', ...saidOf(one) })),
+      state: SAID.includes(one.state) ? one.state : 'Not paid yet', ...(one.not_coming ? { not_coming: true } : {}), moved_text: one.moved_text && 'Moved to another day', ...saidOf(one) })),
   };
 }
 
@@ -216,7 +216,7 @@ const cell = (value) => require('../businessStatement').csvCell(value);
 /** The homes as a spreadsheet, and a last row with what is counted, by the `whole` statement. Without `opens` there is no column for the visits. */
 function csvOf({ day, statement, whole, opens }) {
   const rows = [['Home', 'Visit', 'State', 'Paid', 'Went back', 'Pantopus fee', 'Card fee', 'Sales tax collected by Pantopus', 'You get', 'Sales tax inside', 'Payout', 'Estimate'],
-    ...statement.homes.map((one) => [one.label, one.visit_text, one.state, ...(one.working ? Array(7).fill('') : [dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.tax_withheld_cents), dollars(one.net_cents), dollars(one.tax_by === 'pantopus' ? 0 : one.tax_cents)]), one.payout.text, one.final || one.working ? '' : 'yes'])];
+    ...statement.homes.map((one) => [one.label, one.visit_text, one.state, ...(one.working || one.not_coming ? Array(7).fill('') : [dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.tax_withheld_cents), dollars(one.net_cents), dollars(one.tax_by === 'pantopus' ? 0 : one.tax_cents)]), one.payout.text, one.final || one.working ? '' : 'yes'])];
   const estimate = statement.state.key === 'estimate';
   const counted = inSums(whole.homes, estimate);
   const moved = estimate ? whole.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;

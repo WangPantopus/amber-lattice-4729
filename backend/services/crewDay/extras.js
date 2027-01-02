@@ -213,7 +213,7 @@ async function propose(bookingId, userId, body = {}) {
     remind_at: answerIn > REMIND_AFTER ? at(REMIND_AFTER) : null };
   await lapse(booking, day);
   const before = booking.extra?.id || null;
-  const updated = await anew(booking, (now) => now === booking || (ON_ROUTE.includes(now.status) && (now.extra?.id || null) === before && now.extra?.status !== 'open' && now.price_cents === booking.price_cents && now.hold_state === 'placed' && !rules.stopped(now)),
+  const updated = await anew(booking, (now) => now === booking || (ON_ROUTE.includes(now.status) && (now.extra?.id || null) === before && now.extra?.status !== 'open' && now.price_cents === booking.price_cents && now.hold_state === 'placed' && !rules.lostMark(now) && !rules.stopped(now)),
     (now, asRead) => bookings.transition(now, ON_ROUTE, { extra: { ...kept(now.extra), ...(now.extra?.note && now.extra.note.at !== booking.extra?.note?.at ? { note: now.extra.note } : {}), ...extra } }, (q) => asRead(before ? q.eq('extra->>id', before).neq('extra->>status', 'open')
       : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents)));
   if (!updated) throw changed();
