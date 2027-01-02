@@ -640,20 +640,18 @@ class WalletService {
     const hold = await this.getDisputeHold(userId);
     const rewards = await require('./campaignMoney/earn').rewardHold(userId, { fresh: true });
     const keptCents = hold.cents + rewards.cents;
-    const onHold = (balanceCents, availableCents) => (rewards.cents > 0 && amount <= balanceCents - hold.cents
-      ? Object.assign(new Error('Mail rewards wait for a tax ID'), { code: 'TAX_INFO_REQUIRED', waitingCents: rewards.cents, availableCents })
-      : Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents }));
+    const onHold = (availableCents) => (hold.cents > 0
+      ? Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, waitingCents: rewards.cents, availableCents })
+      : Object.assign(new Error('Mail rewards wait for a tax ID'), { code: 'TAX_INFO_REQUIRED', waitingCents: rewards.cents, availableCents }));
     if (keptCents > 0) {
       const wallet = await this.getWallet(userId);
-      const balanceCents = Number(wallet?.balance || 0);
-      const availableCents = Math.max(0, balanceCents - keptCents);
-      // More than the whole wallet without a dispute is no hold: the debit below says what there is.
-      if (amount > availableCents && (hold.cents > 0 || amount <= balanceCents)) {
+      const availableCents = Math.max(0, Number(wallet?.balance || 0) - keptCents);
+      if (amount > availableCents) {
         // The same key sent again while its first request was debiting: that debit is why less is free now. Its
         // answer is that first withdrawal (the lookup above ran before the row was there).
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
-        throw onHold(balanceCents, availableCents);
+        throw onHold(availableCents);
       }
     }
 
@@ -685,8 +683,7 @@ class WalletService {
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
-        const availableCents = Number.isFinite(available) ? Math.max(available, 0) : 0;
-        throw onHold(availableCents + keptCents, availableCents);
+        throw onHold(Number.isFinite(available) ? Math.max(available, 0) : 0);
       }
       logger.error('Failed to debit wallet for withdrawal', { userId, amount, error: error.message });
       throw new Error(error.message || 'Insufficient balance');

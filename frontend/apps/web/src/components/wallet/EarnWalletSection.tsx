@@ -190,7 +190,7 @@ export default function EarnWalletSection({ onCashOut }: { onCashOut: () => void
         </div>
         {tax.tax_info_required ? (
           <Link href="/app/settings/payments" className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
-            Add your tax ID to your payout account to cash out what you earned from local mail. Everything else can be cashed out now.
+            Add your tax ID to your payout account to cash out what you earned from local mail. Your other money doesn’t wait for it.
             <ChevronRight className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           </Link>
         ) : null}

@@ -342,6 +342,8 @@ async function taxInfoOnFile(userId, { fresh = false } = {}) {
     return hasTax;
   } catch (err) {
     logger.warn('campaignMoney.tax_info_unreadable', { error: err.message });
+    // Screens don't ask Stripe again at every opening; a withdrawal always does.
+    taxInfoCache.set(userId, { value: null, until: Date.now() + TAX_INFO_FALSE_TTL_MS });
     return null;
   }
 }
@@ -403,12 +405,18 @@ async function rewardHold(userId, { fresh = false } = {}) {
   try {
     if (!(await earnGate.earnAnywhere()) && !(await anyEarnPaidThisYear())) return { cents: 0 };
     if (!(await taxStatus(userId, { fresh })).tax_info_required) return { cents: 0 };
-    return { cents: await rewardsLeft(userId) };
   } catch (err) {
-    // The rewards couldn't be added up. That must not stop everyone's withdrawals: the wallet's own rules still apply, and the next
-    // withdrawal is checked again.
+    // Whether anything waits couldn't be told. That must not stop everyone's withdrawals: the wallet's own rules still apply, and the
+    // next withdrawal is checked again.
     logger.warn('campaignMoney.tax_hold_unreadable', { error: err.message });
     return { cents: 0 };
+  }
+  // Something does wait. How much is never guessed too low: without the history it is all they ever got, and without that nothing leaves.
+  try {
+    return { cents: await rewardsLeft(userId) };
+  } catch (err) {
+    logger.warn('campaignMoney.tax_hold_from_sum', { error: err.message });
+    return { cents: await sumEarnCents(userId, null) };
   }
 }
 

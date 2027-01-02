@@ -129,19 +129,15 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
       });
     }
     // Past a yearly amount, mail rewards wait for a tax ID on the payout account. The rest of the wallet doesn't.
-    if (err.code === 'TAX_INFO_REQUIRED') {
+    if (err.code === 'FUNDS_ON_HOLD' || err.code === 'TAX_INFO_REQUIRED') {
       const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
       return res.status(400).json({
-        error: `${dollars(err.waitingCents)} from local mail waits until your tax ID is on your payout account. `
-          + (err.availableCents > 0 ? `You can withdraw up to ${dollars(err.availableCents)} now.` : 'Nothing else is in your wallet right now.'),
-        code: 'tax_info_required',
-      });
-    }
-    if (err.code === 'FUNDS_ON_HOLD') {
-      return res.status(400).json({
-        error: `$${(err.holdCents / 100).toFixed(2)} of your balance is on hold while a payment dispute is open. `
-          + `You can withdraw up to $${(err.availableCents / 100).toFixed(2)}.`,
-        code: 'funds_on_hold',
+        error: [
+          err.holdCents > 0 ? `${dollars(err.holdCents)} of your balance is on hold while a payment dispute is open.` : null,
+          err.waitingCents > 0 ? `${dollars(err.waitingCents)} from local mail waits until your tax ID is on your payout account.` : null,
+          `You can withdraw up to ${dollars(err.availableCents)}.`,
+        ].filter(Boolean).join(' '),
+        code: err.code.toLowerCase(),
       });
     }
     // wallet_debit raises 'Insufficient wallet balance. Available: <cents>, Required: <cents>'. A second
