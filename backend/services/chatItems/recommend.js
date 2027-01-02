@@ -68,7 +68,7 @@ async function anyTaskFinished(userId, providerId) {
 
 /**
  * Whether a business did and was paid for a job, by the rule that decides who may review it as a "Paid customer"
- * (reviewable_jobs): a visit that is over, a paid invoice, a quote's work. That a review closes after 60 days is no matter
+ * (reviewable_jobs): a visit that is over, a paid invoice, a paid quote whose visit is over. That a review closes after 60 days is no matter
  * here. Not a job: a shop order, a plan, a package, and money paid at a counter unless it was for a Crew Day visit.
  */
 async function businessJobFinished(userId, businessId, { source = null, sourceId = null } = {}) {
@@ -80,8 +80,13 @@ async function businessJobFinished(userId, businessId, { source = null, sourceId
   const [invoices, quotes] = [idsOf('invoice'), idsOf('quote')];
   if (invoices.length && (await read(supabaseAdmin.from('BusinessInvoice').select('id').in('id', invoices)
     .or('way_in.is.null,way_in.neq.counter_qr,crew_day_link_id.not.is.null').limit(1)) || []).length) return true;
-  // A quote can be reviewed long after its deposit too, when the work never came.
-  return quotes.length > 0 && (await read(supabaseAdmin.from('BusinessQuote').select('id').in('id', quotes).eq('status', 'done').limit(1)) || []).length > 0;
+  if (!quotes.length) return false;
+  // A quote can be reviewed long after its deposit when the work never came, and is done once it is paid: its visit says that
+  // the work is over.
+  const done = (await read(supabaseAdmin.from('BusinessQuote').select('id').in('id', quotes).eq('status', 'done')) || []).map((row) => row.id);
+  return done.length > 0 && (await read(supabaseAdmin.from('Booking').select('id').eq('owner_type', 'business').eq('owner_user_id', businessId)
+    .in('policy_snapshot->>quote_id', done).is('cohost_of_booking_id', null).in('status', ['confirmed', 'completed'])
+    .lt('end_at', new Date().toISOString()).limit(1)) || []).length > 0;
 }
 
 /** The job an invoice was for: a task's, a quote's or a booking's bill is that job. Null: not theirs, or not this business's. */
