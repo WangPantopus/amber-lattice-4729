@@ -463,6 +463,28 @@ BEGIN
  RETURN public.read_gig_stop_request(g.id,p_actor_id,r.id);
 END $function$;
 
-REVOKE ALL ON FUNCTION public.gig_money_not_held(uuid), public.gig_hold_refused(public."Payment"), public.fail_legacy_gig_authorization(uuid,uuid,uuid,boolean,uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_money_not_held(uuid), public.gig_hold_refused(public."Payment"), public.fail_legacy_gig_authorization(uuid,uuid,uuid,boolean,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.gig_money_not_held(uuid),
+ public.gig_hold_refused(public."Payment"),
+ public.fail_legacy_gig_authorization(uuid, uuid, uuid, boolean, uuid),
+ public.read_legacy_gig_authorization(uuid, uuid, boolean),
+ public.begin_legacy_gig_authorization(uuid, uuid, boolean, boolean),
+ public.claim_legacy_gig_authorization(uuid, uuid, uuid, boolean, boolean),
+ public.record_legacy_gig_authorization(uuid, uuid, uuid, timestamptz, jsonb, boolean, uuid),
+ public.finish_legacy_gig_auto_cancel(uuid, uuid, timestamptz),
+ public.gig_stop_terms(public."Gig", text),
+ public.gig_stop_is_late(uuid, uuid, text, text),
+ public.read_gig_stop_preview(uuid, uuid, text, text),
+ public.finish_gig_stop(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_money_not_held(uuid),
+ public.gig_hold_refused(public."Payment"),
+ public.fail_legacy_gig_authorization(uuid, uuid, uuid, boolean, uuid),
+ public.read_legacy_gig_authorization(uuid, uuid, boolean),
+ public.begin_legacy_gig_authorization(uuid, uuid, boolean, boolean),
+ public.claim_legacy_gig_authorization(uuid, uuid, uuid, boolean, boolean),
+ public.record_legacy_gig_authorization(uuid, uuid, uuid, timestamptz, jsonb, boolean, uuid),
+ public.finish_legacy_gig_auto_cancel(uuid, uuid, timestamptz),
+ public.gig_stop_terms(public."Gig", text),
+ public.gig_stop_is_late(uuid, uuid, text, text),
+ public.read_gig_stop_preview(uuid, uuid, text, text),
+ public.finish_gig_stop(uuid, uuid, jsonb) TO service_role;
 COMMIT;
