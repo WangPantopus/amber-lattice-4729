@@ -297,6 +297,7 @@
 | `JWT_SECRET` | Supabase JWT |
 | `STRIPE_SECRET_KEY` | Stripe |
 | `STRIPE_WEBHOOK_SECRET` | Stripe |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` (optional) | Stripe, events from connected accounts |
 | `CSRF_SECRET` | CSRF protection |
 | `GOOGLE_ADDRESS_VALIDATION_API_KEY` | Google |
 | `SMARTY_AUTH_ID` + `SMARTY_AUTH_TOKEN` | Smarty |
