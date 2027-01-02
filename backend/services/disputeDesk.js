@@ -9,7 +9,7 @@
  *           never takes it back (`merged`).
  *   tell    The admins hear of a dispute once, and once more when its deadline is less than 48 hours away and nothing was sent.
  *           A notice that nobody got goes out with the next run of the payment check (routes/paymentOps.js).
- *   send    Nothing ever goes to the bank by itself. An admin reads what will be sent and presses; the press carries the version
+ *   send    Pantopus sends nothing to the bank by itself. An admin reads what will be sent and presses; the press carries the version
  *           of what was read, and the same press again sends nothing twice. A bank takes one answer for a dispute.
  *
  * It moves no money. What a dispute does to a payment stays with the webhooks (stripe/stripeWebhooks.js, campaignMoney/settlement.js).
@@ -44,9 +44,10 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 
 /**
  * The note after what Stripe says at `seconds` (when its event was made), or null when that is nothing new: an older event,
- * the same one again, or an earlier dispute of the same charge. Pure.
+ * the same one again, or an earlier dispute of the same charge. An open state after an end is a dispute that came back, and starts
+ * again; `reopened` says so where the note can't (`record`). Pure.
  */
-function merged(note, dispute, seconds) {
+function merged(note, dispute, seconds, reopened = false) {
   const event = iso(seconds || dispute.created) || new Date().toISOString();
   const opened = iso(dispute.created) || event;
   let before = note;
@@ -54,17 +55,15 @@ function merged(note, dispute, seconds) {
     if (Date.parse(opened) <= Date.parse(before.opened_at)) return null;
     before = null;
   }
-  const grown = Boolean(before) && isInquiry(before.status) && !isInquiry(dispute.status) && dispute.status !== 'prevented';
-  if (before) {
-    const late = Date.parse(event) - Date.parse(before.event_at);
-    if (late < 0) return null;
-    // Two events of one second: the one that is further along is the later one.
-    if (late === 0 && rank(dispute.status) < rank(before.status) && !grown) return null;
-    if (isClosed(before.status) && !isClosed(dispute.status) && !grown) return null;
-  }
+  const since = before ? Date.parse(event) - Date.parse(before.event_at) : 0;
+  if (since < 0) return null;
+  const grown = (Boolean(before) && isInquiry(before.status) && !isInquiry(dispute.status) && dispute.status !== 'prevented')
+    || (!isClosed(dispute.status) && (reopened || (isClosed(before?.status) && since > 0)));
+  // Two events of one second: the one that is further along is the later one.
+  if (before && since === 0 && rank(dispute.status) < rank(before.status) && !grown) return null;
   const kept = before && !grown ? before : {};
   const answers = Number(dispute.evidence_details?.submission_count) || 0;
-  const earlier = grown ? Math.max(answers, before.submission_count || 0) : kept.earlier_answers || 0;
+  const earlier = grown ? Math.max(answers, before?.submission_count || 0) : kept.earlier_answers || 0;
   const next = {
     ...(before ? { rev: before.rev } : {}),
     id: dispute.id,
@@ -84,6 +83,7 @@ function merged(note, dispute, seconds) {
     reminded_at: kept.reminded_at || null,
     sending: kept.sending || null,
     sent: kept.sent || null,
+    ...(before?.frozen_from ? { frozen_from: before.frozen_from } : {}),
   };
   // Somebody answered at Stripe itself, or our own press went through and its end was never written.
   if (!next.sent && answers > earlier) next.sent = { at: next.sending?.at || event, by: next.sending?.by || null, version: next.sending?.version || null };
@@ -118,26 +118,62 @@ async function change(table, id, work) {
   throw new Error('Dispute note write failed: it kept changing');
 }
 
-/** A bank's inquiry that had ended and came back as a dispute: its payment stands as won, and has to be frozen again. Pure. */
-const isBack = (note, payment) => payment.dispute_status === 'won' && note?.id === payment.dispute_id && Boolean(note?.grown_at) && !isClosed(note.status);
+/** A dispute that had ended and came back: its payment still stands as decided, and its payout has to be stopped again. Pure. */
+const isBack = (note, payment) => isClosed(payment.dispute_status) && note?.id === payment.dispute_id && Boolean(note?.grown_at) && !isClosed(note.status);
 
 /**
- * What Stripe says about a dispute, kept on its row. `seconds`: when the event was made. Throws when it can't be kept, so that
- * Stripe sends the event again. Answers { note, changed, before, late }: `late` when a newer event of the same dispute was there already.
+ * What Stripe says about a dispute, kept on its `row` (a whole one, just read). `seconds`: when the event was made. Throws when it
+ * can't be kept, so that Stripe sends the event again. Answers { note, changed, before, late, reopened }: `late` when it is older than
+ * what is known of the same dispute already, `reopened` when the row stood as decided and no note says since when.
  */
-async function record(table, id, dispute, seconds) {
-  const out = await change(table, id, (note) => merged(note, dispute, seconds));
+async function record(table, row, dispute, seconds) {
+  const { id } = row;
+  const open = !isClosed(dispute.status);
+  const known = row.dispute?.id === dispute.id ? row.dispute : null;
+  const stands = table === 'Payment' && row.dispute_id === dispute.id ? row.dispute_status : null;
+  // An inquiry that has become a dispute never ends as an inquiry: that end is the older event.
+  const now = known?.status || stands;
+  if (dispute.status === 'warning_closed' && now && !isInquiry(now) && !isClosed(now)) return { note: known, changed: false, late: true };
+
+  // Open, and the payment stands as decided by a server that kept no note, or the end is of the same second: Stripe knows which came
+  // last. Without its answer the dispute counts as open, which only stops a payout.
+  const unsure = open && (isClosed(known?.status) ? seconds * 1000 === Date.parse(known.event_at) : isClosed(stands) && !isBack(known, row));
+  if (unsure) {
+    const said = await live(dispute.id).catch((err) => { logger.warn('disputeDesk.reopened_unchecked', { id, error: err.message }); return null; });
+    if (isClosed(said?.status)) return { note: known, changed: false, late: true };
+  }
+
+  // A campaign goes back to where it was when it was last frozen: the business may have paused it since the bank's first question.
+  const from = table === 'AdCampaign' && open && row.status !== 'disputed' ? row.status : null;
+  const out = await change(table, id, (note) => {
+    const next = merged(note, dispute, seconds, unsure);
+    const kept = next || (note?.id === dispute.id ? note : null);
+    return from && kept && kept.frozen_from !== from ? { ...kept, frozen_from: from } : next;
+  });
   if (out.changed && table === 'Payment' && out.note.grown_at && out.note.grown_at !== out.before?.grown_at) {
     // The answer to the inquiry isn't one to the dispute.
     const { error } = await supabaseAdmin.from('Payment').update({ dispute_evidence_submitted_at: null }).eq('id', id);
     if (error) throw new Error(`Dispute answer reset failed: ${error.message}`);
   }
-  const late = !out.changed && Boolean(seconds) && out.note?.id === dispute.id && seconds * 1000 < Date.parse(out.note.event_at);
-  return { ...out, late };
+  const late = Boolean(seconds) && out.note?.id === dispute.id && seconds * 1000 < Date.parse(out.note.event_at);
+  return { ...out, late, reopened: unsure };
 }
 
 const live = (disputeId) => getStripeClient().disputes.retrieve(disputeId);
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Whether an end that was just recorded (`told`) still ends the dispute. One that is older than what we know doesn't, when the dispute
+ * went on after it. Our own look at Stripe (`refresh`) is dated by our clock, so Stripe is asked. Throws when it doesn't answer.
+ */
+async function stillEnds(table, row, dispute, told) {
+  if (!told.late || told.note?.status === dispute.status) return true;
+  if (dispute.status === 'warning_closed' && !isInquiry(told.note?.status)) return false;
+  const said = await live(dispute.id);
+  if (said.status !== dispute.status) return false;
+  await record(table, row, said, nowSeconds());
+  return true;
+}
 
 // ─── Telling the admins ────────────────────────────────────────────────────
 
@@ -220,7 +256,7 @@ async function refresh(table, row) {
     disputeId = holds[holds.length - 1]?.stripe_ref;
   }
   if (!disputeId) throw new Error('No dispute id');
-  return (await record(table, row.id, await live(disputeId), nowSeconds())).note;
+  return (await record(table, row, await live(disputeId), nowSeconds())).note;
 }
 
 // ─── Reading ───────────────────────────────────────────────────────────────
@@ -319,7 +355,7 @@ function view({ table, row, kind }, built, now = Date.now()) {
     campaign: table === 'AdCampaign',
     inquiry: isInquiry(note?.status || status),
     amount_cents: note?.amount_cents ?? null,
-    paid_cents: table === 'Payment' ? row.amount_total : null,
+    paid_cents: table === 'Payment' ? require('../stripe/disputeSales').chargedCents(row) : null,
     reason: note?.reason || null,
     reason_text: note ? reasonText(note.reason) : null,
     opened_at: note?.opened_at || null,
@@ -355,7 +391,7 @@ async function list() {
 
 /** What was read, in one word: another sale, another wording or another stage of the dispute makes another one. */
 const versionOf = (row, evidence) => crypto.createHash('sha256')
-  .update(JSON.stringify([noteOf(row)?.id || row.dispute_id, isInquiry(statusOf(row)), evidence])).digest('hex').slice(0, 32);
+  .update(JSON.stringify([noteOf(row)?.id || row.dispute_id, isInquiry(statusOf(row)), noteOf(row)?.grown_at || null, evidence])).digest('hex').slice(0, 32);
 
 /** One dispute, with what would be sent to the bank while something can be sent. */
 async function one(id) {
@@ -444,4 +480,4 @@ async function submit({ id, version, adminId }) {
   return { sent: true, already: false, dispute: view(await find(id)), disputeId: note.id };
 }
 
-module.exports = { merged, isBack, record, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, isBack, record, stillEnds, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

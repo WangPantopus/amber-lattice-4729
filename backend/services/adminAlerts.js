@@ -709,7 +709,7 @@ async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry
   const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
   const subject = again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
   const say = again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
-    : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Nothing is sent by itself.' : 'The bank is deciding. There is nothing to send now.';
+    : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.' : 'The bank is deciding. There is nothing to send now.';
   const facts = [['What was sold', kind], ['Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
   return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
     html: `<p>${escapeHtml(say)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,

@@ -88,7 +88,7 @@ export default function AdminDisputesPage() {
         ) : (
           <>
             {one ? <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See all of them</Link>
-              : <p className="text-sm text-app-text-secondary">A customer asked their bank to take a payment back. Read what we have about the sale, and send it to the bank before the deadline. Nothing is sent by itself.</p>}
+              : <p className="text-sm text-app-text-secondary">A customer asked their bank to take a payment back. Read what we have about the sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.</p>}
             {problem ? (
               <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">
                 {problem} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button>

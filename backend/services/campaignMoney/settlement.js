@@ -506,14 +506,15 @@ async function stripeDisputeCreated(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
-  const { note } = await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
+  const { note } = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
   const fresh = await shared.writeLedger({
     campaign_id: campaign.id, entry_type: 'dispute_hold', amount_cents: Math.max(1, Number(dispute.amount) || 1),
     direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
     metadata: { previous_status: campaign.status, reason: dispute.reason || null },
   });
-  // This event came after the one that ended it: the books have both, and the campaign stays where that end put it.
-  if (note?.id === dispute.id && disputeDesk().isClosed(note.status)) return true;
+  // This event came after the one that ended it: the books have both, and the campaign stays where that end put it. A lost one is frozen
+  // all the same: the bank can open and decide at once, and its "closed" settles the rest.
+  if (note?.id === dispute.id && disputeDesk().isClosed(note.status) && note.status !== 'lost') return true;
   // The admins hear of it, once. Not waited for: one that fails goes out with the next payment check.
   if (disputeDesk().noticeDue(note)) disputeDesk().tell('AdCampaign', campaign.id);
   const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
@@ -545,7 +546,7 @@ async function stripeDisputeUpdated(dispute, connectedAccount, seconds) {
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
   if (disputeDesk().isClosed(dispute.status)) return true;
-  const { note, late } = await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
+  const { note, late } = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
   if (note && !late && !disputeDesk().isClosed(note.status) && campaign.status !== 'disputed') return stripeDisputeCreated(dispute, connectedAccount, seconds);
   return true;
 }
@@ -558,7 +559,9 @@ async function stripeDisputeClosed(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
   const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
-  await disputeDesk().record('AdCampaign', campaign.id, dispute, seconds);
+  const told = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
+  // The bank went on after this end: an inquiry became a dispute, or it opened the dispute again.
+  if (!(await disputeDesk().stillEnds('AdCampaign', campaign, dispute, told))) return true;
   if (dispute.status === 'won' || dispute.status === 'warning_closed') {
     const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
     const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
@@ -566,7 +569,7 @@ async function stripeDisputeClosed(dispute, connectedAccount, seconds) {
       campaign_id: campaign.id, entry_type: 'dispute_reversed', amount_cents: Math.max(1, Number(dispute.amount) || 1),
       direction: 'credit', stripe_ref: dispute.id, idempotency_key: `dispute_reversed:${dispute.id}`, metadata: {},
     });
-    const before = hold?.metadata?.previous_status;
+    const before = told.note?.frozen_from || hold?.metadata?.previous_status;
     const ended = campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now();
     const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
     await shared.moveCampaign(campaign.id, 'disputed', back);

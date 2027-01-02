@@ -63,14 +63,14 @@ async function findPaymentChatRoom(payment) {
 
 /**
  * A plan's evidence for a disputed plan payment (Plans for the holidays, contract 11.4): when the guest joined and by
- * which way in, the check and who started it, when it was paid, and the plan's chat (the guest's and the staff's
- * messages). Null for any other payment.
+ * which way in, the check and who started it, and when it was paid. Not the plan's chat: everybody in the plan writes there, also
+ * about each other, and nothing marks a message as between this guest and the business. Null for any other payment.
  */
 async function gatherPlanEvidence(payment) {
   if (payment.payment_type !== 'plan_payment' || !payment.metadata?.plan_id) return null;
   const planId = payment.metadata.plan_id;
   const [{ data: plan }, { data: request }, { data: check }] = await Promise.all([
-    supabaseAdmin.from('Plan').select('post_id, business_user_id, chat_room_id, post:Post!inner(title, event_date, event_end_date)').eq('post_id', planId).maybeSingle(),
+    supabaseAdmin.from('Plan').select('post_id, business_user_id, post:Post!inner(title, event_date, event_end_date)').eq('post_id', planId).maybeSingle(),
     payment.metadata.request_id
       ? supabaseAdmin.from('PlanRequest').select('id, created_at, decided_at, way_in, status, party_size, kids_count, checked_in_at, guest_name, guest_email').eq('id', payment.metadata.request_id).maybeSingle()
       : { data: null },
@@ -79,17 +79,7 @@ async function gatherPlanEvidence(payment) {
       : { data: null },
   ]);
   if (!plan) return null;
-  let chatMessages = [];
-  if (plan.chat_room_id) {
-    const staff = await require('../services/plans/planBusiness').staffToNotify(plan).catch(() => []);
-    const authors = [payment.payer_id, ...staff].filter(Boolean);
-    const { data: messages, error } = await supabaseAdmin.from('ChatMessage').select('id, user_id, message, created_at')
-      .eq('room_id', plan.chat_room_id).eq('deleted', false).eq('type', 'text').in('user_id', authors)
-      .order('created_at', { ascending: false }).limit(50);
-    if (error) throw new Error(`Unable to load dispute plan messages: ${error.message}`);
-    chatMessages = (messages || []).reverse();
-  }
-  return { plan, request, check, chatMessages };
+  return { plan, request, check };
 }
 
 /**
@@ -168,7 +158,7 @@ async function gatherEvidence(payment) {
       ? supabaseAdmin
           .from('Gig')
           .select(`
-            id, title, description, status, price, accepted_by, payment_id,
+            id, title, description, status, price, accepted_by, payment_id, engagement_mode,
             created_at, accepted_at, started_at,
             worker_completed_at, owner_confirmed_at,
             confirmed_by_time, completion_problem_at,
@@ -198,19 +188,20 @@ async function gatherEvidence(payment) {
       .eq('id', payment.payer_id)
       .maybeSingle() : { data: null },
 
-    // The payer's own review: nobody else's
-    gigId && payment.payer_id
+    // The payer's own review of the person this payment went to: nobody else's, and of nobody else
+    gigId && payment.payer_id && payment.payee_id
       ? supabaseAdmin
           .from('Review')
           .select('id, rating, comment, created_at')
           .eq('gig_id', gigId)
           .eq('reviewer_id', payment.payer_id)
+          .eq('reviewee_id', payment.payee_id)
           .limit(1)
           .maybeSingle()
       : { data: null },
 
     // Chat messages (last 50 between the parties in this payment's conversation)
-    gigId ? findPaymentChatRoom(payment) : { data: null },
+    gigId && payment.payer_id ? findPaymentChatRoom(payment) : { data: null },
   ]);
 
   for (const [record, result] of Object.entries({
@@ -242,9 +233,9 @@ async function gatherEvidence(payment) {
     chatMessages = (messages || []).reverse();
   }
 
-  // A plan payment's own record (B2 to B6): the plan, the guest's place, the check, the plan's chat.
+  // A plan payment's own record (B2 to B6): the plan, the guest's place, the check.
   const planEvidence = await gatherPlanEvidence(payment);
-  if (planEvidence?.chatMessages?.length) chatMessages = planEvidence.chatMessages;
+  if (planEvidence) chatMessages = [];
   // A shop order, a gift card, an item, a request or a Crew Day visit.
   const sale = planEvidence ? null : await sales.saleOf(payment);
   // An invoice, pay-link, counter payment, booking or package's own record (Wave A).
@@ -271,20 +262,26 @@ function taskRecord({ payment, gig, bid, review, chatMessages }) {
   const theirs = gig.payment_id === payment.id || (Boolean(gig.accepted_by) && gig.accepted_by === payment.payee_id);
   const own = theirs ? gig : {};
   const agreed = bid ? Math.round(Number(bid.bid_amount) * 100) : null;
+  const charged = sales.chargedCents(payment);
+  const meta = payment.metadata || {};
+  // How it was agreed: a task at a set price is taken by the helper, and Pantopus can book one for the customer by their own rules.
+  const taken = meta.instant_accept_v1 === true || (gig.engagement_mode === 'instant_accept' && !bid);
+  const agreedHow = taken ? 'Taken by the helper, at the price that the customer had set'
+    : meta.was_automatic || meta.agent_attempt_id ? 'Booked by Pantopus for the customer, by the rules that the customer had set' : 'Offer accepted by the customer';
   const photos = (own.completion_photos || []).length;
   const list = Array.isArray(own.completion_checklist) ? own.completion_checklist : [];
   return {
     product: [
       `Service: "${words(gig.title, 200)}"`,
       gig.description ? `Description: ${words(gig.description, 500)}` : null,
-      fee ? `This payment is the fee for a task that was canceled: ${usd(payment.amount_total)}` : tip ? `This payment is a tip chosen by the customer: ${usd(payment.amount_total)}`
+      fee ? `This payment is the fee for a task that was canceled${charged == null ? '.' : `: ${usd(charged)}`}` : tip ? `This payment is a tip chosen by the customer: ${usd(payment.amount_total)}`
         : agreed != null ? `Agreed price: ${usd(agreed)}` : null,
     ].filter(Boolean),
     day: own.started_at || own.scheduled_start ? dayOf(own.started_at || own.scheduled_start) : null,
     title: 'TASK RECORD',
     record: [
       bid && `Offer made: ${at(bid.created_at)}${bid.message ? `, with the words "${words(bid.message, 200)}"` : ''}`,
-      own.accepted_at && `Offer accepted by the customer: ${at(own.accepted_at)}`,
+      own.accepted_at && `${agreedHow}: ${at(own.accepted_at)}`,
       own.started_at && `Work started: ${at(own.started_at)}`,
       own.worker_completed_at && `Work marked as done: ${at(own.worker_completed_at)}`,
       own.completion_note && `Note with it: "${words(own.completion_note, 500)}"`,
@@ -296,7 +293,7 @@ function taskRecord({ payment, gig, bid, review, chatMessages }) {
       own.owner_confirmation_note && `The customer's note: "${words(own.owner_confirmation_note, 500)}"`,
       own.owner_satisfaction && `The customer's rating of the work: ${own.owner_satisfaction} of 5`,
       fee && own.cancelled_at && `Canceled: ${at(own.cancelled_at)}`,
-      review && `The customer's review: ${review.rating} of 5 stars${review.comment ? `, "${words(review.comment)}"` : ''}`,
+      theirs && review && `The customer's review: ${review.rating} of 5 stars${review.comment ? `, "${words(review.comment)}"` : ''}`,
     ].filter(Boolean),
     missing: [
       !theirs && 'The steps of the work. Somebody else did this task later.',
@@ -306,13 +303,14 @@ function taskRecord({ payment, gig, bid, review, chatMessages }) {
       theirs && !fee && (!own.owner_confirmed_at || own.confirmed_by_time) && "The customer's own confirmation.",
       theirs && own.completion_problem_at && 'The customer reported a problem with the work. Read it before you answer.',
       theirs && fee && !own.cancelled_at && 'When the task was canceled.',
+      charged == null && 'How much the card was charged for the fee.',
       !chatMessages.length && 'Messages between the two.',
     ].filter(Boolean),
   };
 }
 
 /** A plan payment (Plans for the holidays, contract 11.4). */
-function planRecord({ payment, plan: { plan, request, check }, chatMessages }) {
+function planRecord({ payment, plan: { plan, request, check } }) {
   return {
     product: [
       `In-person plan: "${words(plan.post.title, 200)}"`,
@@ -333,7 +331,7 @@ function planRecord({ payment, plan: { plan, request, check }, chatMessages }) {
     missing: [
       !request && !check && "The guest's place at the plan.",
       !check && !request?.checked_in_at && 'A record that the guest came.',
-      !chatMessages.length && "The guest's messages in the plan.",
+      "The guest's messages. The plan's chat is read and written by everybody in the plan, so nothing of it is sent.",
     ].filter(Boolean),
     guest: payment.payer_id ? null : { name: request?.guest_name || check?.guest_name, email: request?.guest_email || check?.guest_email },
   };
@@ -428,6 +426,7 @@ function recordOf(bundle) {
 function buildEvidence(bundle) {
   const { payment, payer, chatMessages = [], refunds } = bundle;
   const sale = recordOf(bundle);
+  const charged = sales.chargedCents(payment);
   const evidence = { product_description: sale.product.join('\n').slice(0, 3000) };
   if (sale.day) evidence.service_date = sale.day;
   if (sale.policy) evidence.cancellation_policy_disclosure = sale.policy;
@@ -440,13 +439,13 @@ function buildEvidence(bundle) {
     `Number at Pantopus: ${payment.id}`,
     payer && `The customer's account was made: ${at(payer.created_at)}`,
     `Payment started: ${at(payment.created_at)}`,
-    payment.captured_at && `Card charged: ${at(payment.captured_at)}, ${usd(payment.amount_total)}`,
+    payment.captured_at && `Card charged: ${at(payment.captured_at)}${charged == null ? '' : `, ${usd(charged)}`}`,
   ].filter(Boolean);
   // Each part has its own room, so that long notes can't crowd out the conversation. Stripe's file fields need files: these are words.
   if (sale.record.length) text.push('', sale.title, sale.record.join('\n').slice(0, 6000));
   if (refunds?.total > 0) {
     text.push('', 'REFUNDS ALREADY MADE', ...(refunds.sentBack === 0 ? refunds.made.filter((one) => one.provider_created_at).map((one) => `${at(one.provider_created_at)}: ${usd(one.amount_cents)}`) : []),
-      `Refunded in all: ${usd(refunds.total)} of ${usd(payment.amount_total)}`);
+      `Refunded in all: ${usd(refunds.total)}${charged == null ? '' : ` of ${usd(charged)}`}`);
   }
   if (chatMessages.length) {
     text.push('', 'MESSAGES', ...chatMessages.map((msg) => `[${msg.created_at ? at(msg.created_at) : 'no time'}] ${msg.user_id === payment.payer_id ? 'Customer' : 'Seller'}: ${words(msg.message, 200)}`));
@@ -457,7 +456,7 @@ function buildEvidence(bundle) {
     ...sale.missing,
     !email && `The customer's ${name ? '' : 'name and '}email address.`,
     refunds?.sentBack > 0 && `${sales.money(refunds.sentBack)} of a refund was sent back by the customer's bank and never reached them. It is not counted as refunded.`,
-    refunds && payment.refunded_amount > 0 && refunds.total >= payment.amount_total && 'All of this payment was already refunded. That alone is the answer to the bank.',
+    refunds && charged != null && payment.refunded_amount > 0 && refunds.total >= charged && 'All of this payment was already refunded. That alone is the answer to the bank.',
   ].filter(Boolean);
   return { evidence, missing };
 }

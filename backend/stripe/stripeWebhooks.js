@@ -1501,16 +1501,24 @@ async function handleDisputeCreated(dispute, seconds, { told = null, quiet = fal
   }
 
   // What the bank says first: its deadline is known even when something below has to be tried again.
-  if (!told) told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  if (!told) told = await disputeDesk.record('Payment', payment, dispute, seconds);
   // This event came after the one that ended it. Nothing is frozen again.
   const decided = payment.dispute_id === dispute.id && ['won', 'lost'].includes(payment.dispute_status);
-  if (decided && !disputeDesk.isBack(told.note, payment)) {
+  const back = (told.reopened && !told.late) || disputeDesk.isBack(told.note, payment);
+  if (decided && !back) {
     logger.info('Dispute created event arrived after its end, skipped', { paymentId: payment.id, disputeId: dispute.id });
     return;
   }
   // Or after one that had frozen it already: both sides have heard.
   const heard = told.late && payment.dispute_id === dispute.id && payment.payment_status === PAYMENT_STATES.DISPUTED;
   const status = told.late && told.note && !disputeDesk.isClosed(told.note.status) ? told.note.status : dispute.status;
+  if (decided && payment.dispute_status === 'lost') {
+    // The bank looks again at one we lost. Its money went back and is counted: only what is left isn't paid out for now.
+    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ dispute_status: status, updated_at: new Date().toISOString() })
+      .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
+    tellStaff(payment.id, told);
+    return;
+  }
 
   // A provider-captured gig payment can still await its local capture record.
   // Record it first (that path applies the hold), since a stored dispute
@@ -1630,9 +1638,9 @@ async function handleDisputeUpdated(dispute, seconds) {
   }
 
   // An end is recorded by "closed", which also settles the money.
-  const told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  const told = await disputeDesk.record('Payment', payment, dispute, seconds);
   if (disputeDesk.isClosed(dispute.status) || told.late) return false;
-  if (payment.dispute_id !== dispute.id || disputeDesk.isBack(told.note, payment)) {
+  if (payment.dispute_id !== dispute.id || told.reopened || disputeDesk.isBack(told.note, payment)) {
     await handleDisputeCreated(dispute, seconds, { told });
     return true;
   }
@@ -1668,10 +1676,15 @@ async function handleDisputeClosed(dispute, seconds) {
     return;
   }
 
-  const told = await disputeDesk.record('Payment', payment.id, dispute, seconds);
+  const told = await disputeDesk.record('Payment', payment, dispute, seconds);
+  // The bank went on after this end: an inquiry became a dispute, or it opened the dispute again.
+  if (!(await disputeDesk.stillEnds('Payment', payment, dispute, told))) {
+    logger.info('Dispute closed event is older than what we know, skipped', { paymentId: payment.id, disputeId: dispute.id, status });
+    return;
+  }
   // Its "created" hasn't come yet, so nothing is frozen: that is done first, and it ends from there like any other.
   if (payment.dispute_id !== dispute.id) {
-    await handleDisputeCreated({ ...dispute, status: 'under_review' }, seconds, { told, quiet: true });
+    await handleDisputeCreated({ ...dispute, status: disputeDesk.isInquiry(status) ? 'warning_under_review' : 'under_review' }, seconds, { told, quiet: true });
     payment = (await findPaymentByField('id', payment.id)) || payment;
   }
 

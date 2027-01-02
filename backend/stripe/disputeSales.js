@@ -12,6 +12,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { scrub } = require('../services/dispatch/scope');
 const { FALLBACK_TIME_ZONE } = require('../services/mailDelivery');
+const { capturedFeeCents } = require('./gigPaymentProof');
 
 /** For staff: "$12.00". The bank reads the currency's own letters. */
 const money = (cents) => require('../services/businessMoney/shared').money(cents);
@@ -32,6 +33,9 @@ async function read(query, what) {
 /** A business by its name. Somebody who sells for themselves stays "another member": their name isn't the bank's to have. */
 const sellerName = (user) => (user?.account_type === 'business' ? user.name || user.username || 'the business' : 'another Pantopus member');
 const readSeller = (id) => (id ? read(supabaseAdmin.from('User').select('id, name, username, account_type').eq('id', id).maybeSingle(), 'seller') : null);
+
+/** What the card was charged. A late-cancel or no-show fee takes a part of the hold: null while nothing says how much. Pure. */
+const chargedCents = (payment) => (payment.metadata?.gig_fee && payment.payment_type !== 'tip' ? capturedFeeCents(payment) : payment.amount_total);
 
 /** Lines with a price for each: a count of 1 isn't said. */
 const itemLine = (name, quantity, cents) => `${words(name, 120) || 'Item'}${Number(quantity) > 1 ? ` x${Number(quantity)}` : ''}: ${usd(cents)}`;
@@ -295,4 +299,4 @@ function kindOf(payment) {
   return { catalog_order: 'Shop order', gift_card: 'Gift card', listing_offer_checkout: 'Marketplace item', support_train_gift_fund: 'Support Train gift' }[meta.type] || 'Payment';
 }
 
-module.exports = { saleOf, campaign, kindOf, sellerName, money, usd, at, dayOf, words, read };
+module.exports = { saleOf, campaign, kindOf, chargedCents, sellerName, money, usd, at, dayOf, words, read };
