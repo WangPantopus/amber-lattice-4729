@@ -403,12 +403,12 @@ async function missed(day, booking) {
 // ── The work, the charge and problems ──────────────────────────
 
 /**
- * The work is done. `due`: when the card is charged if nobody says anything. Answers whether the household was reached: the
+ * The work is done. `due`: when the card is charged if nobody says anything, where its hold stands until then. Answers whether the household was reached: the
  * notice saved for an account (once, however often it is tried), or the email taken for a guest.
  */
 async function workDone(day, booking, due) {
   const title = `${await crewName(day)} reported your work done`;
-  const body = again.truly(booking, `${again.theirs(booking.done_note)} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : again.asksBank(booking) ? again.household(booking, await crewName(day)).body : `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.`}`, 'household', [day.title, await crewName(day)]);
+  const body = again.truly(booking, `${again.theirs(booking.done_note)} See the photos. ${booking.problem_status === 'open' ? 'Nothing is charged until your report is settled.' : again.asksBank(booking) ? again.household(booking, await crewName(day)).body : again.chargesItself({ ...booking, charge_due_at: due }) ? `We'll charge ${m(booking.price_cents)} ${by(due, day)}, unless you say it looks good sooner or report a problem.` : again.LOOK}`, 'household', [day.title, await crewName(day)]);
   const link = guests.pagePath(booking);
   const letter = { subject: title, lead: body, facts: [day.title, words.visitText(booking)], button: 'Review the work', link };
   if (!booking.household_user_id) return Boolean(booking.contact_email) && await queueEmail(() => email(booking.contact_email, { ...letter, footer: GUEST_FOOTER })) === true;

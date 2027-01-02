@@ -113,11 +113,13 @@ const ENDED_WORDS = {
   price_dropped: 'The crew took the whole price off.',
 };
 
+/** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
+const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
   const [reason, ...rest] = String(b.cancel_reason || '').split('|');
-  return [ENDED_WORDS[reason] || 'This visit was cancelled.', mark(rest.join('|'))].filter(Boolean).join(' ');
+  return [ENDED_WORDS[reason] || 'This visit was cancelled.', OUR_NOTES.includes(reason) ? rest.join('|') : mark(rest.join('|'))].filter(Boolean).join(' ');
 }
 
 /** Where a household stands on its own page. */
@@ -191,7 +193,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (require('./debits').busy(b.bank_debit)) return state('bank_pays', 'info', 'Your bank payment is on its way', `${m(b.bank_debit.cents)} from ${cards.label({ card_brand: b.bank_debit.bank_name, card_last4: b.bank_debit.bank_last4 })}. That can take until ${rules.formatDay(b.bank_debit.expected_on)}. Your card isn't charged meanwhile.`, null);
       if (again.checking(b)) { const said = again.household(b, crewName); return state('review', 'info', said.title, said.body, null); }
       if (!b.charge_due_at) return state('review', 'info', `${crewName} reported the work done`, 'Take a look at the photos. Nothing is charged before you had 24 hours for it. If something\'s wrong, tell us.', 'you');
-      if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
+      if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, again.LOOK, 'you');
       return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} will be charged`);
     case 'payment_failed':
       if (b.problem_status === 'open') return problemState(b, day, state, pausedText(b));

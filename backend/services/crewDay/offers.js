@@ -387,6 +387,7 @@ async function send(requestId, userId, body = {}) {
   const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
   days.mustSayTax(form, 'offer');
   await require('./packages').mayBeSeen(form);
+  paidRoutes.mustHavePrice(form);
   if (!interest.wants(request.request_months, form.service_date)) throw invalid(`This street asked for ${interest.monthsText(request.request_months)}.`, 'service_date');
   if (pilot.takesPart(businessUserId)) await require('./trials').offerMustFit({ ...form, business_user_id: businessUserId });
   // Which team would go. Nothing is held for an offer; whether it fits is asked now and again when the day opens.
@@ -486,7 +487,7 @@ async function choose(offerId, userId) {
   if (!starter && request.created_by && Date.now() < neighborsFrom(offer).getTime()) {
     throw refuse('STARTER_FIRST', `The home that asked chooses first. From ${rules.formatDeadline(neighborsFrom(offer).toISOString(), request.timezone)} any interested home can.`);
   }
-  await paidRoutes.mustBeOpen('household', { about: { day: request }, business: offer.business_user_id });
+  await paidRoutes.mustHoldLeast('household', offer, { about: { day: request }, business: offer.business_user_id });
   // Whoever is on duty is asked of Pantopus, not of the home: the crew's yes waits for it.
   pilot.mustTake('household', dayOf(offer, request), null, { duty: false });
   const by = confirmBy(new Date(), request.timezone);
@@ -652,7 +653,8 @@ async function confirm(offerId, userId, body = {}) {
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
-  await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
+  // As it will open: for fewer homes than it said it comes in any case.
+  await paidRoutes.mustHoldLeast('crew', fewer ? { ...offer, commitment: 'guaranteed', min_homes: null } : offer, { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
