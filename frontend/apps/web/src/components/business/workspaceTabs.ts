@@ -250,9 +250,9 @@ export function schedulingBusinessId(pathname: string, params: { get(name: strin
 /** The pillar or setup row a business page belongs to: the dashboard by its tab, the business's other pages by what they are. */
 export function businessSectionForPath(pathname: string, businessId: string, tab: string | null): BusinessSectionKey | null {
   if (isBusinessDashboard(pathname, businessId)) return businessSectionOf(isBusinessTabKey(tab) ? tab : 'overview').key;
-  // Its bookings are Orders & Work → Bookings; the rest is its booking setup (Catalog & Hours → Hours & booking).
+  // Its bookings, and the walk-in line opened from them, are Orders & Work → Bookings; the rest is its booking setup (Catalog & Hours → Hours & booking).
   if (SCHEDULING_PATH.test(pathname)) {
-    if (/^\/app\/scheduling\/(bookings|waitlist)(\/|$)/.test(pathname)) return 'work';
+    if (/^\/app\/scheduling\/(bookings|waitlist|business\/line)(\/|$)/.test(pathname)) return 'work';
     return /^\/app\/scheduling\/(invoices|payments)(\/|$)/.test(pathname) ? 'money' : 'catalog';
   }
   const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

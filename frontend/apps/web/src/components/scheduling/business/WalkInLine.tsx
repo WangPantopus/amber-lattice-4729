@@ -18,6 +18,7 @@ import Link from "@/components/scheduling/OwnerLink";
 import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { formatDurationMin } from "@/components/scheduling/insights/format";
 import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import BottomSheet from "@/components/ui/BottomSheet";
 import ErrorState from "@/components/ui/ErrorState";
@@ -128,6 +129,8 @@ function TheLine({
   const [place, setPlace] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Said beside what was pressed: the two buttons, or the day's settings below them on a phone.
+  const [calling, setCalling] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const query = useQuery({
@@ -160,9 +163,13 @@ function TheLine({
   const opened = line.people.find((person) => person.id === openId) ?? null;
 
   /** One change; its answer is the whole line. Refused: the sentence, and the line as it is now. */
-  const run = async (act: () => Promise<Line>, done?: string) => {
+  const run = async (
+    act: () => Promise<Line>,
+    { done, call: byCall = false }: { done?: string; call?: boolean } = {},
+  ) => {
     setBusy(true);
     setProblem(null);
+    setCalling(byCall);
     await client.cancelQueries({ queryKey: lineKey(businessId, place) });
     try {
       client.setQueryData(lineKey(businessId, place), await act());
@@ -180,11 +187,12 @@ function TheLine({
   const call = (person: WalkInPerson) =>
     run(
       () => api.scheduling.callFromWalkInLine(person.id, owner),
-      `${person.name} is next.`,
+      { done: `${person.name} is next.`, call: true },
     );
   const skip = (person: WalkInPerson) =>
-    run(() =>
-      api.scheduling.skipInWalkInLine(person.id, person.line_at, owner),
+    run(
+      () => api.scheduling.skipInWalkInLine(person.id, person.line_at, owner),
+      { call: true },
     );
   const remove = async (person: WalkInPerson) => {
     const sure = await confirmStore.open({
@@ -240,6 +248,41 @@ function TheLine({
       ? [...WAITS, line.wait.minutes].sort((a, b) => a - b)
       : WAITS;
 
+  // From an hour on, in hours too: "about 2 hr 30 min".
+  const minutes = line.wait.minutes ?? 0;
+  const headline =
+    minutes >= 60
+      ? line.headline.replace(`${minutes} min`, formatDurationMin(minutes))
+      : line.headline;
+  // On a phone above the list, so that one tap calls however long it is; beside it on a wide screen.
+  const next = (where: string) =>
+    (first || (problem && calling)) && (
+      <div className={`space-y-2 ${where}`}>
+        {problem && calling && !adding && !opened && (
+          <p role="alert" className="text-sm text-app-error">
+            {problem}
+          </p>
+        )}
+        {first && (
+          <PrimaryButton onClick={() => void call(first)} loading={busy}>
+            Call {first.name} next
+          </PrimaryButton>
+        )}
+        {first && line.people.length > 1 && (
+          <div className="flex">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void skip(first)}
+              className={SECOND}
+            >
+              Skip {first.name}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+
   return (
     <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
       <div className="min-w-0 space-y-4">
@@ -273,7 +316,7 @@ function TheLine({
                 className="text-xl font-bold text-app-text"
                 aria-live="polite"
               >
-                {line.headline}
+                {headline}
               </h2>
               <p className="text-sm text-app-text-secondary">
                 {line.wait.set_by_shop
@@ -307,6 +350,7 @@ function TheLine({
             </dl>
           </div>
         </Card>
+        {next("lg:hidden")}
         {line.people.length > 0 ? (
           <Card>
             <ol className="divide-y divide-app-border">
@@ -350,6 +394,7 @@ function TheLine({
         )}
       </div>
       <div className="min-w-0 space-y-4">
+        {next("hidden lg:block")}
         <Card>
           <div className="space-y-2 p-4" role="group" aria-label="The wait">
             <h2 className="text-[15px] font-semibold text-app-text">
@@ -424,29 +469,10 @@ function TheLine({
             </button>
           </Card>
         )}
-        {problem && !adding && !opened && (
+        {problem && !calling && !adding && !opened && (
           <p role="alert" className="text-sm text-app-error">
             {problem}
           </p>
-        )}
-        {first && (
-          <div className="space-y-2">
-            <PrimaryButton onClick={() => void call(first)} loading={busy}>
-              Call {first.name} next
-            </PrimaryButton>
-            {line.people.length > 1 && (
-              <div className="flex">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void skip(first)}
-                  className={SECOND}
-                >
-                  Skip {first.name}
-                </button>
-              </div>
-            )}
-          </div>
         )}
       </div>
       {adding && (
@@ -466,7 +492,7 @@ function TheLine({
                   },
                   owner,
                 ),
-              `${name} is in line.`,
+              { done: `${name} is in line.` },
             );
             if (added) setAdding(false);
           }}
