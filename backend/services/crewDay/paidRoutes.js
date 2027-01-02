@@ -347,6 +347,8 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
       // Used up to the last cent, the money's gate is closed by that alone, and the check says `standing`.
       const full = now.outstanding_cents >= now.ceiling_cents && !moneyShut(now) && now.gates.every((gate) => gate.open || gate.key === 'money');
       const wantsRoom = ['room', 'business'].includes(err.reason) || (err.reason === 'standing' && full);
+      // There is room by now, only no try is left: others kept coming between. Nothing is paused, and nobody is told so.
+      if (wantsRoom && room && left <= 1) throw UNREAD();
       if (!wantsRoom || !(room || rival) || left <= 1) {
         checks.refused({ ...about, gate: gateOf(now, room) });
         throw refusal(now.state, reader);
