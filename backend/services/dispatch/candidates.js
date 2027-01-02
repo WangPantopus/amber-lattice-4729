@@ -45,11 +45,14 @@ function distanceOf(metres) {
 
 const refOf = (row) => ({ id: row.business_user_id, name: row.name || row.username, username: row.username, avatar_url: row.profile_picture_url || null });
 
-/** Published businesses with a place within `miles` of the point, nearest first as the database lists them. */
-async function nearby({ lat, lon }, miles, limit = NEARBY_READ) {
+/**
+ * Published businesses with a place within `miles` of the point, nearest first as the database lists them, each by its nearest
+ * place. `mainOnly`: by their main place alone, so that those with only a branch here use up none of `limit`.
+ */
+async function nearby({ lat, lon }, miles, limit = NEARBY_READ, { mainOnly = false } = {}) {
   const { data, error } = await supabaseAdmin.rpc('find_businesses_nearby', {
     p_center_lat: lat, p_center_lon: lon, p_radius_meters: Math.round(miles * MILE), p_viewer_home_id: null,
-    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null,
+    p_categories: null, p_rating_min: null, p_limit: limit, p_entity_types: null, ...(mainOnly ? { p_main_only: true } : {}),
   });
   if (error) {
     logger.warn('dispatch.candidates_unread', { error: error.message });
@@ -197,8 +200,9 @@ async function lastPaid(userId, businessId, record) {
  * @param {string|null} [args.rebookBusinessId]  a business they asked to rebook: kept whatever its category, if eligible
  * @param {string[]|null} [args.only]     only these ids (to check a selection at route time); no limit on the count then
  * @param {string} [args.cleaningPrompt]  the original task wording, independent of an edited question
- * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
- *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
+ * @returns {Promise<{ candidates: object[], rebook: object|null, locations?: Map }>} candidates as CandidatePreviewDTO (kind
+ *   'business'); `rebook` is the one among them they have paid before for this kind of work (or asked for), or null;
+ *   `locations` is the location each was found by (business id → location id), never sent to anyone
  */
 async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [], cleaningPrompt = words[0] }) {
   const trade = trades.tradeOf(category);
@@ -286,7 +290,9 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const rebook = rebookEntry ? candidates[matches.indexOf(rebookEntry)] : null;
   // A rebook leads the list; the rest follow in their order, for "Get other quotes instead".
   if (rebook) candidates.sort((a, b) => Number(b === rebook) - Number(a === rebook));
-  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null };
+  // Which of its locations each was found by, for the server's own records. Apart from the candidates: they go to the customer.
+  const locations = new Map(matches.map((entry) => [entry.row.business_user_id, entry.row.location_id || null]));
+  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null, locations };
 }
 
 /**

@@ -6,7 +6,9 @@
  *
  *  - Kept is from when to when somebody is busy, and nothing else. What it is, where and with whom isn't asked for (./calendarProviders.js), so nobody can read it here.
  *  - Those hours take no new promise: they stand among the crew's other jobs (./days.js, jobsFor), and everything that counts homes or offers a time goes by them. They cancel nothing.
- *  - A calendar that can't be read keeps what it said last. Before a day opens or another time is offered it is read anew; when that fails, the crew looks itself and says so.
+ *  - A calendar that can't be read for now keeps what it said last. Before a day opens or another time is offered it is read anew; when that fails, the crew looks itself and says so.
+ *  - Its keys and its times go at once when the person disconnects it or takes Pantopus off over there, when they leave the business or their team ends, and with their account; the last
+ *    three also while the switch is off. An open day then goes on with the number it has (./places.js, `most`). While the switch is off the times go as well, and the connection stays.
  *  - A home from the line whose offer doesn't fit any more goes back to its place in the line, without a price, and is asked again when a spot is there. Only on what was read whole and
  *    lately, and only as many as the calendar takes away. Whoever reserved keeps the visit.
  *  - The connection and its sealed keys are in "ConnectedCalendar", whose it is and the busy hours in "CrewDayCalendar".
@@ -38,11 +40,15 @@ const MINUTE = 60 * 1000;
 const EVERY_MS = 5 * MINUTE;
 const FRESH_MS = 10 * MINUTE;
 const NOW_MS = MINUTE;
+const TELL_MS = 24 * 60 * MINUTE;
 // A Crew Day is at most 30 days ahead, and its rain date or another date after that.
 const AHEAD_DAYS = 62;
 const CONNECT_MS = 10 * MINUTE;
+const GOODBYE_MS = 3000;
+// A connection that is being made was touched this recently.
+const CONNECTING_MS = 2 * 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PRIVACY = 'Pantopus reads only from when to when you are busy. Never what it is, where, or with whom. Nothing is written into your calendar.';
+const PRIVACY = 'Pantopus reads your main calendar, and only from when to when you are busy. Never what it is, where, or with whom. Nothing is written into your calendar.';
 
 const on = () => switches.on('calendar_sync') && teams().on();
 const nowIso = () => new Date().toISOString();
@@ -70,7 +76,8 @@ const stateOf = (row) => (row.link.status !== 'active' ? 'expired' : within(row,
 const spansOf = (row) => row.busy.map(([from, to]) => ({ startMs: Date.parse(from), endMs: Date.parse(to) }));
 
 /** Those that say something about a day: its team's, and those of its people. A day that names no team goes by all of them, as by every other job. */
-function about(day, rows, { people = day.assigned_user_ids, team = day.team_id } = {}) {
+function about(day, all, { people = day.assigned_user_ids, team = day.team_id } = {}) {
+  const rows = all.filter((row) => row.link.status === 'active');
   if (!day.team_id) return rows;
   const ids = teams().idsOf(people);
   return rows.filter((row) => (row.team_id ? row.team_id === team : ids.includes(String(row.link.user_id))));
@@ -83,19 +90,17 @@ async function whose(businessUserId, rows) {
   const [names, { data, error }] = await Promise.all([rows.some((row) => row.team_id) ? teams().names(businessUserId) : new Map(), ids.length ? supabaseAdmin.from('User').select('id, first_name, name').in('id', ids) : { data: [] }]);
   if (error) throw store.unavailable('calendar_names', error);
   const people = new Map(data.map((u) => [String(u.id), (u.first_name || u.name || '').trim()]));
-  return new Map(rows.map((row) => [row.calendar_id, (row.team_id ? names.get(row.team_id) : people.get(String(row.link.user_id))) || 'somebody on your team']));
+  return new Map(rows.map((row) => [row.calendar_id, (row.team_id ? names?.get(row.team_id) : people.get(String(row.link.user_id))) || 'somebody on your team']));
 }
 const liveTeams = async (businessUserId) => [...(await teams().names(businessUserId, { live: true })).keys()];
 const its = (name) => `${name}'s calendar`;
 
 // ── Reading one ────────────────────────────────────────────────
 
-const refused = () => new providers.CalendarError('refused', 'not allowed any more');
 const openKey = (row, field) => {
   try { return tokenCrypto.decrypt(row.link[`${field}_token_enc`], sealFor(row.calendar_id, field)); } catch (err) {
-    // Without this server's own key it may pass; a text that doesn't open never will.
-    if (err.code === 'KEY_MISSING') throw err;
-    throw refused();
+    // That this server can't open it is no word about the person's yes.
+    throw new providers.CalendarError('ours', `a sealed key doesn't open (${err.code || err.message})`);
   }
 };
 const sealed = (id, keys) => ({ access_token_enc: tokenCrypto.encrypt(keys.access, sealFor(id, 'access')), refresh_token_enc: tokenCrypto.encrypt(keys.refresh, sealFor(id, 'refresh')) });
@@ -120,7 +125,7 @@ async function keyFor(row, { renew = false } = {}) {
   }
   const { data, error } = await supabaseAdmin.from(LINKS).update({ ...sealed(row.calendar_id, keys), updated_at: nowIso() }).eq('id', row.calendar_id).eq('updated_at', row.link.updated_at).select('id, updated_at, refresh_token_enc').maybeSingle();
   if (error) throw store.unavailable('calendar_keys', error);
-  if (data) { row.link = { ...row.link, ...data }; await mine(row.calendar_id, { token_expires_at: keys.expiresAt }); }
+  if (data) { row.link = { ...row.link, ...data }; await mine(row.calendar_id, { token_expires_at: keys.expiresAt }, same(row)); }
   return keys.access;
 }
 async function mine(id, fields, also = (q) => q) {
@@ -128,6 +133,9 @@ async function mine(id, fields, also = (q) => q) {
   if (error) throw store.unavailable('calendar_write', error);
   return Boolean(data);
 }
+
+/** Only as long as it is the connection it was: another one, or its end, has another `finished`. */
+const same = (row) => (q) => (row.finished ? q.eq('finished', row.finished) : q.is('finished', null));
 
 /** Whole, in order and each once; cut where the reading begins and ends. */
 function kept(list, from, to) {
@@ -141,18 +149,74 @@ async function read(row, zone) {
   const [began, from, to] = [nowIso(), DateTime.now().setZone(zone).startOf('day').toUTC().toISO(), DateTime.now().plus({ days: AHEAD_DAYS }).toUTC().toISO()];
   try {
     if (!await mine(row.calendar_id, { tried_at: began })) return null;
-    if (row.link.status !== 'active') return row;
+    // Between the two writes of ./finish it has no mark yet.
+    if (row.link.status !== 'active' || !row.finished) return row;
     const times = async (renew) => providers.busy(row.link.provider, await keyFor(row, { renew }), { from, to, zone });
-    const list = await times(false).catch((err) => { if (err.kind !== 'refused') throw err; return times(true); });
-    await mine(row.calendar_id, { busy: kept(list, from, to), read_at: began }, (q) => q.or(`read_at.is.null,read_at.lt.${began}`));
-    await supabaseAdmin.from(LINKS).update({ last_synced_at: began }).eq('id', row.calendar_id);
+    const list = await times(false).catch((err) => { if (err.kind !== 'key') throw err; return times(true); });
+    const written = await mine(row.calendar_id, { busy: kept(list, from, to), read_at: began }, (q) => same(row)(q).or(`read_at.is.null,read_at.lt.${began}`));
+    if (written) await supabaseAdmin.from(LINKS).update({ last_synced_at: began }).eq('id', row.calendar_id).eq('status', 'active');
   } catch (err) {
     if (err.kind === 'refused') {
       // Only the very grant that was refused: another server may have a newer key, or somebody just connected it again.
-      await supabaseAdmin.from(LINKS).update({ status: 'revoked', access_token_enc: null, refresh_token_enc: null, updated_at: nowIso() }).eq('id', row.calendar_id).eq('updated_at', row.link.updated_at);
+      const { error } = await supabaseAdmin.from(LINKS).update({ status: 'revoked', access_token_enc: null, refresh_token_enc: null, updated_at: nowIso() }).eq('id', row.calendar_id).eq('updated_at', row.link.updated_at);
+      if (error) throw store.unavailable('calendar_over', error);
+      await over(await byId(row.calendar_id));
+    } else if (err.kind === 'ours') {
+      logger.error('crewDay.calendar_ours', { calendarId: row.calendar_id, provider: row.link.provider, error: err.message });
+      await require('./notices').calendarKeys(row.link.provider, providers.label(row.link.provider)).catch(() => {});
     } else logger.warn('crewDay.calendar_not_read', { calendarId: row.calendar_id, provider: row.link.provider, error: err.message });
   }
   return byId(row.calendar_id);
+}
+
+/**
+ * The person took Pantopus off over there. Its times go as well, and they hear once that it isn't counted any more. What fails is done by the next run, which finds the mark still there:
+ * it goes last, once the message stands. The message has a key of its own, so two servers write it once. After a day without it nobody tries any more.
+ */
+async function over(row) {
+  if (!row || row.link.status !== 'revoked' || (!row.finished && !row.read_at)) return;
+  await holdDays(row);
+  if (!await mine(row.calendar_id, { busy: [], read_at: null, token_expires_at: null }, same(row))) return;
+  await cleaned(row.business_user_id);
+  const told = await require('./notices').calendarOver(row.business_user_id, String(row.link.user_id), { id: row.calendar_id, mark: row.finished, label: providers.label(row.link.provider) }).catch((err) => { logger.warn('crewDay.calendar_over_untold', { calendarId: row.calendar_id, error: err.message }); return false; });
+  if (!told && Date.now() - Date.parse(row.link.updated_at) < TELL_MS) return;
+  if (!told) logger.error('crewDay.calendar_over_never_told', { calendarId: row.calendar_id });
+  await mine(row.calendar_id, { finished: null }, same(row));
+}
+/** Switched off: nobody asks over there, so nobody would hear that somebody took their yes back. Its times go, its keys stay, and it is read anew once it is switched on. */
+async function rest(row) {
+  if (!row.read_at && !row.busy.length) return;
+  await holdDays(row);
+  await mine(row.calendar_id, { busy: [], read_at: null }, same(row));
+}
+/** Before the times of this calendar go: the open days ahead that it takes places from go on with the number they have. It never keeps a calendar from going. */
+async function holdDays(row) {
+  if (!row.busy.length) return;
+  const ahead = await teams().comingDays(row.business_user_id).catch((err) => { logger.warn('crewDay.calendar_days_not_held', { calendarId: row.calendar_id, error: err.message }); return []; });
+  for (const day of ahead) {
+    /* eslint-disable no-await-in-loop -- a few days */
+    for (let left = 3; left > 0; left -= 1) {
+      try { await require('./places').holdWithout(left === 3 ? day : await store.getDay(day.id), row.calendar_id); break; } catch (err) {
+        if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.calendar_day_not_held', { crewDayId: day.id, error: err.message }); break; }
+      }
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+}
+/** Days from before kept hours, a name and an id of a calendar: they go with it. When that fails, the clock goes through every day again. */
+const cleaned = (businessUserId = null) => require('./places').forget(businessUserId).catch((err) => {
+  logger.warn('crewDay.calendar_days_not_cleaned', { businessUserId, error: err.message });
+  if (businessUserId) Object.assign(cleaning, { owed: true, tries: CLEAN_TRIES });
+  return null;
+});
+// Days from before are looked through once by each server that starts, and again after an ending whose cleaning failed: once a minute, and not for ever.
+const CLEAN_TRIES = 30;
+const cleaning = { looked: false, owed: false, tries: CLEAN_TRIES };
+async function cleanAgain(some) {
+  if (!cleaning.tries || !(cleaning.owed || (some && !cleaning.looked))) return;
+  if (await cleaned() !== null) return void Object.assign(cleaning, { looked: true, owed: false, tries: CLEAN_TRIES });
+  cleaning.tries -= 1;
+  if (!cleaning.tries) logger.error('crewDay.calendar_days_never_cleaned', { tried: CLEAN_TRIES });
 }
 
 /** These rows, read anew where that is longer ago than `ms`. */
@@ -165,8 +229,8 @@ async function lately(businessUserId, rows, ms) {
 // ── What busy hours do ─────────────────────────────────────────
 
 /** Of a business, everything that touches fromMs up to toMs, as jobs for ./days.js: { id, what, startMs, endMs, team_id, team }. */
-async function jobs(businessUserId, fromMs, toMs) {
-  if (!on()) return [];
+async function jobs(businessUserId, fromMs, toMs, { asKept = false } = {}) {
+  if (!on() && !asKept) return [];
   const rows = await rowsOf(businessUserId);
   const names = await whose(businessUserId, rows);
   return rows.flatMap((row) => spansOf(row).filter((span) => touching(span, { startMs: fromMs, endMs: toMs }))
@@ -196,18 +260,18 @@ async function mustRead(day, { people, team, checked = false, userId = null } = 
   if (!on()) return;
   const rows = await lately(day.business_user_id, about(day, await rowsOf(day.business_user_id), { people, team }), NOW_MS);
   const unread = rows.filter((row) => !within(row, NOW_MS + 10 * 1000));
-  const same = LIVE.includes(day.status) ? [] : rows.filter((row) => spansOf(row).some((span) => isItself(day, span)));
-  if (!unread.length && !same.length) return;
+  const exactly = LIVE.includes(day.status) ? [] : rows.filter((row) => spansOf(row).some((span) => isItself(day, span)));
+  if (!unread.length && !exactly.length) return;
   if (checked !== true) {
     const names = await whose(day.business_user_id, rows);
     const said = (list) => { const all = [...new Set(list.map((row) => its(names.get(row.calendar_id))))]; return { text: all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0], many: all.length > 1 }; };
-    const [closed, exact] = [unread, same].map(said);
+    const [closed, exact] = [unread, exactly].map(said);
     const asks = [unread.length ? `We can't read ${closed.text} right now, so we don't know whether that time is free. Look at it, then say that you did.` : null,
-      same.length ? `${exact.text} ${exact.many ? 'are' : 'is'} busy at exactly these hours. Is that this Crew Day? If it's something else, pick another time.` : null].filter(Boolean);
-    const tick = [unread.length ? 'I looked at the calendar myself.' : null, same.length ? 'That busy time is this Crew Day.' : null].filter(Boolean);
-    throw refuse(unread.length ? 'CALENDAR_STALE' : 'CALENDAR_SAME', asks.join(' '), { field: 'calendar_checked', tick_text: tick.join(' '), calendars: lines([...new Set([...unread, ...same])], names) });
+      exactly.length ? `${exact.text} ${exact.many ? 'are' : 'is'} busy at exactly these hours. Is that this Crew Day? If it's something else, pick another time.` : null].filter(Boolean);
+    const tick = [unread.length ? 'I looked at the calendar myself.' : null, exactly.length ? 'That busy time is this Crew Day.' : null].filter(Boolean);
+    throw refuse(unread.length ? 'CALENDAR_STALE' : 'CALENDAR_SAME', asks.join(' '), { field: 'calendar_checked', tick_text: tick.join(' '), calendars: lines([...new Set([...unread, ...exactly])], names) });
   }
-  if (day.id) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'calendar_checked', data: { calendar_ids: unread.map((row) => row.calendar_id), ...(same.length ? { same_hours: same.map((row) => row.calendar_id) } : {}) }, visibleTo: 'operator' });
+  if (day.id) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'calendar_checked', data: { calendars: unread.length, ...(exactly.length ? { same_hours: exactly.length } : {}) }, visibleTo: 'operator' });
 }
 
 /** Refuses when somebody or a team that comes onto this day, or any of it on other `dates`, is busy then. The crew's own other jobs of that day are its own affair. */
@@ -227,6 +291,11 @@ function when({ startMs, endMs }, zone) {
   const [from, to] = [startMs, endMs].map((ms) => DateTime.fromMillis(ms, { zone }));
   const date = (at) => rules.formatDay(at.toISODate(), { long: true });
   return from.hasSame(to, 'day') ? `${date(from)}, ${rules.formatWindow(from.toFormat('HH:mm'), to.toFormat('HH:mm'))}` : `${date(from)}, ${from.toFormat('h:mm a')} to ${date(to)}, ${to.toFormat('h:mm a')}`;
+}
+
+/** This day's calendars, read anew where that wasn't just now. One that can't be read keeps what it said last. */
+async function look(day) {
+  if (on()) await lately(day.business_user_id, about(day, await rowsOf(day.business_user_id)), NOW_MS);
 }
 
 /** Whether what we know of this day's calendars is lately read. Nobody new from the line is asked on less. */
@@ -300,12 +369,20 @@ async function settle(businessUserId) {
 }
 const settled = (businessUserId) => settle(businessUserId).catch((err) => { logger.warn('crewDay.calendar_later', { businessUserId, error: err.message }); return 0; });
 
-/** Once a minute (jobs/crewDayJobs.js): whatever is due is read, by one server each. */
+/** Whoever left the business, and a team that is no more, leave nothing here. */
+async function isOver(row) {
+  if (!(await days().crewAccess(row.business_user_id, row.link.user_id)).hasAccess) return true;
+  if (!row.team_id) return false;
+  const { data, error } = await supabaseAdmin.from('CrewDayTeam').select('archived_at').eq('id', row.team_id).maybeSingle();
+  if (error) throw store.unavailable('calendar_team', error);
+  return !data || Boolean(data.archived_at);
+}
+/** Once a minute (jobs/crewDayJobs.js): whatever is due is read, by one server each. While the switch is off nothing is read, whatever has to go still goes, and so do the times of every calendar (rest). */
 async function run() {
-  if (!on()) return {};
   const due = new Date(Date.now() - EVERY_MS).toISOString();
   // One whose grant was taken back isn't read any more, but it is looked at like the rest: when its person leaves, its hours go too.
   const { data, error } = await supabaseAdmin.from(TABLE).select(SELECT).in('link.status', ['active', 'revoked']).or(`tried_at.is.null,tried_at.lte.${due}`).order('tried_at', { nullsFirst: true }).limit(200);
+  if (error && !on()) return {};
   if (error) throw store.unavailable('calendars_due', error);
   const touched = new Set();
   let done = 0;
@@ -314,17 +391,18 @@ async function run() {
   await lanes(data, quietly(async (row) => {
     if (!await mine(row.calendar_id, { tried_at: nowIso() }, (q) => (row.tried_at ? q.eq('tried_at', row.tried_at) : q.is('tried_at', null)))) return;
     touched.add(row.business_user_id);
-    // Whoever left the business, and a team that is no more, leave nothing here.
-    const [access, names] = await Promise.all([days().crewAccess(row.business_user_id, row.link.user_id), row.team_id ? liveTeams(row.business_user_id) : null]);
-    if (!access.hasAccess || (names && !names.includes(row.team_id))) return void await drop(row);
+    if (await isOver(row)) return void await drop(row);
+    if (row.link.status === 'revoked') return void await over(row);
+    if (!on()) return void await rest(row);
     const now = await read(row, await days().homeZone(row.business_user_id));
     if (now && within(now, EVERY_MS)) done += 1;
   }), { atOnce: 8, ms: 40 * 1000 });
+  await cleanAgain(data.length > 0);
   let back = 0;
-  await lanes([...touched], async (id) => { back += await settled(id); }, { atOnce: 4, ms: 40 * 1000 });
+  if (on()) await lanes([...touched], async (id) => { back += await settled(id); }, { atOnce: 4, ms: 40 * 1000 });
   // Begun and never finished: nothing was read by it.
   await supabaseAdmin.from(LINKS).delete().eq('status', 'disabled').is('refresh_token_enc', null).lt('created_at', new Date(Date.now() - 60 * MINUTE).toISOString()).in('id', await unfinished());
-  return { calendars_read: done, homes_back_in_line: back };
+  return on() ? { calendars_read: done, homes_back_in_line: back } : {};
 }
 async function unfinished() {
   const { data } = await supabaseAdmin.from(TABLE).select('calendar_id, link:calendar_id!inner(status)').eq('link.status', 'disabled').limit(200);
@@ -334,6 +412,7 @@ async function unfinished() {
 // ── What the crew's pages read ─────────────────────────────────
 
 function readText(row) {
+  if (row.link.status !== 'active') return 'Nothing is kept of it';
   if (!row.read_at) return 'Not read yet';
   const minutes = Math.floor((Date.now() - Date.parse(row.read_at)) / MINUTE);
   if (minutes < 1) return 'Read just now';
@@ -347,7 +426,7 @@ function needsOf(day, { rows, names }, visits) {
   const out = [];
   const those = about(day, rows);
   for (const row of those.filter((one) => stateOf(one) !== 'current')) {
-    out.push(`${its(names.get(row.calendar_id))} ${stateOf(row) === 'expired' ? 'has to be connected again' : 'can\'t be read right now'}. What it said last still counts. Look at it yourself for this day.`);
+    out.push(`${its(names.get(row.calendar_id))} can't be read right now. What it said last still counts. Look at it yourself for this day.`);
   }
   const { wanted, room } = day.pilot?.places || {};
   const reserved = visits.filter((b) => require('./moved').holds(b, day)).length;
@@ -372,7 +451,8 @@ const isOpen = (key) => providers.open(key) && tokenCrypto.isConfigured();
 /** What keeps calendars from being connected, whatever the switch says, for staff (./switchNeeds.js). */
 function lacks() {
   const closed = providers.KEYS.filter((key) => !providers.open(key)).map(providers.label);
-  const text = `${closed.join(' and ')} can't be connected yet.`;
+  const names = [...new Set(providers.KEYS.flatMap(providers.lacking))];
+  const text = `${closed.join(' and ')} can't be connected yet: ${names.join(', ')} ${names.length === 1 ? 'isn\'t' : 'aren\'t'} set.`;
   const none = closed.length === providers.KEYS.length;
   return { missing: [...(none ? [text] : []), ...(tokenCrypto.isConfigured() ? [] : ['The key that seals a calendar\'s access is missing (POS_TOKEN_ENCRYPTION_KEY).'])], partly: [...(closed.length && !none ? [text] : []), ...(none ? [] : providers.onlyForTests())] };
 }
@@ -380,7 +460,7 @@ const mustBeOn = () => { if (!on()) throw new CrewDayError(404, 'NOT_FOUND', 'Th
 
 /** GET /business/:id/calendars */
 async function page(businessUserId, userId) {
-  if (!on()) return { on: false };
+  if (!on()) return pageWhileOff(businessUserId, userId);
   const edits = await reader(businessUserId, userId);
   const isMine = (row) => String(row.link.user_id) === String(userId);
   const [all, live] = await Promise.all([rowsOf(businessUserId), teams().names(businessUserId, { live: true })]);
@@ -390,21 +470,46 @@ async function page(businessUserId, userId) {
     const [state, name, label, own] = [stateOf(row), names.get(row.calendar_id), providers.label(row.link.provider), isMine(row)];
     const words = state === 'current' ? { title: 'Up to date', text: 'Its busy times keep new visits away. Visits that are reserved stay.' }
       : state === 'stale' ? { title: 'Can\'t be read right now', text: 'What it said last still counts. Before you open a day we ask you to look at it yourself.' }
-        : { title: `${label} wants to be asked again`, text: own ? 'Connect it again. Until then what it said last still counts.' : 'Only whoever connected it can do that. Until then what it said last still counts.' };
+        : { title: 'Not connected any more', text: `${label} doesn't let Pantopus read it now. Its busy times are deleted, so they keep no visits away. ${own ? 'Connect it again to have them counted.' : 'Only whoever connected it can connect it again.'}` };
     return { id: row.calendar_id, provider: row.link.provider, label, for: { kind: row.team_id ? 'team' : 'person', id: row.team_id || row.link.user_id, name }, mine: own, state, ...words, read_at: row.read_at, read_text: readText(row),
       can: { refresh: state !== 'expired', connect_again: state === 'expired' && own && isOpen(row.link.provider), disconnect: true } };
   };
   return {
     on: true, can_edit: edits, business_id: String(businessUserId),
     providers: providers.KEYS.map((key) => ({ key, label: providers.label(key), open: isOpen(key), text: isOpen(key) ? `Connect ${providers.label(key)}` : `${providers.label(key)} can't be connected yet.` })),
-    calendars: rows.map(told), may_connect: { myself: true, teams: edits ? [...live].map(([id, name]) => ({ id, name })) : [] }, privacy_text: PRIVACY,
+    calendars: rows.map(told), may_connect: { myself: true, teams: edits ? [...live].map(([id, name]) => ({ id, name })) : [] },
+    privacy_text: [PRIVACY, ...staysThere(rows), ...twoAccounts(rows, userId)].join(' '),
   };
 }
+
+/** While the switch is off: whoever connected a calendar sees it and can take it away. Nobody else reads anything here, and nothing can be connected. */
+async function pageWhileOff(businessUserId, userId) {
+  if (!UUID.test(String(businessUserId || ''))) return { on: false };
+  const rows = (await rowsOf(businessUserId).catch(() => [])).filter((row) => String(row.link.user_id) === String(userId));
+  if (!rows.length) return { on: false };
+  const edits = await reader(businessUserId, userId);
+  const { data } = await supabaseAdmin.from('CrewDayTeam').select('id, name').eq('business_user_id', businessUserId);
+  const names = await whose(businessUserId, rows.filter((row) => !row.team_id));
+  return {
+    on: true, can_edit: edits, business_id: String(businessUserId), providers: [],
+    calendars: rows.map((row) => ({ id: row.calendar_id, provider: row.link.provider, label: providers.label(row.link.provider),
+      for: { kind: row.team_id ? 'team' : 'person', id: row.team_id || row.link.user_id, name: (row.team_id ? (data || []).find((team) => team.id === row.team_id)?.name : names.get(row.calendar_id)) || 'your team' },
+      mine: true, state: stateOf(row) === 'current' ? 'stale' : stateOf(row), title: 'Not read now', text: `Calendars are switched off at Pantopus. This one isn't read, and nothing goes by it. ${row.read_at ? 'Disconnect it to delete its busy times and its keys.' : 'Its busy times are deleted. Disconnect it to delete its keys too.'}`,
+      read_at: row.read_at, read_text: row.read_at ? readText(row) : 'Nothing is kept of its times', can: { refresh: false, connect_again: false, disconnect: true } })),
+    may_connect: { myself: false, teams: [] }, privacy_text: [PRIVACY, ...staysThere(rows, false), ...twoAccounts(rows, userId)].join(' '),
+  };
+}
+/** What the person has to do over there themself. */
+const staysThere = (rows, offered = true) => providers.KEYS.filter((key) => !providers.endsThere(key) && ((offered && isOpen(key)) || rows.some((row) => row.link.provider === key)))
+  .map((key) => `${providers.label(key)} keeps Pantopus on its list after you disconnect it here. Take it off in your account there.`);
+/** Which of their accounts a calendar belongs to isn't known here, so the first of two can't be given back (giveBack). */
+const twoAccounts = (rows, userId) => providers.KEYS.filter((key) => providers.endsThere(key) && rows.some((row) => row.link.provider === key && String(row.link.user_id) === String(userId)))
+  .map((key) => `If you connect two ${providers.label(key)} accounts, the one you disconnect first may keep Pantopus on its list. Take it off in that account.`);
 
 // ── Connecting ─────────────────────────────────────────────────
 
 const STATE = 'crew-day-calendar:state';
-const back = () => rules.webUrl('/app/calendars/connected');
+const back = () => (providers.standIn() ? rules.webUrl('/app/calendars/connected') : providers.returnAddress());
 async function mayConnect(businessUserId, userId, whom) {
   const edits = await reader(businessUserId, userId);
   if (whom?.kind === 'person') {
@@ -458,22 +563,36 @@ async function finish(userId, body = {}) {
   if (asked.calendar && (!row || String(row.link.user_id) !== String(userId))) throw gone();
   const id = asked.calendar || asked.id;
   if (!asked.calendar && !await prepare(id, asked, teamId)) return waitFor(id, asked, answer);
+  let given = null;
   try {
+    // One that is connected again says so first, as a new one does by being there (giveBack).
+    if (asked.calendar) await supabaseAdmin.from(LINKS).update({ updated_at: nowIso() }).eq('id', id);
     const keys = await providers.exchange(asked.provider, { code: body.code, verifier: asked.verifier, redirectUri: back() });
+    given = keys.refresh;
+    if (!keys.ticked) throw new providers.CalendarError('not_ticked', 'without the busy times');
     const { data, error } = await supabaseAdmin.from(LINKS).update({ ...sealed(id, keys), status: 'active', updated_at: nowIso() }).eq('id', id).select('id').maybeSingle();
     if (error) throw store.unavailable('calendar_connect', error);
     if (!data || !await mine(id, { finished: asked.id, token_expires_at: keys.expiresAt })) throw gone();
   } catch (err) {
+    // Nothing of it stays here. One that was connected before and is being connected again is over, unless it wasn't touched.
     if (!asked.calendar) await supabaseAdmin.from(LINKS).delete().eq('id', id);
+    else if (given && err.kind !== 'not_ticked') await supabaseAdmin.from(LINKS).update({ status: 'revoked', access_token_enc: null, refresh_token_enc: null, updated_at: nowIso() }).eq('id', id);
+    if (given) await giveBack(asked.provider, given, userId, { except: id });
     if (err.kind === 'refused') {
       // The other tap may have used this code for the calendar that is connected again.
       if (asked.calendar) return waitFor(id, asked, answer);
       throw TOO_LATE();
     }
-    if (err.kind === 'failed') throw new CrewDayError(503, 'UNAVAILABLE', `${providers.label(asked.provider)} didn't answer. Nothing was connected. Begin again in a moment.`);
+    if (err.kind === 'not_ticked') throw refuse('NOT_ALLOWED_THERE', `${providers.label(asked.provider)} says that you didn't allow the busy times. Nothing was connected. Begin again and allow them.`);
+    if (err.kind === 'ours') await require('./notices').calendarKeys(asked.provider, providers.label(asked.provider)).catch(() => {});
+    if (['failed', 'ours'].includes(err.kind)) throw new CrewDayError(503, 'UNAVAILABLE', `${providers.label(asked.provider)} didn't answer. Nothing was connected. Begin again in a moment.`);
     throw err;
   }
-  await read(await byId(id), await days().homeZone(asked.business));
+  // They may have left, or their team ended, while this was under way: whoever cleared their calendars then didn't see this one yet.
+  const now = await byId(id);
+  if (now && await isOver(now)) await drop(now);
+  if (!now || !await byId(id)) throw gone();
+  await read(now, await days().homeZone(asked.business));
   await settled(asked.business);
   return answer();
 }
@@ -513,20 +632,65 @@ async function theirs(businessUserId, userId, id) {
   return (UUID.test(String(id || '')) ? await rowsOf(businessUserId, { id }) : []).filter((row) => edits || String(row.link.user_id) === String(userId));
 }
 
-/** Everything of it goes at once. The other side is told where it has a way; when it doesn't answer, our own keys are gone all the same. */
-async function drop(row) {
-  let key = null;
-  try { key = row.link.refresh_token_enc && openKey(row, 'refresh'); } catch { /* it opens nothing any more */ }
+/** The lasting key of a connection, or null when it opens nothing any more. */
+function lasting(row) {
+  try { return row.link.refresh_token_enc ? openKey(row, 'refresh') : null; } catch { return null; }
+}
+const untold = (provider, message) => logger.warn('crewDay.calendar_not_given_back', { provider, error: message });
+/**
+ * Tells the other side that the permission is over, where it has a way. There it is one permission for all that the person connected with that account, and which account it was isn't
+ * known here: so only once nothing else of theirs is connected there, or just being connected. `except`: the one it is about. `all`: their account here ends. It never throws: our own keys are gone all the same.
+ */
+async function giveBack(provider, key, userId, { all = false, except = null } = {}) {
+  try {
+    if (!providers.endsThere(provider)) return;
+    if (!all) {
+      const others = supabaseAdmin.from(LINKS).select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('provider', provider).or(`status.eq.active,updated_at.gte.${new Date(Date.now() - CONNECTING_MS).toISOString()}`);
+      const { count, error } = await (except ? others.neq('id', except) : others);
+      if (error) return void untold(provider, error.message);
+      if (count) return;
+    }
+    await providers.revoke(provider, key);
+  } catch (err) { untold(provider, err.message); }
+}
+/** Everything of it goes at once, and the other side is told. `wait`: until that has answered. */
+async function drop(row, { wait = true } = {}) {
+  const key = lasting(row);
+  await holdDays(row);
   const { error } = await supabaseAdmin.from(LINKS).delete().eq('id', row.calendar_id);
   if (error) throw store.unavailable('calendar_disconnect', error);
-  if (key) await providers.revoke(row.link.provider, key).catch((err) => logger.warn('crewDay.calendar_not_given_back', { provider: row.link.provider, error: err.message }));
+  await cleaned(row.business_user_id);
+  const told = key ? giveBack(row.link.provider, key, row.link.user_id) : null;
+  if (wait) await told;
 }
-/** DELETE /business/:id/calendars/:calendarId */
+/** Somebody left the business (../businessMembershipService.js), or a team of it ended (./teams.js): what they connected for it goes, whatever the switch says. The clock does what fails. */
+async function left(businessUserId, { userId = null, teamId = null }) {
+  try {
+    const rows = (await rowsOf(businessUserId)).filter((row) => (userId ? String(row.link.user_id) === String(userId) : row.team_id === teamId));
+    for (const row of rows) await drop(row, { wait: false }); // eslint-disable-line no-await-in-loop -- one or two
+    if (rows.length && on()) await settled(businessUserId);
+  } catch (err) { logger.warn('crewDay.calendar_left_later', { businessUserId, error: err.message }); }
+}
+/** DELETE /business/:id/calendars/:calendarId. Also while calendars are switched off: whoever gave access can always take it back. */
 async function disconnect(businessUserId, userId, id) {
-  mustBeOn();
   const [row] = await theirs(businessUserId, userId, id);
-  if (row) { await drop(row); await settled(businessUserId); }
+  if (!row) mustBeOn();
+  if (row) { await drop(row); if (on()) await settled(businessUserId); }
   return page(businessUserId, userId);
 }
+/**
+ * For an account that is being deleted. Its calendars, their keys and busy times go with it in the database. This has to be asked before, while the keys are still there, and answers
+ * what to call once the account is gone: that tells the other side and cleans the days. Neither of the two stops a deletion or holds it up for long. routes/users.js doesn't call it yet.
+ */
+async function goodbye(userId) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select(SELECT).eq('link.user_id', userId).limit(1000).abortSignal(AbortSignal.timeout(GOODBYE_MS)).then((r) => r, (err) => ({ error: err }));
+  if (error) untold(null, error.message);
+  const rows = data || [];
+  const within = (work) => Promise.race([work.catch(() => {}), new Promise((resolve) => { setTimeout(resolve, GOODBYE_MS).unref(); })]);
+  // While its times are still there: what the days ahead take stays as it is.
+  await within((async () => { for (const row of rows) await holdDays(row); })()); // eslint-disable-line no-await-in-loop -- one or two
+  const keys = rows.map((row) => [row.link.provider, lasting(row)]).filter(([, key]) => key);
+  return () => Promise.all([...keys.map(([provider, key]) => giveBack(provider, key, userId, { all: true })), ...[...new Set(rows.map((row) => row.business_user_id))].map((id) => cleaned(id))]);
+}
 
-module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };
+module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, look, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, left, goodbye, rowsOf, spansOf };

@@ -15,6 +15,7 @@ import type {
   CreateBusinessLocationRequest,
   BusinessLocationEnhanced,
   BusinessMailingAddress,
+  ServiceWay,
 } from '@pantopus/types';
 
 // ---- Types ----
@@ -892,6 +893,8 @@ export interface PublicCatalogItem extends CatalogItem {
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+  /** Only where the business chose more than booking: these are shown in place of Book and Ask for a quote. */
+  ways?: ServiceWay[];
   category_name?: string | null;
   /** Three or fewer are left. */
   low_stock?: boolean;
