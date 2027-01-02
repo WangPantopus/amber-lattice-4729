@@ -250,6 +250,7 @@ struct DispatchDetailView: View {
         if let proof = dispatch.completionProof, !proof.isEmpty {
             DispatchProofPanel(proof: proof, isMine: isDoer)
         }
+        DispatchHomeSave(dispatch: dispatch) { await model.load() }
         if dispatch.role == "requester", !DispatchStatusLook.isClosed(dispatch.status ?? "") {
             AskPantopusBox(
                 title: "Ask Pantopus about this request",
