@@ -90,6 +90,11 @@ struct BusinessPaymentDetailSheet: View {
                 viewModel.refundDone = nil
                 onChanged()
             }
+            .onChange(of: viewModel.feeAsked) { _, asked in
+                guard let asked else { return }
+                toast = ToastMessage(text: asked, kind: .success)
+                viewModel.feeAsked = nil
+            }
             .emailFallbackAlert(address: "support@pantopus.com", isPresented: $showsEmailFallback)
     }
 
@@ -116,10 +121,14 @@ struct BusinessPaymentDetailSheet: View {
             }
             .frame(idealHeight: linesHeight > 0 ? linesHeight + Self.barHeight : viewModel.canRefund ? refundHeight : figuresHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-            .keepsTypedWords(!viewModel.partText.isEmpty || !viewModel.note.isEmpty, isBusy: viewModel.isRefunding)
+            .keepsTypedWords(hasTyped, isBusy: viewModel.isRefunding || viewModel.isAskingFee)
             // Done drops a refund being written without asking, so Esc is Done only while nothing was typed in it.
-            .closesOnEscape("Done", enabled: !viewModel.isRefunding && viewModel.partText.isEmpty && viewModel.note.isEmpty) { dismiss() }
+            .closesOnEscape("Done", enabled: !viewModel.isRefunding && !viewModel.isAskingFee && !hasTyped) { dismiss() }
         }
+    }
+
+    private var hasTyped: Bool {
+        !viewModel.partText.isEmpty || !viewModel.note.isEmpty || !viewModel.feeReason.isEmpty
     }
 
     private var title: String {
@@ -194,6 +203,9 @@ struct BusinessPaymentDetailSheet: View {
     @ViewBuilder private func figures(_ payment: BusinessPaymentDetailDTO) -> some View {
         header(payment)
         MoneyLinesCard(lines: payment.lines)
+        if let fee = payment.feeQuestion {
+            FeeQuestionCard(fee: fee, viewModel: viewModel)
+        }
         if let payout = payment.payoutText {
             Text(payout)
                 .font(.system(size: 13))

@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCustomerHistoryRe
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCustomerMetaResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCustomersResponse
+import app.pantopus.android.data.api.models.businesses.BusinessFeeQuestionRequest
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentsResponse
@@ -88,6 +89,17 @@ interface BusinessMoneyApi {
         @Path("businessId") businessId: String,
         @Path("paymentId") paymentId: String,
         @Body request: BusinessRefundRequest,
+    ): BusinessPaymentResponse
+
+    /**
+     * `POST api/businesses/{businessId}/payments/{paymentId}/fee-question` — route `businessMoney.js:878`. "This was already
+     * my customer"; answers `{ payment }`. A second press reads the first question.
+     */
+    @POST("api/businesses/{businessId}/payments/{paymentId}/fee-question")
+    suspend fun askAboutFee(
+        @Path("businessId") businessId: String,
+        @Path("paymentId") paymentId: String,
+        @Body request: BusinessFeeQuestionRequest,
     ): BusinessPaymentResponse
 
     /** `GET api/businesses/{businessId}/statement?month=YYYY-MM` — route `businessMoney.js:903`. 404 while off. */
