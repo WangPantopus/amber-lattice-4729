@@ -790,6 +790,8 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     if (staffPart && (refundedBefore !== null || !request || turnedDown(request))) id = staffPartId(payment.id, refundedBefore ?? 0, records.requests);
     else if (staff && !staffPart) id = staffRestId(payment.id, id, records.requests);
     request = records.requests.find(r => r.id === id);
+    // Kept since before, for one through a dispute that was won: somebody may have given it back at Stripe while it waited, though it was never sent.
+    const waited = Boolean(request);
     if (staffPart && request?.status === 'succeeded' && request.actor_id === actorId && request.requested_amount === amount
       && request.reason === reason && request.description === description) {
       if (refundedBefore === null && Date.now() - Date.parse(request.created_at) > SAME_PRESS_MS) throw await alreadyBack(payment.id, amount);
@@ -867,8 +869,8 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     const sent = (promise) => promise.catch(async (error) => {
       throw await countTry(payment, request, lease, intent, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message })) || error;
     });
-    // Any try but the first: Stripe's whole list once more, right before it is sent. Somebody may have given it back there meanwhile.
-    if (!release && (begunBefore || request.provider_status)) {
+    // Any try but the first, and a first one that waited: Stripe's whole list once more, right before it is sent. Somebody may have given it back there meanwhile.
+    if (!release && (waited || begunBefore || request.provider_status)) {
       try {
         const found = await discover(payment, (await localRecords(payment)).requests);
         if (found.some(r => r.requestId === request.id)) {
