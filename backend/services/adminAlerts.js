@@ -637,7 +637,7 @@ async function notifyRefundNotThrough({ request, payment, tries, refused, why = 
     `Until this is settled, the payment stays on "refund pending"${release ? '.' : ', and whoever sold it is not paid what is left of it.'}`,
     release ? 'Look at the payment at Stripe to see why. If you let the hold go there, Pantopus sees that by itself.'
       : why === 'made_since' ? 'Look at the payment at Stripe. If that refund takes the place of this one, close this one here:'
-        : `Look at the payment at Stripe to see why. If the money is still owed, you can give it back there: Pantopus sees that${why ? '' : ' before its next try'} and sends nothing. Then close this refund here:`,
+        : `Look at the payment at Stripe to see why. If the money is still owed, you can give it back there: Pantopus sees that${why ? '' : ' before its next try'} and sends nothing. Then close this refund here${why ? ', a day after our last try at the earliest (Stripe may still finish it until then)' : ''}:`,
     ...(release ? [] : [page]),
   ];
   const ids = [['Payment at Stripe', payment.stripe_payment_intent_id], ['Payment in Pantopus', payment.id], ['Refund request', request.id]];
