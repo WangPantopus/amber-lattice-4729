@@ -67,7 +67,12 @@ internal fun BusinessResourceSheet(
             modifier = Modifier.fillMaxWidth().testTag("resource.save"),
         )
         draft.one?.let { one ->
-            AboutResource(one, enabled = !draft.saving, onService = { onNavigate(viewModel.serviceRoute(it)) }, onRemove = viewModel::remove)
+            AboutResource(
+                one,
+                enabled = !draft.saving,
+                onService = { onNavigate(viewModel.serviceRoute(it)) },
+                onRemove = viewModel::remove,
+            )
         }
     }
 }

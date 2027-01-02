@@ -175,29 +175,12 @@ private fun ServiceBookingForm(
                 enabled = editable,
             )
             if (ui.team.size > 1) WhoDoesIt(viewModel, ui, editable)
-            ui.needs?.let { needs ->
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                    GroupLabel("What it needs")
-                    ServiceNeedsPicker(
-                        choice = needs,
-                        enabled = editable,
-                        onChange = viewModel::setNeeds,
-                        onOpenResources = { onNavigate(SchedulingRoutes.businessResources(viewModel.businessId)) },
-                    )
-                }
-            }
+            WhatItNeeds(viewModel, ui, editable, onNavigate)
         }
         saved.bookUrl?.takeIf { saved.on && it.isNotBlank() }?.let {
             LinkActions(url = it, onCopied = onCopied, testTagPrefix = "serviceBooking.link")
         }
-        ui.error?.let { error ->
-            if (ui.errorVisits.isEmpty()) {
-                QuoteSheetError(error, "serviceBooking.error")
-            } else {
-                RefusalNote(ResourceRefusal(error, ui.errorVisits)) { onNavigate(businessBooking(it, viewModel.businessId)) }
-            }
-            fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
-        }
+        NotSaved(viewModel, ui, onFix, onNavigate)
         if (saved.canChange) {
             PrimaryButton(
                 title = "Save",
@@ -218,6 +201,42 @@ private fun GroupLabel(text: String) {
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.semantics { heading() },
     )
+}
+
+@Composable
+private fun WhatItNeeds(
+    viewModel: ServiceBookingViewModel,
+    ui: ServiceBookingUi,
+    editable: Boolean,
+    onNavigate: (String) -> Unit,
+) {
+    val needs = ui.needs ?: return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+        GroupLabel("What it needs")
+        ServiceNeedsPicker(
+            choice = needs,
+            enabled = editable,
+            onChange = viewModel::setNeeds,
+            onOpenResources = { onNavigate(SchedulingRoutes.businessResources(viewModel.businessId)) },
+        )
+    }
+}
+
+/** Why it wasn't saved, with the visits in its way or the one thing that mends it. */
+@Composable
+private fun NotSaved(
+    viewModel: ServiceBookingViewModel,
+    ui: ServiceBookingUi,
+    onFix: (String) -> Unit,
+    onNavigate: (String) -> Unit,
+) {
+    val error = ui.error ?: return
+    if (ui.errorVisits.isEmpty()) {
+        QuoteSheetError(error, "serviceBooking.error")
+    } else {
+        RefusalNote(ResourceRefusal(error, ui.errorVisits)) { onNavigate(businessBooking(it, viewModel.businessId)) }
+    }
+    fixWords(ui.errorFix)?.let { FixButton(it) { onFix(ui.errorFix.orEmpty()) } }
 }
 
 /** Why customers can't book this now, with the one thing that mends it. */

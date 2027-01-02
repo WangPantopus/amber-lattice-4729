@@ -174,6 +174,12 @@ fun locationInfoFor(mode: String?): LocationInfo? =
         else -> null
     }
 
+/** What it holds of the business's rooms and equipment: for the business's team, never the customer's own booking. */
+private fun BookingDetailResponse.reservedFor(pillar: SchedulingPillar): LocationInfo? =
+    reservedText
+        ?.takeIf { it.isNotBlank() && participant == null && pillar == SchedulingPillar.Business }
+        ?.let { LocationInfo(PantopusIcon.DoorOpen, it, "Held for this visit") }
+
 /** Build the mapped detail data from the host detail response + resolved owner. */
 fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailData {
     val status = BookingStatus.fromRaw(booking.status)
@@ -212,9 +218,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterPhone = booking.inviteePhone?.trim()?.takeIf { it.isNotEmpty() },
         requesterDial = booking.inviteePhone?.let(::dialable),
         location = placeFor(pillar),
-        reserved =
-            reservedText?.takeIf { it.isNotBlank() && participant == null && pillar == SchedulingPillar.Business }
-                ?.let { LocationInfo(PantopusIcon.DoorOpen, it, "Held for this visit") },
+        reserved = reservedFor(pillar),
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
         assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
