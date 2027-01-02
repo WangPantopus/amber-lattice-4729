@@ -174,6 +174,7 @@ class CrewDayVisitViewModel
             val review = replacement
             val began = cardTerms.reading()
             val refusals = datesRefused
+            val bankWas = bank.approved.value
             val note = notes.of(id)
             // A visit read while the tap was still on its way may be from before it.
             val wasOut = note?.let(notes::isUnderWay) == true
@@ -190,14 +191,12 @@ class CrewDayVisitViewModel
                 if (mayRefresh) {
                     debit.read(payer, result.data)
                     bank.follow(result.data)
+                    bank.plainPayEnds(result.data, bankWas)
                 }
                 val ended = endedByVisit(result.data, note, wasOut)
                 if (refusals == datesRefused && mayRefresh) _termsOld.value = false
                 if (result.data.isPaid) unsay(paid = true)
-                if (unsureLeft && result.data.status == CANCELLED) {
-                    unsureLeft = false
-                    clearProblem()
-                }
+                sayLeft(result.data)
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
@@ -206,13 +205,20 @@ class CrewDayVisitViewModel
             return result
         }
 
-        /** The visit itself says that the payment whose answer got lost came to nothing. */
+        /** Canceled after all: that it couldn't be reached says nothing any more. */
+        private fun sayLeft(now: CrewDayVisitDto) {
+            if (!unsureLeft || now.status != CANCELLED) return
+            unsureLeft = false
+            clearProblem()
+        }
+
+        /** The visit itself says that nothing is open of the payment whose answer got lost. */
         private fun sayNotThrough(
             now: CrewDayVisitDto,
             ended: CrewDayPayNote?,
         ) {
             if (ended?.isPlainPay != true || now.isPaid || now.noPaymentOpen != true) return
-            sayOf(null, NOT_THROUGH + if (now.offersPaying) " You can try again." else "")
+            sayOf(null, NONE_OPEN + if (now.offersPaying) " You can try again." else "")
         }
 
         private fun cardReadDenied(
@@ -397,9 +403,11 @@ class CrewDayVisitViewModel
 
         /** Nobody heard what the bank said. Where the visit, read anew, still asks for that very card and sum, both ways on stand there. */
         private suspend fun lookForBank() {
+            val was = bank.approved.value
             val now = (repository.visit(id) as? NetworkResult.Success)?.data ?: return refresh()
             if (!bank.nothingStands || busy.value != null) return refresh()
             bank.follow(now)
+            bank.plainPayEnds(now, was)
             bank.lookedAt()
             show(now)
             clearProblem()
@@ -501,15 +509,19 @@ class CrewDayVisitViewModel
             if (busy.value != null || _payNote.value != null) return
             clearProblem()
             working(key)
-            goesOut()
+            goesOut(plainPay = tap == CrewDayPayTap.Pay && !numbered)
             viewModelScope.launch {
                 val note = noted(tap, numbered = numbered) ?: return@launch
                 ended(key, note, sending(note) { call(note.tryId) }, notice)
             }
         }
 
+        /** The last of them was a "Pay" without a number. */
+        private var sentPlainPay = false
+
         /** A step goes to the server whose answer may ask the bank. */
-        private fun goesOut() {
+        private fun goesOut(plainPay: Boolean = false) {
+            sentPlainPay = plainPay
             sentAt = departures
             sentBy = notes.person()
         }
@@ -883,7 +895,7 @@ class CrewDayVisitViewModel
             val about = came?.cardTerms?.shown
             val numbers = came?.numbers(CrewDayPayTap.Check) == true
             val note = if (numbers) noted(CrewDayPayTap.Check, about) ?: return else null
-            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who)
+            val ask = CrewDayBankPage.Ask(asked, note, about, came?.approvalTerms(), who, sentPlainPay && note == null)
             // Also one that came back to the front before the answer did: the visit is read anew first.
             if (front && departures == sentAt) return openBank(ask)
             hold(ask)
@@ -893,7 +905,7 @@ class CrewDayVisitViewModel
         private fun openBank(ask: CrewDayBankPage.Ask) {
             // Under way again from here to the bank's answer, so that nothing asks what became of it meanwhile.
             ask.note?.let(notes::leaves)
-            if (!bank.opened(ask.note, ask.about, visit?.cardTerms?.totalCents)) {
+            if (!bank.opened(ask.note, ask.about, visit?.cardTerms?.totalCents, ask.plainPay)) {
                 // Nothing was sent for it yet.
                 ask.note?.let {
                     notes.landed(it)
@@ -1908,7 +1920,7 @@ class CrewDayVisitViewModel
             private const val LOOK_FIRST =
                 "Your visit changed since you pressed, so nothing was sent again. Look at it before you use a card."
 
-            private const val NOT_THROUGH = "That payment didn't go through."
+            private const val NONE_OPEN = "We see no open payment for this visit."
 
             /** The server couldn't say, and wrote nothing down. */
             private const val NOT_NOW = 503

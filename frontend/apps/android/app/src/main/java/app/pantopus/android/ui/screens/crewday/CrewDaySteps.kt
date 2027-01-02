@@ -44,6 +44,10 @@ sealed interface CrewDayUiState<out T> {
 val <T> CrewDayUiState<T>.loaded: T? get() = (this as? CrewDayUiState.Loaded)?.data
 
 private const val SIGNED_OUT = 401
+private const val LAST_REFUSAL = 499
+
+/** Neither a yes nor a no: without signal, or a fault of the server. */
+private val NetworkError.hasNoAnswer: Boolean get() = code.let { it == null || it > LAST_REFUSAL }
 
 /** What was read isn't for this person any more, or not until they sign in again: names, addresses, messages and sums go with such an answer. */
 internal val NetworkError.endsReading: Boolean get() = code == SIGNED_OUT || CrewDayUiState.Error(this).closed
@@ -157,7 +161,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 if (turn > shown && (first || mayRefresh)) put(turn, result.data)
             }
             is NetworkResult.Failure -> {
-                _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
+                _unread.value = result.error.hasNoAnswer
                 val refused = CrewDayUiState.Error(result.error)
                 // Asked before what the page shows now: a later answer has let this person in since.
                 val leaves = result.error.endsReading && (leavesWhenClosed || !refused.closed) && turn > shown

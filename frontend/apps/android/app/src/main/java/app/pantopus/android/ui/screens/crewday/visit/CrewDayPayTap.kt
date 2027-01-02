@@ -95,14 +95,15 @@ private val PAYS = setOf(CrewDayPayTap.Pay, CrewDayPayTap.Card, CrewDayPayTap.Lo
  * Whether this visit, read after the tap in [note] was over on its way, says that nothing of it is left. That a failed payment is asked for again,
  * or that its button is there, never says it: only that no payment is open, or that the bank still waits for the home to approve this very one,
  * or has that yes. Then the same "Pay" finishes it, on a new press: the server looks for the bank's yes before it asks a card.
+ * "Pay" is only there for a failed payment, and the server keeps it failed while a card is asked: any other state is the end of that tap too.
  */
 internal fun CrewDayVisitDto.endsPlain(note: CrewDayPayNote): Boolean {
     val tap = note.tap
     return when {
         note.tryId != null || tap == null -> false
         noPaymentOpen == true -> true
-        status == "payment_failed" -> note.isPlainPay && (paymentNeedsApproval == true || paymentApproved == true) && pay != null
-        else -> !offers(tap)
+        status == PAYMENT_FAILED -> note.isPlainPay && (paymentNeedsApproval == true || paymentApproved == true) && pay != null
+        else -> tap == CrewDayPayTap.Pay || !offers(tap)
     }
 }
 
@@ -121,6 +122,8 @@ private fun CrewDayVisitDto.offers(tap: CrewDayPayTap): Boolean =
 internal val NetworkError.gotNoAnswer: Boolean get() = code.let { it == null || it >= SERVER_FAULT }
 
 internal const val SERVER_FAULT = 500
+
+internal const val PAYMENT_FAILED = "payment_failed"
 
 /** Its hold or payment failed. The quiet "Use another card" beside extra work isn't that. */
 internal val CrewDayVisitDto.waitsForCard: Boolean get() = actions.any { it.key == "fix_card" && it.style == "primary" }

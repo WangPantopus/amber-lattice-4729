@@ -128,6 +128,20 @@ internal class CrewDayBankPage(
         if (_approved.value?.let(now::waitsOn) == false) settled()
     }
 
+    /**
+     * Nobody heard a yes from the bank to a plain "Pay" without a number, and a visit that was asked for after that says that its bank still waits,
+     * or that no payment is open: then "Pay" is the way on, for the same payment. [was]: how it stood when that read began.
+     */
+    fun plainPayEnds(
+        now: CrewDayVisitDto,
+        was: CrewDayApproved?,
+    ) {
+        if (was == null || was.sure || was != _approved.value) return
+        if (kept?.run { plainPay && noteId == null } != true) return
+        val told = now.noPaymentOpen == true || now.paymentNeedsApproval == true
+        if (told && now.status == PAYMENT_FAILED && now.pay != null) settled()
+    }
+
     /** Somebody else is signed in: what the bank said is none of theirs. */
     fun followPerson(person: String?) {
         if (person != null && kept == null) _approved.value = null
@@ -138,12 +152,13 @@ internal class CrewDayBankPage(
         note: CrewDayPayNote?,
         about: String?,
         cents: Int?,
+        plainPay: Boolean,
     ): Boolean {
         settled()
         val who = notes.person() ?: return false
         here = true
         notes.goesToBank(visitId)
-        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open))) return true
+        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open, plainPay))) return true
         closed()
         return false
     }
@@ -168,6 +183,8 @@ internal class CrewDayBankPage(
         val about: String?,
         val terms: List<Any?>?,
         val who: String,
+        /** It came to a plain "Pay", and the server takes no number. */
+        val plainPay: Boolean,
     )
 
     /** Still the current tap, of the same person. A server that takes no number for it writes no note: then no tap at all may stand. */
