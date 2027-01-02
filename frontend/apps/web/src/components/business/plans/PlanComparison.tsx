@@ -150,7 +150,7 @@ export default function PlanComparison({ found, monthText }: { found: Comparison
         </div>
         <p className="mt-3 text-xs leading-5 text-app-text-secondary">
           {found.locations.length + (found.elsewhere ? 1 : 0) + (found.closed ? 1 : 0) > 1 ? `The whole business: ${found.total.kept_text} after refunds and fees, of ${found.total.paid_text} paid. ` : ''}
-          These are payments, not finished jobs: a deposit and its final bill are two for one visit. Sales tax and tips are in these numbers; what the goods cost isn’t taken off. Cash and anything else paid outside Pantopus isn’t in them. A gift card counts when it is bought, not when it is used.
+          These are payments, not finished jobs: a deposit and its final bill are two for one visit. Tips, and the sales tax you send in yourself, are in these numbers; what the goods cost isn’t taken off. Cash and anything else paid outside Pantopus isn’t in them. A gift card counts when it is bought, not when it is used.
         </p>
       </Section>
     </div>

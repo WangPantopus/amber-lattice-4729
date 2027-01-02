@@ -282,6 +282,27 @@ export interface StatementMailSpend {
   reads: number;
 }
 
+/** The month's money at one location; `location_id` null for what names none. Every column adds up to the statement's total. */
+export interface StatementLocation {
+  location_id: string | null;
+  name: string;
+  closed: boolean;
+  sales: number;
+  paid_cents: number;
+  refunded_cents: number;
+  pantopus_fee_cents: number;
+  card_fee_cents: number;
+  /** Sales tax that Pantopus collected and sends in. */
+  tax_held_cents?: number;
+  yours_cents: number;
+  paid_out_cents: number;
+  waiting_cents: number;
+  disputed_held_cents: number;
+  /** What the business recorded itself: in none of the columns above. */
+  recorded_sales: number;
+  recorded_cents: number;
+}
+
 export interface Statement {
   month: string;
   /** Whose clock the month runs on. Absent from older servers. */
@@ -306,10 +327,37 @@ export interface Statement {
   gift_card_orders?: { orders: number; paid_cents: number; tax_cents: number; tips_cents: number };
   /** "Yours" less the month's mail campaigns; may be negative. */
   net_after_marketing_cents?: number;
+  /** Paid to the business directly and recorded by it: no fee, and in none of the totals. Absent with none. */
+  recorded_by_you?: {
+    label: string; sales: number; paid_cents: number; tax_cents: number;
+    list: { order_id: string; on: string; what: string; customer: string; paid_cents: number; tax_cents: number; location?: string }[];
+  };
+  /** Absent for a business that never had a second location. */
+  by_location?: StatementLocation[];
+  /** The month is over and its comparison can be asked for (getClosedMonth). */
+  closed_month_report?: boolean;
+}
+
+/** A month that is over, by product and location. `report` is null when it can't be shown; the server never says why. */
+export interface ClosedMonth {
+  month: string;
+  min_distinct_customers: number;
+  report: {
+    payments: number;
+    after_refunds_and_fees_cents: number;
+    by_location: { name: string; payments: number; after_refunds_and_fees_cents: number;
+      by_product: { label: string; payments: number; after_refunds_and_fees_cents: number }[] }[];
+    visits: number;
+    visits_by_status: { label: string; visits: number }[];
+    confirmed_requests: number;
+  } | null;
 }
 
 export const getStatement = (businessId: string, month?: string) =>
   get<Statement>(`/api/businesses/${businessId}/statement`, month ? { month } : undefined);
+
+export const getClosedMonth = (businessId: string, month: string) =>
+  get<ClosedMonth>(`/api/businesses/${businessId}/statement/comparison`, { month });
 
 /** The statement's CSV address (served with the person's session cookie through the web's /api proxy). */
 export const statementCsvPath = (businessId: string, month: string) =>

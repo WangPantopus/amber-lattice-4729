@@ -11,7 +11,7 @@
 
 const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
-const stripeService = require('../../../stripe/stripeService');
+const taskFee = require('../../taskFee');
 const gigBidList = require('../../gigBidList');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
@@ -79,8 +79,8 @@ async function helperFacts(rule, gig, now, proposal = null) {
   const end = Date.parse(proposal?.window?.end || '');
   const firstRead = Number.isFinite(start) ? Math.min(span.opens, start) : span.opens;
   const lastRead = Number.isFinite(end) ? Math.max(span.closes, end) : span.closes;
-  const [home, booked, feePct, held, busy] = await Promise.all([
-    places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), stripeService.getEffectiveFeeRate(rule.user_id),
+  const [home, booked, rate, held, busy] = await Promise.all([
+    places.homeOf(rule.user_id), places.bookedOf(rule.user_id, { except: gig.id }), taskFee.rateFor({ posterId: gig.user_id, helperId: rule.user_id, gigId: gig.id }),
     places.heldSlots(rule.user_id, { except: gig.id, now }),
     firstRead < lastRead ? providerBusyIntervals(rule.user_id, firstRead - bufferMs, lastRead + bufferMs) : [],
   ]);
@@ -93,7 +93,7 @@ async function helperFacts(rule, gig, now, proposal = null) {
   const trip = { minutes: config.trip_minutes || 0, miles: straight == null ? 0 : Math.ceil(straight * 4) / 2, cents_per_mile: config.cents_per_mile || 0, other_minutes: config.other_minutes || 0 };
   const paidOut = new Map(scope.extrasFor(gig.category).map((item) => [item.key, item.cost]));
   const costsOf = (offer) => offer.extras.filter((item) => paidOut.get(item.key)).reduce((sum, item) => sum + item.amount_cents, 0);
-  const facts = { trip, feePct, costsOf, workMinutes: minutes };
+  const facts = { trip, rate, costsOf, workMinutes: minutes };
   const zone = places.gigZone(gig, config.zone);
   const opens = Date.parse(gig.time_window_start || gig.scheduled_start || '');
   const closes = Date.parse(gig.time_window_end || '');
@@ -120,7 +120,7 @@ async function helperFacts(rule, gig, now, proposal = null) {
   return {
     allows: (terms) => Boolean(terms.window && free(terms.window)) && withinBudget(terms), room,
     pays: (offer, perHour) => { const found = guard.helperSums(offer, facts); return found.net > 0 && takeHome.reaches(found, perHour); },
-    priceFor: (offer, perHour) => takeHome.leastFor(perHour, { workMinutes: offer.duration_minutes || minutes, trip, feePct, costCents: costsOf(offer) }),
+    priceFor: (offer, perHour) => takeHome.leastFor(perHour, { workMinutes: offer.duration_minutes || minutes, trip, rate, costCents: costsOf(offer) }),
   };
 }
 

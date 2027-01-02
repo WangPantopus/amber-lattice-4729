@@ -19,6 +19,7 @@ const optionalAuth = require('../middleware/optionalAuth');
 const logger = require('../utils/logger');
 const s3 = require('../services/s3Service');
 const { getGigOwnerAccess, gigForViewer } = require('../services/gigSides');
+const { minorRefusal } = require('../services/gigEligibility');
 // Letters' enclosures are kept privately (Mail tab, SRV-4).
 const mailEnclosures = require('../services/mailEnclosures');
 const imageResizeService = require('../services/marketplace/imageResizeService');
@@ -1026,6 +1027,8 @@ async function authorizeGigQuestionUpload(req, res, next) {
     if (!canAct && !['open', 'assigned', 'in_progress'].includes(gig.status)) {
       return res.status(409).json({ error: 'This task is closed to new questions' });
     }
+    const young = canAct ? null : await minorRefusal(userId);
+    if (young) return res.status(young.status).json(young.body);
     req._uploadTarget = { gig, isPoster: canAct };
     return next();
   } catch (err) {
