@@ -26,7 +26,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
+const { PAYMENT_STATES, isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const shared = require('../businessMoney/shared');
 const invoicePayments = require('../businessMoney/invoicePayments');
 const guestCheckout = require('../guestCheckout');
@@ -370,7 +370,8 @@ async function settleCard(order) {
         payment = await readPayment(payment.id);
       }
     }
-    if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING) return 'pending';
+    // A hold that is being let go already was never charged: there is nothing to refund, and the sweeper looks again.
+    if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING || isHoldGoingBack(payment)) return 'pending';
     if (payment.payment_status === PAYMENT_STATES.REFUNDED_FULL) return 'refunded';
     if (wasTaken(payment.payment_status)) return await refundAll(order, payment);
     return 'none';
