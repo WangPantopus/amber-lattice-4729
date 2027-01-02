@@ -222,6 +222,9 @@ struct StatementAddsUpSection: View {
             Line(id: "paidOut", label: "Paid out", value: money(totals.paidOutCents)),
             Line(id: "waiting", label: "On its way", value: money(totals.waitingCents))
         ]
+        if let held = totals.taxHeldCents, held > 0 {
+            lines.insert(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"), at: 4)
+        }
         if totals.disputedHeldCents > 0 {
             lines.append(Line(id: "disputed", label: "Held in disputes", value: money(totals.disputedHeldCents)))
         }
