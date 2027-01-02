@@ -4873,6 +4873,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // again once the phone is back online if that read failed.
     LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
     LaunchedEffect(online) { if (online && bizContext != null && switcherState.contextAccessFailed) switcher.loadAccess() }
+    // It may have changed while the app was away: the tabs follow the read.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (bizContext != null) switcher.loadAccess() }
     // That later read brings the tabs up to date; it never opens the business over what the person does by then.
     LaunchedEffect(switcherState.contextAccessFailed) { if (bizContext != null && switcherState.contextAccessFailed) bizReopened = true }
     // No longer on that business's team: back to Personal.
