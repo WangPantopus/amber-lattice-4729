@@ -172,7 +172,16 @@ struct GigNewPriceCard: View {
         let name = ask.requester?.resolvedDisplayName ?? "Your helper"
         let total = viewModel.newTotal(ask)
         return GigNoteCard(title: "\(name) asks for \(total)", text: ask.description ?? "", identifier: "gigDetail.newPrice") {
-            GigNoteButton(title: "Agree to \(total)", identifier: "gigDetail.newPrice.agree") { onAgree(ask) }
+            // A yes that has begun to let the first amount go runs to its end, also where the price can't change any more.
+            if mayKeep, viewModel.keepsPrice {
+                Text("Price changes aren\u{2019}t available for this task. It keeps its agreed price.")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("gigDetail.newPrice.keepsPrice")
+            } else {
+                GigNoteButton(title: "Agree to \(total)", identifier: "gigDetail.newPrice.agree") { onAgree(ask) }
+            }
             if mayKeep {
                 GigNoteButton(title: "Keep \(price)", isQuiet: true, identifier: "gigDetail.newPrice.keep") { onKeep(ask) }
             }

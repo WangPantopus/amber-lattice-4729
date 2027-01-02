@@ -85,6 +85,8 @@ sealed interface GigNewPrice {
         val total: Double,
         val why: String?,
         val releasing: Boolean,
+        /** A visit two people agreed on in private: there is nothing to agree to. A yes that has begun runs to its end. */
+        val keepsPrice: Boolean,
     ) : GigNewPrice
 }
 
@@ -100,8 +102,8 @@ internal fun gigNewPrice(
     if (!mayChange || viewerId == null) return null
     val asks = orders.filter { (it.amountChange ?: 0.0) > 0.0 && it.requestedBy == gig.acceptedBy }
     return when (viewerId) {
-        gig.acceptedBy -> helperNewPrice(price, asks.filter { it.requestedBy == viewerId }, gig.acceptedAt)
-        gig.userId -> posterNewPrice(price, asks, gig.acceptedAt)
+        gig.acceptedBy -> helperNewPrice(price, asks.filter { it.requestedBy == viewerId }, gig)
+        gig.userId -> posterNewPrice(price, asks, gig)
         else -> null
     }
 }
@@ -109,13 +111,14 @@ internal fun gigNewPrice(
 private fun helperNewPrice(
     price: Double,
     asks: List<GigChangeOrderDto>,
-    acceptedAt: String?,
+    gig: GigDto,
 ): GigNewPrice? {
     val waiting = asks.firstOrNull { it.isPending }
     return when {
         waiting != null -> GigNewPrice.Waiting(waiting.id, price + (waiting.amountChange ?: 0.0))
-        asks.isEmpty() -> GigNewPrice.CanAsk
-        asks.first().let { it.status == "rejected" && it.isSince(acceptedAt) } -> GigNewPrice.Kept(price)
+        // A visit two people agreed on in private keeps its price: the server refuses the ask, so it isn't offered.
+        asks.isEmpty() -> GigNewPrice.CanAsk.takeIf { gig.privateVisit != true }
+        asks.first().let { it.status == "rejected" && it.isSince(gig.acceptedAt) } -> GigNewPrice.Kept(price)
         else -> null
     }
 }
@@ -123,9 +126,10 @@ private fun helperNewPrice(
 private fun posterNewPrice(
     price: Double,
     asks: List<GigChangeOrderDto>,
-    acceptedAt: String?,
+    gig: GigDto,
 ): GigNewPrice? {
-    val ask = asks.firstOrNull { it.isPending } ?: asks.firstOrNull { it.status == "approved" && it.isSince(acceptedAt) } ?: return null
+    val agreed = asks.firstOrNull { it.status == "approved" && it.isSince(gig.acceptedAt) }
+    val ask = asks.firstOrNull { it.isPending } ?: agreed ?: return null
     return GigNewPrice.Asked(
         orderId = ask.id,
         name = ask.requester?.resolvedDisplayName() ?: "Your helper",
@@ -133,6 +137,7 @@ private fun posterNewPrice(
         total = price + (ask.amountChange ?: 0.0),
         why = ask.description?.takeIf { it.isNotBlank() },
         releasing = !ask.isPending,
+        keepsPrice = ask.isPending && gig.privateVisit == true,
     )
 }
 

@@ -2386,6 +2386,8 @@ public extension GigDetailViewModel {
             if refreshGig { await refreshSilently() }
             return nil
         } catch {
+            // Answered, taken back or closed meanwhile: show it as it is now.
+            await refreshSilently()
             return (error as? APIError)?.errorDescription ?? failure
         }
     }
