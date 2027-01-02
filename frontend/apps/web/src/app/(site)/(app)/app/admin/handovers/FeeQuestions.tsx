@@ -46,7 +46,7 @@ function OneQuestion({ row, onDone }: { row: Row; onDone: () => void }) {
   return (
     <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-fee" data-state={row.state}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="min-w-0 break-words text-base font-semibold text-app-text">{row.stake?.text ? `${row.stake.text} · ` : ''}“This was already my customer”</h3>
+        <h3 className="min-w-0 break-words text-base font-semibold text-app-text">{row.stake?.text ? `${row.stake.text} · ` : ''}“This was already my customer” <span className="whitespace-nowrap text-sm font-normal text-app-text-secondary">{row.number}</span></h3>
         {row.due_text ? <p className={`text-sm font-semibold ${row.late ? 'text-red-600' : 'text-app-warning'}`}>{row.late ? 'Late: due' : 'Answer by'} {row.due_text}</p> : null}
       </div>
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm text-app-text sm:grid-cols-2">
