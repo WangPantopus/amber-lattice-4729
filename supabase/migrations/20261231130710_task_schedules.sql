@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Four nullable or defaulted columns and four server functions. No schedule exists yet; everything of it stays behind `task_schedules`, off.
+-- Backwards compatible: yes. Five nullable or defaulted columns, new server functions, a trigger that only a request with a schedule reaches, and one rule of guard_planned_gig_hours made milder. No schedule exists yet; everything of it stays behind `task_schedules`, off.
 --
 -- A standing schedule (GigSeries, 20261229400880): two people agreed once to a number of dated visits at one price, and the poster allowed one card for exactly that
 -- sum each time. Five days before a visit this makes the ordinary task of it, with its own payment and NOTHING held: the same row as a later private visit
@@ -27,7 +27,21 @@ ALTER TABLE public."GigSeries"
  -- Numbers that came due and couldn't be booked, and why: {"3": "busy"}. Their dates are in skipped_dates, so they take nobody's time.
  ADD COLUMN not_made jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(not_made) = 'object'),
  -- Who ended it. (When: updated_at, which nothing moves after that.)
- ADD COLUMN ended_by uuid REFERENCES public."User"(id) ON DELETE SET NULL;
+ ADD COLUMN ended_by uuid REFERENCES public."User"(id) ON DELETE SET NULL,
+ -- When both were told that two visits are left.
+ ADD COLUMN two_left_at timestamptz;
+
+-- Whether these two can have a visit at all: gig_request_allowed without the finished task, whose payment can be open for a while. Each of these stays until a person does
+-- something: a block, a payout account that Stripe has turned down for good (one that is only under review isn't asked about here), a business's account, a minor's.
+CREATE FUNCTION public.gig_people_stand(p_poster_id uuid, p_helper_id uuid)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT p_poster_id <> p_helper_id
+  AND public.pulse_users_blocked(p_poster_id, p_helper_id) IS FALSE
+  AND public.helper_cannot_be_paid(p_helper_id) IS FALSE
+  AND (SELECT count(*) FROM public."User" WHERE id IN (p_poster_id, p_helper_id) AND account_type = 'individual') = 2
+  AND (SELECT bool_and(('adult' = ANY(public.hiring_lacks(person.id, '{"enforce": false, "days": 0}'::jsonb))) IS FALSE)
+       FROM unnest(ARRAY[p_poster_id, p_helper_id]) AS person(id))
+$$;
 
 -- Makes the next visit, once. `p_fee`: what Pantopus keeps of this one, worked out by the server for exactly this price (taskFee); null for a free visit. It is what
 -- was agreed or less, as for every task: a helper gets the rate they were shown or today's, whichever is lower.
@@ -35,9 +49,10 @@ ALTER TABLE public."GigSeries"
 --   booked    `visit_id`; `lapsed` when a price change was waiting for an answer: this visit has the old price, and the proposal is over
 --   existing  another round made it
 --   skipped   its date was skipped: the number is used up
---   waiting   not yet, and why: `busy` or the card's own code. Nothing has changed; the next round tries again, until 24 hours before the visit
---   used_up   the number is gone, and why: `busy`, the card's code, or `passed`
---   paused    no visit can be made before somebody does something: `clock`, `source`, `home` (the poster has left it), `scope` or `eligibility`
+--   waiting   not yet, and why: `busy`, `unsettled` or the card's own code. Nothing has changed; the next round tries again, until 24 hours before the visit
+--   used_up   the number is gone, and why: one of those, or `passed`. The next number is tried for itself
+--   paused    what doesn't pass by itself: `clock`, `source` (the finished task is gone, or its money went back), `home` (the poster has left it), `scope`, or `eligibility`
+--             (gig_people_stand)
 --   refused   the fee isn't for this sum, or is more than the helper agreed to. Nothing has changed; the server that asked is wrong
 --   not_due, stale
 CREATE FUNCTION public.book_gig_series_visit(p_series_id uuid, p_index integer, p_terms_version integer, p_fee jsonb DEFAULT NULL)
@@ -46,11 +61,13 @@ DECLARE
  s public."GigSeries"%ROWTYPE; first_visit public."Gig"%ROWTYPE; source public."Gig"%ROWTYPE; people record;
  hours tstzrange; at_time timestamptz; why text; outcome text; visit uuid; paying uuid; amount integer; platform integer; next_date date;
 BEGIN
- SELECT poster_id, helper_id INTO people FROM public."GigSeries" WHERE id = p_series_id;
+ SELECT poster_id, helper_id, hold_payment_method_id AS card INTO people FROM public."GigSeries" WHERE id = p_series_id;
  IF NOT FOUND THEN RETURN '{"outcome": "stale"}'; END IF;
  -- The order that assignment, bookings and blocks keep: the people, then the pair, then the rows.
  PERFORM public.lock_hiring_people(people.poster_id, people.helper_id);
  PERFORM pg_advisory_xact_lock(public.direct_message_block_lock_key(people.poster_id, people.helper_id));
+ -- The card before the schedule: whoever takes a card away locks it first, and then every row that names it.
+ PERFORM 1 FROM public."PaymentMethod" WHERE id = people.card FOR KEY SHARE;
  SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND poster_id = people.poster_id AND helper_id = people.helper_id FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"outcome": "stale"}'; END IF;
  SELECT id INTO visit FROM public."Gig" WHERE series_id = s.id AND series_occurrence_index = p_index;
@@ -72,12 +89,15 @@ BEGIN
    -- A clock change that makes the agreed hour come twice or never.
    WHEN hours IS NULL THEN 'clock'
    WHEN lower(hours) <= at_time THEN 'passed'
-   WHEN source.id IS NULL OR first_visit.id IS NULL OR public.is_paid_task_completion(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'source'
-   WHEN public.gig_request_allowed(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'eligibility'
+   WHEN source.id IS NULL OR first_visit.id IS NULL OR NOT EXISTS (SELECT FROM public."Payment" p WHERE p.id = source.payment_id
+     AND p.payment_status NOT IN ('refunded_full', 'refunded', 'canceled', 'failed') AND p.dispute_status IS DISTINCT FROM 'lost' AND p.refund_reason IS DISTINCT FROM 'fraudulent') THEN 'source'
+   WHEN public.gig_people_stand(s.poster_id, s.helper_id) IS NOT TRUE THEN 'eligibility'
    -- Months may have passed: whoever lives there now gets no visit of somebody who left. (A home that is gone leaves `home` without one.)
    WHEN NOT public.gig_visit_home_stands(s.poster_id, first_visit.origin_home_id) OR (first_visit.origin_mode = 'home' AND first_visit.origin_home_id IS NULL) THEN 'home'
    -- A license or an insurance is asked about before somebody says yes (services/gigEligibility.js), and nobody says yes here.
-   WHEN first_visit.requires_license OR first_visit.requires_insurance OR first_visit.license_type IS NOT NULL THEN 'scope' END;
+   WHEN first_visit.requires_license OR first_visit.requires_insurance OR first_visit.license_type IS NOT NULL THEN 'scope'
+   -- A refund on its way, a dispute that isn't decided or a reported problem: it can be over by the next round.
+   WHEN public.gig_request_allowed(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'unsettled' END;
   IF why IN ('clock', 'source', 'eligibility', 'home', 'scope') THEN
    UPDATE public."GigSeries" SET state = 'paused', pause_reason = why, paused_by = NULL, updated_at = at_time WHERE id = s.id;
    RETURN jsonb_build_object('outcome', 'paused', 'why', why);
@@ -163,6 +183,8 @@ CREATE FUNCTION public.allow_gig_series_card(p_series_id uuid, p_poster_id uuid,
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE s public."GigSeries"%ROWTYPE; wrong text; hours tstzrange;
 BEGIN
+ -- (The card first, as in book_gig_series_visit.)
+ PERFORM 1 FROM public."PaymentMethod" WHERE id = p_card_id FOR KEY SHARE;
  SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND poster_id = p_poster_id AND state <> 'proposed' FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
  IF s.state = 'ended' OR s.next_occurrence_index IS NULL THEN RETURN '{"error": "OVER"}'; END IF;
@@ -207,6 +229,195 @@ RETURNS TABLE(n integer, day date, starts_at timestamptz, ends_at timestamptz) L
  ) v WHERE v.end_date IS NULL OR v.day <= v.end_date ORDER BY v.n
 $$;
 
-REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb) TO service_role;
+-- ── Asking and agreeing ──
+-- A request that repeats is a private request (20261231130560, 20261231130700) for its first visit, and a schedule that stands as `proposed` beside it: nobody's time is
+-- taken by it, no round reads it, and it has no page of its own. It starts in the same moment as the first visit is booked, or never.
+
+-- The schedule with a first visit's start, its length and its price. `p_change`: {"start", "minutes", "price", "for"}; only the price when `for` is 'first', as then the
+-- first visit alone is moved, and the others stay where they were.
+CREATE FUNCTION public.gig_series_with(p_series jsonb, p_change jsonb)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+ SELECT p_series || jsonb_build_object('price', (p_change->>'price')::numeric) || CASE WHEN p_change->>'for' = 'all' THEN jsonb_build_object(
+   'first_date', wall::date, 'local_start', wall::time(0), 'duration_minutes', (p_change->>'minutes')::integer,
+   'day_of_week', CASE WHEN p_series->>'cadence' <> 'monthly' THEN extract(dow FROM wall)::integer END,
+   'day_of_month', CASE WHEN p_series->>'cadence' = 'monthly' THEN extract(day FROM wall)::integer END) ELSE '{}'::jsonb END
+ FROM (SELECT (p_change->>'start')::timestamptz AT TIME ZONE (p_series->>'timezone') AS wall) w
+$$;
+
+-- How the later dates fit the helper's calendar, each `free`, `busy` or `unclear` (gig_request_hours). The first is the request's own. For the helper alone.
+CREATE FUNCTION public.gig_series_times(p_series jsonb, p_gig_id uuid)
+RETURNS TABLE(n integer, fits text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ WITH taken AS MATERIALIZED (
+  SELECT during FROM public.helper_commitments((p_series->>'helper_id')::uuid, p_gig_id, clock_timestamp())
+  UNION ALL SELECT tstzrange(scheduled_start, scheduled_start + estimated_duration * interval '1 hour', '[)') FROM public."Gig"
+   WHERE preferred_helper_id = (p_series->>'helper_id')::uuid AND direct_invite_status = 'holding' AND id IS DISTINCT FROM p_gig_id
+ )
+ SELECT d.n, CASE WHEN EXISTS (SELECT FROM taken t WHERE t.during && tstzrange(d.starts_at, d.ends_at, '[)')) THEN 'busy'
+  WHEN EXISTS (SELECT FROM taken t WHERE t.during IS NULL) THEN 'unclear' ELSE 'free' END
+ FROM public.gig_series_dates(p_series) d WHERE d.n > 1 ORDER BY d.n
+$$;
+
+-- Sends a request and what it repeats, both or neither. `p_plan`: the schedule as its poster was shown it (gig_series_with), worked out by the server.
+CREATE FUNCTION public.send_gig_schedule_request(p_id uuid, p_source_id uuid, p_poster_id uuid, p_terms jsonb, p_plan jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE done jsonb; s public."GigSeries"%ROWTYPE; plan public."GigSeries"%ROWTYPE; r public."Gig"%ROWTYPE;
+BEGIN
+ done := public.send_gig_request(p_id, p_source_id, p_poster_id, p_terms);
+ IF done ? 'error' THEN RETURN done; END IF;
+ plan := jsonb_populate_record(NULL::public."GigSeries", p_plan);
+ IF NOT (done->>'first')::boolean THEN
+  -- The same form once more, or another one under its name: what was sent first stands.
+  SELECT * INTO s FROM public."GigSeries" WHERE id = (done->'request'->>'series_id')::uuid;
+  IF (s.cadence, s.max_occurrences, s.end_date) IS DISTINCT FROM (plan.cadence, plan.max_occurrences, plan.end_date) THEN RETURN jsonb_build_object('error', 'ALREADY_ASKED', 'request', done->'request'); END IF;
+  RETURN done;
+ END IF;
+ INSERT INTO public."GigSeries" (poster_id, helper_id, source_gig_id, service_title, scope, timezone, cadence, first_date, local_start, duration_minutes, day_of_week, day_of_month,
+   max_occurrences, end_date, price, hold_payment_method_id, poster_approved_at)
+  SELECT g.user_id, g.preferred_helper_id, g.direct_invite_source_id, g.title, jsonb_build_object('category', g.category, 'description', g.description), plan.timezone, plan.cadence, plan.first_date,
+   plan.local_start, plan.duration_minutes, plan.day_of_week, plan.day_of_month, plan.max_occurrences, plan.end_date, g.price, g.hold_payment_method_id, g.created_at
+  FROM public."Gig" g WHERE g.id = p_id RETURNING * INTO STRICT s;
+ UPDATE public."Gig" SET series_id = s.id, series_occurrence_index = 1 WHERE id = p_id RETURNING * INTO r;
+ RETURN jsonb_build_object('request', to_jsonb(r), 'first', true);
+END $$;
+
+-- An answer to a request that repeats: answer_gig_request with the two things that only such a one has. A yes names the plan it was read with (`p_plan_version`), so that
+-- nobody says yes to one visit and gets twelve; and it needs every date free, as they stand now. `dates`: the numbers that aren't, for the helper's eyes only.
+CREATE FUNCTION public.answer_gig_schedule_request(p_id uuid, p_actor_id uuid, p_version integer, p_answer text, p_details jsonb, p_plan_version integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE people record; r public."Gig"%ROWTYPE; s public."GigSeries"%ROWTYPE; plan jsonb; helper boolean; done jsonb; taken integer[]; card uuid := (p_details->>'card_id')::uuid;
+BEGIN
+ SELECT user_id AS poster, preferred_helper_id AS asked INTO people FROM public."Gig" WHERE id = p_id AND direct_invite_version > 0;
+ IF people.poster IS NULL OR p_actor_id IS NULL OR (p_actor_id <> people.poster AND p_actor_id IS DISTINCT FROM people.asked) THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
+ helper := p_actor_id IS NOT DISTINCT FROM people.asked;
+ PERFORM public.lock_hiring_people(people.poster, people.asked);
+ IF people.asked IS NOT NULL THEN PERFORM pg_advisory_xact_lock(public.direct_message_block_lock_key(people.poster, people.asked)); END IF;
+ -- (The card first, as in book_gig_series_visit. Then the request, then its schedule, as when the booking starts it.)
+ PERFORM 1 FROM public."PaymentMethod" WHERE id = card AND user_id = people.poster FOR KEY SHARE;
+ SELECT * INTO r FROM public."Gig" WHERE id = p_id FOR UPDATE;
+ SELECT * INTO s FROM public."GigSeries" WHERE id = r.series_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
+ -- Only for whoever's turn it is: everybody else is answered below, and learns nothing of the helper's calendar.
+ IF r.direct_invite_version = p_version AND r.direct_invite_expires_at > clock_timestamp() AND s.state = 'proposed'
+  AND ((p_answer = 'yes' AND r.direct_invite_status = CASE WHEN helper THEN 'pending' ELSE 'countered' END) OR (p_answer = 'pay' AND NOT helper AND r.direct_invite_status = 'unpaid')) THEN
+  plan := to_jsonb(s);
+  IF r.direct_invite_counter IS NOT NULL AND NOT r.direct_invite_counter ? 'taken_back' THEN
+   plan := public.gig_series_with(plan, r.direct_invite_counter) || jsonb_build_object('terms_version', s.terms_version + 1);
+  END IF;
+  IF p_answer = 'yes' AND p_plan_version IS DISTINCT FROM (plan->>'terms_version')::integer THEN RETURN jsonb_build_object('error', 'PLAN_CHANGED', 'request', to_jsonb(r)); END IF;
+  SELECT array_agg(t.n ORDER BY t.n) INTO taken FROM public.gig_series_times(plan, r.id) t WHERE t.fits = 'busy';
+  IF taken IS NOT NULL THEN RETURN jsonb_build_object('error', 'BUSY', 'request', to_jsonb(r), 'dates', to_jsonb(taken)); END IF;
+ END IF;
+ done := public.answer_gig_request(p_id, p_actor_id, p_version, p_answer, p_details);
+ IF done ? 'error' OR NOT (done->>'first')::boolean THEN RETURN done; END IF;
+ IF p_answer = 'suggest' THEN
+  UPDATE public."Gig" SET direct_invite_counter = direct_invite_counter || jsonb_build_object('for', CASE WHEN p_details->>'for' = 'all' THEN 'all' ELSE 'first' END) WHERE id = p_id RETURNING * INTO r;
+  RETURN done || jsonb_build_object('request', to_jsonb(r));
+ ELSIF card IS NOT NULL AND NOT helper AND p_answer IN ('yes', 'pay') THEN
+  -- The card they chose now is the one for every visit.
+  UPDATE public."GigSeries" SET hold_payment_method_id = card, updated_at = clock_timestamp() WHERE id = s.id AND state = 'proposed' AND hold_payment_method_id IS DISTINCT FROM card;
+ END IF;
+ RETURN done;
+END $$;
+
+-- The first visit is booked: the schedule starts, in the same moment and on exactly what the two agreed to. Whichever way it was booked: with its money held
+-- (finalize_paid_gig_acceptance), for a later day with nothing held, or for nothing (answer_gig_request). The card and the sum are those the poster allowed in the request, and what Pantopus
+-- keeps is what this first payment says, so nothing of it is worked out a second time. If one of the dates is taken by now (guard_planned_gig_hours), the visit isn't booked either.
+CREATE FUNCTION public.start_gig_series() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE s public."GigSeries"%ROWTYPE; p public."Payment"%ROWTYPE; at_time timestamptz := clock_timestamp(); changed boolean;
+BEGIN
+ SELECT * INTO s FROM public."GigSeries" WHERE id = NEW.series_id AND poster_id = NEW.user_id AND helper_id = NEW.accepted_by AND state = 'proposed' FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ changed := NEW.direct_invite_counter IS NOT NULL AND NOT NEW.direct_invite_counter ? 'taken_back';
+ IF changed THEN
+  s := jsonb_populate_record(s, public.gig_series_with(to_jsonb(s), NEW.direct_invite_counter));
+  s.terms_version := s.terms_version + 1;
+ END IF;
+ IF s.price IS DISTINCT FROM NEW.price THEN RAISE EXCEPTION 'The schedule and its first visit differ' USING ERRCODE = '23514'; END IF;
+ IF NEW.price > 0 THEN SELECT * INTO STRICT p FROM public."Payment" WHERE id = NEW.payment_id; END IF;
+ UPDATE public."GigSeries" SET state = 'active', terms_version = s.terms_version, price = s.price, first_date = s.first_date, local_start = s.local_start, duration_minutes = s.duration_minutes,
+  day_of_week = s.day_of_week, day_of_month = s.day_of_month, next_occurrence_index = 2, next_occurrence_date = public.gig_series_date(s, 2),
+  poster_approved_at = CASE WHEN changed THEN at_time ELSE coalesce(s.poster_approved_at, at_time) END, helper_approved_at = at_time, updated_at = at_time,
+  hold_payment_method_id = CASE WHEN NEW.price > 0 THEN NEW.hold_payment_method_id END,
+  permission = CASE WHEN NEW.price > 0 THEN jsonb_set(NEW.direct_invite_details->'permission', '{version}', to_jsonb(s.terms_version)) END,
+  fee = CASE WHEN NEW.price > 0 THEN jsonb_build_object('amount', p.amount_total, 'platform', p.amount_platform_fee, 'basis', p.fee_basis, 'version', p.metadata->'task_fee_version', 'rate', NEW.direct_invite_details->'fee') END
+  WHERE id = s.id;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER start_gig_series AFTER UPDATE ON public."Gig" FOR EACH ROW
+ WHEN (NEW.series_id IS NOT NULL AND NEW.series_occurrence_index = 1 AND NEW.direct_invite_status = 'accepted' AND OLD.direct_invite_status IS DISTINCT FROM 'accepted') EXECUTE FUNCTION public.start_gig_series();
+
+-- As it was (20261231130270), but for one thing: what has no clear time in the helper's calendar doesn't stand in the way, as when a single request is answered
+-- (gig_request_hours) and when a visit is made. A private block that repeats has none, so nobody with one could ever have agreed to a schedule. The helper reads `unclear` before their yes.
+CREATE OR REPLACE FUNCTION public.guard_planned_gig_hours() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  IF NEW.state <> 'active' THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND OLD.state = 'active'
+     AND (OLD.id, OLD.helper_id, OLD.timezone, OLD.first_date, OLD.local_start, OLD.duration_minutes,
+          OLD.cadence, OLD.max_occurrences, OLD.end_date)
+         IS NOT DISTINCT FROM
+         (NEW.id, NEW.helper_id, NEW.timezone, NEW.first_date, NEW.local_start, NEW.duration_minutes,
+          NEW.cadence, NEW.max_occurrences, NEW.end_date)
+     AND NEW.skipped_dates @> OLD.skipped_dates THEN
+    -- Keeping or releasing time cannot consume a new interval.
+    RETURN NEW;
+  END IF;
+
+  IF NOT EXISTS (SELECT FROM pg_timezone_names WHERE name = NEW.timezone)
+     OR array_position(NEW.skipped_dates, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'Review the dates for this schedule' USING ERRCODE = '23514';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('booking-host:' || NEW.helper_id::text, 0));
+
+  IF EXISTS (
+    WITH proposed AS MATERIALIZED (
+      SELECT * FROM public.planned_gig_hours(NEW)
+    ), busy AS (
+      SELECT c.during FROM public.helper_commitments(NEW.helper_id, NULL, clock_timestamp()) c
+        WHERE c.kind <> 'planned'
+      UNION ALL
+      SELECT p.during FROM public."GigSeries" s
+        CROSS JOIN LATERAL public.planned_gig_hours(s) p
+        WHERE s.helper_id = NEW.helper_id AND s.state = 'active' AND s.id <> NEW.id
+    )
+    SELECT FROM proposed p
+      WHERE p.during IS NULL OR EXISTS (
+        SELECT FROM proposed q WHERE q.visit_number < p.visit_number AND q.during && p.during
+      ) OR EXISTS (
+        SELECT FROM busy b WHERE b.during && p.during
+      )
+  ) THEN
+    RAISE EXCEPTION 'A scheduled visit is unavailable' USING ERRCODE = '23P01';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- ── The last visits ──
+-- Schedules with two visits left to come, which both read once. Not of one that had only two from the start: they have just agreed to those.
+CREATE FUNCTION public.gig_series_two_left(p_limit integer DEFAULT 100)
+RETURNS SETOF public."GigSeries" LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT s.* FROM public."GigSeries" s CROSS JOIN LATERAL (SELECT count(*) AS dates, max(d.day) AS last_day FROM public.gig_series_dates(to_jsonb(s)) d) t
+ WHERE s.state = 'active' AND s.two_left_at IS NULL AND (s.next_occurrence_index IS NULL OR s.next_occurrence_index >= t.dates - 1) AND t.dates > 2
+  AND 2 = (SELECT count(*) FROM public.planned_gig_hours(s)) + (SELECT count(*) FROM public."Gig" g WHERE g.series_id = s.id AND g.status = 'assigned' AND g.started_at IS NULL)
+ ORDER BY t.last_day LIMIT p_limit
+$$;
+
+-- Ends what is over by itself: every date has passed and no visit of it is still to come or going on. Nobody ended it, so `ended_by` stays empty.
+CREATE FUNCTION public.finish_gig_series(p_limit integer DEFAULT 100)
+RETURNS SETOF public."GigSeries" LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+ WITH over AS MATERIALIZED (
+  SELECT s.id FROM public."GigSeries" s
+  WHERE s.state IN ('active', 'paused') AND (s.state = 'paused' OR s.next_occurrence_index IS NULL)
+   AND (SELECT max(d.ends_at) FROM public.gig_series_dates(to_jsonb(s)) d) <= clock_timestamp()
+   AND NOT EXISTS (SELECT FROM public."Gig" g WHERE g.series_id = s.id AND (g.status = 'in_progress' OR (g.status = 'assigned' AND g.scheduled_start + g.estimated_duration * interval '1 hour' > clock_timestamp())))
+  LIMIT p_limit FOR UPDATE OF s SKIP LOCKED
+ )
+ UPDATE public."GigSeries" s SET state = 'ended', pending_change = NULL, updated_at = clock_timestamp() FROM over WHERE s.id = over.id RETURNING s.*
+$$;
+
+REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb),
+ public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.gig_series_two_left(integer), public.finish_gig_series(integer), public.start_gig_series(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb),
+ public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.gig_series_two_left(integer), public.finish_gig_series(integer) TO service_role;
 COMMIT;
