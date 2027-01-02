@@ -183,22 +183,12 @@ public enum SchedulingPublicEndpoints {
         )
     }
 
-    /// `POST /api/public/booking/:token/accept-reschedule` — accept a
-    /// host-proposed reschedule.
-    public static func acceptReschedule(token: String) -> Endpoint {
+    /// `POST /api/public/booking/:token/new-time` — yes or no to the time the business suggested.
+    public static func answerNewTime(token: String, body: BookingNewTimeBody) -> Endpoint {
         Endpoint(
             method: .post,
-            path: "/api/public/booking/\(Endpoint.pathSegment(token))/accept-reschedule",
-            authenticated: false
-        )
-    }
-
-    /// `POST /api/public/booking/:token/decline-reschedule` — decline a
-    /// host-proposed reschedule.
-    public static func declineReschedule(token: String) -> Endpoint {
-        Endpoint(
-            method: .post,
-            path: "/api/public/booking/\(Endpoint.pathSegment(token))/decline-reschedule",
+            path: "/api/public/booking/\(Endpoint.pathSegment(token))/new-time",
+            body: body,
             authenticated: false
         )
     }

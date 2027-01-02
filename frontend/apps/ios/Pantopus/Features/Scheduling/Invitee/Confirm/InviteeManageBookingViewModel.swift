@@ -48,6 +48,8 @@ final class InviteeManageBookingViewModel {
     var quoteJobRefusal: QuoteJobRefusal?
     /// The card went through and the server hasn't heard yet: Pay is "Check again", which only asks.
     var checksAgain = false
+    /// A time the business suggested (`InviteeManageBookingViewModel+NewTime.swift`).
+    let newTime = LinkNewTime()
 
     // Local sheets
     var showCancelSheet = false
@@ -55,6 +57,8 @@ final class InviteeManageBookingViewModel {
 
     private var didLoad = false
     private var readAt = Date()
+    /// The newest read or answer wins: a read that was on its way when a new time was answered would bring the old one back.
+    private var newest = 0
 
     init(
         token: String,
@@ -286,32 +290,45 @@ final class InviteeManageBookingViewModel {
         await fetch()
     }
 
-    /// Reads it again, keeping what is on screen meanwhile.
-    func reread() async {
+    /// Reads it again, keeping what is on screen meanwhile; false: it couldn't be read.
+    @discardableResult
+    func reread() async -> Bool {
         await fetch(quietly: true)
     }
 
+    /// The booking as the answer to a suggested time says it stands, also when the page can't be read again.
+    func show(_ now: LinkNewTimeResponse.Booking) {
+        newest += 1
+        response?.booking.take(now)
+    }
+
     /// `quietly` keeps what is on screen while it reads, and when it can't.
-    private func fetch(quietly: Bool = false) async {
+    @discardableResult
+    private func fetch(quietly: Bool = false) async -> Bool {
+        newest += 1
+        let mine = newest
         if !quietly { state = .loading }
         do {
             let response: ManageBookingResponse = try await client.request(
                 SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
+            guard mine == newest || state != .loaded else { return true }
             self.response = response
             readAt = Date()
             forgetPayingIfPaid()
             state = .loaded
+            return true
         } catch let error as SchedulingError {
-            guard !quietly else { return }
+            guard !quietly else { return false }
             switch error {
             case .notFound: state = .expired
             default: state = .error(message: error.userMessage ?? "We couldn't load your booking.")
             }
         } catch {
-            guard !quietly else { return }
+            guard !quietly else { return false }
             state = .error(message: "We couldn't load your booking.")
         }
+        return false
     }
 
     // MARK: - Actions
