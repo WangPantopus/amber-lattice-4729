@@ -461,14 +461,14 @@ async function forBusiness(businessUserId, userId = null) {
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 
 // Where an extra a home took stands, in words for its crew.
-const EXTRA_STATES = { held: 'Approved, card hold placed', saved: 'Approved, not charged yet', charged: 'Charged', released: 'Not charged' };
-/** The extra work a home approved, in the order it did: every one, also those paid or on a visit that ended. No amounts without the right to see money. */
+const EXTRA_STATES = { saved: 'Approved, not charged yet', charged: 'Charged', released: 'Not charged' };
+/** The extra work a home approved, in the order it did: every one, also those paid or on a visit that ended. Whether a card holds it is the home's affair. No amounts without the right to see money. */
 function extrasOf(booking, seesMoney) {
   const holds = new Map(rules.extraHolds(booking).map((hold) => [hold.id, hold]));
   const whole = SETTLED.includes(booking.status) ? 'charged' : rules.ENDED.includes(booking.status) || rules.doneFree(booking) ? 'released' : null;
   return (booking.line_items || []).filter((item) => item.kind === 'extra').map((item) => {
     const hold = holds.get(item.id);
-    const state = hold?.paid ? 'charged' : whole || ((hold ? Date.parse(hold.expires_at) > Date.now() : again.held(booking)) ? 'held' : 'saved');
+    const state = hold?.paid ? 'charged' : whole || 'saved';
     return { id: item.id || null, label: (seesMoney ? item.label : rules.withoutAmounts(item.label)) || 'Extra work', state, state_text: EXTRA_STATES[state], amount_cents: seesMoney ? item.price_cents ?? null : null };
   });
 }
@@ -527,13 +527,13 @@ const GROUPS = [['needs_reply', 'Needs a reply'], ['waiting', 'Waiting for resid
 
 /** What nobody has booked of a day's own date, in minutes: { free, longest }. Zero when the crew never said how long a home takes. */
 function freeOn(day, rows) {
-  const route = rows.filter((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at && b.hold_state !== 'failed' && !rules.offRoute(b)).sort(byRoute);
+  const route = rows.filter((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at && rules.stillServed(b)).sort(byRoute);
   const { time, longest } = dayTime.routeTime(day.service_date, route, day, { taking: true, places: 1 });
   return { free: time?.free_minutes || 0, longest: longest || 0 };
 }
 /**
  * The route on one date: the stops that stand, in order. Whoever plans the day also reads which homes aren't on it yet (`not_on_route`), and never why. `off_route` has the
- * same homes, as neutral. Apps from before 8751 and 8706 put their own words about a card over it; it stays filled all the same, so that no home vanishes there. How many cards hold is left out beside such a home: it would say what is missing.
+ * same homes, as neutral. Apps from before 8751 and 8706 put their own words about a card over it; it stays filled all the same, so that no home vanishes there. How many cards hold is left out beside such a home, and from when work began or stopped somewhere: it would say what is missing.
  */
 async function routeOn(date, rows, homeOf, day, { joining = null, canEdit = false } = {}) {
   const here = rows.filter((b) => b.service_date === date && (rules.ON_ROUTE.includes(b.status) || rules.workDone(b)) && !b.missed_at).sort(byRoute);
@@ -541,7 +541,7 @@ async function routeOn(date, rows, homeOf, day, { joining = null, canEdit = fals
   const off = canEdit ? here.filter(rules.offRoute).map((b) => homeOf.get(b.id)) : [];
   // The next one still to do stands for the route: what is left of it is counted the same way on that stop.
   const next = active.find((b) => rules.ON_ROUTE.includes(b.status) && !rules.stopped(b));
-  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: canEdit && !here.some((b) => rules.notHeld(b) || rules.offRoute(b)) ? here : null });
+  const { time, homes } = dayTime.routeTime(date, active, day, { joining, taking: bookings.isTaking(day), none: standingForNew(day, rows).key === 'closed', places: lengths.leftOn(day, rows) ?? require('./places').leftOf(day, committedIn(rows, day)), shortText: next ? await extras.shortText(next, day) : null, cardsOf: canEdit && here.length && !here.some((b) => rules.notHeld(b) || rules.offRoute(b) || b.started_at || rules.stopped(b)) ? here : null });
   return { date, date_text: rules.formatDay(date, { long: true }), time, stops: active.map((b) => ({ ...homeOf.get(b.id), minutes: null, about_text: null, ...homes.get(b.id) })), off_route: off, not_on_route: off, not_on_route_text: off.length ? 'Not on the route yet' : null,
     done: active.filter((b) => rules.workDone(b)).length, total: active.length };
 }
@@ -606,7 +606,7 @@ async function crewDay(dayId, userId) {
       move: reader.canEdit && Boolean(day.confirmed_at) && (!pilot.binds(day) || Boolean(day.pilot?.rain_date)) && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at), message_all: reader.canEdit && rows.some((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status)),
       cancel: reader.canEdit && !off && Boolean(words.callOff(day, rows)), repeat: reader.canEdit && ['done', 'cancelled', 'open', 'in_progress'].includes(day.status), share: ['open'].includes(day.status) && !off },
     could_go: await anotherDay.couldGo({ day, rows }).catch((err) => { logger.warn('crewDay.other_days_unread', { crewDayId: day.id, error: err.message }); return null; }),
-    cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: { ...pilot.view(day.business_user_id, day), ...(reader.canEdit && !['done', 'cancelled'].includes(day.status) ? { weeks_taken: await weeksTaken(day.business_user_id, day.id), next_route: ['draft', 'declined'].includes(day.status) ? await nextRoute(day.business_user_id) : null } : {}) }, address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
+    cancel_text: words.callOff(day, rows), paid_routes: paid, pilot: { ...pilot.view(day.business_user_id, day), ...(reader.canEdit && !['done', 'cancelled'].includes(day.status) ? { weeks_taken: await weeksTaken(day.business_user_id, day.id), next_route: ['draft', 'declined'].includes(day.status) ? await nextRoute(day.business_user_id) : null } : {}) }, address_note_text: reader.canEdit || reader.onRoute ? people.NOTE : null, running_late: reader.canEdit || reader.onRoute ? late.preview(day, rows, { planner: reader.canEdit }) : null, rain_check: reader.canEdit ? await rainCheck(day) : null,
     ...(teams.on() ? { team: await teams.view(day, { canEdit: reader.canEdit }) } : {}),
     // What a home reads of it now, for the crew's preview.
     public_standing: day.status === 'open' ? standingForNew(day, rows) : null,

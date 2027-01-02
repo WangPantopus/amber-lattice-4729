@@ -1929,10 +1929,20 @@ class StripeService {
     }
     if (payment.payment_status !== PAYMENT_STATES.CAPTURED_HOLD) {
       const now = new Date();
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.CAPTURED_HOLD, {
+      // Only a payment that still waits for its charge becomes "paid, waiting". A capture that comes second may find that the first
+      // one was recorded, and that the card's bank disputes it since: it changes nothing, and the dispute keeps the payment.
+      const { data: recorded, error } = await supabaseAdmin.from('Payment').update({
+        payment_status: PAYMENT_STATES.CAPTURED_HOLD, updated_at: now.toISOString(),
         captured_at: now.toISOString(), cooling_off_ends_at: new Date(now.getTime() + COOLING_OFF_MS).toISOString(),
         stripe_charge_id: chargeId, payment_succeeded_at: now.toISOString(),
-      });
+      }).eq('id', payment.id).in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).select('id').maybeSingle();
+      if (error) throw Object.assign(new Error('Capture is awaiting local confirmation. Please retry.'), { statusCode: 503 });
+      if (!recorded) {
+        const standing = await this._readPayment(payment.id);
+        if (!standing.captured_at) throw conflict(`Captured charge needs reconciliation: payment is in ${standing.payment_status} state`);
+        return { success: true, alreadyCaptured: true, chargeId };
+      }
+      logger.info('Payment status transitioned', { paymentId: payment.id, from: payment.payment_status, to: PAYMENT_STATES.CAPTURED_HOLD });
     }
     return { success: true, chargeId };
   }
