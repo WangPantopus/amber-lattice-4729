@@ -264,7 +264,7 @@ async function page() {
   const money = await require('./paidRoutes').standing().catch(() => null);
   const room = roomNext(where, list, money);
   const needs = [...where.needs, ...(room?.text ? [room.text] : [])];
-  const text = needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.`;
+  const text = needs.length ? null : `The next route is number ${where.number}: ${where.trial === 'routes' ? 'a day like the ones before' : where.trial === 'trial_a' ? 'Trial A, two guaranteed visits and no paid extra work' : 'Trial B, three homes that all have to come'}. It opens only while all three gates are open.${where.trial === 'trial_a' ? '' : ' Opening keeps no room. Prices that need a look aren\'t counted then, so a day with one can still run out of room before its minimum.'}`;
   return { allowed: STAGES[allowed() - 1] || null, next: { number: where.number, trial: where.trial, needs, text, same_crew: Boolean(where.crew) }, attempts: where.attempts, required: binds(),
     routes: list.filter((route) => route.state !== 'dead').map((route) => ({ number: route.number, trial: route.trial, crew_day_id: route.day.id, title: route.day.title, date_text: rules.formatDay(route.day.service_date), state: route.state === 'opening' ? 'active' : route.state, ran: route.ran, why: whyNotRun(route),
       homes_paid: paidHomes(route), reconciled: notes.some((note) => note.key === 'reconciled' && String(note.crew_day_id) === String(route.day.id)), waits_for: route.state === 'over' ? unsettled(route) : null })),

@@ -248,7 +248,8 @@ async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = 
 
 /**
  * What a day needs room for before it is promised to anybody: { cents, charges }, its least number of homes at its dearest price, tax or its estimate included. A day that
- * comes in any case needs one. An option that gets its own price after a look has none yet, and that home asks for its own room then. Where no option has a price that can
+ * comes in any case needs one. An option that gets its own price after a look has none yet, and that home asks for its own room then: a day with one can
+ * still fill up before its minimum, as it can when something else is reserved first. Where no option has a price that can
  * be read there is no sum, and nothing that is unknown fits.
  */
 function leastOf({ commitment: kind, min_homes: least, price_options: options }) {
