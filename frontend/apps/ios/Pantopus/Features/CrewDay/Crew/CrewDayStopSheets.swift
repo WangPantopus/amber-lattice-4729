@@ -23,7 +23,9 @@ struct CrewDayStopReportSheet: View {
         before = page.home.stop?.report
         _done = State(initialValue: Set(before?.done ?? []))
         _note = State(initialValue: before?.note ?? "")
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8, kept: before?.photos ?? []))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8, kept: before?.photos ?? []) {
+            await model.heardNo($0)
+        })
     }
 
     private var lines: [String] {

@@ -632,6 +632,11 @@ export interface TakenCareRow {
   home_line?: string;
   /** Something that repeats: "Every week, until Mar 18". */
   often?: string | null;
+  /** "Checked at 7:00 PM." or "We couldn’t check at 7:00 PM. We’ll try again.", on a row that is on and that Pantopus looks at by itself. */
+  check_line?: string | null;
+  /** The last look that went well, and a later one that didn't. */
+  checked_at?: string | null;
+  check_failed_at?: string | null;
 }
 
 export interface TakenCareReceipt {

@@ -211,7 +211,8 @@ class MarketplaceViewModel
                 if (area == null) {
                     finishFirstPage()
                     hasMore = false
-                    _state.value = MarketplaceUiState.Error("Choose an area or turn on location to browse nearby listings.")
+                    _state.value =
+                        MarketplaceUiState.Error("Choose an area or turn on location to browse nearby listings.", needsLocation = true)
                     return@launch
                 }
                 val center = UserCoordinate(area.latitude, area.longitude, 0.0)

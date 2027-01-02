@@ -1,3 +1,5 @@
+import type { chatItems } from '@pantopus/api';
+
 /** What is being shared, over whatever screen it was shared from. One dialog for the whole app (`SendInChat`). */
 export interface SharedThing {
   /** What it is to a chat (backend/services/chatItems/kinds.js). */
@@ -8,6 +10,8 @@ export interface SharedThing {
   url?: string;
   /** Words for another app, beside the link. */
   text?: string;
+  /** The finished job this is shared from, as on a receipt: only for "Say that they did a job for me". Never sent on or shown. */
+  job?: chatItems.RecommendJob;
   /** Asked before the link leaves Pantopus: throws or answers false when it may not. */
   mayLink?: () => Promise<boolean>;
   /** After it was sent, copied or handed to another app: the screen counts a share here. */
