@@ -311,7 +311,6 @@ async function tell(gig, side, event) {
 async function sweep() {
   const rows = await rpc('end_gig_requests', { p_limit: 100 });
   for (const { request, waited_for: waited } of rows || []) {
-    // eslint-disable-next-line no-await-in-loop -- one after the other: there are few
     await tell(request, waited === 'helper' ? 'poster' : 'helper', request.direct_invite_status === 'ended' ? 'ended' : waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
   }
   return { ended: rows?.length || 0 };
