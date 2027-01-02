@@ -281,7 +281,7 @@ struct CrewDayCalendarCheckView: View {
         } else if isPooled {
             CrewDayPooledState(check: check).crewDaySection(.leading, 0)
             if let yes = offer.yesAhead {
-                CrewDayYesAheadCard(businessId: businessId, offer: offer, yes: yes, isLocked: model.busy != nil, take: model.take, open: open)
+                CrewDayYesAheadCard(businessId: businessId, offer: offer, yes: yes, pageStep: model.busy, take: model.take, open: open)
                     .crewDaySection(.leading, 0)
             }
         } else {

@@ -54,8 +54,8 @@ struct CrewDayYesAheadCard: View {
     let businessId: String
     let offer: CrewDayProposalDTO
     let yes: CrewDayYesAheadDTO
-    /// The page opens the day or takes the offer back just now.
-    let isLocked: Bool
+    /// What the page does just now: it opens the day, or takes the offer back.
+    let pageStep: String?
     /// The offer that an answer brought. Nil: the page reads it again, and answers what it is by then.
     let take: @MainActor (CrewDayProposalDTO?) async -> CrewDayProposalDTO?
     let open: CrewDayOpen
@@ -97,7 +97,7 @@ struct CrewDayYesAheadCard: View {
     }
 
     private var isFree: Bool {
-        model.busy == nil && !isLocked
+        model.busy == nil && pageStep == nil
     }
 
     private var number: some View {
