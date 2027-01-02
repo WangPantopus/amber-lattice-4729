@@ -296,7 +296,7 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
   if (offer.total_cents === 0) {
     const free = await bookings.transition(booking, ['done', 'payment_failed'], { ...closed(booking, resolution, offer), status: 'cancelled', cancelled_by: 'crew', cancelled_at: nowIso(), cancel_reason: 'price_dropped' }, guard);
     await money.letGo(free);
-    const after = await bookings.loadBooking(free.id) || free;
+    const after = await bookings.readAfter(free);
     return told(after);
   }
   if (offer.back_cents === 0) {

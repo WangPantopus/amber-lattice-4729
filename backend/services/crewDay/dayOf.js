@@ -309,7 +309,8 @@ async function markDone(bookingId, userId, body = {}) {
     ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: require('./extras').inReport(booking, summary), photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
-  (q) => notStopped(q).eq('price_cents', booking.price_cents));
+  // After midnight a case is opened with it: never over a report that its household made since this visit was read.
+  (q) => (late ? asRead(booking) : (same) => same)(notStopped(q).eq('price_cents', booking.price_cents)));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}), ...shown }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {

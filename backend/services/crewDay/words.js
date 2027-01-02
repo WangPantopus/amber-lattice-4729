@@ -225,7 +225,7 @@ const soFar = (b, day) => (again.asksBank(b) ? again.nothing(b)
 /** Before the work, a card that doesn't hold: [title, body]. Its bank may only be waiting for the home. Beside extra work that is held apart nobody says that nothing is held. */
 function refusedHold(b) {
   const sum = m(rules.basePart(b).price_cents);
-  if (b.hold_failure === 'authentication_required') return ['Your bank wants your approval', `Your bank only lets us hold ${sum} on ${cards.label(b)} once you approve it with them. Until then it isn't held, and nothing was charged. Approve it, or use another card, to keep your visit. If you already approved it, give the same card once more. We check with your bank first.`];
+  if (b.hold_failure === 'authentication_required') return ['Your bank wants your approval', `Your bank only lets us hold ${sum} on ${cards.label(b)} once you approve it with them. Until then it isn't held, and nothing was charged. Approve it, or use another card, to keep your visit.`];
   const none = rules.extraHolds(b).some((hold) => !hold.paid) ? '' : 'Nothing is held now. ';
   return ['Your card needs attention', `${none}Add a card to keep your visit. The ${sum} hold on ${cards.label(b)} didn't go through, and nothing was charged.`];
 }

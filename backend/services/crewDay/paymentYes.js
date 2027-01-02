@@ -64,7 +64,7 @@ const stillSent = (b, to) => Date.parse(b.proposal?.deadline_at) > Date.now() &&
 /** What a yes to a date answers: the home's own request with where it stands and until when, or the crew's list of dates. The same day offered once more is another question. */
 const question = (way, b) => (way === 'date' ? ['id', 'state', 'due_at', 'count'].map((key) => require('./askDate').askOf(b)?.[key] ?? null) : way === 'new_date' ? [b.proposal?.id, b.proposal?.deadline_at] : null);
 /** Another card pays what nothing holds yet: extra work with a hold of its own that still stands is taken on the card it is held on, also after another card was given. */
-const apartOn = (b) => rules.extraHolds(b).filter((hold) => !hold.paid && Date.parse(hold.expires_at) > Date.now() && (hold.card || hold.on)).map((hold) => ({ bill: hold.invoice_id, cents: hold.amount_cents, label: cards.label(hold.card || hold.on) }));
+const apartOn = (b) => rules.extraHolds(b).filter((hold) => !hold.paid && Date.parse(hold.expires_at) > Date.now() && (hold.on || hold.card)).map((hold) => ({ bill: hold.invoice_id, cents: hold.amount_cents, label: cards.label(hold.on || hold.card) }));
 const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
@@ -74,7 +74,7 @@ const WAYS = {
       const cents = rules.dueCents(b);
       const stay = apartOn(b);
       const rest = cents - stay.reduce((sum, one) => sum + one.cents, 0);
-      return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, stay, text: stay.length && rest > 0 ? `Pay ${m(cents)} now: ${m(rest)} with this card, and ${stay.map((one) => `${m(one.cents)} for extra work with ${one.label}, where it is on hold`).join(', and ')}.` : `Pay ${m(cents)} with this card now.` };
+      return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, stay, text: stay.length && rest > 0 ? `Pay ${m(cents)} now: ${m(rest)} with this card, and ${stay.map((one) => `${m(one.cents)} for extra work with ${one.label}, where it is on hold`).join(', and ')}. If ${stay.length > 1 ? 'one of those holds' : 'that hold'} has ended, that part goes on this card too.` : `Pay ${m(cents)} with this card now.` };
     }
     if (rules.asking(b)) return { does: 'hold', cents: b.price_cents, text: `Hold ${m(b.price_cents)} on this card now. ${CHARGED}` };
     if (![...rules.ON_ROUTE, 'new_dates'].includes(b.status)) return null;

@@ -1301,9 +1301,12 @@ async function chargeExtra(day, booking, hold, mayAsk) {
     else if (!mayAsk) return again.WHY.ended;
     else {
       // A card given since the charge failed pays for all of it; until then the extra's own card is the one agreed to.
-      const asked = await authorize(day, extraPart(booking, booking.status === 'payment_failed' ? { ...hold, card: null } : hold), { part: true });
+      const part = extraPart(booking, booking.status === 'payment_failed' ? { ...hold, card: null } : hold);
+      const asked = await authorize(day, part, { part: true });
       if (asked.failure) return asked.failure;
-      await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.map((h) => (h.id === hold.id ? { ...h, invoice_id: asked.invoice.id, expires_at: asked.payment.authorization_expires_at } : h)) }));
+      await patchExtra(booking.id, (extra) => ({ ...extra, holds: extra.holds.map((h) => (h.id === hold.id ? { ...h, invoice_id: asked.invoice.id, expires_at: asked.payment.authorization_expires_at,
+        // It is on this card from now on, whatever card held it before.
+        on: { payment_method_id: part.payment_method_id, card_brand: part.card_brand, card_last4: part.card_last4 }, ...(booking.status === 'payment_failed' ? { card: null } : {}) } : h)) }));
       result = await rail().finalize(asked.invoice.id, { source: 'crew_day' });
     }
   }

@@ -59,6 +59,14 @@ async function loadBooking(bookingId) {
   await require('./debits').mark([data]);
   return data;
 }
+/** The visit as it is after something that is already done. When it can't be read, twice, the row that was written: whoever waits for the news still gets it. */
+async function readAfter(row) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const now = await loadBooking(row.id).catch((err) => { logger.warn('crewDay.read_after', { bookingId: row.id, error: err.message }); return null; }); // eslint-disable-line no-await-in-loop -- once more, when the first one failed
+    if (now) return now;
+  }
+  return row;
+}
 
 /** The booking and its day, for its own household only. */
 async function householdBooking(bookingId, who, { readOnly = false } = {}) {
@@ -671,7 +679,7 @@ async function end(day, booking, { by, reason, note = null, actorUserId = null, 
     cancel_reason: note ? `${reason}|${note}` : reason }, guard);
   await money.letGo(over);
   // Read again: letting go may have found that its bank took the money, or hasn't said. Whoever is told now hears that.
-  const ended = await loadBooking(over.id) || over;
+  const ended = await readAfter(over);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
   // A home that reserved this very day goes before whoever waits on its list: it has agreed to everything already.
@@ -866,7 +874,7 @@ async function dismiss(dayId, userId) {
 }
 
 module.exports = {
-  place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
+  readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
   requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };
