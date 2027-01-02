@@ -1410,7 +1410,9 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   // Only on the visit as it was when its home said yes: another card may have taken its place since (./paymentYes.js, take).
   // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
   const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
-  const current = await patch(booking.id, { ...card, ...yes, ...waits }, (q) => asRead({ ...booking, hold_attempts: given.hold_attempts })(unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents)))));
+  // A new total: its agreement shows the words of this yes from here on, and no longer the earlier sum.
+  const anew = booking.hold_failure === again.TOTAL && agreed?.text ? { consent_text: agreed.text, consent_at: nowIso() } : {};
+  const current = await patch(booking.id, { ...card, ...yes, ...waits, ...anew }, (q) => asRead({ ...booking, hold_attempts: given.hold_attempts })(unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents)))));
   if (!current) {
     const now = await readBooking(booking.id);
     // Nobody is asking its card: something else was written on the visit, a word on another date for instance.

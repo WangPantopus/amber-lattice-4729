@@ -269,7 +269,7 @@ async function take(way, { booking, day, who, card = null, walletSetup = null, b
       if (unturned) throw store.unavailable('card_yes_turn', unturned);
       // The tap that is running has had its turn, and with a card of its own the visit gets that one (./tries.js).
       await require('./tries').tell(now.id, () => ({ turn: ours.hold_attempts, ...(card ? { card: card.payment_method_id } : {}) }));
-      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours, ...kept };
+      return { total_cents: offered.total_cents, payment_method_id: asked.payment_method_id, booking: ours, text: offered.text, ...kept };
     }
     /* eslint-enable no-await-in-loop */
   }
