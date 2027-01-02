@@ -153,8 +153,7 @@ internal val VisitRequestDto.yesToChange: String
 private val VisitRequestDto.until: String get() = VisitWords.moment(answerBy, zone) ?: "the visit"
 
 /** "Your request ended Sat, Jan 16, 9 AM." */
-private fun VisitRequestDto.ended(words: String): String =
-    "$words${VisitWords.moment(endedAt, zone)?.let { " $it" }.orEmpty()}."
+private fun VisitRequestDto.ended(words: String): String = "$words${VisitWords.moment(endedAt, zone)?.let { " $it" }.orEmpty()}."
 
 internal fun VisitRequestDto.standing(): VisitStanding =
     when {
