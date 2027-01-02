@@ -16,7 +16,9 @@ const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.stat
 
 export default function AdminMembershipPage() {
   const router = useRouter();
-  const id = useSearchParams().get('membership');
+  const params = useSearchParams();
+  const id = params.get('membership');
+  const subscription = params.get('subscription');
   const noteId = useId();
   const [denied, setDenied] = useState(false);
   const [membership, setMembership] = useState<api.admin.UnendedMembership | null>(null);
@@ -27,26 +29,26 @@ export default function AdminMembershipPage() {
   const status = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async () => {
-    if (!id) { setProblem('Open this page from the notice about the membership.'); return; }
+    if (!id || !subscription) { setProblem('Open this page from the notice about the membership.'); return; }
     setProblem('');
     try {
-      setMembership((await api.admin.getUnendedMembership(id)).membership);
+      setMembership((await api.admin.getUnendedMembership(id, subscription)).membership);
     } catch (err) {
       if (statusOf(err) === 403) setDenied(true); else setProblem(errorText(err, 'We couldn’t read this membership. Please try again.'));
     }
-  }, [id]);
+  }, [id, subscription]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`/app/admin/memberships${id ? `?membership=${id}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`/app/admin/memberships${id && subscription ? `?membership=${id}&subscription=${subscription}` : ''}`)}`); return; }
     void load();
-  }, [router, load, id]);
+  }, [router, load, id, subscription]);
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !id) return;
+    if (busy || !id || !subscription) return;
     setBusy(true);
     setProblem('');
     try {
-      setMembership((await api.admin.membershipEnded(id, note.trim())).membership);
+      setMembership((await api.admin.membershipEnded(id, subscription, note.trim())).membership);
       setTold(true);
       setTimeout(() => status.current?.focus(), 60);
     } catch (err) {
@@ -79,13 +81,13 @@ export default function AdminMembershipPage() {
         ) : (
           <section className="rounded-xl border border-app-border p-4">
             <h2 className="text-base font-semibold text-app-text">{membership.name}</h2>
-            {membership.price_cents != null && <p className="mt-1 text-sm text-app-text">{formatCents(membership.price_cents)} a {membership.interval || 'month'}</p>}
+            {membership.paid && membership.price_cents != null && <p className="mt-1 text-sm text-app-text">{formatCents(membership.price_cents)} a {membership.interval || 'month'}</p>}
             <p className="mt-2 break-all text-xs text-app-text-secondary">Subscription {membership.subscription_id} · {membership.account_id ? `Account ${membership.account_id}` : 'The creator’s Stripe account isn’t known here'}</p>
             {membership.over ? (
-              <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended.{told ? ' The member was told that they can delete their account now.' : ''}</p>
+              <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended.{told ? ' The member was told.' : ''}</p>
             ) : (
               <form className="mt-4" onSubmit={(event) => { void save(event); }}>
-                <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended. {membership.no_access ? 'We have no access to the creator’s account at Stripe any more, so it can neither be ended nor paid back through Pantopus. Only Stripe’s support can. Press the button once it has ended, and say below how you know.' : 'End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.'}</p>
+                <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended.{membership.paid ? '' : ' Here it is over, but it may still run at Stripe.'} {membership.no_access ? 'We have no access to the creator’s account at Stripe any more, so it can neither be ended nor paid back through Pantopus. Only Stripe’s support can. Press the button once it has ended, and say below how you know.' : 'End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.'}</p>
                 <label htmlFor={noteId} className="mt-3 block text-sm font-semibold text-app-text">How do you know?{membership.no_access ? '' : ' (only if Stripe refuses)'}</label>
                 <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setProblem(''); }} placeholder="Stripe’s support wrote that it is canceled" className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" />
                 <p className="mt-1 text-xs text-app-text-secondary">Kept in our log. The member doesn’t see it.</p>

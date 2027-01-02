@@ -9,6 +9,7 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const lifecycle = require('./personaSubscriptionLifecycleService');
+const { getStripeClient } = require('../stripe/getStripeClient');
 const { readAllRows } = require('./businessMoney/shared');
 
 /** A membership that is over here. Its subscription may still run: a block writes this also when Stripe gave no answer. */
@@ -37,19 +38,20 @@ const withSubscription = (column, value) => readAllRows((from, to) => supabaseAd
 
 const accountOf = async (persona) => (await readOne('StripeAccount', 'stripe_account_id', 'user_id', persona.user_id))?.stripe_account_id || null;
 
-/** Nothing is left at Stripe to end: 'canceled' is only ever written on Stripe's word, and another one ran to the end of its period. */
+/** Nothing is left at Stripe to end: 'canceled' is only written on Stripe's word or staff's, and another one ran to the end of its period. */
 const surelyOver = (m) => m.status === 'canceled' || (OVER.includes(m.status)
   && Boolean(m.canceled_at && m.current_period_end) && Date.parse(m.canceled_at) >= Date.parse(m.current_period_end));
 
 /** Paid for now. Who left a paid membership and follows for free still has that subscription's id on the row. */
 const isPaid = (m) => !OVER.includes(m.status) && m.tier?.price_cents !== 0;
 
-/** The row here says so once Stripe has. */
+/** The row here says so once Stripe has. Not if it has a newer subscription meanwhile: that one wasn't ended. */
 async function close(membership) {
   if (!isPaid(membership)) return;
   const now = new Date().toISOString();
   const { error } = await supabaseAdmin.from('PersonaMembership')
-    .update({ status: 'expired', canceled_at: now, cancel_at_period_end: false, updated_at: now }).eq('id', membership.id);
+    .update({ status: 'expired', canceled_at: now, cancel_at_period_end: false, updated_at: now })
+    .eq('id', membership.id).eq('stripe_subscription_id', membership.stripe_subscription_id);
   if (error) throw error;
 }
 
@@ -60,91 +62,183 @@ const noAccess = (err) => err.statusCode === 403 || err.code === 'account_invali
 const isFinal = (err) => lifecycle.refused(err) && err.statusCode !== 401;
 
 /**
- * Staff hear, once, with what Stripe said; the next try asks Stripe again all the same. It throws when they couldn't be told, so that
- * nobody reads that they know. `err`: Stripe's refusal, or none when the creator's account isn't known here.
+ * The last word to staff about a subscription: { round, no_access, finished }, or null. `finished` is what they did then:
+ * { at, by, note }. One that is refused again afterwards (it was charged after all) is a new round, and everybody hears again.
  */
-async function leaveToStaff(membership, accountId, err = null) {
+async function lastNotice(subscriptionId) {
+  const { data, error } = await supabaseAdmin.from('Notification').select('id, metadata').eq('type', NOT_ENDED).eq('metadata->>subscription_id', subscriptionId);
+  if (error) throw error;
+  if (!data.length) return null;
+  const round = Math.max(...data.map((one) => one.metadata.round));
+  const rows = data.filter((one) => one.metadata.round === round);
+  return { round, rows, no_access: rows[0].metadata.no_access === true, finished: rows.find((one) => one.metadata.finished)?.metadata.finished || null };
+}
+
+/** A membership that isn't paid for here ended on Stripe's own word. Only a block ends it here also when Stripe gave none. */
+async function endedByBlock({ persona_id: personaId, user_id: userId }) {
+  const found = await Promise.all([
+    supabaseAdmin.from('PersonaBlock').select('id').eq('persona_id', personaId).eq('blocked_user_id', userId).limit(1),
+    supabaseAdmin.from('IdentityAuditLog').select('id').eq('action', 'persona_block.created').eq('persona_id', personaId).eq('target_user_id', userId).limit(1),
+  ]);
+  for (const { error } of found) if (error) throw error;
+  return found.some(({ data }) => data.length > 0);
+}
+
+/**
+ * Trying again can't help. False when there is nothing to end after all. Otherwise staff hear, once a round, with what Stripe said, and
+ * the next try asks Stripe again all the same. It throws when they couldn't be told, so that nobody reads that they know.
+ * `err`: Stripe's refusal, or none when the creator's account isn't known here.
+ */
+async function leftToStaff(membership, accountId, err = null) {
+  const last = await lastNotice(membership.stripe_subscription_id);
+  const paid = isPaid(membership);
+  if (!paid && (last?.finished || !(await endedByBlock(membership)))) return false;
   const closed = Boolean(err && noAccess(err));
   const at = `subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}`;
   let why = `Stripe refused to end it${err?.code ? ` (${err.code})` : ''}. End it at Stripe: ${at}.`;
   if (!err) why = `the creator's Stripe account isn't known here. End it at Stripe: ${at}.`;
   if (closed) why = `we have no access to the creator's account at Stripe any more. Through Pantopus it can neither be ended nor paid back: only Stripe's support can, ${at}.`;
-  await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
+  const round = (last?.round || 1) + (last?.finished ? 1 : 0);
+  await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}:${round}`, {
     type: NOT_ENDED,
     title: "A membership couldn't be ended",
-    body: `Somebody is deleting their account and still pays for a membership: ${why} Then say so here, and they hear that they can delete their account.`,
-    link: `/app/admin/memberships?membership=${membership.id}`,
-    metadata: { membership_id: membership.id, stripe_status: err?.statusCode || null, stripe_code: err?.code || null, no_access: closed },
+    body: `${paid ? 'Somebody is deleting their account and still pays for a membership'
+      : 'Somebody is deleting their account. A membership of theirs ended here with a block, and it may still run at Stripe'}: ${why} Then say so here, and they hear that they can delete their account.`,
+    link: `/app/admin/memberships?membership=${membership.id}&subscription=${membership.stripe_subscription_id}`,
+    metadata: {
+      membership_id: membership.id, subscription_id: membership.stripe_subscription_id, round,
+      stripe_status: err?.statusCode || null, stripe_code: err?.code || null, no_access: closed,
+    },
   }, { orThrow: true });
-  throw Object.assign(err || new Error('The account the membership is billed on is unknown'), { staffKnow: true });
+  return true;
 }
 
 /** Their own membership to somebody's Beacon: over at once, nothing back. */
 async function endOwn(membership, persona) {
   const accountId = persona && await accountOf(persona);
-  if (!accountId) await leaveToStaff(membership, null);
-  try {
-    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
-  } catch (err) {
-    if (isFinal(err)) await leaveToStaff(membership, accountId, err);
-    throw err;
+  let refusal = accountId ? null : new Error('The account the membership is billed on is unknown');
+  if (accountId) {
+    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona }).catch((err) => {
+      if (!isFinal(err)) throw err;
+      refusal = err;
+    });
   }
-  await close(membership);
+  if (!refusal) await close(membership);
+  else if (await leftToStaff(membership, accountId, accountId ? refusal : null)) throw Object.assign(refusal, { staffKnow: true });
+}
+
+/** After one that staff must finish: which of the others they must finish too, as far as it shows without ending them. */
+async function alsoLeftToStaff(memberships) {
+  const names = [];
+  for (const membership of memberships) {
+    const persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
+    const accountId = persona && await accountOf(persona);
+    let refusal = null;
+    if (accountId) {
+      await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, { stripeAccount: accountId }).catch((err) => { refusal = err; });
+      if (!refusal || refusal.code === 'resource_missing' || !isFinal(refusal)) continue;
+    }
+    if (await leftToStaff(membership, accountId, refusal)) names.push(persona?.display_name || 'a Beacon');
+  }
+  return names;
 }
 
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
+const notThere = () => fail(404, 'NOT_FOUND', "This membership isn't there any more.");
 
-/** The membership a staff notice is about, with its Beacon. Only one that a deletion couldn't end: staff end no other. */
-async function notEndedOne(id) {
-  const { data: notices, error } = await supabaseAdmin.from('Notification').select('metadata').eq('type', NOT_ENDED).eq('metadata->>membership_id', id).limit(1);
-  if (error) throw error;
-  const membership = notices?.length ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(price_cents, billing_interval)', 'id', id) : null;
-  if (!membership) throw fail(404, 'NOT_FOUND', "This membership isn't there any more.");
+/**
+ * The membership a staff notice is about, with its Beacon. Only one that a deletion couldn't end, and only with the subscription the
+ * notice names: who joins the same Beacon again keeps the row, and pays for a new one that nobody asked us to end.
+ */
+async function notEndedOne(id, subscriptionId) {
+  const notice = await lastNotice(subscriptionId);
+  const membership = notice?.rows[0].metadata.membership_id === id
+    ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(price_cents, billing_interval)', 'id', id) : null;
+  if (!membership || membership.stripe_subscription_id !== subscriptionId) throw notThere();
   const persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
-  return { membership, persona, accountId: persona && await accountOf(persona), noAccess: notices[0].metadata.no_access === true };
+  return { membership, persona, accountId: persona && await accountOf(persona), notice, over: surelyOver(membership) || Boolean(!isPaid(membership) && notice.finished) };
 }
 
 /** What staff read of it: never who the member is. */
-async function forStaff(id) {
-  const { membership, persona, accountId, noAccess: closed } = await notEndedOne(id);
+async function forStaff(id, subscriptionId) {
+  const { membership, persona, accountId, notice, over } = await notEndedOne(id, subscriptionId);
   return {
-    id, name: persona?.display_name || 'a Beacon', price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
-    subscription_id: membership.stripe_subscription_id, account_id: accountId || null, no_access: closed, over: surelyOver(membership),
+    id, name: persona?.display_name || 'a Beacon', paid: isPaid(membership) || surelyOver(membership), price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
+    subscription_id: subscriptionId, account_id: accountId || null, no_access: notice.no_access, over,
   };
 }
 
+/** Whether it is over at Stripe, ended now if need be. False when Stripe lets us neither end nor read it; it throws while it runs there. */
+async function overAtStripe(membership, persona, accountId) {
+  try {
+    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
+    return true;
+  } catch (err) {
+    if (!isFinal(err)) throw err;
+  }
+  let subscription;
+  try {
+    subscription = await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, { stripeAccount: accountId });
+  } catch (err) {
+    if (err.code === 'resource_missing') return true;
+    if (!isFinal(err)) throw err;
+    return false;
+  }
+  if (['canceled', 'incomplete_expired'].includes(subscription.status)) return true;
+  throw fail(409, 'STILL_RUNNING', 'Stripe says that this membership still runs. End it at Stripe first, then press the button again.');
+}
+
+/** Another membership of theirs waits for staff. */
+async function othersWait(userId, membershipId) {
+  const others = (await withSubscription('user_id', userId)).filter((m) => m.id !== membershipId && !surelyOver(m));
+  const last = await Promise.all(others.map((m) => lastNotice(m.stripe_subscription_id)));
+  return last.some((notice) => notice && !notice.finished);
+}
+
 /**
- * Staff say that it is over. Stripe is asked to end it once more; only when it refuses, or the account isn't known, does their word
- * count, with how they know. The member hears that they can delete their account now.
+ * Staff say that it is over. Stripe is asked to end it once more; only when it lets us neither end nor read it, or the account isn't
+ * known, does their word count, with how they know. What they did is written down before the member hears.
+ * @param {(what: { by: string }) => void} writeDown  `by`: 'stripe', 'staff' (their word) or 'over_before'
  */
-async function endedByStaff(id, note) {
-  const { membership, persona, accountId } = await notEndedOne(id);
-  if (!surelyOver(membership)) {
-    let ended = false;
-    if (accountId) {
-      ended = await lifecycle.cancelSubscriptionImmediately({ ...membership, persona }).then(() => true, (err) => {
-        if (isFinal(err)) return false;
-        throw err;
-      });
+async function endedByStaff(id, subscriptionId, note, writeDown) {
+  const { membership, persona, accountId, notice, over } = await notEndedOne(id, subscriptionId);
+  if (notice.finished && !over) {
+    throw fail(409, 'FINISHED', "This was finished before, and they have the membership again. You get a new notice if it can't be ended the next time.");
+  }
+  const now = new Date().toISOString();
+  if (!notice.finished) {
+    let by = 'over_before';
+    if (!over) {
+      by = accountId && await overAtStripe(membership, persona, accountId) ? 'stripe' : 'staff';
+      if (by === 'staff' && !note) throw fail(409, 'NOTE_NEEDED', "Stripe doesn't let us end it. Say how you know that nobody is charged for it any more.");
+      if (isPaid(membership)) {
+        const { data, error } = await supabaseAdmin.from('PersonaMembership')
+          .update({ status: 'canceled', canceled_at: now, cancel_at_period_end: false, updated_at: now })
+          .eq('id', id).eq('stripe_subscription_id', subscriptionId).select('id');
+        if (error) throw error;
+        if (!data.length) throw notThere();
+      }
     }
-    if (!ended && !note) throw fail(409, 'NOTE_NEEDED', "Stripe doesn't let us end it. Say how you know that nobody is charged for it any more.");
-    const now = new Date().toISOString();
-    const { error } = await supabaseAdmin.from('PersonaMembership')
-      .update({ status: 'canceled', canceled_at: now, cancel_at_period_end: false, updated_at: now }).eq('id', id);
-    if (error) throw error;
+    writeDown({ by });
+    for (const row of notice.rows) {
+      const { error } = await supabaseAdmin.from('Notification').update({ metadata: { ...row.metadata, finished: { at: now, by, note: note || null } } }).eq('id', row.id);
+      if (error) throw error;
+    }
   }
   await require('./notificationService').createNotification({
     userId: membership.user_id,
     type: 'membership_ended',
     title: `Your membership with ${persona?.display_name || 'a Beacon'} has ended`,
-    body: 'You can delete your account now.',
+    body: await othersWait(membership.user_id, id)
+      ? 'Another membership still has to end before you can delete your account. We tell you when it has.'
+      : 'You can delete your account now.',
     link: '/app/profile/settings',
     metadata: {},
     context: 'personal',
-    idempotencyKey: `membership-ended-by-staff:${membership.stripe_subscription_id}`,
+    idempotencyKey: `membership-ended-by-staff:${subscriptionId}:${notice.round}`,
     orThrow: true,
   });
-  return forStaff(id);
+  return forStaff(id, subscriptionId);
 }
 
 /**
@@ -154,13 +248,15 @@ async function endedByStaff(id, note) {
 async function endAll(userId, ended) {
   const own = await withSubscription('user_id', userId).catch((err) => { throw notEnded('your memberships', err); });
   const left = own.filter((membership) => !surelyOver(membership));
-  for (const membership of left) {
+  for (const [at, membership] of left.entries()) {
     let persona = null;
     try {
       persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
       await endOwn(membership, persona);
     } catch (err) {
-      throw notEnded(persona?.display_name ? `your membership with ${persona.display_name}` : 'one of your memberships', err);
+      const also = err?.staffKnow ? await alsoLeftToStaff(left.slice(at + 1)).catch(() => []) : [];
+      if (also.length) throw notEnded(`your memberships with ${[persona?.display_name || 'a Beacon', ...also].join(' and ')}`, err);
+      throw notEnded(persona?.display_name ? `your ${isPaid(membership) ? '' : 'earlier '}membership with ${persona.display_name}` : 'one of your memberships', err);
     }
     if (isPaid(membership)) ended(`Your membership with ${persona.display_name || 'a Beacon'} has ended.`);
   }

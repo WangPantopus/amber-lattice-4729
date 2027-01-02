@@ -1006,6 +1006,8 @@ export interface UnendedMembership {
   id: string;
   /** The Beacon's name. */
   name: string;
+  /** False: it is over here, but it may still run at Stripe. */
+  paid: boolean;
   price_cents: number | null;
   interval: string | null;
   subscription_id: string;
@@ -1016,13 +1018,14 @@ export interface UnendedMembership {
   over: boolean;
 }
 
-export async function getUnendedMembership(id: string): Promise<{ membership: UnendedMembership }> {
-  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`);
+/** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */
+export async function getUnendedMembership(id: string, subscription: string): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription });
 }
 
-/** Staff say that it is over. Without a `note`, 409 NOTE_NEEDED when Stripe doesn't let us end it. The member hears that they can delete their account. */
-export async function membershipEnded(id: string, note: string): Promise<{ membership: UnendedMembership }> {
-  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { note });
+/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. The member hears of it. */
+export async function membershipEnded(id: string, subscription: string, note: string): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
 }
 
 /**
