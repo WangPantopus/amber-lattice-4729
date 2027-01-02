@@ -377,6 +377,14 @@ manifests and are **out of scope** for this file.
   the reporter wrote, and how it was decided. An open report keeps everything.
   Only admins read them. When the writer deletes their account, the reports
   about them go with it; so do the ones the deleted account made.
+- **Walk-in line (2027-01; off until `WALK_IN_LINE=1`):** for somebody who waits
+  at a shop's door, staff type a first name (`SchedulingWaitlist.invitee_name`, on
+  rows with `line_at`). No phone, email or account is asked for. Only team members
+  who manage the business's bookings read it. Calling the person books "Walk-in":
+  the name isn't copied to the booking, notices, receipts or invoices. A line's
+  day ends at 4 AM on the shop's clock; a daily job (`sweepOverdueInvoices`, 17:05
+  UTC) deletes the rows of every day that is over, so by about 9 or 10 AM Pacific
+  the day after, also while the line is switched off. Ordinary waiting-list requests aren't touched.
 
 ---
 

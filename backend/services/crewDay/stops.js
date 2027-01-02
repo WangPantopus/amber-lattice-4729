@@ -157,7 +157,7 @@ async function tooLate(booking, day, userId, { reason, note, paths, pressed }, w
   const after = await bookings.loadBooking(booking.id);
   require('./alarms').soon();
   await notices.stoppedLate(day, after, { reason: REASONS[reason], secret: reason === 'hurt', why: LATE[why], byUserId: userId, waits, times: timesText({ captured_at: pressed, at: nowIso() }, day) }).catch((err) => logger.error('crewDay.late_stop_not_told', { bookingId: booking.id, error: err.message }));
-  return { taken: 'support', text: `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}` };
+  return { taken: 'support', text: require('./again').truly(after, `${LATE[why]} Pantopus support was told at once.${waits ? ' Nothing is charged until they answer.' : ''}`, 'crew') };
 }
 
 /** "Pressed 10:42 AM, received 11:05 AM", when the two are apart. */
@@ -371,7 +371,7 @@ async function crewView(booking, day, { operator = false, works = true, canEdit 
   const told = TOLD[canEdit || operator ? 'manager' : 'worker'];
   return {
     reason: was.reason, reason_text: text, at: was.at, at_text: at(was.at, day), urgent, cleared: Boolean(was.cleared_at),
-    told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : urgent ? told.urgent : told.usual, hold_text: holdText(booking, day),
+    told_text: was.reason === 'hurt' ? told.hurt : quiet(booking) ? told.quiet : require('./again').truly(booking, urgent ? told.urgent : told.usual, 'crew'), hold_text: holdText(booking, day),
     captured_at: was.captured_at || null, times_text: timesText(was, day),
     note: operator || (works && was.reason !== 'hurt') ? was.note : null, photos: works || operator ? await photos.signedUrls(was.photo_paths || []) : [],
     report: said && (works || operator) ? { done: said.done, note: said.note, photos: await photos.signedUrls(said.photo_paths || []), at_text: at(said.at, day) } : null,

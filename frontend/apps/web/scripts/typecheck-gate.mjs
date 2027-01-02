@@ -27,12 +27,25 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const baselinePath = join(root, 'tsc-baseline.json');
 const update = process.argv.includes('--update');
 
+/** The check didn't run to its end, so there is nothing to compare: never a pass. */
+function notChecked(why) {
+  console.error(`\nTYPECHECK GATE FAILED — the types were not checked: ${why}\n`);
+  console.error(output.trim().slice(-2000));
+  process.exit(1);
+}
+
 let output = '';
+let failed = null;
 try {
   output = execSync('pnpm exec tsc --noEmit', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 } catch (err) {
   // tsc exits non-zero when errors exist — the output is what we want.
   output = `${err.stdout || ''}${err.stderr || ''}`;
+  failed = err;
+}
+// Killed or cut off: what it had printed by then is only a part of the errors. tsc itself ends with 1 or 2.
+if (failed && ![1, 2].includes(failed.status)) {
+  notChecked(failed.signal ? `tsc was stopped (${failed.signal}).` : `tsc didn't start or didn't finish (${failed.status ?? failed.code}).`);
 }
 
 // "src/app/foo/page.tsx(12,7): error TS2345: ..." → "src/app/foo/page.tsx|TS2345"
@@ -43,6 +56,9 @@ for (const line of output.split('\n')) {
   const sig = `${m[1]}|${m[2]}`;
   counts[sig] = (counts[sig] || 0) + 1;
 }
+// An error that names no file is one of the setup (tsconfig, a missing types package), and then the files aren't all read.
+if (/^error TS\d+:/m.test(output)) notChecked('tsc reports an error in its setup.');
+if (failed && Object.keys(counts).length === 0) notChecked('tsc failed without naming an error.');
 
 if (update) {
   const sorted = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)));

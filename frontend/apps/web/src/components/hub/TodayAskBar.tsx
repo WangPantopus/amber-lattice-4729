@@ -12,12 +12,12 @@ export const askAboutToday = (homeId: string | null) =>
   homeId ? `/app/chat/ai-assistant?surface=place&home_id=${encodeURIComponent(homeId)}` : '/app/chat/ai-assistant';
 
 /** The one Ask bar (founder, 2026-12-24). A link, so it works from the page's first paint. */
-export function AskBar({ href }: { href: string }) {
+export function AskBar({ href, words = 'What would make today better?', testId = 'today.askBar' }: { href: string; words?: string; testId?: string }) {
   return (
-    <Link href={href} prefetch={false} data-testid="today.askBar"
+    <Link href={href} prefetch={false} data-testid={testId}
       className="flex min-h-[52px] w-full items-center gap-3 rounded-full border border-violet-200 bg-app-surface px-5 py-3 text-[16px] text-app-text-secondary transition hover:border-violet-300 hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 dark:border-violet-500/40">
       <Sparkles aria-hidden className="h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" />
-      <span className="min-w-0">What would make today better?</span>
+      <span className="min-w-0">{words}</span>
     </Link>
   );
 }

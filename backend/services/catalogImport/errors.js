@@ -7,6 +7,7 @@
 
 const { SafeFetchError } = require('../../utils/safeFetch');
 const { RobotsRefusal } = require('./site');
+const { pausedWords } = require('../ai/businessPause');
 
 const FAILURES = {
   ROBOTS_DISALLOWED: [422, "That website asks apps not to read it. Take a photo of your menu or price list, or upload a file instead.", ['photos', 'csv', 'template']],
@@ -15,6 +16,7 @@ const FAILURES = {
   FILE_UNREADABLE: [422, "We couldn't read that file. Try another copy of it, or another way to add your catalog.", ['photos', 'csv', 'template']],
   AI_QUOTA_EXCEEDED: [429, "You've used today's photo and website readings. A CSV or a starter list still works now.", ['csv', 'template', 'pos']],
   AI_UNAVAILABLE: [503, "We can't read that right now. Try again in a few minutes, or use a CSV or a starter list.", ['csv', 'template', 'photos']],
+  AI_PAUSED: [409, pausedWords('Use a CSV or a starter list, or add items yourself.'), ['csv', 'template', 'pos']],
   IMPORT_INTERRUPTED: [503, 'That import was interrupted. Please try again.', ['photos', 'csv', 'template']],
 };
 const LANE_OF = { url: 'url', photo_vision: 'photos', pdf: 'photos', csv: 'csv', template: 'template' };
