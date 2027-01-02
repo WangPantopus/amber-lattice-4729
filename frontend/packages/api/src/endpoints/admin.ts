@@ -1011,6 +1011,8 @@ export interface UnendedMembership {
   subscription_id: string;
   /** The creator's account at Stripe, when it is known. */
   account_id: string | null;
+  /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
+  no_access: boolean;
   over: boolean;
 }
 

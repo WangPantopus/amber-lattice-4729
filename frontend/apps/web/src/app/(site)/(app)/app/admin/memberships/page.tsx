@@ -85,8 +85,8 @@ export default function AdminMembershipPage() {
               <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended.{told ? ' The member was told that they can delete their account now.' : ''}</p>
             ) : (
               <form className="mt-4" onSubmit={(event) => { void save(event); }}>
-                <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended. End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.</p>
-                <label htmlFor={noteId} className="mt-3 block text-sm font-semibold text-app-text">How do you know? (only if Stripe refuses)</label>
+                <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended. {membership.no_access ? 'We have no access to the creator’s account at Stripe any more, so it can neither be ended nor paid back through Pantopus. Only the creator or Stripe’s support can. Press the button once it has ended, and say below how you know.' : 'End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.'}</p>
+                <label htmlFor={noteId} className="mt-3 block text-sm font-semibold text-app-text">How do you know?{membership.no_access ? '' : ' (only if Stripe refuses)'}</label>
                 <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setProblem(''); }} placeholder="The creator canceled it and sent us the page" className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" />
                 <p className="mt-1 text-xs text-app-text-secondary">Kept in our log. The member doesn’t see it.</p>
                 {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}

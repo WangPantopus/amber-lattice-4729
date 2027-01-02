@@ -54,26 +54,39 @@ async function close(membership) {
 }
 
 const NOT_ENDED = 'membership_not_ended';
-/** Trying again can't help: staff hear, once. It throws when they couldn't be told, so that nobody reads that they know. */
-async function leaveToStaff(membership, accountId, why, cause) {
+/** Stripe's answer once the creator's account there is closed to us: nothing on it can be ended or given back through Pantopus. */
+const noAccess = (err) => err.statusCode === 403 || err.code === 'account_invalid';
+/** Trying again can't help. A 401 is our own key and isn't Stripe's word about this one. */
+const isFinal = (err) => lifecycle.refused(err) && err.statusCode !== 401;
+
+/**
+ * Staff hear, once, with what Stripe said; the next try asks Stripe again all the same. It throws when they couldn't be told, so that
+ * nobody reads that they know. `err`: Stripe's refusal, or none when the creator's account isn't known here.
+ */
+async function leaveToStaff(membership, accountId, err = null) {
+  const closed = Boolean(err && noAccess(err));
+  const at = `subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}`;
+  let why = `Stripe refused to end it${err?.code ? ` (${err.code})` : ''}. End it at Stripe: ${at}.`;
+  if (!err) why = `the creator's Stripe account isn't known here. End it at Stripe: ${at}.`;
+  if (closed) why = `we have no access to the creator's account at Stripe any more. Through Pantopus it can neither be ended nor paid back: only the creator or Stripe's support can, ${at}.`;
   await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
     type: NOT_ENDED,
     title: "A membership couldn't be ended",
-    body: `Somebody is deleting their account, and ${why}. Their account stays until this one is over. End subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}, at Stripe, then say so here. The person hears that they can delete their account now.`,
+    body: `Somebody is deleting their account and still pays for a membership: ${why} Then say so here, and they hear that they can delete their account.`,
     link: `/app/admin/memberships?membership=${membership.id}`,
-    metadata: { membership_id: membership.id },
+    metadata: { membership_id: membership.id, stripe_status: err?.statusCode || null, stripe_code: err?.code || null, no_access: closed },
   }, { orThrow: true });
-  throw Object.assign(cause || new Error('The account the membership is billed on is unknown'), { staffKnow: true });
+  throw Object.assign(err || new Error('The account the membership is billed on is unknown'), { staffKnow: true });
 }
 
 /** Their own membership to somebody's Beacon: over at once, nothing back. */
 async function endOwn(membership, persona) {
   const accountId = persona && await accountOf(persona);
-  if (!accountId) await leaveToStaff(membership, null, "the creator's Stripe account isn't known here");
+  if (!accountId) await leaveToStaff(membership, null);
   try {
     await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
   } catch (err) {
-    if (lifecycle.refused(err)) await leaveToStaff(membership, accountId, 'Stripe refused to end it, for example because we no longer have access to the creator\'s account there', err);
+    if (isFinal(err)) await leaveToStaff(membership, accountId, err);
     throw err;
   }
   await close(membership);
@@ -83,20 +96,20 @@ const fail = (statusCode, code, message) => Object.assign(new Error(message), { 
 
 /** The membership a staff notice is about, with its Beacon. Only one that a deletion couldn't end: staff end no other. */
 async function notEndedOne(id) {
-  const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('type', NOT_ENDED).eq('metadata->>membership_id', id);
+  const { data: notices, error } = await supabaseAdmin.from('Notification').select('metadata').eq('type', NOT_ENDED).eq('metadata->>membership_id', id).limit(1);
   if (error) throw error;
-  const membership = count ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(price_cents, billing_interval)', 'id', id) : null;
+  const membership = notices?.length ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(price_cents, billing_interval)', 'id', id) : null;
   if (!membership) throw fail(404, 'NOT_FOUND', "This membership isn't there any more.");
   const persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
-  return { membership, persona, accountId: persona && await accountOf(persona) };
+  return { membership, persona, accountId: persona && await accountOf(persona), noAccess: notices[0].metadata.no_access === true };
 }
 
 /** What staff read of it: never who the member is. */
 async function forStaff(id) {
-  const { membership, persona, accountId } = await notEndedOne(id);
+  const { membership, persona, accountId, noAccess: closed } = await notEndedOne(id);
   return {
     id, name: persona?.display_name || 'a Beacon', price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
-    subscription_id: membership.stripe_subscription_id, account_id: accountId || null, over: surelyOver(membership),
+    subscription_id: membership.stripe_subscription_id, account_id: accountId || null, no_access: closed, over: surelyOver(membership),
   };
 }
 
@@ -110,7 +123,7 @@ async function endedByStaff(id, note) {
     let ended = false;
     if (accountId) {
       ended = await lifecycle.cancelSubscriptionImmediately({ ...membership, persona }).then(() => true, (err) => {
-        if (lifecycle.refused(err)) return false;
+        if (isFinal(err)) return false;
         throw err;
       });
     }
