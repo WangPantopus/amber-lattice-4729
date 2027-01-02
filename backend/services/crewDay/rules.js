@@ -117,7 +117,7 @@ const changingCard = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'pla
 const lostMark = (b) => Boolean(b.proposal?.letting_go?.lost) && !(b.hold_state === 'placed' && b.invoice_id && b.proposal.letting_go.invoice_id !== b.invoice_id);
 /**
  * Its hold is lost, and its bank hasn't said yet whether anything of it stands: until then nobody counts on it, and its place is kept. An earlier hold that its bank is still asked about, beside
- * one of the visit's own that stands, is not this (./money.js, remember). crew_day_confirm_early has the same from 20261231130758 on.
+ * one of the visit's own that stands, is not this (./money.js, remember). crew_day_confirm_early has the same from 20261231130747 on.
  */
 const holdLost = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && lostMark(b);
 /** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
