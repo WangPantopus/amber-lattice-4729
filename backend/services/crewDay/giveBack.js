@@ -11,8 +11,6 @@
  * refund: { id, by: offer | support, from_cents, to_cents, resolution, offer_id?, note?, operator_id?, at, tries, done_at }
  */
 
-const crypto = require('crypto');
-
 const logger = require('../../utils/logger');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const rules = require('./rules');
@@ -35,8 +33,17 @@ const refundOf = (booking) => caseOf(booking).refund || null;
 const pending = (booking) => Boolean(refundOf(booking)) && !refundOf(booking).done_at;
 const backSoFar = (payments) => payments.reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
 
-/** What a decision writes: from what is back now to what should be back in the end. */
-const decided = (booking, amount, fields) => ({ id: crypto.randomUUID(), from_cents: booking.refunded_cents || 0, to_cents: (booking.refunded_cents || 0) + amount, at: nowIso(), tries: 0, done_at: null, ...fields });
+/**
+ * What a decision writes: from what is back now to what should be back in the end. Its id, and with it the bank's key for each payment, comes from the visit, what
+ * was back before and the sum: the same decision twice is one refund at the bank too. `round`: this very one was made before and its bank sent the money back.
+ */
+function decided(booking, amount, fields) {
+  const from = booking.refunded_cents || 0;
+  const to = from + amount;
+  const before = refundOf(booking);
+  const round = before?.done_at && before.from_cents === from && before.to_cents === to ? (before.round || 0) + 1 : 0;
+  return { id: require('../businessMoney/invoicePayments').uuidFrom(`crew-day-refund-decided:${booking.id}:${from}:${to}:${round}`), from_cents: from, to_cents: to, at: nowIso(), tries: 0, done_at: null, ...(round ? { round } : {}), ...fields };
+}
 
 /** One request for this decision on this payment, the same on every try. */
 async function requestId(refundId, paymentId) {

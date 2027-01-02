@@ -110,7 +110,8 @@ router.post('/requests/:id', answer('admin_request', async (req) => {
 router.post('/visits/:id/problem', answer('admin_problem', async (req) => {
   const booking = await problems.operatorAction(req.params.id, req.user.id, req.body || {});
   const people = await admin.households([booking]);
-  return { visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
+  // `repeat_text`: this was sent twice and counted once.
+  return { ...(booking.repeat_text ? { repeat_text: booking.repeat_text } : {}), visit: await admin.whole(booking, await store.getDay(booking.crew_day_id), people.get(String(booking.household_user_id)), { userId: req.user.id, staff: await caseFile.staff() }) };
 }));
 // One photo out of a report that was sent: gone for the home, the crew and every link. The file stays, for staff alone.
 router.post('/visits/:id/photos/take-out', answer('admin_photo_out', async (req) => {
