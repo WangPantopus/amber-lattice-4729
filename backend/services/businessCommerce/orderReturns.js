@@ -246,7 +246,7 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
     case 'declined':
       return { ...base, progress: [], title: `${name} said no`, line: null, refund: { words: outcome.note || null }, actions: [button('write_to_pantopus', 'I don’t agree', { about: `Return of order ${order.order_number}`, line: 'Somebody at Pantopus reads both sides.' })] };
     case 'timed_out':
-      return { ...base, progress: [], title: outcome.sent ? `${name} didn’t say that it came` : `${name} didn’t answer in time`, line: 'Nothing was paid. Pantopus can look at it.', actions: [write(order)] };
+      return { ...base, progress: [], title: outcome.sent ? `${name} didn’t say that it came` : `${name} didn’t answer in time`, line: 'Nothing was refunded. Pantopus can look at it.', actions: [write(order)] };
     case 'expired':
       return { ...base, progress: [], title: 'This return is over', line: `${name} didn’t say that it came back in time, so nothing was refunded.`, actions: [write(order)] };
     default:
@@ -773,7 +773,8 @@ async function tellStaff(order, now) {
   const { sendAlert, SEVERITY } = require('../alertingService');
   const { payment } = await steps().moneyLeft(order);
   const disputed = payment && require('../paymentRefundService').inDispute(payment);
-  const [why, stopped] = disputed ? ['The bank has a dispute on this payment, so it can’t go by itself. See how that ends before anything is given back: the bank may take the same money.', true]
+  const [why, stopped] = payment?.dispute_id && !disputed ? ['The bank had a dispute on this payment, so it doesn’t go by itself. See at Stripe how it ended.', true]
+    : disputed ? ['The bank has a dispute on this payment, so it can’t go by itself. See how that ends before anything is given back: the bank may take the same money.', true]
     : wait?.why === 'balance' ? ['The shop’s wallet doesn’t have enough for it.', false]
     : wait?.why === 'pantopus' ? ['It can’t go by itself: a refund of it failed, or something else was given back on this order since.', true] : ['It hasn’t gone through yet.', false];
   const [mail, alert] = await Promise.all([
