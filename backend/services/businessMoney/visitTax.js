@@ -168,7 +168,11 @@ async function quoteVisit(input, resolve = source.resolve) {
   if (typeof resolve === 'function' && !bound(input)) return { ...no('CHANGED', 'quote'), binding };
   const said = await decide(input, resolve);
   if (!said.ok) return { ...said, binding };
-  const { terms } = said;
+  return inShares({ day, basis, binding, terms: said.terms, convention: said.convention });
+}
+
+/** Terms with every share of them, as quoteVisit answers them. */
+async function inShares({ day, basis, binding, terms, convention }) {
   const stripe = require('../../stripe/stripeService');
   const priced = await stripe.priceSale({
     businessUserId: day.business_user_id, soldType: 'invoice', amountCents: terms.pretax_cents,
@@ -177,7 +181,39 @@ async function quoteVisit(input, resolve = source.resolve) {
   if (priced.amountToPayeeCents < 0) return { ...no('PRICE_TOO_LOW'), binding };
   const position = require('./chargePosition').ofQuote({ terms, ...priced });
   if (!position) throw new Error('The shares of this price don\'t add up');
-  return { ok: true, position, terms, terms_ref: said.terms_ref, binding, price_convention: said.convention };
+  return { ok: true, position, terms, terms_ref: termsRef(terms), binding, price_convention: convention };
+}
+
+/**
+ * A lower price for a visit that was agreed to and isn't charged yet: what quoteVisit answers, from the same tax decision with smaller sums. Nothing is looked
+ * up again: place, day and rate are the visit's own, and after a quarter a lookup may not know them any more. Name one of two: `totalCents`, the most that
+ * its home pays now, or `pretaxCents`, for a price before tax. A price before tax has no total for every cent, so its total can be one cent below `totalCents`:
+ * show `terms.total_cents`. `booking` has its next quote_no, and everything else as its home agreed to it.
+ *
+ *  - Only for a price that is really lower. Money that came another way (an extra paid before, a credit, what Pantopus pays for) is a payment: the taxed sum
+ *    stays whole there, or too little tax is counted.
+ *  - The caller holds the visit's claim and has made sure that no hold or charge for the old sum is open. The new terms_ref goes into the visit together with
+ *    the new sums. For the tax a lower total needs no new yes; whether the card may be asked again without one is the caller's rule.
+ */
+async function lowerVisit({ day, booking, basis, binding, totalCents = null, pretaxCents = null }) {
+  if (!['own', 'pantopus'].includes(basis)) throw new TypeError('lowerVisit needs the basis of the fee');
+  const item = booking?.line_items?.[0];
+  const saved = item?.tax_basis || {};
+  const agreed = saved.tax;
+  const added = item?.price_convention === 'tax_added';
+  const fail = (code, field) => ({ ...no(code, field), binding });
+  if (!agreed || booking.line_items.length !== 1 || booking.status === 'paid' || !COMMITTED.includes(booking.status) || !booking.quote_accepted_at
+    || booking.crew_day_id !== day?.id || !(booking.quote_no > saved.quote_no) || !bound({ booking, day, binding, stage: 'price' })) return fail('CHANGED', 'quote');
+  if (agreed.total_cents !== booking.price_cents || agreed.total_cents !== item.price_cents || agreed.tax_cents !== booking.tax_cents || agreed.pretax_cents + agreed.tax_cents !== agreed.total_cents
+    || (added && agreed.pretax_cents !== item.pretax_cents) || agreed.service !== day.service || agreed.service_date !== booking.service_date || saved.location_revision !== binding.location_revision) return fail('CHANGED', 'price');
+  const rate = agreed.tax_rate_bp;
+  const given = pretaxCents ?? totalCents;
+  if ((pretaxCents === null) === (totalCents === null) || (pretaxCents !== null && !added) || !money(given) || given >= (pretaxCents === null ? agreed.total_cents : agreed.pretax_cents)) return fail('CHANGED', 'price');
+  let pretax = pretaxCents ?? splitVisit(totalCents, rate).work;
+  if (added && totalCents !== null && pretax + tax(pretax, rate) > totalCents) pretax -= 1;
+  if (pretax < 1) return fail('PRICE_TOO_LOW', 'price');
+  const total = added ? pretax + tax(pretax, rate) : totalCents;
+  return inShares({ day, basis, binding, convention: added ? 'tax_added' : 'tax_inside', terms: Object.freeze({ ...agreed, pretax_cents: pretax, tax_cents: total - pretax, total_cents: total }) });
 }
 
 // Cumulative remaining service, in cents. Use the accepted terms and the original
@@ -360,4 +396,4 @@ async function settleVisit(payment, charges) {
   return saved.data;
 }
 
-module.exports = { source, RETRY, addTax, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };
+module.exports = { source, RETRY, addTax, lookupVisitTax, determineVisit, quoteVisit, lowerVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };
