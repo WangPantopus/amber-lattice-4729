@@ -91,7 +91,7 @@ interface BusinessMoneyApi {
     ): BusinessPaymentResponse
 
     /**
-     * `POST api/businesses/{businessId}/payments/{paymentId}/fee-question` — route `businessMoney.js:875`. "This was already
+     * `POST api/businesses/{businessId}/payments/{paymentId}/fee-question` — route `businessMoney.js:878`. "This was already
      * my customer"; answers `{ payment }`. A second press reads the first question.
      */
     @POST("api/businesses/{businessId}/payments/{paymentId}/fee-question")
