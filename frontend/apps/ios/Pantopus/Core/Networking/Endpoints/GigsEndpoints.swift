@@ -233,8 +233,17 @@ public enum GigsEndpoints {
     }
 
     /// `GET /api/gigs/:id` — single-gig detail wrapper.
-    public static func detail(id: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/gigs/\(id)")
+    public static func detail(
+        id: String,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        // A guarded edit needs the owner's current version, including on Retry after a conflict.
+        Endpoint(
+            method: .get,
+            path: "/api/gigs/\(id)",
+            cachePolicy: dispatchGuard == nil ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData,
+            dispatchGuard: dispatchGuard
+        )
     }
 
     /// `GET /api/gigs/:gigId/bids` — list bids on a gig. Owner-only —
@@ -373,14 +382,6 @@ public enum GigsEndpoints {
     /// `task_format`).
     public static func create(_ body: CreateGigBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/gigs", body: body)
-    }
-
-    /// `PATCH /api/gigs/:id` — owner-only edit of an `open` gig (the
-    /// backend 403s non-owners and 400s any non-open status). Accepts
-    /// the same field names as create; unknown fields are stripped
-    /// server-side (`stripUnknown`). Route `backend/routes/gigs.js:3587`.
-    public static func update(id: String, body: UpdateGigBody) -> Endpoint {
-        Endpoint(method: .patch, path: "/api/gigs/\(id)", body: body)
     }
 
     // MARK: - Phase 5 — lifecycle
@@ -530,6 +531,17 @@ extension GigsEndpoints {
 }
 
 public extension GigsEndpoints {
+    /// Owner edit of an open task. Older servers strip unrecognized JSON fields,
+    /// so a reviewed edit uses a path they reject without writing.
+    static func update(
+        id: String,
+        body: UpdateGigBody,
+        dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
+    ) -> Endpoint {
+        let route = body.expectedUpdatedAt == nil ? "" : "/reviewed"
+        return Endpoint(method: .patch, path: "/api/gigs/\(id)\(route)", body: body, dispatchGuard: dispatchGuard)
+    }
+
     /// `POST /api/gigs/:gigId/bids/:bidId/accept` — poster accepts a bid.
     /// Paid gigs return PaymentSheet params and require `finalizeAcceptBid`
     /// after the sheet completes.
