@@ -51,8 +51,11 @@ data class VisitRequestUi(
     /** Another card than the one the poster chose when they asked. */
     val chosen: VisitCardDto? = null,
 ) {
-    /** What the money is held on with the next yes. */
-    val card: VisitCardDto? get() = chosen ?: request?.card
+    /**
+     * The card that pays. Another one that was chosen here counts only until the yes it is chosen for: from then on, also when
+     * that yes came from another device, it is the request's own.
+     */
+    val card: VisitCardDto? get() = chosen?.takeIf { can(VisitAnswer.Yes) && !can(VisitAnswer.Pay) } ?: request?.card
 
     /** What can be done comes from the server alone. */
     fun can(answer: VisitAnswer): Boolean = request?.isKnown == true && answer.wire in request.can
