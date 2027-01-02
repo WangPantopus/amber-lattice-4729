@@ -20,7 +20,7 @@
  * which the server checks before answering (a CRITICAL alert if it is ever off by a cent). A payment refunded in full
  * counts nothing to anyone. Tips are on their own line with their share of the card fee: round(card fee × tip ÷ total)
  * inside a bill or invoice (WA L&I), the whole fee for a tip on its own. Pass-through sales tax (`tax_cents`) is the
- * business's as seller; Pantopus takes nothing on it, nor on what customers paid to have an order brought or sent (`fulfillment_cents`, and
+ * business's as seller, unless Pantopus collects it and sends it in (`tax_held_cents`, in none of its shares); Pantopus takes nothing on it, nor on what customers paid to have an order brought or sent (`fulfillment_cents`, and
  * in it `item_charges_cents`, what big items cost on top): those two are there only in a month that has any. `deal_cents` is what the plans' deals took off.
  *
  * What the business recorded as paid to it at the counter (`recorded_by_you`, recordedSales) never went through Pantopus: it is a
@@ -33,7 +33,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds, orderFulfillment } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
@@ -151,15 +151,18 @@ function lineOf(p) {
   const refunded = p.refunded_amount || 0;
   const fee = full ? 0 : (p.amount_platform_fee || 0);
   const card = businessCardFee(p);
-  const share = full ? 0 : (p.amount_total - refunded - fee - card);
+  // Sales tax that Pantopus collects and sends in is not the business's.
+  const taxHeld = taxHeldOf(p);
+  const share = full ? 0 : (p.amount_total - refunded - fee - card - taxHeld);
   const { total: paidToSend, itemCharges } = orderFulfillment(p);
   // Refunds consume goods, delivery, large-item charges, tax and tip in order.
   const left = full ? 0 : Math.max(0, p.amount_total - refunded);
   const tip = full ? 0 : (['plan_tip', 'invoice_tip', 'booking_tip'].includes(p.sold_type) ? p.amount_total : (p.tip_cents || 0));
-  const tax = full ? 0 : Number(p.metadata?.tax_cents || 0);
+  const tax = full ? 0 : p.metadata?.tax_collected_by === 'pantopus' ? taxHeld : Number(p.metadata?.tax_cents || 0);
   const fulfillment = Math.min(paidToSend, Math.max(0, left - tip - tax));
   return { full, refunded, fee, card, share, tip: paidToSend ? Math.min(tip, left) : tip,
     tax: paidToSend ? Math.min(tax, Math.max(0, left - tip)) : tax,
+    ...(taxHeld ? { taxHeld } : {}),
     ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
 }
 
@@ -433,6 +436,7 @@ async function byLocation(businessId, payments, lines, recorded) {
     row.refunded_cents += l.refunded;
     row.pantopus_fee_cents += l.fee;
     row.card_fee_cents += l.card;
+    if (l.taxHeld) row.tax_held_cents = (row.tax_held_cents || 0) + l.taxHeld;
     row.yours_cents += l.share;
     row[`${l.bucket}_cents`] += l.share;
   }
@@ -497,6 +501,7 @@ async function statementFor(businessId, monthParam) {
     totals.tips_cents += l.tip;
     totals.tip_card_fee_cents += l.tipCard;
     totals.tax_cents += l.tax;
+    if (l.taxHeld) totals.tax_held_cents = (totals.tax_held_cents || 0) + l.taxHeld;
     if (l.fulfillment) {
       totals.fulfillment_cents = (totals.fulfillment_cents || 0) + l.fulfillment;
       totals.item_charges_cents = (totals.item_charges_cents || 0) + l.itemCharges;
@@ -525,7 +530,7 @@ async function statementFor(businessId, monthParam) {
   totals.customers = payers.size + guests;
 
   // The accounting identity, checked before answering, and each settled share against what is paid out for it.
-  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents;
+  const left = totals.paid_cents - totals.refunded_cents - totals.pantopus_fee_cents - totals.card_fee_cents - (totals.tax_held_cents || 0);
   const right = totals.paid_out_cents + totals.waiting_cents + totals.disputed_held_cents;
   const drift = payments.map((p) => shareDrift(p, lines.get(p.id))).filter(Boolean);
   if (left !== right || drift.length) await alertOff(businessId, range.month, totals, left - right, drift);
@@ -658,7 +663,7 @@ function statementCsv(statement) {
   rows.push([]);
   rows.push(['Totals', statement.month, `Days in ${statement.time_zone}`]);
   for (const [label, cents] of [['Paid by customers', t.paid_cents], ['Refunded', t.refunded_cents], ['Pantopus fee', t.pantopus_fee_cents],
-    ['Card fees', t.card_fee_cents], ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
+    ['Card fees', t.card_fee_cents], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', t.tax_held_cents]] : []), ['Yours', t.yours_cents], ['Paid out', t.paid_out_cents], ['On its way', t.waiting_cents],
     ['Held in disputes', t.disputed_held_cents], ['Tips', t.tips_cents], ['Card fee on tips', t.tip_card_fee_cents],
     ['Sales tax collected', t.tax_cents], ...(sent ? [['Delivery and shipping fees', sent - charges], ['Big item charges', charges]] : []), ['Deals', t.deal_cents]]) rows.push([label, dollars(cents)]);
   if (statement.gift_card_orders) {
@@ -678,13 +683,13 @@ function statementCsv(statement) {
   }
   if (places?.length) {
     const columns = [['Sales', 'sales'], ['Paid by customers', 'paid_cents'], ['Refunded', 'refunded_cents'], ['Pantopus fee', 'pantopus_fee_cents'],
-      ['Card fees', 'card_fee_cents'], ['Yours', 'yours_cents'], ['Paid out', 'paid_out_cents'], ['On its way', 'waiting_cents'],
+      ['Card fees', 'card_fee_cents'], ...(t.tax_held_cents ? [['Sales tax Pantopus sends in', 'tax_held_cents']] : []), ['Yours', 'yours_cents'], ['Paid out', 'paid_out_cents'], ['On its way', 'waiting_cents'],
       ['Held in disputes', 'disputed_held_cents'], [RECORDED_LABEL, 'recorded_cents']];
     const cell = (key, n) => (key === 'sales' ? n : dollars(n));
     rows.push([]);
     rows.push(['By location', ...columns.map(([label]) => label)]);
-    for (const l of places) rows.push([l.closed ? `${l.name} (closed)` : l.name, ...columns.map(([, key]) => cell(key, l[key]))]);
-    rows.push(['All locations', ...columns.map(([, key]) => cell(key, places.reduce((sum, l) => sum + l[key], 0)))]);
+    for (const l of places) rows.push([l.closed ? `${l.name} (closed)` : l.name, ...columns.map(([, key]) => cell(key, l[key] || 0))]);
+    rows.push(['All locations', ...columns.map(([, key]) => cell(key, places.reduce((sum, l) => sum + (l[key] || 0), 0)))]);
   }
   rows.push([]);
   rows.push(['Payouts', 'Sent on', 'To']);
