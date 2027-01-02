@@ -92,6 +92,8 @@ data class PublicSlotsResponse(
     val slots: List<SlotDto> = emptyList(),
     /** Who the customer may ask for; empty unless two or more people share the service. */
     val hosts: List<BookableHostDto> = emptyList(),
+    /** While the link can't be used: what else the business offers for the service. */
+    @Json(name = "other_ways") val otherWays: OtherWaysDto? = null,
 )
 
 /** Someone who does a service, as customers are told: a first name, and an id made for that service alone. */

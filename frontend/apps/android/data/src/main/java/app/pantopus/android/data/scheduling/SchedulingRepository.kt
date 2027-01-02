@@ -66,6 +66,7 @@ import app.pantopus.android.data.api.models.scheduling.NudgeRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffBookingView
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkResponse
+import app.pantopus.android.data.api.models.scheduling.OtherWaysDto
 import app.pantopus.android.data.api.models.scheduling.OverridesRequest
 import app.pantopus.android.data.api.models.scheduling.OverridesResponse
 import app.pantopus.android.data.api.models.scheduling.PackagePaidResponse
@@ -113,6 +114,7 @@ import app.pantopus.android.data.api.models.scheduling.VisitResponse
 import app.pantopus.android.data.api.models.scheduling.WaitlistOfferQuery
 import app.pantopus.android.data.api.models.scheduling.WaitlistOfferReceipt
 import app.pantopus.android.data.api.models.scheduling.WorkflowResponse
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.SchedulingApi
@@ -126,6 +128,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import java.io.IOException
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -692,6 +695,28 @@ open class SchedulingRepository
             asked: String? = null,
             durationMin: Int? = null,
         ): NetworkResult<PublicSlotsResponse> = safeApiCall { publicApi.getSlots(slug, eventTypeSlug, from, to, tz, asked, durationMin) }
+
+        /**
+         * What else a business offers for a service whose link can't be used now: switched off, the server says it beside
+         * the 404 older apps know. Null: nothing, or the link works. Never counted as somebody asking for a time.
+         */
+        open suspend fun publicOtherWays(
+            slug: String,
+            eventTypeSlug: String,
+        ): OtherWaysDto? {
+            val today = LocalDate.now()
+            val answer =
+                safeApiCall(surfaceNotFoundBody = true) {
+                    publicApi.getSlots(slug, eventTypeSlug, today.toString(), today.plusDays(1).toString())
+                }
+            return when (answer) {
+                is NetworkResult.Success -> answer.data.otherWays
+                is NetworkResult.Failure ->
+                    (answer.error as? NetworkError.ClientError)?.body?.let { body ->
+                        runCatching { moshi.adapter(PublicSlotsResponse::class.java).fromJson(body) }.getOrNull()?.otherWays
+                    }
+            }
+        }
 
         open suspend fun publicCreateBooking(
             slug: String,

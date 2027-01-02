@@ -55,6 +55,8 @@ import app.pantopus.android.ui.screens.businesses.money.MoneySwitchRow
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteChoiceChip
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetError
 import app.pantopus.android.ui.screens.businesses.quotes.durationWords
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysPanelState
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysPanels
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling.business.RefusalNote
 import app.pantopus.android.ui.screens.scheduling.business.ServiceNeedsPicker
@@ -180,6 +182,15 @@ private fun ServiceBookingForm(
         saved.bookUrl?.takeIf { saved.on && it.isNotBlank() }?.let {
             LinkActions(url = it, onCopied = onCopied, testTagPrefix = "serviceBooking.link")
         }
+        ui.ways?.let {
+            ServiceWaysPanels(
+                draft = it,
+                state = ServiceWaysPanelState(isSaving = ui.saving, hasUnsaved = ui.hasUnsaved),
+                onSet = viewModel::setWay,
+                fixWords = ::fixWords,
+                onFix = onFix,
+            )
+        }
         NotSaved(viewModel, ui, onFix, onNavigate)
         if (saved.canChange) {
             PrimaryButton(
@@ -281,6 +292,8 @@ private fun fixWords(fix: String?): String? =
         "hours" -> "Add your hours"
         "location" -> "Add your address"
         "payouts" -> "Set up payouts"
+        "phone" -> "Add your phone"
+        "website" -> "Add your website"
         else -> null
     }
 

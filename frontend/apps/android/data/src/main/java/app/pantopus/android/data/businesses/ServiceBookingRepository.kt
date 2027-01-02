@@ -2,6 +2,7 @@ package app.pantopus.android.data.businesses
 
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingDto
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingRequest
+import app.pantopus.android.data.api.models.scheduling.ServiceWaysRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.ServiceBookingApi
@@ -25,4 +26,10 @@ open class ServiceBookingRepository
             itemId: String,
             request: ServiceBookingRequest,
         ): NetworkResult<ServiceBookingDto> = safeApiCall { api.change(businessId, itemId, request).booking }
+
+        open suspend fun setWays(
+            businessId: String,
+            itemId: String,
+            request: ServiceWaysRequest,
+        ): NetworkResult<ServiceBookingDto> = safeApiCall { api.setWays(businessId, itemId, request).booking }
     }

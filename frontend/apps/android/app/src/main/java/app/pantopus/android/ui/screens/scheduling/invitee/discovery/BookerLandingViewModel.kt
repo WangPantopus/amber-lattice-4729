@@ -15,6 +15,7 @@ import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.businesses.ways.OtherWays
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
@@ -35,6 +36,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+
+private const val STATUS_PAUSED = "paused"
 
 /**
  * C5 Booking landing / booker profile — the public page an invitee lands on at
@@ -218,13 +221,23 @@ class BookerLandingViewModel
                 _state.value = BookerLandingUiState.Terminal(SchedulingTerminalState.NotFound)
                 return
             }
-            when (val result = repo.publicGetPage(s)) {
-                is NetworkResult.Success -> {
-                    publicPage = result.data
-                    _state.value = result.data.toLanding(s)
+            val result = repo.publicGetPage(s)
+            val landing =
+                when (result) {
+                    is NetworkResult.Success -> {
+                        publicPage = result.data
+                        result.data.toLanding(s)
+                    }
+                    is NetworkResult.Failure -> result.error.toLandingError()
                 }
-                is NetworkResult.Failure -> _state.value = result.error.toLandingError()
-            }
+            val other = service?.takeIf { cantBeBooked(it, result, landing) }?.let { OtherWays.from(repo.publicOtherWays(s, it)) }
+            _state.value = other?.let(BookerLandingUiState::CannotBook) ?: landing
+        }
+
+        /** Its times were up when the service, or the page, was switched off or paused. */
+        fun cannotBook(other: OtherWays) {
+            _state.value = BookerLandingUiState.CannotBook(other)
+            _picking.value = null
         }
 
         private suspend fun fetchOneOff() {
@@ -389,7 +402,6 @@ class BookerLandingViewModel
 
         private companion object {
             const val SECONDS_PER_MINUTE = 60L
-            const val STATUS_PAUSED = "paused"
             const val PAYING = "payingForBooking"
             const val PAYING_REVIEWER = "bookingPaymentReviewer"
             const val TERMS_REFRESH = "bookingTermsRefresh"
@@ -421,6 +433,30 @@ private fun PublicBookingPageResponse.namedNotice(
 
 private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private const val MAX_SERVICE_DAYS = 730L
+
+/** The page is off, paused or without the service the link names: its business may offer something else for it. */
+private fun cantBeBooked(
+    wanted: String,
+    answer: NetworkResult<PublicBookingPageResponse>,
+    landing: BookerLandingUiState,
+): Boolean =
+    when (answer) {
+        is NetworkResult.Success -> answer.data.status == STATUS_PAUSED || answer.data.eventTypes.none { it.slug == wanted }
+        is NetworkResult.Failure -> landing is BookerLandingUiState.Terminal
+    }
+
+/** "3 sessions · $150 · Haircut". */
+private fun PackageDto.toRowUi(): PackageRowUi =
+    PackageRowUi(
+        id = id,
+        name = name,
+        detail =
+            listOfNotNull(
+                "$sessionsCount session${if (sessionsCount == 1) "" else "s"}",
+                MoneyAndFlag.formatPrice(priceCents, currency),
+                service?.name,
+            ).joinToString(" · "),
+    )
 
 /** A day is in the business calendar, even for work at the customer's home. No fallback to the phone's zone. */
 private fun PublicBookingPageResponse.preferredBusinessDay(raw: String?): LocalDate? {
@@ -477,6 +513,11 @@ sealed interface BookerLandingUiState {
 
     data class Terminal(
         val state: SchedulingTerminalState,
+    ) : BookerLandingUiState
+
+    /** The service can't be booked now, and its business offers something else for it. */
+    data class CannotBook(
+        val other: OtherWays,
     ) : BookerLandingUiState
 
     data class Error(

@@ -78,8 +78,8 @@ internal fun BusinessCatalogItemEditor(
     onPickPhoto: PickItemPhoto = { _, _, _ -> },
     /** Where the business sells; with more than one, the item says which have it. */
     places: List<StorefrontPlace> = emptyList(),
-    /** Opens online booking for this service (Wave C, launch cut #5); null leaves it out. */
-    onOnlineBooking: (() -> Unit)? = null,
+    /** Opens online booking for this service (Wave C, launch cut #5), saying whether something here isn't saved; null leaves it out. */
+    onOnlineBooking: ((hasUnsaved: Boolean) -> Unit)? = null,
     /** The count as the server has it now, after it refused a save over an older one. */
     countNow: CatalogCountNow? = null,
     onCountTaken: () -> Unit = {},
@@ -102,12 +102,13 @@ internal fun BusinessCatalogItemEditor(
     var showedOrdering by remember(initialDraft) { mutableStateOf(false) }
     LaunchedEffect(draft.canBeOrdered) { if (draft.canBeOrdered) showedOrdering = true }
     val staysOpen = draft.isNew && draft.isBought && showedOrdering
+    val isDirty = isCopy || draft != original.copy(orderable = original.orderable ?: orderableAtFirst)
     val waitsForPrice = draft.orderable == true && !draft.canBeOrdered && draft.orderingError == null
 
     FormShell(
         title = if (isEditing) "Edit item" else "New item",
         isValid = draft.isValid && canSave && !isUploadingPhoto,
-        isDirty = isCopy || draft != original.copy(orderable = original.orderable ?: orderableAtFirst),
+        isDirty = isDirty,
         onClose = onClose,
         onCommit = { onSave(draft) },
         rightActionLabel = null,
@@ -250,7 +251,7 @@ internal fun BusinessCatalogItemEditor(
             }
 
             if (onOnlineBooking != null) {
-                FormFieldGroup(title = "Booking") { OnlineBookingRow(onClick = onOnlineBooking) }
+                FormFieldGroup(title = "Booking") { OnlineBookingRow(onClick = { onOnlineBooking(isDirty) }) }
             }
 
             FormFieldGroup(title = "Placement") {

@@ -122,6 +122,10 @@ import app.pantopus.android.ui.screens.business_profile.storefront.suggestedStep
 import app.pantopus.android.ui.screens.business_profile.storefront.wantedIds
 import app.pantopus.android.ui.screens.businesses.claim.ClaimTrustLines
 import app.pantopus.android.ui.screens.businesses.owner_dashboard.components.RepliedBox
+import app.pantopus.android.ui.screens.businesses.ways.LocalServiceWayOpener
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWayActions
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWaysSheets
+import app.pantopus.android.ui.screens.businesses.ways.rememberServiceWayOpener
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.crewday.mine.BusinessCrewDays
 import app.pantopus.android.ui.screens.inbox.items.SendInChat
@@ -589,6 +593,26 @@ fun BusinessProfileScreen(
                                     viewModel.askForQuote(id)
                                 },
                             ).takeIf { current.content.storefront != null && !current.content.viewerOnTeam },
+                        serviceWays =
+                            ServiceWayActions(
+                                onBook = {
+                                    viewModel.tapped(BusinessBeaconEvent.Book)
+                                    onBookService(it)
+                                },
+                                onEstimate = { id ->
+                                    viewModel.tapped(BusinessBeaconEvent.Quote)
+                                    viewModel.askForQuote(id)
+                                },
+                                onCall = { number ->
+                                    viewModel.tapped(BusinessBeaconEvent.Call)
+                                    telUri(number)?.let(onOpenWebsite)
+                                },
+                                onWebsite = { url ->
+                                    viewModel.tapped(BusinessBeaconEvent.Website)
+                                    onOpenWebsite(url)
+                                },
+                                onDirections = { viewModel.tapped(BusinessBeaconEvent.Directions) },
+                            ),
                         onOpenBag = { showsBag = true },
                         onBuyGiftCard = { buysGiftCard = true },
                         servicesPlace = menu,
@@ -875,7 +899,7 @@ private fun businessShareText(content: BusinessProfileContent): String {
     return "Check out ${content.header.displayName} on Pantopus — $link"
 }
 
-private fun telUri(phone: String?): String? {
+internal fun telUri(phone: String?): String? {
     if (phone.isNullOrEmpty()) return null
     val digits = phone.filter { it.isDigit() || it == '+' }
     return "tel:$digits"
@@ -938,6 +962,8 @@ internal fun BusinessProfileLoadedFrame(
     actionPills: @Composable () -> Unit = {},
     // Wave D: the buttons on what can be ordered; null (the team, the owner preview) draws the menu without them.
     storefrontActions: StorefrontActions? = null,
+    // Where a service's own ways lead; the owner preview draws them and opens none.
+    serviceWays: ServiceWayActions? = null,
     onOpenBag: () -> Unit = {},
     // Wave 1: buying one of its gift cards; only where it sells them to this person.
     onBuyGiftCard: () -> Unit = {},
@@ -953,6 +979,8 @@ internal fun BusinessProfileLoadedFrame(
     // The page ends clear of the dock: 132dp as designed, more once large text makes the dock taller.
     var dockHeightPx by remember { mutableIntStateOf(0) }
     val pageBottom = maxOf(132.dp, with(LocalDensity.current) { dockHeightPx.toDp() } + Spacing.s5)
+    val wayOpener = rememberServiceWayOpener(serviceWays)
+    ServiceWaysSheets(content, wayOpener)
     Box(modifier = Modifier.fillMaxSize().testTag("businessProfile.loaded")) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -981,7 +1009,7 @@ internal fun BusinessProfileLoadedFrame(
             ) {
                 actionPills()
                 BusinessProfileNamedPageSection(state = namedPage)
-                CompositionLocalProvider(LocalSavedProducts provides savedProducts) {
+                CompositionLocalProvider(LocalSavedProducts provides savedProducts, LocalServiceWayOpener provides wayOpener) {
                     Sections(
                         content,
                         onContact = onContact,

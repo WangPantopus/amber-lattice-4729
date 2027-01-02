@@ -12,6 +12,7 @@ import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.businesses.ways.ServiceWay
 
 /** One thing on a business's page, and what a customer can do with it: put it in the bag, book it, or ask about it. */
 data class StorefrontItem(
@@ -41,6 +42,8 @@ data class StorefrontItem(
     val batch: ItemBatchDto? = null,
     /** What it costs brought, and when it can come first; null unless the shop brings it. */
     val delivery: ItemDeliveryDto? = null,
+    /** What its business lets customers do with a service, in place of its one button. */
+    val ways: List<ServiceWay> = emptyList(),
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
