@@ -275,7 +275,7 @@ const claimLive = (at) => Boolean(at) && Date.parse(at) >= Date.parse(staleBefor
 /** No other card while nobody knows whether the earlier hold stands or was even taken: never two for one visit. */
 const holdStays = (b) => new CrewDayError(409, 'HOLD_STAYS', `The crew is on its way, so the hold on ${cards.label(b)} stays as it is. You can change your card for the payment after the work if this one doesn't go through.`);
 const asksBank = (b) => new CrewDayError(409, 'HOLD_CHANGING', again.lookedInto(b) ? 'Pantopus is looking into the earlier hold on your card, so we didn\'t ask another one. You don\'t have to do anything. This page says when it\'s settled.'
-  : 'We\'re still asking your bank about the earlier hold on your card, so we didn\'t ask another one. Please try again in a few minutes.');
+  : `We're still asking your bank ${rules.betweenCards(b) ? 'about your new card' : 'about the earlier hold on your card'}, so we didn't ask another one. Please try again in a few minutes.`);
 const busyNow = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
 
 /**
@@ -390,8 +390,10 @@ function swapped(booking, day) {
   const needed = DateTime.fromISO(fixBy(booking, day));
   return (day.confirmed_at ? DateTime.min(needed, last) : needed).toUTC().toISO();
 }
-/** With the write that ends a hold for another card: the time it keeps its place, and that it has been given. */
-const swapMark = (booking, until) => ({ swap: { ...booking.proposal?.swap, [booking.service_date]: rules.swapTime(booking) || until } });
+/** After a silence of its bank the home hears of a refusal, or has to confirm its card, like any other: with the time by which a card is needed, and never with one that passed while it waited. */
+const afterSilence = (booking, day, kept) => DateTime.max(...[kept, fixBy(booking, day)].filter(Boolean).map((iso) => DateTime.fromISO(iso))).toUTC().toISO();
+/** With the write that ends a hold for another card: the time it keeps its place, that it has been given, and since when its bank is waited for. */
+const swapMark = (booking, until) => ({ swap_at: nowIso(), swap: { ...booking.proposal?.swap, [booking.service_date]: rules.swapTime(booking) || until } });
 
 /** Only while this very claim stands. Whoever lets go of something takes the claim first, so a server that hung meanwhile can't write what it once asked for. */
 const own = (booking) => (q) => q.eq('hold_claimed_at', booking.hold_claimed_at);
@@ -461,7 +463,8 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   }
   if (asked.failure) {
     const fields = { hold_state: 'failed', hold_failure: asked.failure, hold_expires_at: null, hold_claimed_at: null,
-      hold_fix_by: booking.hold_fix_by && (booking.hold_state === 'failed' || rules.betweenCards(booking)) ? booking.hold_fix_by : fixBy(booking, day), invoice_id: null };
+      // Refused to the home's face its time stands. Refused after its bank was silent, by the clock, it only hears of it now.
+      hold_fix_by: booking.hold_fix_by && (booking.hold_state === 'failed' || (yes && rules.betweenCards(booking))) ? booking.hold_fix_by : afterSilence(booking, day, rules.betweenCards(booking) ? booking.hold_fix_by : null), invoice_id: null };
     const failed = await patch(booking.id, fields, (q) => own(booking)(q.in('status', rules.ON_ROUTE)));
     // Refused: somebody else has this visit now, and what stood before is theirs to end.
     if (failed && before) await letGoBefore(failed, before);
@@ -481,7 +484,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */
-const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try', 'swap'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
+const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try', 'swap', 'swap_at'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
 /** Another hold beside the one that `letting_go` is about, once each. */
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
@@ -710,9 +713,11 @@ async function finishLost(booking, { quiet = false } = {}) {
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   const { gone, ended, open } = await allEnded(booking);
   if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
-  const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
-  // The day was decided while its bank was silent (notCounted): now there is something to confirm.
-  if (!quiet && free && other && free.hold_failure === again.CONFIRM) await notices.holdFailed(await store.getDay(free.crew_day_id), free).catch(() => {});
+  // The day was decided while its bank was silent (notCounted): now there is something to confirm, with the time by which a card is needed.
+  const confirms = Boolean(other) && rules.cardRefused(booking) && booking.hold_failure === again.CONFIRM;
+  const day = confirms ? await store.getDay(booking.crew_day_id) : null;
+  const free = await patch(booking.id, { ...(other || {}), ...(confirms ? { hold_fix_by: afterSilence(booking, day, booking.hold_fix_by) } : {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
+  if (!quiet && free && confirms) await notices.holdFailed(day, free).catch(() => {});
   return free && { booking: free, gone };
 }
 /**
@@ -765,7 +770,7 @@ async function letGoForSure(given, { card = null, lost = false, all = false, qui
   const day = confirms || card ? await store.getDay(now.crew_day_id) : null;
   // Its new card is asked at once, and until that one holds the visit says since when it has to (rules.betweenCards).
   const between = !confirms && card && await holdsNow(now, day) ? swapped(now, day) : null;
-  const until = between || (confirms && other ? swapped(now, day) : null);
+  const until = between || (confirms && other ? afterSilence(now, day, swapped(now, day)) : null);
   if (until) Object.assign(proposal, swapMark(now, until));
   // One that was let go leaves its place to the next. One that was lost leads to its household, which confirms its card again.
   const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: until || fixBy(now, day),
@@ -993,6 +998,8 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   // Lost, and nobody has seen it yet: found now, so that this card can take its place at once.
   if (rules.ON_ROUTE.includes(booking.status) && (await heldByNothing([booking])).length) booking = await correctHold(booking, { asRead: true });
   if (!booking) throw busyNow();
+  // Its new card was asked, and its bank hasn't said whether it holds: no other one is asked before that.
+  if (rules.betweenCards(booking)) throw asksBank(booking);
   // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
   if (booking.proposal?.letting_go?.lost || booking.proposal?.late_holds) {
     const free = await letGoForSure(booking, { quiet: true });

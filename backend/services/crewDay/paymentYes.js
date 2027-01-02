@@ -26,7 +26,7 @@ const TERMS = '2026-12-30';
 const CURRENCY = 'usd';
 
 /** Its bank is being asked about an earlier hold, one or several (./money.js, marksOf). */
-const asksBank = (b) => Boolean(b.proposal?.letting_go || b.proposal?.late_holds);
+const asksBank = (b) => Boolean(b.proposal?.letting_go || b.proposal?.late_holds) || rules.betweenCards(b);
 /** Whether its card may be asked by now: each trip has its own hours, and one that is decided by cards that hold asks them before it is sure (./rules.js). None is asked for a date that nobody at Pantopus is there for yet (./pilot.js). */
 const near = (b, day) => rules.holdsCards(day) && !require('./pilot').unsure(day, b.service_date) && rules.hoursUntil(b.service_date, b.window_start, day.timezone) <= rules.holdHours(day);
 const CHARGED = `It's charged after the work, ${cards.WHEN}`;
@@ -66,7 +66,7 @@ const question = (way, b) => (way === 'date' ? ['id', 'state', 'due_at', 'count'
 const WAYS = {
   /** Another card, or the same one confirmed: takes the place of a hold, holds now, pays finished work, or waits for its day. */
   card(b, day) {
-    // While the bank is asked about an earlier hold no other card is.
+    // While the bank is asked about an earlier hold, or hasn't said whether the new card holds, no other card is.
     if (asksBank(b)) return null;
     if (b.status === 'payment_failed') {
       const cents = rules.dueCents(b);

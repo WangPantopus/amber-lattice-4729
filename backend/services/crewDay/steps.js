@@ -85,13 +85,13 @@ function visit(booking, day) {
 
   const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
   // By every hold of the visit, not by its first one alone. After the work, one that nobody can call certain any more says nothing here: the payment has its own words.
-  const stands = booking.hold_state === 'placed' && !booking.proposal?.letting_go?.lost && !settled;
+  const stands = booking.hold_state === 'placed' && !booking.proposal?.letting_go?.lost && !rules.changingCard(booking) && !settled;
   if (stands && words.heldNow(booking)) out.push(step('hold', 'Card held', words.setAside(booking), 'done'));
   else if (stands && !worked && !moving) out.push(step('hold', 'Card hold', words.setAside(booking), 'now'));
+  else if (!moving && !worked && rules.waitsForBank(booking) && !again.asking(booking)) out.push(step('hold', 'Checking your new card', again.lookedInto(booking) ? 'Pantopus is looking into it.' : `We're asking your bank. Your spot waits for it until ${at(rules.bankUntil(booking, day))}.`, 'now'));
   else if (booking.proposal?.letting_go?.lost && !worked) out.push(step('hold', 'Checking your card hold', again.lookedInto(booking) ? 'Pantopus is looking into it.' : 'We\'re asking your bank.', 'now'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (again.asking(booking)) out.push(step('hold', 'Checking your card', 'This takes a moment.', 'now'));
-  else if (!moving && rules.betweenCards(booking)) out.push(step('hold', 'Checking your new card', 'We\'re asking your bank.', 'now'));
   else if (booking.hold_state === 'failed') out.push([again.LOST, again.CONFIRM].includes(booking.hold_failure) ? step('hold', booking.hold_failure === again.CONFIRM ? 'Confirm your new card' : 'Confirm your card again', booking.hold_fix_by ? `By ${at(booking.hold_fix_by)}. Nothing was charged.` : 'Nothing was charged.', 'failed')
     : step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
   else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${m(rules.basePart(booking).price_cents)}.`, rules.holdsCards(day) && !moving && !unsure ? 'now' : 'next'));

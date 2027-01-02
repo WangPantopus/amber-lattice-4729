@@ -65,7 +65,7 @@ function mayMove(b, day, now = DateTime.now()) {
   if (!['booked', 'new_dates'].includes(b.status) || b.started_at || !b.address_key || !b.price_cents) return false;
   if (needsNewTerms(b, day)) return false;
   // Something about it is open or being decided this moment.
-  if (b.problem_status === 'open' || b.proposal?.stop || b.proposal?.claim || b.proposal?.walk_up || b.proposal?.walk_unsure || b.proposal?.letting_go || b.proposal?.late_holds || rules.extraOpen(b) || b.extra?.claim || rules.extraHolds(b).length) return false;
+  if (b.problem_status === 'open' || b.proposal?.stop || b.proposal?.claim || b.proposal?.walk_up || b.proposal?.walk_unsure || b.proposal?.letting_go || b.proposal?.late_holds || rules.betweenCards(b) || rules.extraOpen(b) || b.extra?.claim || rules.extraHolds(b).length) return false;
   if (b.hold_state === 'failed' || money.claimLive(b.hold_claimed_at) || money.claimLive(b.charge_claimed_at)) return false;
   if (b.status === 'new_dates') return !b.proposal?.deadline_at || Date.parse(b.proposal.deadline_at) > now.toMillis();
   if (b.missed_at || b.cant_get_in_at) return true;

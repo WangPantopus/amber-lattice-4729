@@ -110,6 +110,17 @@ const betweenCards = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.h
 const changingCard = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'placed' && Boolean(b.proposal?.letting_go && b.proposal.new_card);
 /** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
 const notHeld = (b) => cardRefused(b) || betweenCards(b) || changingCard(b);
+/** Its bank owes an answer about a change of cards: whether the earlier hold is gone, or whether the new card is held. Nothing of it is the home's fault, and no other card is offered or taken. */
+const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go));
+/**
+ * How long it keeps its place while its bank says nothing (the owner of payments, January 1): until the crew's route is made, 6 PM the evening before. A change made later than that has an hour. Only
+ * for silence: once a card was refused, `hold_fix_by` counts.
+ */
+function bankUntil(b, day) {
+  const route = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
+  const since = b.proposal?.letting_go?.since || b.proposal?.swap_at;
+  return (since ? DateTime.max(route, DateTime.fromISO(since).plus({ hours: 1 })) : route).toUTC().toISO();
+}
 /** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
 const holdsCards = (day) => Boolean(day.confirmed_at) || byHeldCards(day);
 /** "24 hours", or as before the "24 to 48 hours", for a sentence that goes on with "before". */
@@ -369,7 +380,7 @@ module.exports = { backTo, bankPaid,
   HOLD_WITHIN_HOURS,
   DECIDE_HELD_HOURS,
   holdRule,
-  byHeldCards, betweenCards, swapTime,
+  byHeldCards, betweenCards, swapTime, waitsForBank, bankUntil,
   holdHours,
   holdsCards,
   holdWords,
