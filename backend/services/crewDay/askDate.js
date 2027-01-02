@@ -79,7 +79,7 @@ function canAsk(b, day) {
   if (!mayAsk(b, day)) return null;
   const today = DateTime.fromISO(rules.todayIn(day.timezone));
   return { until_text: rules.formatDeadline(lastMoment(b, day).toUTC().toISO(), day.timezone), first_date: today.plus({ days: 1 }).toISODate(), last_date: today.plus({ days: AHEAD_DAYS }).toISODate(),
-    ...(pilot.binds(day) ? { days: pilot.RULES.days, days_text: pilot.view(day.business_user_id).days_text, hours_text: pilot.hoursText(today.toISODate()), hours: pilot.hours() } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
+    ...(pilot.binds(day) ? { days: pilot.limitsOf(day).days, days_text: pilot.daysText(pilot.limitsOf(day)), hours_text: pilot.hoursText(today.toISODate(), day), hours: pilot.hours(day) } : {}), card_text: cardText(b), total_cents: b.price_cents, card_last4: b.card_last4 };
 }
 
 /** Why the home has to say yes again before its visit moves to `to`, or null. Never told to the crew. */

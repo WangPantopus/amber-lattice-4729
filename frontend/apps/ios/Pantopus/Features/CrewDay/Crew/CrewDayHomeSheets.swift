@@ -82,7 +82,8 @@ struct CrewDayHomeSheet: View {
             send("Tell them", CrewDayCrewEndpoints.decline(home: home.id, note: words))
         case .release:
             CrewDayWords(
-                text: "They pay nothing, their card hold is let go, and the spot opens for the next home. Other prices stay the same."
+                text: "It's free for them. Any hold still on their card is let go, and the spot opens for the next home. "
+                    + "Other prices stay the same."
             )
             box("A short note (optional)")
             send("Release at no charge", CrewDayCrewEndpoints.release(home: home.id, note: words))

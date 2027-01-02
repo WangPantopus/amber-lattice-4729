@@ -27,7 +27,7 @@ export default function ReservedCard({ mine, homeLabel, scopes, waits = false, b
             <details className="text-sm leading-5"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-app-link">The work and the words you agreed to</summary><div className="space-y-3 pt-1"><Includes scope={scopes.find((scope) => scope.id === one.offer_id)} rain={one.rain_text} /><p className="text-app-text-strong">{one.consent_text}</p></div></details>
           </li>))}</ul></Card>
       )}
-      {waiting && <div className="space-y-1 px-1 text-sm leading-5 text-app-text-strong">{mine.card && <p>Card: {mine.card.label}. Nothing is held yet.</p>}{mine.ends_text && <p>{mine.ends_text}</p>}</div>}
+      {waiting && <div className="space-y-1 px-1 text-sm leading-5 text-app-text-strong">{mine.card && <p>Card: {mine.card.label}.{!waits && ' Nothing is held yet.'}</p>}{mine.ends_text && <p>{mine.ends_text}</p>}</div>}
       {!waits && (mine.can.change || mine.can.leave) && <div className="space-y-2">{mine.can.change && <button type="button" className={secondaryButton} disabled={busy} onClick={onChange}>{mine.can.renew ? 'Keep or change my reservation' : 'Change my reservation'}</button>}{mine.can.leave && <button type="button" className={`${quietButton} w-full`} disabled={busy} onClick={() => setLeaving(true)}>Leave</button>}</div>}
       <BottomSheet open={leaving} onClose={() => setLeaving(false)} title="Leave your reservation?">
         <div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{mine.leave_text ?? 'Leaving is free.'}</p><Problem>{problem}</Problem>

@@ -13,6 +13,8 @@ struct CrewDayScheduleView: View {
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayScheduleDTO>.loading
     @State private var start = CrewDayClock.fromToday(0)
+    /// Counts the reads: only the last one's answer stands, so an older one never brings back what was refused since.
+    @State private var turn = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     private static let days = 7
 
@@ -32,23 +34,26 @@ struct CrewDayScheduleView: View {
                 CrewDayPhaseNote(phase: phase, gone: "The schedule isn't available here") { await load() }
             }
         }
-        .task(id: start) { await load() }
+        .readsAgain(every: .seconds(60)) { await load() }
+        .onChange(of: start) { Task { await load() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await load() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.schedule")
     }
 
     private func load() async {
-        let asked = start
+        turn += 1
+        let (asked, mine) = (start, turn)
         do {
             let now: CrewDayScheduleDTO = try await APIClient.shared.request(
                 CrewDayTeamEndpoints.schedule(businessId: businessId, from: CrewDayClock.day(asked), days: Self.days)
             )
-            guard asked == start else { return }
+            guard mine == turn else { return }
             phase = .loaded(now)
         } catch is CancellationError {
             return
         } catch {
+            guard mine == turn || CrewDayErrors.deniesAccess(error) else { return }
             phase = .after(error, showing: phase)
         }
     }
