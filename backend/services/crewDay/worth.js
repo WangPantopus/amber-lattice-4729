@@ -113,7 +113,7 @@ function ofDay(day, rows, events, money) {
     assumed: [
       costs?.minutes == null ? (!opens ? 'Your hours aren\'t in it: you didn\'t say them.' : minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
       costs?.minutes == null && minutes !== null && !way && worked(rows).length > 1 ? 'The time between homes isn\'t in it.' : null,
-      !said ? 'Your own costs aren\'t in it: you didn\'t say them.' : costs.work_cents === null ? 'What the work cost you isn\'t in it: you didn\'t say it.' : costs.trip_cents === null ? 'What the trip cost you isn\'t in it: you didn\'t say it.' : null,
+      statement.working && costs ? 'Your own costs aren\'t taken off yet: a part of this day\'s money is still missing.' : !said ? 'Your own costs aren\'t in it: you didn\'t say them.' : costs.work_cents === null ? 'What the work cost you isn\'t in it: you didn\'t say it.' : costs.trip_cents === null ? 'What the trip cost you isn\'t in it: you didn\'t say it.' : null,
     ].filter(Boolean),
   };
 }

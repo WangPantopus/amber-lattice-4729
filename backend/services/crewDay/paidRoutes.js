@@ -284,10 +284,12 @@ function mustHavePrice(offer) {
 }
 /**
  * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
- * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
+ * group whose homes and prices are known already (./tripGroups.js): these count at their own prices, and what is missing to the least number at the dearest one.
  */
 async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how } = {}) {
-  const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const alone = leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const missing = homes ? Math.max(0, alone.charges - homes.charges) : 0;
+  const least = homes ? { cents: homes.cents + (missing && missing * (alone.cents / alone.charges)), charges: homes.charges + missing } : alone;
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
   if (!known) throw unpriced(reader, sent);
