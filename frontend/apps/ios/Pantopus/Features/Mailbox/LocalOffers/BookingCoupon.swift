@@ -6,7 +6,8 @@
 //  is a service booked and paid online opens the business's own booking flow, and this holds which coupon goes with
 //  which service while that flow is up. The booking request then carries `offer_redemption_id`
 //  (`POST /api/public/book/:slug/:eventTypeSlug`), and the review screen shows what is paid with it
-//  (`InviteeReviewConfirmViewModel+Coupon.swift`, `POST /api/mailbox/v2/offers/:deliveryId/preview`). Cleared when the flow closes; never kept across launches.
+//  (`InviteeReviewConfirmViewModel+Coupon.swift`, `POST /api/mailbox/v2/offers/:deliveryId/preview`). Cleared when the
+//  flow closes; never kept across launches.
 //  Two windows can each have a booking open, with a coupon of its own.
 //
 
