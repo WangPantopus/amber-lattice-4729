@@ -1095,13 +1095,13 @@ data class CrewDayRequestDto(
     /** Why each running offer fits this home, and orders it may choose; null with fewer than two, and while it is off. */
     @Json(name = "fit_order") val fitOrder: CrewDayFitDto? = null,
 ) {
-    /** A request without its street has the city in that place. */
-    private val cityOnly: Boolean get() = streetLabel.isBlank() || streetLabel.equals(city, ignoreCase = true)
-
     val where: String get() = if (cityOnly) "in $city" else "on $streetLabel"
 
     val whereInCity: String get() = if (cityOnly) where else "$where, $city"
 }
+
+/** A request without its street has the city in that place. Outside the class: what makes the JSON code takes no private property in it. */
+private val CrewDayRequestDto.cityOnly: Boolean get() = streetLabel.isBlank() || streetLabel.equals(city, ignoreCase = true)
 
 /** [text] stands under every order: no crew can pay for a place, and Pantopus recommends none. */
 @JsonClass(generateAdapter = true)
