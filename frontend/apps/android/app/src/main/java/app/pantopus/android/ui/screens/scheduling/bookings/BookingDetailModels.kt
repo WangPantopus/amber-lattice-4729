@@ -238,7 +238,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         // A request is declined; one that only waits to be paid for is cancelled.
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
         canMarkNoShow = participant == null && actions?.noShow == true,
-        canMarkDone = participant == null && actions?.complete == true,
+        canMarkDone = mayMarkDone(),
         hasSeats = hasSeats(),
         participant = participant,
         moneyText = moneyText(),
@@ -268,6 +268,8 @@ private fun BookingDetailResponse.refundShown(): RefundShown? {
     val text = money.businessMessage?.takeIf { it.isNotBlank() } ?: return null
     return RefundShown(text = text, canRetry = money.canRetry == true, supportUrl = money.supportUrl?.takeIf { it.isNotBlank() })
 }
+
+private fun BookingDetailResponse.mayMarkDone(): Boolean = participant == null && actions?.complete == true
 
 /** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */
 private fun BookingDetailResponse.allows(action: BookingActionsDto.() -> Boolean?): Boolean =

@@ -812,22 +812,6 @@ private fun BookingMoneyCard(
     }
 }
 
-/** "Mark as done" on a visit that has started. */
-private class BookingDone(val isMarking: Boolean, val mark: () -> Unit)
-
-@Composable
-private fun DoneButton(
-    done: BookingDone,
-    modifier: Modifier = Modifier,
-) {
-    GhostButton(
-        title = "Mark as done",
-        onClick = done.mark,
-        isLoading = done.isMarking,
-        modifier = modifier.testTag("bookingDetail.complete"),
-    )
-}
-
 @Composable
 private fun CardOverline(
     icon: PantopusIcon,
