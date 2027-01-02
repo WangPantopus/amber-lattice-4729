@@ -1,6 +1,6 @@
 // What became of a new time a business asked its customer about, in the business's words. Until a yes, the old time stands.
 
-import type { AskedNewTime } from "@pantopus/types";
+import type { AskedNewTime, Booking } from "@pantopus/types";
 import { formatDayTime } from "./format";
 
 export type AskedTone = "waiting" | "good" | "quiet" | "problem";
@@ -27,3 +27,7 @@ export function askedWords(asked: AskedNewTime, startAt: string, tz: string): { 
       return { label: "Canceled", tone: "quiet", line: "This visit was canceled." };
   }
 }
+
+/** The same line for a list of bookings, while the visit is still to come. */
+export const askedLine = ({ asked, start_at }: Booking, tz: string): string | null =>
+  asked && asked.state !== "canceled" && Date.parse(start_at) > Date.now() ? askedWords(asked, start_at, tz).line : null;

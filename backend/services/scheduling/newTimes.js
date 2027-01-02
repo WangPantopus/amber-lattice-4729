@@ -150,7 +150,7 @@ async function suggest({ ownerId, actorUserId, visits, date, tz }) {
   };
   const all = [];
   for (let i = 0; i < visits.length; i += AT_ONCE) {
-    // eslint-disable-next-line no-await-in-loop -- a few at a time
+    // A few at a time.
     all.push(...await Promise.all(visits.slice(i, i + AT_ONCE).map(read)));
   }
 
