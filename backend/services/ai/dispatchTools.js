@@ -28,6 +28,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { isUuid, clip, homesOf, zoneOr, todayIn } = require('./assistantKit');
 const { card, action, line } = require('./actionCards');
+const { WEEKDAYS, serviceOf, compare } = require('../crewDay/orBusiness');
 const { itemToolDefinitions, ITEM_TOOL_NAMES, runItemTool } = require('./dispatchItemTools');
 
 const DISPATCH_FLAG = 'real_world_dispatch';
@@ -71,7 +72,7 @@ const dispatchToolDefinitions = [
   },
   {
     name: 'rebook_dispatch',
-    description: 'Draft a one-tap rebook of a business they paid before for this kind of job ("get the gutter people from last fall again"). Pass what the job is; Pantopus finds the business they paid. business_id may only be one an earlier dispatch card showed as theirs; otherwise null.',
+    description: 'Draft a one-tap rebook of a business they paid before for this kind of job ("get the gutter people from last fall again"). Pass what the job is; Pantopus finds the business they paid. business_id may only be one an earlier dispatch card showed as theirs; otherwise null. "Ask Sam first, compare a Thursday crew" is one call, with crew_weekday.',
     input_schema: {
       type: 'object',
       properties: {
@@ -79,9 +80,10 @@ const dispatchToolDefinitions = [
         business_id: { type: ['string', 'null'], description: 'The business to rebook, only from an earlier card; null to let Pantopus find the one they paid.' },
         home_id: HOME,
         when: WHEN,
+        crew_weekday: { type: ['string', 'null'], enum: [...WEEKDAYS, null], description: 'Only when they also want a Crew Day compared ("compare a Thursday crew"): its day of the week. Otherwise null.' },
         note: { type: ['string', 'null'], description: NOTE },
       },
-      required: ['request', 'business_id', 'home_id', 'when', 'note'],
+      required: ['request', 'business_id', 'home_id', 'when', 'crew_weekday', 'note'],
       additionalProperties: false,
     },
   },
@@ -242,6 +244,23 @@ function noOneYet(found) {
   };
 }
 
+/**
+ * "Compare a Thursday crew if that costs less", beside the business they paid before: { line, link } for the card. The home is the one the request
+ * is for. Only a crew that can cost less has a button to its page. Nothing is booked, and the crew hears nothing.
+ */
+async function crewBeside({ weekday, ctx, homeId, found, prompt, paid }) {
+  const label = `${weekday} crew`;
+  try {
+    const home = await require('../dispatch/homes').resolve(ctx.userId, homeId);
+    const day = await compare({ userId: ctx.userId, homeId: home.id, service: serviceOf(found?.classification?.category, prompt), weekday, paidCents: paid?.last_paid_cents || null });
+    if (!day) return { line: line(label, `None near your home has room on a ${weekday} for this`) };
+    return { line: line(label, day.text), link: day.less !== false && ctx.links ? { label: `See the ${weekday} crew`, url: `pantopus://crew-day/${day.code}` } : null };
+  } catch (err) {
+    logger.warn('dispatch.crew_not_compared', { userId: ctx.userId, error: err?.message });
+    return { line: line(label, "Pantopus couldn't check it just now. Ask again in a moment") };
+  }
+}
+
 // ─── draft_dispatch and rebook_dispatch ────────────────────────────────────
 
 async function draftOrRebook(args, ctx, { rebook }) {
@@ -305,7 +324,9 @@ async function draftOrRebook(args, ctx, { rebook }) {
 
   const again = (rebook || found?.suggested_route === 'direct_rebook') && candidates[0]?.paid_before ? candidates[0] : null;
   if (rebook && (!again || (args.business_id && !sameId(again.business.id, args.business_id)))) {
-    return { error: "Pantopus has no business they paid for this kind of job that can be asked now. Offer to ask 2–3 local businesses instead (draft_dispatch)." };
+    const crewAlone = WEEKDAYS.includes(args.crew_weekday) ? await crewBeside({ weekday: args.crew_weekday, ctx, homeId: home.homeId, found, prompt }) : null;
+    return { error: "Pantopus has no business they paid for this kind of job that can be asked now. Offer to ask 2–3 local businesses instead (draft_dispatch).",
+      ...(crewAlone ? { crew_day_text: `${crewAlone.line.label}: ${crewAlone.line.value}`, ...(crewAlone.link ? { link: crewAlone.link } : {}) } : {}) };
   }
   const others = (again ? candidates.slice(1) : candidates.filter((c) => c.preselected)).slice(0, MAX_BUSINESSES);
   const suggested = others.length ? others : candidates.slice(again ? 1 : 0, (again ? 1 : 0) + MAX_BUSINESSES);
@@ -313,15 +334,19 @@ async function draftOrRebook(args, ctx, { rebook }) {
 
   if (again) {
     const name = clip(again.business.name, 40) || 'them';
+    const crewDay = rebook && WEEKDAYS.includes(args.crew_weekday)
+      ? await crewBeside({ weekday: args.crew_weekday, ctx, homeId: home.homeId, found, prompt, paid: again.paid_before }) : null;
     const draft = card('dispatch_rebook', {
       title: `Rebook ${name}`,
       lines: [
         ...scopeLines(found, window),
         line('Last time', [again.paid_before.last_paid_text ? `You paid ${again.paid_before.last_paid_text}` : null, monthYear(again.paid_before.last_paid_at, ctx.timeZone), clip(again.paid_before.job_title, 60)].filter(Boolean).join(', ') || null),
+        crewDay?.line,
         // Who the second choice would ask, by name: nobody is asked unseen.
         suggested.length ? line('Or ask', listWords(suggested.map((c) => clip(c.business.name, 50) || 'a local business'))) : null,
       ],
-      warnings: ['Nothing is sent until you tap. They send a quote for you to approve before anything is booked.'],
+      warnings: ['Nothing is sent until you tap. They send a quote for you to approve before anything is booked.',
+        crewDay?.link ? 'Comparing books nothing. If you take a place with the crew too, Pantopus asks which of the two you still need.' : null],
       actions: [],
     });
     draft.actions.push(sendAction({
@@ -337,7 +362,7 @@ async function draftOrRebook(args, ctx, { rebook }) {
         routeBody: { selected_business_ids: suggested.map((c) => c.business.id), ...routeWindow },
       }));
     }
-    return finished(draft, args.note, `Tap Rebook to ask ${name} for a quote.`);
+    return { ...finished(draft, args.note, `Tap Rebook to ask ${name} for a quote.`), ...(crewDay?.link ? { link: crewDay.link } : {}) };
   }
 
   // 2B: a crew already coming near them for this kind of work (2B.7): joining is the first choice; never which homes.
