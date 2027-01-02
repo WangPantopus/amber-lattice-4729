@@ -27,7 +27,8 @@ There are three ways to post a task. The screens and notices for the first two s
   was set to, and it stands in `deadline`. A closing time the poster typed stays, and a Need now that starts later than that gets none.
   Neither an edit nor the same request sent again starts it over. From that minute nobody can take the task and no answer says "open". The
   round each minute (`jobs/needNowRound.js`) closes it and tells the poster once: nobody is on the way, nothing was held. They can
-  schedule it for later or leave it closed; Pantopus never posts it again by itself (`services/needNow.js`).
+  schedule it for later or leave it closed; Pantopus never posts it again by itself (`services/needNow.js`). Need now tasks posted before this have
+  no end and get none. When a new price is agreed, an end less than 12 hours away moves: the task then ends with the helper's offer.
 - **The address comes with the held money.** On a paid Need now the helper reads the area at once, and the address, the entry notes and
   the private answers once the bank holds the amount: "You see the address as soon as the money is held." A free one opens as it is
   taken. Every place asks `services/taskAddress.js`.

@@ -22,7 +22,7 @@ async function expireGigs() {
     .or('engagement_mode.is.null,engagement_mode.neq.instant_accept')
     .not('deadline', 'is', null)
     .lt('deadline', now)
-    .select('id, user_id, title');
+    .select('id, user_id, title, hold_payment_method_id');
 
   if (error) {
     logger.error('[expireGigs] Failed to cancel expired gigs', { error: error.message });
@@ -36,6 +36,8 @@ async function expireGigs() {
     count,
     gig_ids: expired.map((g) => g.id),
   });
+  await require('../services/gigNewPrice').tellEnded(expired)
+    .catch((err) => logger.error('[expireGigs] Posters of tasks with a new price were not told', { error: err.message }));
 }
 
 module.exports = expireGigs;

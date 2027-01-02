@@ -7,6 +7,8 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const gigStop = require('./gigStopService');
+const { tellPoster } = require('./gigSides');
+const logger = require('../utils/logger');
 const { PICK_HOURS, priceStyle, offerExpiry, money, cents, refuse, WAITING } = require('./gigPriceRules');
 
 const ORDER = 'price_increase';
@@ -50,6 +52,42 @@ async function savedStop(gigId, actorId, orderId) {
   }
 }
 
+const tooNear = (deadline) => Boolean(deadline) && Date.parse(deadline) < Date.now() + PICK_HOURS * 60 * 60 * 1000;
+/** Sets a task's end where it is still the one that was read. Whether it was. */
+async function endAt(gigId, to, from) {
+  const { data, error } = await supabaseAdmin.from('Gig').update({ deadline: to }).eq('id', gigId).eq('deadline', from).select('id');
+  if (error) throw new Error(error.message);
+  return data.length > 0;
+}
+/**
+ * The end of a Need now task was for finding somebody, and somebody is here. Left where it is, it would keep the offer from coming back at the new
+ * price, so it moves to when that offer has to be paid by. `{ from, to }`, or null when nothing was moved.
+ */
+async function moveEnd(gig) {
+  if (priceStyle(gig) !== 'need_now' || !tooNear(gig.deadline)) return null;
+  const to = new Date(Date.now() + PICK_HOURS * 60 * 60 * 1000).toISOString();
+  return (await endAt(gig.id, to, gig.deadline)) ? { from: gig.deadline, to } : null;
+}
+
+/**
+ * Of tasks that were just closed at their end: those that had been a Need now until a new price was agreed. Each poster hears once that nobody comes.
+ * Either the new price was never paid, or it was and the helper left: the words are true for both.
+ */
+async function tellEnded(gigs) {
+  if (!gigs.length) return;
+  const { data: orders, error } = await supabaseAdmin.from('GigChangeOrder').select('gig_id').in('gig_id', gigs.map((gig) => gig.id))
+    .eq('type', ORDER).eq('status', 'approved').gt('amount_change', 0);
+  if (error) throw new Error(error.message);
+  const agreed = new Set(orders.map((order) => order.gig_id));
+  for (const gig of gigs.filter((one) => one.hold_payment_method_id && agreed.has(one.id))) {
+    await tellPoster(gig, {
+      type: 'gig_auto_cancelled', title: `Nobody is coming for “${gig.title || 'your task'}”`,
+      body: 'It closed at its end time, and no one is on the way. Nothing is held on your card.',
+      icon: '⏱️', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reason: 'ended_after_new_price' }, idempotencyKey: `new-price-ended:${gig.id}`,
+    }, { ringsAll: true });
+  }
+}
+
 /**
  * The poster's yes, already saved on the order. Answers `{ releasing: true }` while the old hold is still being let go
  * (ask again), `{ bidId, amount }` for the helper's offer waiting at the new price, or `{ settled: true }` when the task
@@ -65,20 +103,19 @@ async function agree(gig, order, { actorId, sessionScope }) {
       throw Object.assign(new Error('This task has changed since the new price was asked for. Refresh it.'),
         { statusCode: 409, code: 'ASSIGNMENT_CHANGED', untouched: true });
     }
+    let moved = null;
     try {
-      // The end of a Need now task was for finding somebody, and somebody is here: it must not stop the offer from coming back at the new price.
-      if (priceStyle(gig) === 'need_now' && Date.parse(gig.deadline) < Date.now() + PICK_HOURS * 60 * 60 * 1000) {
-        const { error } = await supabaseAdmin.from('Gig').update({ deadline: null }).eq('id', gig.id).eq('status', 'assigned').eq('accepted_by', gig.accepted_by);
-        if (error) throw new Error(error.message);
-        gig = { ...gig, deadline: null };
-      }
+      moved = await moveEnd(gig);
       const { terms } = await gigStop.preview({ gigId: gig.id, actorId, action: 'reopen_bidding' });
       stop = await gigStop.execute({ ...command, expectedTerms: terms });
     } catch (error) {
       error.untouched = await savedStop(gig.id, actorId, order.id).then((saved) => !saved, () => false);
+      if (error.untouched && moved) await endAt(gig.id, moved.from, moved.to).catch((err) => logger.warn('The end of a task was not put back', { gigId: gig.id, error: err.message }));
       throw error;
     }
   } else if (stop.status === 'pending' && stop.canRetry) {
+    // A release that took long: the end must still be ahead when the offer comes back.
+    await moveEnd(gig);
     stop = await gigStop.execute({ ...command, expectedTerms: stop.request.terms });
   }
   if (stop.status !== 'completed') return { releasing: true };
@@ -87,10 +124,15 @@ async function agree(gig, order, { actorId, sessionScope }) {
     .eq('user_id', order.requested_by).in('status', WAITING).limit(1).maybeSingle();
   if (error) throw new Error(error.message);
   if (!offer) return { settled: true };
-  // The database gave it 12 hours flat; the poster's night is not counted here either.
-  const expiresAt = await offerExpiry({ ...gig, engagement_mode: 'curated_offers', pay_type: 'fixed' });
+  // The database gave it 12 hours flat; the poster's night is not counted here either. What was a Need now task ends with the offer, so that it never
+  // waits open for a payment that doesn't come.
+  const { data: now, error: unread } = await supabaseAdmin.from('Gig').select('deadline, hold_payment_method_id').eq('id', gig.id).maybeSingle();
+  if (unread || !now) throw new Error(unread?.message || 'The task could not be read.');
+  const endsTogether = Boolean(now.hold_payment_method_id) && tooNear(now.deadline);
+  const expiresAt = await offerExpiry({ ...gig, deadline: endsTogether ? null : now.deadline, engagement_mode: 'curated_offers', pay_type: 'fixed' });
+  if (endsTogether) await endAt(gig.id, expiresAt, now.deadline);
   await supabaseAdmin.from('GigBid').update({ expires_at: expiresAt }).eq('id', offer.id).in('status', WAITING);
   return { bidId: offer.id, amount: Number(offer.bid_amount) };
 }
 
-module.exports = { ORDER, askRefusal, waitingAsk, agree, money };
+module.exports = { ORDER, askRefusal, waitingAsk, agree, tellEnded, money };
