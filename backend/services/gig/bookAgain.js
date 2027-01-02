@@ -26,6 +26,7 @@ const { BRANDS, cardName } = require('../deals/spend/cards');
 const { cardFrom } = require('../deals/spend/taskTimes');
 const taskFee = require('../taskFee');
 const acceptance = require('../gigPaymentAcceptance');
+const stripeService = require('../../stripe/stripeService');
 const eligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
 const flags = require('../featureFlagService');
@@ -296,6 +297,25 @@ async function ask(user, sourceId, body, again = false) {
 // ─── The hold ──────────────────────────────────────────────────────────────
 
 const WANTS_PERSON = 'authentication_required';
+// gigPaymentAcceptance asks for a new payment for ten minutes at most, under one key. Two more, and no request of it can be on its way.
+const QUIET_MS = 12 * 60 * 1000;
+/**
+ * Lets go of whatever the bank has for this request, before it waits for the poster again. Throws while that isn't sure. `refused`:
+ * Stripe turned the request itself down (a card that is gone there), which makes no payment. Without one there is nothing to cancel,
+ * and the checkout is closed as it is; close_task_checkout won't while a payment of it stands.
+ */
+async function letGo(gig, bid, refused) {
+  const { data: open, error } = await db.from('GigPaymentAcceptance').select('*').eq('gig_id', gig.id).in('state', ['initializing', 'pending', 'canceling']).limit(1).maybeSingle();
+  if (error) throw unread('checkout', error);
+  if (!open) return;
+  const quiet = refused || Date.now() - Date.parse(open.created_at) > QUIET_MS;
+  if (!open.payment_id && quiet) {
+    const { data: saved, error: lost } = await db.from('Payment').select('id').eq('gig_id', gig.id).contains('metadata', { acceptance_attempt_id: open.id }).limit(1).maybeSingle();
+    if (lost) throw unread('payment', lost);
+    if (!saved && !(await stripeService.recoverGigPayment(open)) && await rpc('close_task_checkout', { p_acceptance_id: open.id }) === true) return;
+  }
+  await acceptance.abort(gig, bid, gig.user_id);
+}
 /**
  * Asks the bank, and books when it holds the money. Each step is one that a payment by hand has too, and can be taken again: a
  * server that stopped anywhere in here is followed by `sweep`. Answers the row as it is then; still `holding` when the bank's
@@ -306,13 +326,12 @@ async function hold(gig) {
     .in('status', ['pending', 'pending_payment']).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw unread('offer', error);
   let why = 'declined';
-  let begun = false;
+  let refused = false;
   if (bid) {
     try {
       const card = (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
       if (!card) why = 'CARD_REQUIRED';
       else {
-        begun = true;
         const said = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
         if (said.authorizationReady) {
           const { data: paying, error: lost } = await db.from('GigBid').select('*').eq('id', bid.id).maybeSingle();
@@ -329,13 +348,11 @@ async function hold(gig) {
       // Booked after all, or changed by another server: what stands there says it.
       const now = await load(gig.id, gig.user_id);
       if (now.direct_invite_status !== 'holding') return now;
-      if (!bank) why = 'unknown';
+      refused = err.type === 'StripeInvalidRequestError';
+      if (!bank) why = refused ? 'declined' : 'unknown';
     }
     try {
-      const { data: open, error: lost } = await db.from('GigPaymentAcceptance').select('id').eq('gig_id', gig.id).in('state', ['initializing', 'pending', 'canceling']).limit(1).maybeSingle();
-      if (lost) throw lost;
-      // Whatever the bank has is let go first. While that isn't sure, the request stays where it is.
-      if (open && (begun || bid.status === 'pending_payment')) await acceptance.abort(gig, bid, gig.user_id);
+      await letGo(gig, bid, refused);
     } catch (err) {
       logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
       return load(gig.id, gig.user_id);
