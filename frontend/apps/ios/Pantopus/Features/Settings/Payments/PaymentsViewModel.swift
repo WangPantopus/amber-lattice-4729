@@ -642,7 +642,7 @@ public final class PaymentsViewModel {
                 subtext: "Collected by Stripe during setup",
                 trailing: .chevron
             ),
-            helper: "Stripe handles payouts. Funds clear to your bank in 1–2 business days."
+            helper: "Stripe handles payouts. Funds usually reach your bank in 2–3 business days."
         )
     }
 
