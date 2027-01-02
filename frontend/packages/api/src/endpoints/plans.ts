@@ -691,8 +691,9 @@ export function payCheck(id: string, checkId: string, tip_cents: number) {
 export function confirmCheck(id: string, checkId: string) {
   return post<{ check: Check }>(checkPath(id, checkId) + '/confirm', {}, config);
 }
-export function refundCheck(id: string, checkId: string, amount_cents?: number) {
-  return post(checkPath(id, checkId) + '/refund', { amount_cents }, config);
+/** All of it, or a part: then with what the list showed as refunded before, so that a press sent twice refunds once. */
+export function refundCheck(id: string, checkId: string, amount_cents?: number, already_refunded_cents?: number) {
+  return post(checkPath(id, checkId) + '/refund', { amount_cents, already_refunded_cents }, config);
 }
 export function startTip(id: string, amount_cents: number) {
   return post<{ payment: PlanPayment }>(path(id) + '/tip', { amount_cents }, config);
