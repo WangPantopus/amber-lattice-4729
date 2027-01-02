@@ -26,6 +26,8 @@ data class GigSavedSearchDto(
     val notify: Boolean? = null,
     @Json(name = "created_at") val createdAt: String? = null,
     @Json(name = "last_notified_at") val lastNotifiedAt: String? = null,
+    /** Only from a review (`/several`): what a later save has to name. */
+    val version: String? = null,
 )
 
 /** `GET /api/gigs/saved-searches` envelope — newest first. */
@@ -76,4 +78,19 @@ data class UpdateGigSavedSearchBody(
     val name: String? = null,
     val notify: Boolean? = null,
     @Json(name = "radius_miles") val radiusMiles: Double? = null,
+)
+
+/** One area, distance and notification setting for up to eight kinds of work ([categories]), or any task (null). */
+data class SeveralTaskSearches(
+    val categories: List<String>?,
+    val latitude: Double,
+    val longitude: Double,
+    val radiusMiles: Double,
+    val notify: Boolean,
+)
+
+/** `POST /api/gigs/saved-searches/several`: each kind in the order it was sent; null where nothing is saved yet. */
+@JsonClass(generateAdapter = true)
+data class SeveralTaskSearchesResponse(
+    val searches: List<GigSavedSearchDto?>,
 )
