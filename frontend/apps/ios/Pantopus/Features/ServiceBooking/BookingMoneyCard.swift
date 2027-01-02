@@ -124,6 +124,8 @@ struct BookingHostMoney: View {
     @State private var requestId = UUID().uuidString.lowercased()
     /// "Collect $160.00?": a bill goes to the customer only once the business says so, as on the web.
     @State private var asksCollect = false
+    /// What is left by now, when it changed after they said yes: they are asked again, and nothing was sent.
+    @State private var changedMoney: BookingMoneyDTO?
     @State private var linkForm: BusinessSendViewModel?
     /// The form that was open last: the booking is read again if it did anything.
     @State private var lastForm: BusinessSendViewModel?
@@ -177,9 +179,9 @@ struct BookingHostMoney: View {
         }
         .alert("\(collectTitle)?", isPresented: $asksCollect) {
             Button("Send the bill") { Task { await collect() } }
-            Button("Not yet", role: .cancel) {}
+            Button("Not yet", role: .cancel) { leaveChanged() }
         } message: {
-            Text("\(detail.booking.inviteeName ?? "The customer") gets a bill to pay by card.")
+            Text(collectWords)
         }
         .sheet(item: $linkForm, onDismiss: linkFormClosed) { form in
             CreateBusinessInvoiceSheet(
@@ -200,18 +202,48 @@ struct BookingHostMoney: View {
     }
 
     private var collectTitle: String {
-        money?.balanceText.map { "Collect \($0)" } ?? "Collect what's left"
+        (changedMoney ?? money)?.balanceText.map { "Collect \($0)" } ?? "Collect what's left"
     }
 
-    /// The bill for what's left. Once it is sent, the next one (a later balance) is a new bill.
+    private var collectWords: String {
+        let bill = "\(detail.booking.inviteeName ?? "The customer") gets a bill to pay by card."
+        return changedMoney == nil ? bill : "What\u{2019}s left to pay just changed. Nothing was sent yet. \(bill)"
+    }
+
+    /// The bill for the sum they said yes to. Once it is sent, the next one (a later balance) is a new bill.
     private func collect() async {
+        let shown = changedMoney ?? money
+        var now: BookingMoneyDTO?
         let sent = await run {
-            _ = try await APIClient.shared.request(
-                ServiceBookingEndpoints.collectBalance(bookingId: bookingId, clientRequestId: requestId),
-                as: CollectBalanceResponse.self
-            )
+            do {
+                _ = try await APIClient.shared.request(
+                    ServiceBookingEndpoints.collectBalance(
+                        bookingId: bookingId,
+                        clientRequestId: requestId,
+                        expectedBalanceCents: shown?.balanceCents
+                    ),
+                    as: CollectBalanceResponse.self
+                )
+            } catch {
+                now = BalanceChangedBody.money(from: error)
+                throw error
+            }
         }
+        changedMoney = now
         if sent { requestId = UUID().uuidString.lowercased() }
+        if now != nil {
+            error = nil
+            asksCollect = true
+        }
+    }
+
+    /// "Not yet" to the new sum: the page shows it.
+    private func leaveChanged() {
+        guard changedMoney != nil else { return }
+        Task {
+            await onChanged()
+            changedMoney = nil
+        }
     }
 
     /// True once the work went through.

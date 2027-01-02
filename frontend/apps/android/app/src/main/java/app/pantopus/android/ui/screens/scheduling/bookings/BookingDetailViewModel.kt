@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.scheduling.CollectBalanceRequest
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
@@ -134,6 +135,7 @@ class BookingDetailViewModel
             _rsvp.value = BookingRsvpUiState()
             _approveDecline.value = null
             _noShow.value = null
+            _collectAsk.value = null
             // A refresh may revoke owner/participant access. Never retain privileged content.
             _state.value = BookingDetailUiState.Loading
             if (bookingId.isBlank()) {
@@ -396,20 +398,43 @@ class BookingDetailViewModel
         /** One per bill, so a lost reply and a second tap never send two; a new one once it's sent. */
         private var collectRequestId = UUID.randomUUID().toString()
 
-        /** "Collect $160.00": the bill for what's left goes to the customer (Wave C). */
+        private val _collectAsk = MutableStateFlow<CollectAsk?>(null)
+
+        /** "Collect $160.00?" while it is asked. */
+        val collectAsk: StateFlow<CollectAsk?> = _collectAsk.asStateFlow()
+
+        fun askCollect() {
+            if (!_collecting.value) _collectAsk.value = loaded()?.collectAsk
+        }
+
+        /** "Not yet". To a new sum too: then the page shows it. */
+        fun leaveCollect() {
+            val asked = _collectAsk.value
+            _collectAsk.value = null
+            if (asked?.changed == true) refresh()
+        }
+
+        /** "Collect $160.00": the bill for the sum they said yes to goes to the customer (Wave C). */
         fun collectBalance() {
+            val asked = _collectAsk.value ?: return
+            _collectAsk.value = null
             if (_collecting.value || loaded()?.collectText == null) return
             _collecting.value = true
             viewModelScope.launch {
-                when (val result = repo.collectBalance(owner, bookingId, collectRequestId)) {
+                when (val result = repo.collectBalance(owner, bookingId, CollectBalanceRequest(collectRequestId, asked.cents))) {
                     is NetworkResult.Success -> {
                         collectRequestId = UUID.randomUUID().toString()
                         _toast.value = "Bill sent."
                         refresh()
                     }
                     is NetworkResult.Failure -> {
-                        val said = (errors.decode(result.error) as? SchedulingError.Generic)?.message
-                        _toast.value = said ?: "Couldn't send the bill. Try again."
+                        val said = errors.decode(result.error) as? SchedulingError.Generic
+                        val now = said?.money?.takeIf { said.code == BALANCE_CHANGED }
+                        if (now == null) {
+                            _toast.value = said?.message ?: "Couldn't send the bill. Try again."
+                        } else if (loaded() != null) {
+                            _collectAsk.value = asked.again(now)
+                        }
                     }
                 }
                 _collecting.value = false
@@ -434,5 +459,8 @@ class BookingDetailViewModel
 
         private companion object {
             const val OWNER_TOKEN_KEY = "bookingDetailOwnerToken"
+
+            /** Another sum is left than the one that was shown: nothing was sent. */
+            const val BALANCE_CHANGED = "BALANCE_CHANGED"
         }
     }

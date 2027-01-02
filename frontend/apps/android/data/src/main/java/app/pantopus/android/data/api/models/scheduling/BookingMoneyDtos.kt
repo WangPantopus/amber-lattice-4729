@@ -12,6 +12,8 @@ data class BookingMoneyDto(
     /** "$60.00 deposit paid · $160.00 to pay after". */
     val text: String? = null,
     @Json(name = "balance_text") val balanceText: String? = null,
+    /** What is left, in cents: sent back with the bill, so that no other sum is billed. */
+    @Json(name = "balance_cents") val balanceCents: Int? = null,
     /** On the customer's own booking, only while they can pay to make it: what they pay now. */
     @Json(name = "pay_now_text") val payNowText: String? = null,
     /** `none` · `not_billed` · `billed` · `paid`. */
@@ -68,6 +70,8 @@ data class BookingPayDto(
 @JsonClass(generateAdapter = true)
 data class CollectBalanceRequest(
     @Json(name = "client_request_id") val clientRequestId: String,
+    /** The sum the person was shown. When another one is left by now, the answer is 409 `BALANCE_CHANGED` and nothing is sent. */
+    @Json(name = "expected_balance_cents") val expectedBalanceCents: Int? = null,
 )
 
 /** The bill that was sent for what's left, and the booking's money after it. */

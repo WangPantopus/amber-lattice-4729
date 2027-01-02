@@ -1,5 +1,6 @@
 package app.pantopus.android.data.scheduling
 
+import app.pantopus.android.data.api.models.scheduling.BookingMoneyDto
 import app.pantopus.android.data.api.models.scheduling.CancelChoiceDto
 import app.pantopus.android.data.api.models.scheduling.SchedulingErrorEnvelope
 import app.pantopus.android.data.api.models.scheduling.SlotDto
@@ -53,6 +54,8 @@ sealed class SchedulingError {
         val supportUrl: String? = null,
         /** `QUOTE_VISIT_CHOICE`: what Cancel on a quote's visit offers. */
         val cancelChoices: List<CancelChoiceDto> = emptyList(),
+        /** `BALANCE_CHANGED`: the booking's money as it is now. */
+        val money: BookingMoneyDto? = null,
     ) : SchedulingError()
 }
 
@@ -120,6 +123,7 @@ class SchedulingErrorDecoder
                         envelope.message ?: errorCode ?: "Something went wrong.",
                         envelope.supportUrl,
                         envelope.cancelChoices.orEmpty(),
+                        envelope.money,
                     )
             }
         }
