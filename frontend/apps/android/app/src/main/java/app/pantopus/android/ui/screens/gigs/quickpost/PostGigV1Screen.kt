@@ -194,6 +194,10 @@ fun PostGigV1Screen(
 
     LaunchedEffect(pendingEvent) {
         when (val event = pendingEvent) {
+            PostGigV1Event.CloseEditor -> {
+                viewModel.acknowledgeEvent()
+                onDismiss()
+            }
             is PostGigV1Event.Posted -> {
                 viewModel.acknowledgeEvent()
                 onPosted(event.gigId)
@@ -204,11 +208,16 @@ fun PostGigV1Screen(
 
     FormShell(
         // P4 — the same screen doubles as the owner's gig editor.
-        title = if (viewModel.isEditMode) "Edit gig" else "Post gig",
+        title =
+            when {
+                viewModel.quietEdit -> "Edit task"
+                viewModel.isEditMode -> "Edit gig"
+                else -> "Post gig"
+            },
         leading = FormShellLeading.Back,
         rightActionLabel = if (viewModel.isEditMode) "Save" else "Post",
         isValid = content?.canAttemptSubmit == true,
-        isDirty = content?.isPostEnabled == true,
+        isDirty = content?.let(viewModel::hasUnsavedChanges) == true,
         isSaving = content?.isSubmitting == true,
         onClose = onDismiss,
         onCommit = { viewModel.submit() },
@@ -216,11 +225,17 @@ fun PostGigV1Screen(
         when (val s = state) {
             PostGigV1UiState.Loading -> PostGigV1Loading()
             PostGigV1UiState.Empty -> PostGigV1Empty(onStart = viewModel::startFromEmpty)
-            is PostGigV1UiState.FatalError -> PostGigV1FatalError(message = s.message, onRetry = viewModel::retry)
+            is PostGigV1UiState.FatalError ->
+                PostGigV1FatalError(
+                    title = if (viewModel.quietEdit) "Review task" else "Quick post unavailable",
+                    message = s.message,
+                    onRetry = viewModel::retry,
+                )
             is PostGigV1UiState.Content ->
                 PostGigV1Content(
                     state = s,
                     isEditMode = viewModel.isEditMode,
+                    quietEdit = viewModel.quietEdit,
                     holdCard = {
                         GigHoldCardSection(
                             price = s.form.price.toDoubleOrNull()?.takeIf { it > 0.0 },
@@ -331,6 +346,7 @@ fun PostGigV1Content(
     state: PostGigV1UiState.Content,
     actions: PostGigV1Actions,
     isEditMode: Boolean = false,
+    quietEdit: Boolean = false,
     /** Need now's card. */
     holdCard: @Composable () -> Unit = {},
 ) {
@@ -415,14 +431,17 @@ fun PostGigV1Content(
     }
 
     FormFieldGroup(title = "Photos") {
-        PhotosGrid(
-            photos = form.photos,
-            canAdd = form.photos.size < PostGigV1SampleData.MAX_PHOTOS,
-            onAdd = actions.onAddPhoto,
-            onTakePhoto = actions.onTakePhoto,
-            onRemove = actions.onRemovePhoto,
-            onRetry = actions.onRetryPhoto,
-        )
+        if (quietEdit) DealNote("To add photos, edit this task from My Tasks.")
+        if (!quietEdit || form.photos.isNotEmpty()) {
+            PhotosGrid(
+                photos = form.photos,
+                canAdd = !quietEdit && form.photos.size < PostGigV1SampleData.MAX_PHOTOS,
+                onAdd = actions.onAddPhoto,
+                onTakePhoto = actions.onTakePhoto,
+                onRemove = actions.onRemovePhoto,
+                onRetry = actions.onRetryPhoto,
+            )
+        }
     }
 
     FormFieldGroup(title = "Location") {
@@ -495,7 +514,7 @@ fun PostGigV1Content(
         )
     }
 
-    LegacyStamp()
+    if (!quietEdit) LegacyStamp()
 }
 
 /** Address suggestions under the Location field, listed as Add Home lists them. */
@@ -1613,6 +1632,7 @@ private fun PostGigV1Empty(onStart: () -> Unit) {
 
 @Composable
 private fun PostGigV1FatalError(
+    title: String,
     message: String,
     onRetry: () -> Unit,
 ) {
@@ -1637,7 +1657,7 @@ private fun PostGigV1FatalError(
             )
         }
         Text(
-            text = "Quick post unavailable",
+            text = title,
             style = PantopusTextStyle.h3,
             color = PantopusColors.appText,
             modifier = Modifier.semantics { heading() },
