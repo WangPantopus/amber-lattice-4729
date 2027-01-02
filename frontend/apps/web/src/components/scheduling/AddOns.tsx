@@ -6,9 +6,6 @@
 import clsx from "clsx";
 import type { BookingPriceLine, ServiceAddOn } from "@pantopus/types";
 
-/** The ids in a page's address (`add_ons=a,b`). */
-export const addOnsIn = (value: string | null | undefined): string[] => [...new Set((value ?? "").split(",").filter(Boolean))];
-
 /** How much longer a visit is with these. */
 export const addedMinutes = (offered: ServiceAddOn[], ids: string[]) =>
   offered.reduce((sum, one) => sum + (ids.includes(one.id) ? one.minutes : 0), 0);

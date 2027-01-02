@@ -208,6 +208,9 @@ export function priceMode(et: Priced): PriceMode {
   return "full";
 }
 
+/** The ids in a page's address (`add_ons=a,b`). Here, not beside the list itself: the confirm page reads it on the server. */
+export const addOnsIn = (value: string | null | undefined): string[] => [...new Set((value ?? "").split(",").filter(Boolean))];
+
 /**
  * Whether the server takes what booking this costs. It says `pay_now_cents` on a business's services only while it takes
  * bookings, so a price without it can't be paid here; a person's event type never says it, and its price is charged.

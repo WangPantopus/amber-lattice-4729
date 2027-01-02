@@ -25,8 +25,8 @@ import {
   type Pillar,
 } from "@/components/scheduling";
 import WaitlistJoinSheet from "@/components/scheduling/bookings-extras/WaitlistJoinSheet";
-import { formatCents, priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
-import { AddOnChoice, addedMinutes, addOnsIn } from "@/components/scheduling/AddOns";
+import { addOnsIn, formatCents, priceLine } from "@/components/scheduling/public/confirm/confirmUtils";
+import { AddOnChoice, addedMinutes } from "@/components/scheduling/AddOns";
 import { decodeError } from "@/components/scheduling/decodeError";
 import HostChoice from "@/components/scheduling/public/HostChoice";
 import { durationLabel, locationIcon } from "./discoveryUtils";

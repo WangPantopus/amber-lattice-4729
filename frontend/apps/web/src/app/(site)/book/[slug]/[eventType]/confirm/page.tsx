@@ -17,8 +17,7 @@ import {
 } from "@/components/scheduling";
 import { ConfirmFlow } from "@/components/scheduling/public/confirm";
 import PublicErrorState from "@/components/scheduling/public/discovery/PublicErrorState";
-import { addOnsIn } from "@/components/scheduling/AddOns";
-import { bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
+import { addOnsIn, bookableHere } from "@/components/scheduling/public/confirm/confirmUtils";
 import type { PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm";
 
 type RouteParams = { slug: string; eventType: string };
