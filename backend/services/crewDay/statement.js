@@ -67,7 +67,7 @@ function homeOf(b, index, day, share, payments) {
   const total = paid ? add(payments, 'amount_total') : b.price_cents;
   return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents, tax_withheld_cents: share.tax_withheld_cents, tax_by: share.tax_by,
     // After a refund the tax isn't worked out anew yet, so nothing is said about it.
-    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken), counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
+    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken) && !share.moving, counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
 }
 
 const DELAYED = ['paused', 'disputed'];

@@ -35,11 +35,11 @@ const KINDS = {
  * A fee that was corrected since stands on the day it was decided, and the visit at the fee it was sold at (businessMoney/feeCorrection.js).
  */
 function movesOf({ payment: row, invoice, receipts = [], kept: now }) {
-  const corrected = fees.correctedCents(row);
+  const corrected = now.corrected ?? fees.correctedCents(row);
   if (fees.correctionOf(row)) {
     const payment = fees.asSold(row);
-    const { fee_correction: fixed, ...metadata } = payment.metadata;
-    const kept = { ...now, net: now.net - corrected, platform: fixed.paid === 'payment' && now.left ? require('../businessStatement').lineOf(payment).fee : now.platform };
+    const { fee_correction: fixed, ...metadata } = payment.metadata; // `kept.platform` is at the fee it was sold at already.
+    const kept = { ...now, net: now.net - corrected };
     return [...movesOf({ payment: { ...payment, metadata }, invoice, receipts, kept }), ...(corrected ? [{ at: fixed.at, kind: 'fee_corrected', cents: corrected }] : [])];
   }
   const [payment, kept] = [row, now];
@@ -99,7 +99,8 @@ async function entriesOf(businessId, from, to) {
   const dayIds = [...new Set([...visits, ...credits.data].map((one) => String(one.crew_day_id)))];
   const [days, rowsOf] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds)]);
   const [invoiceOf, recoveryOf, visitOf] = [new Map(invoices.map((i) => [i.id, i])), new Map(recoveries.map((r) => [r.payment_id, r])), new Map(visits.map((b) => [String(b.id), b]))];
-  const { keptOf } = require('./money');
+  const { keptOf, positionsOf } = require('./money');
+  const positions = await positionsOf(payments);
   const working = new Set();
   const where = (bookingId, dayId) => { const day = days.get(String(dayId)); const index = (rowsOf.get(String(dayId)) || []).findIndex((b) => String(b.id) === String(bookingId)); return { crew_day_id: day?.id || null, day_title: day?.title || null, service_date: day?.service_date || null, home: index < 0 ? null : `Home ${letter(index)}` }; };
   const inside = (at) => Date.parse(at) >= Date.parse(from) && Date.parse(at) < Date.parse(to);
@@ -109,7 +110,7 @@ async function entriesOf(businessId, from, to) {
     const got = receipts.filter((r) => r.payment_id === payment.id && r.status === 'succeeded').sort((a, b) => Date.parse(a.provider_created_at) - Date.parse(b.provider_created_at));
     const recovery = recoveryOf.get(payment.id);
     // Nothing on record says when a dispute was lost: the last change of what was taken back is the nearest there is, and it can move.
-    const [kept, invoice] = [keptOf(payment), invoiceOf.get(payment.metadata.invoice_id) || null];
+    const [kept, invoice] = [keptOf(payment, positions.get(payment.id)), invoiceOf.get(payment.metadata.invoice_id) || null];
     // Nobody can say yet what its crew gets after what went back: its payment stands as it was made, and the refund in no sum until it is known.
     if (kept.unknown && [payment.captured_at, ...got.map((r) => r.provider_created_at), recovery?.updated_at].some((at) => at && inside(at))) working.add(payment.id);
     const moves = kept.unknown ? movesOf({ payment: { ...payment, refunded_amount: 0 }, invoice, kept }) : movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice, receipts: got, kept });
