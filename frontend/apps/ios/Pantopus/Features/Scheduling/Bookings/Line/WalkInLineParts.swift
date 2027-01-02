@@ -172,7 +172,7 @@ struct LinePersonSheet: View {
             .accessibilityIdentifier("scheduling.walkInLine.person.call")
             if !isLast {
                 GhostButton(title: "Skip", isEnabled: !model.isBusy) {
-                    if await model.skip(current, from: .sheet) { onClose() }
+                    if await model.skipPerson(current, from: .sheet) { onClose() }
                 }
                 .accessibilityIdentifier("scheduling.walkInLine.person.skip")
             }

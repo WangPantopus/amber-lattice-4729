@@ -154,7 +154,7 @@ final class WalkInLineModel {
         await change(SchedulingEndpoints.callFromLine(owner: owner, id: person.id), at: part, done: "\(person.name) is next.")
     }
 
-    func skip(_ person: WalkInLineDTO.Person, from part: Part = .calling) async -> Bool {
+    func skipPerson(_ person: WalkInLineDTO.Person, from part: Part = .calling) async -> Bool {
         await change(
             SchedulingEndpoints.skipInLine(owner: owner, id: person.id, SkipInLineRequest(seen: person.lineAt)),
             at: part

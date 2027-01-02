@@ -288,7 +288,7 @@ struct WalkInLineView: View {
                         ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
                     beside {
                         if line.people.count > 1 {
-                            GhostButton(title: "Skip \(first.name)", isEnabled: !model.isBusy) { _ = await model.skip(first) }
+                            GhostButton(title: "Skip \(first.name)", isEnabled: !model.isBusy) { _ = await model.skipPerson(first) }
                                 .accessibilityIdentifier("scheduling.walkInLine.skip")
                         }
                         if line.open {
