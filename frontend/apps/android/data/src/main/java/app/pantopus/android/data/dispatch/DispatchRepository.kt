@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.dispatch.ApproveDispatchResponse
 import app.pantopus.android.data.api.models.dispatch.CrewDayDetailDto
 import app.pantopus.android.data.api.models.dispatch.CrewDayRescheduleRequest
 import app.pantopus.android.data.api.models.dispatch.DispatchAccessRequest
+import app.pantopus.android.data.api.models.dispatch.DispatchCancelReason
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePageDto
 import app.pantopus.android.data.api.models.dispatch.DispatchInvitePreviewRequest
@@ -177,7 +178,9 @@ class DispatchRepository
         suspend fun cancel(
             dispatchId: String,
             businessId: String? = null,
-        ): NetworkResult<DispatchDto?> = safeApiCall { api.cancel(dispatchId, DispatchNoteRequest(businessId = businessId)).dispatch }
+            reason: DispatchCancelReason? = null,
+        ): NetworkResult<DispatchDto?> =
+            safeApiCall { api.cancel(dispatchId, DispatchNoteRequest(businessId = businessId, reason = reason?.wireValue)).dispatch }
 
         // ─── A business's private invites ─────────────────────────────
 

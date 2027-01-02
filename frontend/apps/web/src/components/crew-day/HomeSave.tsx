@@ -26,13 +26,35 @@ function SaveCard({ bookingId }: { bookingId: string }) {
   const follow = () => setTimeout(() => body.current?.focus(), 0);
   // A server from before this has nothing to save to: the card stays away.
   useEffect(() => { crewDays.homeSave(bookingId).then(setNow).catch(() => {}); }, [bookingId]);
+  // Back on the page: who lives in this home, and who may read its record, can be another by now. Nothing is looked up while a save is on its way.
+  const there = Boolean(now);
+  const shown = now?.shown;
+  useEffect(() => {
+    if (!there || busy) return;
+    let live = true;
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      crewDays.homeSave(bookingId).then((next) => {
+        if (!live) return;
+        // The yes to the price was given to what stood there.
+        if (next.shown !== shown) setPrice(false);
+        setNow(next);
+        if (!next.can_save) { setOpen(false); setProblem(''); }
+      }).catch((error) => {
+        if (!live || ![401, 403, 404, 410].includes(apiError(error).status ?? 0)) return;
+        setNow(refused(error)); setPrice(false); setOpen(false); setProblem('');
+      });
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => { live = false; document.removeEventListener('visibilitychange', back); };
+  }, [bookingId, there, shown, busy]);
   if (!now || (!now.can_save && !now.saved && !now.why)) return null;
   const save = async () => {
     setBusy(true);
     setProblem('');
     try { setNow(await crewDays.saveToHome(bookingId, price, now.shown)); setOpen(false); follow(); } catch (error) {
       // Not allowed any more: who can read it, the work and the price go at once, whatever the next look says or whether it comes at all.
-      const no = apiError(error).code === 'NOT_ALLOWED';
+      const no = apiError(error).code === 'NOT_ALLOWED' || [401, 403, 404, 410].includes(apiError(error).status ?? 0);
       if (no) { setNow(refused(error)); setPrice(false); setOpen(false); follow(); } else setProblem(apiError(error).message);
       // Somebody else can read it by now, or the price changed: what stands there is new, and so is the yes to it.
       const next = (error as { data?: { preview?: crewDays.CrewDayHomeSave } })?.data?.preview;
