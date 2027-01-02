@@ -332,13 +332,14 @@ final class CrewDayVisitModel {
             stepped += 1
             took(booking, done: nil)
             // The bank's own approval may have failed: its words stand over what the visit says now, else the server's.
-            problem = card.problem ?? words(of: came)
+            problem = afterBank(card.problem) ?? words(of: came)
         } catch {
             _ = denied(error)
             if leavesOpen(error) { return await lost(error) }
             refused(error)
             problem = CrewDayErrors.message(error)
             await readAgain()
+            if error is CrewDayNotStarted { problem = afterBank(problem) }
             if visit?.status == "paid" || problem?.isEmpty == true { problem = nil }
         }
     }

@@ -193,7 +193,9 @@ final class CrewDayCalendarCheckModel {
             let isLost = CrewDayErrors.leavesOpen(error)
             if isDoubted || isLost { await load() }
             // It arrived, and only its answer was lost.
-            guard isLost, let offer = phase.value?.offer, offer.can?.decline != true, offer.group?.can?.decline != true else { return false }
+            guard isLost, let offer = phase.value?.offer, offer.can?.decline != true, offer.group?.can?.decline != true else {
+                return false
+            }
             problem = nil
             NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
             return true

@@ -174,6 +174,14 @@ extension CrewDayVisitModel {
         return unsure == nil && visit?.status != "paid" ? attempt?.text : nil
     }
 
+    /// What was said after the bank's page closed without its yes. A later press, on another phone for instance, ends the payment
+    /// that an open page is for. Where the server knows that nothing of it stands, the page says so too.
+    func afterBank(_ text: String?) -> String? {
+        guard let text, !text.isEmpty, !card.bankSaidYes, !text.contains("Nothing was"), let visit, visit.status == "payment_failed",
+              visit.paymentNeedsApproval == true || visit.noPaymentOpen == true else { return text }
+        return "\(text)\(text.hasSuffix(".") ? "" : ".") Nothing was taken."
+    }
+
     /// It is only about one tap, and the visit itself stands well: another device's card came after it. Said, and no fault.
     var isNews: Bool {
         problem != nil && problem == came?.text && visit?.state.tone == "good"
@@ -278,10 +286,10 @@ extension CrewDayVisitModel {
             if mark.isPlainPay { problem = "We see no open payment for this visit.\(again)" }
         } else if visit.status == "payment_failed", mark.isPlainPay || (mark.isApproval && !mark.isHold) {
             // That the visit asks for the payment, or doesn't, says nothing of this tap. Where the bank wants the home's approval,
-            // or has it, the same "Pay" finishes it: the server looks for the bank's yes first.
+            // or has it, "Pay" is the way on: the server looks for the bank's yes first, and without one asks the bank anew.
             let isKnown = visit.paymentNeedsApproval == true || visit.paymentApproved == true
-            let isOver = mark.isPlainPay ? isKnown : mark.isUnheardPay && visit.paymentNeedsApproval == true
-            if isOver, visit.payBeside("pay") != nil { answered(mark) }
+            let isOver = mark.isPlainPay && isKnown && visit.payBeside("pay") != nil
+            if isOver || mark.mayPayAnew(on: visit) { answered(mark) }
         } else if !mark.isOffered(by: visit) {
             answered(mark)
         }

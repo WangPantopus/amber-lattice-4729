@@ -82,7 +82,9 @@ final class CrewDayRequestModel {
             // Somebody else moved first: what is true now shows under the reason.
             await load()
             // It arrived, and only its answer was lost: the page says it.
-            guard CrewDayErrors.leavesOpen(error), let before, let request, CrewDayArrived.request(key, before, request) else { return false }
+            guard CrewDayErrors.leavesOpen(error), let before, let request, CrewDayArrived.request(key, before, request) else {
+                return false
+            }
             problem = nil
             changed()
             return true

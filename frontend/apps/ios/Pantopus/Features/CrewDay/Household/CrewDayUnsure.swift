@@ -141,10 +141,16 @@ struct CrewDayUnsure: Codable, Equatable {
         !isNumbered && !isApproval && (key == "pay" || key == "card")
     }
 
-    /// The bank's page for such a "Pay", cut off before the bank said yes. While the bank still waits for the approval, the same
-    /// "Pay" opens its page again for the same payment.
-    var isUnheardPay: Bool {
-        !isNumbered && isApproval && key == "pay" && !bankSaidYes
+    /// The bank's page for a payment of finished work was cut off before the bank said yes, and the server says that the bank still
+    /// waits for the approval. Then "Pay" may be pressed again: the server ends that payment first and asks the bank anew. After
+    /// "Use another card" only where the page names that very card, for the same sum.
+    func mayPayAnew(on visit: CrewDayVisitDTO) -> Bool {
+        guard isApproval, !isNumbered, !bankSaidYes, visit.paymentNeedsApproval == true, let pay = visit.payBeside("pay") else {
+            return false
+        }
+        if key == "pay" { return true }
+        guard key == "card", isAbout(visit), let card = pay.cardLast4, !card.isEmpty else { return false }
+        return pay.text.contains(card)
     }
 
     /// Nothing of the visit's price is taken by it: the card is held, for a date too.

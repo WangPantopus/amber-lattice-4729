@@ -162,7 +162,7 @@ extension CrewDayVisitModel {
             stepped += 1
         } else if let booking {
             took(booking, done: nil)
-            problem = card.problem ?? words(of: said)
+            problem = afterBank(card.problem) ?? words(of: said)
         } else if card.lastError != nil, pending != nil || Self.refused.contains(card.refusal ?? "") {
             let refusal = card.refusal ?? ""
             cardTerms.cardNow = card.lastError.flatMap(Self.cardNow)
@@ -171,6 +171,7 @@ extension CrewDayVisitModel {
             cardTerms.isOld = pending != nil || !["CARD_DECLINED", "PAYMENT_METHOD_INVALID"].contains(refusal)
             cardTerms.isShut = ["HOLD_CHANGING", "HOLD_STAYS"].contains(refusal) || pending?.waitsForPage == false
             await readTerms(leaves: yes != nil || wasAsking)
+            if card.lastError is CrewDayNotStarted { card.problem = afterBank(card.problem) }
         }
     }
 
