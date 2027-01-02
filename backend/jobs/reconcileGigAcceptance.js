@@ -59,13 +59,15 @@ async function reconcileGigAcceptance() {
       reason = err.several ? 'several_found' : err.statusCode === 409 && !err.unsure ? 'found_unusable' : 'reconciliation_required';
     }
     if (reason) {
+      // Answers whether it is still open: its poster may have ended it meanwhile, and then nothing is left for staff to settle.
       const note = async (words) => {
-        const { error: saveError } = await db.from('GigPaymentAcceptance').update({ recovery_error: words })
-          .eq('id', attempt.id).eq('state', 'initializing').is('payment_id', null);
+        const { data: written, error: saveError } = await db.from('GigPaymentAcceptance').update({ recovery_error: words })
+          .eq('id', attempt.id).eq('state', 'initializing').is('payment_id', null).select('id');
         if (saveError) throw new Error('Payment recovery outcome unavailable');
+        return written.length > 0;
       };
-      await note(told ? `${reason}${TOLD}` : reason);
-      if (!told && SAID[reason] && now.getTime() - Date.parse(attempt.created_at) > SILENT_MS) {
+      const open = await note(told ? `${reason}${TOLD}` : reason);
+      if (open && !told && SAID[reason] && now.getTime() - Date.parse(attempt.created_at) > SILENT_MS) {
         const heard = await tellStaff(attempt, SAID[reason]).catch((err) => { logger.error('Staff were not told of a payment that isn’t settled', { attemptId: attempt.id, error: err.message }); return false; });
         if (heard) await note(`${reason}${TOLD}`);
       }
