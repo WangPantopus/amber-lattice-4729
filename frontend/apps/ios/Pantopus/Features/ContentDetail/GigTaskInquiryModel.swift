@@ -133,6 +133,8 @@ final class GigTaskInquiryModel {
     private(set) var busy = false
     private(set) var failed = false
     private(set) var changed = false
+    /// Somebody offered while a question was being written: the list is read again once its sheet has closed.
+    private(set) var offered = false
     private(set) var drafts: [String: InquiryDraft] = [:]
     var selected: GigBusinessChoice?
     var text = ""
@@ -148,6 +150,9 @@ final class GigTaskInquiryModel {
         self.source = source
         self.detail = detail
     }
+
+    static let offeredWords =
+        "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
 
     private var current: Bool {
         active && InquirySource(detail) == source
@@ -199,6 +204,7 @@ final class GigTaskInquiryModel {
         read = id
         failed = false
         changed = false
+        offered = false
         choices = nil
         do {
             let result = try await fetch()
@@ -324,13 +330,29 @@ final class GigTaskInquiryModel {
         } catch {
             guard current, read == id else { return }
             if let refusal = error as? QuestionNotSent, keepAsDraft(business, version: choices.scopeVersion) {
-                notice = refusal.notice
+                await explain(refusal.notice, id: id)
             } else if drafts[business.id]?.attempt != nil {
                 notice = "Delivery is unconfirmed. Check again without sending another message."
             } else {
                 changed = true
-                notice = "Couldn’t confirm this business or task. Reopen the task to check it."
+                await explain("Couldn’t confirm this business or task. Reopen the task to check it.", id: id)
             }
         }
+    }
+
+    /// Nothing was sent. An offer that came meanwhile is the reason, when the list says so now; else `words`.
+    private func explain(_ words: String, id: UUID) async {
+        let list = try? await fetch()
+        guard current, read == id else { return }
+        let isClosed = list?.asking == false
+        if isClosed { (changed, offered) = (true, true) }
+        notice = isClosed ? Self.offeredWords : words
+    }
+
+    /// The question's sheet has closed: after an offer the card shows who was asked, and says why by itself.
+    func readAfterOffer() async {
+        guard offered, current else { return }
+        notice = ""
+        await load()
     }
 }

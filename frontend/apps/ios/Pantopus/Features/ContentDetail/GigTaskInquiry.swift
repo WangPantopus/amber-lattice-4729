@@ -51,7 +51,7 @@ private struct InquiryPanel: View {
         .sheet(isPresented: $quotes.isOpen, onDismiss: openConversation) {
             GigTaskQuotesSheet(model: quotes, canOpenChat: onOpenChat != nil)
         }
-        .sheet(item: $model.selected) { business in
+        .sheet(item: $model.selected, onDismiss: readAfterOffer) { business in
             if model.reviewed == business {
                 QuestionEditor(model: model, business: business)
                     .presentationSizingPageOnIPad()
@@ -62,6 +62,14 @@ private struct InquiryPanel: View {
 
     private func readQuotes() async {
         if let choices = model.choices { await quotes.load(asked: choices.businesses.filter { $0.sentAt != nil }) }
+    }
+
+    private func readAfterOffer() {
+        guard model.offered else { return }
+        Task {
+            await model.readAfterOffer()
+            await readQuotes()
+        }
     }
 
     private func openConversation() {
@@ -77,7 +85,7 @@ private struct InquiryPanel: View {
 
     private func explanation(_ choices: GigBusinessChoices) -> String {
         choices.asking == false
-            ? "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+            ? GigTaskInquiryModel.offeredWords
             : "These businesses list \(choices.service.lowercased()). Ask about availability and the full price."
     }
 
