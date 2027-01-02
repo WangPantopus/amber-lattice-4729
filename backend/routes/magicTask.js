@@ -687,6 +687,7 @@ router.post('/magic-post', verifyToken, ordinaryTaskOnly, validate(magicPostSche
     if (locationCoords && !repeated) {
       const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
       alertMatchingSavedSearches({ ...gig, ...shownAs }, locationCoords).catch(() => {});
+      void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
     }
 
     const HELPER_COUNT_TIMEOUT = 2000;

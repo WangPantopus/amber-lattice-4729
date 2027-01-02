@@ -39,6 +39,8 @@ export interface BusinessQuoteCard {
   business: { id: string; name: string; username: string | null; avatar_url: string | null };
   customer: { id: string; name: string; avatar_url: string | null };
   title: string;
+  /** Where a quote nobody asked for comes from: "They saw your task on Pantopus." Null or absent for every other quote. */
+  source_text?: string | null;
   /** "Deep clean and 1 more"; null when it would only repeat the title. */
   lines_text: string | null;
   line_count: number;
@@ -132,6 +134,8 @@ export interface BusinessQuotePreview {
   /** The business's time zone, when the server says it: a time typed in the form is meant there. */
   time_zone?: string | null;
   deposit_choices?: { label: string; cents: number; text: string }[];
+  /** Who brought the customer, as priced here. An older server doesn't say. */
+  fee_basis?: 'pantopus' | 'own';
 }
 
 export const previewQuote = (businessId: string, data: BusinessQuotePreviewInput) =>
@@ -150,6 +154,8 @@ export interface BusinessQuoteDraft extends Omit<BusinessQuotePreviewInput, 'cus
   catalog_item_id?: string | null;
   /** "Change quote": the quote this one replaces. */
   replaces_quote_id?: string | null;
+  /** With it: the `fee_basis` its preview showed. 409 QUOTE_TERMS_CHANGED, and nothing sent, when a task's quote has another by now. */
+  fee_basis?: 'pantopus' | 'own';
 }
 
 export const sendQuote = (businessId: string, data: BusinessQuoteDraft) =>
@@ -233,6 +239,8 @@ export type MyQuote = BusinessQuoteCard & {
   room_id: string | null;
   message_id: string;
   created_at: string;
+  /** The public task it answers, for a business the task was shown to. */
+  task_id?: string | null;
   deep_link: string;
   deposit_invoice_id: string | null;
   booking: { id: string; status: string; start_at: string } | null;
