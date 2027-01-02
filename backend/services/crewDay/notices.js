@@ -858,6 +858,13 @@ async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
   if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
 }
+/** The crew's yes from before opened this day: it hears so at once, once. */
+async function openedAhead(request, offer, dayId, { homes = null, said, most = null }) {
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']);
+  if (!to.length) return;
+  const many = homes === null ? 'Homes' : homes === 1 ? '1 home' : `${homes} homes`;
+  await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit('opened_ahead'), title: `Your day is open: ${rules.formatDay(offer.service_date, { long: true })}`, body: `${many} near ${request.street_label} reserved, and your calendar was free. The day opened by itself, after the yes your team gave on ${by(said, request)}.${most < offer.capacity ? ` It takes up to ${most} homes, as that yes said. You can change that on the day's page.` : ''} If you can't come, open it now and call it off.`, to, mail: true, link: links.crewDay({ id: dayId, business_user_id: offer.business_user_id }), key: `crew-day-opened-ahead:${offer.id}` });
+}
 async function reservationAgain(request, one, text) {
   await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
 }
@@ -991,7 +998,7 @@ module.exports = {
   paidByExtra, backInLine, refundStuck, gaveBack, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
-  problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
+  problemOpened, offerForHomes, openedAhead, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
 
 /** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */

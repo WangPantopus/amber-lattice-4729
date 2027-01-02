@@ -59,22 +59,45 @@ function isValidSlug(slug) {
 }
 
 /**
+ * What a read found. One that failed never says "there is none": a guest would be told that a working page or booking
+ * doesn't exist. They are asked to try again instead.
+ */
+function found(what, { data, error }) {
+  if (error) throw unread(what, error);
+  return data;
+}
+
+function unread(what, error) {
+  logger.error('[schedulingPublic] read failed', { what, error: error.message });
+  return new bookingService.BookingError("We couldn't load this right now. Please try again in a moment.", 503, 'UNAVAILABLE');
+}
+
+/** A write that failed is never answered with "ok". */
+function assertSaved(what, error) {
+  if (!error) return;
+  logger.error('[schedulingPublic] not saved', { what, error: error.message });
+  throw new bookingService.BookingError("We couldn't save this. Please try again in a moment.", 503, 'NOT_SAVED');
+}
+
+const unpublished = (businessId) => isUnpublishedBusiness(businessId).catch((err) => { throw unread('business', err); });
+
+/**
  * A business's page is public only while the business is: a draft isn't public, and closing a business
  * (DELETE /api/businesses/:id) unpublishes it and leaves no one who can manage or turn off its page.
  */
 async function isUnpublishedBusinessPage(page) {
-  return page.owner_type === 'business' && isUnpublishedBusiness(page.owner_id);
+  return page.owner_type === 'business' && unpublished(page.owner_id);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function loadLivePage(slug) {
   if (!isValidSlug(slug)) return null;
-  const { data } = await supabaseAdmin
+  const data = found('page', await supabaseAdmin
     .from('BookingPage')
     .select('*')
     .ilike('slug', slug) // lower(slug) unique index; input is charset-guarded above
-    .maybeSingle();
+    .maybeSingle());
   if (!data || !data.is_live || await isUnpublishedBusinessPage(data)) return null;
   return data;
 }
@@ -274,20 +297,20 @@ async function packagesOnSale(page, listed) {
 
 router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
   const page = isValidSlug(req.params.slug)
-    ? (await supabaseAdmin.from('BookingPage').select('*').ilike('slug', req.params.slug).maybeSingle()).data
+    ? found('page', await supabaseAdmin.from('BookingPage').select('*').ilike('slug', req.params.slug).maybeSingle())
     : null;
   // Distinguish unavailable (offline/not-found) from paused so the invitee sees the right state.
   if (!page || !page.is_live || await isUnpublishedBusinessPage(page)) {
     return res.status(404).json({ error: 'NOT_FOUND', status: 'unavailable', message: 'This booking page is not available.' });
   }
   // Listed page shows public, active event types. Secret ones are reachable only by direct slug.
-  const { data: eventTypes } = await supabaseAdmin
+  const eventTypes = found('services', await supabaseAdmin
     .from('EventType')
     .select('*')
     .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .eq('is_active', true)
     .eq('visibility', 'public')
-    .order('sort_order');
+    .order('sort_order'));
   res.json({
     page: { ...await publicPageView(page), cancellation_policy: pagePolicy(page),
       // Whether its packages can be bought without an account.
@@ -317,13 +340,13 @@ async function loadPageEventType(slug, eventTypeSlug) {
   const page = await loadLivePage(slug);
   if (!page) return { page: null, eventType: null };
   if (!isValidSlug(eventTypeSlug)) return { page, eventType: null };
-  const { data: et } = await supabaseAdmin
+  const et = found('service', await supabaseAdmin
     .from('EventType')
     .select('*')
     .eq('page_id', page.id).eq('owner_type', page.owner_type).eq('owner_id', page.owner_id)
     .ilike('slug', eventTypeSlug)
     .eq('is_active', true)
-    .maybeSingle();
+    .maybeSingle());
   return { page, eventType: et || null };
 }
 
@@ -528,23 +551,23 @@ async function nearestAlternatives(eventType, aroundIso, tz, host, durationMin) 
 // (/book/o/<token> vs /book/<slug>/<eventType>) don't collide.
 async function loadByOneOffToken(rawToken, { used = false } = {}) {
   const tokenHash = hashToken(rawToken);
-  const { data: tok } = await supabaseAdmin
+  const tok = found('link', await supabaseAdmin
     .from('BookingToken')
     .select('*')
     .eq('token_hash', tokenHash)
     .eq('kind', 'one_off')
-    .maybeSingle();
+    .maybeSingle());
   if (!tok || !tok.event_type_id) return null;
   if (tok.expires_at && new Date(tok.expires_at) < new Date()) return null;
   // Used up, unless the booking that used it was never paid for and has been let go.
   if (tok.single_use && tok.consumed_at && !used && !(await bookingService.linkIsFree(tok))) return null;
-  const { data: service } = await supabaseAdmin.from('EventType').select('*, page:page_id(owner_type, owner_id)')
-    .eq('id', tok.event_type_id).eq('is_active', true).maybeSingle();
+  const service = found('service', await supabaseAdmin.from('EventType').select('*, page:page_id(owner_type, owner_id)')
+    .eq('id', tok.event_type_id).eq('is_active', true).maybeSingle());
   if (!service) return null;
   const { page, ...et } = service;
   if (!page || page.owner_type !== et.owner_type || page.owner_id !== et.owner_id) return null;
   // A draft or closed business takes no bookings through a one-off link either (as on its booking page).
-  if (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id)) return null;
+  if (et.owner_type === 'business' && await unpublished(et.owner_id)) return null;
   return { tok, eventType: et };
 }
 
@@ -838,14 +861,14 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
  */
 async function loadByManageToken(rawToken, { closedOk = false } = {}) {
   const tokenHash = hashToken(rawToken);
-  const { data: tok } = await supabaseAdmin
+  const tok = found('link', await supabaseAdmin
     .from('BookingToken')
     .select('*')
     .eq('token_hash', tokenHash)
     .eq('kind', 'manage')
-    .maybeSingle();
+    .maybeSingle());
   if (!tok || !tok.booking_id) return null;
-  const ctx = await bookingService.getBookingContext(tok.booking_id);
+  const ctx = await bookingService.getBookingContext(tok.booking_id, { strict: true }).catch((err) => { throw unread('booking', err); });
   if (!ctx) return null;
   const closed = Date.now() >= bookingService.manageLinkUntilMs(ctx.booking);
   if (closed && !closedOk) return null;
@@ -923,11 +946,11 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
   let payment = null;
   let taken = null;
   if (booking.payment_id) {
-    const { data: p } = await supabaseAdmin
+    const p = found('payment', await supabaseAdmin
       .from('Payment')
       .select('id, amount_total, refunded_amount, currency, payment_status, created_at')
       .eq('id', booking.payment_id)
-      .maybeSingle();
+      .maybeSingle());
     taken = p;
     if (p) payment = { amount_total: p.amount_total, currency: p.currency, payment_status: p.payment_status, paid_at: p.created_at };
   }
@@ -1101,15 +1124,16 @@ router.post('/booking/:token/unsubscribe', bookingWriteLimiter, asyncHandler(asy
   // token actually belongs to.
   const emailHash = hashEmail(ctx.booking.invitee_email);
   const scope = { owner_type: ctx.booking.owner_type, owner_id: ctx.booking.owner_id };
-  const { data: existing } = await supabaseAdmin
+  const existing = found('unsubscribed', await supabaseAdmin
     .from('EmailSuppression')
     .select('id')
     .eq('email_hash', emailHash)
     .eq('owner_type', scope.owner_type)
     .eq('owner_id', scope.owner_id)
-    .maybeSingle();
+    .maybeSingle());
   if (!existing) {
-    await supabaseAdmin.from('EmailSuppression').insert({ email_hash: emailHash, ...scope, reason: 'invitee_unsubscribe' });
+    const { error } = await supabaseAdmin.from('EmailSuppression').insert({ email_hash: emailHash, ...scope, reason: 'invitee_unsubscribe' });
+    if (error?.code !== '23505') assertSaved('unsubscribe', error); // a second tap got there first: it is saved
   }
   res.json({ ok: true });
 }));
@@ -1286,15 +1310,16 @@ router.post('/booking/:token/decline-reschedule', bookingWriteLimiter, asyncHand
 
 // ---------- meeting polls (public view + vote) ----------
 router.get('/poll/:id', previewLimiter, asyncHandler(async (req, res) => {
-  const { data: poll } = await supabaseAdmin.from('SchedulingPoll').select('id, title, description, duration_min, status, finalized_start_at').eq('id', req.params.id).maybeSingle();
+  const poll = UUID.test(req.params.id)
+    ? found('poll', await supabaseAdmin.from('SchedulingPoll').select('id, title, description, duration_min, status, finalized_start_at').eq('id', req.params.id).maybeSingle()) : null;
   if (!poll) return res.status(404).json({ error: 'NOT_FOUND' });
-  const [{ data: options }, { data: votes }] = await Promise.all([
+  const [options, votes] = (await Promise.all([
     supabaseAdmin.from('SchedulingPollOption').select('id, start_at, end_at').eq('poll_id', poll.id).order('start_at'),
     // No voter_name on the public payload: this endpoint is unauthenticated and id-guessable,
     // and names attached to availability answers are personal data the voters never agreed
     // to publish. Tallies are all the public grid renders.
     supabaseAdmin.from('SchedulingPollVote').select('option_id, value').eq('poll_id', poll.id),
-  ]);
+  ])).map((read) => found('poll answers', read));
   res.json({ poll, options: options || [], votes: votes || [] });
 }));
 
@@ -1304,14 +1329,15 @@ const pollVoteSchema = Joi.object({
   votes: Joi.array().items(Joi.object({ option_id: Joi.string().uuid().required(), value: Joi.string().valid('yes', 'maybe', 'no').default('yes') })).min(1).required(),
 });
 router.post('/poll/:id/vote', optionalAuth, bookingWriteLimiter, validate(pollVoteSchema), asyncHandler(async (req, res) => {
-  const { data: poll } = await supabaseAdmin.from('SchedulingPoll').select('id, status').eq('id', req.params.id).maybeSingle();
+  const poll = UUID.test(req.params.id)
+    ? found('poll', await supabaseAdmin.from('SchedulingPoll').select('id, status').eq('id', req.params.id).maybeSingle()) : null;
   if (!poll) return res.status(404).json({ error: 'NOT_FOUND' });
   if (poll.status !== 'open') return res.status(409).json({ error: 'POLL_CLOSED' });
   const voterKey = (req.user && req.user.id) || (req.body.email ? normalizeEmail(req.body.email) : null);
   if (!voterKey) return res.status(400).json({ error: 'VOTER_REQUIRED', message: 'Sign in or provide an email to vote.' });
   const voterName = req.body.name || null;
   // Validate every option belongs to this poll BEFORE recording anything.
-  const { data: validOpts } = await supabaseAdmin.from('SchedulingPollOption').select('id').eq('poll_id', poll.id);
+  const validOpts = found('poll times', await supabaseAdmin.from('SchedulingPollOption').select('id').eq('poll_id', poll.id));
   const validIds = new Set((validOpts || []).map((o) => o.id));
   for (const v of req.body.votes) {
     if (!validIds.has(v.option_id)) {
@@ -1322,23 +1348,32 @@ router.post('/poll/:id/vote', optionalAuth, bookingWriteLimiter, validate(pollVo
   // a verified identity. The email path is INSERT-ONLY: a bare emailed key proves nothing,
   // so letting it update would let anyone overwrite an existing vote just by typing the
   // voter's address. Changed answers via email require the organizer to clear the old vote.
+  // New answers are saved together: after a failure none of them is there, and the same vote can be sent again.
   let conflicted = false;
+  const fresh = new Map();
   for (const v of req.body.votes) {
-    const { data: existing } = await supabaseAdmin.from('SchedulingPollVote').select('id, voter_user_id').eq('option_id', v.option_id).eq('voter_key', voterKey).maybeSingle();
+    const existing = found('vote', await supabaseAdmin.from('SchedulingPollVote').select('id, voter_user_id').eq('option_id', v.option_id).eq('voter_key', voterKey).maybeSingle());
     if (existing) {
       if (req.user && req.user.id && existing.voter_user_id === req.user.id) {
-        await supabaseAdmin.from('SchedulingPollVote').update({ value: v.value, voter_name: voterName }).eq('id', existing.id);
+        assertSaved('vote', (await supabaseAdmin.from('SchedulingPollVote').update({ value: v.value, voter_name: voterName }).eq('id', existing.id)).error);
       } else {
         conflicted = true;
       }
     } else {
-      await supabaseAdmin.from('SchedulingPollVote').insert({ poll_id: poll.id, option_id: v.option_id, voter_user_id: req.user ? req.user.id : null, voter_name: voterName, voter_key: voterKey, value: v.value });
+      fresh.set(v.option_id, { poll_id: poll.id, option_id: v.option_id, voter_user_id: req.user ? req.user.id : null, voter_name: voterName, voter_key: voterKey, value: v.value });
     }
   }
+  if (fresh.size) assertSaved('vote', (await supabaseAdmin.from('SchedulingPollVote').insert([...fresh.values()])).error);
   if (conflicted) {
     return res.status(409).json({ error: 'ALREADY_VOTED', message: 'A response already exists for this email. Ask the organizer to reset it if it needs changing.' });
   }
   res.json({ ok: true });
 }));
+
+// "Try again" as every other answer here has it: a code and words. The server's own answer for a 5xx keeps neither.
+router.use((err, req, res, next) => {
+  if (!(err instanceof bookingService.BookingError) || err.statusCode !== 503 || res.headersSent) return next(err);
+  return res.status(503).json({ error: err.code, message: err.message });
+});
 
 module.exports = router;

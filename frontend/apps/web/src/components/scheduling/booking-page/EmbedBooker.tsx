@@ -30,6 +30,7 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import { decodeError } from "@/components/scheduling/decodeError";
+import ErrorState from "@/components/ui/ErrorState";
 import { initialsOf } from "./controls";
 
 function detectTz(): string {
@@ -68,15 +69,17 @@ export default function EmbedBooker({
   const router = useRouter();
   const [data, setData] = useState<PublicBookingPage | null>(null);
   const [loading, setLoading] = useState(true);
-  const [errorKind, setErrorKind] = useState<"none" | "paused" | "unavailable">(
-    "none",
-  );
+  const [errorKind, setErrorKind] = useState<
+    "none" | "paused" | "unavailable" | "unread"
+  >("none");
+  const [attempt, setAttempt] = useState(0);
   const [zone, setZone] = useState<string>();
   const [selected, setSelected] = useState<PublicEventType | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setErrorKind("none");
     publicBooking
       .getPublicPage(slug, detectTz())
       .then((res) => {
@@ -88,13 +91,20 @@ export default function EmbedBooker({
       .catch((err) => {
         if (cancelled) return;
         const d = decodeError(err);
-        setErrorKind(d.kind === "paused" ? "paused" : "unavailable");
+        // Only the server's own "there is none" says the page is gone. Anything else can be tried again.
+        setErrorKind(
+          d.kind === "paused"
+            ? "paused"
+            : d.kind === "not_found" || d.kind === "unavailable"
+              ? "unavailable"
+              : "unread",
+        );
         setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, attempt]);
 
   const pillar: Pillar = useMemo(
     () => pillarForOwner(data?.page.owner_type),
@@ -120,6 +130,16 @@ export default function EmbedBooker({
 
   if (errorKind === "paused") {
     return <PausedView pillar={pillar} />;
+  }
+  if (errorKind === "unread") {
+    return (
+      <Shell>
+        <ErrorState
+          message="We couldn't load this page. Please try again."
+          onRetry={() => setAttempt((n) => n + 1)}
+        />
+      </Shell>
+    );
   }
   if (errorKind === "unavailable" || !data) {
     return <UnavailableView pillar={pillar} />;

@@ -11,7 +11,7 @@ const supabaseAdmin = require('../../../config/supabaseAdmin');
 const logger = require('../../../utils/logger');
 const { getStripeClient } = require('../../../stripe/getStripeClient');
 const { createNotification } = require('../../notificationService');
-const { withJobLock } = require('../../../jobs/jobLock');
+const { withJobLock, readStateOrThrow, writeState } = require('../../../jobs/jobLock');
 
 const { assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, conflict, providerId } = require('../../../stripe/gigPaymentProof');
 const stripe = getStripeClient();
@@ -20,6 +20,8 @@ const HOUR = 60 * MINUTE;
 const CLOCKS = MINUTE;
 const GONE_WITHIN = 10 * MINUTE;
 const LOOK_BACK = 45 * 24 * HOUR;
+// So long a stop may take to get through before somebody at Pantopus hears of it.
+const STOP_TAKES = HOUR;
 const MOST = { booking: 25000, month: 50000 };
 const HELD = ['authorized', 'capture_pending'];
 const PAID = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'disputed'];
@@ -191,8 +193,9 @@ async function mark(attempt, what, more) {
   if (error) throw new Error(`mark_task_hold: ${error.message}`);
   return data;
 }
-/** Once by its key, however often it is asked for. One that couldn't be saved is an error: nothing is settled before it is, and it is tried again. */
-const tell = (userId, gigId, { key, title, body }) => createNotification({ userId, type: 'gig_ending', title, body, icon: 'ℹ️', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key, orThrow: true });
+/** Once by its key, however often it is asked for. One that couldn't be saved is an error, and is tried again; but nobody is there to tell where the account is gone. */
+const tell = (userId, gigId, { key, title, body }) => createNotification({ userId, type: 'gig_ending', title, body, icon: 'ℹ️', link: `/gigs/${gigId}`, metadata: { gig_id: gigId }, idempotencyKey: key, orThrow: true })
+  .catch(async (err) => { if ((await rows(supabaseAdmin.from('User').select('id').eq('id', userId), 'The person')).length) throw err; });
 
 // A processor listing can lead us to a booking. It cannot identify the card
 // to release or the people to notify on its own.
@@ -297,10 +300,7 @@ async function settle(attempt, gig, payment) {
   const booked = gig.payment_id === payment.id;
   if (booked && (gig.accepted_by !== helper || proof.acceptance.state !== 'accepted'
       || proof.acceptance.payment_id !== payment.id || !['assigned', 'in_progress', 'completed'].includes(gig.status))) return 'person';
-  if (booked && (gig.status !== 'assigned' || gig.started_at)) {
-    await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I booked ${attempt.terms_snapshot.helper_name} in a way you hadn’t allowed. The work has begun, so a person at Pantopus looks at it now and writes to you.` });
-    return 'person';
-  }
+  if (booked && (gig.status !== 'assigned' || gig.started_at)) return 'begun';
   if (booked) {
     if (payment.payment_status !== 'authorized' || intent.status !== 'requires_capture') return 'person';
     if (!await undo(gig, attempt, payment)) return 'person';
@@ -319,6 +319,13 @@ async function settle(attempt, gig, payment) {
       || after.gig.payment_id || after.gig.started_at || after.gig.status !== 'open'
       || (!booked && after.acceptance.state !== 'canceled')) return 'person';
   return sayUndone();
+}
+/** The work had begun: it is a person's since before this, whether or not the poster's notice could be saved. Until it is, it is tried again. */
+async function sayBegun(attempt) {
+  const { title, gig_id: gigId, helper_name: helper } = attempt.terms_snapshot;
+  await tell(attempt.user_id, gigId, { key: `task-watchman:${attempt.id}:poster`, title: `Our mistake: ${title}`, body: `I booked ${helper} in a way you hadn’t allowed. The work has begun, so a person at Pantopus looks at it now and writes to you.` });
+  const { error } = await supabaseAdmin.rpc('note_task_hold', { p_attempt_id: attempt.id, p_did: 'said', p_more: null });
+  if (error) throw new Error(`note_task_hold: ${error.message}`);
 }
 async function undo(gig, attempt, payment) {
   const stops = require('../../gigStopService');
@@ -358,12 +365,29 @@ async function check(given, now = Date.now()) {
   await finish((await rows(read().eq('id', attempt.id), 'The booking'))[0]);
   return 'stopped';
 }
-const isFinished = (attempt) => attempt.events.some((one) => ['undone', 'person'].includes(one.did));
+const unsaid = (attempt) => attempt.events.some((one) => one.did === 'person' && one.begun) && !attempt.events.some((one) => one.did === 'said');
+const isFinished = (attempt) => attempt.events.some((one) => ['undone', 'person'].includes(one.did)) && !unsaid(attempt);
 /** One look at a time: a second one would take what the first is in the middle of for something that a person must settle. Whoever finds it taken leaves it, and `settleStops` asks again. */
-const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock(`task-hold-stop:${attempt.id}`, 120, () => finishAlone(attempt.id)));
+const turnOf = (attemptId) => `task-hold-stop:${attemptId}`;
+const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock(turnOf(attempt.id), 120, () => finishAlone(attempt.id).catch(async (err) => {
+  await sayStuck(attempt.id).catch((failure) => logger.error('Nobody was told that a stopped booking isn’t undone', { attemptId: attempt.id, error: failure.message }));
+  throw err;
+})));
+/** It is tried again every two minutes, whatever stands in its way. After an hour of that somebody at Pantopus hears of it, once: kept with its turn before the email goes out, or a failing save would send it every time. Not where none went out. */
+async function sayStuck(attemptId) {
+  const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
+  const since = when(attempt, 'stopped');
+  // (With a person already: then only the poster's notice is missing.)
+  if (unsaid(attempt) || !(Date.now() - since > STOP_TAKES) || (await readStateOrThrow(turnOf(attemptId)))?.said_stuck_at) return;
+  if (attempt.payment_id) await require('../../moneyCases').report(`payment:${attempt.payment_id}`, { kind: 'hold_unclear', cents: attempt.reserved_cents, payment_id: attempt.payment_id, since: new Date(since).toISOString() });
+  if (!(await writeState(turnOf(attemptId), { said_stuck_at: new Date().toISOString() }))) throw new Error('It couldn’t be kept that an email goes out');
+  const sent = await require('../../adminAlerts').notifyBookingNotUndone({ attemptId, gigId: attempt.terms_snapshot.gig_id, since: new Date(since).toISOString() }).catch((err) => { logger.error('The email about a stopped booking failed', { attemptId, error: err.message }); return false; });
+  if (!sent && !(await writeState(turnOf(attemptId), {}))) throw new Error('No email went out, and it couldn’t be kept that one still has to');
+}
 async function finishAlone(attemptId) {
   const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
   if (isFinished(attempt)) return;
+  if (unsaid(attempt)) { await sayBegun(attempt); return; }
   const { payment, gig, skip } = await judge(attempt, Date.now());
   if (skip) return;
   let outcome;
@@ -371,7 +395,8 @@ async function finishAlone(attemptId) {
     if (err.code !== 'payment_proof_required') throw err;
     outcome = 'person';
   }
-  await mark(attempt, outcome, {});
+  await mark(attempt, outcome === 'begun' ? 'person' : outcome, outcome === 'begun' ? { begun: true } : {});
+  if (outcome === 'begun') await sayBegun(attempt);
 }
 
 /** Right after a booking. */

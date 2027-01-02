@@ -71,6 +71,7 @@ const { WALLET_TOOL_NAMES } = require('./readToolsWallet');
 const { DISPATCH_TOOL_NAMES, DISPATCH_FLAG } = require('./dispatchTools');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
 const { DEAL_TOOL_NAMES, ITEM_DEAL_TOOLS } = require('./dealTools');
+const { SHOP_TOOL_NAMES } = require('./shopTools');
 
 // Reading chats (find_chats, read_chat) happens only in a person's own chat turn, when they ask about
 // a chat: these tools exist nowhere else (not in briefs, nudges or any background call).
@@ -144,6 +145,8 @@ function launchScopedChatTools({
       // One order to look at is another switch's, `suggest_orders`, beside it.
       if (tool.name === ORDER_TOOL_NAME) return ideas && orders;
       if (tool.name === 'my_shop_orders') return identity && links && ideas && orders;
+      // Their cards are check-backs (`cards` lists "follow_up"). Who reminds of a pickup also reads their orders, and is taken back on the rules' page.
+      if (SHOP_TOOL_NAMES.has(tool.name)) return actionCards && checksBack && ideas && orders && (tool.name === 'draft_shop_watch' || (identity && links && standingRules));
       if (IDEA_TOOL_NAMES.has(tool.name)) return ideas;
       // A Moment, a letter and a Christmas card go to apps whose composers open them (`cards` lists "moment",
       // "letter", "christmas_card"), with the lookups they need (composeDrafts.js).
@@ -280,6 +283,8 @@ const TOOL_STATUS = {
   get_moment: 'Looking at the Moment…',
   get_wallet: 'Checking your Wallet…',
   my_shop_orders: 'Checking your orders…',
+  draft_shop_watch: 'Looking for it in the shops…',
+  draft_pickup_reminder: 'Checking your orders…',
   find_payments: 'Looking at your payments…',
   find_chats: 'Looking at your chats…',
   read_chat: 'Reading the chat…',
@@ -2254,6 +2259,8 @@ async function displayMessages(stored, { cards = [], startedAt, userId, business
         && isUuid(result.link.url.slice('pantopus://order/'.length))) {
         turnLinks.push({ label: 'View order', url: result.link.url });
       }
+      // The Crew Day a rebook was compared with: its public page.
+      if (block.name === 'rebook_dispatch' && shown.has('link') && /^pantopus:\/\/crew-day\/[a-hjkmnp-z2-9]{8}$/.test(result?.link?.url || '')) turnLinks.push(result.link);
       // Inside a business: the page each lookup stands for, once a turn, as the chat showed it.
       if (businessId && shown.has('link') && shown.has('business_page')) {
         const page = businessAsk.linkOf(block.name, result, businessId);

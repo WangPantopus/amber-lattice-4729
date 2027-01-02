@@ -37,6 +37,11 @@ internal fun MyWaitlistEntryDto.detail(): String {
 
     return buildList {
         businessName?.takeIf { it.isNotBlank() }?.let { add(it) }
+        provider?.let { choice ->
+            val label = choice.name?.takeIf { it.isNotBlank() }?.let { "Only $it" } ?: "Chosen provider only"
+            val minutes = choice.durationMin?.takeIf { it > 0 }
+            add(if (minutes == null) label else "$label · $minutes min")
+        }
         desiredFrom?.let { add("From " + label(it)) }
         desiredTo?.let { add("Finish by " + label(it)) }
         if (desiredFrom == null && desiredTo == null) add("Any time")
