@@ -397,8 +397,8 @@ function fixBy(booking, day, now = new Date()) {
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
 }
 
-/** The same once its bank has said that a lost hold is gone: while its day's decision waits for it, until the end of that (days.decide). */
-const confirmBy = (booking, day, now = Date.now()) => (rules.waitsForLost(day) && now >= Date.parse(day.decide_by) && now < rules.decideEnd(day) ? new Date(rules.decideEnd(day)).toISOString() : fixBy(booking, day));
+/** The same once its bank has said that a lost hold is gone: until the end of the time that its day's decision waits for it (days.decide), also shortly before that decision, so that half an hour is the least it has. */
+const confirmBy = (booking, day, now = Date.now()) => (rules.waitsForLost(day) && now >= 2 * Date.parse(day.decide_by) - rules.decideEnd(day) && now < rules.decideEnd(day) ? new Date(rules.decideEnd(day)).toISOString() : fixBy(booking, day));
 
 /**
  * The same for a visit that gives up a hold that stood, for another card: never lost at once because of that, however close its day's decision is. That hour is given once for a visit and its date
