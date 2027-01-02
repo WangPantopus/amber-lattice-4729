@@ -988,10 +988,13 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const noDay = visit.status === 'new_dates' && Boolean(visit.proposal) && visit.proposal?.dates.length === 0;
 
   // What each action does. One this page doesn't know is left out.
+  // Without the address's version nobody can say yes to exactly this one.
+  const corrected = visit.price_state?.key === 'address_corrected' ? visit.price_state.version : null;
   const doing: Record<string, () => void> = {
     check_price: () => open('details'), edit_details: () => open('details'), reserve: () => open('reserve'), fix_card: () => { setCardTitle(visit.actions.find((action) => action.key === 'fix_card')?.label ?? ''); open(extraOpen ? 'extra_card' : 'card'); }, access: () => open('access'), pick_date: () => open('dates'),
     report: () => void reportNow(), add_to_report: () => open('report'), leave: () => open('leave'), receipt: () => void receipt(),
     cancel_dates: () => open('drop'),
+    ...(corrected ? { use_address: () => void run('use_address', () => ours(() => crewDays.useAddress(id, corrected, who))) } : {}),
     price_again: () => void run('price_again', () => ours(() => crewDays.priceAgain(id, who))),
     gate_ready: () => void run('gate_ready', () => ours(() => crewDays.gateReady(id, who)), 'We told the crew.'),
     looks_good: () => void run('looks_good', (tryId) => ours(() => crewDays.looksGood(id, who, besideGood ? chargeOk(besideGood) : undefined, tryId)), undefined, { way: 'looks-good', about: 'pay' }),
