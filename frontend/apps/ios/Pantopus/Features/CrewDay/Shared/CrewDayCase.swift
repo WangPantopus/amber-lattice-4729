@@ -195,6 +195,10 @@ struct CrewDayCaseAnswer: View {
                         await model.answer(offer, "accept", shown: shown)
                     }
                     .accessibilityIdentifier("crewDay.case.accept")
+                }
+                // A no asks no card and leaves the sum and the card of any yes alone: it doesn't wait for a payment whose end nobody
+                // knows, unless that is the yes to this very offer.
+                if can?.answer == true, model.unsure?.key != "case_accept", let offer = problem.offer {
                     GhostButton(
                         title: isBack ? "Still not right" : "I don't agree",
                         isLoading: model.busy == "case_decline",
