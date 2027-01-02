@@ -34,7 +34,7 @@ const bookings = () => require('./bookings');
 const paidRoutes = () => require('./paidRoutes');
 const places = () => require('./places');
 const KINDS = { moved: 'other_day_moved', hidden: 'other_day_hidden' };
-const MOST = { shown: 3, looked: 20 };
+const MOST = { shown: 3 };
 const OPEN_HOLDS = ['authorized', 'authorize_pending', 'capture_pending'];
 // What belongs to the day a visit leaves: dates it was offered, its question about another one, a late crew's question, and how that day's route went.
 const OF_THE_DAY = ['id', 'reason', 'dates', 'deadline_at', 'note', 'sent_at', 'date_ask', 'late_ask', 'cant_reach', 'route', 'other_day'];
@@ -48,7 +48,7 @@ const NOT_NOW = () => new CrewDayError(409, 'NOT_MOVABLE', 'This visit can\'t mo
 const HAS_CREDIT = () => new CrewDayError(409, 'NOT_MOVABLE', 'The credit for this visit belongs to this day, so the visit can\'t move to another one. You can still cancel free, or write to the crew.');
 const BANK_PAYS = () => new CrewDayError(409, 'NOT_MOVABLE', 'Your bank account can pay only for a day that goes ahead whoever else books, and that one isn\'t certain yet. Go back to your card first, then move.');
 const GONE = (code, message) => new CrewDayError(409, code, message);
-const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved and nothing was charged. Please try again in a few minutes.');
+const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check with your bank, so nothing moved. Please try again in a few minutes.');
 
 // ── What fits ──────────────────────────────────────────────────
 
@@ -65,7 +65,7 @@ function mayMove(b, day, now = DateTime.now()) {
   if (!['booked', 'new_dates'].includes(b.status) || b.started_at || !b.address_key || !b.price_cents) return false;
   if (needsNewTerms(b, day)) return false;
   // Something about it is open or being decided this moment.
-  if (b.problem_status === 'open' || b.proposal?.stop || b.proposal?.claim || b.proposal?.walk_up || b.proposal?.walk_unsure || b.proposal?.letting_go || b.proposal?.late_holds || rules.extraOpen(b) || b.extra?.claim || rules.extraHolds(b).length) return false;
+  if (b.problem_status === 'open' || b.proposal?.stop || b.proposal?.claim || b.proposal?.walk_up || b.proposal?.walk_unsure || b.proposal?.letting_go || b.proposal?.late_holds || rules.betweenCards(b) || rules.extraOpen(b) || b.extra?.claim || rules.extraHolds(b).length) return false;
   if (b.hold_state === 'failed' || money.claimLive(b.hold_claimed_at) || money.claimLive(b.charge_claimed_at)) return false;
   if (b.status === 'new_dates') return !b.proposal?.deadline_at || Date.parse(b.proposal.deadline_at) > now.toMillis();
   if (b.missed_at || b.cant_get_in_at) return true;
@@ -143,12 +143,13 @@ function cardText(b, there, rows, hold) {
   return `We'll hold ${sum} on ${card} ${hold === 'now' ? 'now' : later}. Nothing is charged before the work is done.`;
 }
 
-/** The days this crew has open for the same work, the soonest first. */
-async function openDays(here) {
-  const { data, error } = await supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('business_user_id', here.business_user_id).eq('service', here.service).eq('status', 'open').neq('id', here.id)
-    .gt('booking_closes_at', new Date().toISOString()).order('service_date').order('window_start').order('id').limit(MOST.looked);
-  if (error) throw store.unavailable('other_days', error);
-  return data;
+/** The days this crew has open for the same work that `suits` says yes to, the soonest first. All of them are looked at: a number of days that don't suit hides none that does. */
+async function openDays(here, suits) {
+  const since = new Date().toISOString();
+  const days = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDay').select('*').eq('kind', 'offer').eq('business_user_id', here.business_user_id).eq('service', here.service).eq('status', 'open').neq('id', here.id)
+    .gt('booking_closes_at', since), 'other_days');
+  const at = (one) => `${one.service_date} ${one.window_start} ${one.id}`;
+  return days.filter(suits).sort((a, b) => (at(a) < at(b) ? -1 : 1));
 }
 async function hiddenFrom(ids) {
   const { data, error } = await store.inParts(ids, 100, (some) => supabaseAdmin.from('CrewDayEvent').select('booking_id, day:data->>day_id').eq('kind', KINDS.hidden).in('booking_id', some).limit(1000));
@@ -184,13 +185,14 @@ function forCard(b, here, { there, rows }) {
 /** What the household's page shows: at most three days, each with its `yes` (./paymentYes.js), [] when there is none or this visit can't move. */
 async function offered({ booking, day }) {
   if (!isOn() || !mayMove(booking, day) || !(await paidRoutes().mayMove())) return [];
-  const [days, ties] = await Promise.all([openDays(day), tiesOf([booking.id])]);
+  const ties = await tiesOf([booking.id]);
+  const days = await openDays(day, (one) => !bankStays(ties, booking, one) && !whyNot(booking, day, one, []));
   if (!days.length || ties.credits.has(String(booking.id))) return [];
   const paymentYes = require('./paymentYes');
   const [rows, hidden, { yeses, full }] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom([booking.id]), paymentYes.together(booking.id)]);
   const out = [];
   if (full) return out;
-  for (const there of days.filter((one) => !bankStays(ties, booking, one))) {
+  for (const there of days) {
     const homes = rows.get(String(there.id)) || [];
     const yes = hidden.has(`${booking.id} ${there.id}`) ? null : paymentYes.offer('instead', booking, day, yeses.length, dayOf(there), { there, rows: homes });
     // eslint-disable-next-line no-await-in-loop -- three at most are asked about places that are kept
@@ -218,7 +220,7 @@ async function couldGo({ day, rows }) {
   const ties = await tiesOf(asking.map((b) => b.id));
   const waiting = asking.filter((b) => !ties.credits.has(String(b.id)));
   if (!waiting.length) return null;
-  const days = await openDays(day);
+  const days = await openDays(day, (one) => waiting.some((b) => !bankStays(ties, b, one) && !whyNot(b, day, one, [])));
   if (!days.length) return null;
   const [there, hidden] = await Promise.all([store.bookingsByDay(days.map((one) => one.id)), hiddenFrom(waiting.map((b) => b.id))]);
   const found = await Promise.all(days.map(async (one) => {
