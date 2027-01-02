@@ -125,6 +125,8 @@ private fun Private(text: String) =
 @Composable
 internal fun Receipt(
     visit: CrewDayVisitDto,
+    /** From the refusal of a card that came after it was paid; the visit's own words go first. */
+    firstPaid: String?,
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
@@ -150,6 +152,8 @@ internal fun Receipt(
             }
             Text("${visit.day.serviceLabel} by ${visit.crewName}", style = semibold, color = PantopusColors.appText)
         }
+        val first = visit.firstPayment?.text?.takeIf(String::isNotBlank) ?: firstPaid
+        if (visit.status == "paid") first?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.receipt.firstPayment")) }
         visit.agreement?.let { terms ->
             CrewDayRows(
                 visitRows(visit) + CrewDayRowText("Visit", visit.visit.text) + priceRows(terms) + cardRows(terms),

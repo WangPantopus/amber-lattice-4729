@@ -63,18 +63,25 @@ import kotlinx.coroutines.delay
 
 // Larger pieces several Crew Day pages are put together from.
 
-private const val STACK_TEXT = 1.3f
+internal const val STACK_TEXT = 1.3f
 private val BAR_WIDTH = 640.dp
 
 /** A second tap meant for "Send" never lands on a bar that has just come back. */
 private const val SETTLE_MS = 500L
+
+/** Somebody types: the target is there from the first moment the keyboard comes, and the rest until it has left. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun crewDayTyping(): Boolean {
+    val density = LocalDensity.current
+    return WindowInsets.ime.getBottom(density) > 0 || WindowInsets.imeAnimationTarget.getBottom(density) > 0
+}
 
 /**
  * The one step a page is about, kept at its foot over whatever scrolls, at 48 dp or taller. It can pay, and a tap outside a
  * text box counts at once: so it isn't there while somebody types, nor while it is [away] (words not sent yet), and comes
  * back a moment after the keyboard is all gone. Until then only the keyboard's own room stays here.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrewDayBottomBar(
     modifier: Modifier = Modifier,
@@ -85,9 +92,7 @@ fun CrewDayBottomBar(
     val density = LocalDensity.current
     val window = LocalView.current.rootView
     var below by remember { mutableStateOf(0.dp) }
-    // The target is there from the first moment the keyboard comes, and the rest until it has left.
-    val typing = WindowInsets.ime.getBottom(density) > 0 || WindowInsets.imeAnimationTarget.getBottom(density) > 0
-    val hidden = typing || away
+    val hidden = crewDayTyping() || away
     var settled by remember { mutableStateOf(!hidden) }
     LaunchedEffect(hidden) {
         if (!hidden) delay(SETTLE_MS)

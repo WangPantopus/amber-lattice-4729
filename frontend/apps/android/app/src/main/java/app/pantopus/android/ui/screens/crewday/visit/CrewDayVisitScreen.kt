@@ -19,7 +19,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -62,8 +65,10 @@ import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.CrewDayTaxLine
 import app.pantopus.android.ui.screens.crewday.CrewDayThread
 import app.pantopus.android.ui.screens.crewday.CrewDayTimeline
+import app.pantopus.android.ui.screens.crewday.STACK_TEXT
 import app.pantopus.android.ui.screens.crewday.addCrewDayToCalendar
 import app.pantopus.android.ui.screens.crewday.crewDayButtonStyle
+import app.pantopus.android.ui.screens.crewday.crewDayTyping
 import app.pantopus.android.ui.screens.crewday.crewDollars
 import app.pantopus.android.ui.screens.crewday.invite.AskCrew
 import app.pantopus.android.ui.screens.crewday.invite.BothWays
@@ -76,6 +81,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Where a visit leads. */
@@ -137,7 +143,7 @@ fun CrewDayVisitScreen(
     var reviewed by rememberSaveable { mutableStateOf(!review) }
     val payNote by viewModel.payNote.collectAsStateWithLifecycle()
     val approved by viewModel.approved.collectAsStateWithLifecycle()
-    val finishing = approved?.takeIf { payNote == null && state.loaded?.waitsOn(it) == true }
+    val finishing = approved?.takeIf { payNote == null && state.loaded?.run { waitsOn(it) && sumToFinish(it) != null } == true }
     val unknown = payNote != null || finishing?.let { state.loaded?.finishesAlone(it) } == true
     val visit = state.loaded?.householdPage(unknown)
     val card by viewModel.cardTerms.read.collectAsStateWithLifecycle()
@@ -194,10 +200,10 @@ fun CrewDayVisitScreen(
         tag = "crewDay.visit",
         toast = toast,
     ) { read ->
-        // Beside an approved hold, another card has its button there, and nowhere else on the page.
-        val page = read.householdPage(unknown || (finishing != null && read.holdsAhead))
+        // Beside what the bank approved, paying and another card have their buttons there, and nowhere else on the page.
+        val page = read.householdPage(unknown || finishing != null)
         // Where the server offers no such tap, its own words say how the visit stands, also that the bank is being asked.
-        val doubt = !read.bankWaiting && payNote?.known == false && read.offersPaying
+        val doubt = !read.bankWaiting && (payNote?.known == false || finishing?.seen == false) && read.offersPaying
         val thread = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
         val onStep: (String) -> Unit = { key ->
@@ -226,8 +232,18 @@ fun CrewDayVisitScreen(
         }
         val stage = page.stage()
         val foot = page.footSteps()
-        // With words not sent yet, paying is at the end of the page and not over it: no tap meant for "Send" lands there.
+        // While somebody writes, paying is at the end of the page and not over it: no tap meant for "Send" lands there.
         var unsent by rememberSaveable { mutableStateOf(false) }
+        val writes = crewDayTyping() || unsent
+        // What is paid, with which card, is read whole: it can name two sums and two cards, and at a large text size the bar has no room for that.
+        val wordy = page.payBeside("looks_good") != null && LocalDensity.current.fontScale >= STACK_TEXT
+        // A message goes, and the page moves with it: a second tap meant for "Send" does nothing there, until a moment after.
+        val sending = viewModel.writing.collectAsStateWithLifecycle().value.sending
+        var held by remember { mutableStateOf(false) }
+        LaunchedEffect(sending) {
+            if (!sending && held) delay(HELD_MS)
+            held = sending
+        }
         val footContent: @Composable ColumnScope.() -> Unit = {
             CrewDayProblem(problem.takeIf { showing == null })
             if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
@@ -242,9 +258,9 @@ fun CrewDayVisitScreen(
                 if (doubt) {
                     val checking by viewModel.checking.collectAsStateWithLifecycle()
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
-                    PayUnknown(checked, payNote?.kind, checking, viewModel::checkAgain, strictCard)
+                    PayUnknown(checked, payNote, checking, viewModel::checkAgain, strictCard)
                 }
-                finishing?.let { ApprovedByBank(read, it, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) } }
+                finishing?.takeIf { it.seen }?.let { ApprovedByBank(read, it, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) } }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
@@ -252,22 +268,23 @@ fun CrewDayVisitScreen(
                 }
                 val report: @Composable () -> Unit = { Report(page, busy, viewModel) { open(CrewDayVisitSheet.Appeal) } }
                 val said = problem.takeIf { showing == null && foot.isEmpty() }
-                if (!unknown) CrewDayDebitPanel(page, viewModel.debit, busy == null)
+                if (!unknown && finishing == null) CrewDayDebitPanel(page, viewModel.debit, busy == null)
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
                         FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)
                         Conversation(page, viewModel, thread) { unsent = it }
                         crew()
-                        if (unsent && foot.isNotEmpty()) {
+                        if ((writes || wordy) && foot.isNotEmpty()) {
                             Column(
-                                modifier = Modifier.testTag("crewDay.foot.inPage"),
+                                modifier = Modifier.testTag("crewDay.foot.inPage").deaf(sending || held),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.s2),
                                 content = footContent,
                             )
                         }
                     }
                     CrewDayVisitStage.Receipt -> {
-                        Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
+                        val firstPaid by viewModel.firstPaid.collectAsStateWithLifecycle()
+                        Receipt(page, firstPaid, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
                         HomeSaveRow(viewModel, actions.onEditProfile) { open(CrewDayVisitSheet.HomeSave) }
                         Conversation(page, viewModel, thread)
                         crew()
@@ -343,7 +360,7 @@ fun CrewDayVisitScreen(
                 }
             }
             if (foot.isNotEmpty()) {
-                CrewDayBottomBar(away = unsent, content = footContent)
+                CrewDayBottomBar(away = unsent || wordy, content = footContent)
             }
         }
     }
@@ -437,6 +454,19 @@ private fun CrewDayVisitDto.besidePay(step: CrewDayActionDto): CrewDayActionDto 
         step
     }
 
+/** Takes no tap while [held]; what is in it looks the same. */
+private fun Modifier.deaf(held: Boolean): Modifier =
+    if (!held) {
+        this
+    } else {
+        pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+    }
+
+private const val HELD_MS = 1_000L
 private const val WHAT_NEXT = "What happens next with my visit?"
 private val FOOT = setOf("looks_good", "fix_card", "report")
 

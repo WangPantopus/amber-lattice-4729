@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.semantics
 import app.pantopus.android.data.api.models.crewday.CrewDayAskDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayYesWaysDto
+import app.pantopus.android.data.crewday.CrewDayPayNote
 import app.pantopus.android.ui.screens.crewday.CrewDayButton
 import app.pantopus.android.ui.screens.crewday.CrewDayButtonStyle
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
@@ -49,8 +50,8 @@ internal val CrewDayVisitDto.offersPaying: Boolean
 internal fun PayUnknown(
     /** The visit was read since, and it still can't be said. */
     checked: Boolean,
-    /** Of which tap; null where the note can't be read. */
-    kind: String?,
+    /** The tap; null where it is the bank's page nobody heard the end of. */
+    note: CrewDayPayNote?,
     checking: Boolean,
     onCheck: () -> Unit,
     /** Another card that went out with a number. */
@@ -62,18 +63,16 @@ internal fun PayUnknown(
     if (strictCard) {
         CrewDayQuiet(CARD_STATUS_TEXT)
     } else {
-        CrewDayStateCard(
-            "warn",
-            if (checked) "We still don't know" else "We didn't hear back",
-            openWords(kind) + if (checked) " Check again in a few minutes." else "",
-        )
+        // That sentence says itself when to check.
+        val later = if (checked && note?.waitsForWord != true) " Check again in a few minutes." else ""
+        CrewDayStateCard("warn", if (checked) "We still don't know" else "We didn't hear back", openWords(note) + later)
     }
     CrewDayButton("Check again", onCheck, Modifier.testTag("crewDay.pay.check"), CrewDayButtonStyle.Secondary, busy = checking)
 }
 
 /**
- * The bank said yes, and nobody knows what came of it. The button may hold or take the money, so the words say so, and how much. Once the
- * server has answered, and a hold is still asked for, another card stands beside it.
+ * The bank said yes, or may have, and nobody knows what came of it. The button may hold or take the money, so the words say so, and how much.
+ * Once the server has answered and still asks for it, or where nobody heard the bank, another card stands beside it.
  */
 @Composable
 internal fun ApprovedByBank(
@@ -87,25 +86,25 @@ internal fun ApprovedByBank(
     val cents = visit.sumToFinish(approved) ?: return
     val asking = busy == CrewDayVisitViewModel.CHECK
     val hold = visit.holdsAhead
-    val either = hold && approved.answered && !asking
+    val either = approved.answered && !asking
     Column(
         modifier = Modifier.testTag("crewDay.bank.approved").semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         when {
-            either -> CrewDayStateCard("warn", "Your card still needs approval", approved.text ?: NOT_HELD)
-            asking || approved.answered ->
-                CrewDayQuiet("Your ${if (hold) "card" else "payment"} is being checked. This can take a few minutes.")
+            either ->
+                CrewDayStateCard(
+                    "warn",
+                    if (hold) "Your card still needs approval" else "Your payment hasn't gone through yet",
+                    approved.text ?: bothWays(hold, approved.sure),
+                )
+            asking -> CrewDayQuiet("Your ${if (hold) "card" else "payment"} is being checked. This can take a few minutes.")
+            approved.sure -> CrewDayQuiet(if (hold) "Your card isn't held yet." else "Your payment isn't through yet.")
+            else -> CrewDayQuiet("We didn't hear what your bank said.")
         }
-        CrewDayQuiet(
-            if (hold) {
-                "Your bank approved this card for ${crewDollars(cents)}. This may hold it now."
-            } else {
-                "Your bank said yes. This may take your payment of ${crewDollars(cents)} now."
-            },
-        )
+        CrewDayQuiet(finishLine(hold, approved.sure, crewDollars(cents)))
         CrewDayButton(
-            if (hold) "Finish approving the card" else "Finish the approved payment",
+            finishTitle(hold, approved.sure),
             { onFinish(cents) },
             Modifier.testTag("crewDay.bank.finish"),
             busy = asking,
@@ -123,12 +122,45 @@ internal fun ApprovedByBank(
     }
 }
 
-private const val NOT_HELD =
-    "Your bank approved this card, but the hold isn't there yet. Finish approving it, or use another card."
+private fun bothWays(
+    hold: Boolean,
+    sure: Boolean,
+): String =
+    when {
+        !sure -> "We didn't hear what your bank said. You can use another card."
+        hold -> "Your bank approved this card, but the hold isn't there yet. Finish approving it, or use another card."
+        else -> "Your bank approved this payment, but it isn't there yet. Finish it, or use another card."
+    }
 
-private fun openWords(kind: String?): String =
-    when (kind) {
-        CrewDayPayTap.AskAnswer.name, CrewDayPayTap.NewDate.name ->
+/** What the press may do, in every case: it goes out only beside these words. */
+private fun finishLine(
+    hold: Boolean,
+    sure: Boolean,
+    sum: String,
+): String =
+    when {
+        hold && sure -> "Your bank approved this card for $sum. This may hold it now."
+        hold -> "Your bank may have approved this card for $sum. This may hold it now."
+        sure -> "Your bank said yes. This may take your payment of $sum now."
+        else -> "Your bank may have said yes. This may take your payment of $sum now."
+    }
+
+private fun finishTitle(
+    hold: Boolean,
+    sure: Boolean,
+): String =
+    when {
+        hold && sure -> "Finish approving the card"
+        hold -> "Finish with this card"
+        sure -> "Finish the approved payment"
+        else -> "Finish this payment"
+    }
+
+private fun openWords(note: CrewDayPayNote?): String =
+    when {
+        note == null -> "We didn't hear what your bank said. Please don't pay again yet."
+        note.kind == CrewDayPayTap.AskAnswer.name || note.kind == CrewDayPayTap.NewDate.name ->
             "We can't say yet whether your visit has its new date. Please don't choose one again yet."
+        note.waitsForWord -> "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment."
         else -> "We can't say yet whether this went through. Please don't pay again yet."
     }

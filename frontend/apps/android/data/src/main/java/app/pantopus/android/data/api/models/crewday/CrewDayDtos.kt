@@ -722,6 +722,14 @@ data class CrewDayVisitDto(
     @Json(name = "paid_routes") val paidRoutes: CrewDayPaidRoutesDto? = null,
     /** What stands beside a tap that pays; null while the hold that stands can be taken. */
     val pay: CrewDayPayDto? = null,
+    /** An earlier payment paid it, and the card given after that wasn't used. Null also where nobody can say. */
+    @Json(name = "first_payment") val firstPayment: CrewDayFirstPaymentDto? = null,
+    /** True only where it is certain that no payment of this visit is open. Anything else means: not known. */
+    @Json(name = "no_payment_open") val noPaymentOpen: Boolean? = null,
+    /** True only where the bank itself says that this very payment still waits for the home's approval. */
+    @Json(name = "payment_needs_approval") val paymentNeedsApproval: Boolean? = null,
+    /** True only where the bank itself says that this very payment has the home's approval and isn't taken yet. */
+    @Json(name = "payment_approved") val paymentApproved: Boolean? = null,
     /** Only present on the signed-in payer's own read. */
     val bank: CrewDayDebitDto? = null,
     /** What was asked as a step of its own, the open ones first. */
@@ -733,6 +741,15 @@ data class CrewDayVisitDto(
     /** The taps that take a number, each by the last part of its address (`pay`, `looks-good`…); null from an older server. */
     val tries: List<String>? = null,
     @Json(name = "package") val pack: CrewDayPackageDto? = null,
+)
+
+/** The payment that went through before another card was given. */
+@JsonClass(generateAdapter = true)
+data class CrewDayFirstPaymentDto(
+    @Json(name = "card_brand") val cardBrand: String? = null,
+    @Json(name = "card_last4") val cardLast4: String? = null,
+    /** Shown as it is. */
+    val text: String = "",
 )
 
 /** The ways that ask for such a yes. [card]: another card for this visit, or the same one confirmed. */
