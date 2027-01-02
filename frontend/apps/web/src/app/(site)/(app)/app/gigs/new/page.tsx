@@ -253,7 +253,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
             return {
               name: String(item.name || ''),
               notes: String(item.notes || ''),
-              budgetCap: String(item.budgetCap || ''),
+              budgetCap: String(item.budgetCap ?? ''),
               preferredStore: String(item.preferredStore || ''),
             };
           }).filter((it: TaskItem) => it.name || it.notes || it.budgetCap || it.preferredStore);
@@ -607,7 +607,8 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
     }
 
     const parsedTags = tags.split(',').map((t) => t.trim()).filter(Boolean);
-    const validItems = items.filter((it) => it.name.trim());
+    // A new task takes only items with a name. A posted one may have others, and keeps whatever says something.
+    const validItems = items.filter((it) => it.name.trim() || (isEditMode && [it.notes, it.budgetCap, it.preferredStore].some((part) => part.trim())));
 
     const payload: Record<string, any> = {
       title: title.trim(),
