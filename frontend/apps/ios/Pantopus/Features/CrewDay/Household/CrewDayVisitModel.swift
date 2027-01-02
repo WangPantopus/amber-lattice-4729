@@ -61,6 +61,8 @@ final class CrewDayVisitModel {
     /// A tap that takes money without a clear answer (`unsure`), and the server's own sentence for it or what the last look brought.
     var pending: CrewDayUnsure?
     var pendingWords: String?
+    /// The bank's approval whose number the server closed and allows once more: the next press may take money, and says so.
+    var asksOnceMore: UUID?
     /// The tap that is on its way.
     @ObservationIgnored var noted: CrewDayUnsure? {
         didSet { CrewDayUnsure.went(oldValue, noted) }

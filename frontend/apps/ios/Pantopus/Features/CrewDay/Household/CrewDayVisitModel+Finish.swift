@@ -26,11 +26,11 @@ extension CrewDayVisitModel {
     }
 
     private func cents(of mark: CrewDayUnsure) -> Int? {
-        guard mark.finishes, let visit, mark.isAbout(visit), CrewDayUnsure.asks(visit) else { return nil }
+        guard mark.finishes || asksOnceMore == mark.id, let visit, mark.isAbout(visit), CrewDayUnsure.asks(visit) else { return nil }
         let sum: Int? = switch mark.key {
         case "approve_extra": visit.extra.map { $0.additionalCents ?? $0.amountCents }
         // The hold alone: the agreement's total can have an extra in it that is held apart.
-        case "hold": visit.yes?.card?.totalCents
+        case _ where mark.isHold: visit.yes?.card?.totalCents
         default: visit.pay?.totalCents ?? visit.yes?.card?.totalCents
         }
         return sum.flatMap { $0 > 0 ? $0 : nil }
@@ -93,23 +93,29 @@ extension CrewDayVisitModel {
         return true
     }
 
-    /// The server answered. The note goes with a visit that has its hold, and stays beside one that still asks for a card.
-    private func heard(_ mark: CrewDayUnsure, says text: String?) {
-        guard pending?.id == mark.id, mark.key == "hold" else { return }
+    /// The server answered. The note goes with a visit that has its hold or another bill by now, and stays beside one that still
+    /// asks for the same. False where nothing here says the server's words.
+    @discardableResult
+    private func heard(_ mark: CrewDayUnsure, says text: String?) -> Bool {
+        guard pending?.id == mark.id, mark.key != "approve_extra" else { return false }
+        if mark.key != "hold", !mark.isAbout(visit) {
+            // While its card is being asked the visit has no code to compare, and nothing else may pay.
+            guard mark.canTell(visit) else { return false }
+            answered(mark)
+            problem = text
+            return true
+        }
         var mark = mark
         mark.isHeard = true
         mark.update(for: id)
         (pending, pendingWords) = (mark, text)
+        return true
     }
 
     /// "Finish": the visit is read first. One that is paid or held by then, or asks for another card, ends it, and nothing is sent.
     func finish(_ old: CrewDayUnsure) async {
         var mark = old
-        if mark.isHeard {
-            // No other card beside it until this press has its answer.
-            mark.isHeard = false
-            mark.update(for: id)
-        }
+        // A read that fails sends nothing, and leaves both ways as they were.
         (pending, pendingWords) = (mark, nil)
         guard await readAgain(), pending?.id == mark.id else {
             if pending == nil { stepped += 1 }
@@ -125,6 +131,12 @@ extension CrewDayVisitModel {
             }
             return
         }
+        if mark.isHeard {
+            // No other card beside it until this press has its answer.
+            mark.isHeard = false
+            mark.update(for: id)
+            pending = mark
+        }
         turn += 1
         CrewDayUnsure.went(nil, mark)
         defer { CrewDayUnsure.went(mark, nil) }
@@ -139,14 +151,18 @@ extension CrewDayVisitModel {
         } catch {
             CrewDayUnsure.went(mark, nil)
             guard !denied(error), pending?.id == mark.id else { return }
-            if CrewDayErrors.leavesOpen(error) || CrewDayErrors.isBusy(error) { return }
-            let words = CrewDayErrors.message(error)
-            if mark.key == "hold", CrewDayErrors.code(error) != nil {
-                await readAgain()
-                heard(mark, says: words)
-            } else if !words.isEmpty {
-                toast = ToastMessage(text: words, kind: .error)
-            }
+            await finishRefused(mark, error)
         }
+    }
+
+    /// The server's no to it. Without one the note stays as it is, and "Finish" alone.
+    private func finishRefused(_ mark: CrewDayUnsure, _ error: any Error) async {
+        if CrewDayErrors.leavesOpen(error) || CrewDayErrors.isBusy(error) { return }
+        let words = CrewDayErrors.message(error)
+        if mark.key != "approve_extra", CrewDayErrors.code(error) != nil {
+            await readAgain()
+            if heard(mark, says: words) || mark.key == "hold" || visit?.state.tone == "good" { return }
+        }
+        if !words.isEmpty { toast = ToastMessage(text: words, kind: .error) }
     }
 }

@@ -262,7 +262,7 @@ extension CrewDayVisitModel {
         }
         let isPaid = ["paid", "refunded"].contains(visit.status)
         // The hold that the bank approved is there, or the visit has another card: nothing is left to finish.
-        let isSettled = mark.finishes && mark.key == "hold" && mark.canTell(visit) && !mark.isAbout(visit)
+        let isSettled = mark.finishes && (mark.key == "hold" || mark.isHeard) && mark.canTell(visit) && !mark.isAbout(visit)
         if mark.waitsForPage || isPaid || isSettled || (!mark.isNumbered && !mark.isOffered(by: visit)) { answered(mark) }
     }
 
@@ -291,8 +291,8 @@ extension CrewDayVisitModel {
         // "Another one is still under way" isn't so any more. What became of this tap still is.
         let isSaid = mark.isOver && attempt.known && attempt.again && problem != nil
         if mark.asksBankAgain(attempt, answer.booking) {
-            // The bank may have the approval all the same: "Check again" asks for it.
-            pendingWords = nil
+            // The bank may have the approval all the same: it is asked only on the person's press, beside what that may take.
+            (asksOnceMore, pendingWords) = (mark.id, attempt.text)
         } else if !attempt.known {
             pendingWords = attempt.text
         } else if attempt.again {
@@ -322,9 +322,10 @@ extension CrewDayVisitModel {
         return true
     }
 
-    /// "Check again": what became of that very tap.
+    /// "Check again": what became of that very tap. It takes nothing, unless the button itself said what it may take.
     func checkPayment() async {
         guard let mark = unsure, isFree, identity.isCurrent else { return }
+        let agreed = finishCents
         if !mark.mayBeAsked {
             pendingWords = "It's still on its way. \(mark.please) Check again in a moment."
             return
@@ -347,9 +348,7 @@ extension CrewDayVisitModel {
                     show(answer.booking)
                     stepped += 1
                 } else if mark.asksBankAgain(answer.attempt, answer.booking) {
-                    // The app closed before it asked how the approval went. The bank may have it all the same.
-                    show(answer.booking)
-                    await checkApproval(mark)
+                    await onceMore(mark, answer, agreed)
                 } else {
                     settled(mark, answer)
                 }
@@ -363,6 +362,17 @@ extension CrewDayVisitModel {
                 }
             }
         }
+    }
+
+    /// The app closed before it asked how the approval went, and the bank may have it all the same. Only a press under this very
+    /// sum (`agreed`) sends it; any other one shows the sum first.
+    private func onceMore(_ mark: CrewDayUnsure, _ answer: CrewDayVisitAnswer, _ agreed: Int?) async {
+        show(answer.booking)
+        guard pending == mark else { return }
+        (asksOnceMore, pendingWords) = (mark.id, answer.attempt?.text)
+        // With no sum left to name, its closed number is all there is, and the server allows the next tap.
+        guard let now = finishCents else { return answered(mark) }
+        if agreed == now { await checkApproval(mark) }
     }
 
     private func checkApproval(_ older: CrewDayUnsure) async {

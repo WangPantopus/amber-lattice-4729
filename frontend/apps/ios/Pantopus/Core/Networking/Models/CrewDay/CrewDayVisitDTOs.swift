@@ -168,6 +168,11 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         waitsForBank ? offeredActions.filter { !["looks_good", "pay", "fix_card"].contains($0.key) } : offeredActions
     }
 
+    /// As the server lists it, also beside a bank account.
+    var offersLooksGood: Bool {
+        offeredActions.contains { $0.key == "looks_good" }
+    }
+
     let visit: When
     @KeptPart var address: CrewDayAddressDTO?
     @KeptPart var request: Request?

@@ -84,7 +84,7 @@ final class CrewDayReservationModel {
 
     /// What stands is being changed. The server then says that nothing new can be reserved, which isn't what is asked.
     var isChanging: Bool {
-        isPicking && ["open", "assigned"].contains(page?.mine?.status ?? "")
+        isPicking && CrewDayReservationDTO.isUntouched(page?.mine)
     }
 
     /// The yes is on its way: nothing leads out of the page until its answer is there.
@@ -329,7 +329,7 @@ final class CrewDayReservationModel {
             )
             card.forget()
             busy = nil
-            took(answer.reservation, done: "Reserved. Nothing is held or charged.")
+            took(answer.reservation, done: CrewDayReservationDTO.doneText(answer.reservation.mine))
         } catch {
             await refused(error, yes)
         }
@@ -415,7 +415,7 @@ extension CrewDayReservationModel {
         }
     }
 
-    private static let unknown = "We don't know yet whether that worked. Nothing is held or charged. Check again in a moment."
+    private static let unknown = "We don't know yet whether that worked. Check again in a moment."
 
     private func settled(_ answer: CrewDayReservationAnswer, _ unsure: Unsure) {
         guard let attempt = answer.attempt, attempt.id.lowercased() == unsure.number, attempt.known else {
@@ -425,7 +425,7 @@ extension CrewDayReservationModel {
         self.unsure = nil
         if attempt.outcome == "done" {
             card.forget()
-            return took(answer.reservation, done: "Reserved. Nothing is held or charged.")
+            return took(answer.reservation, done: CrewDayReservationDTO.doneText(answer.reservation.mine))
         }
         show(answer.reservation)
         preview = nil
@@ -434,17 +434,17 @@ extension CrewDayReservationModel {
 
     /// A server without numbers: what stands on the page is all there is to go by.
     private func looked(_ page: CrewDayReservationPageDTO, _ unsure: Unsure) {
+        self.unsure = nil
         guard let mine = page.mine, mine != unsure.before, mine.status != "ended" else {
             // One home has one reservation, so another yes can't make a second one.
-            self.unsure = nil
             show(page)
             preview = nil
-            problem = "We don't see it here. Nothing is held or charged. Look at your request before you try again."
+            let isSafe = CrewDayReservationDTO.isUntouched(page.mine)
+            problem = "We don't see it here. \(isSafe ? "Nothing is held or charged. " : "")Look at your request before you try again."
             return
         }
-        self.unsure = nil
         card.forget()
-        took(page, done: "Reserved. Nothing is held or charged.")
+        took(page, done: CrewDayReservationDTO.doneText(mine))
     }
 }
 

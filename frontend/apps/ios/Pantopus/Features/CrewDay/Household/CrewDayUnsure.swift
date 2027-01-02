@@ -28,7 +28,7 @@ struct CrewDayUnsure: Codable, Equatable {
     var statusOnly = false
     /// An approval whose bank page closed with a yes. Without one nobody knows of a yes, and the visit is only read.
     var bankSaidYes = false
-    /// The server has answered the finishing check of a hold, and the visit still asks for a card: another one may be used too.
+    /// The server has answered the finishing check of a hold or a payment, and the visit still asks: another card may be used too.
     var isHeard = false
     /// Older numbered notes also set isOver on a neutral refusal. Only a matched terminal result can distinguish them.
     var checkedCardResult: Bool?
@@ -129,13 +129,14 @@ struct CrewDayUnsure: Codable, Equatable {
         isApproval && !isNumbered && bankSaidYes && card != nil
     }
 
-    /// A hold whose finishing check was answered leaves the home both ways.
+    /// A hold or a payment whose finishing check was answered leaves the home both ways. An extra keeps its own two answers.
     var leavesOtherCard: Bool {
-        finishes && key == "hold" && isHeard
+        finishes && key != "approve_extra" && isHeard
     }
 
-    private var isHold: Bool {
-        key == "hold" || key == "approve_extra"
+    /// Nothing of the visit's price is taken by it: the card is held, for a date too.
+    var isHold: Bool {
+        ["hold", "approve_extra", "yes", "dates", "instead"].contains(key)
     }
 
     var finishTitle: String {
@@ -144,6 +145,11 @@ struct CrewDayUnsure: Codable, Equatable {
 
     func finishLine(_ cents: Int) -> String {
         let sum = CrewDayMoney.text(cents)
+        // The app closed before the bank's page said how it ended.
+        if !bankSaidYes {
+            return isHold ? "Your bank may have approved this card for \(sum). This may hold it now."
+                : "Your bank may have said yes. This may take your payment of \(sum) now."
+        }
         return isHold ? "Your bank approved this card for \(sum). This may hold it now."
             : "Your bank said yes. This may take your payment of \(sum) now."
     }
@@ -151,7 +157,7 @@ struct CrewDayUnsure: Codable, Equatable {
     static let cardStatus = "We can't confirm this card change. Check the visit before doing anything else."
 
     var title: String {
-        if leavesOtherCard { return "Your card still needs approval" }
+        if leavesOtherCard { return isHold ? "Your card still needs approval" : "Your payment hasn't gone through yet" }
         if needsCardStatus || (isNumbered && isCardChange && isOver && !waitsForPage) { return "Check this visit" }
         return switch key {
         case "approve_extra": "Check before you approve it again"
@@ -167,7 +173,8 @@ struct CrewDayUnsure: Codable, Equatable {
         }
         if waitsForPage { return "This page is from before your last tap. Check again to see how it stands now." }
         if leavesOtherCard {
-            return "Your bank approved this card, but the hold isn't there yet. Finish approving it, or use another card."
+            return isHold ? "Your bank approved this card, but the hold isn't there yet. Finish approving it, or use another card."
+                : "Your bank approved this payment, but it isn't there yet. Finish it, or use another card."
         }
         if finishes { return "Your \(isHold ? "card" : "payment") is being checked. This can take a few minutes." }
         if isOver { return "Something about this visit is still being checked. \(please)" }

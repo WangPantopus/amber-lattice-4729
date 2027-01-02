@@ -182,6 +182,19 @@ struct CrewDayReservationDTO: Decodable, Hashable {
     }
 }
 
+extension CrewDayReservationDTO {
+    /// Certain only until a crew said yes: a visit can have its hold by then.
+    static func isUntouched(_ mine: Self?) -> Bool {
+        ["open", "assigned"].contains(mine?.status ?? "")
+    }
+
+    /// What is said once a yes has arrived, by where the reservation stands then.
+    static func doneText(_ mine: Self?) -> String {
+        if isUntouched(mine) { return "Reserved. Nothing is held or charged." }
+        return mine?.status == "visit" ? "Your visit is booked." : "That went through. Look at your request to see where it stands."
+    }
+}
+
 /// The words a home agrees to, exactly as they are kept with its visit.
 struct CrewDayReservationPreviewDTO: Decodable, Hashable {
     struct Line: Decodable, Hashable {

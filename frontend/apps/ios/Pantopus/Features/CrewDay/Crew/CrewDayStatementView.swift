@@ -161,6 +161,8 @@ struct CrewDayStatementView: View {
     }
 
     private func denied() {
+        // A read under way is older than this.
+        turn += 1
         phase = .gone
     }
 }

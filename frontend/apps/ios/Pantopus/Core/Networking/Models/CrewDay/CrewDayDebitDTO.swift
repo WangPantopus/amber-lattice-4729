@@ -76,13 +76,14 @@ struct CrewDayDebitSetup: Decodable {
 }
 
 extension CrewDayVisitDTO {
-    /// A persisted choice can survive the closure of new bank setup. Older action lists still offer to charge the card.
+    /// A persisted choice can survive the closure of new bank setup. After the work the server offers "Looks good" beside an
+    /// account that can pay, and leaves it out while the payment waits.
     var waitsForBank: Bool {
         if state.key == "bank_pays" { return true }
         guard let bank else { return false }
         switch bank.state {
         case "failed", "can_choose": return false
-        case "chosen": return status == "done"
+        case "chosen": return status == "done" && !offersLooksGood
         case "returned": return status != "payment_failed"
         default: return true
         }
