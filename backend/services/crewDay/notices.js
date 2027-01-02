@@ -398,7 +398,7 @@ async function workDone(day, booking, due) {
 }
 /** The household couldn't be told twice: a person reaches it another way. Nothing is charged meanwhile. */
 async function reviewStuck(day, booking) {
-  await team('A household can\'t be told its work is done', day, { type: visit('problem_opened'), body: `${day.title}. We tried twice. Its 24 hours to look haven't started, and nothing is charged until it was told or opens its visit.` });
+  await team('A household can\'t be told its work is done', day, { type: visit('problem_opened'), body: again.truly(booking, `${day.title}. We tried twice. Its 24 hours to look haven't started, and nothing is charged until it was told or opens its visit.`, 'crew') });
 }
 /** Reported after midnight with no start: its household looks, a person at Pantopus does too, and nothing is charged by itself. */
 async function workLate(day, booking) {

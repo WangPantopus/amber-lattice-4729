@@ -1375,7 +1375,7 @@ async function chargeLower(booking) {
 async function payAgain(booking, day, said) {
   if (booking.status === 'paid') return { booking, approve: null };
   if (!again.waits(booking) && !again.bankAsks(booking)) throw new CrewDayError(409, 'NOTHING_TO_PAY', 'Nothing waits to be paid here. Refresh to see where it stands.');
-  if (booking.problem_status === 'open') throw new CrewDayError(409, 'PROBLEM_OPEN', 'Your report is still open, and nothing is charged until it is sorted.');
+  if (booking.problem_status === 'open') throw new CrewDayError(409, 'PROBLEM_OPEN', again.truly(booking, 'Your report is still open, and nothing is charged until it is sorted.'));
   if (claimLive(booking.charge_claimed_at) || again.checking(booking)) throw busyNow();
   const yes = again.yesFrom(booking, said);
   if (!yes) throw new CrewDayError(422, 'VALIDATION', 'Check the amount and the card, then approve them.', { field: 'charge_ok' });

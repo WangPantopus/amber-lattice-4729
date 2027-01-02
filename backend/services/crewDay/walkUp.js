@@ -248,7 +248,7 @@ async function tell(day, booking, who = {}) {
   await notices.homeJoined(day, booking).catch(() => {});
 }
 
-const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank. There\'s no visit yet, and nothing was charged. Try again in a moment.');
+const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank. There\'s no visit yet. Try again in a moment.');
 
 /**
  * Before a card is asked: the bank has answered for every earlier attempt of this home today, or none is asked. It counts a visit

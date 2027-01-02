@@ -238,7 +238,7 @@ async function act(bookingId, operatorId, body) {
   if (rules.stopped(booking) && booking.started_at) booking = await require('./stops').asReported(booking, operatorId);
   // Taken by its bank before the work: there is no charge of ours to refund.
   if (again.tookEarly(booking)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'The bank has taken money for this visit before its work. Refund it in Stripe; this page follows within ten minutes.');
-  if (!['done', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'Nothing has been charged for this visit.');
+  if (!['done', 'payment_failed'].includes(booking.status)) throw new CrewDayError(409, 'NOTHING_TO_REFUND', 'There is no payment of this visit to give back.');
   if (booking.charge_claimed_at && Date.parse(booking.charge_claimed_at) > Date.now() - 15 * 60 * 1000) {
     throw new CrewDayError(409, 'CHANGED', 'A charge may be going through right now. Refresh in a minute and try again.');
   }
