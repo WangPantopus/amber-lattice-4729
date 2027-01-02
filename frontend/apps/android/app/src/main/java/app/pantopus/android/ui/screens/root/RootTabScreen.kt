@@ -650,6 +650,8 @@ import app.pantopus.android.ui.screens.scheduling.bookingpage.OneOffLinkGenerato
 import app.pantopus.android.ui.screens.scheduling.bookingpage.PublicPagePreviewScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.BookingDetailScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.BookingsInboxScreen
+import app.pantopus.android.ui.screens.scheduling.bookings.MyDayScreen
+import app.pantopus.android.ui.screens.scheduling.bookings.MyDayVisitScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.BookingSearchFilterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.GroupRosterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.ManualBookingScreen
@@ -6651,7 +6653,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.BLOCK_OFF_TIME) {
+                composable(
+                    SchedulingRoutes.BLOCK_OFF_TIME_ROUTE,
+                    arguments = listOf(optionalStringNavArg(SchedulingRoutes.ARG_DATE)),
+                ) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     BlockOffTimeScreen(
@@ -6771,6 +6776,26 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     BookingsInboxScreen(
                         onBack = { navController.popBackStack() },
                         onNavigate = { route -> navController.navigate(route) },
+                    )
+                }
+                composable(route = SchedulingRoutes.MY_DAY, arguments = schedulingOwnerNavArgs()) { entry ->
+                    // Launch cut #5 (Public scheduling): hidden for the first launch.
+                    if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
+                    val id = entry.arguments?.getString(SchedulingRoutes.ARG_OWNER_ID)
+                    MyDayScreen(
+                        businessName = switcherState.businesses.firstOrNull { it.id == id }?.title,
+                        onBack = { navController.popBackStack() },
+                        onNavigate = { route -> navController.navigate(route) },
+                    )
+                }
+                composable(route = SchedulingRoutes.MY_DAY_VISIT, arguments = schedulingOwnerNavArgs()) { entry ->
+                    // Launch cut #5 (Public scheduling): hidden for the first launch.
+                    if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
+                    val id = entry.arguments?.getString(SchedulingRoutes.ARG_OWNER_ID)
+                    MyDayVisitScreen(
+                        businessName = switcherState.businesses.firstOrNull { it.id == id }?.title,
+                        // By name: it closes by itself too, and may not take the day under it along.
+                        onBack = { navController.popBackStack(SchedulingRoutes.MY_DAY_VISIT, inclusive = true) },
                     )
                 }
                 composable(

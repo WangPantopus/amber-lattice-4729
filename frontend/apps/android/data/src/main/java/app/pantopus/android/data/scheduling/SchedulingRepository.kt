@@ -56,6 +56,7 @@ import app.pantopus.android.data.api.models.scheduling.HostRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.InvoiceResponse
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.MessageTemplateResponse
+import app.pantopus.android.data.api.models.scheduling.MyDayDto
 import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
@@ -601,6 +602,14 @@ open class SchedulingRepository
             tz: String? = null,
         ): NetworkResult<FreeByMemberResponse> =
             safeApiCall { api.teamAvailability(business.basePath, from, to, tz, business.ownerType, business.ownerId) }
+
+        /** The signed-in person's own day at [business]; with [visitId], where that one visit is, until it ends. */
+        open suspend fun myDay(
+            business: SchedulingOwner.Business,
+            date: String,
+            tz: String,
+            visitId: String? = null,
+        ): NetworkResult<MyDayDto> = safeApiCall { api.myDay(business.basePath, date, tz, visitId, business.ownerType, business.ownerId) }
 
         // ─── Resources & visits (home) ────────────────────────────────────────
 

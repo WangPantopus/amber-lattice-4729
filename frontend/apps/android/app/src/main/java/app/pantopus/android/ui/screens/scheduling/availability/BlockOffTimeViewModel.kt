@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.availability
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.CreateBlockRequest
@@ -10,6 +11,7 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -90,10 +92,17 @@ class BlockOffTimeViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         private val zone: ZoneId = ZoneId.systemDefault()
 
-        private val _form = MutableStateFlow(BlockOffForm())
+        /** Opened from a day, it starts on that day. */
+        private val _form =
+            MutableStateFlow(
+                savedStateHandle.get<String>(SchedulingRoutes.ARG_DATE)
+                    ?.let { day -> runCatching { LocalDate.parse(day) }.getOrNull() }
+                    ?.let { BlockOffForm(date = it) } ?: BlockOffForm(),
+            )
         val form: StateFlow<BlockOffForm> = _form.asStateFlow()
 
         private val _events = Channel<BlockOffEvent>(Channel.BUFFERED)

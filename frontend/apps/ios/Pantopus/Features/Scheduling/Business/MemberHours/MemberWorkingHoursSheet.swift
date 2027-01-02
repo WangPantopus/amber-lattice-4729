@@ -270,7 +270,7 @@ struct MemberWorkingHoursSheet: View {
                 }
                 BizRowDivider()
                 overrideRow(icon: .ban, label: "Block out time") {
-                    onNavigate?(.blockOffTime)
+                    onNavigate?(.blockOffTime())
                 }
             }
         }
