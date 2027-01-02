@@ -192,7 +192,7 @@ extension CrewDayVisitModel {
     func afterBank(_ text: String?) -> String? {
         guard let text, !text.isEmpty, !card.bankSaidYes, !text.contains("Nothing was"), let visit, visit.status == "payment_failed",
               visit.paymentNeedsApproval == true || visit.noPaymentOpen == true else { return text }
-        return "\(text)\(text.hasSuffix(".") ? "" : ".") Nothing was taken for this payment."
+        return "\(text)\(text.hasSuffix(".") ? "" : ".") Nothing was taken for the visit itself."
     }
 
     /// It is only about one tap, and the visit itself stands well: another device's card came after it. Said, and no fault.
