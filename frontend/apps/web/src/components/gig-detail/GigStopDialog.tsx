@@ -9,7 +9,7 @@ import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
 import SafetyWays from '@/components/deals/SafetyWays';
 import { toast } from '@/components/ui/toast-store';
 
-interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; /** What the button that led here is called, where that isn't what the step is called: "Cancel this booking". */ label?: string }
+interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; /** Two people agreed on it in private: it is over when one of them goes, and never opens for offers. */ privateVisit?: boolean; /** What the button that led here is called, where that isn't what the step is called: "Cancel this booking". */ label?: string }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
   ['found_someone_else', 'Found someone else'], ['too_expensive', 'Bids too expensive'],
   ['emergency', 'Emergency'], ['other', 'Other']];
@@ -133,7 +133,8 @@ export default function GigStopDialog(props: Props) {
           : state.attempt ? <p role="status">This request is not confirmed yet. Check its status before starting another action.</p>
           : state.preview ? <>
             {!eligible ? !startedFree && (!onlyWaived || (!!chosen && chosen !== state.preview)) && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
-              : <p>{action === 'reopen_bidding' || action === 'worker_release'
+              : <p>{props.privateVisit ? 'This visit will be cancelled once any payment operation is confirmed. Nobody else is asked.'
+                : action === 'reopen_bidding' || action === 'worker_release'
                 ? 'This will remove the current assignment and reopen the task for offers once any payment operation is confirmed.'
                 : 'The task will be cancelled once any payment operation is confirmed.'}</p>}
             {state.preview.eligible && reason === 'bigger_than_described' && <p className="text-sm">They’ll be told it was bigger than described. This leaves no mark against you.</p>}

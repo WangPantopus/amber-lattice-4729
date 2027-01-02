@@ -102,12 +102,13 @@ export function verifyStopProgress(value: GigStopProgress, gigId: string, actorI
         && (!expected || expected.askAboutFee === true || !!value.feeReview)))
       ? receipt.financialStatus : null
     : { none: 'none', release: 'released', refund: 'refunded' }[request.financialAction];
-  const status = ['reopen_bidding', 'worker_release'].includes(request.action) ? 'open' : 'cancelled';
+  // A visit that two people agreed on in private is over when its helper goes: it never opens for offers.
+  const statuses = ['reopen_bidding', 'worker_release'].includes(request.action) ? ['open', 'cancelled'] : ['cancelled'];
   if (!receipt || value.canRetry || receipt.requestId !== requestId || receipt.gigId !== gigId
     || receipt.action !== request.action || receipt.paymentId !== request.terms.paymentId
     || receipt.ownerId !== request.terms.ownerId || receipt.workerId !== request.terms.workerId
     || receipt.amountCents !== request.terms.amountCents || receipt.currency !== 'usd'
-    || receipt.gigStatus !== status || !financial || receipt.financialStatus !== financial || value.financialStatus !== financial) {
+    || !statuses.includes(receipt.gigStatus) || !financial || receipt.financialStatus !== financial || value.financialStatus !== financial) {
     throw new Error('Completion is not confirmed. Check the original task action before continuing.');
   }
   return value;
