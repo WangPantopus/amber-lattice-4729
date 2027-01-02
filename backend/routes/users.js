@@ -6473,11 +6473,12 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .eq('user_id', userId)
       .in('payout_status', ['pending', 'in_transit']);
     if (payoutError) throw payoutError;
+    const theirMoney = await require('../services/leavingMoney').atStart(userId);
 
-    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0) {
+    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0 || theirMoney.underWay > 0) {
       return res.status(409).json({
         error: 'Cannot delete account while you have pending or escrowed payments. Please resolve them first.',
-        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length,
+        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length + theirMoney.underWay,
       });
     }
 
@@ -6579,6 +6580,19 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    const stopDeletion = (step, table, error) => {
+      logger.warn('Account deletion stopped', { userId, step, table, errorCode: error?.code || null });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    };
+
+    // Money that moved since the checks above stops the deletion: here, before the first thing changes, again before the
+    // wallet's lines go (3), and before a visit is cancelled (3f), which can't be taken back. What comes even later makes
+    // the User delete in step 4 fail: Payment, WalletTransaction and Payout are RESTRICT. The next try is refused above,
+    // with the reason, while a payment or a payout is there.
+    const moneyCame = () => theirMoney.cameSince().then((table) => table && { code: 'MONEY_CAME', table }, (error) => error);
+    const cameBefore = await moneyCame();
+    if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
+
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
 
@@ -6644,10 +6658,6 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // would erase data and then fail at the User delete (step 4) on what the
     // failed write left. Each write only clears what is still there, so a
     // retry picks up where this one stopped and finishes the job.
-    const stopDeletion = (step, table, error) => {
-      logger.warn('Account deletion stopped: a write failed', { userId, step, table, errorCode: error?.code || null });
-      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
-    };
 
     // Do this before removing the buyer link. Unresolved holds stay on the
     // order for the retention worker. A failed cleanup must be retryable.
@@ -6717,20 +6727,16 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // ── 3. Delete rows from RESTRICT-constrained tables ──────────
     // These have ON DELETE RESTRICT and would block User deletion.
-    // No payment is ever deleted. One begun since the check above may still be taken, so it stops the deletion here, and
-    // the next try is refused above with the reason.
-    const paymentBegun = async () => {
-      const { data, error } = await supabaseAdmin.from('Payment').select('id').or(`payer_id.eq.${userId},payee_id.eq.${userId}`).limit(1);
-      return error || (data?.length ? { code: 'PAYMENT_BEGUN' } : null);
-    };
-    const begun = await paymentBegun();
-    if (begun) return stopDeletion('restrict', 'Payment', begun);
+    // No payment or refund is ever deleted, and of the wallet's lines and payouts only those there at the start.
+    const came = await moneyCame();
+    if (came) return stopDeletion('restrict', came.table || null, came);
+    try {
+      await theirMoney.erase();
+    } catch (error) {
+      return stopDeletion('restrict', error.table || null, error);
+    }
 
     const restrictDeletes = [
-      // Wallet transactions (RESTRICT on user_id AND wallet_id)
-      { table: 'WalletTransaction', run: () => supabaseAdmin.from('WalletTransaction').delete().eq('user_id', userId) },
-      // Payouts (RESTRICT on user_id)
-      { table: 'Payout', run: () => supabaseAdmin.from('Payout').delete().eq('user_id', userId) },
       // Subscriptions (RESTRICT on user_id)
       { table: 'Subscription', run: () => supabaseAdmin.from('Subscription').delete().eq('user_id', userId) },
       // Regional seeder config where this user is the curator (RESTRICT on curator_user_id)
@@ -6809,10 +6815,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
     // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
     // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
-    // Nothing is cancelled for a deletion that a payment begun meanwhile would stop anyway. One that begins after this makes
-    // the User delete below fail (Payment.payer_id and payee_id are RESTRICT).
-    const begunSince = await paymentBegun();
-    if (begunSince) return stopDeletion('bookings', 'Payment', begunSince);
+    const cameSince = await moneyCame();
+    if (cameSince) return stopDeletion('bookings', cameSince.table || null, cameSince);
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;

@@ -67,4 +67,4 @@ async function ofLeaving(userId) {
   };
 }
 
-module.exports = { ofLeaving };
+module.exports = { ofLeaving, stays };
