@@ -2,7 +2,7 @@
 
 /**
  * What a request that repeats asks for, worked out in one place before anybody says yes: every date, the last one, the price of a visit and the most it can come
- * to. The dates come from the database (gig_series_dates, 20261231130770_task_schedules.sql), by the clock where the visits are, as the round that makes them reads them.
+ * to. The dates come from the database (gig_series_dates, 20261231130750_task_schedules.sql), by the clock where the visits are, as the round that makes them reads them.
  *
  * Asked from bookAgain.js, whose request is the first visit. Until both agreed and that one is booked, the schedule is only `proposed`; schedules.js has it from then on.
  */
