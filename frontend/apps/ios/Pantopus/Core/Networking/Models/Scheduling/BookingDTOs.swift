@@ -157,10 +157,8 @@ public struct BookingDetailResponse: Decodable, Sendable, Hashable {
         case assignedMember = "assigned_member"
         case reassignCandidates = "reassign_candidates"
         case payLink = "pay_link"
-        case whereText = "where_text"
-        case reservedText = "reserved_text"
-        case cancelText = "cancel_text"
-        case cancellationPayment = "cancellation_payment"
+        case whereText = "where_text", reservedText = "reserved_text"
+        case cancelText = "cancel_text", cancellationPayment = "cancellation_payment"
         case quoteVisit = "quote_visit"
     }
 }

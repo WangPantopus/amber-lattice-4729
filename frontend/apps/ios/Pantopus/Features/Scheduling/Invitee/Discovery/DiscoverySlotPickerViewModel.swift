@@ -241,15 +241,9 @@ final class DiscoverySlotPickerViewModel {
     private func take(_ response: PublicSlotsResponse) async -> Bool {
         // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
         let chosen = eventType == nil ? linkedOpening?.hostID : host?.id
-        let listed = matchesListing(response)
-        guard linkedOpening?.hostID == nil || listed, let choice = BookingSlotAsk.offered(
-            response,
-            minutes: openingMinutes,
-            slug: eventTypeSlug,
-            eventID: eventType?.id,
-            hostID: chosen
-        )
-        else {
+        let (listed, minutes, event) = (matchesListing(response), openingMinutes, eventType?.id)
+        guard linkedOpening?.hostID == nil || listed,
+              let choice = BookingSlotAsk.offered(response, minutes: minutes, slug: eventTypeSlug, eventID: event, hostID: chosen) else {
             await openingRefused()
             return false
         }
