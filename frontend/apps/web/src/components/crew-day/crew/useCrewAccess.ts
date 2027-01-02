@@ -6,11 +6,11 @@ import { onTokenChange } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { askingAs, isPerson, personOf } from '../lostTap';
 
-export type CrewScope = { current: () => boolean; revoke: () => void };
+export type CrewScope = { current: () => boolean; revoke: () => void; /** No longer on this route: the homes close, and the day is read again as this person may see it. */ offRoute?: (message: string) => void };
 
 /** A private board or visit belongs to the signed-in person at mount. A refusal closes it even
  * if a poll or an earlier action is still in flight. Only a new mount can start over. */
-export function useCrewAccess(onDenied: () => void, boardCurrent?: () => boolean) {
+export function useCrewAccess(onDenied: () => void, boardCurrent?: () => boolean, offRoute?: (message: string) => void) {
   const [actor] = useState(() => personOf(null));
   const live = useRef(false);
   const modal = useRef<ConfirmState | null>(null);
@@ -54,10 +54,11 @@ export function useCrewAccess(onDenied: () => void, boardCurrent?: () => boolean
   const ask = useCallback(async <T,>(call: () => Promise<T>, missingEndpoint?: (error: unknown) => boolean) => {
     try { return await askingAs(current)(call); }
     catch (error) {
-      const { status } = apiError(error);
-      if (status === 401 || status === 403 || (status === 404 && !missingEndpoint?.(error)) || status === 410) revoke();
+      const { status, code, message } = apiError(error);
+      // May still read the day, and not open its homes.
+      if (status === 403 && code === 'NOT_ON_ROUTE_TEAM' && offRoute) { if (current()) offRoute(message); } else if (status === 401 || status === 403 || (status === 404 && !missingEndpoint?.(error)) || status === 410) revoke();
       throw error;
     }
-  }, [current, revoke]);
+  }, [current, revoke, offRoute]);
   return { ask, current, revoke, prompt };
 }

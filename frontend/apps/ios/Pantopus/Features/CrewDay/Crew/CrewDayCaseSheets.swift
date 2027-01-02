@@ -76,7 +76,9 @@ struct CrewDayCaseSheet: View {
         _until = State(initialValue: CrewDayClock.time(days?.windowEnd ?? page.day.windowEnd))
         _given = State(initialValue: [days?.windowStart ?? page.day.windowStart, days?.windowEnd ?? page.day.windowEnd]
             .map { String($0.prefix(5)) })
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: step == .returned ? 8 : 4) {
+            await model.heardNo($0)
+        })
     }
 
     private var words: String {

@@ -11,6 +11,7 @@ import SwiftUI
 @MainActor
 final class CrewDaysTabModel {
     let businessId: String
+    let season = CrewDaySeasonEntry()
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var isDeclining = false
     /// The offer being taken back.
@@ -21,6 +22,7 @@ final class CrewDaysTabModel {
     /// Set where this business may run several routes at once, so it has a page for its teams: their names by id.
     private(set) var teamNames: [String: String]?
     private var askedForTeams = false
+    var showsCalendars = false
     var problem: String?
     var toast: ToastMessage?
 
@@ -35,10 +37,12 @@ final class CrewDaysTabModel {
             }
             phase = .loaded(list)
             if let stops = list.myStops { CrewDayReports.shared.heard(stops, of: businessId, asked: CrewDayReports.shared.asked) }
+            await season.look(businessId, available: true)
         } catch is CancellationError {
             return
         } catch {
             phase = .after(error, showing: phase)
+            await season.look(businessId, available: false)
         }
     }
 
@@ -46,6 +50,7 @@ final class CrewDaysTabModel {
     func refresh() async {
         await load()
         await lookForTeams()
+        await lookForCalendars()
     }
 
     /// Asked once: an older server doesn't know the page, and then there is no button for it.
@@ -131,6 +136,7 @@ struct CrewDaysTabView: View {
             await model.load()
             await model.lookForGrowing()
             await model.lookForTeams()
+            await model.lookForCalendars()
         }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .crewDayToast($model.toast)
@@ -186,6 +192,16 @@ struct CrewDaysTabView: View {
         if model.teamNames != nil {
             CrewDayIconButton(title: "Teams", icon: .users) { open(.crewDay(.teams(businessId: model.businessId))) }
                 .accessibilityIdentifier("crewDay.teams.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.showsCalendars {
+            CrewDayIconButton(title: "Calendars", icon: .calendar) { open(.crewDay(.calendars(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.calendars.enter")
+                .crewDaySection(.trailing, 6)
+        }
+        if model.season.allowed {
+            CrewDayIconButton(title: "Season plan", icon: .fileText) { open(.crewDay(.season(businessId: model.businessId))) }
+                .accessibilityIdentifier("crewDay.season.enter")
                 .crewDaySection(.trailing, 6)
         }
         // A first day has its own two cards instead of the buttons.
@@ -391,42 +407,6 @@ struct CrewDaysTabView: View {
             GhostButton(title: "Create a Crew Day") { new(.blank) }.accessibilityIdentifier("crewDay.create")
         }
         .crewDaySection(.trailing, 9)
-    }
-}
-
-/// A day in the crew's list: when and where first, then how many homes.
-struct CrewDayDayRow: View {
-    let day: CrewDayCardDTO
-    let onOpen: @MainActor () -> Void
-
-    var body: some View {
-        CrewDayRowButton(identifier: "crewDay.dayRow", onOpen: onOpen) {
-            Text("\(day.dateText), \(day.streetLabel)")
-                .scaledFont(15.5, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-            Text([day.title, day.windowText, day.teamName].compactMap(\.self).joined(separator: ", "))
-                .scaledFont(13.5)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-            Text(count).scaledFont(14).foregroundStyle(Theme.Color.appTextStrong).padding(.top, 2)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Spacing.s2) { chips }
-                VStack(alignment: .leading, spacing: Spacing.s1) { chips }
-            }
-            .padding(.top, Spacing.s1)
-            if let bar = CrewDayProgress(day, minHomes: day.minHomes) { bar.padding(.top, Spacing.s2) }
-        }
-    }
-
-    private var count: String {
-        guard day.state.key == "open", let capacity = day.capacity else { return day.state.title }
-        return "\(day.state.title) · \(day.committed) of \(capacity) spots taken"
-    }
-
-    @ViewBuilder private var chips: some View {
-        CrewDayChip(text: day.state.label, tone: day.state.tone)
-        if day.needsReply > 0 {
-            CrewDayChip(text: "\(day.needsReply) \(day.needsReply == 1 ? "needs" : "need") a reply", tone: "warn")
-        }
     }
 }
 

@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { withOrigins } = require('./walletOrigins');
 
 function getStripeClient() {
   const stripeModule = require('stripe');
@@ -844,7 +845,7 @@ class WalletService {
   // ============ TRANSACTION HISTORY ============
 
   /**
-   * Get paginated transaction history for a user.
+   * Get paginated transaction history for a user. Each entry has its `origin`: what was sold (services/walletOrigins.js).
    */
   async getTransactions(userId, { type, unsettledWithdrawal = false, limit = 50, offset = 0, startDate, endDate } = {}) {
     let query = supabaseAdmin
@@ -871,7 +872,7 @@ class WalletService {
       throw new Error('Failed to fetch transactions');
     }
 
-    const result = { transactions: unsettledWithdrawal ? [] : data || [], total: count || 0 };
+    const result = { transactions: unsettledWithdrawal ? [] : await withOrigins(data || []), total: count || 0 };
     if (unsettledWithdrawal) {
       const pending = data?.[0];
       result.withdrawalRecovery = null;
