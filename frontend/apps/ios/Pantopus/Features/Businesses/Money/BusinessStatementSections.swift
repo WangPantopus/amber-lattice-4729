@@ -15,7 +15,7 @@ private func money(_ cents: Int) -> String {
 }
 
 @MainActor
-private func card(@ViewBuilder _ content: () -> some View) -> some View {
+func statementCard(@ViewBuilder _ content: () -> some View) -> some View {
     VStack(spacing: Spacing.s0, content: content)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -26,7 +26,7 @@ private func card(@ViewBuilder _ content: () -> some View) -> some View {
 }
 
 @MainActor
-private func overline(_ text: String) -> some View {
+func statementOverline(_ text: String) -> some View {
     Text(text.uppercased())
         .font(.system(size: 12, weight: .bold))
         .tracking(1)
@@ -119,16 +119,18 @@ struct StatementTiles: View {
 struct StatementSoldSection: View {
     let channels: [BusinessStatementDTO.Channel]
     let refunded: Bool
+    /// The business recorded sales of its own this month: "No sales" would be wrong.
+    var hasRecorded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            overline("What you sold")
+            statementOverline("What you sold")
             if channels.isEmpty {
-                Text("No sales this month.")
+                Text(hasRecorded ? "No payments through Pantopus this month." : "No sales this month.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             } else {
-                card {
+                statementCard {
                     ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
                         if index > 0 {
                             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
@@ -217,7 +219,12 @@ struct StatementAddsUpSection: View {
             Line(id: "paid", label: "Paid by customers", value: money(totals.paidCents)),
             Line(id: "refunded", label: "Refunded", value: "− \(money(totals.refundedCents))"),
             Line(id: "kept", label: "Pantopus kept", value: "− \(money(totals.pantopusFeeCents))"),
-            Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))"),
+            Line(id: "cardFees", label: "Card fees", value: "− \(money(totals.cardFeeCents))")
+        ]
+        if let held = totals.taxHeldCents, held > 0 {
+            lines.append(Line(id: "taxHeld", label: "Sales tax Pantopus sends in", value: "− \(money(held))"))
+        }
+        lines += [
             Line(id: "yours", label: "Yours", value: money(totals.yoursCents), bold: true),
             Line(id: "paidOut", label: "Paid out", value: money(totals.paidOutCents)),
             Line(id: "waiting", label: "On its way", value: money(totals.waitingCents))
@@ -231,16 +238,18 @@ struct StatementAddsUpSection: View {
         if totals.tipCardFeeCents > 0 {
             lines.append(Line(id: "tipCardFee", label: "Card fee on tips", value: "− \(money(totals.tipCardFeeCents))"))
         }
-        if totals.taxCents > 0 {
-            lines.append(Line(id: "tax", label: "Sales tax", value: money(totals.taxCents)))
+        // Less what Pantopus sends in, which has its own line above.
+        let collected = totals.taxCents - (totals.taxHeldCents ?? 0)
+        if collected > 0 {
+            lines.append(Line(id: "tax", label: "Sales tax you collected", value: money(collected)))
         }
         return lines
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            overline("How it adds up")
-            card {
+            statementOverline("How it adds up")
+            statementCard {
                 ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                     if index > 0 {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
@@ -275,8 +284,8 @@ struct StatementPayoutsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            overline("Payouts")
-            card {
+            statementOverline("Payouts")
+            statementCard {
                 ForEach(Array(payouts.enumerated()), id: \.offset) { _, payout in
                     row(
                         BusinessMoneyFormat.shortDay(payout.sentOn) ?? payout.sentOn,
@@ -324,12 +333,12 @@ struct StatementMailSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            overline("Mail campaigns")
+            statementOverline("Mail campaigns")
             Text("What you paid Pantopus to send mail. Not part of the totals above.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            card {
+            statementCard {
                 ForEach(Array(spend.campaigns.enumerated()), id: \.element.id) { index, campaign in
                     if index > 0 { divider }
                     row(campaign.name, sub: Self.details(campaign), cents: campaign.netCents)

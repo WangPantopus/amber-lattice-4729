@@ -374,16 +374,17 @@ async function notifyInvoiceRefunded(invoice, payment) {
   });
 }
 // A business payment's share is re-priced after each partial refund (a plan spot or bill: planPaid; an invoice,
-// pay-link, booking or package: businessMoney/refunds), which changes the payment's snapshot that an earlier refund
-// request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
+// pay-link, booking or package: businessMoney/refunds), and so is that of a Marketplace item or a request refunded in part, as it is paid out
+// (processPendingTransfers). That changes the payment's snapshot that an earlier refund request froze. Its final receipts already recorded exactly are left out of a later reconciliation, so the next
 // refund on it can go ahead; anything new or different is still sent and proven. A task's payment (gig_id set) and
 // every other kind are reconciled as before.
 const REPRICEABLE_SOLD_TYPES = new Set(['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card']);
 function isBusinessRepriceablePayment(payment) {
   return Boolean(payment) && !payment.gig_id && REPRICEABLE_SOLD_TYPES.has(payment.sold_type);
 }
+const isRepricedAtPayout = payment => !payment.gig_id && ['listing_offer_checkout', 'dispatch'].includes(payment.metadata?.type);
 function alreadyRecorded(payment, receipt, recorded) {
-  if (payment.payment_type !== 'plan_payment' && !isBusinessRepriceablePayment(payment)) return false;
+  if (payment.payment_type !== 'plan_payment' && !isBusinessRepriceablePayment(payment) && !isRepricedAtPayout(payment)) return false;
   const row = recorded.find(r => r.provider_refund_id === receipt.id);
   return Boolean(row && ['succeeded', 'failed', 'canceled'].includes(row.status) && row.status === receipt.status
     && row.amount_cents === receipt.amountCents && (row.request_id || null) === (receipt.requestId || null)

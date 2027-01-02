@@ -349,7 +349,8 @@ async function paymentSheet(paymentId, amount, clientSecret) {
     try {
       ephemeral = await stripeService().createEphemeralKey(payment.stripe_customer_id);
     } catch (err) {
-      if (err.type !== 'StripePermissionError') throw err;
+      // (Nor for a customer that Stripe has deleted since: createEphemeralKey gives the person a new one for the next payment.)
+      if (err.type !== 'StripePermissionError' && err.param !== 'customer') throw err;
     }
   }
   return {

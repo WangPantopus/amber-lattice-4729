@@ -50,6 +50,7 @@ const CARD_LABELS: Record<string, string> = {
   plan_ask: 'Ask to join',
   plan_message: 'Message',
   post_reply: 'Reply',
+  review_reply: 'Reply to a review',
   post_solve: 'Mark solved',
   home_task: 'Reminder',
   home_task_update: 'Task update',
@@ -71,7 +72,7 @@ function cardLabel(card: string): string {
 
 function CardIcon({ card }: { card: string }) {
   const cls = 'w-3.5 h-3.5 text-violet-600 dark:text-violet-300';
-  if (card === 'plan_message' || card === 'post_reply') return <MessageSquare className={cls} />;
+  if (card === 'plan_message' || card === 'post_reply' || card === 'review_reply') return <MessageSquare className={cls} />;
   if (card === 'plan_requests') return <Users className={cls} />;
   if (card.startsWith('plan_')) return <CalendarCheck className={cls} />;
   if (card === 'post_solve') return <CheckCircle className={cls} />;

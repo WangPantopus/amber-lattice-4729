@@ -194,12 +194,15 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var delayed: Delayed?
     @KeptPart var open: Words?
     @KeptList var homes: [Home]
+    /// False for whoever sees the money only: no home opens from here. Missing means yes, as before.
+    @KeptPart var homesOpen: Bool?
     /// Why the crew's money takes longer than usual.
     @KeptPart var payoutNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case title, state, lines, tax, delayed, open, homes
         case visitText = "visit_text"
+        case homesOpen = "homes_open"
         case payoutNote = "payout_note"
     }
 }

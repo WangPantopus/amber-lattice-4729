@@ -187,7 +187,8 @@ function intakeChecks(gigId, withOffers = false) {
 
 // The current poster may ask a business about an ordinary Task. Keep the
 // loaded snapshot inside the service. It contains private fields.
-async function inquiryTask(gigId, actorId, version, question, { withOffers = false } = {}) {
+// `toRead`: also once new questions have stopped (`asking` false), for what the poster already sent and got.
+async function inquiryTask(gigId, actorId, version, question, { withOffers = false, toRead = false } = {}) {
   if (isLaunchFeatureEnabled('open_gigs') !== true || !isUuid(gigId) || !isUuid(actorId)) return null;
   const { data: row, error } = await db.from('Gig').select('scope_version, undo_expires_at')
     .eq('id', gigId).eq('user_id', actorId).eq('created_by', actorId).eq('status', 'open').maybeSingle();
@@ -202,17 +203,19 @@ async function inquiryTask(gigId, actorId, version, question, { withOffers = fal
   const { data: actor, error: unread } = await db.from('User').select('id').eq('id', actorId)
     .eq('account_type', 'individual').maybeSingle();
   if (unread) throw unread;
-  if (!actor || !(await permittedPoster(gig)) || !(await openForQuestions(gigId, withOffers))) return null;
+  if (!actor || !(await permittedPoster(gig))) return null;
+  const asking = await openForQuestions(gigId, withOffers);
+  if (!asking && !toRead) return null;
   const work = await ordinaryWork(gig, require('../../utils/clinicalDirectory').clinicalDirectoryOnly, question);
   if (!work) return null;
   return {
-    category: gig.category, title: gig.title, description: gig.description, work,
+    asking, category: gig.category, title: gig.title, description: gig.description, work,
     scopeVersion: key.scopeVersion, updatedAt: gig.updated_at, licences: eligibility.licencesNeeded(gig),
     point: gigShownPoint(parsePoint(gig.exact_location), gig),
     shown: { price: gig.price, pay_type: gig.pay_type, schedule_type: gig.schedule_type, scheduled_start: gig.scheduled_start,
       time_window_start: gig.time_window_start, time_window_end: gig.time_window_end },
     excludes: businessId => excluded(gig, businessId, false),
-    current: async () => isDeepStrictEqual(gig, await released(key)) && await openForQuestions(gigId, withOffers)
+    current: async () => isDeepStrictEqual(gig, await released(key)) && await openForQuestions(gigId, withOffers) === asking
       && isLaunchFeatureEnabled('open_gigs') === true,
   };
 }

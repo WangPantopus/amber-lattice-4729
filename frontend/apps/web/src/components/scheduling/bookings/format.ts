@@ -39,6 +39,14 @@ export function formatTime(iso: string, tz: string = viewerTz()): string {
   return fmt(iso, tz, { hour: "numeric", minute: "2-digit" });
 }
 
+/** "Mon, Jan 11, 1:00 PM" */
+export const formatDayTime = (iso: string, tz: string = viewerTz()): string =>
+  `${formatDayDate(iso, tz)}, ${formatTime(iso, tz)}`;
+
+/** The number a tap dials: the first one written, without an extension or other words after it. None, and it isn't a link. */
+export const dialable = (phone: string) =>
+  /\+?\(?\d[\d\s().-]*/.exec(phone)?.[0].replace(/[^\d+]/g, "") ?? null;
+
 /** Short timezone label, e.g. "PDT" / "GMT+2". */
 export function tzAbbrev(iso: string, tz: string = viewerTz()): string {
   const d = new Date(iso);

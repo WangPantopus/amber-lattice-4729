@@ -47,11 +47,16 @@ import app.pantopus.android.ui.theme.Spacing
 /** The reason on the system sheet when "Verify it's me" under an assistant reply is tapped. Mirrors iOS `identityAskReason`. */
 internal const val AI_IDENTITY_REASON = "Verify it\u2019s you so Pantopus AI can look in your Mail and Wallet"
 
+private const val BUSINESS_WELCOME_LINE =
+    "Answers go by your role there. Your home, your mail and your own chats aren\u2019t part of it."
+
 /** A15.3 "Empty AI" frame: big avatar, the headline (what the assistant is for), trust pill, 2×2 prompt grid. */
 @Composable
 internal fun AiWelcomeFrame(
     onCapabilityTap: (ChatPromptChip) -> Unit,
     starters: List<String> = emptyList(),
+    // The business it is asked inside, by name; null for the person's own assistant.
+    business: String? = null,
 ) {
     Column(
         modifier =
@@ -66,7 +71,7 @@ internal fun AiWelcomeFrame(
         ChatAiAvatar(size = 88.dp)
         Spacer(modifier = Modifier.size(Spacing.s4))
         Text(
-            text = "Ask about your home and what\u2019s nearby",
+            text = if (business == null) "Ask about your home and what\u2019s nearby" else "Ask about $business",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -76,7 +81,7 @@ internal fun AiWelcomeFrame(
         Spacer(modifier = Modifier.size(6.dp))
         // Launch cuts #3 (Marketplace) / #4 (Open Gigs) / #10 (Mailbox): it names only what can be looked into and drafted.
         Text(
-            text = aiWelcomeLine(),
+            text = if (business == null) aiWelcomeLine() else BUSINESS_WELCOME_LINE,
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = PantopusColors.appTextSecondary,
