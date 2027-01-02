@@ -86,12 +86,8 @@ struct MyDayVisitView: View {
             .accessibilityLabel("Checking this visit")
         case let .shown(row, checked, isOld):
             if isOld {
-                BizNote(
-                    tone: .warning,
-                    icon: .wifiOff,
-                    text: "No connection. Last checked \(MyDayTime.clock(checked, on: SchedulingTime.isoDay(Date(), tz: model.tz), tz: model.tz))."
-                )
-                .accessibilityIdentifier("scheduling.myDayVisit.lastChecked")
+                BizNote(tone: .warning, icon: .wifiOff, text: "No connection. Last checked \(clock(checked)).")
+                    .accessibilityIdentifier("scheduling.myDayVisit.lastChecked")
             }
             details(row)
         case .changed:
@@ -107,6 +103,11 @@ struct MyDayVisitView: View {
         case .failed:
             MyDayProblem(text: "We couldn't check this visit.") { await model.retry() }
         }
+    }
+
+    /// The weekday too, when that was on another day.
+    private func clock(_ time: Date) -> String {
+        MyDayTime.clock(time, on: SchedulingTime.isoDay(Date(), tz: model.tz), tz: model.tz)
     }
 
     private static let inset = EdgeInsets(top: Spacing.s4, leading: Spacing.s4, bottom: Spacing.s4, trailing: Spacing.s4)
