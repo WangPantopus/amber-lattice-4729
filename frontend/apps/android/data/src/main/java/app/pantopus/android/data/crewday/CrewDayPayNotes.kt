@@ -79,6 +79,7 @@ data class CrewDayBankNote(
  * A file for each visit: one that can't be read is still there, and never counts as none.
  */
 @Singleton
+@Suppress("TooManyFunctions")
 class CrewDayPayNotes
     @Inject
     constructor(

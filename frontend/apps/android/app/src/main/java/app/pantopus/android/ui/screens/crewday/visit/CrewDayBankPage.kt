@@ -52,7 +52,10 @@ internal class CrewDayBankPage(
 
     /** The note it was opened for, as it was then; null where the server takes no number. */
     val opening: CrewDayPayNote?
-        get() = kept?.let { was -> was.noteId?.let { CrewDayPayNote(was.accountId, CrewDayPayTap.Check.name, it, numbered = true, about = was.about) } }
+        get() {
+            val was = kept ?: return null
+            return was.noteId?.let { CrewDayPayNote(was.accountId, CrewDayPayTap.Check.name, it, numbered = true, about = was.about) }
+        }
 
     /** That very note, where it still stands. */
     val own: CrewDayPayNote? get() = notes.of(visitId)?.takeIf { it.isSame(opening) && it.about == about }

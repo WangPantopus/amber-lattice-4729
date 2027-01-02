@@ -123,6 +123,7 @@ private fun Private(text: String) =
 
 /** What was paid, for what and with which card, first; then the few things that can still be done. */
 @Composable
+@Suppress("LongParameterList")
 internal fun Receipt(
     visit: CrewDayVisitDto,
     /** From the refusal of a card that came after it was paid; the visit's own words go first. */

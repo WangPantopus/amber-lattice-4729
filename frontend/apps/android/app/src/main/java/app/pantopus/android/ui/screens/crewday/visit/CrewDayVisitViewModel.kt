@@ -191,11 +191,18 @@ class CrewDayVisitViewModel
                 // Nothing was noted any more when this read began: another page of this visit has seen the end of it.
                 if (note == null && mayRefresh) _payNote.value = notes.of(id)
                 if (_payNote.value == null && cardTerms.follow(result.data, began)) clearProblem()
-                if (ended?.isPlainPay == true && !result.data.isPaid && result.data.noPaymentOpen == true) {
-                    sayOf(null, NOT_THROUGH + if (result.data.offersPaying) " You can try again." else "")
-                }
+                sayNotThrough(result.data, ended)
             }
             return result
+        }
+
+        /** The visit itself says that the payment whose answer got lost came to nothing. */
+        private fun sayNotThrough(
+            now: CrewDayVisitDto,
+            ended: CrewDayPayNote?,
+        ) {
+            if (ended?.isPlainPay != true || now.isPaid || now.noPaymentOpen != true) return
+            sayOf(null, NOT_THROUGH + if (now.offersPaying) " You can try again." else "")
         }
 
         private fun cardReadDenied(
@@ -348,7 +355,8 @@ class CrewDayVisitViewModel
         ): CrewDayPayNote? {
             // Only the server's word about its number ends a card change.
             if (note == null || note.strictCard || !note.isSame(notes.of(id))) return null
-            if (!now.isPaid && (wasOut || !mayRefresh || !now.endsPlain(note))) return null
+            val tells = now.isPaid || (!wasOut && mayRefresh && now.endsPlain(note))
+            if (!tells) return null
             // Another tap has paid. This one is still on its way from another page, and only its own answer ends it.
             if (notes.isUnderWay(note)) return null
             notes.forget(id, note)
@@ -366,7 +374,7 @@ class CrewDayVisitViewModel
                 // One that another page of this app has just sent is about to be answered there: here the visit is only read.
                 val mayAsk = note != null && !notes.isUnderWay(note)
                 val answer = note?.tryId?.takeIf { mayAsk }?.let { repository.settleTry(id, it) }
-                if (note != null && mayAsk && note.tryId == null && !note.waitsForWord) setAside(note)
+                note?.takeIf { mayAsk && it.tryId == null && !it.waitsForWord }?.let { setAside(it) }
                 if (note == null && bank.approved.value?.seen == false) {
                     lookForBank()
                 } else if (note == null || answer == null || !settled(note, answer)) {

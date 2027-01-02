@@ -262,7 +262,9 @@ fun CrewDayVisitScreen(
                     val checked by viewModel.payChecked.collectAsStateWithLifecycle()
                     PayUnknown(checked, payNote, checking, viewModel::checkAgain, strictCard)
                 }
-                finishing?.takeIf { it.seen }?.let { ApprovedByBank(read, it, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) } }
+                finishing?.takeIf { it.seen }?.let { approved ->
+                    ApprovedByBank(read, approved, busy, viewModel::finishApproved) { open(CrewDayVisitSheet.Card) }
+                }
                 val crew: @Composable () -> Unit = {
                     page.day.crew?.let { crew ->
                         CrewDayCard { CrewDayCrewLine(crew, onOpen = { actions.onOpenBusiness(crew.businessUserId) }) }
@@ -557,14 +559,14 @@ internal fun cardRows(terms: CrewDayTermsDto?): List<CrewDayRowText> =
     listOfNotNull(terms?.cardText?.let { CrewDayRowText(it.replaceFirstChar(Char::uppercase), terms.cardStatus.orEmpty()) })
 
 /** One line of work whose price holds the whole tax: the tax can stand on its own line, to the cent. */
-private fun CrewDayTermsDto.taxApart(): Boolean = taxCents > 0 && items.singleOrNull()?.priceCents == totalCents
+private val CrewDayTermsDto.taxApart: Boolean get() = taxCents > 0 && items.singleOrNull()?.priceCents == totalCents
 
 internal fun priceRows(
     terms: CrewDayTermsDto,
     total: String = "Total",
 ): List<CrewDayRowText> {
     val lines =
-        if (terms.taxApart()) {
+        if (terms.taxApart) {
             listOf(
                 CrewDayRowText(terms.items.single().label, crewDollars(terms.totalCents - terms.taxCents)),
                 CrewDayRowText("Sales tax", crewDollars(terms.taxCents)),
@@ -578,7 +580,7 @@ internal fun priceRows(
 /** "Includes $14.09 sales tax", where the tax has no line of its own. */
 @Composable
 internal fun TaxInside(terms: CrewDayTermsDto) {
-    if (!terms.taxApart()) CrewDayTaxLine(terms.taxCents)
+    if (!terms.taxApart) CrewDayTaxLine(terms.taxCents)
 }
 
 @Composable
