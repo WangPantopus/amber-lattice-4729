@@ -396,7 +396,8 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, orderBy, answer
   const ready = slot ? `Pickup ${onDay}${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
   // The last moment for it, and the way to get it where there is another than going in.
   const closes = !slot && place.until ? `Open until ${daysFrom(place.until, now) > 0 && place.until.hour >= NIGHT_ENDS ? dayAndTime(place.until, now) : fullClock(place.until)}.` : null;
-  const toCar = carSide.whereToPark(settings, place.id) ? 'They can also bring it to your car.' : null;
+  // Apps from before pickup at the car (3.0.0) have no such choice in their bag.
+  const toCar = carSide.whereToPark(settings, place.id) ? 'They can also bring it to your car if your bag shows that choice.' : null;
   // A link that opens a thing for its choices carries no pickup time.
   const chooseTime = onDay && choice.asks ? 'Choose that time in the bag.' : null;
   const atOnce = card && settings.auto_accept_prepaid && !looksFirst(item);
