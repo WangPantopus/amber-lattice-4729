@@ -181,9 +181,9 @@ function Form({ onBusy, onClose, cardReady, checkTyped, setupId, payWith, onlyTy
  * Saves a card for one visit, then sends it with `send` (reserving, or putting a failed card right). Each opening asks for
  * a card form of its own; a declined card gets a fresh one, since a card form is used once.
  */
-export default function CardForm({ bookingId, who, setupFor, read, cardReady, checkTyped, typedOnly, claimSetup, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: ChangeChecks & {
+export default function CardForm({ bookingId, who, revision, setupFor, read, cardReady, checkTyped, typedOnly, claimSetup, consent = null, consentIds, permission = null, consentTo, button, terms = null, note, bankNote, page = false, send, atBank, onDone, onOver, onBusy, onClose }: ChangeChecks & {
   typedOnly?: string; claimSetup?: (setupId: string) => boolean;
-  bookingId: string; who: crewDays.CrewDayHousehold; /** Where there is no visit yet: how a card form is asked for instead. Keep it the same between renders. */ setupFor?: () => Promise<crewDays.CrewDayCardSetup>; /** How whoever opened the form reads the visit before the bank is asked again. */ read?: () => Promise<Result>; consent?: string | null; /** Where the words stand that the tick is for, when they are elsewhere on the page. */ consentIds?: string; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
+  bookingId: string; who: crewDays.CrewDayHousehold; /** The version of the price, where it is before tax. */ revision?: string; /** Where there is no visit yet: how a card form is asked for instead. Keep it the same between renders. */ setupFor?: () => Promise<crewDays.CrewDayCardSetup>; /** How whoever opened the form reads the visit before the bank is asked again. */ read?: () => Promise<Result>; consent?: string | null; /** Where the words stand that the tick is for, when they are elsewhere on the page. */ consentIds?: string; /** That this person may arrange work at the home: a tick of its own. */ permission?: string | null; /** The quote's number: another one clears the tick. */ consentTo?: number; /** With a sum in it: made from the terms that stand beside it, so that both name the same. */ button: string | ((terms: Terms | null) => string);
   /** What pressing the button agrees to at the bank: always said beside it, and sent with it. Whoever opens the form changes them only after a refusal. */ terms?: Terms | null;
   /** A line above the button: what happens to the card on pressing it. */ note?: string; /** Said while the bank asks the household itself. */ bankNote?: string; /** Laid out as part of a page, its button at the foot of a phone's window. */ page?: boolean;
   send: (setupIntentId: string, yes?: crewDays.CrewDayYes) => Promise<Result>; /** The bank's own step, where whoever opened the form writes it down first. Both answer with `NotKnown` when nobody knows the end: then that page says so, and closes the sheet. `before`: the visit as it came with the bank's question. `again`: it was asked before. */ atBank?: (approve: crewDays.CrewDayApprove, before: crewDays.CrewDayVisit, again: boolean) => Promise<Result>; onDone: (booking: crewDays.CrewDayVisit) => void;
@@ -212,7 +212,7 @@ export default function CardForm({ bookingId, who, setupFor, read, cardReady, ch
         walletsHere(), new Promise<crewDays.CrewDayWalletDevice>((resolve) => setTimeout(() => resolve({}), 1200)),
       ]);
       const made = await askingAs(current)(() =>
-        setupFor ? setupFor() : crewDays.cardSetup(bookingId, who, Object.keys(device).length ? device : undefined));
+        setupFor ? setupFor() : crewDays.cardSetup(bookingId, who, Object.keys(device).length ? device : undefined, revision));
       if (cardReady && (!made.client_secret?.trim() || !claimSetup?.(made.setup_intent_id))) throw new NotKnown();
       const pay = made.pay_with;
       const allowed = pay?.use === 'now' && Array.isArray(pay.wallets) && made.publishable_key === process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
@@ -225,7 +225,7 @@ export default function CardForm({ bookingId, who, setupFor, read, cardReady, ch
       setProblem(apiError(error).message);
     });
     return () => { live = false; };
-  }, [bookingId, who, setupFor, round, cardOnly, cardReady, typedOnly, claimSetup]);
+  }, [bookingId, who, revision, setupFor, round, cardOnly, cardReady, typedOnly, claimSetup]);
   if (problem) {
     return <div className="space-y-3"><Problem>{problem}</Problem><button type="button" className={primaryButton} onClick={() => setRound((n) => n + 1)}>Try again</button></div>;
   }

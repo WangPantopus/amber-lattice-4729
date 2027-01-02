@@ -129,7 +129,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
               <button type="button" className={primaryButton} onClick={() => onClose()}>Back to my visit</button>
             </StateCard>
           ) : (
-            <CardForm key={packaged || taxAdded ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm key={packaged || taxAdded ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} revision={taxAdded ? revision ?? undefined : undefined} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>

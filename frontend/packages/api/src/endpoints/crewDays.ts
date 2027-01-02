@@ -334,8 +334,9 @@ export const readVisit = (bookingId: string, who: CrewDayHousehold = null) => ge
 export const setDetails = (bookingId: string, data: Omit<CrewDayStart, 'client_request_id'>, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/details`, data, as(who));
 export const shareAddress = (bookingId: string, on: boolean, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/share-address`, { on }, as(who));
 export const sendMessage = (bookingId: string, text: string, who: CrewDayHousehold = null) => post<Page>(`${visit(bookingId)}/messages`, { text }, as(who));
-export const cardSetup = (bookingId: string, who: CrewDayHousehold = null, device?: CrewDayWalletDevice) =>
-  post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, device ? { device } : {}, as(who));
+/** `revision`: the version of a price before tax, as it goes with the yes: no card is asked for a price nobody can agree to. */
+export const cardSetup = (bookingId: string, who: CrewDayHousehold = null, device?: CrewDayWalletDevice, revision?: string) =>
+  post<CrewDayCardSetup>(`${visit(bookingId)}/card-setup`, { ...(device ? { device } : {}), ...(revision ? { package_revision: revision } : {}) }, as(who));
 export interface CrewDayBankSetup extends CrewDayYes {
   setup_intent_id: string; client_secret: string; publishable_key: string | null; text: string;
 }
