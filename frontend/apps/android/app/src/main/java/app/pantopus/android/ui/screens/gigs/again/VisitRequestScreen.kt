@@ -132,6 +132,7 @@ private fun Visit(
     request.other?.let { VisitPersonRow(it, request.source?.let(VisitWords::earlier)) }
     DealHeading(request.title)
     request.description?.takeIf { it.isNotBlank() }?.let { DealNote(it) }
+    if (request.showsWork) VisitWork(request.items, request.answers)
     // The server's own words, and they end once it is held.
     if (request.state == "booked") {
         request.notHeld?.line?.let { DealCard(it, null, Modifier.testTag("visitRequest.notHeld"), tone = DealTone.Info) }

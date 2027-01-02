@@ -150,6 +150,9 @@ internal val VisitRequestDto.pageTitle: String get() = if (isHelpers) "Request f
 internal val VisitRequestDto.isKnown: Boolean
     get() = isWaiting || state in setOf("booked", "declined", "passed", "no_answer", "not_paid", "taken_back", "ended")
 
+/** What the work is made of is read until it is over, also at a step this version doesn't know. */
+internal val VisitRequestDto.showsWork: Boolean get() = isWaiting || state == "booked" || !isKnown
+
 /** "Yes, Sunday works"; where only the length or the price is another, "Yes, that works". */
 internal val VisitRequestDto.yesToChange: String
     get() = changedTime?.takeIf { it.day != askedTime.day }?.let { "Yes, ${it.weekday} works" } ?: "Yes, that works"
