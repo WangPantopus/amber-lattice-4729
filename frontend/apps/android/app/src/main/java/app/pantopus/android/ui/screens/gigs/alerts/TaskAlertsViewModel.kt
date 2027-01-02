@@ -233,7 +233,8 @@ internal class TaskAlertsViewModel
                     val kept = ui.opened.filter { it.category !in kinds }.count { searches.delete(it.id) is NetworkResult.Failure }
                     val said =
                         when {
-                            kept > 0 -> TaskAlertSaid("Saved, but a kind you took out is still on. You can delete it in Saved.", isError = true)
+                            kept > 0 ->
+                                TaskAlertSaid("Saved, but a kind you took out is still on. You can delete it in Saved.", isError = true)
                             wanted.notify -> TaskAlertSaid("Alert saved. We’ll tell you when a match is posted.")
                             else -> TaskAlertSaid("Saved, without notifications.")
                         }
