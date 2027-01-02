@@ -577,6 +577,7 @@ private fun Money(
         // Each rate in the server's words: who pays the card's fee goes with it.
         money.rates.filter { it.text.isNotBlank() }.forEach { Text(it.text, style = PantopusTextStyle.small, color = ink) }
         money.moved?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        money.working?.text?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         if (real.any { it.second > 0 }) {
             CrewDayRows(

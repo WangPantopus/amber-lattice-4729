@@ -48,6 +48,7 @@ private fun CrewDayHomeDto.withoutMoney(): CrewDayHomeDto =
         paysNowCents = null,
         netCents = null,
         fee = null,
+        feeNote = null,
         seesMoney = false,
         extra = null,
         extraLast = null,

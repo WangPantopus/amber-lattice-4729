@@ -92,7 +92,7 @@ fun CrewDayStatementScreen(
                 }
             }
             CrewDayCard(title = "Every dollar", modifier = Modifier.testTag("crewDay.statement.lines")) {
-                CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
+                if (page.known) CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
                 listOfNotNull(page.tax?.text, page.open?.text).forEach { CrewDayQuiet(it) }
             }
             CrewDayCard(title = "By home") {
@@ -134,13 +134,16 @@ private fun Payout(page: CrewDayStatementDto) {
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         Text(page.state.title, style = smallBold, color = ink)
-        Text(exactDollars(page.state.amountCents), style = PantopusTextStyle.h1, color = ink)
+        if (page.known) Text(exactDollars(page.state.amountCents), style = PantopusTextStyle.h1, color = ink)
         Text(page.state.text, style = PantopusTextStyle.small, color = ink)
         page.payoutNote?.let { Text(it, style = smallBold, color = ink) }
     }
 }
 
 private val HELD = setOf("paused", "disputed")
+
+/** False once homes paid and nobody can say yet what the crew gets of any: the sums are then 0, and no "$0.00" is shown for them. */
+private val CrewDayStatementDto.known: Boolean get() = state.key == "estimate" || homes.any { it.counted }
 
 /** One home's amounts as they come. What waits for a case or a bank isn't "You get": it can still go back. */
 @Composable
