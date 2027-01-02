@@ -132,7 +132,7 @@ struct VisitRequestCards: View {
         return DealCard(
             title: asks ? "\(request.otherName) asks you again" : request.standing.title,
             line: "\(request.title) · \(time.when)",
-            tone: request.can.contains("yes") ? .info : .plain,
+            tone: request.can.contains("yes") || request.can.contains("pay") ? .info : .plain,
             opens: true,
             identifier: "visitRequests.\(request.id)"
         ) { page = .request(id: request.id) }

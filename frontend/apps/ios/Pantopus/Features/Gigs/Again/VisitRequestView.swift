@@ -21,6 +21,7 @@ struct VisitRequestView: View {
     @State private var isDeclining = false
     @State private var isChanging = false
     @State private var takesBack = false
+    @State private var isChoosingCard = false
     @State private var over: Over?
     @State private var post: PublicTaskStart?
     @Environment(\.scenePhase) private var scenePhase
@@ -48,19 +49,21 @@ struct VisitRequestView: View {
         .wideColumnsScreen()
         .task { await model.read() }
         .task(id: model.request?.answerBy) { await model.readWhenTimeIsUp() }
+        .task(id: model.request?.state) { await model.readWhileHolding() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         .onChange(of: over) { before, now in if before != nil, now == nil { Task { await model.read() } } }
         .sheet(isPresented: $isDeclining) { VisitDeclineSheet(model: model) { isDeclining = false } }
         .sheet(isPresented: $isChanging) {
             if let request = model.request { VisitChangeSheet(model: model, request: request) { isChanging = false } }
         }
+        .sheet(isPresented: $isChoosingCard) { if let request = model.request { cardSheet(request) } }
         .alert(takeBackTitle, isPresented: $takesBack) {
             Button("Take it back", role: .destructive) { Task { _ = await model.send(.takeBack) } }
             Button("Keep it", role: .cancel) {}
         } message: {
-            Text(model.request?.isHelpers == true
+            Text(takesBackChange
                 ? "While there is time you can still say yes or no to what was asked."
-                : "Nothing is booked, and \(model.request?.otherName ?? "the helper") is told.")
+                : "Nothing is booked, and \(model.request?.otherName ?? "the other person") is told.")
         }
         .navigationDestination(item: $over) { page in
             opened(page)
@@ -73,8 +76,14 @@ struct VisitRequestView: View {
         .accessibilityIdentifier("visitRequest")
     }
 
+    /// The helper's suggestion alone goes: what was asked stays.
+    private var takesBackChange: Bool {
+        model.request?.isHelpers == true && model.request?.state == "suggested"
+    }
+
     private var takeBackTitle: String {
-        model.request?.isHelpers == true ? "Take back your suggestion?" : "Take back this request?"
+        if takesBackChange { return "Take back your suggestion?" }
+        return model.request?.isHelpers == true ? "Take back your yes?" : "Take back this request?"
     }
 
     @ViewBuilder
@@ -145,6 +154,8 @@ struct VisitRequestView: View {
                     showsPlace: true
                 )
             }
+            if let line = request.unpaid?.line { DealCard(title: line, tone: .warning, identifier: "visitRequest.unpaid") }
+            VisitMoneyRows(request: request, card: model.card, onCard: cardOpens(request))
             if let fits = VisitWords.fits(request.yourTime) {
                 DealCard(
                     title: fits,
@@ -160,6 +171,8 @@ struct VisitRequestView: View {
     /// Words of the two, what follows, or a button: without any of them one column is enough.
     private func hasMore(_ request: VisitRequest) -> Bool {
         let words = [request.note, request.change?.note, request.answer?.note, model.refusal].compactMap(\.self)
+        // A step this version doesn't know has no way on here.
+        guard request.isKnown else { return !words.isEmpty }
         return !words.isEmpty || !request.can.isEmpty || request.canAskAgain || request.taskId != nil
             || (request.state == "no_answer" && request.source != nil)
     }
@@ -176,7 +189,7 @@ struct VisitRequestView: View {
                 DealNote(text: "Nothing is booked until \(request.otherName) says yes. If \(request.otherName) can\u{2019}t, "
                     + "we ask you what\u{2019}s next. It never becomes a public task by itself.")
             }
-            if request.canAskAgain { next(request) }
+            if request.isKnown, request.canAskAgain { next(request) }
             if request.isHelpers, request.state == "no_answer", request.endedBy == "helper", let source = request.source {
                 DealCard(
                     title: "Still free then?",
@@ -223,43 +236,151 @@ struct VisitRequestView: View {
         }
         DealCard(title: "Leave it for now", line: "Nothing is charged", opens: true, identifier: "visitRequest.leave", action: onBack)
     }
+}
 
-    // MARK: Its buttons
+// MARK: Its buttons
 
+private extension VisitRequestView {
     @ViewBuilder
-    private func buttons(_ request: VisitRequest, isInline: Bool) -> some View {
+    func buttons(_ request: VisitRequest, isInline: Bool) -> some View {
         if request.isKnown, let taskId = request.taskId {
             DealBottomBar(
                 primary: DealAct(title: "Open the visit", identifier: "visitRequest.open") { over = .task(taskId) },
                 isInline: isInline
             )
-        } else if model.can(.yes) {
-            DealBottomBar(primary: yes(request), quiet: second, last: model.can(.suggest) ? no(request) : nil, isInline: isInline)
-        } else if model.can(.takeBack) {
+        } else if model.can(.pay) {
+            let back = model.can(.takeBack) ? takeBack(request) : nil
             DealBottomBar(
-                quiet: DealAct(
-                    title: request.isHelpers ? "Take it back" : "Take back this request",
-                    isEnabled: model.busy == nil,
-                    isBusy: model.busy == .takeBack,
-                    isDestructive: true,
-                    identifier: "visitRequest.takeBack"
-                ) { takesBack = true },
+                primary: request.needsAnotherCard ? otherCard("visitRequest.card") : pay(request),
+                quiet: request.needsAnotherCard ? back : otherCard("visitRequest.otherCard"),
+                last: request.needsAnotherCard ? nil : back,
+                why: takesSeconds(request),
+                isNextStep: true,
                 isInline: isInline
             )
+        } else if model.can(.yes) {
+            DealBottomBar(
+                primary: wantsCard(request) ? otherCard("visitRequest.card") : yes(request),
+                quiet: second,
+                last: model.can(.suggest) ? no(request) : nil,
+                why: takesSeconds(request),
+                isNextStep: true,
+                isInline: isInline
+            )
+        } else if model.can(.takeBack) {
+            DealBottomBar(quiet: takeBack(request), isInline: isInline)
         }
     }
 
-    private func yes(_ request: VisitRequest) -> DealAct {
+    /// The bank may be asked before the answer is there.
+    func takesSeconds(_ request: VisitRequest) -> String? {
+        guard let busy = model.busy, [.yes, .pay].contains(busy), request.current.price > 0 else { return nil }
+        return VisitMoneyWords.takesSeconds
+    }
+
+    func takeBack(_ request: VisitRequest) -> DealAct {
+        DealAct(
+            title: request.isHelpers ? "Take it back" : "Take back this request",
+            isEnabled: model.busy == nil,
+            isBusy: model.busy == .takeBack,
+            isDestructive: true,
+            identifier: "visitRequest.takeBack"
+        ) { takesBack = true }
+    }
+
+    func yes(_ request: VisitRequest) -> DealAct {
         DealAct(
             title: request.isHelpers ? "Accept" : request.yesToChange,
             isEnabled: model.busy == nil && NetworkMonitor.shared.isOnline,
             isBusy: model.busy == .yes,
             identifier: "visitRequest.yes"
-        ) { Task { _ = await model.send(.yes) } }
+        ) {
+            let card = request.isHelpers || request.current.price <= 0 ? nil : model.card?.id
+            answer(.yes, card: card)
+        }
+    }
+
+    // MARK: Its card
+
+    /// The same card once more, where the bank may say yes this time.
+    func pay(_ request: VisitRequest) -> DealAct {
+        DealAct(
+            title: holdWords(request),
+            isEnabled: model.busy == nil && NetworkMonitor.shared.isOnline,
+            isBusy: model.busy == .pay,
+            identifier: "visitRequest.pay"
+        ) { answer(.pay, card: request.card?.id) }
+    }
+
+    func holdWords(_ request: VisitRequest) -> String {
+        "Hold \(VisitWords.price(request.current.price)) on this card"
+    }
+
+    /// An answer that didn't go because of the card leads to the choice of another one, with the reason.
+    func answer(_ answer: VisitRequestModel.Answer, card: String?) {
+        Task {
+            let went = await model.send(answer, card: card)
+            if !went, model.wantsCard { isChoosingCard = true }
+        }
+    }
+
+    func otherCard(_ identifier: String) -> DealAct {
+        DealAct(
+            title: model.card == nil ? "Choose a card" : "Choose another card",
+            isEnabled: model.busy == nil,
+            identifier: identifier
+        ) { chooseCard() }
+    }
+
+    func chooseCard() {
+        model.forgetRefusal()
+        isChoosingCard = true
+    }
+
+    /// The poster's yes to a price needs a card that is good until the visit is over.
+    func wantsCard(_ request: VisitRequest) -> Bool {
+        guard !request.isHelpers, request.current.price > 0 else { return false }
+        guard let card = model.card else { return true }
+        return card.expired == true || !VisitMoneyWords.lasts(card, for: request.current)
+    }
+
+    /// The card can be another one with the poster's next yes alone.
+    func cardOpens(_ request: VisitRequest) -> (() -> Void)? {
+        guard !request.isHelpers, model.can(.yes) || model.can(.pay), model.busy == nil else { return nil }
+        return { chooseCard() }
+    }
+
+    /// Before a yes the card is only chosen; once both said yes, the money is asked for with it.
+    func cardSheet(_ request: VisitRequest) -> some View {
+        let pays = request.state == "unpaid"
+        return VisitCardSheet(
+            title: cardProblem(request),
+            refusal: model.refusal,
+            without: request.unpaid?.anotherCard == true || request.card?.expired == true ? request.card?.id : nil,
+            chosen: model.card?.id,
+            button: pays ? holdWords(request) : "Use this card",
+            isBusy: model.busy == .pay,
+            isOpen: model.can(.pay) || model.can(.yes),
+            onUse: { card in
+                guard pays else {
+                    model.choose(card)
+                    isChoosingCard = false
+                    return
+                }
+                Task { if await model.send(.pay, card: card.id) { isChoosingCard = false } }
+            },
+            onClose: { isChoosingCard = false }
+        )
+    }
+
+    func cardProblem(_ request: VisitRequest) -> String? {
+        if let line = request.unpaid?.line { return line }
+        guard wantsCard(request), let card = model.card else { return nil }
+        return card.expired == true ? "\(card.name) has expired" : VisitMoneyWords.endsFirst
     }
 
     /// The helper's change where they still have one, else the no.
-    private var second: DealAct? {
+    var second: DealAct? {
         guard model.can(.suggest) else { return model.request.map(no) }
         return DealAct(title: "Suggest a change", isEnabled: model.busy == nil, identifier: "visitRequest.suggest") {
             model.forgetRefusal()
@@ -267,7 +388,7 @@ struct VisitRequestView: View {
         }
     }
 
-    private func no(_ request: VisitRequest) -> DealAct {
+    func no(_ request: VisitRequest) -> DealAct {
         DealAct(
             title: request.isHelpers ? "Can\u{2019}t make it" : "No, thanks",
             isEnabled: model.busy == nil,

@@ -8,9 +8,15 @@
 import Foundation
 
 public enum VisitRequestEndpoints {
-    /// `GET /api/gigs/:gigId/book-again` — what the form starts from. 404: this finished task has no such button.
-    public static func page(gigId: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/gigs/\(gigId)/book-again", cachePolicy: .reloadIgnoringLocalCacheData)
+    /// `GET /api/gigs/:gigId/book-again` — what the form starts from, with the sums of `price`. 404: this finished task has no
+    /// such button.
+    public static func page(gigId: String, price: Double? = nil) -> Endpoint {
+        Endpoint(
+            method: .get,
+            path: "/api/gigs/\(gigId)/book-again",
+            query: price.map { ["price": String($0)] } ?? [:],
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
     }
 
     /// `POST /api/gigs/:gigId/book-again`
@@ -26,8 +32,8 @@ public enum VisitRequestEndpoints {
         Endpoint(method: .get, path: "/api/gigs/requests/\(id)", cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    /// `POST /api/gigs/requests/:id/answer`
+    /// `POST /api/gigs/requests/:id/answer`. The last yes to a price waits for the bank.
     public static func answer(id: String, body: VisitAnswerBody) -> Endpoint {
-        Endpoint(method: .post, path: "/api/gigs/requests/\(id)/answer", body: body)
+        Endpoint(method: .post, path: "/api/gigs/requests/\(id)/answer", body: body, timeout: 60)
     }
 }
