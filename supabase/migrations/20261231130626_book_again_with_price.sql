@@ -364,17 +364,6 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
--- A helper can leave a visit before its money is held: then no hold is released. Only these words are added to the function as it stands.
-DO $migration$
-DECLARE
- definition text := pg_get_functiondef('public.materialize_gig_stop_notices(uuid)'::regprocedure);
- before constant text := $line$WHEN r.payment_id IS NULL THEN '' ELSE ' The hold is released, and nothing was charged.' END$line$;
-BEGIN
- IF cardinality(string_to_array(definition, before)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'Review materialize_gig_stop_notices before adding the words for a visit without a hold'; END IF;
- EXECUTE replace(definition, before, $line$WHEN r.payment_id IS NULL THEN '' WHEN r.financial_action='none' THEN ' Nothing was charged.' ELSE ' The hold is released, and nothing was charged.' END$line$);
-END
-$migration$;
-
 REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
 COMMIT;
