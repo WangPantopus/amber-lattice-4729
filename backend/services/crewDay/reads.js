@@ -523,7 +523,7 @@ const GROUPS = [['needs_reply', 'Needs a reply'], ['waiting', 'Waiting for resid
 
 /** What nobody has booked of a day's own date, in minutes: { free, longest }. Zero when the crew never said how long a home takes. */
 function freeOn(day, rows) {
-  const route = rows.filter((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at && b.hold_state !== 'failed').sort(byRoute);
+  const route = rows.filter((b) => b.service_date === day.service_date && rules.ON_ROUTE.includes(b.status) && !b.missed_at && b.hold_state !== 'failed' && !rules.offRoute(b)).sort(byRoute);
   const { time, longest } = dayTime.routeTime(day.service_date, route, day, { taking: true, places: 1 });
   return { free: time?.free_minutes || 0, longest: longest || 0 };
 }

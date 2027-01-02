@@ -17,13 +17,13 @@ function backUntil(b, day, now = Date.now()) {
   const again = require('./again');
   if (again.lookedInto(b) || again.bankTook(b)) return null;
   const until = rules.waitsForBank(b) || (b.hold_state !== 'failed' && b.proposal?.letting_go?.lost) ? rules.bankUntil(b, day) : b.hold_fix_by;
-  return Date.parse(until) > now ? until : null;
+  return Date.parse(until) > now ? new Date(until).toISOString() : null; // Always written alike: the form of a time would tell where it comes from.
 }
 const backText = (b, day) => { const until = backUntil(b, day); return until ? `It can come back until ${rules.formatDeadline(until, day.timezone)}.` : null; };
 /** The same of several at once. */
 function offText(homes, day) {
   if (!homes.length) return null;
-  const last = homes.map((b) => backUntil(b, day)).filter(Boolean).map((at) => new Date(at).toISOString()).sort().pop();
+  const last = homes.map((b) => backUntil(b, day)).filter(Boolean).sort().pop();
   const when = last ? ` ${homes.length === 1 ? 'It' : 'The last'} can come back until ${rules.formatDeadline(last, day.timezone)}.` : '';
   return `${count(homes.length, 'home isn\'t', 'homes aren\'t')} on the route yet.${when}`;
 }
