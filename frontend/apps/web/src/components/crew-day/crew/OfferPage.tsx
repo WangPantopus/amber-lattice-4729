@@ -17,6 +17,7 @@ import { Busy, Card, Choice, Field, Problem, Rows, StateCard, TextArea, When, ab
 import { FEW_YET } from './CrewDaysTab';
 import { RouteTeam, useRouteTeam } from './RouteTeam';
 import DayStrip from './DayStrip';
+import YesAhead from './YesAhead';
 
 const TONE: Record<crewDays.CrewDayMyOffer['status'], crewDays.Tone> = { pending: 'info', chosen: 'good', opened: 'good', expired: 'neutral', declined: 'neutral', withdrawn: 'neutral', closed: 'neutral' };
 
@@ -40,7 +41,8 @@ function listedRequest(list: crewDays.CrewDayList, offerId: string) {
 }
 
 // The version identifies the members. It does not replace checking what the person actually saw.
-const termsOf = (page: Reading) => JSON.stringify([page.business_user_id, page.offer, page.jobs, page.clash, page.can_confirm, page.text, page.holds]);
+// A yes from before changes nothing of what is offered: a colleague who gives one or takes it back leaves this answer as it is.
+const termsOf = (page: Reading) => JSON.stringify([page.business_user_id, { ...page.offer, yes_ahead: undefined }, page.jobs, page.clash, page.can_confirm, page.text, page.holds]);
 const ready = (group: crewDays.CrewDayGroup) => Number.isSafeInteger(group.stops) && group.stops > 0 && (group.can?.accept === true || group.can?.guarantee === true);
 function canAnswer({ offer, can_confirm: can, clash }: Reading) {
   if (can !== true || clash) return false;
@@ -192,6 +194,22 @@ function OfferAnswer({ businessId, offerId }: { businessId: string; offerId: str
     setSheet(null);
     load();
   };
+  const openDay = (dayId: string) => { toast.success('The day is open.'); router.replace(`/app/businesses/${businessId}/crew-days/d/${dayId}`); };
+  // What is refused is said beside its button. A 404 here can mean that this part was switched off: reading the offer again tells whether it is the access.
+  const ahead = (key: string, call: () => Promise<{ offer: crewDays.CrewDayMyOffer }>, refused: (error: unknown) => void) => void act(key, async () => {
+    try {
+      const { offer: latest } = await ask(call, () => true);
+      if (!current()) return;
+      if (latest.status === 'opened' && latest.crew_day_id) { openDay(latest.crew_day_id); return; }
+      setNow((was) => was && { ...was, offer: { ...was.offer, yes_ahead: latest.yes_ahead } });
+    } catch (error) {
+      if (!current()) return;
+      const opened = (error as { data?: { crew_day_id?: string } })?.data?.crew_day_id;
+      if (apiError(error).code === 'DAY_OPEN' && opened) { openDay(opened); return; }
+      refused(error);
+    }
+    load();
+  });
   // In a pool nobody chooses: homes say yes for themselves, and the crew opens its day when it likes.
   const pool = offer.status === 'pending' && offer.pooled ? offer : null;
   // Homes reserved before this yes, and enough of them are ready: the crew says yes to exactly this group.
@@ -246,6 +264,7 @@ function OfferAnswer({ businessId, offerId }: { businessId: string; offerId: str
         </div>
         <div className="contents lg:sticky lg:top-20 lg:block lg:space-y-5">
           <Card title="What you offered"><OfferTerms offer={offer} />{offer.note && <p className="mt-3 text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}</Card>
+          {offer.yes_ahead && <YesAhead businessId={businessId} ahead={offer.yes_ahead} busy={busy} onSay={(most, refused) => { const { version } = offer.yes_ahead!; ahead('ahead', () => crewDays.sayYesAhead(offerId, version, most), refused); }} onBack={(refused) => ahead('ahead-back', () => crewDays.takeBackYesAhead(offerId), refused)} />}
           {offer.can.withdraw && <button type="button" className={`${quietButton} w-full`} disabled={Boolean(busy)} onClick={() => { setProblem(''); setSheet('back'); }}>Take this offer back</button>}
           {answerable && <Choice crew type="checkbox" checked={found} onChange={() => setFound(!found)} title="Let people nearby on Pantopus find it too" detail="Without this, only the homes that asked and people with the link see the day." />}
           {group && (
