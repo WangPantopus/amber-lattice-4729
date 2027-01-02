@@ -11,11 +11,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.search.TypedWords
+import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.BookedBusiness
 import app.pantopus.android.ui.screens.scheduling._shared.ConflictAlternativesSheet
@@ -85,6 +93,11 @@ fun InviteeConfirmFlow(
     onPaying: (manageToken: String?) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
 ) {
+    // The page and its button end at the keyboard. The tab bar under this page is behind it already, so only the rest counts.
+    KeyboardResizeEffect()
+    val density = LocalDensity.current
+    val rootView = LocalView.current.rootView
+    var belowPage by remember { mutableStateOf(0.dp) }
     LaunchedEffect(Unit) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val pillar = pillarForOwner(args.ownerType)
@@ -133,7 +146,17 @@ fun InviteeConfirmFlow(
     }
     BackHandler(onBack = goBack)
 
-    Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg).testTag(INVITEE_CONFIRM_FLOW_TAG)) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(PantopusColors.appBg)
+                .onGloballyPositioned { at ->
+                    belowPage = with(density) { (rootView.height - at.boundsInWindow().bottom).coerceAtLeast(0f).toDp() }
+                }.consumeWindowInsets(PaddingValues(bottom = belowPage))
+                .imePadding()
+                .testTag(INVITEE_CONFIRM_FLOW_TAG),
+    ) {
         ConfirmTopBar(step = state.step, onBack = goBack)
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
