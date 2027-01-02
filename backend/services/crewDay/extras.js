@@ -44,7 +44,22 @@ const noTime = (message) => new CrewDayError(409, 'EXTRA_NO_TIME', message);
 const sameOpen = (id) => (q) => q.eq('extra->>id', id).eq('extra->>status', 'open');
 /** Open, and no card is being asked for it: only then may it end (./claims.js). */
 const unasked = (id) => (q) => sameOpen(id)(q).is('extra->claim', null);
+/** One write on the visit as it was read, and on the one it is now if something else came first: what somebody wrote since stays. Null once `may` no longer holds. */
+async function anew(booking, may, put) {
+  let now = booking;
+  for (let attempt = 0; attempt < 5 && now && may(now); attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
+    const done = await put(now, (q) => q.eq('updated_at', now.updated_at)).catch((err) => { if (err.code === 'CHANGED') return null; throw err; });
+    if (done) return done;
+    now = await money.readBooking(booking.id);
+    /* eslint-enable no-await-in-loop */
+  }
+  return null;
+}
+const stillOpen = (id) => (b) => b.extra?.id === id && b.extra.status === 'open' && !b.extra.claim;
+const changed = () => new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
 const beingAsked = () => new CrewDayError(409, 'CHANGED', 'The card for this is being checked right now. Try again in a moment.');
+const saidYes = () => new CrewDayError(409, 'BANK_SILENT', 'You said yes to this, and we\'re still finding out what your bank did with it. You can\'t decline it now. Refresh in a moment.');
 
 // ── Whether it fits ────────────────────────────────────────────
 
@@ -101,6 +116,7 @@ async function open(booking, day, { withPhotos = true } = {}) {
   const expiresAt = rules.extraExpiresAt(booking.extra);
   return { id, status, description, amount_cents: amount, total_cents: total, sent_at: sentAt, minutes, ...(withPhotos ? { photos: await photos.signedUrls(paths) } : {}),
     additional_cents: amount, additional_tax_cents: rules.taxInside(total, day.tax_rate_bp) - booking.tax_cents, remind_at: remindAt, expires_at: expiresAt,
+    can_decline: !claims.of(booking, 'extra'), // Its own yes may be with the bank right now: that can't be taken back before the bank has answered.
     expires_text: `Answer by ${rules.formatTime(expiresAt, day.timezone)}`, server_now: nowIso() };
 }
 
@@ -182,8 +198,11 @@ async function propose(bookingId, userId, body = {}) {
   const extra = { id: crypto.randomUUID(), ...said, photo_paths: paths, amount_cents: amount, total_cents: booking.price_cents + amount, status: 'open', sent_at: at(0), expires_at: at(answerIn),
     remind_at: answerIn > REMIND_AFTER ? at(REMIND_AFTER) : null };
   await lapse(booking, day);
-  const updated = await bookings.transition(booking, ON_ROUTE, { extra: { ...kept(booking.extra), ...extra } }, (q) => (booking.extra?.id ? q.eq('extra->>id', booking.extra.id).neq('extra->>status', 'open')
-    : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents));
+  const before = booking.extra?.id || null;
+  const updated = await anew(booking, (now) => now === booking || (ON_ROUTE.includes(now.status) && (now.extra?.id || null) === before && now.extra?.status !== 'open' && now.price_cents === booking.price_cents && now.hold_state === 'placed' && !rules.stopped(now)),
+    (now, asRead) => bookings.transition(now, ON_ROUTE, { extra: { ...kept(now.extra), ...(now.extra?.note && now.extra.note.at !== booking.extra?.note?.at ? { note: now.extra.note } : {}), ...extra } }, (q) => asRead(before ? q.eq('extra->>id', before).neq('extra->>status', 'open')
+      : q.or('extra.is.null,extra->>id.is.null')).eq('price_cents', booking.price_cents)));
+  if (!updated) throw changed();
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_proposed', data: { ...said, photos: paths.length, id: extra.id, amount_cents: amount, total_cents: extra.total_cents, expires_at: extra.expires_at }, visibleTo: 'both' });
   await notices.extraProposed(day, updated).catch(() => {});
   return updated;
@@ -194,7 +213,8 @@ async function withdraw(bookingId, userId) {
   const { booking, day } = await bookings.crewBooking(bookingId, userId);
   if (!rules.extraOpen(booking)) return booking;
   if (claims.of(booking, 'extra')) throw beingAsked();
-  const updated = await bookings.transition(booking, ON_ROUTE, { extra: { ...booking.extra, status: 'withdrawn', answered_at: nowIso() } }, unasked(booking.extra.id));
+  const updated = await anew(booking, stillOpen(booking.extra.id), (now, asRead) => bookings.transition(now, ON_ROUTE, { extra: { ...now.extra, status: 'withdrawn', answered_at: nowIso() } }, (q) => asRead(unasked(booking.extra.id)(q))));
+  if (!updated) throw changed();
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'extra_withdrawn', data: { id: booking.extra.id }, visibleTo: 'both' });
   await notices.extraEnded(day, updated).catch(() => {});
   return updated;
@@ -234,8 +254,9 @@ async function answer(bookingId, who, body = {}) {
   }
   if (!rules.extraOpen(booking)) throw closed();
   if (!body.approve) {
-    if (claims.of(booking, 'extra')) throw beingAsked();
-    const declined = await bookings.transition(booking, ON_ROUTE, { extra: { ...extra, status: 'declined', answered_at: nowIso() } }, unasked(extra.id));
+    if (claims.of(booking, 'extra')) throw saidYes();
+    const declined = await anew(booking, stillOpen(extra.id), (now, asRead) => bookings.transition(now, ON_ROUTE, { extra: { ...now.extra, status: 'declined', answered_at: nowIso() } }, (q) => asRead(unasked(extra.id)(q))));
+    if (!declined) throw changed();
     return answered(day, declined, who, 'extra_declined');
   }
   if (Number(body.total_cents) !== extra.total_cents || extra.total_cents !== booking.price_cents + extra.amount_cents) {
@@ -293,8 +314,8 @@ async function answered(day, updated, who, kind) {
 
 /** Writes down that a proposal ended with no answer. Not while its card is being asked: that yes came in time. */
 async function end(booking, day, why = 'no_answer') {
-  const ended = await money.patch(booking.id, { extra: { ...booking.extra, status: 'expired', answered_at: why === 'no_time' ? nowIso() : rules.extraExpiresAt(booking.extra), why } },
-    (q) => money.unclaimed('hold_claimed_at')(unasked(booking.extra.id)(q)));
+  const ended = await anew(booking, stillOpen(booking.extra.id), (now, asRead) => money.patch(now.id, { extra: { ...now.extra, status: 'expired', answered_at: why === 'no_time' ? nowIso() : rules.extraExpiresAt(now.extra), why } },
+    (q) => asRead(money.unclaimed('hold_claimed_at')(unasked(booking.extra.id)(q)))));
   if (!ended) return null;
   await store.addEvent({ day, booking: ended, actorRole: 'system', kind: 'extra_expired', data: { id: ended.extra.id, why }, visibleTo: 'both' });
   await notices.extraEnded(day, ended).catch(() => {});
@@ -335,19 +356,20 @@ async function remind(bookingId) {
   const claimed = await money.patch(booking.id, { extra: { ...extra, reminding_at: nowIso(), sending_at: null } }, (q) => {
     const open = money.unclaimed('hold_claimed_at')(unasked(extra.id)(q)).is('extra->>reminded_at', null);
     // Both as read: a sender that seemed to have stopped may have begun to send since.
-    return asReadAt(asReadAt(open, 'reminding_at', extra.reminding_at), 'sending_at', extra.sending_at);
+    return asReadAt(asReadAt(open, 'reminding_at', extra.reminding_at), 'sending_at', extra.sending_at).eq('updated_at', booking.updated_at);
   });
   if (!claimed) return false;
   const leaving = async () => {
-    const now = await money.patch(booking.id, { extra: { ...claimed.extra, sending_at: nowIso() } }, (q) => money.unclaimed('hold_claimed_at')(unasked(extra.id)(q)).eq('extra->>reminding_at', claimed.extra.reminding_at));
+    const now = await anew(claimed, (one) => stillOpen(extra.id)(one) && one.extra.reminding_at === claimed.extra.reminding_at,
+      (one, asRead) => money.patch(one.id, { extra: { ...one.extra, sending_at: nowIso() } }, (q) => asRead(money.unclaimed('hold_claimed_at')(unasked(extra.id)(q)).eq('extra->>reminding_at', claimed.extra.reminding_at))));
     return Boolean(now) && rules.extraOpen(now);
   };
   // An account's email waits behind others after its notice: asked once more in the moment it leaves.
-  const stillOpen = async () => {
+  const opened = async () => {
     const now = await money.readBooking(booking.id);
     return Boolean(now) && now.extra?.id === extra.id && rules.extraOpen(now) && !money.claimLive(now.hold_claimed_at);
   };
-  const became = await notices.extraReminder(await store.getDay(claimed.crew_day_id), claimed, leaving, stillOpen);
+  const became = await notices.extraReminder(await store.getDay(claimed.crew_day_id), claimed, leaving, opened);
   if (became === 'closed') return false;
   await noteReminder(claimed, became === 'arrived' ? { reminded_at: nowIso() } : {});
   return became === 'arrived';
