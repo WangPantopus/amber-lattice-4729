@@ -57,7 +57,7 @@ function whyLost(visit, day, refused, now) {
   if (visit.status === 'cancelled') return ENDED[visit.ended] || 'unknown';
   if (visit.status === 'waitlisted') return 'day_was_full';
   if (visit.status === 'question') return 'only_asked';
-  if (visit.status === 'price_pending') return 'no_answer';
+  if (visit.status === 'price_pending') return require('./taxAdded').waits(visit) ? 'unknown' : 'no_answer';
   if (visit.status === 'price_offered') return 'price_not_taken';
   return visit.status === 'refunded' ? 'money_back' : 'unknown';
 }

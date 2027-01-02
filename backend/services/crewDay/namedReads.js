@@ -86,7 +86,7 @@ const explainDay = named('explain_day', async (userId, id) => {
     state: { key: open ? page.standing.key : page.availability === 'open' ? 'closed' : page.availability, label: open || page.availability === 'open' ? page.standing.label : page.card.title },
     why: page.availability === 'open' ? page.standing.text : page.card.body || null,
     until: open ? until(page.confirmed ? page.booking_closes_at : page.decide_by || page.booking_closes_at, page.book_by_line) : null,
-    prices: page.price_options.map((o) => ({ label: typed(o.label), total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : `${m(o.price_cents)} with the street`,
+    prices: page.price_options.map((o) => ({ label: typed(o.label), total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : o.price_convention ? `About ${m(o.price_cents)} with tax` : `${m(o.price_cents)} with the street`,
       compare: o.compare ? { together_cents: o.compare.together_cents, by_itself_cents: o.compare.by_itself_cents, certain: o.compare.certain, text: o.compare.text } : null, by_itself: itself(o.by_itself) })),
     tax_included: page.tax_included, included: allTyped(page.included), excluded: allTyped(page.excluded), rain_date_text: page.rain_date?.date_text || null, by_itself: itself(page.by_itself),
     by_hand: [...live.map(visitWay), { label: 'Open this Crew Day', path: crew ? crewPath(day) : `/crew-day/${day.share_code}` }],

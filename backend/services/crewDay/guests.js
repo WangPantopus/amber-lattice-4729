@@ -250,4 +250,4 @@ async function keepReceipt(booking) {
   return !error && data?.ok === true;
 }
 
-module.exports = { guestMarks, photoSigns, tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, customerAfter, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };
+module.exports = { placeMark, guestMarks, photoSigns, tokenOf, idFor, stopsFor, tokenFor, pagePath, withNext, pastEveryLink, startNext, idIn, opens, closed, same, hashCode, emailFrom, contactFrom, checkStarts, sendCode, checkCode, customerFor, customerAfter, claim, keepReceipt, RESEND_SECONDS, CODE_TRIES, CODE_MINUTES, CODES_PER_REQUEST };

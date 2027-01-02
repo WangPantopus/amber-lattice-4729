@@ -123,6 +123,17 @@ async function runDeadlines({ now = new Date() } = {}) {
     await notices.replyLate(day, late).catch(() => {});
     return true;
   });
+  // Prices before tax whose sales tax nobody could look up (./taxAdded.js): asked again every five minutes where the lookup didn't answer, and over when their time is.
+  const untaxed = (q) => q.eq('status', 'price_pending').eq('line_items->0->>price_convention', 'tax_added');
+  await step('totals_again', await read(untaxed(homes()).gt('quote_expires_at', at).lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString())
+    .or('line_items->0->tax_state.is.null,line_items->0->tax_state->>code.in.(UNAVAILABLE,CHANGED)'), 'totals_again'), async (b, day) => {
+    const priced = await require('./taxAdded').price(day, b);
+    if (priced.status !== 'price_offered') return false;
+    await store.addEvent({ day, booking: priced, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: priced.quote_no, total_cents: priced.price_cents, tax_cents: priced.tax_cents, items: priced.line_items, scope: null, expires_at: priced.quote_expires_at, listed: true } });
+    await notices.priceReady(day, priced, { own: true }).catch(() => {});
+    return true;
+  });
+  await step('totals_over', await read(untaxed(homes()).lte('quote_expires_at', at), 'totals_over'), endFor('total_not_known', (q) => q.eq('status', 'price_pending').lte('quote_expires_at', at)));
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
   // Another day that a home asked for: nobody answered in time, and the visit stands.
   await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
@@ -229,7 +240,7 @@ async function runDeadlines({ now = new Date() } = {}) {
 
   // Homes still asking when booking closes.
   const asking = await read(homes().in('status', ['waitlisted', 'price_pending']), 'still_asking');
-  await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : 'price_not_ready')(b, day) : false));
+  await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : require('./taxAdded').waits(b) ? 'total_not_known' : 'price_not_ready')(b, day) : false));
 
   // Visits the crew never made: the household hears once the day is over, and the visit ends free if nobody moves it.
   const past = await read(homes().in('status', ['booked', 'on_the_way']).lte('service_date', DateTime.fromJSDate(now).toISODate()), 'missed');

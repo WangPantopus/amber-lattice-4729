@@ -150,7 +150,7 @@ async function propose(bookingId, userId, body = {}) {
     // Stopped work is never charged in full, unless the crew came back and finished it.
     if (caseOf(booking).stopped && caseOf(booking).return?.status !== 'reported' && total >= paysNow(booking)) throw invalid(`The work was stopped before it was finished, so offer less than ${rules.formatReceipt(paysNow(booking))}.`, 'total_cents');
     if (booking.status !== 'paid' && total > 0 && total < MIN_CARD_CENTS) throw invalid('A card can\'t be charged less than $0.50. Offer that or more, or nothing at all.', 'total_cents');
-    terms = { total_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), back_cents: paysNow(booking) - total };
+    terms = { total_cents: total, tax_cents: rules.taxInside(total, require('./taxAdded').rateOf(day, booking)), back_cents: paysNow(booking) - total };
   }
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: cover ? 'checking' : 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
   // A price for stopped work: from here on the visit counts as reported, and its case ends like any other.

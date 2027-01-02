@@ -499,7 +499,7 @@ async function gaveBack(booking, { invoice_id: id, taken_cents: cents }) {
 async function problemUpdate(day, booking, body) {
   await household(day, booking, { type: visit('problem_update'), title: 'Update from Pantopus support', body });
 }
-const ENDED_TITLES = { minimum_not_met: 'Your Crew Day isn\'t going ahead', quote_expired: 'Your price expired', price_not_ready: 'Your request closed', no_spot: 'No spot opened this time', card_not_fixed: 'Your spot was released', crew_declined: 'The crew can\'t take your home this time' };
+const ENDED_TITLES = { minimum_not_met: 'Your Crew Day isn\'t going ahead', quote_expired: 'Your price expired', price_not_ready: 'Your request closed', total_not_known: 'Your request closed', no_spot: 'No spot opened this time', card_not_fixed: 'Your spot was released', crew_declined: 'The crew can\'t take your home this time' };
 /** A home's visit or request ended, and not by its own household. */
 async function ended(day, booking, reason) {
   const body = reason === 'crew_declined' ? `${booking.cancel_reason ? `${again.theirs(booking.cancel_reason)} ` : ''}${again.owes(booking)}` : `${words.endedText(booking, again.theirs)} ${again.owes(booking)}`;

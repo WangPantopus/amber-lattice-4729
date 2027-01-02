@@ -99,6 +99,9 @@ function partsOf(booking) {
   return { price_convention: itemOf(booking) ? KIND : 'tax_inside', price_before_tax_cents: total === null ? null : total - (booking.tax_cents || 0), tax_cents: total === null ? null : booking.tax_cents || 0, total_cents: total };
 }
 
+/** The rate inside this home's total: its own address's, where its price is before tax, else the one its crew entered. */
+const rateOf = (day, booking) => itemOf(booking)?.tax_basis?.tax?.tax_rate_bp ?? day.tax_rate_bp;
+
 const AGAIN_MS = 20 * 1000;
 /**
  * Looks up a waiting home's tax and offers its exact total, or writes down why there is none. Answers the visit as it is then. Somebody else who did it meanwhile is right too, and
@@ -141,4 +144,4 @@ async function mustStillBe(day, booking) {
   return { quote_no: booking.quote_no, location_revision: said.location_revision, terms_ref: said.terms_ref, tax: said.terms };
 }
 
-module.exports = { lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, taxOn, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
+module.exports = { rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, taxOn, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };

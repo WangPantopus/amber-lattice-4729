@@ -580,6 +580,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const minutes = lengths.minutesFor(body.minutes, day, booking);
   const scope = text(body.scope, 500);
   if (!scope) throw invalid('Say what the price includes.', 'scope');
+  if (taxAdded.itemOf(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', 'This home\'s price is on your list, before tax. A private price isn\'t possible with it yet.');
   await lengths.mustFitNow(day, booking, minutes);
   const asked = (booking.line_items || []).filter((item) => item.kind !== 'quote' || item.asked);
   // Its price is for what was read. A word between the two meanwhile, or whether the address is shared, stays; another kind of work is priced anew.
@@ -950,6 +951,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
+  requestPhotos, priceAgain, afterPlaced, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

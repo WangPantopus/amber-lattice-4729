@@ -127,7 +127,7 @@ async function hasVisit(addressKey, service, exceptReservation = null) {
   return data.some((b) => !exceptReservation || String(b.reservation_id) !== String(exceptReservation));
 }
 
-const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents);
+const priceable = (offer) => (offer.price_options || []).filter((one) => !one.needs_look && one.price_cents && !require('./taxAdded').isAdded(one));
 /** The prices this home's own answers don't speak against. */
 const forHome = (offer, home, service) => priceable(offer).filter((option) => !fits.against(home.fit, option, service));
 /** A date the crew may offer when it rains. The home chooses it then, or cancels free. */
@@ -152,6 +152,7 @@ function whyNot({ offer, asked }, home, { facts, paid, places, kept = new Set() 
   const taken = pilot.within(paid, 'household', { ...offers().dayOf(offer, asked), status: 'draft' });
   if (!taken.open && !pilot.onlyDuty({ ...offers().dayOf(offer, asked), status: 'draft' })) return taken.text;
   if (!facts.get(String(offer.business_user_id))?.payouts_enabled) return pool.CLOSED_TEXT;
+  if (require('./taxAdded').has(offer.price_options)) return 'You can reserve once this day is open. Then you see your exact total, with the sales tax of your address.';
   if (!forHome(offer, home, asked.service).length) return 'The crew prices your home first.';
   if (!offers().fitsNow(offer, asked.timezone)) return 'It is too late for this day: homes and the crew need time to answer.';
   return null;

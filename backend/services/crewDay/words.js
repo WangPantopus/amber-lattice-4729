@@ -101,6 +101,7 @@ const ENDED_WORDS = {
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
   walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
+  total_not_known: 'We couldn\'t confirm the sales tax for this visit in time. Nothing was charged.',
   no_spot: 'Booking closed before a spot opened.',
   card_not_fixed: 'No card was held for your visit in time, so your spot was released.',
   minimum_not_met: 'Not enough homes joined in time, so the day isn\'t going ahead.',
@@ -135,10 +136,13 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
         closing ? 'You can keep talking here.' : 'You haven\'t asked for a price or reserved a spot. Check your price whenever you like.', 'crew');
     case 'waitlisted':
       return state('waitlisted', 'neutral', 'You\'re on the waitlist', 'Every spot is taken right now. If one opens, we\'ll email you your price. No card needed.', null);
-    case 'price_pending':
+    case 'price_pending': {
+      const why = require('./taxAdded').stateOf(b);
+      if (why) return state('price_pending', 'info', why.title, why.body, ['edit_details', 'price_again'].includes(why.action) ? 'you' : null);
       return b.reply_late_at
         ? state('reply_late', 'warn', `${crewName} is late with your price`, 'You can keep waiting, ask about another day, or close your request. You haven\'t reserved a spot and no card was used.', 'crew')
         : state('price_pending', 'info', 'Price requested', 'You haven\'t reserved a spot or added a card.', 'crew', b.reply_due_at, `${crewName} answers by`);
+    }
     case 'price_offered':
       if (closing) return state('price_ready', 'neutral', `Your price was ${m(b.price_cents)}. Not reserved.`, 'This day isn\'t taking more homes. You pay nothing.', null);
       if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
@@ -320,6 +324,8 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (b.status === 'question' && taking) out.push(act('check_price', 'Check my price', 'primary'));
   if (b.status === 'waitlisted') out.push(act('leave', 'Leave the waitlist', 'quiet'));
   if (b.status === 'price_pending') {
+    const why = require('./taxAdded').stateOf(b);
+    if (why?.action === 'price_again') out.push(act('price_again', 'Try again', 'primary'));
     out.push(...(taking ? [act('edit_details', 'Change my details')] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
   }
   if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
@@ -366,7 +372,8 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
     case 'waitlisted': return state('waitlist', 'Waitlist', 'neutral', 'Gets a price if a spot opens.');
-    case 'price_pending': return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
+    case 'price_pending': if (require('./taxAdded').waits(b)) return state('waiting', 'Waiting for its total', 'info', 'We can\'t confirm the sales tax at its address yet. You don\'t have to do anything.');
+      return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
     case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : isOwnQuote(b) ? 'Quote sent' : 'Has its price', needsReply ? 'warn' : 'info', `${money ? `${m(b.price_cents)}, good` : 'Good'} until ${at(b.quote_expires_at)}`, b.quote_expires_at);
     case 'new_dates':
       if (!b.proposal?.dates?.length) return state('needs_reply', 'Needs another day', 'warn', `Offer it another day by ${at(b.proposal?.deadline_at)}, or it ends free.`, b.proposal?.deadline_at);
@@ -419,8 +426,10 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
 function crewActions(b, day, { canEdit, today }) {
   const out = [];
   const edit = (...list) => { if (canEdit) out.push(...list); };
-  if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
-  if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
+  const added = require('./taxAdded').itemOf(b);
+  if (added && ['price_pending', 'price_offered'].includes(b.status)) edit(act('decline', 'Can\'t take this home', 'quiet'));
+  else if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
+  else if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
   if (['question', 'waitlisted'].includes(b.status)) edit(act('decline', b.status === 'question' ? 'Close this question' : 'Can\'t take this home', 'quiet'));
   if (rules.ON_ROUTE.includes(b.status)) {
     if (rules.stopped(b)) {

@@ -29,7 +29,7 @@ function worksRoute(day, userId, canEdit) {
 }
 
 /** The crew sets this home's price itself, so its address can help. A listed price needs no look at the home. */
-const pricedByCrew = (booking) => booking.status === 'price_pending' || (booking.status === 'price_offered' && words.isOwnQuote(booking));
+const pricedByCrew = (booking) => (booking.status === 'price_pending' && !require('./taxAdded').waits(booking)) || (booking.status === 'price_offered' && words.isOwnQuote(booking));
 const shared = (booking) => pricedByCrew(booking) && booking.proposal?.share_address === true;
 
 /** Reserved, on a day that is going ahead, still on the route and still to be done. */
