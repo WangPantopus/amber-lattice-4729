@@ -10,18 +10,31 @@ const rules = require('./rules');
 const store = require('./store');
 const { count } = require('./words');
 
+/** Of homes whose bank hasn't answered about a change of cards, and of those whose hold somebody at Pantopus looks into: what the crew may know, and until when their places wait. */
+function waitingText(waiting, day) {
+  if (!waiting.length) return null;
+  const { bankTook } = require('./again');
+  const silent = waiting.filter((b) => !bankTook(b));
+  const looked = waiting.length - silent.length;
+  const last = silent.map((b) => rules.bankUntil(b, day)).sort().pop();
+  return [silent.length ? `${silent.length === 1 ? 'One home waits for its bank. It joins if its card holds' : `${silent.length} homes wait for their banks. Each joins if its card holds`} by ${rules.formatDeadline(last, day.timezone)}.` : null,
+    looked ? `Pantopus is looking into the card ${looked === 1 ? 'of one home' : `of ${looked} homes`}.` : null].filter(Boolean).join(' ');
+}
 /** The homes a crew can count on, and those whose card was refused or is being changed: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
 function sureHomes(day, rows, { noCount = false } = {}) {
   const homes = rows.filter((b) => !rules.asking(b) && rules.sure(b)).length;
-  const refused = rows.filter(rules.notHeld);
+  // Those whose bank owes an answer can do nothing themselves, and no time of their own runs (rules.bankUntil).
+  const waiting = rows.filter(rules.waitsForBank);
+  const refused = rows.filter((b) => rules.notHeld(b) && !rules.waitsForBank(b));
   const times = [...new Set(refused.map((b) => b.hold_fix_by).filter(Boolean))].sort();
   // Each has its own time once a day goes ahead; before that there is one for everybody.
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
   const one = refused.length === 1;
-  const fixing = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
+  const mends = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
+  const fixing = [mends, waitingText(waiting, day)].filter(Boolean).join(' ') || null;
   const next = noCount && fixing ? "You can't confirm early here while a card needs attention." : homes ? "Look again, then confirm if it's still right for you." : null;
   const text = [homes ? `${count(homes, 'home is', 'homes are')} sure now.` : 'No home is sure right now.', fixing, next].filter(Boolean).join(' ');
-  return { homes, fixing: refused.length, fixing_text: fixing, text };
+  return { homes, fixing: refused.length + waiting.length, fixing_text: fixing, text };
 }
 /** What the crew's button to go ahead early says, its sheet, and what goes back with the tap (`homes`). Null when no home is sure. */
 function confirmWith(day, rows) {

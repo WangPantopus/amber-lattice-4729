@@ -95,7 +95,7 @@ function visit(booking, day) {
   else if (booking.hold_state === 'failed') out.push([again.LOST, again.CONFIRM].includes(booking.hold_failure) ? step('hold', booking.hold_failure === again.CONFIRM ? 'Confirm your new card' : 'Confirm your card again', booking.hold_fix_by ? `By ${at(booking.hold_fix_by)}. Nothing was charged.` : 'Nothing was charged.', 'failed')
     : step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
   else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${m(rules.basePart(booking).price_cents)}.`, rules.holdsCards(day) && !moving && !unsure ? 'now' : 'next'));
-  if (undecided) out.push(step('decide', 'Enough homes', `Decided ${at(day.decide_by)}, by cards that hold`, booking.hold_state === 'placed' ? 'now' : 'next'));
+  if (undecided) out.push(step('decide', 'Enough homes', `Decided ${at(day.decide_by)}, by cards that hold`, stands ? 'now' : 'next'));
 
   const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);

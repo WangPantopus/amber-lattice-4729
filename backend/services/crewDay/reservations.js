@@ -596,7 +596,7 @@ async function mineView(mine, { facts }) {
     const booked = visit || assigned || { price_cents: 0 };
     const { unsure } = require('./steps');
     const sure = !on || Boolean(on.confirmed_at);
-    const tone = visit?.hold_state === 'failed' ? 'warn' : visit && sure && !visit.proposal?.letting_go?.lost ? 'good' : 'info';
+    const tone = visit && rules.waitsForBank(visit) ? 'info' : visit?.hold_state === 'failed' ? 'warn' : visit && sure && !visit.proposal?.letting_go?.lost ? 'good' : 'info';
     return { ...whole, tone, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
       text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit. You don't have to do anything.`}`, booking_id: visit?.id || null };
   }

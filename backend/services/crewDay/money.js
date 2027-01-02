@@ -390,8 +390,8 @@ function swapped(booking, day) {
   const needed = DateTime.fromISO(fixBy(booking, day));
   return (day.confirmed_at ? DateTime.min(needed, last) : needed).toUTC().toISO();
 }
-/** After a silence of its bank the home hears of a refusal, or has to confirm its card, like any other: with the time by which a card is needed, and never with one that passed while it waited. */
-const afterSilence = (booking, day, kept) => DateTime.max(...[kept, fixBy(booking, day)].filter(Boolean).map((iso) => DateTime.fromISO(iso))).toUTC().toISO();
+/** After a silence of its bank the home hears of a refusal, or has to confirm its card, like any other: with the time by which a card is needed, and with an hour at least: a day's own time can pass while its decision waits for this very home. */
+const afterSilence = (booking, day, kept) => DateTime.max(DateTime.now().plus({ hours: 1 }), ...[kept, fixBy(booking, day)].filter(Boolean).map((iso) => DateTime.fromISO(iso))).toUTC().toISO();
 /** With the write that ends a hold for another card: the time it keeps its place, that it has been given, and since when its bank is waited for. */
 const swapMark = (booking, until) => ({ swap_at: nowIso(), swap: { ...booking.proposal?.swap, [booking.service_date]: rules.swapTime(booking) || until } });
 
@@ -467,13 +467,15 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
       hold_fix_by: booking.hold_fix_by && (booking.hold_state === 'failed' || (yes && rules.betweenCards(booking))) ? booking.hold_fix_by : afterSilence(booking, day, rules.betweenCards(booking) ? booking.hold_fix_by : null), invoice_id: null };
     const failed = await patch(booking.id, fields, (q) => own(booking)(q.in('status', rules.ON_ROUTE)));
     // Refused: somebody else has this visit now, and what stood before is theirs to end.
-    if (failed && before) await letGoBefore(failed, before);
+    const since = failed && before ? await letGoBefore(failed, before) : failed;
+    // Its bank is still asked about what stood before: no other card can be given yet, so its home hears once that is settled (finishLost).
+    const waits = Boolean(since) && rules.waitsForBank(since);
     if (failed && booking.hold_state !== 'failed' && !first) {
       await store.addEvent({ day, booking: failed, actorRole: 'system', kind: 'hold_failed', data: { fix_by: failed.hold_fix_by }, visibleTo: 'both' });
       // Its earlier hold is gone as well, so this is told even to whoever has just read it on the page. Not while its bank only waits for the home.
-      if (!quiet || (rules.betweenCards(booking) && asked.failure !== 'authentication_required')) await notices.holdFailed(day, failed).catch(() => {});
+      if (!waits && (!quiet || (rules.betweenCards(booking) && asked.failure !== 'authentication_required'))) await notices.holdFailed(day, failed).catch(() => {});
       // A card its home is giving right now, and whose bank only wants the home's approval, was refused by nobody: that is no news for the crew.
-      if (!quiet || asked.failure !== 'authentication_required') await notices.homeNeedsCard(day, failed).catch(() => {});
+      if (!quiet || asked.failure !== 'authentication_required') await notices.homeNeedsCard(day, since).catch(() => {});
     }
     return (before ? null : failed) || readBooking(booking.id);
   }
@@ -530,10 +532,10 @@ async function cameTooLate(booking, invoice) {
 async function letGoBefore(booking, invoiceId) {
   const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice').select('id, status, total_cents').eq('id', invoiceId).maybeSingle();
   if (error) throw store.unavailable('hold_before', error);
-  if (!invoice || ['void', 'paid'].includes(invoice.status)) return;
+  if (!invoice || ['void', 'paid'].includes(invoice.status)) return booking;
   const kept = await remember(booking.id, [invoice]);
   // It can't be written now: it counts by its own payment, and the clock lets it go (releaseStrays).
-  if (kept) await finishLost(kept);
+  return kept ? (await finishLost(kept, { told: true }))?.booking || kept : booking;
 }
 
 /**
@@ -708,16 +710,17 @@ async function withoutEnded(booking, ended) {
  * A visit that let a lost hold go (`letGo`) because it was cancelled or gets another date: only its bank still has to say that nothing stands or was taken.
  * { booking, gone }, or null when the visit changed meanwhile.
  */
-async function finishLost(booking, { quiet = false } = {}) {
+async function finishLost(booking, { quiet = false, told = false } = {}) {
   // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   const { gone, ended, open } = await allEnded(booking);
   if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
-  // The day was decided while its bank was silent (notCounted): now there is something to confirm, with the time by which a card is needed.
-  const confirms = Boolean(other) && rules.cardRefused(booking) && booking.hold_failure === again.CONFIRM;
-  const day = confirms ? await store.getDay(booking.crew_day_id) : null;
-  const free = await patch(booking.id, { ...(other || {}), ...(confirms ? { hold_fix_by: afterSilence(booking, day, booking.hold_fix_by) } : {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
-  if (!quiet && free && confirms) await notices.holdFailed(day, free).catch(() => {});
+  // While its bank was silent this home could give no card. Now it can, and it hears so, with a time of its own: to confirm the card it gave meanwhile, or to give one in place of the card that
+  // was refused. `told`: it hears of the refusal at this very moment, and its time has just been set.
+  const needs = !told && rules.cardRefused(booking) && !booking.started_at && !booking.missed_at && !rules.asking(booking);
+  const day = needs ? await store.getDay(booking.crew_day_id) : null;
+  const free = await patch(booking.id, { ...(other || {}), ...(needs ? { hold_fix_by: afterSilence(booking, day, booking.hold_fix_by), ...(other ? { hold_failure: again.CONFIRM } : {}) } : {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
+  if (!quiet && free && needs) await notices.holdFailed(day, free).catch(() => {});
   return free && { booking: free, gone };
 }
 /**
