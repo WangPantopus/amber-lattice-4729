@@ -62,6 +62,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageQuoteJob
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.QuoteJobBlock
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.LinkNewTimeBlock
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -132,8 +133,6 @@ fun RescheduleCancelPolicyScreen(
                             modifier = Modifier.weight(1f),
                             onReschedule = viewModel::openReschedule,
                             onCancel = viewModel::openCancel,
-                            onAccept = viewModel::acceptProposed,
-                            onDecline = viewModel::declineProposed,
                             onKeep = onBack,
                             onMessage = onMessage,
                             onPay = rememberOpenBill(onNavigate),
@@ -147,6 +146,7 @@ fun RescheduleCancelPolicyScreen(
                                 )
                             },
                             quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
+                            newTime = { LinkNewTimeBlock(viewModel.newTime) },
                         )
                     else -> Unit
                 }
@@ -205,8 +205,6 @@ fun ManageContent(
     mode: ManagePolicyMode,
     onReschedule: () -> Unit,
     onCancel: () -> Unit,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
     onKeep: () -> Unit,
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") onAddToCalendar: () -> Unit = {},
@@ -216,9 +214,11 @@ fun ManageContent(
     finishPaying: @Composable (payNowText: String) -> Unit = {},
     /** A dropped quote visit's job: its line, and Cancel job while it's there. */
     quoteJob: @Composable (ManageQuoteJob) -> Unit = {},
+    /** Another time the business suggested, and what became of the answer. */
+    newTime: @Composable () -> Unit = {},
 ) {
     // Within-policy (baseline) shows the Manage rows inline with no dock; every
-    // blocked / proposed mode pins its CTAs in a fixed bottom dock (spec Dock).
+    // blocked mode pins its CTAs in a fixed bottom dock (spec Dock).
     // One that's over or under way has only Message, so a person's or a home's has none.
     val onlyMessage = mode == ManagePolicyMode.Over || mode == ManagePolicyMode.TooLate
     val showDock = mode != ManagePolicyMode.FreeToChange && (!onlyMessage || view.business != null)
@@ -227,6 +227,7 @@ fun ManageContent(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
+            newTime()
             SchedulingStatusPill(status = view.status)
             BookingSummaryCard(
                 eventName = view.eventName,
@@ -293,8 +294,6 @@ fun ManageContent(
             ManageDock(
                 mode = mode,
                 view = view,
-                onAccept = onAccept,
-                onDecline = onDecline,
                 onKeep = onKeep,
                 onMessage = onMessage,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -303,13 +302,11 @@ fun ManageContent(
     }
 }
 
-/** The fixed bottom dock the policy-blocked / proposed states pin their CTAs to (spec Dock). */
+/** The fixed bottom dock the policy-blocked states pin their CTAs to (spec Dock). */
 @Composable
 private fun ManageDock(
     mode: ManagePolicyMode,
     view: ManageView,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
     onKeep: () -> Unit,
     onMessage: (BookedBusiness) -> Unit,
     modifier: Modifier = Modifier,
@@ -324,11 +321,6 @@ private fun ManageDock(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         when (mode) {
-            ManagePolicyMode.ProposedReschedule -> {
-                PrimaryButton(title = "Accept new time", onClick = onAccept)
-                GhostButton(title = "Keep my current time", onClick = onDecline)
-                view.business?.let { MessageButton(it, view.pillar, onMessage) }
-            }
             ManagePolicyMode.Over, ManagePolicyMode.TooLate -> view.business?.let { MessageButton(it, view.pillar, onMessage) }
             ManagePolicyMode.NotOnline -> {
                 view.business?.let { PrimaryButton(title = "Message ${it.name}", onClick = { onMessage(it) }) }
@@ -499,14 +491,6 @@ private fun policyNote(
                 "This booking can't be changed online",
                 "Your host handles reschedules and cancellations directly.",
                 "Message your host and they'll sort out any change with you.",
-            )
-        ManagePolicyMode.ProposedReschedule ->
-            PolicyNote(
-                EdgeTone.Info,
-                PantopusIcon.CalendarClock,
-                "Your host proposed a new time",
-                view.proposedWhenLabel ?: view.whenLabel,
-                "Accept to confirm, or keep your current time.",
             )
     }
 }

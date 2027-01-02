@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.scheduling.AvailableSlotsResponse
+import app.pantopus.android.data.api.models.scheduling.BookingNewTimeAnswer
 import app.pantopus.android.data.api.models.scheduling.BookingPaymentConfirmedDto
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.OneOffBookingView
@@ -10,6 +11,7 @@ import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResp
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicCancelRequest
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.models.scheduling.PublicNewTimeResponse
 import app.pantopus.android.data.api.models.scheduling.PublicPollVoteRequest
 import app.pantopus.android.data.api.models.scheduling.PublicRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
@@ -135,17 +137,12 @@ interface SchedulingPublicApi {
         @Path("token") token: String,
     ): SchedulingOkResponse
 
-    /** `POST /api/public/booking/:token/accept-reschedule`. */
-    @POST("api/public/booking/{token}/accept-reschedule")
-    suspend fun acceptReschedule(
+    /** `POST /api/public/booking/:token/new-time` — yes or no to the time the business suggested. */
+    @POST("api/public/booking/{token}/new-time")
+    suspend fun answerNewTime(
         @Path("token") token: String,
-    ): PublicBookingMutationResponse
-
-    /** `POST /api/public/booking/:token/decline-reschedule`. */
-    @POST("api/public/booking/{token}/decline-reschedule")
-    suspend fun declineReschedule(
-        @Path("token") token: String,
-    ): PublicBookingMutationResponse
+        @Body body: BookingNewTimeAnswer,
+    ): PublicNewTimeResponse
 
     /** `GET /api/public/poll/:id`. */
     @GET("api/public/poll/{id}")

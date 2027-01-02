@@ -171,7 +171,18 @@ data class ManageBookingDetail(
     @Json(name = "previous_start_at") val previousStartAt: String? = null,
     @Json(name = "cancel_reason") val cancelReason: String? = null,
     @Json(name = "policy_snapshot") val policySnapshot: Map<String, Any?>? = null,
-)
+    /** Another time the business suggested, to answer here (contract 14, section 9); null: none, or it's switched off. */
+    @Json(name = "new_time") val newTime: BookingNewTimeDto? = null,
+) {
+    /** As the answer to a suggested time says it stands now. */
+    fun answered(now: ManageBookingDetail): ManageBookingDetail =
+        copy(
+            status = now.status ?: status,
+            startAt = now.startAt ?: startAt,
+            endAt = now.endAt ?: endAt,
+            newTime = now.newTime,
+        )
+}
 
 /** What the invitee can do, computed from policy + deadlines. */
 @JsonClass(generateAdapter = true)
@@ -247,10 +258,16 @@ data class QuoteJobDto(
     @Json(name = "cancel_text") val cancelText: String? = null,
 )
 
-/** `POST /api/public/booking/:token/{reschedule,cancel,accept,decline}` — `{ booking: … }`. */
+/** `POST /api/public/booking/:token/{reschedule,cancel}` — `{ booking: … }`. */
 @JsonClass(generateAdapter = true)
 data class PublicBookingMutationResponse(
     val booking: PublicBookingRef,
+)
+
+/** `POST /api/public/booking/:token/new-time`: the booking as it stands after the answer. */
+@JsonClass(generateAdapter = true)
+data class PublicNewTimeResponse(
+    val booking: ManageBookingDetail,
 )
 
 // ─── Request bodies ────────────────────────────────────────────────────────

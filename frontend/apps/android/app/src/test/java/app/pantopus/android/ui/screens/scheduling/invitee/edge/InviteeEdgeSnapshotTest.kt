@@ -66,7 +66,6 @@ class InviteeEdgeSnapshotTest {
         endUtc = "2026-06-17T17:00:00Z",
         location = null,
         timezone = "America/Los_Angeles",
-        proposedWhenLabel = null,
         // Named so that the pictures stay as they are: "Message host".
         business = BookedBusiness(id = "b1", name = "host"),
     )
@@ -133,8 +132,6 @@ class InviteeEdgeSnapshotTest {
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},
-                    onAccept = {},
-                    onDecline = {},
                     onKeep = {},
                 )
             }
@@ -150,8 +147,6 @@ class InviteeEdgeSnapshotTest {
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},
-                    onAccept = {},
-                    onDecline = {},
                     onKeep = {},
                 )
             }
@@ -171,8 +166,6 @@ class InviteeEdgeSnapshotTest {
                     onReschedule = {},
                     onCancel = {},
                     onAddToCalendar = {},
-                    onAccept = {},
-                    onDecline = {},
                     onKeep = {},
                 )
             }
