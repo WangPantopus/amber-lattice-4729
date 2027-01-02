@@ -111,7 +111,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     }
 
     try {
-      if (await blockService.isBlocked(gig.user_id, helperId)) {
+      // Taken already, it stays theirs across a block with an owner of the business that posted it.
+      if (await (replay ? blockService.isBlocked : blockService.isBlockedWithBusiness)(helperId, gig.user_id)) {
         return res.status(403).json({ code: 'blocked', error: 'You cannot accept this task' });
       }
     } catch {

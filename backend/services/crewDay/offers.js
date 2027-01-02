@@ -18,6 +18,7 @@
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const blockService = require('../blockService');
 const calendars = require('./calendars');
 const teams = require('./teams');
 const logger = require('../../utils/logger');
@@ -480,6 +481,7 @@ async function choose(offerId, userId) {
   const { offer, request, starter, reached } = await forHome(offerId, userId);
   if (pool.isPooled(request)) throw refuse('EACH_DECIDES', pool.EACH_TEXT);
   if (standing(offer) === 'chosen' && String(offer.chosen_by) === String(userId)) return offer.request_id;
+  if (await blockService.isBlockedWithBusiness(userId, offer.business_user_id)) throw notFound();
   if (request.status !== 'requested') throw refuse('REQUEST_CLOSED', 'A day is already open for this street.');
   if (!reached) throw refuse('NOT_YOUR_HOME', 'This offer doesn\'t reach your home, or isn\'t in a month you asked for.');
   if (standing(offer) !== 'pending') throw refuse('OFFER_ENDED', 'This offer has ended. You can ask the crew if it is still free.');
@@ -497,7 +499,7 @@ async function choose(offerId, userId) {
   const chosen = await move(offer, ['pending'], { status: 'chosen', chosen_by: userId, chosen_at: nowIso(), confirm_by: (waits ? lastMoment(offer, request.timezone) : by).toUTC().toISO() }, (q) => q.gt('expires_at', nowIso()));
   if (!chosen) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   // A block in this very moment: nobody has heard of the choice yet, so it is as if it never was.
-  if (await streetBlocks.across(userId, offer.business_user_id)) {
+  if (await streetBlocks.across(userId, offer.business_user_id) || await blockService.isBlockedWithBusiness(userId, offer.business_user_id)) {
     await move(chosen, ['chosen'], streetBlocks.unchosen(chosen));
     throw notFound();
   }

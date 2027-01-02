@@ -2476,7 +2476,7 @@ async function checkWaitlistOpening(req, res, next) {
   if (pageError) throw pageError;
   if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
   try {
-    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
+    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id, { starting: true });
     if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
       return unavailable();
     }

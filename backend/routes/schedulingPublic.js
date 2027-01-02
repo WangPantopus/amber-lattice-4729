@@ -600,11 +600,21 @@ function checkBookingSession(req, eventType) {
   }
 }
 
+/** They may book this, or already have (a repeat is answered with the booking it made, and bookOnce asks again before a new one). */
+async function assertMayBookThis(req, eventType, host = null) {
+  try {
+    await bookingService.assertMayBook(eventType, req.user, host?.userId, req.body.credit_id);
+  } catch (err) {
+    const startMs = Date.parse(req.body.start_at);
+    if (err.code !== 'UNABLE_TO_BOOK' || !Number.isFinite(startMs) || !(await bookingService.openBookingAt(eventType, startMs, req.user))) throw err;
+  }
+}
+
 // The review cannot grant permission or hold a slot. Recheck it before a
 // checkout retry, a coupon, or the claim on a single-use invitation.
 async function assertBookingReview(req, eventType) {
   checkBookingSession(req, eventType);
-  await bookingService.assertMayBook(eventType, req.user);
+  await assertMayBookThis(req, eventType);
   const reviewed = req.body.terms_revision;
   if (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision) {
     throw new bookingService.BookingError(
@@ -655,7 +665,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   try {
     await assertBookingReview(req, eventType);
     host = await chosenHost(eventType, req.body.requested_host_id);
-    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
+    if (host) await assertMayBookThis(req, eventType, host);
     guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     // A link that is used up may have been used by this very person, whose answer was lost.
@@ -753,7 +763,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     const address = addressOr422(eventType, req, res);
     if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
-    if (host) await bookingService.assertMayBook(eventType, req.user, host.userId);
+    if (host) await assertMayBookThis(req, eventType, host);
     const guest = await guestOf(eventType, req);
     await readCouponCode(eventType, req);
     const args = {
