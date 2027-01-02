@@ -466,7 +466,7 @@ const outcomeText = (b, note) => {
 function cardChange(b) {
   if (require('./debits').pausesCard(b)) return 'Your card stays on file while your bank payment waits.';
   const total = rules.formatMoney(rules.basePart(b).price_cents);
-  if (b.status === 'payment_failed') return `${rules.formatMoney(rules.dueCents(b))}, charged now for finished work.`;
+  if (b.status === 'payment_failed') return `${rules.formatMoney(again.dueFor(b, b.price_cents))}, charged now for finished work.`;
   return b.hold_state === 'placed' || b.hold_state === 'failed' ? `${total}, held now, charged after the work.`
     : `${total}. The card is saved now, held a day or two before the visit and charged after the work.`;
 }

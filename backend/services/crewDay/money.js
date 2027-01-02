@@ -1355,7 +1355,9 @@ async function charge(row, { reason = 'due', quiet = false, card = null, once = 
     if (again.dueNow(now).state !== 'back') now = await settled(now);
     if (!['done', 'payment_failed'].includes(now?.status)) return now;
     if (once && !mustLetGo(now)) return charge(now, { reason, quiet, card, once: false });
-    return stuck(day, now, again.dueNow(now).state === 'back' ? 'what was paid for extra work is still on its way back' : 'more is held than is due');
+    // Its claim was given up above and may be somebody else's by now, so nothing is written here.
+    await tellStuck(day, now, again.dueNow(now).state === 'back' ? 'what was paid for extra work is still on its way back' : 'more is held than is due');
+    return now;
   }
   if (again.dueNow(booking).state === 'nothing') return paidByExtras(day, booking);
   // `card` came with this charge and isn't the visit's yet: while an earlier payment is looked at no card is asked. The new one takes its place first (newCard), or its home is asked again.
@@ -1468,8 +1470,9 @@ const waitWritten = (booking, day) => require('./payouts').writeWait(booking, da
 const QUIET_TRIES = 3;
 
 /** Not the card's fault: tried again later, and Pantopus is told once it keeps failing. */
+const tellStuck = (day, booking, why) => (again.triesSince(booking) === QUIET_TRIES ? notices.chargeStuck(day, booking, why).catch(() => {}) : null);
 async function stuck(day, booking, why) {
-  if (again.triesSince(booking) === QUIET_TRIES) await notices.chargeStuck(day, booking, why).catch(() => {});
+  await tellStuck(day, booking, why);
   return patch(booking.id, { charge_claimed_at: null });
 }
 
