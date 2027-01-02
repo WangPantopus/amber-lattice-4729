@@ -115,6 +115,15 @@ fun RescheduleReassignSheet(
                     MemberRail(state = state, accent = accent, onSelectMember = onSelectMember)
                     Spacer(Modifier.height(Spacing.s3))
                 }
+                state.classStays?.let {
+                    Text(
+                        text = it,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.padding(bottom = Spacing.s3).testTag("rescheduleClassStays"),
+                    )
+                }
                 TzChip(tz = state.tz)
                 Spacer(Modifier.height(Spacing.s3))
                 if (state.openSlots.isEmpty()) {

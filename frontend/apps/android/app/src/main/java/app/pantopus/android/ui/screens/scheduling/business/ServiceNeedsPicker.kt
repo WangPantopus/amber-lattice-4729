@@ -106,7 +106,7 @@ private fun NeedRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                NeedsNote("How many each visit needs", Modifier.weight(1f))
+                NeedsNote("How many each ${if (choice.isClass) "class" else "visit"} needs", Modifier.weight(1f))
                 CommerceStepper(
                     quantity = count,
                     name = thing.name,

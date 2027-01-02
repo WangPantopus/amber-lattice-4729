@@ -205,6 +205,7 @@ fun BookingDetailScreen(
                         offered = d.reassignTo,
                         assigned = d.assignedOption,
                         reviewed = d.reviewed,
+                        classId = d.classId,
                     )
                 },
                 onReassign = { d ->
@@ -296,6 +297,7 @@ fun BookingDetailScreen(
                             offered = data.reassignTo,
                             assigned = data.assignedOption,
                             reviewed = data.reviewed,
+                            classId = data.classId,
                         )
                     },
                 )

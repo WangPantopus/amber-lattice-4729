@@ -109,6 +109,8 @@ data class BookingDetailData(
     val reviewed: ReviewedBooking? = null,
     /** A business's booking that is over, for someone who runs its bookings: the same person, another time. */
     val canBookAgain: Boolean = false,
+    /** Its service, when several people share one start. */
+    val classId: String? = null,
 ) {
     /** It was done, missed or cancelled, and this person isn't only a guest of it. */
     val isOver: Boolean
@@ -256,6 +258,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canMarkNoShow = participant == null && actions?.noShow == true,
         canMarkDone = mayMarkDone(),
         hasSeats = hasSeats(),
+        classId = booking.eventTypeId.takeIf { hasSeats() },
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },

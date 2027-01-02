@@ -71,7 +71,7 @@ data class ServiceBookingUi(
     val ways: ServiceWaysDraft? = null,
 ) {
     /** What it needs of the business's rooms and equipment; null from a server that doesn't know them. */
-    val needs: NeedsChoice? get() = saved?.needs?.let { NeedsChoice(it, changedNeeds) }
+    val needs: NeedsChoice? get() = saved?.let { now -> now.needs?.let { NeedsChoice(it, changedNeeds, now.isClass) } }
 
     /** Nothing about booking it differs from what is saved. */
     val bookingUntouched: Boolean
