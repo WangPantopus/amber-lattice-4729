@@ -46,7 +46,7 @@ const decideBy = pilot.decidedAt;
 const standing = (one) => Boolean(one?.accepted_at) && !one.withdrawn_at;
 
 /** What belongs to the date and not to one of the two. */
-const ofDate = (duty) => Object.fromEntries(['wanted_at', 'backup', 'decided_at', 'lost_at', 'missed', 'off_at', 'off_by', 'off_note'].filter((key) => duty?.[key]).map((key) => [key, duty[key]]));
+const ofDate = (duty) => Object.fromEntries(['wanted_at', 'short_at', 'backup', 'decided_at', 'lost_at', 'missed', 'off_at', 'off_by', 'off_note'].filter((key) => duty?.[key]).map((key) => [key, duty[key]]));
 const slot = (duty, role) => (role === 'backup' ? duty?.backup || null : duty?.user_id ? duty : null);
 const put = (duty, role, one) => (role === 'backup' ? { ...(duty || {}), backup: one } : { ...ofDate(duty), ...one });
 const other = (role) => (role === 'backup' ? 'primary' : 'backup');
@@ -72,11 +72,17 @@ async function write(dayId, date, change) {
 const event = (day, userId, role, kind, data) => store.addEvent({ day, actorUserId: userId, actorRole: role, kind, data, visibleTo: 'operator' });
 const notices = () => require('./notices');
 
-/** Staff hear once that this date is wanted. `day`: a day, or a street's request with an offer for that date. */
+/**
+ * Staff hear once that this date is wanted, and once more where both had accepted and that became too short (./pilot.js, dutyUntil). `day`: a day, or a street's request with an
+ * offer for that date.
+ */
 async function want(day, date) {
   if (!pilot.needsDuty(date, day) || pilot.dutyStands(day, date)) return day;
-  const { day: now, changed } = await write(day.id, date, (duty) => (duty ? null : { wanted_at: nowIso() }));
-  if (changed) {
+  const { day: now, changed } = await write(day.id, date, (duty) => (!duty ? { wanted_at: nowIso() } : both(duty) && !duty.short_at && !duty.off_at ? { ...duty, short_at: nowIso() } : null));
+  if (changed && dutyOf(now, date).short_at) {
+    await event(now, null, 'system', 'duty_short', { date });
+    await notices().dutyShort(now, date, pilot.dutyUntil(date, now).toUTC().toISO()).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
+  } else if (changed) {
     await event(now, null, 'system', 'duty_wanted', { date });
     await notices().dutyWanted(now, date, pilot.dutyUntil(date, now).toUTC().toISO()).catch((err) => logger.warn('crewDay.duty_untold', { crewDayId: day.id, error: err.message }));
   }
@@ -133,10 +139,10 @@ async function act(dayId, userId, body = {}) {
   let role = 'primary';
   if (body.action === 'accept') {
     let stood = false;
-    const { day: saved, changed } = await write(day.id, date, (duty) => {
+    const { day: saved, changed } = await write(day.id, date, (duty, now) => {
       notOver(duty);
       role = roleIn(duty);
-      stood = both(duty);
+      stood = pilot.dutyStands(now, date);
       const one = slot(duty, role);
       if (isNext(duty, role)) return put(duty, role, { ...one.next, accepted_at: nowIso() });
       mine(one);
@@ -145,7 +151,7 @@ async function act(dayId, userId, body = {}) {
     });
     if (changed) {
       await event(saved, userId, 'operator', 'duty_accepted', { date, role, until: slot(dutyOf(saved, date), role).until });
-      if (!stood && both(dutyOf(saved, date))) {
+      if (!stood && pilot.dutyStands(saved, date)) {
         await retime(saved, date);
         if (saved.kind !== 'request') await notices().dutyStands(saved, date).catch(() => {});
       }

@@ -40,8 +40,9 @@ const isOpen = (booking) => booking.problem_status === 'open';
 const paysNow = (booking) => (booking.price_cents || 0) - (booking.refunded_cents || 0);
 const settledWork = (booking) => ['done', 'paid', 'payment_failed'].includes(booking.status);
 const visitText = (visit) => `${rules.formatDay(visit.date, { long: true })}, ${rules.formatWindow(visit.window_start, visit.window_end)}`;
-const sameOffer = (offer) => (q) => q.eq('problem_status', 'open').eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'open');
 const unchanged = (booking) => (q) => q.eq('updated_at', booking.updated_at);
+/** This offer, still open, on the visit as it was read: what was written on it in between, a decision about money for instance, is never written over. */
+const sameOffer = (booking, offer) => (q) => unchanged(booking)(q.eq('problem_status', 'open').eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'open'));
 
 function mustBeOpen(booking) {
   if (!isOpen(booking)) throw refuse('NO_OPEN_PROBLEM', 'This visit has no open problem.');
@@ -105,13 +106,13 @@ async function answerCover(booking, day, operatorId, body = {}) {
   if (rules.localInstant(offer.date, offer.window_end, day.timezone) <= DateTime.now()) throw refuse('OFFER_CLOSED', 'That time is over. The crew can offer another one.');
   const pilot = require('./pilot');
   if (body.on_duty && pilot.binds(day) && pilot.isDay(offer.date, day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that day first, and a backup. Once both have accepted, say yes here.');
-  const sure = (q) => q.eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'checking').eq('problem_status', 'open');
+  const sure = (q) => q.eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'checking').eq('problem_status', 'open').eq('updated_at', booking.updated_at);
   const answered = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: body.on_duty ? 'open' : 'no_cover', cover: { by: operatorId, at: nowIso() }, ...(body.on_duty ? { sent_at: nowIso() } : {}) } }) }, sure);
   await store.addEvent({ day, booking: answered, actorUserId: operatorId, actorRole: 'operator', kind: 'return_cover', data: { offer_id: offer.id, on_duty: body.on_duty, ...(note ? { note } : {}) }, visibleTo: 'crew' });
   if (body.on_duty) {
     await store.addEvent({ day, booking: answered, actorRole: 'crew', kind: 'problem_offered', data: { ...offer, status: 'open' }, visibleTo: 'both' });
-    await notices.caseAnswered(day, answered, offerTitle(offer), offer.note).catch(() => {});
-  } else await notices.caseForCrew(day, answered, 'Nobody at Pantopus is on duty then', `${note} Offer another day, and the household is asked.`).catch(() => {});
+    await notices.caseAnswered(day, answered, offerTitle(offer), again.theirs(offer.note)).catch(() => {});
+  } else await notices.caseForCrew(day, answered, 'Nobody at Pantopus is on duty then', `${again.theirs(note)} Offer another day, and the household is asked.`).catch(() => {});
   return answered;
 }
 
@@ -126,7 +127,7 @@ async function propose(bookingId, userId, body = {}) {
   if (body.kind === 'explain') {
     const told = await bookings.transition(booking, [booking.status], { problem_status: 'open' }, unchanged(booking));
     await store.addEvent({ day, booking: told, actorUserId: userId, actorRole: 'crew', kind: 'problem_explained', data: { note, photo_paths: paths }, visibleTo: 'both' });
-    await notices.caseAnswered(day, told, 'The crew answered your report', note).catch(() => {});
+    await notices.caseAnswered(day, told, 'The crew answered your report', again.theirs(note)).catch(() => {});
     return told;
   }
   if (!['finish', 'lower_price'].includes(body.kind)) throw invalid('Come back to finish, offer a lower price, or explain.', 'kind');
@@ -161,7 +162,7 @@ async function propose(bookingId, userId, body = {}) {
     return offered;
   }
   await store.addEvent({ day, booking: offered, actorUserId: userId, actorRole: 'crew', kind: 'problem_offered', data: { ...offer, replaces: caseOf(booking).offer?.status === 'open' ? caseOf(booking).offer.id : null }, visibleTo: 'both' });
-  await notices.caseAnswered(day, offered, offerTitle(offer), note).catch(() => {});
+  await notices.caseAnswered(day, offered, offerTitle(offer), again.theirs(note)).catch(() => {});
   return offered;
 }
 
@@ -181,7 +182,7 @@ async function returned(bookingId, userId, body = {}) {
   const paths = evidence(booking, body, 1, 8);
   const done = await bookings.transition(booking, [booking.status], { access_note: null, proposal: withCase(booking, { return: { ...visit, status: 'reported', note, photo_paths: paths, reported_at: nowIso() } }) }, (q) => unchanged(booking)(q.eq('problem_status', 'open')));
   await store.addEvent({ day, booking: done, actorUserId: userId, actorRole: 'crew', kind: 'problem_return_done', data: { note, photo_paths: paths }, visibleTo: 'both' });
-  await notices.caseAnswered(day, done, 'The crew came back and finished', `${note} Take a look, and say if it's right now.`).catch(() => {});
+  await notices.caseAnswered(day, done, 'The crew came back and finished', `${again.theirs(note)} Take a look, and say if it's right now.`).catch(() => {});
   return done;
 }
 
@@ -189,6 +190,21 @@ async function returned(bookingId, userId, body = {}) {
 
 /** POST /visits/:id/problem-answer { offer_id?, answer: accept | decline | help, total_cents? } */
 async function answer(bookingId, who, body = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    /* eslint-disable no-await-in-loop -- the next try only when something else was written on the visit in between */
+    try {
+      return await answerAsRead(bookingId, who, body);
+    } catch (err) {
+      if (err.code !== 'CHANGED' || attempt >= 4) throw err;
+      // The very offer they answered still waits: nothing of this answer was written, and it still means the same.
+      const now = await bookings.loadBooking(bookingId);
+      const still = now?.problem_status === 'open' && body.offer_id && caseOf(now).offer?.id === body.offer_id && caseOf(now).offer.status === 'open' && !money.claimLive(now.charge_claimed_at);
+      if (!still) throw err;
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+}
+async function answerAsRead(bookingId, who, body) {
   const found = await bookings.householdBooking(bookingId, who);
   const { day } = found;
   // A charge that went through meanwhile is seen first: it decides between charging less and giving back.
@@ -204,14 +220,14 @@ async function answer(bookingId, who, body = {}) {
   if (visit?.status === 'reported' && offer.status !== 'open') return afterReturn(day, booking, who, body.answer, body.charge_ok);
   if (offer.status !== 'open') throw refuse('OFFER_CLOSED', 'This offer is no longer open. Refresh to see where it stands.');
   if (body.answer === 'decline') {
-    const declined = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() } }) }, sameOffer(offer));
+    const declined = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() } }) }, sameOffer(booking, offer));
     return heard(day, declined, who, 'problem_offer_declined', offer, 'The household declined your offer', 'The report is still open. Make another offer, or Pantopus support answers it.');
   }
   if (offer.kind === 'finish') {
     const pilot = require('./pilot');
     if (pilot.binds(day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', pilot.dutyText('home', offer.date));
     const agreed = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'accepted', answered_at: nowIso() },
-      return: { status: 'booked', date: offer.date, window_start: offer.window_start, window_end: offer.window_end } }) }, sameOffer(offer));
+      return: { status: 'booked', date: offer.date, window_start: offer.window_start, window_end: offer.window_end } }) }, sameOffer(booking, offer));
     return heard(day, agreed, who, 'problem_offer_accepted', offer, `Come back ${visitText(offer)}`, 'The household agreed. Payment waits until you report it finished and they say it\'s right.');
   }
   if (body.total_cents !== offer.total_cents || offer.total_cents !== paysNow(booking) - offer.back_cents) throw refuse('QUOTE_CHANGED', 'The offered total changed. Check it and accept again.');
@@ -269,18 +285,19 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     // The yes is written down with the sum that goes back: two taps are one decision, and the rest of a refund goes on by itself.
     const accepted = { ...offer, status: 'accepted', answered_at: nowIso() };
     const refund = giveBack().decided(booking, offer.back_cents, { by: 'offer', offer_id: offer.id, resolution, said_by: who.userId || null });
-    const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: accepted, refund }) }, (q) => sameOffer(offer)(q).eq('refunded_cents', booking.refunded_cents));
+    const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: accepted, refund }) }, (q) => sameOffer(booking, offer)(q).eq('refunded_cents', booking.refunded_cents));
     return giveBack().goOn(taken.id);
   }
   // Not while its bank account is paying, and not where a charge began since this visit was read.
   await require('./debits').mustBeFree(booking);
-  const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);
+  const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(booking, offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);
   // The price and, where the screen named the sum and the card, the yes to be charged for it: written down in one move.
   const pay = again.mark(booking, offer.total_cents, { by: 'household', said: chargeOk });
   if (offer.total_cents === 0) {
     const free = await bookings.transition(booking, ['done', 'payment_failed'], { ...closed(booking, resolution, offer), status: 'cancelled', cancelled_by: 'crew', cancelled_at: nowIso(), cancel_reason: 'price_dropped' }, guard);
     await money.letGo(free);
-    return told(free);
+    const after = await bookings.readAfter(free);
+    return told(after);
   }
   if (offer.back_cents === 0) {
     const same = await bookings.transition(booking, ['done', 'payment_failed'], { ...closed(booking, resolution, offer, pay), household_confirmed_at: nowIso() }, guard);
@@ -368,10 +385,11 @@ function moneyText(booking, side, seesMoney = true) {
   if (side === 'operator' && isOpen(booking) && booking.status === 'paid') return `The household paid ${now}. The crew's payout waits until this is settled.`;
   if (isOpen(booking)) {
     if (booking.status === 'paid') return you ? `You paid ${now}. The crew's payout waits until this is settled.` : seesMoney ? 'The household paid. Your payout for this home waits until this is settled.' : 'The household paid.';
-    if (settledWork(booking)) return you ? 'Nothing is charged until this is settled.' : 'The charge for this home waits until this is settled.';
-    return you ? 'Nothing has been charged.' : 'This home hasn\'t been charged.';
+    if (settledWork(booking)) return you ? again.truly(booking, 'Nothing is charged until this is settled.') : 'The charge for this home waits until this is settled.';
+    if (!you && (again.bankTook(booking) || again.gaveBack(booking))) return 'The charge for this home waits until this is settled.';
+    return you ? again.truly(booking, 'Nothing has been charged.') : 'This home hasn\'t been charged.';
   }
-  if (booking.status === 'cancelled') return you ? 'You pay nothing.' : 'This home pays nothing.';
+  if (booking.status === 'cancelled') return you ? again.truly(booking, 'You pay nothing.') : 'This home pays nothing.';
   if (booking.status === 'refunded') return you ? `All of it went back to your ${rules.backTo(booking)}.` : 'All of it went back to the household.';
   if (booking.status === 'paid') return booking.refunded_cents ? `${rules.formatReceipt(booking.refunded_cents)} went back${you ? ` to your ${rules.backTo(booking)}` : ''}. ${you ? 'You paid' : 'The household paid'} ${now} in the end.` : `${you ? 'You paid' : 'The household paid'} ${now}.`;
   if (booking.status === 'payment_failed') return again.line(booking, side);
