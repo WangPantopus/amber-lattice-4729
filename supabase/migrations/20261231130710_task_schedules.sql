@@ -1,10 +1,18 @@
--- Backwards compatible: yes. Three nullable or defaulted columns and one server function. No schedule exists and nothing calls the function yet; everything of it
--- stays behind `task_schedules`, off.
+-- Backwards compatible: yes. Four nullable or defaulted columns and three server functions. No schedule exists yet; everything of it stays behind `task_schedules`, off.
 --
 -- A standing schedule (GigSeries, 20261229400880): two people agreed once to a number of dated visits at one price, and the poster allowed one card for exactly that
 -- sum each time. Five days before a visit this makes the ordinary task of it, with its own payment and NOTHING held: the same row as a later private visit
 -- (answer_gig_request, 20261231130700). The hourly job holds it the day before, as for every task, and its charge, its stop and its refund are those of every task.
 -- So each visit has one payment, and there is one place that asks the bank.
+--
+-- A visit that is made late, less than 24 hours ahead, because the rounds had stood still: it is made all the same, with nothing held, and the next run of that job
+-- (authorizeUpcomingGigs, each hour at :05) asks the bank. Until it is held the helper can't start, and both read that. If it is refused with less than two hours to go,
+-- the poster has as long as for every task to hold it with another card, and then that job calls it off and nothing is charged. A visit made between two runs, less than
+-- an hour ahead, can so reach its start with nothing held. One whose start has passed isn't made at all.
+--
+-- The work and the place are those of the first visit, as both agreed to them, and they can't change afterwards. A task is edited only while it is `open`
+-- (PATCH /gigs/:id, edit_quiet_gig). The first visit is that only while the bank is asked, and no task route answers for it then (bookAgain.guard). Once booked it
+-- never opens again (keep_private_visit_private), and nothing edits a finished or a canceled task.
 --
 -- generate_gig_series_visit (20261229400900, 20261231130270) has no caller and is left as it is: it makes no visit with a price, and takes no place or card along.
 BEGIN;
@@ -13,19 +21,24 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE public."GigSeries"
  -- What the poster allowed: this card and this sum for each visit, for this version of the terms (gig_request_permission).
  ADD COLUMN permission jsonb CHECK (jsonb_typeof(permission) = 'object'),
- -- The rate that the helper was shown with the request (services/taskFee.js). Theirs to keep.
- ADD COLUMN fee jsonb CHECK (jsonb_typeof(fee) = 'object'),
+ -- What Pantopus keeps of each visit, as the helper read it before their yes (taskFee.priceTask), and the rate it came from: {"amount", "platform", "basis",
+ -- "version", "rate"}. In cents; the rate is null while the repeat rate is off. Never more than this is kept of a visit.
+ ADD COLUMN fee jsonb CHECK (fee IS NULL OR coalesce(jsonb_typeof(fee) = 'object' AND (fee->>'platform')::integer BETWEEN 0 AND (fee->>'amount')::integer, false)),
  -- Numbers that came due and couldn't be booked, and why: {"3": "busy"}. Their dates are in skipped_dates, so they take nobody's time.
- ADD COLUMN not_made jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(not_made) = 'object');
+ ADD COLUMN not_made jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(not_made) = 'object'),
+ -- Who ended it. (When: updated_at, which nothing moves after that.)
+ ADD COLUMN ended_by uuid REFERENCES public."User"(id) ON DELETE SET NULL;
 
--- Makes the next visit, once. `p_fee`: what Pantopus keeps of this one, worked out by the server for exactly this price (taskFee); null for a free visit.
+-- Makes the next visit, once. `p_fee`: what Pantopus keeps of this one, worked out by the server for exactly this price (taskFee); null for a free visit. It is what
+-- was agreed or less, as for every task: a helper gets the rate they were shown or today's, whichever is lower.
 -- Answers `outcome`:
 --   booked    `visit_id`; `lapsed` when a price change was waiting for an answer: this visit has the old price, and the proposal is over
 --   existing  another round made it
 --   skipped   its date was skipped: the number is used up
 --   waiting   not yet, and why: `busy` or the card's own code. Nothing has changed; the next round tries again, until 24 hours before the visit
 --   used_up   the number is gone, and why: `busy`, the card's code, or `passed`
---   paused    no visit can be made before somebody does something: `clock`, `source`, `scope` or `eligibility`
+--   paused    no visit can be made before somebody does something: `clock`, `source`, `home` (the poster has left it), `scope` or `eligibility`
+--   refused   the fee isn't for this sum, or is more than the helper agreed to. Nothing has changed; the server that asked is wrong
 --   not_due, stale
 CREATE FUNCTION public.book_gig_series_visit(p_series_id uuid, p_index integer, p_terms_version integer, p_fee jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET timezone = 'UTC' SET lock_timeout = '5s' AS $$
@@ -61,9 +74,11 @@ BEGIN
    WHEN lower(hours) <= at_time THEN 'passed'
    WHEN source.id IS NULL OR first_visit.id IS NULL OR public.is_paid_task_completion(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'source'
    WHEN public.gig_request_allowed(source.id, s.poster_id, s.helper_id) IS NOT TRUE THEN 'eligibility'
+   -- Months may have passed: whoever lives there now gets no visit of somebody who left. (A home that is gone leaves `home` without one.)
+   WHEN NOT public.gig_visit_home_stands(s.poster_id, first_visit.origin_home_id) OR (first_visit.origin_mode = 'home' AND first_visit.origin_home_id IS NULL) THEN 'home'
    -- A license or an insurance is asked about before somebody says yes (services/gigEligibility.js), and nobody says yes here.
    WHEN first_visit.requires_license OR first_visit.requires_insurance OR first_visit.license_type IS NOT NULL THEN 'scope' END;
-  IF why IN ('clock', 'source', 'eligibility', 'scope') THEN
+  IF why IN ('clock', 'source', 'eligibility', 'home', 'scope') THEN
    UPDATE public."GigSeries" SET state = 'paused', pause_reason = why, paused_by = NULL, updated_at = at_time WHERE id = s.id;
    RETURN jsonb_build_object('outcome', 'paused', 'why', why);
   END IF;
@@ -86,7 +101,12 @@ BEGIN
     OR NOT EXISTS (SELECT FROM public."PaymentMethod" c JOIN public."User" u ON u.id = c.user_id AND u.stripe_customer_id = c.stripe_customer_id WHERE c.id = s.hold_payment_method_id)) THEN why := 'CARD_CHANGED'; END IF;
    amount := round(s.price * 100)::integer;
    platform := (p_fee->>'platform')::integer;
-   IF why IS NULL AND ((p_fee->>'amount')::integer IS DISTINCT FROM amount OR coalesce(platform NOT BETWEEN 0 AND amount, true)) THEN RETURN '{"outcome": "stale"}'; END IF;
+   -- The offer below keeps the agreed rate and the payment takes this fee, so they may differ in one way only: less for Pantopus. A lower one names its own basis.
+   IF why IS NULL AND (coalesce((p_fee->>'amount')::integer <> amount OR (s.fee->>'amount')::integer <> amount OR platform NOT BETWEEN 0 AND (s.fee->>'platform')::integer, true)
+     OR (p_fee->>'basis' IS NULL) <> (p_fee->>'version' IS NULL)
+     OR (platform = (s.fee->>'platform')::integer AND s.fee->>'version' IS NOT NULL AND (p_fee->>'basis', p_fee->>'version') IS DISTINCT FROM (s.fee->>'basis', s.fee->>'version'))) THEN
+    RETURN '{"outcome": "refused", "why": "fee"}';
+   END IF;
   END IF;
   IF why IS NOT NULL THEN
    IF why <> 'passed' AND lower(hours) > at_time + interval '24 hours' THEN RETURN jsonb_build_object('outcome', 'waiting', 'why', why); END IF;
@@ -123,7 +143,7 @@ BEGIN
     UPDATE public."Gig" SET payment_id = paying, payment_status = 'ready_to_authorize' WHERE id = visit;
    END IF;
    INSERT INTO public."GigBid" (gig_id, user_id, bid_amount, posted_price, status, starts_at, ends_at, fee_terms, created_at, updated_at)
-    VALUES (visit, s.helper_id, s.price, s.price, 'accepted', lower(hours), upper(hours), CASE WHEN s.price > 0 THEN s.fee END, at_time, at_time);
+    VALUES (visit, s.helper_id, s.price, s.price, 'accepted', lower(hours), upper(hours), CASE WHEN s.price > 0 THEN nullif(s.fee->'rate', 'null'::jsonb) END, at_time, at_time);
    outcome := 'booked';
   END IF;
  END IF;
@@ -137,6 +157,44 @@ BEGIN
  RETURN jsonb_strip_nulls(jsonb_build_object('outcome', outcome, 'why', why, 'visit_id', visit, 'lapsed', CASE WHEN outcome = 'booked' AND s.pending_change IS NOT NULL THEN true END));
 END $$;
 
-REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb) TO service_role;
+-- The poster allows another card for the visits that aren't made yet: the same sum each time, their own new yes. Nothing is asked of the bank here. The terms stay what
+-- both agreed to, so their version doesn't move. A visit that is a task already has its own payment, and its card is changed there.
+CREATE FUNCTION public.allow_gig_series_card(p_series_id uuid, p_poster_id uuid, p_card_id uuid, p_terms_version integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE s public."GigSeries"%ROWTYPE; wrong text; hours tstzrange;
+BEGIN
+ SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND poster_id = p_poster_id AND state <> 'proposed' FOR UPDATE;
+ IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
+ IF s.state = 'ended' OR s.next_occurrence_index IS NULL THEN RETURN '{"error": "OVER"}'; END IF;
+ IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
+ IF s.price = 0 THEN RETURN '{"error": "FREE"}'; END IF;
+ -- As for a request: still good until the next visit is paid. Later ones read it again.
+ hours := public.gig_series_hours(s, s.next_occurrence_date);
+ wrong := public.gig_request_card_error(s.poster_id, p_card_id, greatest(coalesce(upper(hours), clock_timestamp()), clock_timestamp()));
+ IF wrong IS NOT NULL THEN RETURN jsonb_build_object('error', wrong); END IF;
+ -- The same press once more, after an answer that got lost.
+ IF s.hold_payment_method_id = p_card_id AND public.gig_request_permitted(s.permission, s.poster_id, p_card_id, s.price, s.terms_version) THEN RETURN '{"first": false}'; END IF;
+ UPDATE public."GigSeries" SET hold_payment_method_id = p_card_id, updated_at = clock_timestamp(),
+  permission = public.gig_request_permission(s.poster_id, p_card_id, s.price, s.terms_version, clock_timestamp()) WHERE id = s.id;
+ RETURN '{"first": true}';
+END $$;
+
+-- Either of the two ends it, at any time and for good. No visit is made after this: the round takes the same lock. Dates that aren't tasks yet are gone and cost nothing;
+-- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `visit_id`: one that hasn't begun, if there is one.
+CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
+DECLARE s public."GigSeries"%ROWTYPE; first boolean := false;
+BEGIN
+ SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND p_actor_id IN (poster_id, helper_id) AND state <> 'proposed' FOR UPDATE;
+ IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
+ IF s.state <> 'ended' THEN
+  IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
+  UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp() WHERE id = s.id;
+  first := true;
+ END IF;
+ RETURN jsonb_build_object('first', first, 'visit_id', (SELECT id FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL ORDER BY series_occurrence_index LIMIT 1));
+END $$;
+
+REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer) TO service_role;
 COMMIT;
