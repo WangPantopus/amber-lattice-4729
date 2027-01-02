@@ -3,7 +3,8 @@
 import { get, post } from '../client';
 import type { RequirementRow } from './deals';
 
-export type GigRequestState = 'asked' | 'suggested' | 'booked' | 'declined' | 'passed' | 'no_answer' | 'taken_back' | 'ended';
+/** `holding`: both said yes and the bank is being asked. `unpaid`: nothing is held. Nobody is booked in either. `not_paid`: it wasn't held in time. */
+export type GigRequestState = 'asked' | 'suggested' | 'holding' | 'unpaid' | 'booked' | 'declined' | 'passed' | 'no_answer' | 'not_paid' | 'taken_back' | 'ended';
 export type GigRequestAnswer = 'yes' | 'no' | 'suggest' | 'take_back';
 export type GigRequestReason = 'busy' | 'break' | 'private';
 
@@ -49,7 +50,7 @@ export interface GigRequest {
   state: GigRequestState;
   ended_by: 'poster' | 'helper' | null;
   /** The only answers that may be offered. */
-  can: GigRequestAnswer[];
+  can: (GigRequestAnswer | 'pay')[];
   title: string;
   description: string;
   category: string;
@@ -64,6 +65,10 @@ export interface GigRequest {
   note: string | null;
   answer: { reason: 'busy' | 'break' | null; note: string | null } | null;
   agreed: GigRequestTerms | null;
+  /** Only while it is `unpaid`, and filled in for the poster alone: why nothing is held, in words to show as they are. */
+  unpaid?: { why: string | null; line: string | null; another_card: boolean | null } | null;
+  /** Only once booked, while no money is held, yet or any more, or its hold ends before the visit: `line` is shown as it is, to both. */
+  not_held?: { state: string; hold_at: string | null; line: string } | null;
   /** The ordinary task, once booked. */
   task_id: string | null;
   /** Null: that account is gone. */

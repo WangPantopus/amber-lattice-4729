@@ -6,6 +6,11 @@ type Terms = Pick<gigRequests.GigRequestTerms, 'start' | 'minutes'>;
 
 export const LISTS_KEY = 'gig-requests';
 
+/** States in which a request is over without a booking. */
+export const OVER = ['declined', 'passed', 'no_answer', 'not_paid', 'taken_back', 'ended'];
+/** Both said yes, and the money isn't held: nobody is booked yet. */
+export const UNHELD = ['holding', 'unpaid'];
+
 export const OFFLINE = 'You’re offline. Nothing was sent.';
 export const LEAVE = { title: 'Leave without sending?', description: 'What you wrote here is not kept.', confirmLabel: 'Leave', cancelLabel: 'Keep writing' };
 

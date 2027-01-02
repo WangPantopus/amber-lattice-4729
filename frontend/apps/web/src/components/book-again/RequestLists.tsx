@@ -9,9 +9,8 @@ import { QUIET_BUTTON, Row, RowList, Section } from '@/components/takenCareOf/pa
 import OnlineLink from '@/components/takenCareOf/OnlineLink';
 import { useGigListSession } from '@/hooks/useGigListSession';
 import { launchFeatures } from '@/lib/featureFlags';
-import { LISTS_KEY, dayOf, firstName, momentOf, priceOf, refusalOf, whenOf } from './words';
+import { LISTS_KEY, OVER, dayOf, firstName, momentOf, priceOf, refusalOf, whenOf } from './words';
 
-const OVER = ['declined', 'passed', 'no_answer', 'taken_back', 'ended'];
 /** Still going on, as is one in a state this page doesn't know yet. Booked ones are among the ordinary tasks. */
 const goesOn = (request: gigRequests.GigRequest) => !OVER.includes(request.state) && request.state !== 'booked';
 const LOOK = { icon: Lock, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-200' };
@@ -38,10 +37,13 @@ function outcome(request: gigRequests.GigRequest, name: string): string {
   const { state, answer_by: until, ended_by: by, role } = request;
   if (state === 'asked') return role === 'helper' ? `Answer by ${until ? momentOf(until) : 'then'}` : `Waiting for ${name}${until ? ` until ${momentOf(until)}` : ''}`;
   if (state === 'suggested') return role === 'helper' ? `Waiting for ${name}` : `${name} suggested a change: answer by ${until ? momentOf(until) : 'then'}`;
+  if (state === 'holding') return role === 'helper' ? 'Not booked yet: the money isn’t held' : 'Not booked yet: we’re asking your bank';
+  if (state === 'unpaid') return role === 'helper' ? 'Not booked yet: the money isn’t held' : `Not booked yet: the money isn’t held${until ? `. You have until ${momentOf(until)}` : ''}`;
+  if (state === 'not_paid') return 'Nobody is booked: the money wasn’t held in time';
   if (state === 'declined') return `${name} can’t make it`;
   if (state === 'passed') return 'You passed on the change';
   if (state === 'no_answer') return by === role ? 'You didn’t answer in time' : `${name} didn’t answer in time`;
-  if (state === 'taken_back') return by === role ? 'You took it back' : `${name} took the change back`;
+  if (state === 'taken_back') return by === role ? 'You took it back' : `${name} took it back`;
   return state === 'ended' ? 'This request has ended' : 'Reload the page to answer this.';
 }
 

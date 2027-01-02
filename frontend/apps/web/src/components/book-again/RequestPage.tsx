@@ -18,7 +18,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
 import { CARD, FIELD, Fact, Includes, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
-import { LEAVE, LISTS_KEY, OFFLINE, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
+import { LEAVE, LISTS_KEY, OFFLINE, OVER, UNHELD, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
 
 type GigRequest = gigRequests.GigRequest;
 type Extra = Omit<Parameters<typeof gigRequests.answerGigRequest>[1], 'version' | 'answer'>;
@@ -37,8 +37,11 @@ export default function RequestPage({ requestId }: { requestId: string }) {
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: true,
-    // The other one may answer while this page is open.
-    refetchInterval: (query) => (['asked', 'suggested'].includes(query.state.data?.state ?? '') ? 30_000 : false),
+    // The other one, or the bank, may answer while this page is open.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state ?? '';
+      return state === 'holding' ? 5_000 : ['asked', 'suggested', 'unpaid'].includes(state) ? 30_000 : false;
+    },
   });
   const [form, setForm] = useState<'suggest' | 'no' | null>(null);
   const [sending, setSending] = useState<gigRequests.GigRequestAnswer | null>(null);
@@ -109,7 +112,7 @@ export default function RequestPage({ requestId }: { requestId: string }) {
       {open === 'suggest' ? <Suggest request={request} name={name} off={off} sending={sending !== null} problem={shown} onProblem={setProblem} onTyped={setTyped} send={send} />
         : open === 'no' ? <SayNo name={name} off={off} sending={sending !== null} problem={shown} onTyped={setTyped} send={send} />
           : answering ? <Asked request={request} name={name} off={off} sending={sending} problem={shown} send={send} onForm={(next) => { setProblem(''); setForm(next); }} />
-            : <Standing request={request} name={name} off={off} sending={sending} problem={['asked', 'suggested'].includes(request.state) ? shown : problem} send={send} />}
+            : <Standing request={request} name={name} off={off} sending={sending} problem={['asked', 'suggested', 'unpaid'].includes(request.state) ? shown : problem} send={send} />}
     </PageFrame>
   );
 }
@@ -241,6 +244,12 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
     case 'suggested': return helper
       ? { tone: 'info', icon: Clock, title: `You suggested ${change ? whenOf(change, zone) : 'a change'}`, line: `${name} has until ${until ? momentOf(until) : 'the visit'} to answer. Nothing is booked yet. If ${name} says no, this request ends.` }
       : { tone: 'info', icon: CalendarClock, title: `${name} suggests a change`, line: `${until ? `Answer by ${momentOf(until)}. ` : ''}Nothing is booked until you say yes.` };
+    case 'holding': return { tone: 'info', icon: Clock, title: 'Not booked yet', line: helper
+      ? 'You both said yes, but the money isn’t held yet. Please don’t set off. We’ll tell you when it is.'
+      : `You both said yes. We’re asking your bank to hold ${priceOf((change ?? asked).price)}. This can take a few minutes.` };
+    case 'unpaid': return { tone: 'info', icon: Info, title: 'Not booked yet', line: helper
+      ? 'You both said yes, but the money isn’t held. Please don’t set off. We’ll tell you when it is.'
+      : [request.unpaid?.line ?? 'The money isn’t held.', request.can.includes('pay') ? `Reload the page to do this.${until ? ` You have until ${momentOf(until)}.` : ''}` : ''].filter(Boolean).join(' ') };
     case 'booked': return { tone: 'good', icon: CalendarCheck, title: helper ? `You’re booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}` : `${name} is booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}`, line: 'It’s an ordinary task of the two of you now. Nobody else can see it.' };
     case 'declined': return helper
       ? { tone: 'plain', icon: X, title: 'You said no', line: `${name} was told. Nothing is booked.` }
@@ -252,6 +261,9 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
       ? { tone: 'plain', icon: Clock, title: 'You didn’t answer in time', line: `The suggestion ended${ended ? ` ${momentOf(ended)}` : ''}. Nobody is booked.` }
       : mine ? { tone: 'plain', icon: Clock, title: 'This request has ended', line: `It was open until ${ended ? momentOf(ended) : 'its time ran out'}. ${name} may have made other plans.` }
       : { tone: 'plain', icon: Clock, title: `${name} didn’t answer in time`, line: `${helper ? 'This' : 'Your'} request ended${ended ? ` ${momentOf(ended)}` : ''}. Nobody is booked.` };
+    case 'not_paid': return { tone: 'plain', icon: X, title: 'Nobody is booked', line: helper
+      ? `The money wasn’t held in time. ${whenOf(change ?? asked, zone)} is free again.`
+      : 'The money wasn’t held in time. You can ask again.' };
     case 'taken_back': return mine
       ? { tone: 'plain', icon: Undo2, title: helper ? 'You took it back' : 'You took this request back', line: 'Nothing was booked.' }
       : { tone: 'plain', icon: Undo2, title: helper ? `${name} took this request back` : `${name} took it back`, line: 'Nothing was booked.' };
@@ -266,15 +278,18 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
   const { role, state, can, asked, change, agreed, time_zone: zone, source, other } = request;
   const helper = role === 'helper';
   const said = words(request, name);
-  const over = ['declined', 'passed', 'no_answer', 'taken_back', 'ended'].includes(state);
-  const known = over || ['asked', 'suggested', 'booked'].includes(state);
+  const over = OVER.includes(state);
+  const unheld = UNHELD.includes(state);
+  const known = over || unheld || ['asked', 'suggested', 'booked'].includes(state);
+  /** What the two agreed on, booked or not yet. */
+  const settled = agreed ?? (unheld || state === 'not_paid' ? change ?? asked : null);
   const choosing = state === 'suggested' && !helper && change;
   const day = change ? new Date(change.start).toLocaleDateString('en-US', { ...(zone ? { timeZone: zone } : {}), weekday: 'long' }) : '';
 
   const takeBack = async () => {
     const ok = await confirmStore.open({
-      title: helper ? 'Take back your suggestion?' : 'Take back this request?',
-      description: helper ? `${name}’s first time stays, if there’s still time to answer. You can’t suggest another change.` : `${name} can’t say yes to it any more. You can ask again later.`,
+      title: unheld && helper ? 'Take back your yes?' : helper ? 'Take back your suggestion?' : 'Take back this request?',
+      description: unheld ? `This request ends, and nobody is booked. ${name} is told.` : helper ? `${name}’s first time stays, if there’s still time to answer. You can’t suggest another change.` : `${name} can’t say yes to it any more. You can ask again later.`,
       confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'primary',
     });
     if (ok) await send('take_back');
@@ -283,17 +298,18 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
   return (
     <div className="space-y-5">
       <Said tone={said.tone} icon={said.icon} title={said.title} testId={`request-${state}`}>{said.line}</Said>
+      {request.not_held?.line && <Said tone="warning" icon={Info} title={request.not_held.line} testId="request-not-held">{''}</Said>}
 
       <section className={CARD}>
         {choosing && <div className="mb-3"><Person person={other} line={other?.rating != null ? `${other.rating.toFixed(1)} from ${other.reviews} ${other.reviews === 1 ? 'review' : 'reviews'}` : 'You worked together before'} /></div>}
         <h2 className="break-words text-[17px] font-bold text-app-text">{request.title}</h2>
         {!over && !choosing && <p className="mt-1 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{request.description}</p>}
         <dl className="mt-2 divide-y divide-app-border-subtle">
-          {agreed ? <Fact label="When">{whenOf(agreed, zone)}</Fact>
+          {settled ? <Fact label="When">{whenOf(settled, zone)}</Fact>
             : <Fact label={helper ? `${name} asked for` : over || change ? 'You asked for' : 'When'}>{whenOf(asked, zone)}</Fact>}
-          {change && !agreed && <Fact label={helper ? 'You suggested' : over ? `${name} suggested` : `${name} can do`}>{whenOf(change, zone)}</Fact>}
-          {change?.note && !over && !agreed && <Fact label={helper ? 'You wrote' : `${name} wrote`}>“{change.note}”</Fact>}
-          <Fact label="Price">{change && !agreed && change.price !== asked.price ? `${priceOf(change.price)}, not ${priceOf(asked.price)}` : priceOf((agreed ?? asked).price)}</Fact>
+          {change && !settled && <Fact label={helper ? 'You suggested' : over ? `${name} suggested` : `${name} can do`}>{whenOf(change, zone)}</Fact>}
+          {change?.note && !over && !settled && <Fact label={helper ? 'You wrote' : `${name} wrote`}>“{change.note}”</Fact>}
+          <Fact label="Price">{change && !settled && change.price !== asked.price ? `${priceOf(change.price)}, not ${priceOf(asked.price)}` : priceOf((settled ?? asked).price)}</Fact>
           {!over && <Where request={request} />}
           {over && <Fact label="Who saw it">Only you and {other ? name : 'the other person'}</Fact>}
         </dl>
