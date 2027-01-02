@@ -478,7 +478,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   if (newest?.service_date !== day.service_date) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
-  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
+  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...pilot.mark(), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
@@ -680,6 +680,11 @@ async function confirmEarly(dayId, userId, body = {}) {
 async function decide(day) {
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
   await require('./money').holdDay(day);
+  // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
+  // After that it isn't counted, whatever our own record says of the hold that its bank was asked to end, and its place waits for the bank (rules.bankUntil).
+  const changing = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && (rules.betweenCards(b) || rules.changingCard(b)));
+  if (changing.length && Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) return false;
+  for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {

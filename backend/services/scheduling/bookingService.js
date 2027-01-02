@@ -1811,10 +1811,11 @@ async function declineBooking(bookingId, actorUserId, reason, { reviewed = null 
  * Cancel a booking. One already cancelled, or turned down after a payment, stays as it is: a refund still owed for it is
  * tried again, and the answer says where that stands.
  * @param {string} actorRole  'host' | 'invitee' | 'system' — gates invitee-side rules, and what a business gives back.
- * @param {{ quiet?: boolean, reviewed?: object }} [options]  quiet: tells nobody (a checkout nobody finished).
+ * @param {{ quiet?: boolean, reviewed?: object, leaving?: boolean }} [options]  quiet: tells nobody (a checkout nobody finished).
  *   reviewed: what the booking showed (versionReviewed). Checked before any refund starts.
+ *   leaving: its customer deletes their account, so it ends whatever the service allows, and only the business is told
  */
-async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null } = {}) {
+async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host', { quiet = false, reviewed = null, leaving = false } = {}) {
   const ctx = await getBookingContext(bookingId);
   if (!ctx) throw new BookingError('Booking not found.', 404, 'NOT_FOUND');
   const { status } = ctx.booking;
@@ -1823,7 +1824,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
     return { ...ctx.booking, cancellation_payment: (await bookingMoney.cancelOutcome(ctx.booking, { retry: true })).answer };
   }
   assertTransition(ctx.booking, ['pending', 'confirmed'], 'cancel');
-  if (actorRole === 'invitee' && !guestMayCancel(ctx.booking, ctx.eventType)) {
+  if (actorRole === 'invitee' && !leaving && !guestMayCancel(ctx.booking, ctx.eventType)) {
     throw new BookingError('This booking cannot be cancelled by the guest.', 403, 'INVITEE_CANCEL_DISABLED');
   }
   if (actorRole === 'invitee') assertNotStarted(ctx.booking, 'cancel');
@@ -1852,7 +1853,7 @@ async function cancelBooking(bookingId, actorUserId, reason, actorRole = 'host',
   // Before its customer is told, so they are told what comes back.
   const { answer, back } = await bookingMoney.cancelOutcome(updated, { retry: true });
   if (result.transitioned && !quiet) {
-    await notify.notifyBookingEvent({ booking: updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled',
+    await notify.notifyBookingEvent({ booking: leaving ? { ...updated, invitee_user_id: null, invitee_name: null, invitee_email: null } : updated, eventType: ctx.eventType, page: ctx.page, kind: 'cancelled',
       by: { host: 'business', invitee: 'customer' }[actorRole], back });
   }
   return { ...updated, cancellation_payment: answer };

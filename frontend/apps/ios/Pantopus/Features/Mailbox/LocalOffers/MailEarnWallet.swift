@@ -382,7 +382,7 @@ struct MailEarnWalletView: View {
     private func cashOutNote(_ summary: MailEarnSummaryDTO) -> String {
         let minimum = CounterPayViewModel.dollars(summary.wallet.cashOutMinCents)
         if summary.tax.taxInfoRequired {
-            return "Add your tax details to your payout account before your next cash-out."
+            return "Add your tax ID to your payout account to cash out your mail rewards."
         }
         return summary.wallet.canCashOut
             ? "Goes to your bank through your Wallet."
@@ -412,8 +412,8 @@ struct MailEarnWalletView: View {
             }
             .frame(height: 6)
             Text(tax.thresholdReached
-                ? "You've passed \(CounterPayViewModel.dollars(tax.thresholdCents)) this year, so a tax form will be issued."
-                : "A tax form is issued once a year's earnings reach \(CounterPayViewModel.dollars(tax.thresholdCents)).")
+                ? "You've passed \(CounterPayViewModel.dollars(tax.thresholdCents)) this year. It can count for your taxes."
+                : "Past \(CounterPayViewModel.dollars(tax.thresholdCents)) in a year, cashing out needs your tax ID.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

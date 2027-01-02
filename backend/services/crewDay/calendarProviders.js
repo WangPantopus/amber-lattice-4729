@@ -94,6 +94,8 @@ const PROVIDERS = {
 const KEYS = Object.keys(PROVIDERS);
 
 const open = (key) => Boolean(standIn() && Object.hasOwn(PROVIDERS, key));
+/** That it is the stand-in that answers, and no real calendar: [text] or nothing. */
+const onlyForTests = () => (standIn() ? ['Only the stand-in for tests is connected, no real calendar.'] : []);
 function of(key) {
   const base = standIn();
   if (!base || !Object.hasOwn(PROVIDERS, key)) throw failed('not open');
@@ -134,4 +136,4 @@ async function revoke(key, refreshToken) {
   if (its.paths.revoke) await ask(`${base}${its.paths.revoke}`, { form: { token: refreshToken } });
 }
 
-module.exports = { KEYS, CalendarError, open, label: (key) => PROVIDERS[key]?.label || key, authorizeUrl, exchange, refresh, busy, revoke };
+module.exports = { KEYS, CalendarError, open, onlyForTests, label: (key) => PROVIDERS[key]?.label || key, authorizeUrl, exchange, refresh, busy, revoke };

@@ -246,7 +246,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
   const settled = held || reservation?.status === 'visit';
   if (reserving) {
     return <Reserve requestId={id} homeId={settled && mine ? mine.home_id : null} scopes={request.offers ?? []} start={reserving.offer} onBack={() => window.history.back()}
-      onDone={(next) => { setMine(next.mine); if (window.location.hash === '#reserve') window.history.back(); toast.success('Reserved. Nothing is held or charged.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
+      onDone={(next) => { setMine(next.mine); if (window.location.hash === '#reserve') window.history.back(); if (['open', 'assigned'].includes(String(next.mine?.status))) toast.success('Reserved. Nothing is held or charged.'); else if (next.mine?.status === 'visit') toast.success('Your visit is booked.'); else toast.info('This is how your reservation stands.'); setTimeout(() => { crewDays.readRequest(id).then(setPage).catch(() => {}); window.scrollTo({ top: 0 }); standing.current?.focus(); }, 300); }} />;
   }
   // A yes whose answer got lost comes first: until it is known what became of it, nothing else can be reserved here.
   const lostYes = lostReserveTap(id) !== null;
@@ -259,7 +259,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     try {
       const after = (await crewDays.leaveReservation(id, mine.home_id)).reservation.mine;
       left = true;
-      toast.success('You left. Nothing was held or charged.');
+      toast.success('You left.');
       // Both at once, so that the page never says two things.
       const next = await crewDays.readRequest(id).catch(() => null);
       setMine(after);

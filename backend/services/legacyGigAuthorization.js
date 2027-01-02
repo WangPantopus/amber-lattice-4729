@@ -221,7 +221,7 @@ async function tellDeclined({ payment, gig, attemptId }) {
  * job when the payer was at the page), or 'needs_review'.
  * Throws `authorization_unknown` while Stripe's answer isn't known.
  */
-async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
+async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms, second = false }) {
   const args = { p_gig_id: gigId, p_actor_id: actorId || null, p_scheduler: scheduler };
   let data = await rpc('begin_legacy_gig_authorization', { ...args, p_replace: false });
   const checkExpected = () => {
@@ -237,6 +237,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
   let intent = await discover(data.payment, data.attempt).catch((err) => { if (isEnded(data.attempt) && err.statusCode === 409) return null; throw err; });
   let ownedLease = null;
   let paymentChanged = false;
+  let refusedNow = false;
   const record = async () => {
     const previousStatus = data.payment.payment_status;
     const previousIntent = data.payment.stripe_payment_intent_id;
@@ -257,13 +258,16 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     checkExpected();
     if (!data.ended) return;
     paymentChanged = true;
+    refusedNow = Boolean(ownedLease);
     logger.warn('A hold ended without a payment at Stripe', { gigId, attemptId: data.attempt.id, refused: Boolean(ownedLease) });
     // (One that was to follow an earlier hold leaves the payment canceled: both know already, jobs/remindAboutHolds.js.)
     if (tell && data.payment.payment_status === 'authorization_failed') {
       await tellNotHeld(data).catch((err) => logger.warn('A hold that failed is told in the next run', { gigId, error: err.message }));
     }
   };
-  const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged });
+  const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged,
+    // For the hourly job: Stripe refused it in this very call, and it isn't the silence of an earlier one.
+    ...(scheduler && refusedNow ? { refused: true } : {}) });
   if (isEnded(data.attempt) && intent) { await letGoLate(intent, data.attempt); intent = null; }
   if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt();
   // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.
@@ -338,10 +342,12 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       // Stripe made nothing. Looked up all the same: an earlier ask of this attempt may have arrived.
       try { intent = await discover(p, a); } catch { throw unknown(); }
       if (!intent) {
-        // At the page it goes on at once, without the saved card.
-        const again = !scheduler && Boolean(p.stripe_payment_method_id) && !data.refused_before;
+        const named = Boolean(p.stripe_payment_method_id) && !data.refused_before;
         await endAttempt({ tell: scheduler });
-        return again ? recover({ gigId, actorId, mode, expectedPaymentId, expectedTerms }) : publicResult();
+        // Stripe has deleted the customer: the payer gets a new one, and holds the amount again with that (begin_legacy_gig_authorization).
+        const next = ['customer', 'payment_method'].includes(error.param) ? await require('../stripe/stripeService').replaceGoneCustomer(p.stripe_customer_id, p.payer_id) : null;
+        // At the page it goes on at once, without the saved card.
+        return !scheduler && !second && (named || next) ? recover({ gigId, actorId, mode, expectedPaymentId, expectedTerms, second: true }) : publicResult();
       }
     }
   }
