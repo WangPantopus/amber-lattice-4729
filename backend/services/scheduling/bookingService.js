@@ -15,7 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
-const { sameAddOns, withAddOns } = require('./addOns');
+const { asAgreed, sameAddOns, withAddOns } = require('./addOns');
 const { whereOf } = require('./bookingPlace');
 const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
@@ -936,6 +936,19 @@ function assertSameAddOns(booking, eventType) {
   throw new BookingError('You already booked this time with other add-ons. Check that booking first.', 409, 'BOOKING_CHANGED');
 }
 
+/**
+ * Asked for again with the same add-ons after their price changed: the booking they have stays at the price they agreed to.
+ * `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
+ */
+async function assertSamePrice(booking, eventType, wayTo) {
+  if (asAgreed(booking, eventType).price_cents === eventType.price_cents) return;
+  const { money } = require('../businessMoney/shared');
+  const err = new BookingError(`The price changed since. This time is already yours at ${money(booking.policy_snapshot.total_cents)}, the price you agreed to.`,
+    409, 'BOOKED_AT_AGREED_PRICE');
+  err.theirs = await wayTo();
+  throw err;
+}
+
 // A retry can find the same service and start but a different visit length.
 // Never return that receipt as confirmation of the newly requested time.
 function assertSameInterval(booking, eventType, startMs, requested) {
@@ -1018,11 +1031,17 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   if (OPEN.includes(booking.status) && args.chosenHost && args.chosenHost.userId !== booking.host_user_id) {
     assertSameChoice(booking, args.chosenHost);
   }
+  // Nothing of it is changed or paid for from a page that showed another price or other terms.
+  const asReviewed = async () => {
+    if (!eventType.added) return;
+    await assertSamePrice(booking, eventType, async () => ({ manageToken: await guestManageToken(booking, receipt), guest_receipt_token: receipt.token }));
+    if (args.shown?.changed) throw args.shown.changed;
+  };
   let clientSecret = null;
   if (booking.status === 'pending') {
     let pay;
     try {
-      await assertOriginalCheckout(booking, eventType, Date.parse(args.startIso), args);
+      await assertOriginalCheckout(booking, asAgreed(booking, eventType), Date.parse(args.startIso), args);
       pay = await payingFor(booking);
     } catch (err) {
       if (err instanceof BookingError) throw err;
@@ -1039,12 +1058,14 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     } else {
       ({ booking, clientSecret = null } = pay);
       if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) throw stillBooking();
+      await asReviewed();
       if (clientSecret) booking = await withDetails(booking, eventType, { ...args, emailToo: true });
     }
   }
   if (OPEN.includes(booking?.status)) {
     assertSameInterval(booking, eventType, Date.parse(args.startIso), args);
     assertSameChoice(booking, args.chosenHost);
+    await asReviewed();
     return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
   }
   // Let go without being paid for: this checkout may book again, and its token opens the new booking alone.
@@ -1309,10 +1330,16 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   if (!booking || (usedLink && !sameLinkUse(booking, usedLink))) return null;
   let clientSecret = null;
   let requested;
+  // Nothing of it is changed or paid for from a page that showed another price or other terms.
+  const asReviewed = async () => {
+    if (!eventType.added) return;
+    await assertSamePrice(booking, eventType, async () => ({ manageToken: await manageTokenFor(booking.id, user) }));
+    if (requested?.shown?.changed) throw requested.shown.changed;
+  };
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
       requested = details?.();
-      await assertOriginalCheckout(booking, eventType, startMs, requested);
+      await assertOriginalCheckout(booking, asAgreed(booking, eventType), startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
@@ -1329,6 +1356,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
       }
+      await asReviewed();
       if (clientSecret && requested) booking = await withDetails(booking, eventType, requested);
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;
@@ -1339,6 +1367,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   requested ??= details?.();
   if (requested) assertSameInterval(booking, eventType, startMs, requested);
   assertSameChoice(booking, requested?.chosenHost);
+  await asReviewed();
   return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
 }
 
@@ -1486,8 +1515,12 @@ async function recordBookingContact(booking) {
   }
 }
 
-/** The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing. */
+/**
+ * The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing, nor do other
+ * terms (`changed`, the refusal for them: it waits until here so that a booking they already have is found first).
+ */
 function assertSumsShown(eventType, shown) {
+  if (shown?.changed) throw shown.changed;
   if (!shown || (shown.now === payments.chargeNowCents(eventType) && shown.total === eventType.price_cents)) return;
   throw new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');
 }

@@ -787,7 +787,11 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
 
   let host = null;
   try {
-    await assertBookingReview(req, eventType);
+    // With add-ons, terms that changed are refused only after looking for the booking they may already have (bookingService.assertSumsShown).
+    const changed = await assertBookingReview(req, eventType).catch((err) => {
+      if (!eventType.added || err.code !== 'BOOKING_TERMS_CHANGED') throw err;
+      return err;
+    });
     const address = addressOr422(eventType, req, res);
     if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
@@ -799,7 +803,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       page,
       startIso: req.body.start_at,
       durationMin,
-      shown: eventType.added ? { now: req.body.expected_now_cents, total: req.body.expected_total_cents } : null,
+      shown: eventType.added ? { now: req.body.expected_now_cents, total: req.body.expected_total_cents, changed } : null,
       invitee: {
         user_id: inviteeUserId,
         name: req.body.name,
@@ -840,7 +844,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host, durationMin);
       return res.status(409).json({ error: code, message: takenWords({ code, message: err.message }, eventType, inviteeUserId), alternatives });
     }
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...err.theirs });
     logger.error('[schedulingPublic] create booking failed', { error: err.message });
     return res.status(500).json({ error: 'INTERNAL', message: 'Could not create the booking.' });
   }

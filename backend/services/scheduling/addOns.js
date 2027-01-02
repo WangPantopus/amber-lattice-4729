@@ -143,10 +143,21 @@ const ownLengths = (eventType) => (eventType.added ? {
   total_duration_min: eventType.default_duration,
 } : {});
 
-/** True when a booking was made with just what is added now. */
+/** True when a booking was made with just the add-ons chosen now, whatever they cost by now. */
 function sameAddOns(booking, eventType) {
-  const key = (list) => JSON.stringify(clean(list).map((one) => [one.id, one.minutes, one.price_cents]).sort((a, b) => a[0].localeCompare(b[0])));
-  return key(booking?.policy_snapshot?.add_ons) === key(eventType?.added?.list);
+  const ids = (list) => clean(list).map((one) => one.id).sort().join();
+  return ids(booking?.policy_snapshot?.add_ons) === ids(eventType?.added?.list);
+}
+
+/**
+ * The service at the price a booking with these same add-ons was made at, before its coupon: what to compare that booking
+ * with when it is asked for again. The service itself for any other booking.
+ */
+function asAgreed(booking, eventType) {
+  const policy = booking?.policy_snapshot;
+  const price = policy?.coupon ? policy.coupon.list_price_cents : policy?.total_cents;
+  if (!eventType?.added || !sameAddOns(booking, eventType) || !Number.isSafeInteger(price)) return eventType;
+  return { ...eventType, price_cents: price, added: { ...eventType.added, list: policy.add_ons } };
 }
 
 // ── The business's list ──────────────────────────────────────
@@ -198,5 +209,5 @@ async function setAddOns({ businessId, itemId, actorUserId, list, seen }) {
 
 module.exports = {
   DETAIL, MOST, MOST_MINUTES, MOST_CENTS, addOnsOn, chosenOf, withNames, namesText, inFull, named, view, priceLines,
-  offeredOn, withAddOns, lengthWith, ownLengths, sameAddOns, inSheet, setAddOns,
+  offeredOn, withAddOns, lengthWith, ownLengths, sameAddOns, asAgreed, inSheet, setAddOns,
 };

@@ -166,6 +166,8 @@ export default function ConfirmFlow({
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [checkOriginal, setCheckOriginal] = useState<"booking" | "coupon" | null>(null);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
+  // Asked for again after its price changed: the booking they have, at the price they agreed to.
+  const [theirs, setTheirs] = useState<{ message: string; path: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
@@ -616,6 +618,10 @@ export default function ConfirmFlow({
         const c = asSlotConflict(decoded);
         if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
           setChanged(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKED_AT_AGREED_PRICE") {
+          const way = (err as { data?: { manageToken?: string | null; guest_receipt_token?: string } }).data;
+          if (way?.manageToken && way.guest_receipt_token) keepGuestBooking(way.manageToken, way.guest_receipt_token, values.email.trim());
+          setTheirs({ message: decoded.message, path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal("booking");
         } else if (decoded.kind === "error" && (decoded.code === "BOOKING_TERMS_CHANGED" || decoded.code === "ADD_ONS_CHANGED")) {
@@ -731,6 +737,23 @@ export default function ConfirmFlow({
   const shownErrors = showErrors ? errors : {};
 
   if (changed) return <BookingSessionChanged />;
+
+  if (theirs) {
+    return (
+      <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert" data-testid="already-theirs">
+        <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
+        <h1 className="mt-3 text-sm font-semibold text-app-text">You already have this booking</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">{theirs.message}</p>
+        <button
+          type="button"
+          onClick={() => router.push(theirs.path)}
+          className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
+        >
+          See your booking
+        </button>
+      </div>
+    );
+  }
 
   if (checkOriginal) {
     return (
