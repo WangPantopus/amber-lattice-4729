@@ -255,6 +255,17 @@ async function dayConfirmed(day, booking) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking.${rules.unknownCard(booking) ? ' Please don\'t try again yet.' : ' Nothing was charged.'}`, button: 'See your visit' });
     return;
   }
+  // Its hold is lost, and its bank hasn't answered: it wasn't counted. No time runs out for it, and it is asked to confirm its card once the bank has (./money.js, letGoForSure).
+  const late = day.confirmed_by === 'minimum';
+  if (rules.holdLost(booking)) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. ${late ? 'We couldn\'t confirm your card in time' : 'We couldn\'t confirm your card yet'}, so your visit isn't confirmed. Your bank may still show a hold, but it will never be charged. Once your bank has answered, we'll ask you to confirm your card again.`, button: 'See your visit' });
+    return;
+  }
+  // Its bank has said that the lost hold is gone, and it hasn't confirmed its card again.
+  if (late && rules.cardRefused(booking) && booking.hold_failure === again.LOST) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. We couldn't confirm your card in time, and nothing was charged. You can still join: confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''}.`, button: 'See your visit' });
+    return;
+  }
   // It goes ahead, but not yet for a home whose card was refused.
   if (rules.cardRefused(booking)) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day, but the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} isn't in place yet. Update or confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''} to keep your spot. Nothing was charged.`, button: 'See your visit' });
@@ -805,6 +816,8 @@ async function offerForCrew(request, offer, what) {
     chosen: [`They chose you for ${day}`, `Check your calendar for ${request.street_label}, phone jobs too, and answer by ${by(offer.confirm_by, request)}. The day isn't open and nobody is booked.`, true],
     chosen_waits: [`They chose you for ${day}`, `Pantopus still looks for somebody on duty that day. Your time to answer for ${request.street_label} begins once somebody is there, and we tell you.`, true],
     ready: [`${day} can go ahead now`, `Somebody at Pantopus is on duty. Check your calendar for ${request.street_label}, and answer by ${by(offer.confirm_by, request)}.`, true],
+    no_room: [`${day} couldn't open`, `New paid visits were paused at Pantopus, so your yes couldn't be taken. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
+    went_wrong: [`${day} couldn't open`, `Something went wrong at Pantopus, so your yes couldn't be taken. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     no_duty: [`${day} couldn't open`, `Pantopus had nobody on duty that day. It doesn't count against you. The homes near ${request.street_label} still look, and you can offer another day.`, true],
     unchosen: ['The homes changed their mind', `Your offer for ${day} near ${request.street_label} isn't chosen any more.`, false],
     asked_again: ['Are you still free?', `Your offer for ${day} near ${request.street_label} ended, and a home asks if you can still come. Send a fresh offer if you can.`, true],
@@ -846,6 +859,13 @@ async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
   }[what];
   const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
   if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
+}
+/** The crew's yes from before opened this day: it hears so at once, once. */
+async function openedAhead(request, offer, dayId, { homes = null, said, most = null }) {
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']);
+  if (!to.length) return;
+  const many = homes === null ? 'Homes' : homes === 1 ? '1 home' : `${homes} homes`;
+  await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit('opened_ahead'), title: `Your day is open: ${rules.formatDay(offer.service_date, { long: true })}`, body: `${many} near ${request.street_label} reserved, and your calendar was free. The day opened by itself, after the yes your team gave on ${by(said, request)}.${most < offer.capacity ? ` It takes up to ${most} homes, as that yes said. You can change that on the day's page.` : ''} If you can't come, open it now and call it off.`, to, mail: true, link: links.crewDay({ id: dayId, business_user_id: offer.business_user_id }), key: `crew-day-opened-ahead:${offer.id}` });
 }
 async function reservationAgain(request, one, text) {
   await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
@@ -980,7 +1000,7 @@ module.exports = {
   paidByExtra, backInLine, refundStuck, gaveBack, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
-  problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
+  problemOpened, offerForHomes, openedAhead, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
 
 /** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */

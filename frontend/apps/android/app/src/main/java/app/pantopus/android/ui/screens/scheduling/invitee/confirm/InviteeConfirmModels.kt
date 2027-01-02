@@ -147,6 +147,8 @@ data class ConfirmFlowState(
     val submitting: Boolean = false,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
+    /** The refusal that is about a booking they already have: under it is the way to My bookings. */
+    val earlierBooking: String? = null,
     /** The server let the time go before it was paid for, and another is picked. Nothing is held until it's booked. */
     val timeLetGo: Boolean = false,
     val clientSecret: String? = null,

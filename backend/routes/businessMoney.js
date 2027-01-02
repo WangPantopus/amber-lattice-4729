@@ -21,7 +21,9 @@
  *     GET   /:businessId/counter-qr           the counter QR's link and tip setting; PATCH { tips_on }
  *     GET   /:businessId/payments             its captured payments across every rail; /:paymentId one in full
  *     POST  /:businessId/payments/:paymentId/refund   all or part, until paid out (business_invoice_refunds)
+ *     POST  /:businessId/payments/:paymentId/fee-question   "This was already my customer": Pantopus looks at the fee
  *     GET   /:businessId/statement            the month (business_statement); statement.csv the same as a spreadsheet
+ *     GET   /:businessId/gross-sales          the month before any fee, by place and sales tax; gross-sales.csv the same as a spreadsheet
  *     GET   /:businessId/statement/comparison a month that is over, by product and location (closed_month_report too)
  *     GET   /:businessId/customers            people you know (business_statement or business_insights_v2; insights.view,
  *                                             money for finance.view); /:userId/history their dealings
@@ -52,6 +54,7 @@ const invoicePayments = require('../services/businessMoney/invoicePayments');
 const invoiceSending = require('../services/businessMoney/invoices');
 const businessRefunds = require('../services/businessMoney/refunds');
 const paymentViews = require('../services/businessMoney/paymentViews');
+const feeCases = require('../services/businessMoney/feeCases');
 const payLinks = require('../services/businessMoney/payLinks');
 const customers = require('../services/businessMoney/customers');
 const moneyCards = require('../services/moneyCards');
@@ -80,6 +83,12 @@ async function actingFor(req, res, permission, { needsVerified = false } = {}) {
     return null;
   }
   return acting;
+}
+
+/** Whether this person may also manage the business's money. Anything unclear is a no. */
+async function managesMoney(req) {
+  const acting = await actingForBusiness({ businessUserId: req.params.businessId, actorUserId: req.user.id, permission: 'finance.manage' });
+  return acting.ok;
 }
 
 /** Errors thrown by the money services carry their status, code and message (safe to show). */
@@ -468,11 +477,14 @@ async function businessRows(all, { opensHouses = false } = {}) {
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;
+    delete out.recipient_left_at;
     // Someone paying right now without an account is the business's to see only once they have paid.
     if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
     else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
+    // Whom it was for is gone: still the business's bill, and it is never told why.
+    if (inv.recipient_left_at) Object.assign(out, { recipient: { id: null, name: 'A customer' }, unpayable: true });
     // Who paid it says more than the address it was made for.
     if (out.recipient && payLinks.isAddress(inv.customer_label)) out.customer_label = null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
@@ -490,8 +502,8 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
     let query = supabaseAdmin.from('BusinessInvoice')
       .select('*', { count: 'exact' })
       .eq('business_user_id', businessId)
-      // Checks at a plan (B5) are on the plan's guest list, not here.
-      .is('plan_post_id', null)
+      // Checks at a plan (B5) are on the plan's guest list, not here, unless their guest left and isn't on it any more.
+      .or('plan_post_id.is.null,recipient_left_at.not.is.null')
       .or(NOT_AN_UNPAID_COUNTER_ROW)
       .or(NOT_AN_UNPAID_DEPOSIT)
       .or(NOT_AN_UNCHARGED_VISIT)
@@ -542,9 +554,9 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, samePress, forgetP
     if (req.body?.status !== 'void') return res.status(400).json({ error: 'Only voiding is supported via PATCH', code: 'INVALID_STATUS' });
     if (!UUID.test(String(invoiceId))) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
 
-    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part')
+    const { data: invoice, error: fetchErr } = await supabaseAdmin.from('BusinessInvoice').select('id, status, payment_id, plan_post_id, quote_part, recipient_left_at')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
-    if (fetchErr || !invoice || invoice.plan_post_id) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
+    if (fetchErr || !invoice || (invoice.plan_post_id && !invoice.recipient_left_at)) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
     if (invoice.status === 'paid') return res.status(400).json({ error: 'Cannot void a paid invoice', code: 'ALREADY_PAID' });
     if (invoice.status === 'void') return res.status(400).json({ error: 'Invoice is already voided', code: 'ALREADY_VOID' });
     // A quote's deposit goes with its quote, never alone: an open quote would be left with nothing to accept it by.
@@ -825,7 +837,7 @@ router.get('/:businessId/payments/:paymentId', verifyToken, async (req, res) => 
     if (!UUID.test(String(paymentId))) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
     const payment = await paymentViews.readBusinessPayment(businessId, paymentId);
     if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
-    res.json({ payment: await paymentViews.detail(payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
+    res.json({ payment: await paymentViews.detail(payment, { manages: await managesMoney(req), opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to load the payment', 'Business payment detail error');
   }
@@ -856,9 +868,34 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
       expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
-    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
+    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment, { manages: true, opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to refund the payment', 'Business refund error');
+  }
+});
+
+const feeQuestionSchema = Joi.object({
+  reason: Joi.string().trim().min(5).max(500).required(),
+  way: Joi.string().valid(...Object.keys(feeCases.WAYS)).required(),
+});
+
+/**
+ * POST /:businessId/payments/:paymentId/fee-question { reason, way }: the business says that the customer of this sale was its own already, and a person
+ * at Pantopus answers (services/businessMoney/feeCases.js). The same press twice reads the first. Answers the payment's page.
+ */
+router.post('/:businessId/payments/:paymentId/fee-question', verifyToken, financialWriteLimiter, validate(feeQuestionSchema), async (req, res) => {
+  try {
+    const { businessId, paymentId } = req.params;
+    if (!(await moneyReadsOn(businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return;
+    if (!(await actingFor(req, res, 'finance.manage'))) return;
+    const payment = UUID.test(String(paymentId)) ? await paymentViews.readBusinessPayment(businessId, paymentId) : null;
+    if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
+    const { case: row, first } = await feeCases.ask({ payment, businessId, userId: req.user.id, reason: req.body.reason, way: req.body.way });
+    if (first) await audit({ businessUserId: businessId, actorUserId: req.user.id, action: 'payment.fee_question', targetType: 'Payment', targetId: paymentId, metadata: { case_id: row.id, way: req.body.way } });
+    res.status(first ? 201 : 200).json({ payment: await paymentViews.detail(payment, { manages: true, opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
+  } catch (err) {
+    sendError(res, err, 'Failed to send this', 'Fee question error');
   }
 });
 
@@ -924,6 +961,36 @@ router.get('/:businessId/statement.csv', verifyToken, async (req, res) => {
     return res.status(500).json({ error: 'Failed to load the statement' });
   }
 });
+
+/**
+ * GET /:businessId/gross-sales?month=YYYY-MM — what the business sold before any fee, by place and sales tax, for its own taxes, with each refund
+ * in the month it was made (services/businessMoney/grossSales). `.csv` is the same as a spreadsheet. Staff with finance.view only, behind the statement's
+ * switch. No customer is named in it.
+ */
+async function sendGrossSales(req, res, asFile) {
+  try {
+    const { businessId } = req.params;
+    if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
+    if (!(await actingFor(req, res, 'finance.view'))) return undefined;
+    const { grossSales, grossSalesCsv } = require('../services/businessMoney/grossSales');
+    // Where a single customer lives is for who may open homes (Crew Days) or orders, not for everybody who sees the money.
+    const { checkBusinessPermission } = require('../utils/businessPermissions');
+    const may = async (permission) => (await checkBusinessPermission(businessId, req.user.id, permission, { throwOnError: true })).hasAccess === true;
+    const [homes, orders] = await Promise.all([may('profile.edit'), may('orders.manage')]);
+    const report = typeof req.query.month === 'string' && req.query.month ? await grossSales(businessId, req.query.month, { homes, orders }) : null;
+    if (!report) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
+    res.set('Cache-Control', 'no-store');
+    if (!asFile) return res.json(report);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="pantopus-gross-sales-${report.month}.csv"`);
+    return res.send(grossSalesCsv(report));
+  } catch (err) {
+    logger.error('Gross sales failed', { businessId: req.params.businessId, error: err.message });
+    return res.status(500).json({ error: 'Failed to load the gross sales' });
+  }
+}
+router.get('/:businessId/gross-sales', verifyToken, (req, res) => sendGrossSales(req, res, false));
+router.get('/:businessId/gross-sales.csv', verifyToken, (req, res) => sendGrossSales(req, res, true));
 
 // ============ PEOPLE YOU KNOW (business_statement or business_insights_v2) ============
 
