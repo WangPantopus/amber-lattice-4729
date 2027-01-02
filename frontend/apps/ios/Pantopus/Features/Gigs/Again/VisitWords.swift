@@ -97,7 +97,7 @@ enum VisitWords {
     }
 
     /// "Yard cleanup, $65, done Jan 2"
-    static func earlier(_ task: VisitEarlierTask) -> String {
+    @MainActor static func earlier(_ task: VisitEarlierTask) -> String {
         let price = (task.price ?? 0) > 0 ? task.price.map(price) : nil
         let done = RebookRailViewModel.completedLabel(task.doneAt).map { "done \($0)" }
         return [task.title, price, done].compactMap(\.self).joined(separator: ", ")
