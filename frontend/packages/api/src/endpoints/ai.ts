@@ -691,3 +691,53 @@ export async function deleteRule(id: string): Promise<void> {
 export async function cancelFollowUp(id: string): Promise<void> {
   await del(`/api/ai/follow-ups/${encodeURIComponent(id)}`, undefined, QUIET);
 }
+
+// ─── Inside a business: another time for one visit ───────────
+
+/** What became of a proposed time. `checking`: approved, and nobody can say yet whether the visit moved. */
+export type VisitProposalStatus = 'open' | 'checking' | 'moved' | 'not_moved' | 'changed' | 'expired' | 'set_aside' | 'dismissed';
+
+interface VisitTime { start_at: string; end_at: string }
+
+export interface VisitProposal {
+  id: string;
+  revision: number;
+  status: VisitProposalStatus;
+  /** Null while it waits for an answer; otherwise what happened, in words. */
+  message: string | null;
+  code?: string;
+  expires_at: string;
+  business: { id: string; name: string };
+  visit: { id: string; service_name: string; customer_name: string | null; with_name: string | null };
+  from: VisitTime;
+  to: VisitTime;
+  /** What the customer is told, or that Pantopus can't tell them. */
+  customer_line: string | null;
+  notes: string[];
+}
+
+const visitPath = (bookingId: string) => `/api/ai/business/visits/${encodeURIComponent(bookingId)}`;
+const proposalPath = (id: string) => `/api/ai/business/proposals/${encodeURIComponent(id)}`;
+
+/** Up to three times one visit of this business could move to. Changes nothing. */
+export async function getVisitTimes(bookingId: string, businessId: string): Promise<{ visit: VisitTime & { id: string; service_name: string }; times: VisitTime[] }> {
+  return get(`${visitPath(bookingId)}/times`, { business_id: businessId }, QUIET);
+}
+
+/** Asks Pantopus to propose one of them. Nothing moves until it is approved. */
+export async function proposeVisitTime(bookingId: string, businessId: string, startAt: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${visitPath(bookingId)}/proposals`, { business_id: businessId, start_at: startAt }, QUIET);
+}
+
+export async function getVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return get(proposalPath(id), { business_id: businessId }, QUIET);
+}
+
+/** The yes. It names the proposal only: the server has the terms. A refusal is a 409 whose body has the proposal too. */
+export async function approveVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${proposalPath(id)}/approve`, { business_id: businessId }, QUIET);
+}
+
+export async function dismissVisitProposal(id: string, businessId: string): Promise<{ proposal: VisitProposal }> {
+  return post(`${proposalPath(id)}/dismiss`, { business_id: businessId }, QUIET);
+}
