@@ -3046,26 +3046,6 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
 
 const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
 
-// The membership's subscription behind a charge an event names, or null. No
-// answer from Stripe throws, so that the event comes again; what Stripe doesn't
-// know is logged and passed over. The platform's own charges aren't looked up.
-// An account that Stripe doesn't let us into any more never answers, however
-// often the event comes: `what` happened goes on the staff's list for that
-// account, and no membership changes. Not written down, the event comes again.
-async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata, what) {
-  if (!stripeAccountId) return null;
-  const opts = stripeAccountOpts(stripeAccountId);
-  try {
-    return await shapes.subscriptionOfCharge(stripe,
-      typeof charge === 'string' ? await stripe.charges.retrieve(charge, opts) : charge, opts);
-  } catch (err) {
-    logger.warn(operation, { ...metadata, error: err.message });
-    if (err?.code === 'resource_missing') return null;
-    if (await ontoAccountCase(err, stripeAccountId, what)) return null;
-    throw err;
-  }
-}
-
 // Whether `what` happened went onto the staff's case of an account that Stripe
 // doesn't let us into any more. False for every other error, and for an account
 // that is none of ours: then the event has to come again.
@@ -3096,6 +3076,26 @@ async function heardPersonaInvoicePaid(invoice, stripeAccountId = null) {
     const meta = (invoice.parent?.subscription_details || invoice.subscription_details)?.metadata;
     if ((meta && !meta.persona_id && !meta.fan_user_id) || !await ontoAccountCase(err, stripeAccountId, { id: invoice.id, what: 'payment',
       subscription: shapes.subscriptionOf(invoice), cents: invoice.amount_paid, currency: invoice.currency, customer: idOf(invoice.customer) })) throw err;
+  }
+}
+
+// The membership's subscription behind a charge an event names, or null. No
+// answer from Stripe throws, so that the event comes again; what Stripe doesn't
+// know is logged and passed over. The platform's own charges aren't looked up.
+// An account that Stripe doesn't let us into any more never answers, however
+// often the event comes: `what` happened goes on the staff's list for that
+// account, and no membership changes. Not written down, the event comes again.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata, what) {
+  if (!stripeAccountId) return null;
+  const opts = stripeAccountOpts(stripeAccountId);
+  try {
+    return await shapes.subscriptionOfCharge(stripe,
+      typeof charge === 'string' ? await stripe.charges.retrieve(charge, opts) : charge, opts);
+  } catch (err) {
+    logger.warn(operation, { ...metadata, error: err.message });
+    if (err?.code === 'resource_missing') return null;
+    if (await ontoAccountCase(err, stripeAccountId, what)) return null;
+    throw err;
   }
 }
 
