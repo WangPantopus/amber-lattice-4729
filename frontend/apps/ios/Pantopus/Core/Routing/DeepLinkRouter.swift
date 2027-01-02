@@ -481,6 +481,10 @@ final class DeepLinkRouter {
            query.contains(URLQueryItem(name: "status", value: "refund_asks")) {
             BusinessRefundAsksWanted.shared.businessId = business
         }
+        // `?tab=money&payment=<id>`: Money, at that payment.
+        if case let .businessOwnerSection(business, .money, payment?) = destination {
+            BusinessPaymentWanted.shared.payment = .init(businessId: business.lowercased(), paymentId: payment)
+        }
         // URLs and enum-associated values can contain reset tokens, invite
         // secrets, addresses or account identifiers. Diagnostics receive only
         // a fixed category; the original destination stays in the routing flow.
@@ -528,6 +532,13 @@ final class DeepLinkRouter {
         if case .unknown = destination { return false }
         // First-launch scope: a link into a hidden feature takes the host's fallback.
         return destination.isAvailableAtLaunch
+    }
+
+    /// Whether a link on a business's Home opens something: a page this version doesn't know resolves to that same Home.
+    func opensBeyondHome(path: String, businessId: String) -> Bool {
+        guard canResolve(path: path), let url = URL(string: Self.normalizeIncoming(path)) else { return false }
+        if case let .businessOwner(id) = resolve(url: url) { return id.lowercased() != businessId.lowercased() }
+        return true
     }
 
     func consume() -> Destination? {
@@ -1320,6 +1331,10 @@ final class DeepLinkRouter {
         if let request = businessDispatchDestination(segments) { return request }
         if let day = businessCrewDayDestination(url: url, segments: segments) { return day }
         if trailing == ["crew-days"] { return .businessOwnerSection(businessId: id, section: .crewDays) }
+        // `…/crew-days/:groupId`: the homes that ask for a price together. Each is a row of the business's Quotes here.
+        if trailing.count == 2, trailing[0] == "crew-days", UUID(uuidString: trailing[1]) != nil {
+            return .businessOwnerSection(businessId: id, section: .quotes)
+        }
         if trailing.first == "page-editor" || trailing.first == "page_editor" {
             return .editBusinessPage(businessId: id)
         }
@@ -1353,6 +1368,7 @@ final class DeepLinkRouter {
         switch section {
         case .mail: return value("view") == "new" ? (value("format") == "customer_note" ? "customer_note" : "coupon") : nil
         case .catalog: return value("item").flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+        case .money: return value("payment").flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
         default: return nil
         }
     }

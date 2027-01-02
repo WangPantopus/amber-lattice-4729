@@ -29,6 +29,7 @@ const express = require('express');
 const Joi = require('joi');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { forgetPressesOf } = require('../middleware/samePress');
 const logger = require('../utils/logger');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const deliveries = require('../services/coupons/offerDeliveries');
@@ -209,6 +210,9 @@ router.post('/:deliveryId/release', savedGate, validate(Joi.object({
     }));
   } catch (err) {
     sendError(res, err, 'Failed to release this coupon', 'Offer release error');
+  } finally {
+    // Its booking may have ended, also where this answers an error: booked again at once, it isn't given the old answer.
+    forgetPressesOf(req.offerUser.id);
   }
 });
 

@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessInvoiceDto
 import app.pantopus.android.data.api.models.businesses.BusinessMoneyHubDto
 import app.pantopus.android.data.api.models.businesses.BusinessPaymentDto
 import app.pantopus.android.data.api.models.businesses.StatementTotalsDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessFinanceRepository
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
@@ -94,11 +95,14 @@ class BusinessMoneyViewModel
                     when (val result = money.hub(businessId)) {
                         is NetworkResult.Success -> result.data
                         is NetworkResult.Failure -> {
+                            val refused = result.error is NetworkError.Forbidden || result.error == NetworkError.NotFound
+                            if (refused) BusinessPaymentWanted.clear()
                             _state.value = BusinessMoneyUiState.Error(result.error.moneyMessage("Couldn't load this business's money."))
                             return@coroutineScope
                         }
                     }
                 if (!hub.canView) {
+                    BusinessPaymentWanted.clear()
                     _state.value = BusinessMoneyUiState.Error("You don't have permission to see this business's money.")
                     return@coroutineScope
                 }

@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
+import app.pantopus.android.data.api.models.businesses.ClosedMonthDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.businesses.moneyMessage
@@ -27,6 +28,20 @@ sealed interface BusinessStatementUiState {
     data class Loaded(val statement: BusinessStatementDto) : BusinessStatementUiState
 
     data class Error(val message: String) : BusinessStatementUiState
+}
+
+/**
+ * The comparison of a month that is over. Asked for with a button, never on its own: the first answer is the only one the
+ * month can have.
+ */
+sealed interface ClosedMonthUiState {
+    data object NotAsked : ClosedMonthUiState
+
+    data object Loading : ClosedMonthUiState
+
+    data class Loaded(val answer: ClosedMonthDto) : ClosedMonthUiState
+
+    data class Error(val message: String) : ClosedMonthUiState
 }
 
 /** The month's spreadsheet, ready to hand to the share sheet. */
@@ -64,7 +79,12 @@ class BusinessStatementViewModel
         private val _message = MutableSharedFlow<String>(extraBufferCapacity = 2)
         val message: SharedFlow<String> = _message.asSharedFlow()
 
+        /** The comparison of the month on screen. */
+        private val _closedMonth = MutableStateFlow<ClosedMonthUiState>(ClosedMonthUiState.NotAsked)
+        val closedMonth: StateFlow<ClosedMonthUiState> = _closedMonth.asStateFlow()
+
         private var loadJob: Job? = null
+        private var comparisonJob: Job? = null
 
         fun load() {
             if (_state.value is BusinessStatementUiState.Loaded) return
@@ -92,6 +112,9 @@ class BusinessStatementViewModel
 
         private fun fetch(month: YearMonth?) {
             loadJob?.cancel()
+            // Another month: nothing was asked of it yet.
+            comparisonJob?.cancel()
+            _closedMonth.value = ClosedMonthUiState.NotAsked
             if (month != null) _month.value = month
             _state.value = BusinessStatementUiState.Loading
             loadJob =
@@ -104,6 +127,22 @@ class BusinessStatementViewModel
                             }
                             is NetworkResult.Failure ->
                                 BusinessStatementUiState.Error(result.error.moneyMessage("Couldn't load this month's statement."))
+                        }
+                }
+        }
+
+        /** Reads the month on screen by product and location, once its button is pressed. */
+        fun showComparison() {
+            val month = (_state.value as? BusinessStatementUiState.Loaded)?.statement?.month ?: return
+            if (_closedMonth.value == ClosedMonthUiState.Loading) return
+            _closedMonth.value = ClosedMonthUiState.Loading
+            comparisonJob =
+                viewModelScope.launch {
+                    _closedMonth.value =
+                        when (val result = money.closedMonth(businessId, month)) {
+                            is NetworkResult.Success -> ClosedMonthUiState.Loaded(result.data)
+                            is NetworkResult.Failure ->
+                                ClosedMonthUiState.Error(result.error.moneyMessage("Couldn't load the comparison."))
                         }
                 }
         }
