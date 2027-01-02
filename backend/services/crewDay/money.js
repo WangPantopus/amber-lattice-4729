@@ -124,7 +124,7 @@ const cardNow = (payment, kept) => { const fixed = require('../businessMoney/fee
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its
  * first invoice was agreed at or that it would be agreed at today: { basis, fee_pct, pays_cents, fee_cents, card_fee_cents, net_cents, text, taken }.
  * `unknown`: nobody can say it yet for one of its payments, so its fees and what the crew gets are null (keptOf). `paid_out_cents`: what of it went out. `moving`: a refund is on its way.
- * While a bank decides about one of them it is `disputed`, and nothing of it counts as `taken`. A hold that is being let go is no payment: its visit alone says what is still to come.
+ * While a bank decides about one of them it is `disputed`, and nothing of it counts as `taken`.
  */
 async function shareOfHome(day, b, paid, positions) {
   const charged = b.status === 'paid' && paid.length > 0 && paid.every((payment) => CHARGED.includes(positions.get(payment.id).state));
@@ -146,9 +146,10 @@ async function shareOfHome(day, b, paid, positions) {
   } else share = { tax_withheld_cents: 0, tax_by: null, ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
   return { ...share, basis, taken, disputed, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
-/** The same for every home of these that has a price, by booking id, with what it was read from. */
+/** The same for every home of these that has a price, by booking id, with what it was read from. A hold that is being let go was never charged (stripe/paymentStateMachine.js): it is no payment for whoever reads these. */
 async function sharesOf(day, rows) {
-  const payments = await paymentsOf(rows);
+  const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
+  const payments = new Map([...await paymentsOf(rows)].map(([id, list]) => [id, list.filter((payment) => !isHoldGoingBack(payment))]));
   const homes = rows.filter((b) => b.price_cents && !rules.ENDED.includes(b.status));
   const positions = await positionsOf(homes.filter((b) => b.status === 'paid').flatMap((b) => payments.get(String(b.id)) || []));
   return { payments, shares: new Map(await Promise.all(homes.map(async (b) => [String(b.id), await shareOfHome(day, b, payments.get(String(b.id)) || [], positions)]))) };
