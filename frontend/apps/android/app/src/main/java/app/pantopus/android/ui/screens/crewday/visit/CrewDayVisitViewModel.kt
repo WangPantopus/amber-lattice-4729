@@ -1915,12 +1915,13 @@ class CrewDayVisitViewModel
             }
         }
 
-        /** Null: the visit itself says enough. */
+        /** Null: the visit itself says enough, as it does where the bank gave its approval all the same. */
         private fun sayEnd(
             own: CrewDayPayNote?,
             said: String?,
         ) {
-            if (said == null) {
+            val approved = bank.approved.value?.let { visit?.waitsOn(it) } == true
+            if (said == null || approved) {
                 if (problem.value == CHECKING_VISIT) clearProblem()
             } else if (visit?.isPaid != true && own.isLast()) {
                 sayOf(null, said)
