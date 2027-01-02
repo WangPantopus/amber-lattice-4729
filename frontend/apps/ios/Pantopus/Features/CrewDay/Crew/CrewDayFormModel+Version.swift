@@ -50,6 +50,9 @@ extension CrewDayFormModel {
             let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: day, body))
         } catch {
             switch CrewDayErrors.code(error) {
+            // Nobody touched the form, the day only kept moving by itself: the same save is right a moment later.
+            case "CHANGED" where body.version != nil && !CrewDayErrors.namesFields(error):
+                throw CrewDayNotStarted(words: "We couldn't save this just now. Your changes are still here. Please try again in a moment.")
             case "CHANGED": behind = behindWords
             // The day may only have moved on by itself: the server says what it is.
             case "NOT_EDITABLE": behind = CrewDayErrors.message(error)
