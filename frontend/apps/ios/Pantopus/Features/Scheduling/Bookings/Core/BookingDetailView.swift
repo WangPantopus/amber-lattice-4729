@@ -265,20 +265,6 @@ struct BookingDetailView: View {
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg))
     }
 
-    private func ownerPill(_ ownerType: String?) -> some View {
-        let accent = BookingsPillar.accent(forType: ownerType)
-        return HStack(spacing: Spacing.s1) {
-            Circle().fill(accent).frame(width: 7, height: 7)
-            Text(BookingsPillar.label(forType: ownerType))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(accent)
-        }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, Spacing.s1)
-        .background(BookingsPillar.accentBg(forType: ownerType))
-        .clipShape(Capsule())
-    }
-
     // MARK: - Dock
 
     @ViewBuilder
@@ -360,6 +346,20 @@ struct BookingDetailView: View {
 }
 
 extension BookingDetailView {
+    private func ownerPill(_ ownerType: String?) -> some View {
+        let accent = BookingsPillar.accent(forType: ownerType)
+        return HStack(spacing: Spacing.s1) {
+            Circle().fill(accent).frame(width: 7, height: 7)
+            Text(BookingsPillar.label(forType: ownerType))
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(accent)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s1)
+        .background(BookingsPillar.accentBg(forType: ownerType))
+        .clipShape(Capsule())
+    }
+
     /// Danger ghost button — design `BtnGhost tone="danger"`: error text + icon,
     /// `errorLight` outline.
     private func dockGhostDanger(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
