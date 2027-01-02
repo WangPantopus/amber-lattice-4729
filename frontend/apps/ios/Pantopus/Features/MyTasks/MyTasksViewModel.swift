@@ -957,7 +957,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
             onTap: callbacks.onTap,
             chips: chips,
             highlight: highlight(for: projection.status),
-            footer: footer(for: projection.footer, callbacks: callbacks, noun: worded("bids", for: dto)),
+            footer: footer(for: projection.footer, callbacks: callbacks, noun: worded("bid", for: dto)),
             bidderStack: bidderStack,
             archetypeOverline: overline
         )
@@ -1101,6 +1101,10 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
         }
     }
 
+    private static func reviewTitle(_ count: Int, _ noun: String) -> String {
+        count > 0 ? "Review \(count) \(noun)\(count == 1 ? "" : "s")" : "Review \(noun)s"
+    }
+
     private static func footer(
         for variant: MyTasksFooter,
         callbacks: RowCallbacks,
@@ -1118,7 +1122,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     handler: callbacks.onEdit
                 ),
                 RowFooterAction(
-                    title: bidCount > 0 ? "Review \(bidCount) \(noun)" : "Review \(noun)",
+                    title: reviewTitle(bidCount, noun),
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,
@@ -1135,7 +1139,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     handler: callbacks.onEdit
                 ),
                 RowFooterAction(
-                    title: bidCount > 0 ? "Review \(bidCount) \(noun)" : "Review \(noun)",
+                    title: reviewTitle(bidCount, noun),
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,

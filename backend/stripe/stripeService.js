@@ -5,6 +5,7 @@
 // ============================================================
 
 const { getStripeClient } = require('./getStripeClient');
+const { isNoAnswer } = require('./noAnswer');
 const stripe = getStripeClient();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -358,8 +359,9 @@ class StripeService {
     try {
       return await create({ ...base, individual: known });
     } catch (err) {
-      // Only an answer that something in the request isn't taken is worth another try with less in it.
-      if (err?.type !== 'StripeInvalidRequestError') throw err;
+      // Only an answer that something in the request isn't taken is worth another try with less in it: while the first try is still being
+      // worked on, which has the same type, that would make a second account.
+      if (err?.type !== 'StripeInvalidRequestError' || isNoAnswer(err)) throw err;
       logger.warn('Account not taken with what we know', { userId, param: err.param || null, error: err.message });
       return create(base);
     }
@@ -1079,7 +1081,7 @@ class StripeService {
    *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
    *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy, orderTaxHeld = false }) {
     // Only a resolved, single-service visit quote supplies a collector. Existing
     // sales retain their original shape and pass-through treatment.
     const visit = taxCollectedBy !== undefined;
@@ -1089,6 +1091,8 @@ class StripeService {
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
     if (!Number.isSafeInteger(fulfillmentCents) || fulfillmentCents < 0) throw new Error('priceSale: fulfillmentCents must be whole cents');
+    // Pantopus collects this order's tax and sends it in, by the order's own stored terms: never the shop's.
+    if (orderTaxHeld && (soldType !== 'catalog_order' || itemRate || visit)) throw new Error('priceSale: only a shop order has its tax held');
     if (fulfillmentCents && (soldType !== 'catalog_order' || itemRate)) throw new Error('priceSale: only a shop order has fulfillment charges');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
     const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
@@ -1115,11 +1119,12 @@ class StripeService {
     const platformFeeCents = itemRate ? this.itemFee(amountCents, itemRate).fee_cents : percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
-    const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
-    const withheldTaxCents = taxCollectedBy === 'pantopus' ? taxCents : 0;
+    const withheldTaxCents = taxCollectedBy === 'pantopus' || orderTaxHeld ? taxCents : 0;
+    const cardFeeShare = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const businessCardFeeCents = orderTaxHeld ? Math.min(cardFeeShare, chargeCents - platformFeeCents - withheldTaxCents) : cardFeeShare;
     return {
       feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
-      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : {}),
+      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : orderTaxHeld ? { withheldTaxCents } : {}),
       amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents - withheldTaxCents,
       // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
       cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
@@ -1152,8 +1157,11 @@ class StripeService {
     const source = reported > 0 ? 'reported' : 'standard_rate';
     const tip = payment.tip_cents || 0;
     const tipFee = tip > 0 && payment.amount_total > 0 ? Math.round((fee * tip) / payment.amount_total) : 0;
-    const businessFee = whole ? fee : tipFee;
-    const toPayee = payment.amount_total - payment.amount_platform_fee - businessFee;
+    // Tax that Pantopus holds is nobody's share, and pays no card fee.
+    const held = require('../services/businessMoney/shared').heldOrderTax(payment, 0);
+    const most = payment.amount_total - payment.amount_platform_fee - (held ? held.heldCents : 0);
+    const businessFee = held ? Math.min(whole ? fee : tipFee, most) : whole ? fee : tipFee;
+    const toPayee = most - businessFee;
     if (toPayee < 0) throw new Error('Card fee exceeds the business share');
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_processing_fee: fee,
@@ -1376,6 +1384,8 @@ class StripeService {
     existingPaymentId,
     homeId,
     metadata = {},
+    // Noted on our own row only. Stripe refuses other content under one key, and two tries of one request can know different things of these.
+    rowMetadata = {},
     description,
     idempotencyKey,
     // Whose platform fee rate prices this payment, when that is not the payee (an invoice is priced for its business
@@ -1438,6 +1448,7 @@ class StripeService {
         const fulfillmentCents = sale.fulfillmentCents ?? 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
           amountCents: amount - tipCents - taxCents - fulfillmentCents, basis: sale.basis, tipCents, taxCents, fulfillmentCents, itemRate,
+          ...(sale.taxHeld ? { orderTaxHeld: true } : {}),
           ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
         if (sale[acceptedVisit]) {
           visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
@@ -1456,6 +1467,7 @@ class StripeService {
         else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
+        if (sale.taxHeld) metadata = { ...metadata, tax_collected_by: 'pantopus', ...sale.taxHeld };
         // Kept at 0 as well: the big-item charges beside it are only readable with it.
         if (sale.fulfillmentCents !== undefined) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
         saleColumns = {
@@ -1588,7 +1600,7 @@ class StripeService {
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
             // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
-            metadata: { ...metadata, ...visitAmounts,
+            metadata: { ...rowMetadata, ...metadata, ...visitAmounts,
               ...(guest ? { guest_name: guest.name || null, guest_email_hash: guest.emailHash } : {}) },
             ...saleColumns,
           })

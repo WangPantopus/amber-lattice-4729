@@ -29,7 +29,7 @@ async function quoteArrived(quote, businessName) {
       userId: quote.customer_user_id,
       type: 'quote_received',
       title: changed ? `${businessName} changed your quote to ${money(quote.total_cents)}` : `${businessName} sent you a quote for ${money(quote.total_cents)}`,
-      body: quote.title,
+      body: quote.source_gig_id ? `They saw your task on Pantopus. ${quote.title}` : quote.title,
       link: customerLink(quote),
       // user_id is the sender: lists and counts leave the notice out across a later block.
       metadata: { quote_id: quote.id, room_id: quote.room_id, business_id: quote.business_user_id, user_id: quote.business_user_id, amount_cents: quote.total_cents },
@@ -87,8 +87,9 @@ async function tellTeam(quote, { type, title, body, permissions = TEAM, key = nu
 }
 
 async function customerName(quote) {
-  // The business reads its customer's whole name (utils/shownNames.js).
-  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because: 'madeWithABusiness' });
+  // The business reads its customer's whole name (utils/shownNames.js), once they are one.
+  const because = require('./quoteCards').onlyFromTask(quote) ? null : 'madeWithABusiness';
+  return require('../chatPeople').nameFor(null, quote.customer_user_id, 'Pantopus member', { because });
 }
 
 /**

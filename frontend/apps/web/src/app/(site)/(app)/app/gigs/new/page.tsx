@@ -11,6 +11,7 @@ import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
@@ -1256,6 +1257,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
           )}
 
           <div className="pt-2">
+            {!isEditMode && !scope && <BusinessesMayAnswer className="mb-3" />}
             <button
               type="submit"
               disabled={submitting}

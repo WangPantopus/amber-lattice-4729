@@ -96,6 +96,7 @@ export type { MailCampaign, MailCampaignInput, MailCampaignPatch, ReachEstimate,
 export * as mailCampaignMoney from './endpoints/mailCampaignMoney'; // Wave E: fund, pause, end and metrics of a mail campaign; the Earn summary
 export * as money from './endpoints/money'; // The request card in a chat, "To pay", money between two people (money loop)
 export * as businessQuotes from './endpoints/businessQuotes'; // A business's quotes in chat (Wave C)
+export * as localRequests from './endpoints/localRequests'; // New public tasks shown to a business to quote
 export * as dispatch from './endpoints/dispatch'; // "What do you need?": private quotes from 2–3 businesses, rebook, approve, confirm (Track A; off unless the server says)
 export * as crewDays from './endpoints/crewDays'; // Crew Day: a street's invitation, private bookings with or without an account, the crew's route
 export * as dispatchGoods from './endpoints/dispatchGoods'; // Selling, lending, giving away and renting things nearby, Demand Watch (Track A 2C; off unless the server says)

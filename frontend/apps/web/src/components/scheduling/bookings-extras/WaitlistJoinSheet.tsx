@@ -9,6 +9,7 @@
 // A host can send an invitation later and the customer can leave elsewhere.
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { Check, UserPlus } from "lucide-react";
 import type { PublicEventType } from "@pantopus/types";
 import { dateFromToday, wallTime } from "@/components/quotes/zonedTime";
@@ -134,6 +135,8 @@ export default function WaitlistJoinSheet({
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // They already have every booking this service allows: nothing to wait for, and nothing was saved.
+  const [hasAll, setHasAll] = useState(false);
   const [receipt, setReceipt] = useState<{ service: string; windowLabel: string } | null>(null);
   // State updates land after the click that set them, so a second click in the
   // same moment would still see `submitting === false`. The ref blocks it.
@@ -184,6 +187,10 @@ export default function WaitlistJoinSheet({
       setReceipt({ service: `${eventTypeName || "Service"} · ${host}`, windowLabel });
     } catch (err) {
       const { statusCode, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
+      if (statusCode === 422 && data?.error === "PER_BOOKER_CAP_REACHED") {
+        setHasAll(true);
+        return;
+      }
       const message = retryMessage(statusCode, data?.error);
       // Older servers ignore the request ID. Never resend after an uncertain reply.
       setUncertain(!message);
@@ -232,6 +239,32 @@ export default function WaitlistJoinSheet({
               You asked for a notice if a time opens. This request didn’t book or hold a time.
             </p>
           </div>
+        </div>
+      </BottomSheet>
+    );
+  }
+
+  if (hasAll) {
+    return (
+      <BottomSheet
+        open={open}
+        title="Waitlist"
+        onClose={onClose}
+        footer={
+          <Link
+            href="/app/scheduling/my-bookings"
+            className={`flex w-full items-center justify-center rounded-lg px-4 py-3 text-sm font-semibold transition ${tk.bg} ${tk.textOn}`}
+          >
+            See my bookings
+          </Link>
+        }
+      >
+        <div role="status" className="px-2 py-4 text-center">
+          <p className="text-lg font-bold text-app-text">You already have this booked</p>
+          <p className="mx-auto mt-2 max-w-xs break-words text-sm leading-relaxed text-app-text-secondary">
+            You have as many bookings of {eventTypeName || "this service"} as {host} allows at a time, so you aren’t on the
+            waitlist. To get another time, move or cancel a booking you have.
+          </p>
         </div>
       </BottomSheet>
     );
