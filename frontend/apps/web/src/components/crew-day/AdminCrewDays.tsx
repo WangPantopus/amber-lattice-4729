@@ -74,11 +74,7 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
     setProblem('');
     try {
       // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in.
-      // And what it was decided on: where somebody else was quicker, nothing is given back a second time.
-      const done = await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left, seen: { price_cents: visit.price_cents, refunded_cents: visit.refunded_cents } } : {}) });
-      onChange(done.visit);
-      // Sent twice and done once: that is said, and the note stays to be changed.
-      if (done.repeat_text) { setProblem(done.repeat_text); setBusy(''); return; }
+      onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
       setNote('');
       toast.success(action === 'clear' ? 'Done. The crew was told.' : action === 'note' ? 'Sent to the household.' : 'Done. Both sides were told.');
     } catch (error) {
