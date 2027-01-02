@@ -48,19 +48,18 @@ struct VisitRequestView: View {
         .wideColumnsScreen()
         .task { await model.read() }
         .task(id: model.request?.answerBy) { await model.readWhenTimeIsUp() }
+        .task(id: model.request?.state) { await model.readWhileHolding() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await model.read() } } }
         .onChange(of: over) { before, now in if before != nil, now == nil { Task { await model.read() } } }
         .sheet(isPresented: $isDeclining) { VisitDeclineSheet(model: model) { isDeclining = false } }
         .sheet(isPresented: $isChanging) {
             if let request = model.request { VisitChangeSheet(model: model, request: request) { isChanging = false } }
         }
-        .alert(takeBackTitle, isPresented: $takesBack) {
+        .alert(model.request?.takeBackTitle ?? "", isPresented: $takesBack) {
             Button("Take it back", role: .destructive) { Task { _ = await model.send(.takeBack) } }
             Button("Keep it", role: .cancel) {}
         } message: {
-            Text(model.request?.isHelpers == true
-                ? "While there is time you can still say yes or no to what was asked."
-                : "Nothing is booked, and \(model.request?.otherName ?? "the helper") is told.")
+            Text(model.request?.takeBackLine ?? "")
         }
         .navigationDestination(item: $over) { page in
             opened(page)
@@ -71,10 +70,6 @@ struct VisitRequestView: View {
         .opensPublicTask($post)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("visitRequest")
-    }
-
-    private var takeBackTitle: String {
-        model.request?.isHelpers == true ? "Take back your suggestion?" : "Take back this request?"
     }
 
     @ViewBuilder
@@ -131,7 +126,11 @@ struct VisitRequestView: View {
             }
             DealHeading(text: request.title)
             if let words = request.description, !words.isEmpty { DealNote(text: words) }
-            if let change = request.change {
+            // The server's own words, and they end once it is held.
+            if request.state == "booked", let line = request.notHeld?.line {
+                DealCard(title: line, tone: .info, identifier: "visitRequest.notHeld")
+            }
+            if let change = request.change, !request.isAgreed {
                 VisitTimeRows(title: "What was asked for", time: request.askedTime)
                 VisitTimeRows(
                     title: request.isHelpers ? "Your suggestion" : "\(request.otherName) can do",
@@ -141,7 +140,7 @@ struct VisitRequestView: View {
             } else {
                 VisitTimeRows(
                     title: nil,
-                    time: request.agreed.map { VisitTime($0, zone: request.timeZone) } ?? request.askedTime,
+                    time: request.agreedTime,
                     showsPlace: true
                 )
             }
@@ -160,6 +159,8 @@ struct VisitRequestView: View {
     /// Words of the two, what follows, or a button: without any of them one column is enough.
     private func hasMore(_ request: VisitRequest) -> Bool {
         let words = [request.note, request.change?.note, request.answer?.note, model.refusal].compactMap(\.self)
+        // A step this version doesn't know has no way on here.
+        guard request.isKnown else { return !words.isEmpty }
         return !words.isEmpty || !request.can.isEmpty || request.canAskAgain || request.taskId != nil
             || (request.state == "no_answer" && request.source != nil)
     }
@@ -176,7 +177,7 @@ struct VisitRequestView: View {
                 DealNote(text: "Nothing is booked until \(request.otherName) says yes. If \(request.otherName) can\u{2019}t, "
                     + "we ask you what\u{2019}s next. It never becomes a public task by itself.")
             }
-            if request.canAskAgain { next(request) }
+            if request.isKnown, request.canAskAgain { next(request) }
             if request.isHelpers, request.state == "no_answer", request.endedBy == "helper", let source = request.source {
                 DealCard(
                     title: "Still free then?",

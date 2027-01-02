@@ -127,6 +127,18 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
         public let note: String?
     }
 
+    /// Both said yes, and nothing is held. The helper reads nothing in it.
+    public struct Unpaid: Decodable, Sendable, Hashable {
+        /// Why, shown as it is.
+        public let line: String?
+    }
+
+    /// A booked visit whose money isn't held yet, or any more.
+    public struct NotHeld: Decodable, Sendable, Hashable {
+        /// Shown as it is, to both.
+        public let line: String
+    }
+
     public let id: String
     public let version: Int
     public let role: String
@@ -153,6 +165,8 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
     /// `free`, `busy` or `unclear`, for the helper alone.
     public let yourTime: String?
     public let canAskAgain: Bool
+    public let unpaid: Unpaid?
+    public let notHeld: NotHeld?
 
     private enum CodingKeys: String, CodingKey {
         case id, version, role, state, can, title, description, category, includes, asked, change, note, answer, agreed, other, source
@@ -163,6 +177,8 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
         case taskId = "task_id"
         case yourTime = "your_time"
         case canAskAgain = "can_ask_again"
+        case unpaid
+        case notHeld = "not_held"
     }
 
     public var isHelpers: Bool {

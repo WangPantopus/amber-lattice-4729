@@ -147,13 +147,14 @@ extension VisitRequest {
         other?.name ?? "Someone"
     }
 
+    /// Nobody is booked, and somebody still can be.
     var isWaiting: Bool {
-        ["asked", "suggested"].contains(state)
+        ["asked", "suggested", "holding", "unpaid"].contains(state)
     }
 
     /// A step this version of the app doesn't know: its title and the way to a newer one, and no button.
     var isKnown: Bool {
-        isWaiting || ["booked", "declined", "passed", "no_answer", "taken_back", "ended"].contains(state)
+        isWaiting || ["booked", "declined", "passed", "no_answer", "not_paid", "taken_back", "ended"].contains(state)
     }
 
     /// The bar at the top.
@@ -165,13 +166,13 @@ extension VisitRequest {
         VisitTime(asked, zone: timeZone)
     }
 
-    private var until: String {
+    var until: String {
         VisitWords.moment(answerBy, zone: zone) ?? "the visit"
     }
 
     var standing: VisitStanding {
         guard isKnown else { return VisitStanding(title, VisitWords.newer) }
-        return isHelpers ? helperReads : posterReads
+        return moneyStanding ?? (isHelpers ? helperReads : posterReads)
     }
 
     private var posterReads: VisitStanding {

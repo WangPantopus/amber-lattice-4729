@@ -127,10 +127,10 @@ struct VisitRequestCards: View {
 
     private func card(_ request: VisitRequest) -> some View {
         // A helper reads who asks first, a poster where it stands.
-        let time = request.change.map { VisitTime($0.terms, zone: request.timeZone) } ?? request.askedTime
+        let time = request.agreedTime
         let asks = request.isHelpers && request.state == "asked"
         return DealCard(
-            title: asks ? "\(request.otherName) asks you again" : request.standing.title,
+            title: asks ? "\(request.otherName) asks you again" : request.listTitle,
             line: "\(request.title) · \(time.when)",
             tone: request.can.contains("yes") ? .info : .plain,
             opens: true,

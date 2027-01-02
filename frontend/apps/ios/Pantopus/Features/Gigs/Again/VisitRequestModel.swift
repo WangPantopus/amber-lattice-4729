@@ -56,6 +56,8 @@ final class VisitRequestModel {
             guard isCurrent else { return retire() }
             // An answer that was sent meanwhile knows more.
             guard mine == reads else { return }
+            // It went on meanwhile: why an answer didn't go is no longer so.
+            if reply.request.version != request?.version || reply.request.state != request?.state { refusal = nil }
             show(reply.request)
         } catch {
             guard isCurrent else { return retire() }
@@ -124,6 +126,15 @@ final class VisitRequestModel {
         guard left > 0, left < 86400 * 2 else { return }
         try? await Task.sleep(for: .seconds(left + 1))
         if !Task.isCancelled { await read() }
+    }
+
+    /// Both said yes, and the bank is being asked: nobody can do anything until its answer is there.
+    func readWhileHolding() async {
+        while request?.state == "holding" {
+            try? await Task.sleep(for: .seconds(5))
+            if Task.isCancelled { return }
+            await read()
+        }
     }
 
     private func show(_ newest: VisitRequest) {
