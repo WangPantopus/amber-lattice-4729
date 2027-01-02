@@ -76,12 +76,12 @@ public enum ServiceBookingEndpoints {
     }
 
     /// `POST /api/scheduling/bookings/:bookingId/collect-balance` — route `backend/routes/scheduling.js`: an ordinary
-    /// invoice for what's left. A second tap answers the same one.
-    public static func collectBalance(bookingId: String, clientRequestId: String) -> Endpoint {
+    /// invoice for what's left. A second tap answers the same one. `expectedBalanceCents`: the sum that was shown.
+    public static func collectBalance(bookingId: String, clientRequestId: String, expectedBalanceCents: Int?) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/scheduling/bookings/\(bookingId)/collect-balance",
-            body: CollectBalanceRequest(clientRequestId: clientRequestId)
+            body: CollectBalanceRequest(clientRequestId: clientRequestId, expectedBalanceCents: expectedBalanceCents)
         )
     }
 

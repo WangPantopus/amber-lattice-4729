@@ -48,7 +48,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,26 +173,8 @@ fun BookingDetailScreen(
     val data = (state as? BookingDetailUiState.Loaded)?.data
     var payLink by remember { mutableStateOf<BookingPayLink?>(null) }
     // A bill goes to the customer at once: asked first, as the web does.
-    var askCollect by rememberSaveable { mutableStateOf(false) }
-    val collect = data?.collectText
-    LaunchedEffect(collect == null) { if (collect == null) askCollect = false }
-    if (askCollect && collect != null) {
-        AlertDialog(
-            onDismissRequest = { askCollect = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        askCollect = false
-                        viewModel.collectBalance()
-                    },
-                    modifier = Modifier.testTag("bookingDetail.collect.confirm"),
-                ) { Text("Send the bill", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = { TextButton(onClick = { askCollect = false }) { Text("Not yet") } },
-            title = { Text("$collect?") },
-            text = { data.collectAsk?.let { Text(it) } },
-        )
-    }
+    val collectAsk by viewModel.collectAsk.collectAsStateWithLifecycle()
+    collectAsk?.let { CollectQuestion(it, onSend = viewModel::collectBalance, onLeave = viewModel::leaveCollect) }
     LaunchedEffect(data == null, data?.participant != null) {
         if (data == null || data.participant != null) {
             rescheduleViewModel.dismiss()
@@ -281,7 +262,7 @@ fun BookingDetailScreen(
                             BookingMoneyCard(
                                 s.data,
                                 collecting,
-                                onCollect = { askCollect = true },
+                                onCollect = viewModel::askCollect,
                                 onPayLink = { payLink = it },
                                 retrying = retrying,
                                 onRetryRefund = viewModel::retryRefund,
@@ -752,6 +733,25 @@ private fun BookingPayLinkSheet(
             onCopied = { onNotice("Link copied.") },
         )
     }
+}
+
+@Composable
+private fun CollectQuestion(
+    ask: CollectAsk,
+    onSend: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onLeave,
+        confirmButton = {
+            TextButton(onClick = onSend, modifier = Modifier.testTag("bookingDetail.collect.confirm")) {
+                Text("Send the bill", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onLeave) { Text("Not yet") } },
+        title = { Text(ask.title) },
+        text = { Text(ask.text) },
+    )
 }
 
 /** What was paid and what's left, and the one button that sends the bill for it. */

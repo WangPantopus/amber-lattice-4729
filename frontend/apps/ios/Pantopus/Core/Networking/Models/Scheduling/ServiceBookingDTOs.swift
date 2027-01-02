@@ -173,7 +173,9 @@ public struct ServiceBookingRequest: Encodable, Sendable, Hashable {
 public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
     /// "$60.00 deposit paid · $160.00 to pay after"
     public let text: String?
+    /// What is left, as it reads and in cents.
     public let balanceText: String?
+    public let balanceCents: Int?
     /// `none` · `not_billed` · `billed` · `paid`.
     public let balanceState: String?
     public let balanceInvoiceId: String?
@@ -194,6 +196,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         case refundedCents = "refunded_cents"
         case payUrl = "pay_url"
         case balanceText = "balance_text"
+        case balanceCents = "balance_cents"
         case balanceState = "balance_state"
         case balanceInvoiceId = "balance_invoice_id"
     }
@@ -202,6 +205,7 @@ public struct BookingMoneyDTO: Decodable, Sendable, Hashable {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
         text = c?.lenient(String.self, forKey: .text)
         balanceText = c?.lenient(String.self, forKey: .balanceText)
+        balanceCents = c?.lenient(Int.self, forKey: .balanceCents)
         balanceState = c?.lenient(String.self, forKey: .balanceState)
         balanceInvoiceId = c?.lenient(String.self, forKey: .balanceInvoiceId)
         payUrl = c?.lenient(String.self, forKey: .payUrl)
@@ -298,9 +302,25 @@ public struct BookingPayLinkDTO: Decodable, Sendable, Hashable {
 /// `POST /api/scheduling/bookings/:id/collect-balance` body.
 public struct CollectBalanceRequest: Encodable, Sendable, Hashable {
     public let clientRequestId: String
+    /// The sum the person was shown. When another one is left by now, nothing is sent: `BalanceChangedBody`.
+    public let expectedBalanceCents: Int?
 
     private enum CodingKeys: String, CodingKey {
         case clientRequestId = "client_request_id"
+        case expectedBalanceCents = "expected_balance_cents"
+    }
+}
+
+/// 409 `BALANCE_CHANGED`: nothing was billed, and `money` is how the booking stands now.
+public struct BalanceChangedBody: Decodable, Sendable, Hashable {
+    public let error: String
+    public let money: BookingMoneyDTO
+
+    public static func money(from error: any Error) -> BookingMoneyDTO? {
+        guard let data = MoneyErrorBody.rawBody(of: error)?.data(using: .utf8),
+              let body = try? JSONDecoder().decode(Self.self, from: data), body.error == "BALANCE_CHANGED"
+        else { return nil }
+        return body.money
     }
 }
 

@@ -36,6 +36,8 @@ data class SchedulingErrorEnvelope(
     @Json(name = "support_url") val supportUrl: String? = null,
     /** 409 `QUOTE_VISIT_CHOICE`: a quote's visit, cancelled without a choice; these are the two to pick from. */
     @Json(name = "cancel_choices") val cancelChoices: List<CancelChoiceDto>? = null,
+    /** 409 `BALANCE_CHANGED`: the booking's money as it is now. */
+    val money: BookingMoneyDto? = null,
 )
 
 /** One field-level validation failure inside a `400 Validation failed`. */
