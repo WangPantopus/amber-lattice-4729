@@ -991,9 +991,11 @@ async function refusedForGood(invoiceId) {
   if (error) throw store.unavailable('extra_back', error);
   return ['failed', 'canceled'].includes(data?.status);
 }
-/** Of a visit that is over: some extra work it paid for has no refund on record yet. */
+/** Of a visit that is over: some extra work it paid for has no refund on record yet. Not while its bank still decides about a dispute: that turns every refund away. */
 async function notBegun(booking) {
-  const ids = rules.extraHolds(booking).filter((hold) => hold.paid).map((hold) => backId(hold.invoice_id));
+  const open = new Set(((await paymentsOf([booking])).get(String(booking.id)) || []).filter((p) => p.dispute_id && !['won', 'lost'].includes(p.dispute_status)).map((p) => p.metadata?.invoice_id));
+  const ids = rules.extraHolds(booking).filter((hold) => hold.paid && !open.has(hold.invoice_id)).map((hold) => backId(hold.invoice_id));
+  if (!ids.length) return false;
   const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id').in('id', ids);
   if (error) throw store.unavailable('extra_back', error);
   return data.length < ids.length;
@@ -1026,15 +1028,16 @@ const staysPaid = (bookingId, bills) => writeOn(bookingId, (now) => ({ proposal:
   gives_back: (again.payOf(now)?.gives_back || []).filter((bill) => !bills.includes(bill)) }) }));
 /** What came back of one paid extra of a visit that isn't paid, whoever gave it back: it counts for so much less, and once all of it is back the visit names it no longer. What is due has changed, so its home is asked anew. */
 async function extraCameBack(booking, payment) {
-  await lessOfIt(booking, payment);
+  const told = await lessOfIt(booking, payment);
   // Paid in that very moment: then it is money back of a paid visit.
-  if (['paid', 'refunded'].includes((await readBooking(booking.id))?.status)) await onRefundRecorded(payment);
+  if (['paid', 'refunded'].includes((await readBooking(booking.id))?.status)) await onRefundRecorded(payment, { told });
 }
+/** Answers whether its home and crew were told. */
 async function lessOfIt(booking, payment) {
   const bill = payment.metadata.invoice_id;
   const hold = rules.extraHolds(booking).find((one) => one.invoice_id === bill && one.paid);
   const left = payment.amount_total - (payment.refunded_amount || 0);
-  if (!hold || left >= hold.amount_cents) return;
+  if (!hold || left >= hold.amount_cents) return false;
   // A part may have been told before: now only the rest of it is.
   if (left <= 0) await toldBack(booking, bill, payment.amount_total, { id: bill, cents: hold.amount_cents });
   else await toldBack(booking, bill, payment.refunded_amount, { id: `${bill}:${payment.refunded_amount}`, cents: hold.amount_cents - left });
@@ -1043,6 +1046,7 @@ async function lessOfIt(booking, payment) {
     const holds = rules.extraHolds(now).flatMap((one) => (one.invoice_id !== bill ? [one] : left <= 0 ? [] : [{ ...one, amount_cents: left, tax_cents: Math.round((one.tax_cents * left) / one.amount_cents) }]));
     return { extra: { ...now.extra, holds }, ...(['done', 'payment_failed'].includes(now.status) && !again.payOf(now)?.approved ? { proposal: again.withPay(now, { unasked: true }) } : {}) };
   });
+  return true;
 }
 
 /** A visit that names no hold. */
@@ -1711,7 +1715,7 @@ async function paidByBank(day, row, record) {
 }
 
 /** A refund of a home's payment went through, whoever made it: the home shows it. */
-async function onRefundRecorded(payment) {
+async function onRefundRecorded(payment, { told = false } = {}) {
   const bookingId = payment?.metadata?.crew_day_booking_id;
   if (!bookingId) return;
   const booking = await readBooking(bookingId);
@@ -1733,6 +1737,7 @@ async function onRefundRecorded(payment) {
   const full = back >= payments.reduce((total, p) => total + p.amount_total, 0);
   const updated = await patch(booking.id, { refunded_cents: back, status: full ? 'refunded' : 'paid' }, (q) => q.eq('refunded_cents', booking.refunded_cents));
   if (!updated) return;
+  if (told) return;
   const day = await store.getDay(booking.crew_day_id);
   await store.addEvent({ day, booking: updated, actorRole: 'system', kind: 'refunded', data: { amount_cents: back - booking.refunded_cents, total_cents: back }, visibleTo: 'both' });
 }

@@ -155,9 +155,9 @@ async function whyNot(booking, day) {
   // Extra work is held, or was paid, by itself on the card: a bank account would pay for the rest alone.
   if (rules.extraHolds(booking).length) return no('EXTRA_APART', 'You approved extra work on your card, so your card pays for this visit.');
   if (rules.basePart(booking).price_cents > most()) return no('TOO_MUCH', `A bank account can pay up to ${m(most())}. Your card pays for this visit.`);
-  const before = await read(supabaseAdmin.from('CrewDayBooking').select('id, status, paid_at, problem_status, refunded_cents, day:crew_day_id!inner(business_user_id)').eq('household_user_id', booking.household_user_id).eq('address_key', booking.address_key)
+  const before = await read(supabaseAdmin.from('CrewDayBooking').select('id, status, paid_at, problem_status, refunded_cents, line_items, day:crew_day_id!inner(business_user_id)').eq('household_user_id', booking.household_user_id).eq('address_key', booking.address_key)
     .eq('day.business_user_id', day.business_user_id).eq('status', 'paid').neq('id', booking.id).limit(50), 'debit_before');
-  if (!before.some((b) => b.problem_status !== 'open' && !b.refunded_cents)) return no('NOT_RETURNING', 'A bank account can pay once this crew has done a visit at your home before.');
+  if (!before.some((b) => b.problem_status !== 'open' && b.refunded_cents <= rules.givenBackBefore(b))) return no('NOT_RETURNING', 'A bank account can pay once this crew has done a visit at your home before.');
   // One that didn't come, or was taken back, is enough. And a disputed payment of any kind.
   const past = await read(table().select('id').eq('household_user_id', booking.household_user_id).or(`state.in.(failed,returned),reason.eq.${TAKEN}`).limit(1), 'debit_past');
   const disputed = await read(supabaseAdmin.from('Payment').select('id').eq('payer_id', booking.household_user_id).not('dispute_id', 'is', null).limit(1), 'debit_disputes');

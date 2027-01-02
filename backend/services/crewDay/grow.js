@@ -74,7 +74,7 @@ function priceOf(day, rows) {
   // Two kinds may cost the same: then the longer one, so that an hour never looks better than it is.
   const takes = new Map();
   const longer = (price, minutes) => takes.set(price, Math.max(takes.get(price) || 0, minutes || 0));
-  for (const b of rows.filter((one) => rules.COMMITTED.includes(one.status) && one.price_cents)) { const { price_cents: price } = rules.basePart(b); count.set(price, (count.get(price) || 0) + 1); longer(price, ownMinutes(b, day)); }
+  for (const b of rows.filter((one) => rules.COMMITTED.includes(one.status) && one.price_cents)) { const { price_cents: price } = rules.basePart(b); if (price <= 0) continue; count.set(price, (count.get(price) || 0) + 1); longer(price, ownMinutes(b, day)); }
   const most = [...count].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]?.[0];
   const lowest = day.price_options.filter((option) => !option.needs_look && option.price_cents).map((option) => option.price_cents).sort((a, b) => a - b)[0];
   const price = most || lowest;
