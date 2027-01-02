@@ -2508,6 +2508,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
       'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
     return;
   }
+  if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -2570,6 +2571,21 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   });
 }
 
+// Is the row that has this subscription's id still its paid membership? Who left and follows for free since (rank 1) keeps the old id. What
+// still comes of that subscription, late, again or because it ran on, must neither give, take nor change that follow. Answers that row, or
+// null. A paid membership after a free follow never looks like this: created writes its level and its own id in one step.
+async function freeFollowOf(subscriptionId, operation) {
+  const { data } = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership')
+    .select('id, canceled_at, tier:PersonaTier!tier_id(rank)')
+    .eq('stripe_subscription_id', subscriptionId)
+    .maybeSingle(),
+  `${operation}.free_follow_lookup_error`, { subscriptionId });
+  if (data?.tier?.rank !== 1) return null;
+  logger.info(`${operation}.follows_for_free`, { subscriptionId, membershipId: data.id });
+  return data;
+}
+
 // customer.subscription.deleted — terminal transition. If the user
 // canceled at period end (cancel_at_period_end was set), Stripe fires
 // this when the period actually elapses; we mark canceled. Otherwise
@@ -2580,17 +2596,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
-  // Who left and follows for free (rank 1) still has this one's id on the row. Its end is no end of the free follow, and no news to them.
-  const nowFree = assertSupabaseOk(await supabaseAdmin
-    .from('PersonaMembership')
-    .select('id, status, tier:PersonaTier!tier_id(rank)')
-    .eq('stripe_subscription_id', subscription.id)
-    .maybeSingle(),
-  'persona.subscription.deleted.lookup_error', { subscriptionId: subscription.id }).data;
-  if (nowFree?.tier?.rank === 1) {
-    logger.info('persona.subscription.deleted.follows_for_free', { subscriptionId: subscription.id, membershipId: nowFree.id });
-    return;
-  }
+  if (await freeFollowOf(subscription.id, 'persona.subscription.deleted')) return;
   // One ended at once leaves no access until the end of its period, so the email names no day.
   const periodEnd = shapes.periodOf(subscription)?.end;
   const periodEndIso = subscription.ended_at && subscription.ended_at < periodEnd ? null : tsToIso(periodEnd);
@@ -2674,6 +2680,15 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
     await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId, membershipId: membership.id });
     return;
   }
+  // Who follows for free pays for nothing: the subscription is ended, and what was paid after they had left goes back whole. An earlier
+  // month, told late or again, was for a membership they had.
+  const free = await freeFollowOf(subscriptionId, 'persona.invoice_paid');
+  if (free) {
+    if (!stripeAccountId) return;
+    const since = await endSubscriptionOfNobody({ id: subscriptionId, metadata: { persona_id: membership.persona_id } }, stripeAccountId, 'persona.invoice_paid');
+    await givePaidAfterEndBack(invoice, stripeAccountId, since || Date.parse(free.canceled_at), { subscriptionId, membershipId: membership.id });
+    return;
+  }
   // Over here: active again only if the subscription still runs at Stripe.
   if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
@@ -2715,6 +2730,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
+  if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
@@ -2784,7 +2800,9 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     return;
   }
 
-  const refundedResult = assertSupabaseOk(await supabaseAdmin
+  // A free follow stays as it is. The subscription is ended all the same, below.
+  const free = await freeFollowOf(subscription.id, 'persona.charge_refunded');
+  const refundedResult = free ? { data: free } : assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',

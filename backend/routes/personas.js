@@ -719,7 +719,7 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
 
     const { data: membership, error: findErr } = await supabaseAdmin
       .from('PersonaMembership')
-      .select('id, status, source, user_id, stripe_subscription_id, tier:PersonaTier!tier_id(rank)')
+      .select('id, status, source, user_id, stripe_subscription_id, updated_at, canceled_at, tier:PersonaTier!tier_id(rank)')
       .eq('id', req.params.membershipId)
       .eq('persona_id', persona.id)
       .maybeSingle();
@@ -1195,22 +1195,13 @@ function paidMembershipConflict(res) {
   });
 }
 
-// Ends what an earlier membership may have left running at Stripe (a block or a refund whose end there failed), before its row goes, is
-// let go or gets another subscription: without it nothing here would know. 'ended' when nothing of it runs any more. 'refused' when Stripe
-// refuses for good or the creator's account isn't known: then its id has to stay on the row. null when a new try can help (no answer, too
-// many requests, our own key): that answer is sent here.
-async function endEarlierSubscription(res, membership, personaOwnerId, words = 'your') {
-  // 'canceled' is only written on Stripe's own word, or staff's.
-  if (!membership?.stripe_subscription_id || membership.status === 'canceled') return 'ended';
-  const lifecycle = require('../services/personaSubscriptionLifecycleService');
+// Before an earlier membership is let go or gets another subscription: what of it may still run is ended at Stripe (leavingMemberships).
+// 'ended', or 'refused' when Stripe doesn't let us: staff know, and its id has to stay on the row. null when a new try can help: answered here.
+async function endEarlierSubscription(res, membership, creatorId, words = 'your') {
   try {
-    if (!await lifecycle.getStripeAccountId(personaOwnerId)) return 'refused';
-    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona: { user_id: personaOwnerId } });
-    return 'ended';
+    return await require('../services/leavingMemberships').endEarlier(membership, creatorId) ? 'ended' : 'refused';
   } catch (err) {
-    const refused = err.statusCode >= 400 && err.statusCode < 500 && ![401, 409, 429].includes(err.statusCode);
-    logger.warn('personas.earlier_subscription_not_ended', { membershipId: membership.id, refused, errorCode: err.code || null });
-    if (refused) return 'refused';
+    logger.warn('personas.earlier_subscription_not_ended', { membershipId: membership.id, error: err.message, errorCode: err.code || null });
     res.status(503).json({ code: 'membership_not_ended', error: `We couldn't end ${words} earlier membership yet. Please try again.` });
     return null;
   }
@@ -1558,7 +1549,7 @@ async function handlePrivacyHandshake(req, res, persona) {
     if (earlier === 'refused') {
       return res.status(409).json({
         code: 'earlier_membership_not_ended',
-        error: "Your earlier membership with this Beacon couldn't be ended, so you can't join again yet. Please contact support.",
+        error: "Your earlier membership with this Beacon couldn't be ended yet, so you can't join again. Our staff know, and we tell you when it has ended.",
       });
     }
     const audienceIdentity = await getAudienceIdentityForHandshake(req, res, {

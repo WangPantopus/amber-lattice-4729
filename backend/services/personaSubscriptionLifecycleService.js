@@ -148,7 +148,8 @@ async function upgrade(membership, newTier) {
   if (newTier.rank <= membership.tier.rank) {
     throw new Error('Use downgrade for same-rank or lower changes');
   }
-  if (!membership.stripe_subscription_id) {
+  // A free follow may still have an earlier subscription's id. It is no way to pay for this one.
+  if (!membership.stripe_subscription_id || membership.tier.rank === 1) {
     throw new Error('Membership has no Stripe subscription to upgrade');
   }
   if (!newTier.stripe_price_id) {
