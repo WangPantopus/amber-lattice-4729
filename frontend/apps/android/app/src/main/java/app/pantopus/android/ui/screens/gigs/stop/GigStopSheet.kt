@@ -43,6 +43,8 @@ fun GigStopSheet(
     onReschedule: (() -> Unit)? = null,
     /** The task's `price_style`: only the older bidding is worded as bidding. */
     priceStyle: String? = null,
+    /** Two people agreed on it in private: nobody else is asked when one of them leaves. */
+    privateVisit: Boolean = false,
 ) {
     val state by coordinator.state.collectAsStateWithLifecycle()
     DisposableEffect(coordinator) { onDispose { coordinator.close() } }
@@ -56,6 +58,7 @@ fun GigStopSheet(
             if (state.invalidated) {
                 Text("Your session or connection changed. Reopen the task to continue.", Modifier.testTag("gigStop.invalidated"))
             } else {
+                if (privateVisit) GigStopPresentation.privateVisitLine(state)?.let { Text(it, Modifier.testTag("gigStop.privateVisit")) }
                 GigStopContent(state, coordinator, onReschedule, bidding = offerWord(priceStyle) == "bid")
             }
             TextButton(onClick = coordinator::close) { Text("Close") }

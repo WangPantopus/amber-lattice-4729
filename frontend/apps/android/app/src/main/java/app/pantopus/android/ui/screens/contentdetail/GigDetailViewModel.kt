@@ -2102,11 +2102,12 @@ class GigDetailViewModel
                 when (val result = call()) {
                     is NetworkResult.Success -> {
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(successToast))
-                        silentRefetch()
                     }
                     is NetworkResult.Failure ->
                         _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
                 }
+                // Refused too: it may have been answered, taken back or closed meanwhile.
+                silentRefetch()
                 _changeOrderActionInFlight.value = null
             }
         }
@@ -3026,7 +3027,8 @@ class GigDetailViewModel
         fun canReplaceWorker(): Boolean {
             val gig = rawGig ?: return false
             // "Cancel this booking" is the same request.
-            return ownerCanReplaceWorker(gig, currentUserId()) && gig.automaticBooking?.cancel == null
+            // A visit asked of one helper in private has nobody else to go to.
+            return gig.privateVisit != true && ownerCanReplaceWorker(gig, currentUserId()) && gig.automaticBooking?.cancel == null
         }
 
         /** Fetch the zone + fee preview when the cancel sheet opens. */

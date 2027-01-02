@@ -34,6 +34,14 @@ object GigStopPresentation {
                     "sort it out, and mark it delivered when you're done."
         }
 
+    /** Before it is sent: what leaving a visit means that was agreed on in private. */
+    fun privateVisitLine(state: GigStopState): String? =
+        when (state.preview?.takeIf { it.eligible && state.request == null }?.action) {
+            "worker_release" -> "They’re told, and this visit ends. Nobody else is asked."
+            "reopen_bidding" -> "Your helper is told, and this visit ends. Nobody else is asked."
+            else -> null
+        }
+
     fun message(
         progress: GigStopProgress,
         bidding: Boolean = true,
