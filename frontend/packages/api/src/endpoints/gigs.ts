@@ -490,9 +490,45 @@ export async function confirmGigCompletion(
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
 
-/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
-export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and the message opens a support case. `case` is missing from an older server. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema; case?: TaskCase | null }> {
+  return post<{ gig: GigSchema; case?: TaskCase | null }>(`/api/gigs/${gigId}/problem`, { message });
+}
+
+/** A support case for a task, as one of its two people reads it: their own, or one of the other side that is closed and that support wrote to them about (`mine` false, without what was said). */
+export interface TaskCase {
+  id: string;
+  /** "TC-1F2E-3D4C" */
+  case_no: string;
+  mine: boolean;
+  leg: 'pickup' | 'dropoff' | null;
+  leg_text: string | null;
+  state: 'open' | 'closed';
+  state_text: string;
+  opened_at: string;
+  due_at: string | null;
+  late: boolean;
+  /** Whose turn it is; null once it is closed. */
+  next: { who: 'pantopus'; text: string; by_text: string | null } | null;
+  owner_text: string | null;
+  /** Everything above in the server's own sentence. */
+  line: string;
+  outcome: { what: string; text: string; words: string | null } | null;
+  closed_at: string | null;
+  said?: string | null;
+  photos?: string[];
+}
+export interface TaskCases { items: TaskCase[]; can_open: boolean }
+/** The same as `support_cases` on the task itself. */
+export async function getTaskCases(gigId: string): Promise<{ cases: TaskCases }> {
+  return get(`/api/gigs/${gigId}/problem/case`);
+}
+/**
+ * Something went wrong, and a person at Pantopus looks at it. `leg`: the stop it is about, if it is about one. `request_id`: a UUID made once for each press, so that
+ * sending it again is the same case. `first` is false when a case for this stop was open already: what was written now isn't added to it.
+ */
+export async function openTaskCase(gigId: string, data: { message: string; leg?: 'pickup' | 'dropoff' | null; evidence_urls?: string[]; request_id?: string }): Promise<{ case: TaskCase | null; first: boolean; cases: TaskCases }> {
+  return post(`/api/gigs/${gigId}/problem/case`, data);
 }
 
 /** Ending a task that has started: what the reader can do about it, and the server's words for it. */

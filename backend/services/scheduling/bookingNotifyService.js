@@ -6,6 +6,7 @@
 // with an .ics attachment, since user-keyed channels cannot reach them.
 // ============================================================
 
+const { createHash } = require('crypto');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
@@ -569,6 +570,61 @@ async function notifyBookingReassigned({ booking, eventType, page, actorUserId, 
   }
 }
 
+const NOTE_TEXT = 'A reminder about your upcoming booking.';
+
+/** The one who booked reads a note in the app; somebody known only by an email address gets fixed wording. */
+async function sendNote(booking, message, key) {
+  if (booking.invitee_user_id) {
+    const from = await businessNameOf(booking);
+    await notificationService.createNotification({
+      userId: booking.invitee_user_id,
+      type: 'booking_nudge',
+      title: from ? `A note from ${from} about your booking` : 'A note about your booking',
+      body: message || NOTE_TEXT,
+      icon: '📅',
+      // The host detail is owner-only; the invitee's destination is My bookings.
+      link: booking.invitee_user_id === booking.host_user_id ? hostBookingLink(booking) : '/app/scheduling/my-bookings',
+      metadata: { booking_id: booking.id },
+      context: 'personal',
+      ...(key ? { idempotencyKey: `booking-note:${booking.id}:${key}`, orThrow: true } : {}),
+    });
+  } else if (booking.invitee_email) {
+    const sent = await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${NOTE_TEXT}</p>` });
+    if (key && sent?.success === false) throw new Error(sent.error || 'EMAIL_SEND_FAILED');
+  }
+}
+
+const NOTE_LEASE_MS = 60 * 1000;
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * One note for one request key, kept as a BookingReminderLog row: unique for the booking and the key, its id made from
+ * the text, its time in the future while the note is on its way. Answers { claimed } for whoever sends it, { sent } once
+ * it was sent, { different } for another text under the same key, { busy } when the first is still on its way.
+ */
+async function claimNote(booking, key, message) {
+  const kind = `note:${key.toLowerCase()}`;
+  const hex = createHash('sha256').update(JSON.stringify([booking.id, kind, message || ''])).digest('hex');
+  const id = hex.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  for (let tries = 0; tries < 20; tries += 1) {
+    const { error } = await supabaseAdmin.from('BookingReminderLog')
+      .insert({ id, booking_id: booking.id, kind, sent_at: new Date(Date.now() + NOTE_LEASE_MS).toISOString() });
+    if (!error) return { claimed: id };
+    if (error.code !== '23505') throw new Error(error.message);
+    const { data: first, error: readError } = await supabaseAdmin.from('BookingReminderLog')
+      .select('id, sent_at').eq('booking_id', booking.id).eq('kind', kind).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (first && first.id !== id) return { different: true };
+    if (first && Date.parse(first.sent_at) <= Date.now()) return { sent: true };
+    // On its way, or just let go because it couldn't be sent.
+    await pause(250);
+  }
+  return { busy: true };
+}
+
+const noteSent = (id) => supabaseAdmin.from('BookingReminderLog').update({ sent_at: new Date().toISOString() }).eq('id', id);
+const letNoteGo = (id) => supabaseAdmin.from('BookingReminderLog').delete().eq('id', id);
+
 const HOST_LEFT = 'Its host is no longer on your team.';
 
 async function notifyReminderUser(userId, booking, kind, notice) {
@@ -697,4 +753,4 @@ function waitlistNotice(pageSlug, eventSlug, opening) {
   return { title, body, link, html };
 }
 
-module.exports = { waitlistNotice, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { waitlistNotice, sendNote, claimNote, noteSent, letNoteGo, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

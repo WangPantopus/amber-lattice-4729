@@ -22,12 +22,12 @@ extension CrewDayFormModel {
     /// In the pilot, and for a crew with teams, a day and an offer need the minutes one home takes: no more homes are
     /// taken than fit.
     var asksMinutes: Bool {
-        (limits != nil || teams != nil) && can("minutes_per_home")
+        !usesPackages && (limits != nil || teams != nil) && can("minutes_per_home")
     }
 
     /// The minutes stand in the form and are sent. Outside the pilot only beside other work.
     var saysMinutes: Bool {
-        draft.hasOtherWork || asksMinutes
+        !usesPackages && (draft.hasOtherWork || asksMinutes)
     }
 
     /// What goes with the form. In the pilot only what the crew said itself, never a number of ours.

@@ -745,10 +745,15 @@ export interface GigIncident {
   /** Either is null once that person has deleted their account. */
   reported_by: string | null;
   reported_against: string | null;
-  type: 'no_show_worker' | 'no_show_poster' | 'dispute' | 'safety';
+  type: 'no_show_worker' | 'no_show_poster' | 'dispute' | 'safety' | 'support_case';
+  /** Of a support case: the stop it is about, who at Pantopus has it (for staff only), and by when they answer. */
+  leg?: 'pickup' | 'dropoff' | null;
+  owner_user_id?: string | null;
+  due_at?: string | null;
   description?: string;
   evidence_urls?: string[];
   status: 'open' | 'resolved' | 'dismissed';
+  /** Of a support case: JSON, { what, text, words, other_words }. */
   resolution?: string;
   resolved_at?: string;
   resolved_by?: string;
