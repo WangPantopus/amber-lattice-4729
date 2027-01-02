@@ -598,7 +598,7 @@ class StripeService {
 
       const stripeAccount = await stripe.accounts.retrieve(account.stripe_account_id);
 
-      await supabaseAdmin
+      const row = supabaseAdmin
         .from('StripeAccount')
         .update({
           charges_enabled: stripeAccount.charges_enabled,
@@ -610,6 +610,13 @@ class StripeService {
           last_synced_at: new Date().toISOString()
         })
         .eq('user_id', userId);
+      // Only on the record as it was read: Stripe's own message, a disconnect above all, may have been written while Stripe was asked.
+      const { data: written, error: writeError } = await (account.last_synced_at ? row.eq('last_synced_at', account.last_synced_at) : row.is('last_synced_at', null)).select('id');
+      if (!writeError && !written.length) {
+        const { data: now, error: nowError } = await supabaseAdmin.from('StripeAccount').select('*').eq('user_id', userId).maybeSingle();
+        if (nowError) throw new Error('Stripe account lookup failed');
+        return now ? { success: true, account: now } : { success: false, error: 'No Stripe account found' };
+      }
 
       return {
         success: true,

@@ -279,7 +279,7 @@ router.post('/', async (req, res) => {
       // ============ CAPABILITY EVENTS ============
 
       case 'capability.updated':
-        await handleCapabilityUpdated(event.data.object);
+        await handleCapabilityUpdated(event.data.object, event.created);
         break;
 
       // ============ PERSONA SUBSCRIPTION EVENTS (P1.9) ============
@@ -489,6 +489,8 @@ function isGiftCardPayment(payment) {
 
 /** When something happened at Stripe (`event.created`, in seconds), as our records keep it. */
 const momentOf = (created) => new Date(Number.isFinite(created) ? created * 1000 : Date.now()).toISOString();
+/** For a write on an account's record: not when they disconnected at that moment or later. Also holds while that message is being written. */
+const notBeforeDisconnect = (at) => `requirements->>disconnected_at.is.null,requirements->>disconnected_at.lt."${at}"`;
 
 async function handleAccountUpdated(account, created) {
   logger.info('Account updated', { accountId: account.id });
@@ -526,8 +528,7 @@ async function handleAccountUpdated(account, created) {
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_account_id', account.id)
-    // (Also when that message is being written at this very moment.)
-    .or(`requirements->>disconnected_at.is.null,requirements->>disconnected_at.lt."${at}"`), 'Connect account record failed', { accountId: account.id });
+    .or(notBeforeDisconnect(at)), 'Connect account record failed', { accountId: account.id });
 
   // A claimed business whose verified legal name differs from its own goes to a reviewer (fast business onboarding).
   await require('../services/businessClaim/kyb').checkConnectLegalName(account, prior?.user_id || null)
@@ -590,6 +591,8 @@ async function handleAccountDeauthorized(accountId, created) {
       card_payments_enabled: false,
       transfers_enabled: false,
       onboarding_completed: false,
+      // Whoever asked Stripe a moment ago and hasn't written the answer yet finds the record changed (stripeService.getConnectAccount).
+      last_synced_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_account_id', accountId);
@@ -1927,7 +1930,7 @@ async function handleCustomerUpdated(_customer) {
   // can arrive out of order and must not replace an explicit app selection.
 }
 
-async function handleCapabilityUpdated(capability) {
+async function handleCapabilityUpdated(capability, created) {
   logger.info('Capability updated', {
     account: capability.account,
     capability: capability.id,
@@ -1950,7 +1953,8 @@ async function handleCapabilityUpdated(capability) {
     assertSupabaseOk(await supabaseAdmin
       .from('StripeAccount')
       .update(updates)
-      .eq('stripe_account_id', capability.account), 'Capability record failed', { accountId: capability.account });
+      .eq('stripe_account_id', capability.account)
+      .or(notBeforeDisconnect(momentOf(created))), 'Capability record failed', { accountId: capability.account });
   }
 }
 
