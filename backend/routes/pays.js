@@ -1093,6 +1093,7 @@ function refundError(res, err) {
   // The Marketplace's own refusals say it as `status` (listingOfferService.js).
   return res.status(err.statusCode || err.status || 503).json({ error: err.message, code: err.code,
     ...(err.gift_card ? { gift_card: err.gift_card } : {}),
+    ...(Number.isInteger(err.refundedCents) ? { already_refunded_cents: err.refundedCents } : {}),
     ...(err.refundRequest ? { refundRequest: err.refundRequest } : {}) });
 }
 router.get('/:paymentId/refunds', verifyToken, async (req, res) => {
@@ -1127,6 +1128,8 @@ const adminRefundSchema = Joi.object({
     'work_not_completed', 'other'
   ).required(),
   description: Joi.string().max(500).optional(),
+  // A part: what had been given back before it, as whoever refunds read it. Left out, nothing had been (paymentRefundService.staffPartId).
+  already_refunded_cents: Joi.number().integer().min(0).default(0),
   // A gift card of which part was spent: what is still on it, as whoever refunds read it (giftCards.giveBack).
   gift_card_left_cents: Joi.number().integer().min(1).optional()
 });
@@ -1144,8 +1147,9 @@ router.post('/:paymentId/admin-refund', verifyToken, requireAdmin, validate(admi
     if (gift) return res.status(gift.success ? 200 : 202).json(gift);
     const result = await require('../services/paymentRefundService').create({
       amount: req.body.amount, reason: req.body.reason, description: req.body.description, requestId: req.body.requestId,
-      paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin',
+      paymentId: req.params.paymentId, actorId: req.user.id, actorMode: 'admin', refundedBefore: req.body.already_refunded_cents,
     });
+    if (result.repeated) result.message = `${require('../services/businessMoney/shared').money(result.refundRequest.amountCents)} was already given back by this request. Nothing more was given back now.`;
     return res.status(result.success ? 200 : 202).json(result);
   } catch (err) { return refundError(res, err); }
 });

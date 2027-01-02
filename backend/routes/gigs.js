@@ -23,6 +23,7 @@ const {
   getBusinessIdsWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
+const { addOnce, idFrom } = require('../utils/sentTwice');
 const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
@@ -796,6 +797,44 @@ function gigBiddingClosed(gig) {
   return gig.status !== 'open' || (gig.deadline && Date.parse(gig.deadline) <= Date.now());
 }
 
+// What POST /api/gigs answers of the new task.
+const GIG_CREATED = `
+      id,
+      title,
+      description,
+      price,
+      category,
+      deadline,
+      attachments,
+      exact_location,
+      approx_location,
+      user_id,
+      created_by,
+      beneficiary_user_id,
+      status,
+      accepted_by,
+      accepted_at,
+      created_at,
+      updated_at,
+      estimated_duration,
+      task_archetype,
+      starts_asap,
+      response_window_minutes,
+      engagement_mode,
+      schedule_type,
+      pay_type,
+      pickup_address,
+      dropoff_address,
+      requires_license,
+      scope_description,
+      care_details,
+      logistics_details,
+      remote_details,
+      urgent_details,
+      event_details,
+      requirements,
+      scope_version
+`;
 const createGigSchema = Joi.object({
   home_task_source: Joi.object({
     home_id: Joi.string().uuid().required(), task_id: Joi.string().uuid().required(),
@@ -1402,51 +1441,15 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     const created = homeTaskSource
       ? await homeTaskGigService.publish({ actorId: userId, source: homeTaskSource, command: req.body, gigData })
         .then(result => { conversion = result; return { data: result.gig, error: null }; })
-      : await supabaseAdmin
-      .from('Gig')
-      .insert(gigData)
-      .select(
-        `
-        id,
-        title,
-        description,
-        price,
-        category,
-        deadline,
-        attachments,
-        exact_location,
-        approx_location,
-        user_id,
-        created_by,
-        beneficiary_user_id,
-        status,
-        accepted_by,
-        accepted_at,
-        created_at,
-        updated_at,
-        estimated_duration,
-        task_archetype,
-        starts_asap,
-        response_window_minutes,
-        engagement_mode,
-        schedule_type,
-        pay_type,
-        pickup_address,
-        dropoff_address,
-        requires_license,
-        scope_description,
-        care_details,
-        logistics_details,
-        remote_details,
-        urgent_details,
-        event_details,
-        requirements,
-        scope_version
-      `
-      )
-      .single();
+      : await addOnce(['gig', userId, req.body], {
+        add: (id) => supabaseAdmin.from('Gig').insert({ ...(id ? { id } : {}), ...gigData }).select(GIG_CREATED).single(),
+        read: (id) => supabaseAdmin.from('Gig').select(GIG_CREATED).eq('id', id).maybeSingle(),
+        same: (row) => row.status === 'open',
+      });
 
     const { data: gig, error } = created;
+    // Sent twice: the task is there, and everybody has been told.
+    const replayed = Boolean(conversion?.replayed || created.repeated);
     if (error) {
       logger.error('Error creating gig', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create gig' });
@@ -1469,7 +1472,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     // The new-task banner reaches every connection, including people who
     // have not asked for urgent requests.
-    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
+    const announce = !replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
     if (io && announce) {
       io.emit('gig:new', {
@@ -1483,7 +1486,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     }
 
     // Invalidate browse cache near this gig's location
-    if (!conversion?.replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
+    if (!replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
@@ -1493,7 +1496,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       }
     }
 
-    res.status(conversion?.replayed ? 200 : 201).json({
+    res.status(replayed ? 200 : 201).json({
       message: conversion?.replayed ? 'Original Gig publication confirmed' : 'Gig created successfully',
       ...(conversion ? { publication_receipt: conversion.receipt, replayed: conversion.replayed,
         task_session: { ...getRequestSessionScope(req), home_id: homeTaskSource.home_id } } : {}),
@@ -7100,6 +7103,21 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'Cannot ask questions on this task' });
     }
 
+    // The same question of the same person on a task is one, however often it is sent.
+    const sameId = idFrom('gig-question', gigId, userId, question, normalizedAttachments);
+    const asked = `
+      id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
+      asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
+    `;
+    const askedBefore = async () => {
+      const { data: first } = await supabaseAdmin.from('GigQuestion').select(asked).eq('id', sameId).maybeSingle();
+      if (!first) return false;
+      await hydrateTaskPeople([first], ['asker']);
+      res.json({ question: serializeGigQuestionForViewer(first) });
+      return true;
+    };
+    if (await askedBefore()) return undefined;
+
     // Friendly preflight; the database also serializes admission with task changes.
     // Rate limit: max 5 questions per user per gig
     const { count, error: countErr } = await supabaseAdmin
@@ -7118,20 +7136,17 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     const { data: q, error: insertErr } = await supabaseAdmin
       .from('GigQuestion')
       .insert({
+        id: sameId,
         gig_id: gigId,
         asked_by: userId,
         question: question.trim(),
         question_attachments: normalizedAttachments,
       })
-      .select(
-        `
-        id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
-        asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
-      `
-      )
+      .select(asked)
       .single();
 
     if (insertErr) {
+      if (['23505', '23514'].includes(insertErr.code) && await askedBefore()) return undefined;
       const admission = {
         GIG_QUESTION_CLOSED: [409, 'This task is closed to new questions'],
         GIG_QUESTION_BLOCKED: [403, 'Cannot ask questions on this task'],
@@ -7240,6 +7255,8 @@ router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res
         icon: '✅',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, question_id: questionId },
+        // The same answer sent twice is told once; a changed one is told again.
+        idempotencyKey: `gig-question-answered:${questionId}:${idFrom(answer, normalizedAttachments)}`,
       });
     }
 
