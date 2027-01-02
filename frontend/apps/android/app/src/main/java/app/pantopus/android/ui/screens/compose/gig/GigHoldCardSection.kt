@@ -133,7 +133,7 @@ internal fun GigHoldCardSection(
 
 /** Presents the same Stripe add-card sheet as Settings → Payments. */
 @Composable
-private fun AddCardSheet(viewModel: GigHoldCardViewModel) {
+internal fun AddCardSheet(viewModel: GigHoldCardViewModel) {
     val context = LocalContext.current
     val sheet = rememberPaymentSheet { result -> viewModel.onAddCardOutcome(StripePaymentSheets.outcome(result)) }
     LaunchedEffect(viewModel) {
@@ -222,7 +222,7 @@ private fun HoldCardMessage(text: String) {
     )
 }
 
-private fun addCardLabel(phase: AddCardPhase): String = if (phase == AddCardPhase.Idle) "Add a card" else phase.label
+internal fun addCardLabel(phase: AddCardPhase): String = if (phase == AddCardPhase.Idle) "Add a card" else phase.label
 
 private fun holdCardSentence(
     state: GigHoldCardState,

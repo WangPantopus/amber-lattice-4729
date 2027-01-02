@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.Covering
 import app.pantopus.android.ui.screens.deals.compare.LocalCovering
+import app.pantopus.android.ui.screens.gigs.again.BookAgainEntry
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.inquiry.TaskInquiryPanel
@@ -484,6 +485,7 @@ fun GigDetailScreen(
                         )
                     }
                     if (viewModel.isCompletedOwner()) {
+                        shownTask?.id?.let { BookAgainEntry(it, people.onVisit, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                         app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
                             workerName = null,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

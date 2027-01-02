@@ -811,6 +811,9 @@ internal fun settingsPaymentsRoute(): String = ChildRoutes.SETTINGS_PAYMENTS
 
 internal fun editTaskRoute(gigId: String): String = ChildRoutes.editGig(gigId)
 
+/** The short form for a new public task. */
+internal fun newTaskRoute(category: String): String = ChildRoutes.quickPostGig(category)
+
 /** [comesBack]: once the home is added, to the page it was opened from, instead of to the home. */
 internal fun addHomeRoute(comesBack: Boolean = false): String =
     if (comesBack) "${ChildRoutes.ADD_HOME}?${ChildRoutes.COMES_BACK}=true" else ChildRoutes.ADD_HOME
@@ -4249,6 +4252,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             }
             // The deal agent's pages open over the tasks; each leaves by itself when its switch is off.
             is DeepLinkRouter.Destination.GigBids, is DeepLinkRouter.Destination.GigBid, is DeepLinkRouter.Destination.GigTalk,
+            is DeepLinkRouter.Destination.VisitRequest,
             is DeepLinkRouter.Destination.Deal, DeepLinkRouter.Destination.FindWork, DeepLinkRouter.Destination.PlanWeekend,
             is DeepLinkRouter.Destination.RepeatThis, is DeepLinkRouter.Destination.HandleIt,
             is DeepLinkRouter.Destination.DealRecap,
@@ -9123,6 +9127,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                             ),
                                         )
                                     },
+                                    onVisit = navController::openVisit,
                                 )
                             },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
@@ -9510,6 +9515,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.openGigs) return@composable LaunchCutPlaceholder("My bids", navController)
                     MyBidsScreen(
                         onBack = { navController.popBackStack() },
+                        onOpenVisit = navController::openVisit,
                         onOpenBid = { dto ->
                             val gigId = dto.gigId ?: dto.gig?.id
                             if (!gigId.isNullOrBlank()) {
@@ -9543,6 +9549,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onRebook = { categoryKey ->
                             navController.navigate(ChildRoutes.composeGig(categoryKey))
                         },
+                        onOpenVisit = navController::openVisit,
                     )
                 }
                 composable(ChildRoutes.COMPOSE_TASK) {
@@ -9678,6 +9685,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 }
                 takenCarePages(navController, takenCare)
                 dealPages(navController)
+                visitPages(navController)
                 learningPages(navController)
                 tablePages(navController)
                 composable(
@@ -12101,7 +12109,7 @@ private const val FIVE_TAP_WINDOW_MS: Long = 1_500L
  * placeholder with Back. Entry points are hidden; this catches any other path.
  */
 @Composable
-private fun LaunchCutPlaceholder(
+internal fun LaunchCutPlaceholder(
     label: String,
     navController: NavHostController,
 ) {

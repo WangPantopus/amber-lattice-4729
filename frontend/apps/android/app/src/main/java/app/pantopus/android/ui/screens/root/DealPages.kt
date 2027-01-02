@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.deals.work.DealViewModel
 import app.pantopus.android.ui.screens.deals.work.FindWorkRoutes
 import app.pantopus.android.ui.screens.deals.work.FindWorkScreen
 import app.pantopus.android.ui.screens.deals.work.FindWorkViewModel
+import app.pantopus.android.ui.screens.gigs.again.VisitPage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -276,6 +277,7 @@ internal fun DeepLinkRouter.Destination.dealRoute(): String? =
         is DeepLinkRouter.Destination.GigBids -> DealPages.compare(id)
         is DeepLinkRouter.Destination.GigBid -> DealPages.bid(id, bidId)
         is DeepLinkRouter.Destination.GigTalk -> DealPages.talk(id, talkId)
+        is DeepLinkRouter.Destination.VisitRequest -> VisitPages.of(VisitPage.Request(id))
         is DeepLinkRouter.Destination.Deal -> DealPages.deal(id)
         DeepLinkRouter.Destination.FindWork -> DealPages.findWork()
         DeepLinkRouter.Destination.MemoryLearning -> LearningPages.LEARNING
