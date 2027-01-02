@@ -1433,6 +1433,11 @@ async function handleDispute(dispute, seconds) {
   else await afterOpenDispute(row);
   // With all its disputes: of two, one can be lost and the other won since.
   if (['won', 'lost'].includes(row.dispute_status) && (disputeDesk.wonLate(note) || note.late_win)) await tellLateWin(seen.row);
+  // An open refund of which the bank took a part now waits for a person (settle_payment_dispute). Also while another dispute is open.
+  if (decided.some((one) => one.status === 'lost')) {
+    const part = await require('../services/paymentRefundService').partOpen(payment.id);
+    if (part) await disputeDesk.notePart(payment.id, part.id);
+  }
 
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
