@@ -296,7 +296,7 @@ router.post('/saved-searches/several', verifyToken, validate(severalSchema, { hi
       p_user_id: userId, p_filters: settings, p_choices: choices, p_apply: Boolean(previous),
     });
     if (error?.code === 'PT409' && error.message === 'TASK_SEARCH_LIMIT') {
-      return res.status(409).json({ code: 'TASK_SEARCH_LIMIT', error: `You can keep up to ${MAX_SAVED_SEARCHES} saved searches` });
+      return res.status(409).json({ code: 'TASK_SEARCH_LIMIT', error: `Nothing was saved. You can keep up to ${MAX_SAVED_SEARCHES} saved searches, and these would be more. Choose fewer, or delete some in Saved.` });
     }
     if (error?.code === 'PT409' || error?.code === 'PT404' || error?.code === '23505') return changed(res);
     if (error?.code === 'PT400') return res.status(400).json({ error: 'Check your search settings.' });

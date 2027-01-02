@@ -145,7 +145,7 @@ function Alerts({ searches, alertId, reading }: { searches: SavedTaskSearch[]; a
       setAsking(null);
       if (error.code === 'TASK_SEARCH_CHANGED') changed();
       setProblem(error.code === 'TASK_SEARCH_CHANGED' ? 'Your alerts changed somewhere else. Look at them below, then save again.'
-        : error.code === 'TASK_SEARCH_LIMIT' ? 'You can keep up to 20 saved searches. Delete one in Saved first.'
+        : error.code === 'TASK_SEARCH_LIMIT' ? 'Nothing was saved. You can keep up to 20 saved searches, and these would be more. Choose fewer, or delete some in Saved.'
           : error.statusCode && error.statusCode < 500 && error.message ? error.message
             : 'We couldn’t save your alert. Your choices are still here.');
     } finally {
