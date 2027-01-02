@@ -170,6 +170,12 @@ public enum GigsEndpoints {
         Endpoint(method: .post, path: "/api/gigs/magic-post", body: body)
     }
 
+    /// `GET /api/gigs/posted/:clientRequestId`: whether a form that got no answer was posted. It changes nothing; an older
+    /// server answers 404.
+    public static func posted(requestId: String) -> Endpoint {
+        Endpoint(method: .get, path: "/api/gigs/posted/\(requestId)")
+    }
+
     /// `POST /api/gigs/:gigId/undo` — undo a freshly magic-posted gig
     /// (within the 10-second undo window; deletes it entirely). Route
     /// `backend/routes/magicTask.js:682`.
