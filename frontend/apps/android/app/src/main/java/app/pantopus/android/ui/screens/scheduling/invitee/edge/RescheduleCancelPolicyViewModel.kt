@@ -5,11 +5,13 @@ package app.pantopus.android.ui.screens.scheduling.invitee.edge
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ManageActions
+import app.pantopus.android.data.api.models.scheduling.ManageBookingDetail
 import app.pantopus.android.data.api.models.scheduling.ManageBookingResponse
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.network.NetworkMonitor
 import app.pantopus.android.data.scheduling.SchedulingError
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -22,6 +24,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.toBookedBusiness
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.ManageQuoteJob
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.QuoteJobCancel
 import app.pantopus.android.ui.screens.scheduling.invitee.confirm.toManageQuoteJob
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.LinkNewTime
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +43,7 @@ import javax.inject.Inject
  * booking status, so the screen states the exact rule and always offers a
  * fallback (it never dead-ends). Reschedule pulls open slots and `POST …
  * /reschedule` (409 → nearest open times); cancel reads the refund estimate and
- * `POST …/cancel`; host-proposed reschedules accept/decline.
+ * `POST …/cancel`; a time the business suggested is answered on top.
  */
 @HiltViewModel
 class RescheduleCancelPolicyViewModel
@@ -50,6 +53,7 @@ class RescheduleCancelPolicyViewModel
         private val errors: SchedulingErrorDecoder,
         private val auth: AuthRepository? = null,
         private val quotes: BusinessQuotesRepository? = null,
+        network: NetworkMonitor? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow<ManageUiState>(ManageUiState.Loading)
         val state: StateFlow<ManageUiState> = _state.asStateFlow()
@@ -68,6 +72,16 @@ class RescheduleCancelPolicyViewModel
 
         /** A quote's visit that was dropped: the customer's "Cancel job & get refund" (Wave C follow-up 1). */
         val jobCancel = QuoteJobCancel(quotes, viewModelScope, onDone = ::refresh)
+
+        /** A time the business suggested, to answer on this page. */
+        internal val newTime =
+            LinkNewTime(
+                scope = viewModelScope,
+                network = network,
+                send = { startAt, accept -> repo.publicAnswerNewTime(token, startAt, accept) },
+                onAnswer = ::readAfterNewTime,
+            )
+        private var last: ManageBookingResponse? = null
 
         /** The read of the booking that is out; a later one takes its place, so an older answer never lands last. */
         private var readJob: Job? = null
@@ -120,7 +134,19 @@ class RescheduleCancelPolicyViewModel
                 }
         }
 
+        /** How it stands after an answer, also when the page can't be read again; false: it couldn't. */
+        private suspend fun readAfterNewTime(now: ManageBookingDetail?): Boolean {
+            // One that was on its way would bring the old time back.
+            readJob?.cancel()
+            if (now != null) last?.let { _state.value = mapLoaded(it.copy(booking = it.booking.answered(now))) }
+            val read = readBooking() as? NetworkResult.Success ?: return false
+            _state.value = mapLoaded(read.data)
+            return true
+        }
+
         private fun mapLoaded(data: ManageBookingResponse): ManageUiState {
+            last = data
+            newTime.show(data.booking)
             zone = data.booking.inviteeTimezone?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
             val status = data.booking.status?.lowercase()
             val view = data.toManageView(zone)
@@ -214,32 +240,6 @@ class RescheduleCancelPolicyViewModel
                 ?.let(::mapLoaded)
                 ?: ManageUiState.Terminal(SchedulingTerminalState.Cancelled)
 
-        // ─── Host-proposed reschedule ────────────────────────────────────────────
-
-        fun acceptProposed() {
-            viewModelScope.launch {
-                when (repo.publicAcceptReschedule(token)) {
-                    is NetworkResult.Success -> {
-                        _toast.value = "New time confirmed."
-                        load()
-                    }
-                    is NetworkResult.Failure -> _toast.value = "Couldn't accept the new time."
-                }
-            }
-        }
-
-        fun declineProposed() {
-            viewModelScope.launch {
-                when (repo.publicDeclineReschedule(token)) {
-                    is NetworkResult.Success -> {
-                        _toast.value = "Proposed time declined."
-                        load()
-                    }
-                    is NetworkResult.Failure -> _toast.value = "Couldn't decline the new time."
-                }
-            }
-        }
-
         fun toastConsumed() {
             _toast.value = null
         }
@@ -251,7 +251,6 @@ class RescheduleCancelPolicyViewModel
             status: String?,
         ): ManagePolicyMode {
             if (status in OVER_STATUSES) return ManagePolicyMode.Over
-            if (status in PROPOSED_STATUSES) return ManagePolicyMode.ProposedReschedule
             val rescheduleAllowed = actions?.inviteeRescheduleAllowed != false
             val cancelAllowed = actions?.inviteeCancelAllowed != false
             if (!rescheduleAllowed && !cancelAllowed) return ManagePolicyMode.NotOnline
@@ -300,7 +299,6 @@ class RescheduleCancelPolicyViewModel
                 facts =
                     listOfNotNull(whereText, money?.text, cancellationPayment?.message, cancelReason()).filter { it.isNotBlank() },
                 timezone = booking.inviteeTimezone,
-                proposedWhenLabel = booking.previousStartAt?.let { formatWhenRange(booking.startAt, booking.endAt, zone) },
                 business = business?.toBookedBusiness(),
                 bill = money?.payableBill,
                 billText = money?.balanceText?.takeIf { it.isNotBlank() },
@@ -331,7 +329,6 @@ class RescheduleCancelPolicyViewModel
         private companion object {
             const val RESCHEDULE_WINDOW_DAYS = 30L
             val OVER_STATUSES = setOf("completed", "no_show", "cancelled", "canceled", "declined")
-            val PROPOSED_STATUSES = setOf("reschedule_proposed", "proposed", "reschedule_pending")
         }
     }
 
@@ -347,7 +344,6 @@ enum class ManagePolicyMode {
     /** It can be neither moved nor cancelled any more. */
     TooLate,
     NotOnline,
-    ProposedReschedule,
 }
 
 /** The flattened manage-your-booking projection D10 renders. */
@@ -371,7 +367,6 @@ data class ManageView(
     /** A business's booking in the server's words (Wave C): where it is, and its money. */
     val facts: List<String> = emptyList(),
     val timezone: String?,
-    val proposedWhenLabel: String?,
     /** A business's booking: who "Message Marlow & Co." writes to. */
     val business: BookedBusiness? = null,
     /** The bill they can pay now, and what it comes to. */

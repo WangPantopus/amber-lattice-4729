@@ -64,6 +64,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
 import app.pantopus.android.ui.screens.scheduling._shared.rememberOpenBill
+import app.pantopus.android.ui.screens.scheduling.invitee.customer.LinkNewTimeBlock
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -130,6 +131,7 @@ fun ManageBookingScreen(
                         onPay = rememberOpenBill(onNavigate),
                         finishPaying = { FinishPaying(manageToken, payNowText = it, onChanged = viewModel::refresh) },
                         quoteJob = { job -> QuoteJobBlock(job, viewModel.jobCancel) },
+                        newTime = { LinkNewTimeBlock(viewModel.newTime) },
                     )
             }
         }
@@ -197,6 +199,8 @@ fun ManageBookingContent(
     finishPaying: @Composable (payNowText: String) -> Unit = {},
     /** A dropped quote visit's job: its line, and Cancel job while it's there. */
     quoteJob: @Composable (ManageQuoteJob) -> Unit = {},
+    /** Another time the business suggested, and what became of the answer. */
+    newTime: @Composable () -> Unit = {},
 ) {
     val pillar = pillarForOwner(data.ownerType)
     val dimmed = data.status == ManageStatus.Past || data.status == ManageStatus.Cancelled
@@ -204,6 +208,7 @@ fun ManageBookingContent(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s3),
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
+        newTime()
         SchedulingStatusPill(status = data.status.toPillStatus())
         ManageSummaryCard(data = data, pillar = pillar, dimmed = dimmed, struck = data.status == ManageStatus.Cancelled)
 

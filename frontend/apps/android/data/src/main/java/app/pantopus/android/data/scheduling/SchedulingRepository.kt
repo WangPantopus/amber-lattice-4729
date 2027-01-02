@@ -79,6 +79,7 @@ import app.pantopus.android.data.api.models.scheduling.PublicBookingMutationResp
 import app.pantopus.android.data.api.models.scheduling.PublicBookingPageResponse
 import app.pantopus.android.data.api.models.scheduling.PublicCancelRequest
 import app.pantopus.android.data.api.models.scheduling.PublicCreateBookingRequest
+import app.pantopus.android.data.api.models.scheduling.PublicNewTimeResponse
 import app.pantopus.android.data.api.models.scheduling.PublicPollVoteRequest
 import app.pantopus.android.data.api.models.scheduling.PublicRescheduleRequest
 import app.pantopus.android.data.api.models.scheduling.PublicSlotsResponse
@@ -796,11 +797,12 @@ open class SchedulingRepository
         open suspend fun publicUnsubscribe(token: String): NetworkResult<SchedulingOkResponse> =
             safeApiCall { publicApi.unsubscribe(token) }
 
-        open suspend fun publicAcceptReschedule(token: String): NetworkResult<PublicBookingMutationResponse> =
-            safeApiCall { publicApi.acceptReschedule(token) }
-
-        open suspend fun publicDeclineReschedule(token: String): NetworkResult<PublicBookingMutationResponse> =
-            safeApiCall { publicApi.declineReschedule(token) }
+        /** Yes or no to the time the business suggested, from the booking's own link. */
+        open suspend fun publicAnswerNewTime(
+            token: String,
+            startAt: String,
+            accept: Boolean,
+        ): NetworkResult<PublicNewTimeResponse> = safeApiCall { publicApi.answerNewTime(token, BookingNewTimeAnswer(startAt, accept)) }
 
         open suspend fun publicGetPoll(pollId: String): NetworkResult<PollDetailResponse> = safeApiCall { publicApi.getPoll(pollId) }
 
