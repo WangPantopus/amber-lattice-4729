@@ -40,7 +40,7 @@ const FOR_GOOD = ['lost_card', 'stolen_card', 'pickup_card', 'expired_card', 'in
  * up no other schedule.
  */
 async function cardLookedAt(series) {
-  if (!(Number(series.price) > 0) || !series.hold_payment_method_id || (series.permission?.refused_cards || []).includes(series.hold_payment_method_id)) return true;
+  if (!(Number(series.price) > 0) || !series.hold_payment_method_id || (series.cards?.refused || []).includes(series.hold_payment_method_id)) return true;
   const { data: visit, error } = await db.from('Gig').select('payment_id').eq('series_id', series.id).eq('cancellation_reason', 'payment_authorization_failed')
     .order('series_occurrence_index', { ascending: false }).limit(1).maybeSingle();
   if (error) throw unread('visit', error);

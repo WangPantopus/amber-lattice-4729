@@ -30,7 +30,10 @@ ALTER TABLE public."GigSeries"
  ADD COLUMN ended_by uuid REFERENCES public."User"(id) ON DELETE SET NULL,
  -- What the two are to read, each thing once: {"used_up:3": {"why": "busy"}}, by what happened and the number of the visit, and "told" when they have. Written by the
  -- step itself, so nothing is lost when a server stops right after it, and a notice that somebody deleted doesn't come back. For the server alone.
- ADD COLUMN notices jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(notices) = 'object');
+ ADD COLUMN notices jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(notices) = 'object'),
+ -- What came of its cards: {"refused": [card ids that the bank refused for good], "counted_to": the last visit that couldn't be held before the poster agreed to a new card}.
+ -- (Not in `permission`, which is compared as a whole.) For the server alone.
+ ADD COLUMN cards jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(cards) = 'object');
 
 -- Whether these two can have a visit at all: gig_request_allowed without the finished task, whose payment can be open for a while. Each of these stays until a person does
 -- something: a block, a payout account that Stripe has turned down for good (one that is only under review isn't asked about here), a business's account, a minor's.
@@ -56,7 +59,7 @@ RETURNS integer[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public,
   UNION ALL SELECT one.key::integer, false FROM public."GigSeries" s CROSS JOIN LATERAL jsonb_each_text(s.not_made) one WHERE s.id = p_series_id AND one.value LIKE 'CARD\_%'
  )
  SELECT coalesce(array_agg(n ORDER BY n), '{}') FROM visits WHERE held IS FALSE AND n > greatest((SELECT max(n) FROM visits WHERE held),
-   CASE WHEN NOT p_all THEN (SELECT (permission->>'counted_to')::integer FROM public."GigSeries" WHERE id = p_series_id) END, 0)
+   CASE WHEN NOT p_all THEN (SELECT (cards->>'counted_to')::integer FROM public."GigSeries" WHERE id = p_series_id) END, 0)
 $$;
 
 -- Makes the next visit, once. `p_fee`: what Pantopus keeps of this one, worked out by the server for exactly this price (taskFee); null for a free visit. It is what
@@ -139,7 +142,7 @@ BEGIN
    IF why IS NULL AND (NOT public.gig_request_permitted(s.permission, s.poster_id, s.hold_payment_method_id, s.price, s.terms_version)
     OR NOT EXISTS (SELECT FROM public."PaymentMethod" c JOIN public."User" u ON u.id = c.user_id AND u.stripe_customer_id = c.stripe_customer_id WHERE c.id = s.hold_payment_method_id)) THEN why := 'CARD_CHANGED'; END IF;
    -- The bank has refused it for good on an earlier visit, so it isn't asked again.
-   IF why IS NULL AND coalesce(s.permission->'refused_cards' ? s.hold_payment_method_id::text, false) THEN why := 'CARD_REFUSED'; END IF;
+   IF why IS NULL AND coalesce(s.cards->'refused' ? s.hold_payment_method_id::text, false) THEN why := 'CARD_REFUSED'; END IF;
    amount := round(s.price * 100)::integer;
    platform := (p_fee->>'platform')::integer;
    -- The offer below keeps the agreed rate and the payment takes this fee, so they may differ in one way only: less for Pantopus. A lower one names its own basis.
@@ -174,7 +177,7 @@ BEGIN
     first_visit.origin_mode, first_visit.origin_home_id, first_visit.origin_user_place_id, first_visit.origin_place_id, first_visit.exact_address, first_visit.exact_city, first_visit.exact_state, first_visit.exact_zip,
     first_visit.exact_location, first_visit.approx_location, first_visit.location_precision, first_visit.reveal_policy, first_visit.visibility_scope, first_visit.radius_miles,
     first_visit.geocode_provider, first_visit.geocode_mode, first_visit.geocode_accuracy, first_visit.geocode_place_id, first_visit.geocode_source_flow, first_visit.geocode_created_at,
-    at_time, at_time, 'accepted', CASE WHEN s.price > 0 THEN jsonb_build_object('later', true, 'permission', s.permission - 'refused_cards' - 'counted_to') END,
+    at_time, at_time, 'accepted', CASE WHEN s.price > 0 THEN jsonb_build_object('later', true, 'permission', s.permission) END,
     CASE WHEN s.price > 0 THEN s.hold_payment_method_id END, s.id, p_index
    ) RETURNING id INTO visit;
    IF s.price > 0 THEN
@@ -219,25 +222,24 @@ BEGIN
  -- As for a request: still good until the next visit is paid. Later ones read it again.
  hours := public.gig_series_hours(s, s.next_occurrence_date);
  wrong := public.gig_request_card_error(s.poster_id, p_card_id, greatest(coalesce(upper(hours), clock_timestamp()), clock_timestamp()));
- IF wrong IS NULL AND coalesce(s.permission->'refused_cards' ? p_card_id::text, false) THEN wrong := 'CARD_REFUSED'; END IF;
+ IF wrong IS NULL AND coalesce(s.cards->'refused' ? p_card_id::text, false) THEN wrong := 'CARD_REFUSED'; END IF;
  IF wrong IS NOT NULL THEN RETURN jsonb_build_object('error', wrong); END IF;
  -- The same press once more, after an answer that got lost.
  IF s.hold_payment_method_id = p_card_id AND public.gig_request_permitted(s.permission, s.poster_id, p_card_id, s.price, s.terms_version) THEN RETURN '{"first": false}'; END IF;
  -- A new card starts the count of visits that couldn't be held anew. One that failed in this row of visits already isn't new.
  missed := public.gig_series_unheld(s.id, true);
  counted := CASE WHEN EXISTS (SELECT FROM public."Gig" g JOIN public."Payment" p ON p.id = g.payment_id JOIN public."PaymentMethod" c ON c.id = p_card_id AND c.stripe_payment_method_id = p.stripe_payment_method_id
-   WHERE g.series_id = s.id AND g.series_occurrence_index = ANY(missed)) THEN (s.permission->>'counted_to')::integer ELSE missed[cardinality(missed)] END;
+   WHERE g.series_id = s.id AND g.series_occurrence_index = ANY(missed)) THEN (s.cards->>'counted_to')::integer ELSE missed[cardinality(missed)] END;
  UPDATE public."GigSeries" SET hold_payment_method_id = p_card_id, updated_at = clock_timestamp(),
-  permission = public.gig_request_permission(s.poster_id, p_card_id, s.price, s.terms_version, clock_timestamp())
-   || CASE WHEN s.permission ? 'refused_cards' THEN jsonb_build_object('refused_cards', s.permission->'refused_cards') ELSE '{}' END
-   || CASE WHEN counted IS NOT NULL THEN jsonb_build_object('counted_to', counted) ELSE '{}' END WHERE id = s.id;
+  permission = public.gig_request_permission(s.poster_id, p_card_id, s.price, s.terms_version, clock_timestamp()),
+  cards = cards || CASE WHEN counted IS NOT NULL THEN jsonb_build_object('counted_to', counted) ELSE '{}' END WHERE id = s.id;
  RETURN '{"first": true}';
 END $$;
 -- The bank said of this card that it will never pay again (lost, stolen, expired, closed): it isn't asked about a later visit, and can't be allowed again for these.
 CREATE FUNCTION public.refuse_gig_series_card(p_series_id uuid, p_card_id uuid)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
- UPDATE public."GigSeries" SET updated_at = clock_timestamp(), permission = permission || jsonb_build_object('refused_cards', coalesce(permission->'refused_cards', '[]') || to_jsonb(p_card_id::text))
-  WHERE id = p_series_id AND permission IS NOT NULL AND NOT coalesce(permission->'refused_cards' ? p_card_id::text, false)
+ UPDATE public."GigSeries" SET updated_at = clock_timestamp(), cards = cards || jsonb_build_object('refused', coalesce(cards->'refused', '[]') || to_jsonb(p_card_id::text))
+  WHERE id = p_series_id AND NOT coalesce(cards->'refused' ? p_card_id::text, false)
 $$;
 
 -- The one way a schedule ends before its last date, whoever or whatever ends it. Only under its row's lock. What the two are to read of it: `p_key` and `p_note`.

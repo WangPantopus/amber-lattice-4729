@@ -110,7 +110,7 @@ async function visitOf(series, date, task, { helper, otherName, now, unsure }) {
 /** What is wrong with the card for the next visit that isn't made yet, and until when it can be mended. The poster's alone. */
 async function cardNeeded(series, next, tasks, missed) {
   if (series.state !== 'active' || !(Number(series.price) > 0) || !next) return null;
-  const why = (series.permission?.refused_cards || []).includes(series.hold_payment_method_id) ? 'CARD_REFUSED' : await rpc('gig_request_card_error', { p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id, p_ends: next.end })
+  const why = (series.cards?.refused || []).includes(series.hold_payment_method_id) ? 'CARD_REFUSED' : await rpc('gig_request_card_error', { p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id, p_ends: next.end })
     || (await rpc('gig_request_permitted', { p_permission: series.permission, p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id,
       p_price: series.price, p_version: series.terms_version }) === true ? null : 'CARD_CHANGED');
   const by = new Date(Date.parse(next.start) - DAY_MS).toISOString();
