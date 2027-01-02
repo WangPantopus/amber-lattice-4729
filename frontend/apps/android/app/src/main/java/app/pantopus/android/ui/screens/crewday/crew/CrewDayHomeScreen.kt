@@ -298,18 +298,7 @@ private fun StepButton(
 )
 
 @Composable
-private fun HomeFacts(
-    home: CrewDayHomeDto,
-    original: CrewDayPhotoOut?,
-    returning: CrewDayPhotoOut?,
-    onStep: (String) -> Unit,
-) {
-    if (!home.note.isNullOrBlank() || home.requestPhotos.isNotEmpty()) {
-        CrewDayCard(title = "What they told you") {
-            home.note?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
-            CrewDayPhotos(home.requestPhotos, "Photo from the household")
-        }
-    }
+private fun HomePrice(home: CrewDayHomeDto) {
     // An older server sends a worker the price too; there is no net then, and neither is shown.
     home.priceCents?.takeIf { home.seesMoney ?: (home.netCents != null || home.state.group == "ended") }?.let { price ->
         val back = home.refundedCents?.takeIf { it > 0 }
@@ -331,6 +320,22 @@ private fun HomeFacts(
             home.fee?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         }
     }
+}
+
+@Composable
+private fun HomeFacts(
+    home: CrewDayHomeDto,
+    original: CrewDayPhotoOut?,
+    returning: CrewDayPhotoOut?,
+    onStep: (String) -> Unit,
+) {
+    if (!home.note.isNullOrBlank() || home.requestPhotos.isNotEmpty()) {
+        CrewDayCard(title = "What they told you") {
+            home.note?.takeIf(String::isNotBlank)?.let { Text(it, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong) }
+            CrewDayPhotos(home.requestPhotos, "Photo from the household")
+        }
+    }
+    HomePrice(home)
     CrewDayDamageNoted(home.existingDamage)
     HomeCase(home, returning, onStep)
     if (home.photos.isNotEmpty()) {
