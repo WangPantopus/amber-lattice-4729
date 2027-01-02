@@ -12,6 +12,13 @@ export const HOLD_GOES = "If your bank still shows a hold, it's being let go.";
 
 /** Whether there is something to reserve: the ordinary way, or joining on the day while it still fits. */
 export const canReserve = (visit: Visit) => Boolean(visit.quote) && visit.paid_routes?.open !== false && (visit.walk_up ? visit.walk_up.state === 'price' : visit.actions.some((action) => action.key === 'reserve'));
+/** The crew has changed its price for this package since. The server refuses the old one every time, so the way on is today's price. */
+export const packageRepriced = (visit: Visit) => {
+  if (!visit.package || visit.status !== 'price_offered' || !visit.actions.some((action) => action.key === 'edit_details')) return false;
+  const had = visit.quote?.items.find((item) => item.kind === 'option');
+  const now = had && visit.day.price_options.find((option) => option.id === had.id);
+  return Boolean(now && now.price_cents !== null && now.price_cents !== had.price_cents);
+};
 
 /** Joining on the day itself, at the top of the visit's page: what the price is for, that nothing fits any more, that the card is still being asked, or when the crew comes. */
 export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.CrewDayWalkUp; visit: Visit; crewName: string }) {

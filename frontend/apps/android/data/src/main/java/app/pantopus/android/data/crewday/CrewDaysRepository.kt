@@ -333,6 +333,13 @@ private fun NetworkError.crewDayBody(): JSONObject? =
 val NetworkError.crewDayCode: String?
     get() = crewDayBody()?.optString("code")?.takeIf { it.isNotBlank() }
 
+/**
+ * A refused step that takes a home or a day away: off its route, or a visit or day that isn't there for this person. Any other no is
+ * about the step alone, and a 404 without a code is a server that doesn't know the step yet.
+ */
+val NetworkError.takesAway: Boolean
+    get() = crewDayCode.let { it == NOT_ON_ROUTE_TEAM || (it == "NOT_FOUND" && code == NetworkError.NotFound.code) }
+
 /** What of a form was refused, by the server's own name for it: `capacity`, `minutes_per_home`… */
 val NetworkError.crewDayField: String?
     get() = crewDayBody()?.takeUnless { it.isNull("field") }?.optString("field")?.takeIf { it.isNotBlank() }

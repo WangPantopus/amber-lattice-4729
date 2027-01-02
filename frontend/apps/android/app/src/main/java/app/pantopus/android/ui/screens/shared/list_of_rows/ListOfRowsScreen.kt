@@ -182,6 +182,9 @@ fun ListOfRowsScreen(
      * Null renders nothing — preserving every existing call site.
      */
     monoFooter: String? = null,
+    /** The screen's own cards after the last section, scrolling with the rows (an offers list's trades). */
+    tail: (@Composable () -> Unit)? = null,
+    beforeSections: (@Composable () -> Unit)? = null,
     /**
      * Instant Screens: a read is running while [state] keeps showing what the screen had. The pull indicator
      * shows over the rows; the rows never drop to the loading skeleton.
@@ -335,6 +338,8 @@ fun ListOfRowsScreen(
                             reservesFabSpace = fab != null,
                             top = top,
                             rowContent = rowContent,
+                            tail = tail,
+                            beforeSections = beforeSections,
                         )
                     is ListOfRowsUiState.Empty ->
                         RefreshableFill(top) { minHeight ->
@@ -986,6 +991,8 @@ private fun LoadedList(
     top: Dp = 0.dp,
     /** The screen's own view for a flat section's row (see [ListOfRowsScreen]); the list then runs edge to edge. */
     rowContent: ((RowModel) -> (@Composable () -> Unit)?)? = null,
+    tail: (@Composable () -> Unit)? = null,
+    beforeSections: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val edgeToEdge = rowContent != null
@@ -1039,6 +1046,9 @@ private fun LoadedList(
         if (banner != null) {
             item(key = "banner") { BannerCard(banner) }
         }
+        if (beforeSections != null) {
+            item(key = "beforeSections") { beforeSections() }
+        }
         state.sections.forEach { section ->
             if (section.header != null || section.count != null || section.onSeeAll != null) {
                 item(key = "header_${section.id}") {
@@ -1068,6 +1078,9 @@ private fun LoadedList(
                     SectionFooter(sectionId = section.id, text = section.footer)
                 }
             }
+        }
+        if (tail != null) {
+            item(key = "tail") { tail() }
         }
         val loadMoreError = state.loadMoreError
         if (loadMoreError != null) {

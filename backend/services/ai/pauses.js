@@ -3,7 +3,7 @@
 /**
  * "Pause all" on Taken care of (docs/product/autopilot-v2/10-first-part-contract.md, section 5): one time on the person's
  * preferences row (`autopilot_paused_at`). While it is set, nothing Pantopus does for them on its own runs: weekly plans,
- * plans set to repeat, pickup reminders they set for someone at home, check-backs and plan alerts. Briefings and
+ * plans set to repeat, pickup reminders they set for someone at home, reminders to order again, check-backs and plan alerts. Briefings and
  * suggestions have their own switches and go on.
  *
  * The jobs leave paused people out in their own query of what is due (`dueRows`), so a paused person's rows never fill a
@@ -107,7 +107,7 @@ async function markPaused(userId, now) {
 }
 
 /**
- * Resume everything, sending nothing late: a check-back that came due meanwhile closes unsent, a rule's next time is
+ * Resume everything, sending nothing late: a check-back that came due meanwhile closes unsent, a reminder to order again goes on with its next date, a rule's next time is
  * worked out from now, a plan alert starts with plans posted from now on, a series that ran out ends without a notice, and
  * what still waited for quiet hours to end is dropped.
  * All of that comes first, so a failure leaves the person paused and the tap can be made again.
@@ -117,6 +117,7 @@ async function resume(userId, now = new Date()) {
   // First, so that one turned on in between can't start by this.
   await require('../deals/store').suspendAll(userId);
   await require('./followUps').closeMissed(userId, now);
+  await require('./orderReminders').goOnAfterPause(userId, now);
   await require('./rules').restartAfterPause(userId, now.getTime());
   await require('./memory').alertsStartFrom(userId, now);
   await require('../plans/planSeries').closeFinished(userId, now.getTime());

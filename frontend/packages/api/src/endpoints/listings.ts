@@ -60,6 +60,10 @@ export interface Listing {
   category: ListingCategory;
   price: number | null;
   is_free: boolean;
+  /** People can offer a trade for it. */
+  open_to_trades?: boolean;
+  /** What its seller would like, up to 500 characters. */
+  trade_preferences?: string | null;
   is_negotiable: boolean;
   condition?: ListingCondition;
   status: ListingStatus;
@@ -556,22 +560,50 @@ export async function completeTransaction(listingId: string, offerId: string, an
 
 export type TradeStatus = 'proposed' | 'accepted' | 'declined' | 'completed' | 'cancelled';
 
+/** How a trade with status `cancelled` ended. */
+export type TradeEnded = 'taken_back' | 'no_answer' | 'called_off';
+
+/** What this person may ask of a trade now. A button is drawn only when its word is here. */
+export type TradeCan = 'accept' | 'decline' | 'take_back' | 'call_off' | 'say_swapped' | 'say_not_yet' | 'take_back_swapped' | 'review';
+
+/** One item in a trade. A deleted one has only `id` and `available: false`. */
+export interface TradeThing {
+  id: string;
+  title?: string;
+  price?: number | null;
+  is_free?: boolean;
+  condition?: string | null;
+  media_url?: string | null;
+  status?: string;
+  /** Marked sold in the step that ended this trade, and not in a later sale. */
+  sold_with_trade?: boolean;
+  /** On sale now. */
+  available: boolean;
+}
+
 export interface ListingTrade {
   id: string;
-  target_listing_id: string;
-  target_user_id: string;
-  proposer_id: string;
-  offered_listing_ids: string[];
-  message?: string;
   status: TradeStatus;
+  ended: TradeEnded | null;
+  /** `owner`: it is for my item. `proposer`: I offered it. */
+  side: 'owner' | 'proposer';
+  /** As `buyer` on a money offer; null when their account is gone. */
+  other_person: { id?: string; userId?: string; displayName?: string; handle?: string | null; avatarUrl?: string | null } | null;
+  target_listing: TradeThing;
+  offered_listings: TradeThing[];
+  /** Dollars the proposer adds, 0 for none. No money moves through Pantopus. */
   cash_supplement: number;
-  responded_at?: string;
-  completed_at?: string;
+  message: string | null;
   created_at: string;
-  updated_at: string;
-  target_listing?: Listing;
-  offered_listings?: Listing[];
-  proposer?: ListingCreator;
+  expires_at: string | null;
+  responded_at: string | null;
+  completed_at: string | null;
+  /** Only with `completed`: both said that they swapped, or only one did and 7 days passed. */
+  finished?: 'confirmed' | 'no_answer' | null;
+  /** `ends_at`: when it ends as swapped if the other one doesn't answer. */
+  swap: { said_by_me: boolean; said_by_them: boolean; said_at: string | null; ends_at?: string | null } | null;
+  reviewed_by_me: boolean;
+  can: TradeCan[];
 }
 
 /** What a saved search for items is narrowed by; only what is set. */
@@ -818,9 +850,16 @@ export async function getUserReputation(userId: string): Promise<{ reputation: R
   return get(`/api/marketplace/reputation/${userId}`);
 }
 
+/** `yes`: we swapped. `not_yet`: the other one's yes is cleared. `take_back`: mine is. The second yes finishes the trade. */
+export async function answerSwapped(tradeId: string, answer: 'yes' | 'not_yet' | 'take_back'): Promise<{ trade: ListingTrade }> {
+  return post(`/api/trades/${tradeId}/swapped`, { answer });
+}
+
 export async function createTransactionReview(params: {
   reviewed_id: string;
   context: string;
+  /** A review of a trade says which. */
+  trade_id?: string;
   offer_id?: string;
   listing_id?: string;
   rating: number;

@@ -434,7 +434,7 @@ function computeSlotsCore({ membersFree, memberIds, requiredMemberIds, mode, eve
     }
     // Only seats in the same class share time. A service may have changed
     // length since an earlier seat was booked, including on a personal page.
-    if (groupTimes && groupTimes.some((t) => (t.startAt !== s || t.endAt !== e)
+    if (groupTimes && groupTimes.some((t) => (t.shareable === false || t.startAt !== s || t.endAt !== e)
       && t.start < e + bufAfterMs && t.end > s - bufBeforeMs)) continue;
 
     // Days already at the event type's daily_cap never render bookable slots — booking one
@@ -696,7 +696,46 @@ function taskTime(task, bid) {
   return { start, end: start + hours * 60 * MIN_MS };
 }
 
+// A mutually agreed visit takes the helper's time even before it becomes a
+// Task. Once materialized, the Task alone decides when (or whether) it blocks.
+// Keeping only the visit number here also keeps private terms out of the grid.
+async function plannedTaskIntervals(memberIds, fromMs, toMs) {
+  const series = await calendarRows(() => supabaseAdmin.from('GigSeries')
+    .select('id, helper_id, first_date, local_start, timezone, duration_minutes, cadence, max_occurrences, ' +
+      'end_date, skipped_dates, visits:Gig!Gig_series_id_fkey(series_occurrence_index)', { count: 'exact' })
+    .in('helper_id', memberIds).eq('state', 'active')
+    .lte('first_date', new Date(toMs + DAY_MS).toISOString().slice(0, 10)));
+  const intervals = [];
+  for (const row of series) {
+    const memberId = row.helper_id;
+    const zone = row.timezone;
+    const first = DateTime.fromISO(row.first_date, { zone: 'utc' });
+    if (!first.isValid || !IANAZone.isValidZone(zone) || !Array.isArray(row.visits)
+      || !Array.isArray(row.skipped_dates) || !Number.isSafeInteger(row.duration_minutes)
+      || row.duration_minutes < 1 || row.duration_minutes > 240 * 60) throw scheduleUnavailable();
+    const created = new Set(row.visits.map(visit => visit.series_occurrence_index));
+    const duration = row.duration_minutes * MIN_MS;
+    for (let i = 0; i < row.max_occurrences; i++) {
+      const date = first.plus(row.cadence === 'monthly'
+        ? { months: i } : { weeks: i * (row.cadence === 'biweekly' ? 2 : 1) }).toISODate();
+      if (row.end_date && date > row.end_date) break;
+      if (created.has(i + 1) || row.skipped_dates.includes(date)) continue;
+      const local = DateTime.fromISO(date + 'T' + row.local_start, { zone });
+      if (!local.isValid) throw scheduleUnavailable();
+      const start = local.toMillis();
+      if (start - DAY_MS >= toMs || start + duration + DAY_MS <= fromMs) continue;
+      // An unresolved clock change cannot certify an opening.
+      if (local.toFormat('yyyy-MM-dd HH:mm:ss') !== date + ' ' + row.local_start
+        || local.getPossibleOffsets().length !== 1) throw scheduleUnavailable();
+      if (start < toMs && start + duration > fromMs) intervals.push({ memberId, start, end: start + duration });
+    }
+  }
+  return intervals;
+}
+
 async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
+  // Read plans before Tasks so concurrent generation cannot lose both.
+  const intervals = await plannedTaskIntervals(memberIds, fromMs, toMs);
   // Read unresolved payments first. If one becomes an assignment between
   // reads we can see it twice, but cannot lose it between those two states.
   // Expiry alone does not settle a payment, including while canceling.
@@ -711,7 +750,6 @@ async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
     .select(`id, accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('accepted_by', memberIds).in('status', ['assigned', 'in_progress'])
     .in('bids.user_id', memberIds).in('bids.status', ['accepted', 'assigned']));
-  const intervals = [];
   const remember = (memberId, task, bid) => {
     const time = taskTime(task, bid);
     if (!time && requireComplete) throw scheduleUnavailable();
@@ -759,10 +797,14 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     let query = supabaseAdmin
       .from('Booking')
       .select('id, owner_type, owner_id, host_user_id, event_type_id, enforce_exclusive, start_at, end_at, buffer_before_min, buffer_after_min', { count: 'exact' })
-      .in('host_user_id', hosts)
       .in('status', ['pending', 'confirmed'])
       .lt('start_at', toIso)
       .gt('end_at', fromIso);
+    // A change of instructor does not vacate an existing seat. Include just this
+    // event's bookings for other hosts, never their unrelated appointments.
+    query = groupEventTypeId
+      ? query.or(`host_user_id.in.(${hosts.join(',')}),event_type_id.eq.${groupEventTypeId}`)
+      : query.in('host_user_id', hosts);
     // A move should ignore the original booking and all its co-host reservations on every page.
     if (excludeBookingId) {
       query = query.neq('id', excludeBookingId)
@@ -792,11 +834,13 @@ async function fetchBusyByMember({ memberIds, ownerType, ownerId, fromMs, toMs, 
     // Seats on the group event we are computing for: count, don't block. Without this the
     // first attendee makes the host busy and every later seat disappears from the grid, so
     // a seat_cap of 10 could only ever sell 1.
-    if (groupEventTypeId && b.event_type_id === groupEventTypeId && b.enforce_exclusive === false) {
+    if (groupEventTypeId && b.event_type_id === groupEventTypeId) {
       const startMs = Date.parse(b.start_at);
       groupSeatCounts.set(startMs, (groupSeatCounts.get(startMs) || 0) + 1);
       const endMs = Date.parse(b.end_at);
       groupTimes.push({
+        // Sharing requires the same active instructor and an explicitly shared seat.
+        shareable: b.enforce_exclusive === false && b.host_user_id === memberIds[0],
         startAt: startMs, endAt: endMs,
         start: startMs - (b.buffer_before_min || 0) * MIN_MS,
         end: endMs + (b.buffer_after_min || 0) * MIN_MS,
@@ -983,12 +1027,74 @@ async function keepsReservedTeam(businessId, bookingId, eventType, memberIds) {
       b.start_at === primary.start_at && b.end_at === primary.end_at);
 }
 
+// Staff time alone is insufficient for a linked service. The private rules
+// return whole alternatives for each qualified host. Never mix two bundles
+// or expose unit identifiers to the booking page.
+async function withAvailableResources(businessId, eventType, slots, excludeBookingId) {
+  if (!eventType.id || !slots.length) return slots;
+  const options = checked(await supabaseAdmin.rpc('business_booking_options', {
+    p_business_id: businessId,
+    p_event_type_id: eventType.id,
+  }));
+  if (options === null) return slots; // No resource link for this service.
+  if (!options?.bundles?.length || !Array.isArray(options.durations)
+    || options.before !== (eventType.buffer_before_min || 0)
+    || options.after !== (eventType.buffer_after_min || 0)) return [];
+
+  const alternatives = new Map();
+  for (const { host, units } of options.bundles) {
+    if (!host || !Array.isArray(units) || !units.length) throw scheduleUnavailable();
+    if (!alternatives.has(host)) alternatives.set(host, []);
+    alternatives.get(host).push(units);
+  }
+
+  const before = options.before * MIN_MS;
+  const after = options.after * MIN_MS;
+  const first = slots.reduce((min, slot) => Math.min(min, slot.startMs), Infinity) - before;
+  const last = slots.reduce((max, slot) => Math.max(max, slot.endMs), -Infinity) + after;
+  const claims = await calendarRows(() => {
+    const query = supabaseAdmin.from('BusinessResourceClaim')
+      .select('id, unit_id, guard_start, guard_end', { count: 'exact' })
+      .eq('business_id', businessId).is('released_at', null)
+      .lt('guard_start', new Date(last).toISOString()).gt('guard_end', new Date(first).toISOString());
+    // A route has no booking id. Keep its holds on every page when moving an appointment.
+    return excludeBookingId ? query.or(`booking_id.is.null,booking_id.neq.${excludeBookingId}`) : query;
+  });
+  const busy = new Map();
+  for (const row of claims) {
+    const start = Date.parse(row.guard_start);
+    const end = Date.parse(row.guard_end);
+    if (!row.unit_id || !(end > start)) throw scheduleUnavailable();
+    if (!busy.has(row.unit_id)) busy.set(row.unit_id, []);
+    busy.get(row.unit_id).push({ start, end });
+  }
+
+  const feasible = [];
+  for (const slot of slots) {
+    if (!options.durations.includes((slot.endMs - slot.startMs) / MIN_MS)) continue;
+    const free = (unit) => !busy.get(unit)?.some(({ start, end }) =>
+      start < slot.endMs + after && end > slot.startMs - before);
+    const eligibleHosts = slot.eligibleHosts.filter((host) =>
+      alternatives.get(host)?.some((units) => units.every(free)));
+    // Staff or service mode can change between the schedule and bundle reads.
+    // Never offer part of a collective team, even if one worker still fits.
+    if (eventType.assignment_mode === 'collective' || options.team) {
+      if (!Array.isArray(options.team) || eventType.assignment_mode !== 'collective'
+        || eligibleHosts.length !== slot.eligibleHosts.length || eligibleHosts.length !== options.team.length
+        || !options.team.every((host) => eligibleHosts.includes(host))) continue;
+    }
+    if (eligibleHosts.length) feasible.push({ ...slot, eligibleHosts });
+  }
+  return feasible;
+}
+
 /**
  * Main entry. Returns slots in the viewer's timezone plus UTC instants. `hostUserId`: the host of the booking being
  * moved, or the teammate asked about (a business's only).
  * @returns {Promise<Array<{ start: string, end: string, startLocal: string, eligibleHosts: string[] }>>}
  */
 async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTimezone, now, memberOverride, excludeBookingId, durationMin, hostUserId }) {
+  if (excludeBookingId && !isUuid(excludeBookingId)) throw scheduleUnavailable();
   const nowMs = now ? new Date(now).getTime() : Date.now();
   // Clamp `from` to now: slots can't start in the past, and a deeply back-dated `from`
   // otherwise exhausts buildWeeklyWindows' fixed expansion guard before reaching the
@@ -1077,8 +1183,11 @@ async function computeSlots({ ownerType, ownerId, eventType, from, to, viewerTim
     groupTimes,
   });
 
+  const available = ownerType === 'business'
+    ? await withAvailableResources(ownerId, eventType, slots, excludeBookingId)
+    : slots;
   const vtz = viewerTimezone || refTz;
-  return slots.map((s) => ({
+  return available.map((s) => ({
     start: new Date(s.startMs).toISOString(),
     end: new Date(s.endMs).toISOString(),
     startLocal: DateTime.fromMillis(s.startMs, { zone: vtz }).toISO(),

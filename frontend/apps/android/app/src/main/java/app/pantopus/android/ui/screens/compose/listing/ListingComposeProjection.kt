@@ -68,6 +68,8 @@ internal object ListingComposeProjection {
             backendCategory = listing.category,
             ingredients = listing.ingredients.orEmpty().joinToString(", "),
             bestByDay = listing.bestByDate,
+            openToTrades = listing.openToTrades == true,
+            tradeWish = listing.tradePreferences.orEmpty(),
         )
     }
 

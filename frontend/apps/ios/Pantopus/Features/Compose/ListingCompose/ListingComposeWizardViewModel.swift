@@ -184,6 +184,19 @@ final class ListingComposeWizardViewModel: WizardModel {
         }
     }
 
+    /// "Open to trades" is asked on Edit listing, of something with a price or a say on one.
+    var asksTrades: Bool {
+        isEditMode && !asksBudget && form.priceKind != .free && !isPrivate
+    }
+
+    func setOpenToTrades(_ on: Bool) {
+        form.openToTrades = on
+    }
+
+    func setTradeWish(_ words: String) {
+        form.tradePreferences = String(words.prefix(500))
+    }
+
     // MARK: - WizardModel
 
     func leadingTapped() {
@@ -687,6 +700,9 @@ final class ListingComposeWizardViewModel: WizardModel {
                 item: movesItem(to: backendCategory) ? item.itemBody : nil,
                 handoff: movesItem(to: backendCategory) ? item.handoff : nil
             )
+            request.asksTrades = asksTrades
+            request.openToTrades = form.openToTrades
+            request.tradePreferences = form.tradePreferences.trimmingCharacters(in: .whitespacesAndNewlines)
             request.clearsPoint = hasChangedPlace && !isPrivate && sentPoint == nil
             request.asksBudget = category.isWanted
             request.budgetMax = budget

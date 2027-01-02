@@ -75,6 +75,8 @@ internal data class OldCountActions(
     /** Orders are accepted right away, but not for these. */
     val waits: Boolean,
     val onKeep: (List<Pair<BusinessCatalogItemRow, Int>>) -> Unit,
+    /** Opens an item whose sizes are counted one by one; null for someone who may not change items. */
+    val onChange: ((BusinessCatalogItemRow) -> Unit)? = null,
 )
 
 // Shown at once; the rest with a tap.
@@ -171,6 +173,7 @@ internal fun BusinessCatalogOldCounts(
                     typed.remove(row.id)
                     actions.onKeep(listOf(row to count))
                 },
+                onChange = actions.onChange,
             )
         }
         if (untouched.size > 1 || shown.size < rows.size) {
@@ -196,6 +199,7 @@ private fun CountLine(
     working: Boolean,
     onText: (String) -> Unit,
     onKeep: (Int) -> Unit,
+    onChange: ((BusinessCatalogItemRow) -> Unit)?,
 ) {
     val palette = commercePalette
     val focus = LocalFocusManager.current
@@ -226,13 +230,19 @@ private fun CountLine(
                 color = palette.textSecondary,
                 fontSize = 12.sp,
             )
+            row.optionCounts?.let { CatalogSizeLine(it) }
         }
         Row(
             modifier = Modifier.align(Alignment.CenterVertically),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
-            CountField(text, row.name, enabled = !working, onText = onText, onDone = send)
+            // Counted by size, one number for all of them says nothing: they are still right, or changed in the item.
+            if (row.optionCounts == null) {
+                CountField(text, row.name, enabled = !working, onText = onText, onDone = send)
+            } else if (onChange != null) {
+                QuietAnswer("Change", tag = "businessCatalog.oldCount.change.${row.id}") { onChange(row) }
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =

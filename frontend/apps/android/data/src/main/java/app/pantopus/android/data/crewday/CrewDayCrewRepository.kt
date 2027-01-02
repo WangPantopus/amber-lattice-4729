@@ -32,6 +32,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOpenBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOrderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOwnCostsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPilotDayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPriceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
@@ -56,6 +57,7 @@ import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
+import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -347,6 +349,14 @@ open class CrewDayCrewRepository
             note: String,
         ): NetworkResult<CrewDayHomeDto> = homeOf { api.releaseHome(homeId, CrewDayNoteBody(note)) }
 
+        /** Takes one photo out of a sent report; [instead] names the one that takes its place, where it was the only one. */
+        open suspend fun takePhotoOut(
+            homeId: String,
+            path: String,
+            instead: List<String>,
+            guard: AuthenticatedDispatchGuard,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.takePhotoOut(homeId, CrewDayPhotoOutBody(path, instead), guard) }
+
         open suspend fun proposeExtra(
             homeId: String,
             body: CrewDayExtraBody,
@@ -435,15 +445,19 @@ open class CrewDayCrewRepository
             photoPaths: List<String>,
             summary: String,
             capturedAt: String? = null,
-        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt)) }
+            guard: AuthenticatedDispatchGuard? = null,
+        ): NetworkResult<CrewDayHomeDto> = homeOf { api.reportDone(homeId, CrewDayDoneBody(photoPaths, summary, capturedAt), guard) }
 
         open suspend fun uploadWorkPhoto(
             homeId: String,
             jpeg: ByteArray,
             /** `done`, `extra` for something found on the way, or `answer` to a problem. */
             purpose: String = "done",
+            guard: AuthenticatedDispatchGuard? = null,
         ): NetworkResult<String> =
-            crewDayCall { api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg)).path }
+            crewDayCall {
+                api.uploadWorkPhoto(homeId, purpose.toRequestBody("text/plain".toMediaType()), crewDayPhotoPart(jpeg), guard).path
+            }
 
         private suspend inline fun stepOf(crossinline call: suspend () -> CrewDayStepResponse): NetworkResult<CrewDayStep> =
             crewDayCall {

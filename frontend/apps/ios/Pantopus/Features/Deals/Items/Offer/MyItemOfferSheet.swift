@@ -12,6 +12,8 @@ struct MyItemOfferSheet: View {
     let title: String
     /// As the listing's page has it now: read again after every step.
     let offer: ListingOfferDTO
+    /// Not while it is kept for somebody else, or off sale: a yes to another price would be refused.
+    let isOnSale: Bool
     let zone: String?
     let model: MyItemOfferModel
     /// "Continue checkout", where there is something to pay and nothing in its way.
@@ -27,6 +29,8 @@ struct MyItemOfferSheet: View {
     @State private var changing: HoursOfDeal?
     /// "Your hours are changed.", right where they were changed.
     @State private var hoursSaid: String?
+
+    static let notNow = "It isn\u{2019}t on sale now. If it goes back on sale, you can still agree."
 
     private var outdated: ItemOfferView.Outdated? {
         offer.view?.outdated
@@ -67,6 +71,9 @@ struct MyItemOfferSheet: View {
                     }
                     if let outdated { corrected(outdated) }
                     if isCountered { counter }
+                    if isCountered, !isOnSale, outdated == nil {
+                        DealNote(text: Self.notNow).accessibilityIdentifier("myOffer.notNow")
+                    }
                     if kept?.now == nil { saidOfHours }
                     if let kept {
                         KeptForBuyerLead(kept: kept, canPay: pay != nil, onHandover: onHandover) { changing = $0 }
@@ -231,6 +238,8 @@ struct MyItemOfferSheet: View {
         return VStack(spacing: Spacing.s0) {
             if outdated != nil {
                 DealBottomBar(primary: act("Keep my offer", .keep) { onStep(.keep) }, quiet: takeBack, why: why)
+            } else if isCountered, !isOnSale {
+                DealBottomBar(quiet: takeBack, why: why)
             } else if isCountered {
                 let agree = act("Agree to \(MyItemOfferModel.asked(offer))", .agree) { onStep(.agree) }
                 DealBottomBar(primary: agree, quiet: takeBack, why: why)

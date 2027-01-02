@@ -15,7 +15,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const logger = require('../utils/logger');
 const { scoreOffers } = require('../services/offerScoringService');
-const { forPicking, lapseOffers } = require('../services/gigPriceRules');
+const { forPicking, lapseOffers, paidTaskCounts } = require('../services/gigPriceRules');
 const { asListed } = require('../services/deals/spend/taskBooking');
 const { hasPermission } = require('../utils/businessPermissions');
 const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../utils/listingCreatorIdentity');
@@ -91,11 +91,12 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     // list does (GET /api/gigs/:gigId/bids)
     const userIds = [...new Set(offers.map((o) => o.user_id))];
     const bidders = userIds.map((id) => ({ user_id: id }));
-    const [{ data: users, error: usersErr }] = await Promise.all([
+    const [{ data: users, error: usersErr }, counts] = await Promise.all([
       supabaseAdmin
         .from('User')
-        .select('id, verified, average_rating, review_count, gigs_completed, no_show_count, reliability_score')
+        .select('id, verified, average_rating, review_count, no_show_count, reliability_score')
         .in('id', userIds),
+      paidTaskCounts?.(userIds) ?? new Map(),
       hydrateListingCreatorIdentities(bidders),
     ]);
 
@@ -108,11 +109,22 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
     (users || []).forEach((u) => {
       userMap[u.id] = u;
     });
-    const identityById = new Map(bidders.map((b) => [String(b.user_id), serializeTaskPerson(b.creator, { counts: true })]));
+    const identityById = new Map(bidders.map((b) => [String(b.user_id), serializeTaskPerson(b.creator)]));
 
     // 4. Enrich offers with user data for scoring
     const enrichedOffers = offers.map((offer) => {
       const user = userMap[offer.user_id] || {};
+      // Score the same paid work the poster can see. Missing proof is not a first job.
+      const completed = counts.get(offer.user_id) ?? null;
+      const reviews = Number.isSafeInteger(user.review_count) && user.review_count >= 0 ? user.review_count : null;
+      const stars = Number(user.average_rating);
+      const record = {
+        average_rating: reviews > 0 && stars >= 1 && stars <= 5 ? stars : null,
+        review_count: reviews,
+        gigs_completed: completed,
+        reliability_score: completed > 0 && user.reliability_score != null ? Number(user.reliability_score) : null,
+        no_show_count: user.no_show_count ?? 0,
+      };
       return {
         ...offer,
         price: Number(offer.bid_amount ?? 0),
@@ -121,19 +133,10 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
         notes: null,
         bidder: {
           ...(identityById.get(String(offer.user_id)) || { id: offer.user_id }),
-          average_rating: user.average_rating ?? null,
-          review_count: user.review_count ?? 0,
-          reliability_score: user.reliability_score ?? 100,
-          no_show_count: user.no_show_count ?? 0,
-          gigs_completed: user.gigs_completed ?? 0,
+          ...record,
           verified: user.verified === true,
         },
-        // Fields needed by scoreOffers
-        reliability_score: user.reliability_score ?? 100,
-        average_rating: user.average_rating ?? null,
-        review_count: user.review_count ?? 0,
-        gigs_completed: user.gigs_completed ?? 0,
-        no_show_count: user.no_show_count ?? 0,
+        ...record,
         // distance_miles left null for now (would need helper location)
         distance_miles: null,
         // avg_response_minutes not tracked yet — use default
@@ -145,7 +148,10 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
 
     // 5. Score and rank
     // The poster's own order (verified homes, then the posted price); the score decides only among equals.
-    const scored = await forPicking(scoreOffers(enrichedOffers, gig));
+    // An incomplete batch must not give one bidder an advantage. Keep manual selection available.
+    const canRank = enrichedOffers.every((offer) => offer.gigs_completed !== null);
+    const ranked = canRank ? scoreOffers(enrichedOffers, gig) : enrichedOffers;
+    const scored = await forPicking(ranked, { counts });
 
     // 6. Build response — add trust_capsule to each offer
     const responseOffers = scored.map((o, index) => ({
@@ -160,20 +166,21 @@ router.get('/gigs/:gigId/offers', verifyToken, async (req, res) => {
       status: o.status === 'assigned' ? 'accepted' : o.status,
       created_at: o.created_at,
       bidder: o.bidder,
-      match_score: o.match_score,
-      match_rank: index + 1,
-      is_recommended: index === 0,
+      match_score: canRank ? o.match_score : null,
+      match_rank: canRank ? index + 1 : null,
+      is_recommended: canRank && index === 0,
       expires_at: o.expires_at,
       posted_price: o.posted_price,
       is_suggested_price: o.is_suggested_price,
       bidder_verified_home: o.bidder_verified_home,
-      bidder_is_new: o.bidder_is_new,
+      bidder_is_new: o.gigs_completed === null ? null : o.bidder_is_new,
       trust_capsule: {
         verified: o._user_verified,
-        average_rating: o.average_rating != null ? Number(o.average_rating) : null,
-        rating: o.average_rating != null ? Number(o.average_rating) : null,
+        average_rating: o.average_rating,
+        rating: o.average_rating,
         review_count: o.review_count,
-        reliability_score: Number(o.reliability_score),
+        reliability_score: o.reliability_score,
+        paid_task_count: o.gigs_completed,
         gigs_completed: o.gigs_completed,
         distance_miles: o.distance_miles,
       },

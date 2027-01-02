@@ -71,6 +71,68 @@ function bookingWayIn(booking) {
 /** Whether Pantopus brought this guest, as it is for an order or a quote that came the same way (the fee's basis). */
 const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(bookingWayIn(booking));
 
+const uncertainCheckout = () => ({
+  success: false, keep: true, status: 503, error: 'BOOKING_UNAVAILABLE',
+  message: "We couldn't check this checkout. Check your booking before trying again.",
+});
+
+async function linkCheckout(booking, paymentId, intentId) {
+  const { expected, attempt } = stripeService.bookingCheckoutTerms(booking);
+  const readDecision = async () => {
+    try {
+      const { data, error } = await supabaseAdmin.rpc('link_booking_checkout', {
+        p_booking_id: booking.id, p_payment_id: paymentId, p_intent_id: intentId,
+        p_attempt: attempt, p_expected: expected,
+      });
+      if (!error) return data;
+      logger.warn('[schedulingPaymentsService] checkout decision unread', { code: error.code });
+    } catch (err) {
+      logger.warn('[schedulingPaymentsService] checkout decision unavailable', { code: err.code });
+    }
+    return null;
+  };
+
+  // Retry the exact database decision after a missing reply. A committed link
+  // can only answer for that same payment, never authorize a cancellation.
+  const data = await readDecision() || await readDecision();
+  if (!data || data.error) return uncertainCheckout();
+  if (data.payment_id && data.payment_id === paymentId && !data.refused) {
+    return { success: true, paymentId, reservedUntil: data.reserved_until };
+  }
+  if (!data.refused || data.payment_id) return uncertainCheckout();
+
+  // A durable refusal excludes concurrent recovery. Only the provider check
+  // for this exact refusal can authorize releasing the time. Older payment
+  // workers and unknown outcomes must leave the original hold intact.
+  if (typeof stripeService.cancelRefusedBooking !== 'function') return uncertainCheckout();
+  try {
+    const cancelled = await stripeService.cancelRefusedBooking(paymentId, {
+      bookingId: booking.id, paymentIntentId: intentId, attempt, refused: data.refused,
+    });
+    if (cancelled?.success !== true) return uncertainCheckout();
+  } catch {
+    return uncertainCheckout();
+  }
+  const after = await readDecision();
+  if (!after?.cancelled || after.refused !== data.refused || after.payment_id) return uncertainCheckout();
+  const messages = {
+    ALREADY_REDEEMED: 'This coupon has already been used.',
+    COUPON_IN_USE: 'This coupon is being used in another checkout right now.',
+    BOOKING_EXPIRED: 'This booking expired. Check the time again.',
+  };
+  return { success: false, cancelled: true, status: 409, error: data.refused, message: messages[data.refused] };
+}
+
+// Never create an intent on retry. Old workers did not record the terms needed
+// for recovery, so a partial link from one of them stays intact for repair.
+async function recoverCheckout(booking, payment) {
+  if (typeof stripeService.bookingCheckoutTerms !== 'function' || !payment.stripe_payment_intent_id
+      || payment.metadata?.booking_attempt !== stripeService.bookingCheckoutTerms(booking).attempt) {
+    return uncertainCheckout();
+  }
+  return linkCheckout(booking, payment.id, payment.stripe_payment_intent_id);
+}
+
 /**
  * Create a manual-capture PaymentIntent for a priced booking and link it to the Payment row.
  * Paid by its signed-in invitee, or for a business's service by a guest without an account (`guest`, guestCheckout).
@@ -78,6 +140,8 @@ const bookingDiscovered = (booking) => ['directory', 'mcp_agent'].includes(booki
  */
 async function createPaymentForBooking({ booking, eventType, coupon = null, guest = null }) {
   if (!isPriced(eventType)) return { success: true, clientSecret: null, paymentId: null };
+  // Never start an intent with an older payment service unable to verify this attempt.
+  if (typeof stripeService.bookingCheckoutTerms !== 'function') return uncertainCheckout();
   // Wallets, payouts and refunds are in US dollars: a booking priced in another currency is never charged.
   if (String(eventType.currency || 'USD').toUpperCase() !== 'USD') {
     return { success: false, error: 'CURRENCY_UNSUPPORTED', message: "This booking can't be paid for right now: its price isn't in US dollars." };
@@ -119,6 +183,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
   }
 
   const res = await stripeService.createPaymentIntentForGig({
+    idempotencyKey: `booking:${booking.id}:${booking.created_at}`,
     payerId,
     guest: payerId ? null : guestCheckout.paymentGuest({ guest }),
     payeeId,
@@ -128,6 +193,7 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
     homeId: null,
     feeRateSubjectId: businessId || payeeId,
     metadata: { kind: 'booking', booking_id: booking.id, event_type_id: booking.event_type_id,
+      booking_attempt: stripeService.bookingCheckoutTerms(booking).attempt,
       ...(businessId ? { business_user_id: businessId, way_in: bookingWayIn(booking) } : {}),
       // Booked with a mail coupon (Wave E): `eventType` already carries the price less the coupon.
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}) },
@@ -136,50 +202,19 @@ async function createPaymentForBooking({ booking, eventType, coupon = null, gues
     paymentType: 'booking_payment',
   });
 
-  if (!res || !res.success) {
-    return { success: false, error: 'PAYMENT_INTENT_FAILED', message: (res && res.error) || 'Could not start payment.' };
-  }
-
-  // Tag the Payment as a booking payment and link both directions. Surface (don't swallow) link
-  // failures: the PaymentIntent already exists, so an unlinked Payment must be visible for repair.
-  const { error: pErr } = await supabaseAdmin
-    .from('Payment')
-    .update({ booking_id: booking.id })
-    .eq('id', res.paymentId);
-  const { error: bErr } = await supabaseAdmin.from('Booking').update({ payment_id: res.paymentId }).eq('id', booking.id);
-  if (pErr || bErr) {
-    logger.error('[schedulingPaymentsService] failed to link payment<->booking (PaymentIntent created)', {
-      paymentId: res.paymentId,
-      bookingId: booking.id,
-      paymentErr: pErr && pErr.message,
-      bookingErr: bErr && bErr.message,
-    });
-    // A business's booking that doesn't know its payment would never be confirmed by it: nobody is asked to pay it.
-    if (businessId) {
-      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
-        logger.error('[schedulingPaymentsService] unlinked payment not let go', { paymentId: res.paymentId, error: err.message });
-      });
-      return { success: false, error: 'PAYMENT_FAILED', message: 'Payment could not be started. Please try again.' };
-    }
-  }
-
-  // The coupon is held for this checkout for as long as the booking waits to be paid. Another checkout has it: this
-  // payment is let go and the booking isn't made.
-  if (coupon) {
-    const kept = await coupons().reserve({
-      redemptionId: coupon.redemption.id, paymentIntentId: res.paymentIntentId, attach: { booking_id: booking.id }, holdMinutes: COUPON_HOLD_MINUTES,
-    });
-    if (!kept.ok) {
-      await stripeService.cancelAuthorization(res.paymentId).catch((err) => {
-        logger.error('[schedulingPaymentsService] payment without its coupon not let go', { paymentId: res.paymentId, error: err.message });
-      });
-      if (kept.error === 'redeemed') return { success: false, status: 409, error: 'ALREADY_REDEEMED', message: 'This coupon has already been used.' };
-      if (kept.error === 'unavailable') return { success: false, status: 503, error: 'COUPON_UNAVAILABLE', message: "We couldn't check your coupon. Please try again." };
-      return { success: false, status: 409, error: 'COUPON_IN_USE', message: 'This coupon is being used in another checkout right now.' };
-    }
-  }
-
-  return { success: true, clientSecret: res.clientSecret, paymentId: res.paymentId };
+  if (!res?.success || !res.paymentId || !res.paymentIntentId || !res.clientSecret) return uncertainCheckout();
+  const linked = await linkCheckout(booking, res.paymentId, res.paymentIntentId);
+  if (!linked.success) return linked;
+  // Derive the version from the reservation returned under the checkout lock.
+  // A later read could pick up another hold, even on the same payment.
+  const couponVersion = coupon && require('../coupons/offerDeliveries').reservationVersion({
+    id: coupon.redemption.id, status: 'reserved', reserved_payment_intent_id: res.paymentIntentId,
+    reserved_until: linked.reservedUntil,
+  });
+  return {
+    success: true, clientSecret: res.clientSecret, paymentId: res.paymentId,
+    ...(couponVersion ? { coupon_reservation_version: couponVersion } : {}),
+  };
 }
 
 const coupons = () => require('../coupons/offerRedemptions');
@@ -363,12 +398,12 @@ async function wayToPay(paymentId) {
 const NOTHING_TAKEN = new Set(['authorization_failed', 'canceled']);
 
 /**
- * A business's booking that nothing was taken for is closing: Stripe lets its payment go, so that no other card works on
- * it. Throws when Stripe can't say it has.
+ * A booking that nothing was taken for is closing: Stripe lets its payment go, so that no other card works on it. Throws
+ * when Stripe can't say it has.
  * @returns {Promise<boolean>} false: there may be something to give back
  */
-async function letGoUntaken(booking, payment) {
-  if (booking.owner_type !== 'business' || !NOTHING_TAKEN.has(payment.payment_status)) return false;
+async function letGoUntaken(payment) {
+  if (!NOTHING_TAKEN.has(payment.payment_status)) return false;
   await stripeService.cancelAuthorization(payment.id, { askStripe: true });
   return true;
 }
@@ -467,7 +502,7 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
     .maybeSingle();
   if (!payment) return { refunded: false };
   try {
-    if (await letGoUntaken(booking, payment)) return { refunded: false, amount: 0 };
+    if (await letGoUntaken(payment)) return { refunded: false, amount: 0 };
   } catch (err) {
     logger.error('[schedulingPaymentsService] unpaid payment not let go', { paymentId: payment.id, error: err.message });
     return { refunded: false, error: err.message };
@@ -502,10 +537,11 @@ async function refundForBooking({ booking, initiatedBy, reason = 'booking_cancel
 
 /**
  * The refund a cancel now gives: the policy's, which is for guests who change their mind. A business that cancels gives
- * back all of it (`byOwner`), as does cancelling a booking it hasn't accepted yet: it took nothing it can keep.
+ * back all of it (`byOwner`), as does cancelling a booking nobody has accepted yet, a person's and a home's too: nothing
+ * was taken that could be kept.
  */
 function cancelRefundCents(booking, amountTotal, nowMs = Date.now(), { byOwner = false } = {}) {
-  if (booking.owner_type === 'business' && (byOwner || booking.status === 'pending')) return amountTotal;
+  if (booking.status === 'pending' || (booking.owner_type === 'business' && byOwner)) return amountTotal;
   return computeRefundCents({ policy: booking.policy_snapshot || {}, amountTotal, startAtMs: Date.parse(booking.start_at), nowMs });
 }
 
@@ -560,13 +596,13 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
   };
   let payment = await read();
   try {
-    if (await letGoUntaken(booking, payment)) payment = await read();
+    if (await letGoUntaken(payment)) payment = await read();
   } catch (err) {
     logger.warn('[schedulingPaymentsService] unpaid payment not let go', { bookingId: booking.id, error: err.message });
     throw unchecked();
   }
   const decidedAt = new Date();
-  const taken = booking.owner_type !== 'business' || payment.payment_status !== 'canceled';
+  const taken = payment.payment_status !== 'canceled';
   const policyAmount = taken ? cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner }) : 0;
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
@@ -586,8 +622,8 @@ const REFUND_SENT = 'We sent your refund. Your bank can take a few days to show 
 // Why a request turned down is refunded (refundForBooking): kept on its refund request, which says whose it is.
 const DECLINED = 'booking_declined';
 // What was taken for a declined booking and can still be given back here: a card held, or money not paid out yet (and
-// never disputed, which only support refunds).
-const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorized', 'captured_hold']);
+// never disputed, which only support refunds). After a refused card nothing is, but its payment still has to be let go.
+const CAN_GIVE_BACK = new Set(['authorize_pending', 'authorization_failed', 'authorized', 'captured_hold']);
 
 /**
  * What a cancelled or declined booking gives back, as its customer reads it: "$60.00 comes back to your card." Null when
@@ -696,8 +732,10 @@ async function cancellationPayment(booking, retry = false) {
         return cancellationPayment(booking);
       }
       const held = payment.payment_status !== 'captured_hold';
+      const left = payment.payment_status === 'authorization_failed' ? "Your card wasn't charged, but its payment isn't closed yet"
+        : held ? "The hold on your card didn't come off" : "Your refund didn't go through";
       return { status: 'needs_review', operation: held ? 'release' : 'refund', amount_cents: payment.amount_total, can_retry: true,
-        message: `${ended}. ${held ? "The hold on your card didn't come off" : "Your refund didn't go through"}. Try again here, or ${contact[0].toLowerCase()}${contact.slice(1)}.` };
+        message: `${ended}. ${left}. Try again here, or ${contact[0].toLowerCase()}${contact.slice(1)}.` };
     }
     if (!request) return { status: 'needs_review', can_retry: false,
       message: `${ended}, but there's a problem with its payment. ${contact} before you book another time.` };
@@ -725,6 +763,7 @@ module.exports = {
   bookingWayIn,
   bookingDiscovered,
   createPaymentForBooking,
+  recoverCheckout,
   captureForBooking,
   settleCardFee,
   isHeldOrPaid,

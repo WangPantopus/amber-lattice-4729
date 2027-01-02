@@ -23,6 +23,7 @@
 const Joi = require('joi');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const stockSplit = require('./stockSplit');
 
 const MOST_BEFORE = 12;
 const MOST_DAYS_AHEAD = 14;
@@ -324,6 +325,8 @@ async function offer(businessUserId, itemId, sent, { actorId = null, nowMs = Dat
     if (item.status === 'archived') throw fail(409, 'ITEM_ARCHIVED', 'Bring this item back to your catalog first.');
     // Its count is the register's, for all days.
     if (item.external_provider) throw fail(409, 'ITEM_FROM_REGISTER', 'This item is kept in step with your register, so it can’t be offered as a batch. Add it as an item of its own.');
+    // A batch is one number. The counts of the sizes are never thrown away unasked.
+    if (stockSplit.splitOf(item)) { const { status, code, error: said } = stockSplit.batchRefusal(item); throw fail(status, code, said); }
     const refused = storefront().checkItem({ is_orderable: true, status: 'active' }, { ...item, track_inventory: false });
     if (refused) throw fail(400, refused.code, refused.error, { field: refused.field });
     // eslint-disable-next-line no-await-in-loop
@@ -407,7 +410,7 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
-const OWN = ['batch', 'batch_past', 'counted_at', 'count_since'];
+const OWN = ['batch', 'batch_past', 'counted_at', 'count_since', 'stock_split'];
 
 /** An item's `details` about to be written, with its batch and the time of its count as `stored` has them: none that was sent, and never without what it has. */
 const ownDetails = (details, stored) => ({

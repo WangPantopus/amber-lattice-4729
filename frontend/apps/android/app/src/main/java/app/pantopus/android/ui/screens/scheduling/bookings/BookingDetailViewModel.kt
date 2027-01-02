@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
@@ -280,7 +281,7 @@ class BookingDetailViewModel
         }
 
         fun approve() {
-            if (loaded()?.canApprove != true) return
+            val booking = loaded()?.takeIf { it.canApprove } ?: return
             _approveDecline.update {
                 it?.copy(
                     approving = true,
@@ -289,20 +290,29 @@ class BookingDetailViewModel
                 )
             }
             viewModelScope.launch {
-                when (val result = repo.approveBooking(owner, bookingId)) {
+                when (val result = repo.approveBooking(owner, bookingId, booking.reviewed)) {
                     is NetworkResult.Success -> {
                         _approveDecline.value = null
                         refresh()
                     }
-                    is NetworkResult.Failure ->
-                        _approveDecline.update {
-                            it?.copy(
-                                approving = false,
-                                submitting = false,
-                                errorMessage = answerErrorMessage(result.error, approve = true),
-                            )
-                        }
+                    is NetworkResult.Failure -> answerRefused(result.error, approve = true)
                 }
+            }
+        }
+
+        /** Refused in the sheet; a request that changed meanwhile closes it, and is read again before anyone answers. */
+        private fun answerRefused(
+            error: NetworkError,
+            approve: Boolean,
+        ) {
+            val changed = errors.bookingChanged(error)
+            if (changed == null) {
+                _approveDecline.update {
+                    it?.copy(approving = false, submitting = false, errorMessage = answerErrorMessage(error, approve))
+                }
+            } else {
+                _toast.value = changed
+                refresh()
             }
         }
 
@@ -407,23 +417,17 @@ class BookingDetailViewModel
         }
 
         fun declineConfirm() {
-            if (loaded()?.canDecline != true) return
+            val booking = loaded()?.takeIf { it.canDecline } ?: return
             val sheet = _approveDecline.value ?: return
             val reason = sheet.note.ifBlank { sheet.selectedReason }
             _approveDecline.update { it?.copy(submitting = true, errorMessage = null) }
             viewModelScope.launch {
-                when (val result = repo.declineBooking(owner, bookingId, reason)) {
+                when (val result = repo.declineBooking(owner, bookingId, reason, booking.reviewed)) {
                     is NetworkResult.Success -> {
                         _approveDecline.value = null
                         refresh()
                     }
-                    is NetworkResult.Failure ->
-                        _approveDecline.update {
-                            it?.copy(
-                                submitting = false,
-                                errorMessage = answerErrorMessage(result.error, approve = false),
-                            )
-                        }
+                    is NetworkResult.Failure -> answerRefused(result.error, approve = false)
                 }
             }
         }

@@ -28,7 +28,7 @@ const links = {
   crewDay: (day) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}`,
   crewHome: (day, booking) => `/app/businesses/${day.business_user_id}/crew-days/d/${day.id}?home=${booking.id}`,
   crewList: (day) => `/app/businesses/${day.business_user_id}/dashboard?tab=crew-days`,
-  admin: (day) => `/app/admin/crew-days/d/${day.id}`,
+  admin: (day) => (day.id ? `/app/admin/crew-days/d/${day.id}` : '/app/admin/crew-days'),
 };
 
 // Emails leave one at a time after the notice is stored, so whoever tapped never waits on the mail server.
@@ -207,6 +207,11 @@ async function waitlisted(day, booking) {
   await household(day, booking, { type: visit('waitlisted'), title: `You're on the waitlist for ${day.title}`, push: false,
     body: 'Every spot is taken right now. If one opens, we\'ll email you your price. No card needed.', button: 'See your place' });
 }
+/** The crew's time changed outside Pantopus, and the spot this home was offered doesn't fit any more (./calendars.js). */
+async function backInLine(day, booking) {
+  await household(day, booking, { type: visit('waitlisted'), title: `Back on the waitlist for ${day.title}`,
+    body: 'The crew\'s time changed. The spot we offered you isn\'t open right now. You are still in line, and nothing was charged. If a spot opens again, we\'ll email you your price.', button: 'See your place' });
+}
 async function replyLate(day, booking) {
   await household(day, booking, { type: visit('reply_late'), title: 'Your price is running late', body: `${await crewName(day)} hasn't answered in time. You can keep waiting, ask about another day, or close your request. No spot was reserved and no card was used.`, button: 'Choose what to do' });
   await crew(day, { type: visit('quote_late'), title: 'A home is still waiting for its price', body: `${day.title}: your time to answer has passed.`, booking, mail: true, button: 'Send the quote' });
@@ -222,6 +227,11 @@ async function reserved(day, booking) {
     rows: totalRows(booking), button: 'Manage your visit' });
 }
 async function dayConfirmed(day, booking) {
+  // It goes ahead, but not yet for a home whose card was refused.
+  if (rules.cardRefused(booking)) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day, but the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} isn't in place yet. Update or confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''} to keep your spot. Nothing was charged.`, button: 'See your visit' });
+    return;
+  }
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
@@ -528,6 +538,12 @@ async function dateAsked(day, booking, text) {
   const { note, due_at: due } = booking.proposal.date_ask;
   await crew(day, { type: visit('date_asked'), title: 'A home asks for another day', body: `${text}.${note ? ` ${note}` : ''} Answer by ${by(due, day)}. Without an answer the visit stays.`, booking, mail: true, button: 'Answer them' });
 }
+/** The home took another open day of the same crew by itself (./anotherDay.js): `from` the day it left, `day` the one it is on. */
+async function otherDay(from, day, booking) {
+  await household(day, booking, { type: visit('visit_moved'), title: `Your visit is on ${rules.formatDay(booking.service_date, { long: true })} now`,
+    body: `Same crew, same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : `We'll hold it on ${cards.label(booking)} before the new day.`}` });
+  await crew(day, { type: visit('visit_moved'), title: `A home moved to ${rules.formatDay(booking.service_date)}`, body: `From your day on ${rules.formatDay(from.service_date)}. Same work, same price.`, booking });
+}
 /** Both agreed, and the visit moves once the home's bank has answered. */
 async function dateWaits(day, booking, text) {
   await household(day, booking, { type: visit('date_waits'), title: `Your visit moves to ${text}`, body: `${await crewName(day)} agreed. Your bank hasn't confirmed yet that the first hold is gone, so your visit stays on ${rules.formatDay(booking.service_date)} until it does. We tell you when it has moved. You don't have to do anything.` });
@@ -758,6 +774,37 @@ async function yesOpened(day, userId, name) {
     metadata: { crew_day_id: day.id, code: day.share_code }, key: `crew-day-interest:${day.id}`, mail: true, facts: [day.title], why: JOINED });
 }
 /** A yes ends soon, and only its home can renew it. */
+// ── A home that reserved before its crew's yes (./reservations.js) ──
+const reservationOf = (one) => ({ metadata: { reservation_id: one.id, request_id: one.request_id } });
+async function reservationVisit(day, booking, one) {
+  await household(day, booking, { type: visit('reservation_visit'), title: `Your crew ${day.confirmed_at ? 'comes on' : 'said yes to'} ${rules.formatDay(booking.service_date, { long: true })}`,
+    body: `${day.confirmed_at ? 'The crew said yes to the day you reserved.' : `It is the day you reserved. ${require('./steps').unsure(day)}`} ${require('./cards').heldLine(day, booking)}`, key: `crew-day-reservation-visit:${one.id}:${booking.id}` });
+}
+async function reservationAssigned(request, one, offer, name) {
+  await people([String(one.user_id)], { type: visit('reservation_assigned'), title: `${name} is checking its calendar`, body: `There are enough homes for ${rules.formatDay(offer.service_date, { long: true })}. It answers by ${by(offer.confirm_by, request)}. Nothing is held yet, and you can still leave free.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-assigned:${one.id}:${offer.id}:${offer.chosen_at}` });
+}
+/** The crew, about the homes that are ready for its offer: never whose they are. */
+async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
+  const day = rules.formatDay(offer.service_date, { long: true });
+  const many = homes === 1 ? '1 home is' : `${homes} homes are`;
+  const [title, body, mail] = {
+    ready: [`${many} ready for ${day}`, `They reserved your day near ${request.street_label}. Check your calendar, phone jobs too, and answer by ${by(offer.confirm_by, request)}.`, true],
+    short: [`${many} still ready for ${day}`, `Homes left, so there are fewer than you said. You can come all the same, or let it go. Answer by ${by(offer.confirm_by, request)}.`, true],
+    over: ['The group fell apart', `Too few homes were left for ${day}. Nobody was booked, and it doesn't count against you.`, false],
+  }[what];
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
+  if (to.length) await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit(`group_${what}`), title, body, to, mail, link: links.crewList(offer), button: 'See the homes', key: `crew-day-group:${offer.id}:${what}:${offer.chosen_at}:${what === 'short' ? homes : ''}` });
+}
+async function reservationAgain(request, one, text) {
+  await people([String(one.user_id)], { type: visit('reservation_open_again'), title: 'You\'re still reserved', body: `${text} Your other days are still possible, and nothing is held or charged.`, link: requestLink(request), button: 'See your reservation', ...reservationOf(one), key: `crew-day-reservation-again:${one.id}:${one.updated_at}`, mail: true, facts: [request.title], why: JOINED });
+}
+async function reservationEnded(request, one, title, text) {
+  await people([String(one.user_id)], { type: visit('reservation_ended'), title, body: text, link: requestLink(request), button: 'See your street', ...reservationOf(one), key: `crew-day-reservation-ended:${one.id}`, mail: true, facts: [request.title], why: JOINED });
+}
+async function reservationEnding(request, one, ends) {
+  const told = await notify([String(one.user_id)], { type: visit('reservation_ending'), title: 'Your reservation ends in a week', body: `No crew has said yes yet. It ends on ${rules.formatDay(ends.toISOString().slice(0, 10))}. To keep it, check your days and say yes again.`, link: requestLink(request), ...reservationOf(one), key: `crew-day-reservation-ending:${one.id}:${one.consent_at}` });
+  return told.length > 0;
+}
 async function yesEnding(request, row, ends) {
   const told = await notify([String(row.user_id)], { type: visit('yes_ending'), title: `Does ${rules.formatDay(row.proposal.service_date)} still work for you?`, body: `You said so a while ago. Say it again by ${by(ends.toISOString(), request)}, or we delete it.`, link: requestLink(request), metadata: { request_id: request.id, offer_id: row.proposal.id }, key: `crew-day-yes:${row.id}:${row.updated_at}` });
   return told.length > 0;
@@ -794,7 +841,7 @@ async function staffEmail(subject, day, body, ids) {
   await queueEmail(async () => {
     const to = [...new Set([...(await adminAlerts.recipients() || []), ...await addressesOf(ids)].map((address) => address.toLowerCase()))];
     const where = [day.city, day.state].filter(Boolean).join(', ');
-    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, `Crew Day ${day.id}`], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
+    for (const address of to) sent = (await email(address, { subject: `[Pantopus] ${subject}${where ? `, ${where}` : ''}`, lead: body, facts: [day.title, ...(day.id ? [`Crew Day ${day.id}`] : [])], button: 'Open it', link: links.admin(day), footer: 'You got this because you run Crew Days at Pantopus.' })) || sent; // eslint-disable-line no-await-in-loop
   });
   return sent;
 }
@@ -865,11 +912,30 @@ async function problemOpened(day, booking) {
 }
 
 module.exports = {
+  reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
-  refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
+  backInLine, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
   dayConfirmedForCrew, dayFellThrough, dayApproved, dayDeclined, dayPrepared, dayCancelledForCrew, invite, season, requestForCrew, requestNearby, requestWithdrawn, requestAnswered, reviewNeeded, requestNew, chargeStuck,
   problemOpened, offerForHomes, offerReminder, offerForCrew, interestAnswered, requestQuestion, demandShort, cardStill,
 };
+
+/** Staff: a home's bank money came after its crew, and so its visit, was deleted (./debits.js). */
+const bankWithoutVisit = (debit) => team('Bank money for a visit that is gone', { id: null, title: 'A deleted Crew Day' }, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} arrived from a home's bank account, and its crew was deleted before. No payment holds it. Look for debit ${debit.id} at the bank and send the money where it belongs.` });
+/** Staff: a home's bank took its money back before the visit was paid. Nothing goes on until they decide (./debits.js, decide). */
+const bankTookBack = (day, debit) => team('A bank took a Crew Day payment back', day, { type: visit('problem_opened'), body: `${rules.formatReceipt(debit.cents)} for a home on ${day.title}. The visit isn't paid and nothing is charged. Decide whether the card pays or nobody does.` });
+/** Staff, and the home where it can go on with its card: a bank payment that doesn't go on by itself (./debits.js, tell). Once. */
+async function bankWaits(day, booking, debit, { canSwitch }) {
+  const sum = rules.formatReceipt(debit.cents);
+  await team('A Crew Day bank payment doesn\'t go on', day, { type: visit('problem_opened'), body: canSwitch ? `${sum} for a home on ${day.title} can't be asked from its bank account as the visit is now. Nothing is charged until the home goes back to its card. Its hold ends by itself, so look at it today.`
+    : debit.reason === 'other_payer' ? `${sum} for a home on ${day.title} was to come from the bank account of somebody who no longer has this visit. No card is charged. Look at debit ${debit.id}, and settle the visit with the home.`
+    : `${debit.state === 'settled' ? `${sum} arrived from the bank account of a home on ${day.title}, but the visit couldn't be marked paid.` : `The bank hasn't said what became of ${sum} for a home on ${day.title}.`} Nothing else is charged meanwhile. Look for debit ${debit.id} at the bank.` });
+  if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
+    .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
+}
+Object.assign(module.exports, { bankWithoutVisit, bankTookBack, bankWaits });
+/** Staff: a credit that stays kept. Its home's bank didn't take it, and then takes no later one either (./creditBank.js), or no payment has enough left for it. */
+const creditNotTaken = (day, credit, { noRoom = false } = {}) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `${noRoom ? `Money of a visit on ${day.title} went back already, so no payment has enough left for its ${rules.formatReceipt(credit.home_cents)} credit. It stays kept.` : `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again.`} Ask the home how it wants the money.` });
+Object.assign(module.exports, { creditNotTaken });

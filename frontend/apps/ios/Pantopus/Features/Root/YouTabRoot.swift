@@ -1575,7 +1575,9 @@ public struct YouTabRoot: View {
                             path.append(.marketplace)
                         }
                     }
-                }
+                },
+                onOpenChat: { chat in path.append(.chatConversation(chat)) },
+                onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
         case let .listingOffers(listingId, titleHint):

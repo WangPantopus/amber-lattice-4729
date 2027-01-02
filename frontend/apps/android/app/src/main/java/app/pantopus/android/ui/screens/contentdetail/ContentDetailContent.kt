@@ -107,6 +107,8 @@ data class ContentDetailDock(
     val quiet: ContentDetailDockButton? = null,
     /** What [quiet] is about, small, under it. */
     val note: String? = null,
+    /** The primary button stands before the other one, as under a standing trade. */
+    val primaryFirst: Boolean = false,
 )
 
 // MARK: - Modules
