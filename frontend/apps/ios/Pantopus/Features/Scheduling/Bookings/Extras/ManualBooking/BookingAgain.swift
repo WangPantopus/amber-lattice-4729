@@ -82,11 +82,13 @@ struct BookingAgainLine: View {
         if let again, let text = again.linkText {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                 Text("\(text) ·")
+                    .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("manualBooking.linked")
                 Button { again.unlink() } label: {
                     Text("Unlink")
+                        .pantopusTextStyle(.caption)
                         .fontWeight(.semibold)
                         .underline()
                         .foregroundStyle(Theme.Color.appText)
@@ -98,7 +100,6 @@ struct BookingAgainLine: View {
                 .accessibilityIdentifier("manualBooking.unlink")
                 Spacer(minLength: 0)
             }
-            .pantopusTextStyle(.caption)
         }
     }
 }
