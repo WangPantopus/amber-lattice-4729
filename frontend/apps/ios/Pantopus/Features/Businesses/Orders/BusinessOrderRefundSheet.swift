@@ -355,6 +355,7 @@ struct BusinessOrderRefundSheet: View {
             return "It goes back to \(who)'s card. Their bank can take a few days."
         }
         if order.needsNoCard { return "It goes back on \(who)'s gift card, which paid for this." }
+        if let how = gift.refundText { return "A gift card paid \(paid) of this. \(how) Their bank can take a few days." }
         return "A gift card paid \(paid) of this. That goes back on it first, then to \(who)'s card. Their bank can take a few days."
     }
 
