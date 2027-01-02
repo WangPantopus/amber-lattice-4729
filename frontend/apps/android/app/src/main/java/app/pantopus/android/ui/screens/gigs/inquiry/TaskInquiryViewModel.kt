@@ -88,6 +88,9 @@ data class TaskInquiryUi(
     val selected: TaskBusinessDto? get() = choices?.businesses?.firstOrNull { it.businessId == selectedId }
     val attempt: TaskInquiryAttempt? get() = selectedId?.let { drafts[it] }?.attempt
     val message: String get() = text.trim()
+
+    /** A question is on its way, or kept until its answer is known. */
+    val isHeld: Boolean get() = busy || attempt != null
     val canSend: Boolean
         get() =
             selected != null && selected?.sentAt == null && attempt == null && !changed && !busy &&
@@ -201,7 +204,7 @@ class TaskInquiryViewModel
             val ui = _ui.value
             val business = ui.selected ?: return
             val choices = ui.choices ?: return
-            if (ui.busy || ui.attempt != null || (!discard && !ui.canSend)) return
+            if (ui.isHeld || (!discard && !ui.canSend)) return
             work {
                 val draft = if (discard) null else TaskInquiryDraft(asked.updatedAt, ui.message)
                 val kept = runCatching { keep(slot(asked, choices.scopeVersion, business.businessId), draft) }.isSuccess
