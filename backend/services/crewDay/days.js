@@ -819,6 +819,8 @@ async function removeTemplate(businessUserId, userId, service) {
 /**
  * GET /business/:id/jobs?date=: what the crew already has on a date, as hours, to work out the time left. Its own
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
+ * `calendar_times`, only while calendars outside Pantopus are on: when somebody is busy in one, as { what, start, end, time_text, team_name?, other_team? }. A form shows them and keeps none:
+ * whatever stands in `jobs` a form may save as the day's own other work, and there it would outlast the calendar. They are counted live instead (./places.js).
  * With `start`, `end` and `team` as the form has them, `daylight` and `team` say what else speaks for or against that date (./dateCheck.js).
  */
 async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null, start, end, team, ...form } = {}) {
@@ -832,7 +834,9 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
   // Without its date: a busy time of exactly these hours is theirs too.
   const mine = its && new Set((await teams.only({ ...asDay, service_date: null }, jobs)).map((job) => job.id));
   const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team }, ofTeam: its && asDay });
-  return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
+  const shown = (job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) });
+  const outside = jobs.filter((job) => job.calendar).map(shown).map(({ id: _id, calendar: _calendar, ...time }) => time);
+  return { ...rest, jobs: jobs.filter((job) => !job.calendar).map(shown), ...(calendars.on() ? { calendar_times: outside } : {}), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
 }
 
 /** A job without what only the server counts with. */
