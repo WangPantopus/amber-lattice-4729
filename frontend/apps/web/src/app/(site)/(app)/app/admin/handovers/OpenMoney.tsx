@@ -81,7 +81,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
         {bankFailed ? <p className="text-app-text">We couldn’t ask Stripe. Please try again.</p> : null}
         <button type="button" disabled={asking} onClick={() => void ask()} className={`min-h-[44px] ${LINK} disabled:opacity-50`} data-testid="admin-money-ask">{asking ? 'Asking Stripe…' : bank ? 'Ask again' : 'What does Stripe say?'}</button>
       </div>
-      <p className="mt-1 break-all text-xs text-app-text-secondary">{numbers.join(' · ')}</p>
+      <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-app-text-secondary">{numbers.map((one) => <span key={one} className="min-w-0 break-words">{one}</span>)}</p>
       {row.log.length ? <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-money-log">{row.log.map((one) => <li key={`${one.at}${one.did}`} className="break-words">{one.by} {DID[one.did] ?? one.did}{one.note ? `: “${one.note}”` : ''} <span className="text-app-text-secondary">{when(one.at)}</span></li>)}</ul> : null}
       {writing && row.can.includes('resolve') ? (
         <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send({ action: 'resolve', note: note.trim(), kind: row.kind }, 'Saved. It’s with the resolved ones.'); }}>
