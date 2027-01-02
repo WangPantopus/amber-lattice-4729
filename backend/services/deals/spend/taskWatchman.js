@@ -194,13 +194,15 @@ const tell = (userId, gigId, { key, title, body }) => createNotification({ userI
 
 // A processor listing can lead us to a booking. It cannot identify the card
 // to release or the people to notify on its own.
-async function reviewHold(intentId) {
+async function reviewHold(intent) {
+  const intentId = intent.id;
   const { sendAlert, SEVERITY } = require('../../alertingService');
   await sendAlert({
     severity: SEVERITY.CRITICAL, title: 'Task hold needs reconciliation',
     message: 'Check the original booking, card and any renewal before taking action.',
     metadata: { intentId }, dedup_key: `task-hold-binding-${intentId}`,
   });
+  await require('../../moneyCases').noteUnknown(intent, { checked: true });
 }
 
 const originalTask = (a) => {
@@ -392,7 +394,7 @@ async function watch(now = Date.now()) {
         const fresh = await stripe.paymentIntents.retrieve(intent.id);
         if (fresh.status !== 'requires_capture' || fresh.id !== intent.id || providerId(fresh.customer) !== customer) continue;
         const [recorded] = await rows(supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id), 'Payment recovery');
-        if (!recorded && !await renewing(attempt?.payment_id, intent.id)) await reviewHold(intent.id);
+        if (!recorded && !await renewing(attempt?.payment_id, intent.id)) await reviewHold(fresh);
       }
     } catch (err) { logger.error('deals.holds_for_tasks_not_listed', { error: err.message }); }
   }
