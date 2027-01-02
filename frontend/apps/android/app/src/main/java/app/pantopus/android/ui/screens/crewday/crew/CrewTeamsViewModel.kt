@@ -1,6 +1,10 @@
 package app.pantopus.android.ui.screens.crewday.crew
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.crewday.CrewCalendarDto
+import app.pantopus.android.data.api.models.crewday.CrewCalendarLinkDto
+import app.pantopus.android.data.api.models.crewday.CrewCalendarsDto
 import app.pantopus.android.data.api.models.crewday.CrewScheduleDto
 import app.pantopus.android.data.api.models.crewday.CrewTeamDayDto
 import app.pantopus.android.data.api.models.crewday.CrewTeamsDto
@@ -8,10 +12,14 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.time.LocalDate
 import javax.inject.Inject
@@ -102,3 +110,76 @@ class CrewScheduleViewModel
             const val MOVE = "week"
         }
     }
+
+@HiltViewModel
+class CrewCalendarsViewModel
+    @Inject
+    constructor(
+        private val teams: CrewTeamsRepository,
+        kept: SavedStateHandle,
+    ) : CrewDayStepsViewModel<CrewCalendarsDto>() {
+        private val businessId = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+        private val _browser = MutableSharedFlow<String>()
+        val browser = _browser.asSharedFlow()
+
+        override val leavesWhenClosed: Boolean get() = true
+
+        override suspend fun read(): NetworkResult<CrewCalendarsDto> = teams.calendars(businessId)
+
+        fun connect(
+            provider: String,
+            team: String?,
+        ) {
+            val page = state.value.loaded ?: return
+            val allowed = if (team == null) page.mayConnect.myself else page.canEdit && page.mayConnect.teams.any { it.id == team }
+            if (allowed && page.mayStart(provider)) begin { teams.connectCalendar(businessId, provider, team) }
+        }
+
+        fun reconnect(one: CrewCalendarDto) {
+            val page = state.value.loaded ?: return
+            if (one in page.calendars && page.mayReconnect(one)) begin { teams.reconnectCalendar(businessId, one.id) }
+        }
+
+        private fun begin(call: suspend () -> NetworkResult<CrewCalendarLinkDto>) {
+            if (busy.value != null) return
+            clearProblem()
+            working("connect")
+            viewModelScope.launch {
+                when (val result = call()) {
+                    is NetworkResult.Success -> {
+                        working(null)
+                        _browser.emit(result.data.authorizeUrl)
+                    }
+                    is NetworkResult.Failure -> {
+                        working(null)
+                        refused(result.error)
+                    }
+                }
+            }
+        }
+
+        fun browserUnavailable() = say("The browser couldn't open. Nothing was connected.")
+
+        fun retry(one: CrewCalendarDto) {
+            if (one.can.refresh && one.state == "stale" && current(one)) {
+                step("retry") { teams.refreshCalendar(businessId, one.id) }
+            }
+        }
+
+        fun disconnect(one: CrewCalendarDto) {
+            if (one.can.disconnect && current(one)) {
+                step("disconnect", "Calendar disconnected.") { teams.disconnectCalendar(businessId, one.id) }
+            }
+        }
+
+        private fun current(one: CrewCalendarDto): Boolean {
+            val page = state.value.loaded ?: return false
+            return page.on && (one.mine || page.canEdit) && one in page.calendars
+        }
+    }
+
+internal fun CrewCalendarsDto.mayStart(provider: String): Boolean =
+    on && privacyText.isNotBlank() && providers.any { it.key == provider && it.open }
+
+internal fun CrewCalendarsDto.mayReconnect(one: CrewCalendarDto): Boolean =
+    one.mine && one.state == "expired" && one.can.connectAgain && mayStart(one.provider)

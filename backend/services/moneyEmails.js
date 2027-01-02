@@ -90,7 +90,7 @@ async function sendArrivalEmail(invoice, { senderName, whatFor, link = `${webBas
 async function sendQuoteEmail(quote, { senderName }) {
   return sendArrivalEmail(
     { id: quote.id, business_user_id: quote.business_user_id, recipient_user_id: quote.customer_user_id, total_cents: quote.total_cents },
-    { senderName, whatFor: quote.title, link: `${webBase()}/app/chat/${quote.room_id}`, isQuote: true },
+    { senderName, whatFor: quote.source_gig_id ? `${quote.title} (they saw your task on Pantopus)` : quote.title, link: `${webBase()}/app/chat/${quote.room_id}`, isQuote: true },
   );
 }
 

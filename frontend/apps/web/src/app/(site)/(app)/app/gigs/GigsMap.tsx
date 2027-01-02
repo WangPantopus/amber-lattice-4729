@@ -40,6 +40,9 @@ function createClusterIcon(count: number, active = false): L.DivIcon {
   });
 }
 
+/** The most tasks the server answers for one look at the map. With that many there may be more of them here. */
+const MAX_TASKS = 100;
+
 // ─── Defaults ──────────────────────────────────────────────
 const DEFAULT_ZOOM = 10;
 const GEOLOCATED_ZOOM = 12;
@@ -56,6 +59,7 @@ export default function GigsMap({
   onVisibleGigsChange,
   onLoadingChange,
   onErrorChange,
+  onPartialChange,
   activeGigId,
   onPinSelect,
 }: GigsMapProps) {
@@ -69,6 +73,8 @@ export default function GigsMap({
   const [loading, setLoading] = useState(false);
   // The last pins read failed: the area's tasks are unknown, not zero (as in FeedMap).
   const [error, setError] = useState(false);
+  // The server left tasks of this area out: the number is "at least".
+  const [partial, setPartial] = useState(false);
   const [selectedPin, setSelectedPin] = useState<GigMapPin | null>(null);
   const [selectedClusterGigs, setSelectedClusterGigs] = useState<GigMapPin[]>([]);
   const [nearestActivity, setNearestActivity] = useState<NearestActivityCenter | null>(null);
@@ -122,6 +128,7 @@ export default function GigsMap({
         const sorted = sortGigs(filtered, sortOption) as GigMapPin[];
 
         setError(false);
+        setPartial((result.gigs || []).length >= MAX_TASKS);
         setPins(sorted);
         setNearestActivity(result.nearest_activity_center ?? null);
         onVisibleGigsChange?.(sorted);
@@ -140,6 +147,7 @@ export default function GigsMap({
         if (mine !== newestFetch.current) return;
         console.warn('Failed to fetch gig pins:', err);
         setError(true);
+        setPartial(false);
         setPins([]);
         setNearestActivity(null);
         onVisibleGigsChange?.([]);
@@ -165,6 +173,7 @@ export default function GigsMap({
       if (zoom >= ZOOM_GATE) {
         fetchPins(bounds);
       } else {
+        setPartial(false);
         setPins([]);
         setNearestActivity(null);
         onVisibleGigsChange?.([]);
@@ -196,6 +205,10 @@ export default function GigsMap({
   useEffect(() => {
     onErrorChange?.(error);
   }, [error, onErrorChange]);
+
+  useEffect(() => {
+    onPartialChange?.(partial);
+  }, [partial, onPartialChange]);
 
   // Recenter to user
   const recenter = useCallback(() => {
@@ -315,7 +328,7 @@ export default function GigsMap({
         )}
         <div className="flex items-center gap-2 rounded-full bg-app-surface/95 px-3 py-2 shadow-md text-sm font-semibold text-app-text">
           <span>💼</span>
-          <span>{error && pins.length === 0 ? 'Unavailable' : `${pins.length} tasks in this area`}</span>
+          <span>{error && pins.length === 0 ? 'Unavailable' : `${pins.length}${partial ? '+' : ''} ${pins.length === 1 && !partial ? 'task' : 'tasks'} in this area`}</span>
         </div>
       </div>
 
