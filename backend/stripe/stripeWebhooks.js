@@ -2123,7 +2123,11 @@ async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
 // is ended and its first payment goes back; they hear of it once.
 async function endSecondSubscription(told, stripeAccountId, operation) {
   const since = await endSubscriptionOfNobody(told, stripeAccountId, operation);
-  if (!await giveFirstPaymentBack(told, stripeAccountId, since)) return;
+  if (!await giveFirstPaymentBack(told, stripeAccountId, since)) {
+    // It was over already, ended by somebody at Stripe.
+    await tellStaffEndedUnrecorded(told, stripeAccountId);
+    return;
+  }
   const { data: persona } = assertSupabaseOk(await supabaseAdmin
     .from('PublicPersona').select('display_name').eq('id', told.metadata.persona_id).maybeSingle(),
   `${operation}.persona_lookup_error`, { subscriptionId: told.id });
