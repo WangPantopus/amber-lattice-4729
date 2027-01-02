@@ -570,7 +570,7 @@ async function itemsOf(orderIds) {
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
-    .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
+    .select('id, payer_id, payment_status, sold_type, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
   const returned = await returnedRefunds.ofPayments(rows);
   return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));

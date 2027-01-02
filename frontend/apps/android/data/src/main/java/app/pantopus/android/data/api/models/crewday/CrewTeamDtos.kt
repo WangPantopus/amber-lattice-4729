@@ -143,3 +143,69 @@ data class CrewScheduleSpanDto(
     @Json(name = "crew_day_id") val crewDayId: String? = null,
     val shares: List<String> = emptyList(),
 )
+
+/** Only visible calendars are returned. Neither meetings nor their contents belong in this model. */
+@JsonClass(generateAdapter = true)
+data class CrewCalendarsDto(
+    val on: Boolean = false,
+    @Json(name = "business_id") val businessId: String? = null,
+    @Json(name = "can_edit") val canEdit: Boolean = false,
+    val providers: List<CrewCalendarProviderDto> = emptyList(),
+    val calendars: List<CrewCalendarDto> = emptyList(),
+    @Json(name = "may_connect") val mayConnect: CrewCalendarAccessDto = CrewCalendarAccessDto(),
+    @Json(name = "privacy_text") val privacyText: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarAccessDto(
+    val myself: Boolean = false,
+    val teams: List<CrewCalendarTeamDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarTeamDto(
+    val id: String,
+    val name: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarProviderDto(
+    val key: String,
+    val label: String,
+    val open: Boolean = false,
+    val text: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarDto(
+    val id: String,
+    val provider: String,
+    val label: String,
+    @Json(name = "for") val target: CrewCalendarTargetDto,
+    val mine: Boolean = false,
+    val state: String,
+    val title: String,
+    val text: String,
+    @Json(name = "read_text") val readText: String? = null,
+    val can: CrewCalendarActionsDto = CrewCalendarActionsDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarTargetDto(
+    val kind: String,
+    val id: String,
+    val name: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewCalendarActionsDto(
+    val refresh: Boolean = false,
+    @Json(name = "connect_again") val connectAgain: Boolean = false,
+    val disconnect: Boolean = false,
+)
+
+/** Passed straight to a browser. The web callback finishes the connection. */
+@JsonClass(generateAdapter = true)
+class CrewCalendarLinkDto(
+    @Json(name = "authorize_url") val authorizeUrl: String,
+)
