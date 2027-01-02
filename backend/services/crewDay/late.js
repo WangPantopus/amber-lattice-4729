@@ -157,7 +157,13 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
   const said = { date, minutes, ...(press ? { press } : {}) };
   const { data: pressed = [], error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data, created_at').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', { press }).limit(10) : {};
   if (unread) throw store.unavailable('late_press', unread);
-  const same = pressed.find(({ data }) => data.date === date && data.minutes === minutes) || null;
+  let same = pressed.find(({ data }) => data.date === date && data.minutes === minutes) || null;
+  // Somebody else had said the same a moment before: this number stands for that one (joined).
+  if (same?.data.of) {
+    const { data: first, error: gone } = await supabaseAdmin.from('CrewDayEvent').select('id, data, created_at').eq('id', same.data.of).maybeSingle();
+    if (gone || !first) throw store.unavailable('late_press', gone || new Error('the first press is missing'));
+    same = first;
+  }
   // A number is for one press: with another length, or for another date, it isn't that press again, and nobody is moved without knowing it.
   if (!same && pressed.length) throw new CrewDayError(409, 'PRESS_CHANGED', `This was sent before for ${pressed[0].data.minutes} minutes, so nothing was done now. Look at the homes' times, then choose again how late you are.`);
   // From the first press on (`created_at`): `at` moves with each try.
@@ -168,11 +174,11 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
   };
   if (same && !same.data.result) {
     // It stopped halfway, and another delay was said since: that one's mark stands on the homes now, so nobody can tell any more whom this one moved.
-    const { data: after, error: unseen } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gt('created_at', same.created_at).limit(1);
+    const { data: after, error: unseen } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).is('data->>of', null).gt('created_at', same.created_at).limit(1);
     if (unseen) throw store.unavailable('late_after', unseen);
     if (after.length) throw new CrewDayError(409, 'PRESS_OLD', `You said this at ${rules.formatTime(same.created_at, day.timezone)}, and maybe not every home heard it. Nothing was done now. Look at the homes' times. If you're running late again, press once more.`);
   }
-  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).is('data->>of', null).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('late_before', error);
   // 60, then 90, then 60 again is a new 60: what the first one asked is over.
   const last = same || (near && newest?.data?.minutes === minutes ? newest : null);
@@ -189,6 +195,13 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
     if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
     return answer(result);
   };
+  // A second person's number, for a tap that counts as the first one's: written down too, so it is still the same press when it's sent again later.
+  const joined = async (to) => {
+    if (!press || same || to?.press === press) return;
+    const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id: store.idOfPress(RECORD, 'joined', id, press), crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { ...said, of: id } }, { onConflict: 'id', ignoreDuplicates: true });
+    if (unsaved) throw store.unavailable('late_joined', unsaved);
+  };
+  if (last) await joined(last.data);
   if (last && !last.data.result && !(Date.parse(last.data.at) > Date.now() - STOPPED_MS)) {
     const { data: mine, error: taken } = await (last.data.at ? (q) => q.eq('data->>at', last.data.at) : (q) => q.is('data->>at', null))(supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: began } }).eq('id', id).is('data->result', null)).select('id');
     if (taken) throw store.unavailable('late_go_on', taken);
@@ -198,6 +211,9 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
     const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { ...said, at: began } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (unsaved) throw store.unavailable('late_once', unsaved);
     if (mine.length) return go();
+    const { data: first, error: unseen } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
+    if (unseen) throw store.unavailable('late_joined', unseen);
+    await joined(first?.data);
   }
   for (let i = 0; i < 20; i += 1) {
     /* eslint-disable no-await-in-loop -- the first tap is still telling the homes */
