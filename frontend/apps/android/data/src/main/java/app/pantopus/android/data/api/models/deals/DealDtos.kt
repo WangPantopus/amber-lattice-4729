@@ -202,6 +202,8 @@ data class DealLevelDto(
     val also: String? = null,
     /** What is allowed on a page of its own after the sheet, for a level that the sheet alone doesn't give. */
     val then: DealLevelThenDto? = null,
+    /** With `needs`: what they can do so that it is offered to them. */
+    val blocked: DealBlockedDto? = null,
 ) {
     override fun toString(): String = "DealLevel($id)"
 
@@ -312,8 +314,13 @@ data class DealPageResponse(
     val repeats: Boolean = false,
     /** Something repeating started this one. */
     val repeat: StartedByRepeatDto? = null,
+    /** A helper's with "Handle everything": why it doesn't say yes for them at the moment. */
+    val blocked: DealBlockedDto? = null,
     /** A weekend plan's, null while it is paused or over. */
     val schedule: WeekendScheduleDto? = null,
+    /** A poster's (`deal_auto_hire`): what Pantopus may book by itself, or that it can be allowed. */
+    val permission: HoldPermissionDto? = null,
+    @Json(name = "before_booking") val beforeBooking: BeforeBookingDto? = null,
 ) {
     val isHelper: Boolean get() = role == ROLE_HELPER
 

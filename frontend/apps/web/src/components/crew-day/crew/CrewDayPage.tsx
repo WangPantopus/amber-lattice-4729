@@ -475,7 +475,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
             {fixing && <p className="mt-1 text-sm leading-5 text-app-text-strong">{fixing}</p>}
           </div>}
           {day.rain && <Card title="Answers to the new dates"><p className="mb-3 flex flex-wrap gap-2"><Chip tone="good">{day.rain.accepted} accepted</Chip><Chip tone="warn">{day.rain.waiting} waiting</Chip><Chip>{day.rain.declined} declined</Chip></p><p className="text-sm leading-5 text-app-text-secondary">Homes answer by {day.rain.deadline_text}. No answer releases that spot, free.</p></Card>}
-          {!day.rain && day.could_go && <StateCard tone="info" title="Homes that need another day" body={day.could_go.text} />}
+          {day.could_go && <StateCard tone="info" title="Homes that need another day" body={day.could_go.text} />}
           {nextStop && !(wide && homeId === nextStop.id) && <NextStop board={access} dayId={dayId} key={JSON.stringify([nextStop.id, nextStop.status, nextStop.actions, day.can_edit, day.on_route])} home={nextStop} doHere={day.can_edit ? null : day.included} at={(shownRoute?.stops.indexOf(nextStop) ?? 0) + 1} of={shownRoute?.stops.length ?? 1} onChanged={load} onOpen={(step) => openHome(nextStop.id, step ?? null)} />}
           {worker && day.manager_phone && <ManagerCall phone={day.manager_phone} />}
           {can.open && <Card title="What homes will see"><OfferPreview offer={{ ...day, crew_name: day.crew?.name ?? null }} feePct={day.money?.fee_pct ?? null} /></Card>}
@@ -525,7 +525,14 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
           <RouteTeam route={team} change={() => setProblem('')} pressed />
           <p className="text-sm leading-5 text-app-text-secondary">Whoever may edit this day sees addresses from 48 hours before. With nobody picked, they see the access instructions too.</p>
           <Problem>{problem}</Problem>
-          <button type="button" className={crewButton} disabled={Boolean(busy || team.why || (team.page && !team.people.length))} onClick={() => void run('team', () => calendar.check((checked) => crewDays.editDay(day.id, { ...team.assignment, ...checked })), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button>
+          <button type="button" className={crewButton} disabled={Boolean(busy || team.why || (team.page && !team.people.length))} onClick={() => void run('team', () => calendar.check(async (checked) => {
+            const fresh = await read();
+            if (!fresh?.can_edit || JSON.stringify([day.team, day.assigned_user_ids]) !== JSON.stringify([fresh.team, fresh.assigned_user_ids])) {
+              throw Object.assign(new Error('Check who is assigned to this day and choose again.'), { code: 'TEAM_CHANGED' });
+            }
+            await team.verify();
+            return ask(() => crewDays.editDay(day.id, { ...team.assignment, ...checked }));
+          }), () => 'Saved.')}><Busy on={busy === 'team'}>Save</Busy></button>
         </div>}
       </BottomSheet>
       <BottomSheet open={sheet === 'cancel'} onClose={() => setSheet(null)} title="Call off this day?"><div className="space-y-4 pb-4"><p className="text-sm leading-5 text-app-text-strong">{day.cancel_text}</p><Field label="Why (optional)">{(p) => <TextArea {...p} rows={2} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} />}</Field><Problem>{problem}</Problem><button type="button" className={`${crewButton} !bg-app-error-solid`} disabled={Boolean(busy)} onClick={() => void run('cancel', () => crewDays.cancelDay(day.id, text.trim()))}><Busy on={busy === 'cancel'}>Call it off</Busy></button><button type="button" className={secondaryButton} onClick={() => setSheet(null)}>Keep the day</button></div></BottomSheet>

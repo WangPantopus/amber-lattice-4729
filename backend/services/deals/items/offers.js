@@ -217,6 +217,7 @@ function review(listing, built, { at = new Date() } = {}) {
 }
 
 const OPEN = ['pending', 'countered'];
+const isOnSale = (listing) => !listing.status || listing.status === 'active';
 /** What a finished sale came to for its seller: with a card what Pantopus took, without one all of it. Null while it isn't finished. */
 function soldMoney(offer, price) {
   if (offer.status !== 'completed' || !offer.payment_evidence) return null;
@@ -228,14 +229,16 @@ function soldMoney(offer, price) {
 
 /**
  * One offer as one of its two people reads it. `money`: the seller's own sums; `why`: why their strategy likes it. Neither reaches the buyer.
- * `payment`: for the seller of an accepted one, where the buyer's payment stands.
+ * `payment`: for the seller of an accepted one, where the buyer's payment stands. `keptFor`: the first name of who has it in an agreed trade, for the seller alone.
  */
-function view(listing, offer, { reader, at = new Date(), money = null, why = null, payment = null }) {
+function view(listing, offer, { reader, at = new Date(), money = null, why = null, payment = null, keptFor = null }) {
   const zone = handoff.zoneOf(listing);
   const now = words.at(at, zone);
   const terms = termsOf(offer);
   const seller = reader === 'seller';
   const open = OPEN.includes(offer.status) && !(Date.parse(offer.expires_at) <= at.getTime());
+  // While it is kept for somebody, or off sale, the database takes no yes to an offer. The offer stands, and can be answered again once it is back.
+  const onSale = isOnSale(listing);
   const changes = facts.changesSince(listing, offer.facts_version).filter((one) => one.review);
   const outdated = changes.length > 0 && (open || offer.status === 'accepted');
   const until = offer.expires_at && words.at(offer.expires_at, zone);
@@ -255,8 +258,8 @@ function view(listing, offer, { reader, at = new Date(), money = null, why = nul
       money: !money || free || offer.reversal ? null : (soldMoney(offer, price) || money.net_cents > 0 && { rows: [{ label: 'Buyer offers', value: price }, { label: 'Pantopus fee, if paid by card', value: words.dollars(money.fee_cents) }, { label: 'You receive', value: words.dollars(money.net_cents), strong: true }], fee_cents: money.fee_cents, net_cents: money.net_cents, you_receive_cents: money.net_cents,
         // What the seller suggested instead, by the same sum.
         counter: offer.status === 'countered' ? sumFor(Math.round(Number(offer.counter_amount) * 100), money.rate) : null } || null),
-      why, payment, note: open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
-      controls: open && offer.status === 'pending' ? [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }, { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
+      why, payment, note: open && !onSale ? `${keptFor ? `Kept for ${keptFor}.` : 'It isn’t on sale now.'}${offer.status === 'pending' ? ' You can accept this if it goes back on sale.' : ''}` : open && offer.status === 'pending' ? `${until ? `Decide by ${words.near(until, now)}. ` : ''}${free ? 'It’s held for them once you say yes.' : 'The buyer still needs to arrange payment. Wait for confirmation before handoff.'}` : null,
+      controls: open && offer.status === 'pending' ? [...(!onSale ? [] : [{ kind: 'offer_accept', label: free ? 'Give it to them' : `Accept ${price} offer`, style: 'filled', enabled: !outdated, why: outdated ? 'They have to look at what you corrected first.' : null }]), { kind: 'offer_decline', label: 'Pass', style: 'plain', enabled: true, why: null }] : [],
     } : {
       controls: outdated ? [{ kind: 'offer_keep', label: 'Keep my offer', style: 'filled', enabled: true, why: null }, { kind: offer.status === 'accepted' ? 'offer_leave' : 'offer_withdraw', label: 'Withdraw offer', style: 'destructive', enabled: true, why: null }] : [],
     }),
@@ -271,4 +274,4 @@ const PAYMENT_WORDS = {
 };
 const paymentView = (summary) => (PAYMENT_WORDS[summary?.state] ? { state: summary.state, confirmed: ['authorized', 'paid'].includes(summary.state), line: PAYMENT_WORDS[summary.state] } : null);
 
-module.exports = { paymentView, schema, read, build, termsOf, isFree, changedSince, review, view, rowsOf, buyerTitle, sellerTitle, whenText, dayIn, localWindow, wayFor, netFor, choices, warningsFor, sellerMoney, sumFor, leastLine, grossFor, big, OPEN, OPEN_MS, MOST_CENTS, instant };
+module.exports = { isOnSale, paymentView, schema, read, build, termsOf, isFree, changedSince, review, view, rowsOf, buyerTitle, sellerTitle, whenText, dayIn, localWindow, wayFor, netFor, choices, warningsFor, sellerMoney, sumFor, leastLine, grossFor, big, OPEN, OPEN_MS, MOST_CENTS, instant };

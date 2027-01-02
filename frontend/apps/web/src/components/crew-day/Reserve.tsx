@@ -119,6 +119,18 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   const choice: crewDays.CrewDayReserveChoice = { mode, home_id: home, options: ids.map((id) => ({ offer_id: id, option_id: picked[id].option, add_on_ids: picked[id].extras, ...(mode === 'match_me' && id === first ? { first: true } : {}) })) };
   const toStep = () => { window.scrollTo({ top: 0 }); requestAnimationFrame(() => title.current?.focus({ preventScroll: true })); };
   const show = (next: crewDays.CrewDayReservePreview | null) => { setPreview(next); setWording((n) => n + 1); };
+  // The request owns the current offers and assignment. Throw away the old selection and consent together.
+  const changedAssignment = (error: unknown) => {
+    const { code, message } = apiError(error);
+    if (code !== 'NOT_POSSIBLE') return false;
+    if (here.current) {
+      show(null);
+      setAll(null);
+      toast.error(message, 10_000);
+      onBack();
+    }
+    return true;
+  };
   const read = async () => {
     if (busy || !all) return;
     if (!ids.length) { setProblem(mode === 'match_me' ? 'Pick at least two days, or reserve one crew.' : 'Pick a crew and day first.'); return; }
@@ -127,11 +139,12 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
     if (open) { setProblem(`Pick what fits your home at ${open.crew.name}.`); return; }
     setBusy(true);
     setProblem('');
-    try { show((await crewDays.previewReservation(requestId, choice)).preview); toStep(); } catch (error) { setProblem(apiError(error).message); }
+    try { show((await crewDays.previewReservation(requestId, choice)).preview); toStep(); } catch (error) { if (!changedAssignment(error)) setProblem(apiError(error).message); }
     setBusy(false);
   };
   /** What the server says no to: the words moved, or an offer went. Either way nothing was reserved. */
   const refused = (error: unknown) => {
+    if (changedAssignment(error)) return;
     const { code } = apiError(error);
     const next = (error as { data?: { preview?: crewDays.CrewDayReservePreview } })?.data?.preview;
     if (code === 'CHANGED' && next) { show(next); toast.info('A price or a day just changed. Read it again before you reserve.', 10_000); toStep(); return; }

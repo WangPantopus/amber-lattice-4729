@@ -46,7 +46,7 @@ const emailService = require('../services/emailService');
 const { isBlocked } = require('../services/blockService');
 const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
-const { resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { customerZone, resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { chosenHost, hostChoices } = require('../services/scheduling/hostChoice');
 const { findPage, ensurePage, uniqueViolation, publicEventType } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
@@ -1021,7 +1021,7 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
     eventType: bookingService.eventTypeFor(booking, et),
     from: req.query.from,
     to: req.query.to,
-    viewerTimezone: req.query.tz || booking.invitee_timezone,
+    viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
@@ -2331,8 +2331,19 @@ router.get('/payments/status', withOwner('view'), asyncHandler(async (req, res) 
   res.json({ applicable: true, connected: !!acct, charges_enabled: !!(acct && acct.charges_enabled), payouts_enabled: !!(acct && acct.payouts_enabled) });
 }));
 router.get('/connected-calendars', asyncHandler(async (req, res) => {
-  const { data } = await supabaseAdmin.from('ConnectedCalendar').select('id, provider, external_account, check_conflicts, write_target, status, last_synced_at').eq('user_id', req.user.id);
-  res.json({ calendars: data || [] });
+  res.set('Cache-Control', 'private, no-store');
+  // Crew connections start with both uses off, even before their CrewDayCalendar
+  // row exists. Exclude every linked connection in the same read, even if a
+  // flag changes later. An account name or a sync status proves neither use.
+  const { data, error } = await supabaseAdmin.from('ConnectedCalendar')
+    .select('id, provider, external_account, check_conflicts, write_target, status, last_synced_at, CrewDayCalendar()')
+    .eq('user_id', req.user.id)
+    .or('check_conflicts.eq.true,write_target.eq.true')
+    .is('CrewDayCalendar', null);
+  if (error || !Array.isArray(data)) {
+    return res.status(503).json({ error: 'CALENDARS_UNAVAILABLE', message: 'Could not check your calendars. Please try again.' });
+  }
+  res.json({ calendars: data });
 }));
 router.post('/connected-calendars/connect', asyncHandler(async (req, res) => {
   // External calendar OAuth/sync is deferred (Tier C). Surface a clear not-yet-available signal.

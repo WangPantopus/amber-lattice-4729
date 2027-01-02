@@ -9,7 +9,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { businessTimeZone, payerShortName } = require('../businessMoney/shared');
+const { businessClock, payerShortName } = require('../businessMoney/shared');
 const { loadChatPeople } = require('../chatPeople');
 const { uuidFrom } = require('../businessMoney/invoicePayments');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
@@ -18,8 +18,6 @@ const notify = require('./bookingNotifyService');
 const { ensurePage, uniqueViolation } = require('./bookingPages');
 const { MODE_OF_WHERE, whereChoices } = require('./bookingPlace');
 const { BOOKINGS_PERMISSION, heldForDeposit, ownerColumns, schedulingOn } = require('./schedulingShared');
-
-const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
 const DEFAULT_MINUTES = 60;
 /** The booking that is this quote's visit: one id for a quote, whoever books it and however often. */
@@ -74,11 +72,10 @@ async function visitPlace(quote, types) {
 async function tellTeamItIsTaken(quote, { unpaid = false } = {}) {
   try {
     const [zone, who, people] = await Promise.all([
-      businessTimeZone(quote.business_user_id), payerShortName(quote.customer_user_id),
+      businessClock(quote.business_user_id), payerShortName(quote.customer_user_id),
       getTeamMembersWithPermissions(quote.business_user_id, [BOOKINGS_PERMISSION]),
     ]);
-    // In the zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' above.
-    const when = DateTime.fromISO(quote.start_at, { zone: zone === 'UTC' ? FALLBACK_TIME_ZONE : zone }).toFormat("ccc, LLL d 'at' h:mm a");
+    const when = DateTime.fromISO(quote.start_at, { zone }).toFormat("ccc, LLL d 'at' h:mm a");
     const { createNotification } = require('../notificationService');
     await Promise.all(people.map((userId) => createNotification({
       userId,
@@ -171,7 +168,7 @@ async function bookQuoteVisit(quote, { id: visitId = null, tellTeam = true, hold
     if (startMs <= Date.now()) return { booked: false, reason: 'past' };
 
     // The customer goes by the name the business knows from the chat the quote is in.
-    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id], { because: 'madeWithABusiness' }), businessTimeZone(quote.business_user_id)]);
+    const [types, people, zone] = await Promise.all([visitTypes(quote), loadChatPeople([quote.customer_user_id], { because: 'madeWithABusiness' }), businessClock(quote.business_user_id)]);
     const title = String(quote.title || '').trim().slice(0, 200);
     const end = new Date(startMs + (quote.duration_min || types[0].default_duration || DEFAULT_MINUTES) * 60 * 1000).toISOString();
     // Whoever does the service and is free then; the business picked the time, so its hours don't come into it.

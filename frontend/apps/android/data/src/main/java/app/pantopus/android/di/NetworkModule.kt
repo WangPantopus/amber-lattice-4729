@@ -115,6 +115,7 @@ import app.pantopus.android.data.api.services.HubApi
 import app.pantopus.android.data.api.services.IdeasApi
 import app.pantopus.android.data.api.services.IdentityCenterApi
 import app.pantopus.android.data.api.services.ListingOffersApi
+import app.pantopus.android.data.api.services.ListingTradesApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
@@ -227,6 +228,8 @@ internal const val PUBLIC_SCHEDULING = "publicScheduling"
 @InstallIn(SingletonComponent::class)
 @Suppress("TooManyFunctions")
 object NetworkModule {
+    // One line for each adapter.
+    @Suppress("LongMethod")
     @Provides
     @Singleton
     fun provideMoshi(): Moshi =
@@ -254,6 +257,8 @@ object NetworkModule {
             .add(app.pantopus.android.data.api.models.homes.UpdateMaintenanceRequestJsonAdapter())
             // A post edit's cleared event end goes out as explicit JSON null.
             .add(app.pantopus.android.data.api.models.posts.PostUpdateRequestJsonAdapter())
+            // The booking a change was decided on: nobody having it goes out as explicit JSON null.
+            .add(app.pantopus.android.data.api.models.scheduling.ReviewedBookingJsonAdapter())
             // My posts' replies: each post read as a row and as the feed's post its Pulse card draws.
             .add(app.pantopus.android.data.api.models.posts.FeedFormPostsAdapterFactory)
             // How neighbors see you: "no photo" goes out as explicit JSON null.
@@ -945,6 +950,10 @@ object NetworkModule {
     @Provides
     @Singleton
     fun provideListingOffersApi(retrofit: Retrofit): ListingOffersApi = retrofit.create(ListingOffersApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideListingTradesApi(retrofit: Retrofit): ListingTradesApi = retrofit.create(ListingTradesApi::class.java)
 
     @Provides
     @Singleton

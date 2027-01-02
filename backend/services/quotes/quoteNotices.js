@@ -120,10 +120,8 @@ async function quoteDeclined(quote) {
  */
 async function visitNotBooked(quote, reason) {
   const { DateTime } = require('luxon');
-  const { businessTimeZone } = require('../businessMoney/shared');
-  // The zone the quote's card shows its time in: a business that hasn't said where it is reads 'UTC' here.
-  const known = await businessTimeZone(quote.business_user_id);
-  const zone = require('./quoteCards').zoneOf({ time_zone: known === 'UTC' ? null : known });
+  const { businessClock } = require('../businessMoney/shared');
+  const zone = await businessClock(quote.business_user_id);
   const when = DateTime.fromISO(quote.start_at, { zone }).setLocale('en-US').toFormat("ccc, LLL d 'at' h:mm a").replace(/[  ]/g, ' ');
   const name = await customerName(quote);
   await tellTeam(quote, {

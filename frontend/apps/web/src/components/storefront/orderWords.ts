@@ -24,8 +24,28 @@ const SHORT: Record<string, string> = {
 };
 export const shortStatus = (status: Known) => SHORT[status] ?? status.replace(/_/g, ' ');
 
+/** The steps an order goes through, and which it is at (4: all done; undefined: it ended another way). */
+export function stepsOf(order: { status: Known; pickup_proof?: string | null; delivery?: { state: string } }): { steps: string[]; at: number | undefined } {
+  const at = { placed: 0, accepted: 1, preparing: 1, ready: 2, completed: 4 }[order.status as string];
+  if (!order.delivery) return { steps: ['Sent', 'Accepted', 'Ready', 'Picked up'], at };
+  // Packed, or back at the shop: it isn't on its way, whatever happened before.
+  return { steps: ['Sent', 'Accepted', 'On its way', 'Delivered'], at: at === 2 && order.delivery.state !== 'out' ? 1 : at };
+}
+
+/** The word on a small badge, on both sides of the counter: an order the shop brings has the server's own ("On its way"). */
+export const badgeOf = (order: { status: Known; status_text?: string; pickup_proof?: string | null; delivery?: { state: string; is_called_off?: boolean } }, words: Record<string, string> = SHORT): { text: string; tone: string } => {
+  if (order.pickup_proof === 'unconfirmed') return { text: 'Closed', tone: 'bg-app-surface-sunken text-app-text-secondary' };
+  const tone = STATUS_TONE[order.status] ?? 'bg-app-surface-sunken text-app-text-secondary';
+  if (order.delivery && order.status_text && (['ready', 'completed'].includes(order.status) || order.delivery.is_called_off)) {
+    return { text: order.status_text, tone: order.status === 'completed' ? tone : order.delivery.is_called_off || order.delivery.state === 'back' ? STATUS_TONE.placed : STATUS_TONE.accepted };
+  }
+  return { text: words[order.status] ?? shortStatus(order.status), tone };
+};
+
 /** The line under the order's number: where it is now, with the time it should be ready. */
 export function headline(order: BuyerOrder): string {
+  // One the shop brings: when it is ready says nothing about when it comes.
+  if (order.delivery) return order.status_text || shortStatus(order.status);
   const at = clockTime(order.ready_by_at);
   // An order for later: the day and time are the business's own.
   if ((order.status === 'accepted' || order.status === 'preparing') && order.scheduled_pickup_text) return `${shortStatus(order.status)} · Pick up ${order.scheduled_pickup_text}`;

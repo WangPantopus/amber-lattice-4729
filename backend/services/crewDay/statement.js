@@ -8,7 +8,8 @@
  *  - The lines add up to `net` to the cent, and so do the homes that are counted in them. A home that hasn't paid is an estimate.
  *    Once one has paid, those that haven't stand apart (`open`) and in no line.
  *  - Money that waits for a case or a bank stands on a line of its own: how much of it goes out depends on how that ends.
- *  - Homes are A, B and C, here and in the file: no name and no address.
+ *  - Homes are A, B and C, here and in the file: no name and no address. Whoever sees the money but can't open the homes gets the sums
+ *    alone: no home's own number, and no date or hours of its visit (sumsOnly).
  */
 
 const { DateTime } = require('luxon');
@@ -23,18 +24,21 @@ const { CrewDayError } = rules;
 const m = rules.formatReceipt;
 const letter = (n) => (n < 26 ? String.fromCharCode(65 + n) : `${letter(Math.floor(n / 26) - 1)}${String.fromCharCode(65 + (n % 26))}`);
 const PAID = ['paid', 'refunded'];
+const NO_PRICE = 'No price agreed yet';
 const add = (list, key) => list.reduce((sum, one) => sum + (one[key] || 0), 0);
 const homesText = (n) => (n === 1 ? '1 home' : `${n} homes`);
 
 /** Where the money of one home is: { key, text, at }. It never says when a bank will show it. */
 const LOOKED_AT = 'Waits for Pantopus';
+const BANK_GAVE = 'The bank gave it back to the home';
+const ALL_BACK = 'All of it went back';
 function payoutOf(payments, day, b) {
   const dayText = (at) => rules.formatDay(at.slice(0, 10));
   const local = (iso) => DateTime.fromISO(iso, { zone: day.timezone }).toISODate();
   if (!payments.length) return { key: 'none', text: 'Not paid yet', at: null };
   const left = payments.filter((p) => p.payment_status !== 'refunded_full');
   // A dispute the bank decided for the home is recorded as money that went back, like a refund (stripe/stripeWebhooks.js).
-  if (!left.length) return { key: 'none', text: payments.some((p) => p.dispute_status === 'lost') ? 'The bank gave it back to the home' : 'All of it went back', at: null };
+  if (!left.length) return { key: 'none', text: payments.some((p) => p.dispute_status === 'lost') ? BANK_GAVE : ALL_BACK, at: null };
   const waits = left.filter((p) => views.payoutState(p) !== 'paid_out');
   if (!waits.length) {
     const at = left.map((p) => p.transfer_completed_at).filter(Boolean).sort().pop() || null;
@@ -52,7 +56,7 @@ function homeOf(b, index, day, share, payments) {
   const base = { id: b.id, label: `Home ${letter(index)}`, visit_text: words.visitText(b, false), basis_text: share?.text || null, paid_cents: null, refunded_cents: 0, fee_cents: null, card_fee_cents: null, net_cents: null, tax_cents: null, final: false, counted: false };
   const paid = PAID.includes(b.status) && payments.length > 0;
   // Stopped work has no price until one is agreed or support decides.
-  if (!paid && b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') return { ...base, state: 'No price agreed yet', payout: { key: 'none', text: 'Not paid yet', at: null } };
+  if (!paid && b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') return { ...base, state: NO_PRICE, payout: { key: 'none', text: 'Not paid yet', at: null } };
   if (b.status === 'refunded') {
     const total = add(payments, 'amount_total');
     return { ...base, state: 'Refunded', paid_cents: total, refunded_cents: total, fee_cents: 0, card_fee_cents: 0, net_cents: 0, final: true, counted: true, payout: payoutOf(payments, day, b) };
@@ -130,7 +134,7 @@ async function mustSeeMoney(businessId, userId) {
 /** The day, for somebody who may see its money. */
 async function openFor(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
-  await require('./days').requireRoute(day, userId);
+  await require('./days').requireCrew(day, userId);
   await mustSeeMoney(day.business_user_id, userId);
   return day;
 }
@@ -147,25 +151,60 @@ async function of(day, rows) {
   return { ...statementOf(day, homes), payout_note: await require('./payouts').noteFor(day, [...payments.values()].flat()) };
 }
 
+/** What waits, for somebody who sees the day's money and can't open its homes: how much, never what for. Their results (./results.js) say the same. */
+const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
+
+/**
+ * Pure: the statement for somebody who sees the day's money and can't open its homes (days.opensHomes). What may be in it is named here, so a
+ * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
+ * back only that: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing. The apps' lists
+ * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
+ * When money goes out follows the minute of the charge: here `at` is the date alone.
+ */
+const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
+const SAID = ['Paid', 'Refunded', NO_PRICE];
+const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
+function sumsOnly(statement, timezone) {
+  const dayOf = (at) => at && DateTime.fromISO(at, { zone: timezone }).toISODate();
+  const { state, delayed } = statement;
+  const waits = delayed && waitsOnly(delayed);
+  // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
+  const alone = delayed && !statement.homes.some((one) => one.counted && one.net_cents > 0 && ['sent', 'waiting'].includes(one.payout.key));
+  return {
+    ...only(['title', 'visit_text', 'payout_note'], statement),
+    state: { ...only(['key', 'title', 'amount_cents', 'text'], state), ...(alone ? { text: `${waits} What goes out depends on how it ends.` } : {}) },
+    lines: statement.lines.map((line) => only(['key', 'label', 'amount_cents'], line)),
+    tax: only(['amount_cents', 'text'], statement.tax),
+    delayed: delayed && { amount_cents: delayed.amount_cents, text: waits, homes: [] },
+    open: only(['homes', 'amount_cents', 'text'], statement.open),
+    homes_open: false,
+    homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
+      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text'], one.payout), at: dayOf(one.payout.at), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
+      state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })),
+  };
+}
+
 async function read(dayId, userId) {
   const day = await openFor(dayId, userId);
+  const opens = await require('./days').opensHomes(day, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
-  return { day, rows, statement: await of(day, rows) };
+  const whole = await of(day, rows);
+  return { day, opens, whole, statement: opens ? whole : sumsOnly(whole, day.timezone) };
 }
 
 const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`);
 const cell = (value) => require('../businessStatement').csvCell(value);
-/** The homes as a spreadsheet, and a last row with what is counted. */
-function csvOf({ day, statement }) {
+/** The homes as a spreadsheet, and a last row with what is counted, by the `whole` statement. Without `opens` there is no column for the visits. */
+function csvOf({ day, statement, whole, opens }) {
   const rows = [['Home', 'Visit', 'State', 'Paid', 'Went back', 'Pantopus fee', 'Card fee', 'You get', 'Sales tax inside', 'Payout', 'Estimate'],
     ...statement.homes.map((one) => [one.label, one.visit_text, one.state, dollars(one.paid_cents), dollars(one.refunded_cents), dollars(one.fee_cents), dollars(one.card_fee_cents), dollars(one.net_cents), dollars(one.tax_cents), one.payout.text, one.final ? '' : 'yes'])];
   const estimate = statement.state.key === 'estimate';
-  const counted = inSums(statement.homes, estimate);
-  const moved = estimate ? statement.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;
-  const refused = estimate ? refusedOf(statement.homes) : 0;
+  const counted = inSums(whole.homes, estimate);
+  const moved = estimate ? whole.homes.filter((one) => one.moved_text && one.net_cents !== null).length : 0;
+  const refused = estimate ? refusedOf(whole.homes) : 0;
   const without = [moved ? `${homesText(moved)} that moved to another day` : null, refused ? `${homesText(refused)} with a refused card` : null].filter(Boolean).join(' and ');
   rows.push([estimate ? `All homes, estimated${without ? `, without ${without}` : ''}` : 'Homes that paid', '', '', ...['paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents'].map((key) => dollars(add(counted, key))), dollars(statement.tax?.amount_cents ?? 0), statement.delayed ? `${dollars(statement.delayed.amount_cents)} waits` : '', '']);
-  return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n` };
+  return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => (opens ? row : row.toSpliced(1, 1)).map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, of, mustSeeMoney, statementOf, csvOf, inSums };
+module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, waitsOnly, csvOf, inSums };

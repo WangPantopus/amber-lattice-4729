@@ -89,13 +89,16 @@ function suggestion(businessId, value, { mailOn, monthly }) {
 /** Coupons used in the window, and the offer that is running now. */
 async function mailOf(businessId, w) {
   const [used, running] = await Promise.all([
-    supabaseAdmin.from('OfferRedemption').select('id, AdCampaign!inner(business_user_id)', { count: 'exact', head: true })
-      .eq('AdCampaign.business_user_id', businessId).eq('status', 'redeemed').gte('redeemed_at', w.from).lt('redeemed_at', w.to),
+    supabaseAdmin.rpc('business_mail_coupon_count', { p_business_user_id: businessId, p_from: w.from, p_to: w.to }),
     supabaseAdmin.from('AdCampaign').select('name').eq('business_user_id', businessId).eq('status', 'active').neq('audience_mode', 'own_customers')
       .order('starts_at', { ascending: false }).limit(1),
   ]);
+  // During a rolling upgrade the earlier database cannot separate expired,
+  // fully refunded coupons. Leave Mail out of this letter until it can.
+  if (used.error?.code === 'PGRST202') return null;
   if (used.error || running.error) throw new Error((used.error || running.error).message);
-  return { used: used.count || 0, running: running.data?.[0]?.name || null };
+  if (!Number.isSafeInteger(used.data) || used.data < 0) throw new Error('Coupon count unavailable');
+  return { used: used.data, running: running.data?.[0]?.name || null };
 }
 
 /** The letter for one business and window: { subject, content, summary, key_facts, actions }, or null when there is nothing to say. */

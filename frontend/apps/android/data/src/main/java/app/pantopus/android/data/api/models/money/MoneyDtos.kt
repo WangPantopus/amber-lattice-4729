@@ -93,6 +93,7 @@ data class SenderQuoteDto(
     val lines: List<MoneyLineDto> = emptyList(),
     @Json(name = "payouts_ready") val payoutsReady: Boolean = true,
     @Json(name = "payouts_text") val payoutsText: String? = null,
+    @Json(name = "booking_id") val bookingId: String? = null,
 )
 
 /** `{ quote }` from `POST /api/businesses/{id}/invoices/quote` and `POST /api/money/requests/quote`. */
@@ -116,8 +117,9 @@ data class BusinessInvoiceQuoteRequest(
     @Json(name = "line_items") val lineItems: List<SenderQuoteLineItem>,
     @Json(name = "tax_cents") val taxCents: Int = 0,
     @Json(name = "gig_id") val gigId: String? = null,
-    /** The draft is a link anyone can pay, which costs less than an invoice. */
+    /** A booking balance keeps the deposit terms even on a payment link. */
     @Json(name = "pay_link") val payLink: Boolean = false,
+    @Json(name = "booking_id") val bookingId: String? = null,
 )
 
 /** Body for `POST /api/money/requests/quote`. */

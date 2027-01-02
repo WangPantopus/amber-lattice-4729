@@ -21,12 +21,13 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { readByIds } = require('../businessMoney/shared');
 const storefront = require('../businessCommerce/storefront');
+const stockSplit = require('../businessCommerce/stockSplit');
 const { MOST_WATCH_DAYS } = require('./savedSearchWords');
 const { MOST, start, changeExactly } = require('./watchPlaces');
 
 const WISHES = Object.freeze(['stock', 'price', 'pickup']);
 const ITEM_COLUMNS = 'id, business_user_id, name, status, is_orderable, price_cents, modifiers, in_stock, track_inventory, stock_quantity, '
-  + 'fulfillment_modes, prep_minutes, available_at_location_ids, details';
+  + 'external_provider, fulfillment_modes, prep_minutes, available_at_location_ids, details';
 // A check that found nothing new is written down at most this often.
 const WRITE_AGAIN_MS = 25 * 60 * 1000;
 // What no row here shows (a block, a payout account) is found by asking again after so long, not all of them in one run.
@@ -72,7 +73,7 @@ async function factsOf(watches) {
       || (exact.wish === 'price' && !(item.price_cents <= exact.cents));
     return {
       cant,
-      mark: cant ? null : [item.price_cents, item.modifiers, item.fulfillment_modes, item.prep_minutes, item.available_at_location_ids, shop.commerce_settings, ...(item.details?.batch ? [item.details.batch.from, item.details.batch.until] : [])],
+      mark: cant ? null : [item.price_cents, stockSplit.optionsNow(item, exact.at), item.fulfillment_modes, item.prep_minutes, item.available_at_location_ids, shop.commerce_settings, ...(item.details?.batch ? [item.details.batch.from, item.details.batch.until] : [])],
       slots: () => {
         // Only one with a batch has times of its own.
         const own = item.details?.batch ? [item.id] : [];

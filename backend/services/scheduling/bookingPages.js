@@ -5,7 +5,7 @@
 const { createHash } = require('node:crypto');
 const { schedulingOn, takesProviderRequests } = require('./schedulingShared');
 const { eventTypeWhere, placesFor } = require('./bookingPlace');
-const { money: moneyText } = require('../businessMoney/shared');
+const { businessClock, money: moneyText } = require('../businessMoney/shared');
 const payments = require('./schedulingPaymentsService');
 const guestCheckout = require('../guestCheckout');
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -38,7 +38,7 @@ async function findPage(ownerType, ownerId) {
 async function ensurePage({ ownerType, ownerId, oc }, userId, { zone = null } = {}) {
   const existing = await findPage(ownerType, ownerId);
   if (existing) return existing;
-  const timezone = zone ? await zone() : null;
+  const timezone = zone ? await zone() : ownerType === 'business' ? await businessClock(ownerId) : null;
 
   const baseSlug = `${ownerType}-${String(ownerId).slice(0, 8)}`;
   const insertPage = (slug) => supabaseAdmin

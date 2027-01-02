@@ -45,15 +45,25 @@ class HoldProof
          */
         suspend fun <T> ask(
             stands: suspend () -> Boolean?,
+            /** Over the proof: "Allow one automatic booking". */
+            title: String? = null,
             send: suspend (proof: String, verifiedBy: String?) -> NetworkResult<T>,
-        ): Outcome = once(null, stands, send)
+        ): Outcome = once(null, title, stands, send)
 
         private suspend fun <T> once(
             ways: List<String>?,
+            title: String?,
             stands: suspend () -> Boolean?,
             send: suspend (proof: String, verifiedBy: String?) -> NetworkResult<T>,
         ): Outcome =
-            when (val proof = stepUp.obtainToken(HoldsRepository.PURPOSE, ways)) {
+            when (
+                val proof =
+                    stepUp.obtainToken(
+                        HoldsRepository.PURPOSE,
+                        ways,
+                        reason = title ?: StepUpCoordinator.reasonFor(HoldsRepository.PURPOSE),
+                    )
+            ) {
                 StepUpCoordinator.Outcome.Cancelled -> Outcome.Closed
                 is StepUpCoordinator.Outcome.Failed -> Outcome.NotProven(proof.message)
                 is StepUpCoordinator.Outcome.Token -> {
@@ -70,7 +80,7 @@ class HoldProof
                     when {
                         error == null || stood == true -> Outcome.Went
                         // The phone's own check wasn't enough: once, they sign in again.
-                        byPhone && stood != null && error.wantsPassword -> once(BY_PASSWORD, stands, send)
+                        byPhone && stood != null && error.wantsPassword -> once(BY_PASSWORD, title, stands, send)
                         else -> Outcome.Refused(error)
                     }
                 }

@@ -5,7 +5,9 @@
 // answer to their owner: they never go into a log, an address or analytics.
 // ============================================================
 
+import type { HoldPermission, HoursLink } from './dealHolds';
 import type { RepeatTerms, Suggestion, Used } from './dealLearning';
+import type { VerifyNeed } from './identityCheck';
 import { get, post, put } from '../client';
 import type { GigBid } from '@pantopus/types';
 
@@ -106,10 +108,36 @@ export async function previewBid(gigId: string, terms: BidTerms, trip?: Trip | n
 
 /** For whoever missed the notice, for a day: that a reservation is over, and what stays. Never for somebody who ended it themself. */
 export interface EndedReservation { title: string; line: string }
+/** Somebody whom Pantopus booked by itself, for one of the task's two people (21-hiring-hold-contract.md, section 12). Nobody else is ever told. */
+export interface AutomaticBooking {
+  title: string;
+  line: string;
+  /** Until when canceling the whole task is free: the poster's. */
+  free_until?: string | null;
+  free_line?: string | null;
+  /** While the address waits: from when its helper reads it. */
+  address_from: string | null;
+  /** The poster's: whether they have opened it. */
+  seen?: boolean;
+  /** The helper's, while the poster hasn't. */
+  seen_line?: string | null;
+  /** The helper's: from when the work can be started, while that is ahead. */
+  start_from?: string | null;
+  start_line?: string | null;
+  cancel: { label: string; action: 'reopen_bidding' | 'worker_release'; /** Under the button: what it costs, and until when. */ free_line?: string | null; late_line: string | null } | null;
+  why?: string | null;
+  receipt?: { label: string; path: string; month: { text: string; line: string } | null } | null;
+}
+/** While it may book and nobody is booked: when, or what it waits for. */
+export interface BeforeBooking { line: string; change_hours: HoursLink | null; /** The bank is being asked right now, by Pantopus and not by a payment of theirs. */ asking?: boolean }
+/** The poster has the card "I booked Alex for you" in front of them. Said twice it changes nothing. */
+export async function saySeen(gigId: string): Promise<void> {
+  await post(`/api/gigs/${encodeURIComponent(gigId)}/booking-seen`, undefined, QUIET);
+}
 /** The caller's own newest bid on a task. */
 /** For a helper who is reserved: until when, and that nothing is booked. `state`: "reserved" or "paying". */
 export interface ReservedForMe { badge?: Badge | null; state: string; until: string; title: string; line: string; /** When, and what they'd receive. */ rows?: { label: string; value: string }[] }
-export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null; ended_reservation?: EndedReservation | null }> {
+export async function getMyBid(gigId: string): Promise<{ bid: ScopedBid | null; price_suggested?: boolean; /** Absent with `deal_reserve` off. */ reservation?: ReservedForMe | null; ended_reservation?: EndedReservation | null; automatic_booking?: AutomaticBooking | null }> {
   return get(`/api/gigs/${encodeURIComponent(gigId)}/my-bid`, undefined, QUIET);
 }
 
@@ -190,6 +218,9 @@ export interface Compare {
   reservation?: Reservation | null;
   /** What became of the last one. */
   ended_reservation?: EndedReservation | null;
+  /** Whom Pantopus booked by itself: in the place of `booked`. */
+  automatic_booking?: AutomaticBooking | null;
+  before_booking?: BeforeBooking | null;
 }
 export async function compareBids(gigId: string): Promise<Compare> {
   return get<Compare>(`/api/gigs/${encodeURIComponent(gigId)}/compare`, undefined, QUIET);
@@ -387,7 +418,9 @@ export type Priority = 'best_value' | 'lowest_cost' | 'soonest';
  */
 export type Level = 'assist' | 'negotiate' | 'handle';
 /** One of the levels a sheet offers. Exactly one is `chosen`; `also` is a second line under that one. */
-export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null; /** What has to be allowed on a page of its own after this sheet. */ then?: { kind: string; line: string } | null }
+/** Why something can't be chosen. `needs`: with `NOT_VERIFIED`, both rows, and at most one button. */
+export interface Blocked { code: string; line: string; needs?: VerifyNeed[] }
+export interface LevelChoice { id: string; title: string; line: string; also?: string | null; chosen?: boolean; offered: boolean; why: string | null; blocked?: Blocked | null; /** What has to be allowed on a page of its own after this sheet. */ then?: { kind: string; line: string } | null }
 /** Where a value could come from that nobody typed (19-short-sheet-contract.md, section 1). It is no term until it is sent. */
 export interface Suggested { value: unknown; from: 'said' | 'preference' | 'typical'; label: string; line: string | null }
 /** What fills the short sheet. */
@@ -449,7 +482,7 @@ export interface HelperTerms {
 type Known<T> = T & { zone?: string; gig_id?: string };
 
 /** `code` "ADULT_CONFIRM_NEEDED": ask "Are you 18 or older?" once, then preview again. */
-export interface DealProblem { field: string | null; line: string; code?: string }
+export interface DealProblem { field: string | null; line: string; code?: string; blocked?: Blocked | null }
 interface PreviewOf<T> extends SheetFill {
   /** null while something isn't right (`problems`). */
   card_id: string | null;
@@ -616,6 +649,11 @@ export interface Deal {
   history: { at: string; day: string; line: string }[];
   /** A poster's: Compare bids. */
   link: string | null;
+  /** A poster's: whether it may also book a helper by itself, and what that waits for. */
+  permission?: HoldPermission | null;
+  before_booking?: BeforeBooking | null;
+  /** A helper's: it was told to say yes by itself, and can't for now. It goes on without that. */
+  blocked?: Blocked | null;
 }
 /** `drawsPrivate`: the page shows private matches too (08-private-matches-contract.md, section 3). */
 export async function getDeal(id: string, { drawsPrivate = false }: { drawsPrivate?: boolean } = {}): Promise<Deal> {

@@ -133,7 +133,7 @@ class TokenAuthenticatorTest {
 
     @Test
     fun `gives up and signs out after the replayed request still 401s`() {
-        coEvery { storage.accessToken() } returns "old-at"
+        coEvery { storage.accessToken() } returns "new-at"
         val first = response401("https://x/api/hub", "old-at")
         val second = response401("https://x/api/hub", "new-at", prior = first)
 
@@ -146,7 +146,7 @@ class TokenAuthenticatorTest {
 
     @Test
     fun `give-up branch reads the 401 body code so a revoked session shows the security banner`() {
-        coEvery { storage.accessToken() } returns "old-at"
+        coEvery { storage.accessToken() } returns "new-at"
         val first = response401("https://x/api/hub", "old-at")
         val second =
             response401(

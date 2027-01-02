@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.testTag
 import app.pantopus.android.data.api.models.deals.HoldHoursDto
 import app.pantopus.android.data.api.models.deals.HoldHoursRowDto
 import app.pantopus.android.data.api.models.deals.HoldRangeDto
-import app.pantopus.android.data.api.models.deals.HoldTextDto
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.screens.compose.listing.ComesIntoView
 import app.pantopus.android.ui.screens.deals.ChoiceKind
@@ -50,11 +49,11 @@ internal fun HoursFields(
 ) {
     val isRight = week.problem == null && weekend.problem == null
     // What the server says is about the hours it sent; for others it is said here.
-    val waits = if (hours.isAt(week, weekend)) hours.waits?.line else waitsWords(week, weekend)
+    val waits = if (hours.isAt(week, weekend)) hours.waits?.line else waitsWords(week, weekend, hours.waitsFirst)
     DealHeading(hours.title)
     Range(WEEK, week, hours, "hold.week") { onChange(it, weekend) }
     Range(WEEKEND, weekend, hours, "hold.weekend") { onChange(week, it) }
-    AnyTimeLine(hours.any, week, weekend)
+    AnyTimeLine(hours, week, weekend)
     hours.anyHour?.let { DealCard(it.title.orEmpty(), it.line, tone = DealTone.Good) }
     waits?.takeIf { isRight }?.let { words ->
         // Whoever has "Any time" on all days is sent none, and can choose hours again here.
@@ -63,15 +62,23 @@ internal fun HoursFields(
     hours.about?.let { DealNote(it, Modifier.testTag("hold.hours.about")) }
 }
 
-/** What "Any time" can mean for them, wherever it is on for some of the days. */
+/**
+ * What "Any time" can mean for them, wherever it is on for some of the days. For a task it means the same under a range that
+ * reaches into the night, and is said once for both.
+ */
 @Composable
 internal fun AnyTimeLine(
-    any: HoldTextDto?,
+    hours: HoldHoursDto,
     week: HoldRangeDto,
     weekend: HoldRangeDto,
 ) {
-    val line = any?.line?.takeIf { week.any || weekend.any } ?: return
-    DealCard(any.title.orEmpty(), line, Modifier.testTag("hold.any.line"), tone = DealTone.Warn, live = true)
+    val any = hours.any?.takeIf { week.any || weekend.any }
+    val night = hours.night?.line?.takeIf { it.isNotBlank() && (week.isAtNight || weekend.isAtNight) }
+    val line = any?.line
+    when {
+        line != null -> DealCard(any.title.orEmpty(), line, Modifier.testTag("hold.any.line"), tone = DealTone.Warn, live = true)
+        night != null -> DealCard(night, null, Modifier.testTag("hold.night.line"), tone = DealTone.Warn, live = true)
+    }
 }
 
 @Composable
@@ -125,11 +132,13 @@ internal fun HoursPage(
     onChange: (week: HoldRangeDto, weekend: HoldRangeDto) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
+    /** "When I may buy", or "When I may book". */
+    title: String,
     save: DealAction,
     quiet: DealAction,
     problem: String? = null,
     why: String? = null,
-) = CarePage(title = HOURS_TITLE, onBack = onBack, modifier = modifier, footer = { DealFooter(save, quiet, why) }) {
+) = CarePage(title = title, onBack = onBack, modifier = modifier, footer = { DealFooter(save, quiet, why) }) {
     problem?.let { ComesIntoView(there = true) { DealSaid(it, Modifier.testTag("hours.problem")) } }
     HoursFields(hours, week, weekend, onChange)
 }

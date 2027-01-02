@@ -22,10 +22,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.deals.CardHoldSheetDto
+import app.pantopus.android.data.api.models.deals.HoldBlockedDto
+import app.pantopus.android.data.api.models.deals.HoldLabelsDto
 import app.pantopus.android.data.api.models.deals.HoldPermissionDto
 import app.pantopus.android.data.api.models.deals.HoldSheetDto
 import app.pantopus.android.data.api.models.deals.HoldTextDto
 import app.pantopus.android.data.api.models.deals.HoldWordsDto
+import app.pantopus.android.data.deals.IdentityBack
+import app.pantopus.android.ui.components.CareButtonKind
 import app.pantopus.android.ui.components.CareCard
 import app.pantopus.android.ui.components.CareRowsPlaceholder
 import app.pantopus.android.ui.components.CareTextAction
@@ -46,15 +50,21 @@ import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.deals.DealWords
 import app.pantopus.android.ui.screens.deals.DollarsRow
+import app.pantopus.android.ui.screens.deals.verified.BothVerified
+import app.pantopus.android.ui.screens.deals.verified.VerifyWays
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.theme.PantopusColors
 
-/** The ways from the two yeses of a buyer. */
+/** The ways from the two yeses of a buyer, and from a poster's. */
 class HoldPermissionRoutes(
     val onBack: () -> Unit,
     /** The search itself: something it has to say first. */
     val onEdit: (dealId: String) -> Unit,
+    /** The same for a task: what the poster told Pantopus, or the task. */
+    val onInstructions: (gigId: String) -> Unit,
+    val onTask: (gigId: String) -> Unit,
+    val verify: VerifyWays,
     val onAddCard: () -> Unit,
     /** Other hours for what stands already. */
     val onHours: (dealId: String) -> Unit,
@@ -75,15 +85,17 @@ private fun HoldPermissionPage(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.shown() }
     LaunchedEffect(ui.done) { if (ui.done) routes.onBack() }
     val back: () -> Unit = { if (!viewModel.back()) routes.onBack() }
-    BackHandler(enabled = ui.step != HoldStep.Reserve || ui.working) { viewModel.back() }
+    BackHandler(enabled = !ui.isFirst || ui.working) { viewModel.back() }
     val sheet = ui.sheet
     ui.hoursToChoose?.let {
-        HoursStep(it, ui.draft, viewModel, back)
+        HoursStep(it, ui.labels.hours, ui.draft, viewModel, back)
         return
     }
+    // A task's has no first step: nothing before it is there.
+    val title = if (sheet == null && viewModel.gigId != null) "" else ui.title
     // Each step begins at its top: the last one's place on the page isn't this one's.
     key(ui.step) {
-        CarePage(title = ui.step.title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
+        CarePage(title = title, onBack = back, modifier = Modifier.testTag("hold.${ui.step.name}")) {
             when {
                 ui.gone ->
                     DealCard("This isn’t here any more.", null, Modifier.testTag("hold.gone"), onClick = routes.onBack, live = true)
@@ -111,16 +123,13 @@ private fun HoldPermissionPage(
     }
 }
 
-internal const val HOURS_TITLE = "When I may buy"
-internal const val WORDS_TITLE = "What you allow"
-
-private val HoldStep.title: String
+private val HoldPermissionUi.title: String
     get() =
-        when (this) {
+        when (step) {
             HoldStep.Reserve -> "Handle everything"
-            HoldStep.Card -> "Card hold permission"
-            HoldStep.Hours -> HOURS_TITLE
-            HoldStep.Words -> WORDS_TITLE
+            HoldStep.Card -> labels.page
+            HoldStep.Hours -> labels.hours
+            HoldStep.Words -> labels.words
         }
 
 @Composable
@@ -139,18 +148,51 @@ private fun Step(
         blocked != null -> {
             // What stands can be read, also when nothing new can be allowed: a seller has said yes, for one.
             Given(sheet.given, ui.hoursEnd, onHours)
-            DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
+            if (blocked.needs.isNotEmpty()) {
+                val from = IdentityBack.Deal(viewModel.dealId)
+                BothVerified(blocked.line, blocked.needs, from, routes.verify, online, viewModel::load, kind = CareButtonKind.Filled)
+            } else {
+                DealCard(blocked.line, null, Modifier.testTag("hold.blocked"), tone = DealTone.Warn, live = true)
+            }
             DealButtons(
-                DealAction("Change search", { routes.onEdit(viewModel.dealId) }, tag = "hold.edit").takeIf { blocked.code in SAY_IT_FIRST },
+                sheet.wayTo(blocked, viewModel, routes)?.let { DealAction(it.first, it.second, tag = "hold.edit") },
                 quiet = DealAction("Back", routes.onBack, tag = "hold.back"),
             )
         }
         ui.step == HoldStep.Reserve -> ReserveStep(sheet, ui, online, viewModel, routes.onBack, onHours, onTakeBack)
-        ui.step == HoldStep.Card -> CardStep(sheet.hold, ui, online, viewModel, routes.onAddCard)
+        ui.step == HoldStep.Card -> {
+            if (sheet.isTask) Given(sheet.given, ui.hoursEnd, onHours)
+            val stands = sheet.given?.stands == true
+            CardStep(sheet.hold, ui, online, viewModel, routes.onAddCard) {
+                when {
+                    !sheet.isTask -> viewModel.readWords(withHold = false)
+                    // Pantopus reserves and they pay, as before this page. Where something is allowed already, that ends it.
+                    stands -> onTakeBack()
+                    else -> routes.onBack()
+                }
+            }
+        }
         else ->
             ui.words?.let {
                 WordsToAllow(it, online, ui.working, onYes = viewModel::allow, onChange = { viewModel.go(HoldStep.Card) })
             }
+    }
+}
+
+/** Where what is in the way can be changed, with the words for it; null when only the way back is left. */
+private fun HoldSheetDto.wayTo(
+    blocked: HoldBlockedDto,
+    viewModel: HoldPermissionViewModel,
+    routes: HoldPermissionRoutes,
+): Pair<String, () -> Unit>? {
+    val change = (labels ?: HoldLabelsDto()).change
+    val gigId = viewModel.gigId
+    return when {
+        !isTask -> (change to { routes.onEdit(viewModel.dealId) }).takeIf { blocked.code in SAY_IT_FIRST }
+        gigId == null -> null
+        blocked.fix == HoldBlockedDto.INSTRUCTIONS -> change to { routes.onInstructions(gigId) }
+        blocked.fix == HoldBlockedDto.TASK -> "Change task" to { routes.onTask(gigId) }
+        else -> null
     }
 }
 
@@ -187,7 +229,7 @@ private fun ReserveStep(
     onHours: () -> Unit,
     onTakeBack: () -> Unit,
 ) {
-    val reserve = sheet.reserve
+    val reserve = sheet.reserve ?: return
     val draft = ui.draft
     val stands = sheet.given?.stands == true
     Given(sheet.given, ui.hoursEnd, onHours)
@@ -227,8 +269,11 @@ private fun CardStep(
     online: Boolean,
     viewModel: HoldPermissionViewModel,
     onAddCard: () -> Unit,
+    /** "Ask me before any hold" */
+    onAsk: () -> Unit,
 ) {
     val draft = ui.draft
+    val labels = ui.labels
     DealHeading(hold.title)
     Cards(hold, draft, viewModel, onAddCard)
     DealGroup {
@@ -236,12 +281,13 @@ private fun CardStep(
             rows =
                 buildList<@Composable () -> Unit> {
                     add {
-                        DollarsRow("Per purchase", draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
+                        DollarsRow(labels.perPurchase, draft.purchase, draft.purchaseProblem(hold), "hold.purchase", placeholder = "") {
                             viewModel.change(draft.copy(purchase = it))
                         }
                     }
                     add {
-                        DollarsRow("Monthly cap", draft.month, draft.monthProblem(hold), "hold.month", placeholder = "") {
+                        val problem = draft.monthProblem(hold, labels.tooLittle)
+                        DollarsRow(labels.month, draft.month, problem, "hold.month", placeholder = "") {
                             viewModel.change(draft.copy(month = it))
                         }
                     }
@@ -254,7 +300,7 @@ private fun CardStep(
         )
         // Beside the hours, before anything is allowed: these are only how it begins, and theirs to change.
         hold.hours.about?.let { DealNote(it, Modifier.testTag("hold.about")) }
-        AnyTimeLine(hold.hours.any, draft.week, draft.weekend)
+        AnyTimeLine(hold.hours, draft.week, draft.weekend)
     }
     draft.monthLine(hold)?.let { DealCard(it, null, Modifier.testTag("hold.used.line"), tone = DealTone.Warn) }
     DealChoice(
@@ -279,7 +325,7 @@ private fun CardStep(
             busy = ui.working,
             tag = "hold.allow",
         ),
-        quiet = DealAction(hold.ask, { viewModel.readWords(withHold = false) }, enabled = online, busy = ui.working, tag = "hold.askFirst"),
+        quiet = DealAction(hold.ask, onAsk, enabled = online, busy = ui.working, tag = "hold.askFirst"),
         why = DealWords.OFFLINE.takeIf { !online },
     )
 }
@@ -341,6 +387,7 @@ private fun Cards(
 @Composable
 private fun HoursStep(
     hold: CardHoldSheetDto,
+    title: String,
     draft: HoldDraft,
     viewModel: HoldPermissionViewModel,
     onBack: () -> Unit,
@@ -357,6 +404,7 @@ private fun HoursStep(
         },
         onBack,
         Modifier.testTag("hold.Hours"),
+        title,
         save =
             DealAction(
                 "Save hours",

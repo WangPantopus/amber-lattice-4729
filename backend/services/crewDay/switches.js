@@ -42,9 +42,9 @@ const PARTS = {
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, text: 'To end one, stop its budget: with this off, promised credits wait too.' },
   pay_wallets: { setting: 'CREW_DAY_PAY_WALLETS', name: 'Apple Pay and Google Pay', pilot: false, text: 'Only those that were seen working, by a setting of their own. Off, the card form is as it always was.' },
   pay_bank: { setting: 'CREW_DAY_PAY_BANK', name: 'Paying from a bank account', pilot: false, text: 'Returning homes on trips that go ahead in any case, with a card held as cover. Off, what is under way still goes on.' },
-  // 20261231130050 and 20261231130150 with their reader (./busy.js) are in dev before the pilot ends here in the code or any day gets a team:
-  // without 130150 the database lets a team's route grow into an appointment that is there already.
-  routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false, text: 'Only once the database has 20261231130050 and 20261231130150, and the server reads them.' },
+  // 20261231130320 and 20261231130330 with their reader (./busy.js) are in dev before the pilot ends here in the code or any day gets a team:
+  // without 20261231130330 the database lets a team's route grow into an appointment that is there already.
+  routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false, text: 'Only once the database has 20261231130320 and 20261231130330, and the server reads them.' },
 };
 
 /** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */

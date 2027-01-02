@@ -191,7 +191,7 @@ async function needsUntil(through, { mapper, shops = null } = {}) {
   const keyOf = (kind, id) => (id ? mapper(kind, String(id).toLowerCase()) : null);
   const until = new Date(through).toISOString();
   const orders = await readAllRows((from, to) => {
-    let query = supabaseAdmin.from('BusinessOrder').select(ORDER_COLUMNS, { count: 'exact' }).eq('fulfillment_mode', 'pickup').not('placed_at', 'is', null).lte('placed_at', until);
+    let query = supabaseAdmin.from('BusinessOrder').select(ORDER_COLUMNS, { count: 'exact' }).in('fulfillment_mode', require('./businessCommerce/carSide').PICKUP_MODES).not('placed_at', 'is', null).lte('placed_at', until);
     if (shops) query = query.in('business_user_id', shops);
     return query.order('placed_at').order('id').range(from, to);
   });
