@@ -159,11 +159,13 @@ const waitsOnly = (delayed) => `${m(delayed.amount_cents)} waits.`;
  * field that is added above stays out until it is named too. Of how a visit goes it says only whether it is paid, and of money that waits or went
  * back only that: whether for a case, a bank or Pantopus is the home's affair. Of the keys the apps know, "paused" promises nothing. The apps' lists
  * need an `id` of its own for each home: this one is its letter's, and `homes_open: false` says that it opens nothing. Nobody else's answer has that field.
+ * When money goes out follows the minute of the charge: here it is the day alone, at its start.
  */
 const SUMS = ['label', 'basis_text', 'paid_cents', 'refunded_cents', 'fee_cents', 'card_fee_cents', 'net_cents', 'tax_cents', 'final', 'counted'];
 const SAID = ['Paid', 'Refunded', NO_PRICE];
 const only = (keys, from) => from && Object.fromEntries(keys.map((key) => [key, from[key]]));
-function sumsOnly(statement) {
+function sumsOnly(statement, timezone) {
+  const dayOf = (at) => at && DateTime.fromISO(at, { zone: timezone }).startOf('day').toUTC().toISO();
   const { state, delayed } = statement;
   const waits = delayed && waitsOnly(delayed);
   // Where nothing else is sent or due, the day's own sentence (untilSettled) says what it waits for.
@@ -177,7 +179,7 @@ function sumsOnly(statement) {
     open: only(['homes', 'amount_cents', 'text'], statement.open),
     homes_open: false,
     homes: statement.homes.map((one) => ({ id: one.label.toLowerCase().replace(' ', '-'), ...only(SUMS, one),
-      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text', 'at'], one.payout), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
+      payout: DELAYED.includes(one.payout.key) ? { key: 'paused', text: 'Waits', at: null } : { ...only(['key', 'text'], one.payout), at: dayOf(one.payout.at), ...(one.payout.text === BANK_GAVE ? { text: ALL_BACK } : {}) },
       state: SAID.includes(one.state) ? one.state : 'Not paid yet', moved_text: one.moved_text && 'Moved to another day' })),
   };
 }
@@ -187,7 +189,7 @@ async function read(dayId, userId) {
   const opens = await require('./days').opensHomes(day, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
   const whole = await of(day, rows);
-  return { day, opens, whole, statement: opens ? whole : sumsOnly(whole) };
+  return { day, opens, whole, statement: opens ? whole : sumsOnly(whole, day.timezone) };
 }
 
 const dollars = (cents) => (cents === null ? '' : `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, '0')}`);
