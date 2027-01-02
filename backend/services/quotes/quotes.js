@@ -386,6 +386,16 @@ function sameQuote(saved, wanted) {
 }
 
 /**
+ * Whether this changes the business's quote for a task of theirs that still waits for an answer: it may be changed although
+ * they never wrote to the business. Not once it is answered or over, nor by a business they have hidden from.
+ */
+async function answersTheirTask(businessId, customerId, quoteId) {
+  const old = await readQuote(quoteId);
+  return Boolean(old?.source_gig_id) && same(old.business_user_id, businessId) && same(old.customer_user_id, customerId)
+    && old.status === 'sent' && Date.parse(old.expires_at) > Date.now() && !(await invoiceSending.hidFrom(businessId, customerId));
+}
+
+/**
  * POST /businesses/:id/quotes — sends a quote, or (replacesQuoteId) changes one. The caller has checked quotes.manage.
  * Answers { quote, made }: made is false when a retry found the first.
  * `source` is { gigId, basis } for the answer to a public task shown to the business (services/gig/localRequests): the task
@@ -409,7 +419,8 @@ async function send({ businessId, businessName, actorId, body, invited = false, 
   const customer = await invoiceSending.readRecipient(customerId);
   // Never says why: someone the business doesn't know, a block either way, or one of its own team.
   // `invited`: the quote answers a private dispatch invite the customer chose to send this business (services/dispatch).
-  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true, agreed: invited }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
+  const agreed = invited || (customer && replacesId ? await answersTheirTask(businessId, customerId, replacesId) : false);
+  if (!customer || !(await invoiceSending.mayBeSentTo(businessId, actorId, customer, { asking: true, agreed }))) throw fail(422, 'UNABLE_TO_QUOTE', "You can't send this person a quote.");
   const columns = await checkedQuote(businessId, body);
   if (columns.deposit_cents > 0 && !(await shared.payoutAccountReady(businessId))) {
     throw fail(409, 'PAYOUTS_NOT_READY', 'Set up payouts for this business before asking for a deposit.');
