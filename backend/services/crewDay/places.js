@@ -46,13 +46,13 @@ const nowOf = (day) => day?.pilot?.places || {};
 /** Places for somebody new, given how many homes have one. */
 const leftOf = (day, committed) => (nowOf(day).none ? 0 : Math.max(0, day.capacity - committed));
 
-/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. `within`: other hours than the day's. */
-async function calendarOf(day, { calendars = true, without = null, within = day } = {}) {
+/** What takes the team's time that date, but this day itself. Another day of the crew counts unless both have a team and nobody is in both. `within`: other hours than the day's. `asKept`: what is still kept of calendars counts also while they are switched off. */
+async function calendarOf(day, { calendars = true, within = day, asKept = false } = {}) {
   if (!RULES.calendar) return { jobs: [], zone: null };
-  const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone);
+  const { jobs, timezone, main_timezone: main } = await days().jobsFor(day.business_user_id, day.service_date, day.timezone, [], { asKept });
   const team = new Set((day.assigned_user_ids || []).map(String));
   const apart = (job) => job.team?.length && team.size && !job.team.some((id) => team.has(String(id)));
-  const others = require('./calendars').others(day, jobs).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && (!job.calendar || (calendars && !(without && job.id.startsWith(`calendar:${without}:`)))));
+  const others = require('./calendars').others(day, jobs).filter((job) => job.id !== day.id && job.crew_day_id !== day.id && (!job.calendar || calendars));
   // The day of a team goes by what takes that team, its people or its equipment (./teams.js).
   const its = ofTeam(day) ? await teams().only(day, others) : others.filter((job) => !apart(job));
   return { jobs: its.filter((job) => job.start < rules.hhmm(within.window_end) && job.end > rules.hhmm(within.window_start)), zone: timezone === main ? null : timezone };
@@ -65,6 +65,13 @@ const jobsOf = async (day) => (await calendarOf(day)).jobs;
 async function outsideTimes(day, within) {
   if (!require('./calendars').on()) return [];
   return (await calendarOf(day, { within })).jobs.filter((job) => job.calendar).map(({ start, end }) => ({ start, end }));
+}
+
+/** This day with such times beside the other work its crew typed, to show whoever plans it what is free. When they can't be read, the day as it is. */
+async function withOutside(day) {
+  if (!LIVE.includes(day.status)) return day;
+  const outside = await outsideTimes(day, day).catch((err) => { logger.warn('crewDay.outside_unread', { crewDayId: day.id, error: err.message }); return []; });
+  return outside.length ? { ...day, busy: together([...(day.busy || []), ...outside]) } : day;
 }
 
 /** One list of spans without overlaps, in order. */
@@ -142,8 +149,8 @@ function knownNow(day, jobs, was) {
 }
 
 /**
- * What the day's number should be now: { capacity, places }; `room`, how many homes fit; and `mixes`, what fits by the hours alone, whether or not its team can go.
- * `how`: { calendars: false } leaves out the calendars outside Pantopus (./calendars.js), { without: id } that one.
+ * What the day's number should be now: { capacity, places }; `room`, how many homes fit; and by the hours alone, whether or not its team can go: `mixes` and `byHours`, a number.
+ * `how`: { calendars: false } leaves out the calendars outside Pantopus (./calendars.js); { asKept: true } counts them also while they are switched off.
  */
 async function worked(day, how) {
   const [{ jobs: all, zone: other }, rows] = await Promise.all([calendarOf(day, how), store.bookingsByDay([day.id]).then((all) => (all.get(String(day.id)) || []).filter((b) => rules.COMMITTED.includes(b.status)))]);
@@ -162,13 +169,14 @@ async function worked(day, how) {
   const why = await teams().blocks(day);
   const { mixes: kept, fits } = await mixed(day, later, here);
   const { most } = was;
-  const room = why ? 0 : Math.min(wanted, most?.room ?? wanted, fits + away.length);
+  const byHours = Math.min(wanted, most?.room ?? wanted, fits + away.length);
+  const room = why ? 0 : byHours;
   const least = Math.max(1, day.commitment === 'conditional' ? day.min_homes : 1);
   const capacity = Math.max(room, rows.length, least);
   const none = capacity > Math.max(room, rows.length);
   // Nobody comes to a team that can't go, of whatever length: not somebody new, nor a home that moved away.
   const keeps = why && kept ? lengths.asTheyAre(kept, day, rows) : lengths.noMoreThan(kept, most?.mixes);
-  return { capacity, room, later, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...(most ? { most } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(inside(later)) } : {}) } };
+  return { capacity, room, byHours, wanted, later, mixes: kept, places: { known, ...(zone ? { zone } : {}), ...(most ? { most } : {}), ...withMixes(keeps), ...(capacity !== wanted || none ? { wanted, room, ...(none ? { none } : {}), ...(why ? { why } : {}), jobs: seen(inside(later)) } : {}) } };
 }
 
 // The database hands an object back with its keys in another order.
@@ -179,13 +187,13 @@ const same = (a, b) => a.capacity === b.capacity && ['known', 'jobs'].every((key
   && ['wanted', 'room', 'none', 'zone', 'why'].every((key) => (a.places[key] ?? null) === (b.places[key] ?? null)) && Boolean(a.places.known) === Boolean(b.places.known);
 
 /** This day with the number that holds now, written down where it changed. Before anybody is given a place, and at every run of the clock. */
-async function keep(given) {
+async function keep(given, how) {
   await moved.ready();
   let day = given;
   for (let left = 4; left > 0; left -= 1) {
     if (!day || day.kind !== 'offer' || !['open', 'in_progress'].includes(day.status) || !day.minutes_per_home || day.service_date < rules.todayIn(day.timezone)) return day;
     /* eslint-disable no-await-in-loop -- again only when somebody else changed the day meanwhile */
-    const next = await worked(day);
+    const next = await worked(day, how);
     if (same(next, { capacity: day.capacity, places: nowOf(day) })) return day;
     try {
       const updated = await days().update(day, { capacity: next.capacity, pilot: { ...(day.pilot || {}), places: next.places } });
@@ -228,13 +236,18 @@ async function withoutCalendars(day) {
   return { day: { ...day, capacity: free.capacity, pilot: { ...(day.pilot || {}), places: free.places } }, lost: Math.max(0, free.room - now.room) };
 }
 
-/** A calendar outside Pantopus is about to go. An open day that takes fewer homes because of it goes on with what fits now (`most`). Answers whether it was written. */
+/**
+ * A calendar outside Pantopus is about to go. An open day with a time of it inside its hours goes on with what fits by the hours now (`most`), also while another job covers the same time
+ * or the day's team can't go: once that clears, the day doesn't open wider than with the calendar. Answers whether it was written.
+ */
 async function holdWithout(given, calendarId) {
-  const day = await keep(given);
+  // Also while calendars are switched off: this is the last time that anybody can say what it took.
+  const day = await keep(given, { asKept: true });
   if (!day?.minutes_per_home || !LIVE.includes(day.status)) return false;
-  const [now, then] = await Promise.all([worked(day), worked(day, { without: calendarId })]);
-  if (then.room <= now.room && JSON.stringify(now.places.mixes ?? null, sorted) === JSON.stringify(then.places.mixes ?? null, sorted)) return false;
-  await days().update(day, { pilot: { ...(day.pilot || {}), places: { ...now.places, most: { room: now.room, ...withMixes(now.places.mixes) } } } });
+  const now = await worked(day, { asKept: true });
+  // Where everything the crew set fits beside it, it took nothing away.
+  if (!now.later.some((job) => job.calendar && job.id.startsWith(`calendar:${calendarId}:`)) || (now.byHours >= now.wanted && !now.mixes)) return false;
+  await days().update(day, { pilot: { ...(day.pilot || {}), places: { ...now.places, most: { room: now.byHours, ...withMixes(lengths.noMoreThan(now.mixes, nowOf(day).most?.mixes)) } } } });
   return true;
 }
 /** Takes out of every day what it kept of calendars outside Pantopus, ended and past ones too: of one business, or of all. Answers how many days. */
@@ -272,10 +285,12 @@ async function recount(was, day, rows) {
 async function view(day) {
   const { wanted, room, none, why, most, jobs: kept = [] } = nowOf(day);
   // No name and no reason: whose calendar went is nobody's business here.
-  const stays = most ? `This day takes no more homes than before until you set ${most.mixes ? 'another number' : 'the number again'}. Edit the day to do that.` : null;
+  const stays = most ? 'This day takes no more homes than before until you set another number. Edit the day to do that.' : null;
   if (!wanted) return stays && { wanted: day.capacity, now: day.capacity, text: stays };
   const ahead = LIVE.includes(day.status) && day.service_date >= rules.todayIn(day.timezone);
-  const jobs = [...kept.filter((job) => !isOutside.jobs(job)), ...(ahead ? seen((await jobsOf(day)).filter((job) => job.calendar)) : [])];
+  // Who is busy is only the reason: a day's page opens without it.
+  const outside = ahead ? await jobsOf(day).catch((err) => { logger.warn('crewDay.places_reason_unread', { crewDayId: day.id, error: err.message }); return []; }) : [];
+  const jobs = [...kept.filter((job) => !isOutside.jobs(job)), ...seen(outside.filter((job) => job.calendar))];
   return { wanted, now: none ? room : day.capacity,
     text: `You set ${homes(wanted)}. ${room ? `${room} ${room === 1 ? 'fits' : 'fit'} now` : 'None fits now'}.${why ? ` ${why}` : because(jobs)}${stays ? ` ${stays}` : ''} Every home that reserved keeps its visit. Nobody new gets a place that doesn't fit.` };
 }
@@ -283,4 +298,4 @@ async function view(day) {
 /** Whether a calendar's end keeps this day's number until the crew sets it again. */
 const isHeld = (day) => Boolean(nowOf(day).most);
 
-module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };
+module.exports = { RULES, isHeld, inPilot, leftOf, jobsOf, outsideTimes, withOutside, together, fitting, atOpening, mustSayMinutes, keep, holdWithout, forget, change, recount, view, withoutCalendars };
