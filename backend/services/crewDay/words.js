@@ -102,7 +102,7 @@ const ENDED_WORDS = {
   walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
   no_spot: 'Booking closed before a spot opened.',
-  card_not_fixed: 'Your card wasn\'t updated in time, so your spot was released.',
+  card_not_fixed: 'No card was held for your visit in time, so your spot was released.',
   minimum_not_met: 'Not enough homes joined in time, so the day isn\'t going ahead.',
   crew_cancelled_day: 'The crew called off this day.',
   day_cancelled: 'The crew called off this day.',
@@ -156,7 +156,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (again.asking(b)) return askingCard(b, state);
       if (lostHold(b, state)) return lostHold(b, state);
       if (b.hold_state === 'failed') return state('card_problem', 'warn', ...refusedHold(b), 'you', b.hold_fix_by, 'Update your card by');
-      if (rules.betweenCards(b)) return state('confirmed', 'info', 'We\'re checking your new card', `The earlier hold is gone. We don't know yet whether ${m(rules.basePart(b).price_cents)} is held on ${cards.label(b)}, so we're asking your bank. Nothing was charged, and your visit stays yours. We'll tell you if your card needs attention.`, null);
+      if (rules.betweenCards(b)) return state('confirmed', 'info', 'We\'re checking your new card', `The earlier hold is gone. We don't know yet whether ${m(rules.basePart(b).price_cents)} is held on ${cards.label(b)}, so we're asking your bank. Nothing was charged. We'll tell you if your card needs attention.`, null, b.hold_fix_by, 'We keep your spot until');
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
       if (lateState(b, day, crewName, state)) return lateState(b, day, crewName, state);
@@ -230,6 +230,10 @@ const askingCard = (b, state) => state('confirmed', 'info', b.hold_state === 'fa
 /** Before the work, its hold is lost: first the bank is asked whether anything of it stands, then the household confirms its card again. */
 function lostHold(b, state) {
   const sum = m(lostCents(b));
+  // Its day was decided before its bank had answered (./money.js, notCounted).
+  if (b.hold_state === 'failed' && b.proposal?.letting_go) {
+    return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, b.hold_fix_by, 'We keep your spot until');
+  }
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return lookingInto(b, state);
@@ -350,6 +354,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
+      if (rules.betweenCards(b) && !again.asking(b)) return state('waiting', 'Card is being checked', 'warn', 'We\'re asking its bank. Go on to the next home meanwhile.');
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);
@@ -360,7 +365,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (needsReply) return state('needs_reply', 'Question', 'warn', asked);
       if (pilot.unsure(day, b.service_date)) return state('reserved', 'Not sure yet', 'warn', pilot.unsureText(b.service_date));
       if (!day.confirmed_at) return state('reserved', 'Reserved', 'info');
-      return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', again.asking(b) || rules.betweenCards(b) ? null : `Card hold is placed ${rules.holdWords(day)} before.`);
+      return b.hold_state === 'placed' ? state('ready', b.gate_ready_at ? 'Gate is ready' : 'Ready', 'good', 'Card hold placed.') : state('reserved', 'Reserved', 'good', again.asking(b) ? null : `Card hold is placed ${rules.holdWords(day)} before.`);
     case 'on_the_way':
       if (rules.stopped(b)) return state('needs_reply', 'Stopped', 'warn', stoppedLine(b, canEdit));
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);

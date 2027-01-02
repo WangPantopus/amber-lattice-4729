@@ -151,6 +151,8 @@ async function addressNote(day, to = null) {
 const totalRows = (booking) => [...(booking.line_items || []).map((item) => ({ label: item.label, value: rules.formatReceipt(item.price_cents) })),
   { label: booking.tax_cents ? 'Total, including tax' : 'Total', value: rules.formatReceipt(booking.price_cents), strong: true }];
 const by = (iso, day) => rules.formatDeadline(iso, day.timezone);
+/** "by Sat, 5:00 PM", or "right away" once that time is over. */
+const before = (iso, day) => (Date.parse(iso) > Date.now() ? `by ${by(iso, day)}` : 'right away');
 const visit = (type) => `crew_day_${type}`;
 
 // ── A household, before it reserves ────────────────────────────
@@ -227,6 +229,11 @@ async function reserved(day, booking) {
     rows: totalRows(booking), button: 'Manage your visit' });
 }
 async function dayConfirmed(day, booking) {
+  // Its bank was still silent about its change of cards when the day was decided: it wasn't counted, and hears what became of its place.
+  if (rules.betweenCards(booking) || (rules.cardRefused(booking) && booking.proposal?.letting_go)) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. We keep your spot until ${by(booking.hold_fix_by, day)} and go on asking. Nothing was charged.`, button: 'See your visit' });
+    return;
+  }
   // It goes ahead, but not yet for a home whose card was refused.
   if (rules.cardRefused(booking)) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day, but the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} isn't in place yet. Update or confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''} to keep your spot. Nothing was charged.`, button: 'See your visit' });
@@ -237,7 +244,7 @@ async function dayConfirmed(day, booking) {
 async function holdFailed(day, booking) {
   if (booking.hold_failure === again.CONFIRM) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
-      body: `The earlier hold is gone, and nothing was charged. Confirm by ${by(booking.hold_fix_by, day)} that we hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} to keep your spot.` });
+      body: `The earlier hold is gone, and nothing was charged. Confirm ${before(booking.hold_fix_by, day)} that we hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} to keep your spot.` });
     return;
   }
   if (booking.hold_failure === again.LOST) {
@@ -245,7 +252,7 @@ async function holdFailed(day, booking) {
       body: `We couldn't keep the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Nothing was charged. Please confirm your card again by ${by(booking.hold_fix_by, day)} to keep your spot.` });
     return;
   }
-  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card by ${by(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
+  await household(day, booking, { type: visit('card_problem'), title: 'Your card needs attention', body: `We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card ${before(booking.hold_fix_by, day)} to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 async function reminder(day, booking) {
   const when = booking.service_date === rules.todayIn(day.timezone) ? 'today' : 'tomorrow';
@@ -524,7 +531,7 @@ async function homeLeft(day, booking, wasReserved) {
   await crew(day, { type: visit('booking_cancelled'), title: wasReserved ? 'A home cancelled' : 'A home withdrew its request', body: `${day.title}.${wasReserved ? ' Every other price stays the same.' : ''}`, booking, push: wasReserved });
 }
 async function homeNeedsCard(day, booking) {
-  await crew(day, { type: visit('home_card'), title: 'A home\'s card needs attention', body: `${day.title}: it's off the route until the household fixes it, by ${by(booking.hold_fix_by, day)}.`, booking, push: false });
+  await crew(day, { type: visit('home_card'), title: 'A home\'s card needs attention', body: `${day.title}: it's off the route until the household fixes it${Date.parse(booking.hold_fix_by) > Date.now() ? `, by ${by(booking.hold_fix_by, day)}` : ''}.`, booking, push: false });
 }
 async function homeReleasedForCard(day, booking) {
   await crew(day, { type: visit('home_released'), title: 'A spot opened', body: `${day.title}: a home's card wasn't fixed in time, so it was released.`, booking });

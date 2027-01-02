@@ -128,11 +128,14 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
     (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
-  await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b)),
+  await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).or('hold_state.eq.failed,hold_state.is.null').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b) && (b.hold_state || (rules.betweenCards(b) && !money.claimLive(b.hold_claimed_at)))),
     async (b, day) => {
-      const after = await money.checkCard(b.id); // the bank may have said yes with nobody told
-      if (after?.hold_state !== 'failed') return false;
-      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null))(after, day);
+      // Its new card can't be held yet after all, for one that there are fewer homes again: it waits for its own time like any other.
+      if (!b.hold_state && !await money.holdsNow(b, day)) { await money.patch(b.id, { hold_fix_by: null }, money.asRead(b)); return false; }
+      // The bank may have said yes with nobody told. Silent about a new card until the time its home was told, nobody can say that it is held.
+      const after = await money.checkCard(b.id).catch((err) => { if (b.hold_state) throw err; return money.readBooking(b.id); });
+      if (!after || !rules.notHeld(after) || money.claimLive(after.hold_claimed_at)) return false;
+      await endFor('card_not_fixed', (q) => (after.hold_state ? q.eq('hold_state', 'failed') : money.asRead(after)(q.is('hold_state', null))).is('started_at', null))(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
       return true;
     });

@@ -191,6 +191,7 @@ function heldLine(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
+  if (booking.hold_state === 'failed' && booking.proposal?.letting_go) return `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so your new card isn't held. We go on asking. Nothing was charged.`;
   if (booking.hold_state === 'failed') {
     const { LOST, CONFIRM } = require('./again');
     const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';

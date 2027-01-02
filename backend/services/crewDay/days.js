@@ -681,10 +681,10 @@ async function decide(day) {
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
   await require('./money').holdDay(day);
   // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
-  if (Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) {
-    const homes = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
-    if (homes.some((b) => b.status === 'booked' && (rules.betweenCards(b) || (b.proposal?.letting_go && b.proposal.new_card)))) return false;
-  }
+  // After that it isn't counted, whatever our own record says of the hold that its bank was asked to end, and its place is kept until the time it was told.
+  const changing = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && (rules.betweenCards(b) || rules.changingCard(b)));
+  if (changing.length && Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) return false;
+  for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {

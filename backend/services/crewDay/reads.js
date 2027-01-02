@@ -288,6 +288,8 @@ async function householdPage(booking, given = null, who = null) {
   // What was let go is only said once the payment company says so.
   if (again.payOf(booking) && booking.status === 'payment_failed') booking.holds_gone = await money.holdsGone(booking.id).catch(() => false); // eslint-disable-line no-param-reassign
   const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
+  // Nothing to pay with is offered while nobody knows: an app that was signed out, or on a second phone, has no note of a tap whose answer got lost.
+  if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') booking.payment_unknown = openNow === null; // eslint-disable-line no-param-reassign
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,

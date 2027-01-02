@@ -140,7 +140,7 @@ async function summary(day, rows, known = null) {
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
-    if (rules.cardRefused(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
+    if (rules.notHeld(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
     const paid = payments.get(String(b.id)) || [];
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
@@ -377,8 +377,21 @@ function fixBy(booking, day, now = new Date()) {
   return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
 }
 
-/** The same for a visit that gives up a hold that stood, for another card: never lost at once because of that, however close its day's decision is. */
-const swapped = (booking, day) => DateTime.max(DateTime.fromISO(fixBy(booking, day)), DateTime.now().plus({ hours: 1 })).toUTC().toISO();
+/**
+ * The same for a visit that gives up a hold that stood, for another card: never lost at once because of that, however close its day's decision is. That hour is given once for a visit and its date
+ * (`proposal.swap` { date, until }): a later change keeps the first one's time, and once that is over only the time by which any card is needed counts.
+ */
+function swapped(booking, day) {
+  const was = booking.proposal?.swap?.date === booking.service_date ? booking.proposal.swap.until : null;
+  if (was && Date.parse(was) > Date.now()) return was;
+  if (!was) return DateTime.max(DateTime.fromISO(fixBy(booking, day)), DateTime.now().plus({ hours: 1 })).toUTC().toISO();
+  // fixBy never answers less than an hour from now once a day goes ahead, and this visit has had its hour.
+  const last = rules.localInstant(booking.service_date, booking.window_start, day.timezone).minus({ hours: 3 });
+  const needed = DateTime.fromISO(fixBy(booking, day));
+  return (day.confirmed_at ? DateTime.min(needed, last) : needed).toUTC().toISO();
+}
+/** With the write that ends a hold for another card: the time it keeps its place, and that it has been given. */
+const swapMark = (booking, until) => ({ swap: { date: booking.service_date, until: booking.proposal?.swap?.date === booking.service_date ? booking.proposal.swap.until : until } });
 
 /** Only while this very claim stands. Whoever lets go of something takes the claim first, so a server that hung meanwhile can't write what it once asked for. */
 const own = (booking) => (q) => q.eq('hold_claimed_at', booking.hold_claimed_at);
@@ -468,7 +481,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
 }
 
 /** What of a visit's bank is still asked, for whoever writes `proposal` anew: it goes on, whatever becomes of the visit. */
-const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
+const marksOf = (booking) => Object.fromEntries(['letting_go', 'late_holds', 'new_card', 'try', 'swap'].filter((key) => booking.proposal?.[key]).map((key) => [key, booking.proposal[key]]));
 /** Another hold beside the one that `letting_go` is about, once each. */
 const besides = (booking, one) => [...(booking.proposal?.late_holds || []).filter((other) => other.invoice_id !== one.invoice_id), one];
 
@@ -692,20 +705,35 @@ async function withoutEnded(booking, ended) {
  * A visit that let a lost hold go (`letGo`) because it was cancelled or gets another date: only its bank still has to say that nothing stands or was taken.
  * { booking, gone }, or null when the visit changed meanwhile.
  */
-async function finishLost(booking) {
+async function finishLost(booking, { quiet = false } = {}) {
   // A card the home gave meanwhile is its card from now on. It is never asked by this: a new hold needs its own yes.
   const { letting_go: _mark, late_holds: _late, new_card: other, ...proposal } = booking.proposal;
   const { gone, ended, open } = await allEnded(booking);
   if (!gone) return { booking: await askAbout(await withoutEnded(booking, ended), open), gone };
   const free = await patch(booking.id, { ...(other || {}), proposal: Object.keys(proposal).length ? proposal : null }, asRead(booking));
+  // The day was decided while its bank was silent (notCounted): now there is something to confirm.
+  if (!quiet && free && other && free.hold_failure === again.CONFIRM) await notices.holdFailed(await store.getDay(free.crew_day_id), free).catch(() => {});
   return free && { booking: free, gone };
+}
+/**
+ * Its day is decided, and its bank hasn't said whether the hold that another card was to replace is gone: nobody counts on that hold any more. It is asked about as one that is lost (finishLost), the
+ * home keeps its place until the time of its change, and confirms the new card once its bank has answered. Null when the visit changed meanwhile.
+ */
+async function notCounted(booking, day) {
+  const until = swapped(booking, day);
+  const kept = await patch(booking.id, { ...FREE, hold_state: 'failed', hold_failure: again.CONFIRM, hold_fix_by: until,
+    proposal: { ...booking.proposal, letting_go: { ...booking.proposal.letting_go, lost: true }, ...swapMark(booking, until) } }, (q) => asRead(booking)(unclaimed('hold_claimed_at')(unclaimed('charge_claimed_at')(q.eq('status', 'booked')))));
+  if (!kept) return null;
+  await store.addEvent({ day, booking: kept, actorRole: 'system', kind: 'hold_failed', data: { fix_by: until, confirm: true }, visibleTo: 'both' });
+  await notices.homeNeedsCard(day, kept).catch(() => {});
+  return kept;
 }
 /**
  * Lets a visit's hold go and waits for the bank to say so: { booking, gone }, or null when the visit changed meanwhile. Until it is gone the hold stays on record
  * with `proposal.letting_go`, so that nobody asks for a second one; the clock asks again (./askDate.js, finishMoves). `card`: the one that takes its place. It waits in
  * `proposal.new_card` and is the visit's own once the first hold is gone.
  */
-async function letGoForSure(given, { card = null, lost = false, all = false } = {}) {
+async function letGoForSure(given, { card = null, lost = false, all = false, quiet = false } = {}) {
   let booking = given;
   // A server from before `late_holds` finished the mark and left what stood beside it: that is the mark now.
   if (!booking.proposal?.letting_go && booking.proposal?.late_holds?.length) {
@@ -715,7 +743,7 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
     if (!booking) return null;
   }
   // Its hold is off the visit already, and only the mark is left: also one that wasn't lost, or no card would ever be asked again.
-  if (booking.hold_state !== 'placed' && booking.proposal?.letting_go) return finishLost(booking);
+  if (booking.hold_state !== 'placed' && booking.proposal?.letting_go) return finishLost(booking, { quiet });
   // The mark is about an earlier hold, and the one that stands is another: only the mark is finished, whatever became of the visit, and this hold isn't touched.
   if (booking.proposal?.letting_go && booking.proposal.letting_go.invoice_id !== booking.invoice_id) {
     const rest = await finishLost(booking);
@@ -737,8 +765,10 @@ async function letGoForSure(given, { card = null, lost = false, all = false } = 
   const day = confirms || card ? await store.getDay(now.crew_day_id) : null;
   // Its new card is asked at once, and until that one holds the visit says since when it has to (rules.betweenCards).
   const between = !confirms && card && await holdsNow(now, day) ? swapped(now, day) : null;
+  const until = between || (confirms && other ? swapped(now, day) : null);
+  if (until) Object.assign(proposal, swapMark(now, until));
   // One that was let go leaves its place to the next. One that was lost leads to its household, which confirms its card again.
-  const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: other ? swapped(now, day) : fixBy(now, day),
+  const then = confirms ? { hold_state: 'failed', hold_failure: other ? again.CONFIRM : again.LOST, hold_fix_by: until || fixBy(now, day),
     ...(also.length ? { extra: { ...now.extra, holds: rules.extraHolds(now).filter((hold) => !also.includes(hold.invoice_id)) } } : {}) } : { hold_state: null, hold_failure: null, hold_fix_by: between };
   const free = await patch(now.id, { ...(other || {}), invoice_id: null, hold_expires_at: null, ...then, proposal: Object.keys(proposal).length ? proposal : null }, (q) => asRead(now)(invoice ? q.eq('invoice_id', invoice) : q.is('invoice_id', null)));
   if (free && confirms) {
@@ -965,7 +995,7 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   if (!booking) throw busyNow();
   // An earlier hold was lost, and its bank hasn't said that nothing stands or was taken: it is asked once more, and before that no other card is.
   if (booking.proposal?.letting_go?.lost || booking.proposal?.late_holds) {
-    const free = await letGoForSure(booking);
+    const free = await letGoForSure(booking, { quiet: true });
     if (!free?.gone) throw asksBank(free?.booking || booking);
     ({ booking } = free);
   }
@@ -1491,7 +1521,7 @@ const RUN_MS = 150 * 1000;
 // Letting go comes after the new holds, in the time that is left.
 const STRAYS_MS = 30 * 1000;
 // What went wrong here for something other than the card, until it goes well.
-const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set() };
+const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
@@ -1702,7 +1732,8 @@ async function openPayment(booking) {
     // Taken, or asked by a server that stopped before it wrote the payment down.
     if (bills.some((one) => (one.status === 'paid' ? payments.find((p) => p.id === one.payment_id)?.payment_status !== 'refunded_full' : one.status !== 'void' && !payments.some((p) => p.id === one.payment_id)))) return null;
     let found = 'none';
-    for (const payment of payments.filter((one) => !['canceled', 'refunded_full'].includes(one.payment_status))) {
+    // Refused before the bank had anything to name: nothing of it stands (as in endedAtBank).
+    for (const payment of payments.filter((one) => !['canceled', 'refunded_full'].includes(one.payment_status) && !(one.payment_status === 'authorization_failed' && !one.stripe_payment_intent_id))) {
       // Declined on the bank's own page it can still be approved there: that is for the bank to say as well.
       if (!['authorize_pending', 'authorization_failed'].includes(payment.payment_status) || !payment.stripe_payment_intent_id) return null;
       const said = (await stripeService().retrievePaymentIntent(payment.stripe_payment_intent_id))?.status; // eslint-disable-line no-await-in-loop -- one, as a rule
@@ -1816,14 +1847,13 @@ async function releaseUnfinished(before) {
 async function runCharges({ now = new Date() } = {}) {
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, ${MEANT.join(', ')}`).eq('status', 'done')
     .or('problem_status.is.null,problem_status.neq.open').or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`), 'charges_due');
-  // One that keeps failing for something other than its card waits longer between tries; Pantopus was told.
-  // And a household's yes, or an earlier payment, that its bank hasn't answered: nobody can pay before it has, so these are asked about again sooner.
+  // And a household's yes, or an earlier payment, that its bank hasn't answered.
   rows.push(...(await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(`id, charge_due_at, updated_at, ${MEANT.join(', ')}`).eq('status', 'payment_failed')
-    .or('problem_status.is.null,problem_status.neq.open').or('proposal->pay->approved->>at.not.is.null,proposal->pay->first->>at.not.is.null').lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'yes_unfinished'))
-    .map((b) => ({ ...b, unanswered: true })));
+    .or('problem_status.is.null,problem_status.neq.open').or('proposal->pay->approved->>at.not.is.null,proposal->pay->first->>at.not.is.null').lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'yes_unfinished')));
   // Those whose bank account is paying wait for the bank, not for a card.
   const debits = await require('./debits').ofMany(rows.map((b) => b.id));
-  const due = rows.filter((b) => !require('./debits').busy(debits.get(String(b.id)))).filter((b) => !(b.charge_attempts > QUIET_TRIES && now - Date.parse(b.updated_at) < (b.unanswered ? 30 : 6 * 60) * 60 * 1000))
+  // One that keeps failing for something other than its card waits half an hour between tries; Pantopus was told. Nobody can pay before its bank has answered (./again.js, checking), so never longer.
+  const due = rows.filter((b) => !require('./debits').busy(debits.get(String(b.id)))).filter((b) => !(b.charge_attempts > QUIET_TRIES && now - Date.parse(b.updated_at) < 30 * 60 * 1000))
     .sort(by((b) => Number(b.charge_attempts > 0), (b) => Date.parse(b.charge_due_at) || 0));
   const result = { due: rows.length, paid: 0, failed: 0, asked: 0, waiting: 0, left: 0 };
   // Each is claimed by the tries it had when it was read: whoever comes second, in this run or on another server, finds that changed and asks no card.
@@ -1833,12 +1863,16 @@ async function runCharges({ now = new Date() } = {}) {
     else if (again.waits(after || {})) result.asked += 1;
     else if (after?.status === 'payment_failed') result.failed += 1;
   }, { ms: RUN_MS, later: later.charges });
+  // Approved with its bank, and nobody told us: the home's page offers nothing to pay with until that is known (openPayment), so it is looked at here. A hold lasts seven days.
+  const approvals = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, updated_at').eq('status', 'payment_failed').eq('charge_failure', 'authentication_required').not('invoice_id', 'is', null)
+    .or('problem_status.is.null,problem_status.neq.open').gte('updated_at', new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()), 'approvals_unheard');
+  await clock.through('approvals', approvals, (one) => checkCard(one.id), { ms: RUN_MS, later: later.approvals });
   result.waiting = Math.max(0, result.due - result.paid - result.failed - result.asked);
   return result;
 }
 
 module.exports = {
-  openPayment, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  openPayment, notCounted, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.

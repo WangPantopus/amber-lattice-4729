@@ -10,10 +10,10 @@ const rules = require('./rules');
 const store = require('./store');
 const { count } = require('./words');
 
-/** The homes a crew can count on, and those whose card was refused: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
+/** The homes a crew can count on, and those whose card was refused or is being changed: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. */
 function sureHomes(day, rows, { noCount = false } = {}) {
   const homes = rows.filter((b) => !rules.asking(b) && rules.sure(b)).length;
-  const refused = rows.filter(rules.cardRefused);
+  const refused = rows.filter(rules.notHeld);
   const times = [...new Set(refused.map((b) => b.hold_fix_by).filter(Boolean))].sort();
   // Each has its own time once a day goes ahead; before that there is one for everybody.
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
