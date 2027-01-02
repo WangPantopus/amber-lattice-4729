@@ -1083,7 +1083,7 @@ const updateGigSchema = Joi.object({
         notes: Joi.string().allow('', null).optional(),
         budgetCap: Joi.string().allow('', null).optional(),
         preferredStore: Joi.string().allow('', null).optional(),
-      }).unknown(true)
+      })
     )
     .max(50),
   schedule_type: Joi.string().valid('asap', 'today', 'scheduled', 'flexible'),

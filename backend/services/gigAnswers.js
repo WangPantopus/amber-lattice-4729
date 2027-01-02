@@ -53,12 +53,13 @@ function shift(start, end, timeZone) {
   if (start) return `From ${at(start, zone, whole)}`;
   return end ? `Until ${at(end, zone, whole)}` : null;
 }
+/** One thing to buy or carry. Without a name it says what else is known of it; null only when that is nothing. */
 function item(one) {
-  const name = words(one?.name);
-  if (!name) return null;
+  const name = words(one.name);
   const cap = words(String(one.budgetCap ?? ''));
   const store = words(one.preferredStore);
   const more = [words(one.notes), cap && `up to $${cap.replace('$', '')}`, store && `from ${store}`].filter(Boolean).join(', ');
+  if (!name) return more ? more[0].toUpperCase() + more.slice(1) : null;
   return more ? `${name} (${more})` : name;
 }
 const lines = (values) => values.filter(Boolean).join('\n') || null;
@@ -88,7 +89,7 @@ function answersOf(gig) {
     ['access', 'How to get in', lines([words(move.accessInstructions), words(gig.access_notes)]), true],
     ['pickup', 'Pick up at', words(gig.pickup_address), true],
     ['pickup_notes', 'At the pickup', words(gig.pickup_notes), true],
-    ['items', 'Items', lines((Array.isArray(gig.items) ? gig.items : []).map(item))],
+    ['items', 'Items', lines((normalizeGigItems(gig.items) || []).map(item))],
     ['dropoff', 'Drop off at', words(gig.dropoff_address), true],
     ['dropoff_notes', 'At the drop-off', words(gig.dropoff_notes), true],
     ['proof', 'A photo when it’s done', needed(gig.delivery_proof_required)],
@@ -131,18 +132,18 @@ const openAnswers = (gig) => answersOf(gig).filter((one) => !one.helper_only && 
 
 // `Gig.items` is jsonb. Older writers stored it as a JSON string ('[]' or '[{…}]'), which clients
 // reading an array can't decode. Serve the array: a string that holds one is parsed, and any other
-// value is served as no items. A missing or null value is left as it is.
+// value is served as no items. A missing or null value is left as it is. Of each item only what its form asks: an edit used to
+// keep any other field too.
+const ITEM = ['name', 'notes', 'budgetCap', 'preferredStore'];
 function normalizeGigItems(items) {
-  if (items == null || Array.isArray(items)) return items;
+  if (items == null) return items;
+  let rows = items;
   if (typeof items === 'string') {
-    try {
-      const parsed = JSON.parse(items);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    try { rows = JSON.parse(items); } catch { return []; }
   }
-  return [];
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((one) => one && typeof one === 'object' && !Array.isArray(one))
+    .map((one) => Object.fromEntries(ITEM.filter((key) => one[key] !== undefined).map((key) => [key, one[key]])));
 }
 
 module.exports = { hidePrivateAnswers, listFor, openAnswers, normalizeGigItems };
