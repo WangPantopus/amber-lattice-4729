@@ -1380,7 +1380,8 @@ GitHub environments; never in Git or chat.
    an endpoint for connected accounts. Without it a member pays and gets no membership, and nothing catches up later.
    Developers → Webhooks, in live mode: add a second endpoint with the same address,
    `https://api.pantopus.com/api/webhooks/stripe`, with **Events from: Connected accounts**, the payload format
-   **Snapshot**, the same API version as the first, and exactly these events (`CONNECTED_ACCOUNT_EVENTS` in `backend/stripe/stripeWebhooks.js`):
+   **Snapshot**, the same API version as the first, and exactly these events (`CONNECTED_ACCOUNT_EVENTS` in
+   `backend/stripe/stripeWebhooks.js`):
    ```text
    account.application.authorized account.application.deauthorized account.updated capability.updated
    charge.dispute.created charge.refunded checkout.session.completed customer.subscription.created
@@ -1390,12 +1391,14 @@ GitHub environments; never in Git or chat.
    It has a signing secret of its own: put it in `STRIPE_CONNECT_WEBHOOK_SECRET` in step 4, next to the first one. Put it
    there before the first membership is sold: an event that came earlier was refused, and Stripe sends it again by itself
    for three days only (by hand, "Resend", for 15). From then on the bank payouts of everybody with a Stripe account
-   here reach the server too, so they show in their payout history. Any other event of a connected account is answered and left alone, and so is a test event, which Stripe also
-   sends to a live endpoint of this kind. Staging needs the same second endpoint in test mode to try a membership there.
+   here reach the server too, so they show in their payout history. Any other event of a connected account is answered
+   and left alone, and so is a test event, which Stripe also sends to a live endpoint of this kind. Staging needs the
+   same second endpoint in test mode to try a membership there.
 4. **Server keys.** In `~/pantopus/.env.prod` on the server: `STRIPE_SECRET_KEY` (the live `sk_live_…`),
    `STRIPE_PUBLISHABLE_KEY` (`pk_live_…`), `STRIPE_WEBHOOK_SECRET` (step 3's `whsec_…`) and, once step 3b is done,
    `STRIPE_CONNECT_WEBHOOK_SECRET` (step 3b's). Keep the test values somewhere outside Git for a rollback. Then re-run
-   the latest production deployment (or restart the API and worker containers) so they read the new values. Staging keeps its test keys; it refuses live ones.
+   the latest production deployment (or restart the API and worker containers) so they read the new values. Staging
+   keeps its test keys; it refuses live ones.
 5. **Web key.** Vercel production: `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` must be this account's `pk_live_…`. On
    October 10 it already held a `pk_live_` key while the server used test keys, so card entry on the web fails until
    both match. Confirm it is this account's live key, then redeploy the web, since the key is built in.
