@@ -293,7 +293,7 @@ async function act(bookingId, operatorId, body) {
   }
   const total = booking.price_cents - amount;
   if (total < 50) throw invalid('A card can\'t be charged less than $0.50. Take a little less off, or cancel the whole charge.', 'amount_cents');
-  const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { money_off: decision, price_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), charge_due_at: nowIso(),
+  const lowered = await settle(booking, day, operatorId, 'partial_refund', note, { money_off: decision, price_cents: total, tax_cents: rules.taxInside(total, require('./taxAdded').rateOf(day, booking)), charge_due_at: nowIso(),
     // Nobody in the household said yes to this charge: it is asked, unless the hold they approved can be taken for less.
     pay: again.mark(booking, total, { by: 'support' }),
     line_items: [...booking.line_items, { kind: 'credit', id: crypto.randomUUID(), label: 'Taken off by Pantopus support', price_cents: -amount }] });

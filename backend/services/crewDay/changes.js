@@ -129,6 +129,12 @@ async function proposeDates(dayId, userId, body = {}) {
   if (bound && !alone) throw new CrewDayError(409, 'PILOT_HOURS', `${day.pilot.no_limits ? 'Rain' : 'In the pilot, rain'} ${rain ? `moves a day to its rain date alone, ${rules.formatDay(rain.date)}.` : 'moves a day only to a rain date it had from the start, and this one has none. You can offer each home another day, or cancel. Nobody pays.'}`);
   const asked = alone ? { ...body, dates: [{ window_start: rain.window_start, window_end: rain.window_end, ...body.dates[0] }] } : body;
   const dates = parseDates(day, asked, 1);
+  // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
+  // may move again: its homes go with it from wherever the last rain put them.
+  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b, day));
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
+  // Before the rain date takes its place in the pilot's week.
+  if (homes.some(require('./workTax').staysOnDate)) throw require('./workTax').cantMove('day');
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
     await require('./insured').mustToMove(day, dates[0].date);
@@ -140,10 +146,6 @@ async function proposeDates(dayId, userId, body = {}) {
   await require('./oneRoute').mustBeFree(day, day.assigned_user_ids, { dates });
   await require('./calendars').mustRead(day, { checked: body.calendar_checked, userId });
   await require('./calendars').mustBeFree(day, { dates });
-  // A home that has another date by its own wish isn't in this rain, nor in the pilot one that took the rain date. A day from before
-  // may move again: its homes go with it from wherever the last rain put them.
-  const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b, day));
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No reserved home is waiting for this visit.');
   // One date for all of them: homes of this day that moved there before may have taken the time. With more dates each home reads which are left.
   if (dates.length === 1 && !await lengths.haveRoom(day, homes, dates[0])) throw new CrewDayError(409, 'TIME_TAKEN', `These homes don't all fit on ${rules.formatDay(dates[0].date)}, beside the ones that moved there before. Offer each home another day.`, { field: 'dates.0.date' });
@@ -159,6 +161,7 @@ async function proposeDates(dayId, userId, body = {}) {
 async function proposeForHome(bookingId, userId, body = {}) {
   const { booking, day } = await bookings().crewBooking(bookingId, userId);
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) || booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', "This home's visit can't be moved now.");
+  if (require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('crew');
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
@@ -198,6 +201,7 @@ async function answerDate(bookingId, who, body = {}) {
   }
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
+  if (require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('household');
   pilot.mustFit(day, pick, { field: 'choice' });
   if (proposal.reason !== 'rain') await require('./pilotWeek').mayMoveTo(day, booking, pick.date, 'choice', { offered: !proposal.dates.some((d) => pilot.isFirstWeekday(d.date)) });
   if (!await require('./moved').hasPlace(day, booking, pick.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
@@ -231,6 +235,8 @@ function notCounted(home) {
   // Its bank has taken the money: the page says that itself (again.tookText).
   if (require('./again').bankTook(home)) return null;
   if (rules.holdLost(home)) return 'We couldn\'t confirm your card in time. Your bank may still show a hold, but it will never be charged.';
+  if (require('./taxAdded').hasNoTotal(home)) return 'We couldn\'t confirm your new total in time. Nothing was charged.';
+  if (rules.cardRefused(home) && home.hold_failure === require('./again').TOTAL) return 'You hadn\'t agreed to your new total by then. Nothing was charged.';
   return home.status === 'booked' && home.hold_state === 'failed' && home.hold_failure === require('./again').LOST && !home.proposal?.letting_go ? 'We couldn\'t confirm your card in time. Nothing was charged.' : null;
 }
 /** Every home that hasn't been worked on ends free; one whose work began or is done stays as it is. */

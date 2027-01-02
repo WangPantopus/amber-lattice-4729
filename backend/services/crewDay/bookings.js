@@ -25,6 +25,7 @@ const store = require('./store');
 const guests = require('./guests');
 const lengths = require('./lengths');
 const packages = require('./packages');
+const taxAdded = require('./taxAdded');
 const cards = require('./cards');
 const again = require('./again');
 const money = require('./money');
@@ -151,6 +152,9 @@ function priceFor(day, optionId, addOnIds = []) {
   const unique = [...new Set(addOnIds.map(String))];
   const addOns = unique.map((id) => (day.add_ons || []).find((a) => a.id === id));
   if (addOns.some((a) => !a)) throw invalid('Pick extras from the list.', 'add_on_ids');
+  const added = taxAdded.isAdded(option);
+  // Before tax: no home has its total yet, and what stands here is the day's estimate.
+  if (added) return { option_id: option.id, add_on_ids: [], line_items: [taxAdded.lineOf(option)], needs_look: false, added, pretax_cents: option.pretax_cents, price_cents: option.price_cents, tax_cents: (option.price_cents ?? option.pretax_cents) - option.pretax_cents };
   const items = [option, ...addOns].map((o, i) => ({ kind: i ? 'add_on' : 'option', id: o.id, label: o.label, price_cents: o.needs_look ? null : o.price_cents }));
   const needsLook = items.some((item) => item.price_cents === null);
   const total = needsLook ? null : items.reduce((sum, item) => sum + item.price_cents, 0);
@@ -186,6 +190,7 @@ async function quote(code, body = {}, user = null) {
     tax_cents: price.tax_cents,
     needs_look: price.needs_look,
     line_items: price.line_items,
+    ...(price.added ? { price_convention: taxAdded.KIND, pretax_cents: price.pretax_cents, estimate: true } : {}),
     ...(fit ? { fit } : {}),
     message: reaches ? (price.needs_look ? `The crew sets this price itself, within ${day.reply_hours} hours. No card needed to ask.` : null) : outOfArea(day, line),
   };
@@ -274,9 +279,15 @@ async function placeFor(given, booking, { spotOpened = false, hasPlace = false }
     return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: packages.keep(booking, price.line_items), quote_expires_at: null, quote_scope: null,
       reply_due_at: answerBy(day, day.reply_hours), reply_late_at: null };
   }
+  const until = walking ? walkUp().priceUntil(day) : answerBy(day, spotOpened ? WAITLIST_ANSWER_HOURS : 24 * rules.HORIZON_DAYS);
+  // Its own total is looked up as soon as it is saved (withTotal): no crew is asked, and nobody waits for one.
+  if (price.added) return { status: 'price_pending', price_cents: null, tax_cents: 0, line_items: price.line_items, reply_due_at: null, reply_late_at: null, quote_scope: null, quote_expires_at: until };
   return { status: 'price_offered', price_cents: price.price_cents, tax_cents: price.tax_cents, line_items: packages.keep(booking, price.line_items), reply_due_at: null,
-    quote_scope: null, quote_no: (booking.quote_no || 0) + 1, quote_expires_at: walking ? walkUp().priceUntil(day) : answerBy(day, spotOpened ? WAITLIST_ANSWER_HOURS : 24 * rules.HORIZON_DAYS) };
+    quote_scope: null, quote_no: (booking.quote_no || 0) + 1, quote_expires_at: until };
 }
+
+/** A home just saved, with its exact total where its price is before tax (./taxAdded.js). Any other as it is. */
+const withTotal = (day, booking) => (taxAdded.waits(booking) ? taxAdded.price(day, booking) : booking);
 
 /** After a home moved to its next place: what is kept on its timeline, and who hears. */
 async function afterPlaced(day, booking, { actorUserId = null, spotOpened = false } = {}) {
@@ -284,7 +295,7 @@ async function afterPlaced(day, booking, { actorUserId = null, spotOpened = fals
   if (booking.status === 'waitlisted') {
     await event('waitlisted');
     await notices.waitlisted(day, booking).catch(() => {});
-  } else if (booking.status === 'price_pending') {
+  } else if (booking.status === 'price_pending' && !taxAdded.waits(booking)) {
     await event('quote_requested', { note: booking.request_note });
     await notices.requested(day, booking, { spotOpened }).catch(() => {});
     await notices.quoteNeeded(day, booking).catch(() => {});
@@ -406,6 +417,7 @@ async function settle(day, booking, { message = null } = {}) {
     if (['HOME_TAKEN', 'ALREADY_BOOKED', 'NO_TIME_TODAY', 'NEEDS_LOOK', 'BOOKING_CLOSED'].includes(err.code)) await supabaseAdmin.from('CrewDayBooking').delete().eq('id', booking.id).eq('status', 'unverified');
     throw err;
   }
+  placed = await withTotal(day, placed);
   await afterPlaced(day, placed, { actorUserId: placed.household_user_id });
   if (message) await notices.crewMessage(day, placed, message).catch(() => {});
   if (placed.status === 'question') await notices.linkForGuest(day, placed).catch(() => {});
@@ -488,8 +500,36 @@ async function applyDetails(day, booking, who, details, turns = 4) {
     return { again: now };
   });
   if (placed.again) return applyDetails(day, placed.again, who, details, turns - 1);
-  await afterPlaced(day, placed, { actorUserId: who.userId || null });
-  return placed;
+  const priced = await withTotal(day, placed);
+  await afterPlaced(day, priced, { actorUserId: who.userId || null });
+  return priced;
+}
+
+/** POST /visits/:id/price-again: looks up the sales tax of a visit that waits for its total once more. */
+async function priceAgain(bookingId, who) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  if (!taxAdded.mayAsk(booking)) return booking;
+  const priced = await taxAdded.price(day, booking);
+  if (priced.status === 'price_offered') await afterPlaced(day, priced, { actorUserId: who.userId || null });
+  return priced;
+}
+
+/** POST /visits/:id/use-address { version }: the home says that its address is the one the lookup wrote, as its page showed it (`price_state.version`). Then its total is looked up. */
+async function useAddress(bookingId, who, body = {}) {
+  const { booking, day } = await householdBooking(bookingId, who);
+  if (typeof body.version !== 'string' || !body.version) throw invalid('Refresh and look at the address again.', 'version');
+  // The same tap twice: it has that address, once.
+  if (taxAdded.itemOf(booking) && body.version === require('./guests').placeMark(booking)) return priceAgain(bookingId, who);
+  const gone = () => new CrewDayError(409, 'CHANGED', 'This address just changed. Refresh and look at it again.');
+  if (!taxAdded.waits(booking)) throw gone();
+  mustBeTaking(day);
+  const seen = await taxAdded.look(day, booking);
+  if (!seen?.fields || seen.version !== body.version) throw gone();
+  const { tax_state: _state, ...item } = taxAdded.itemOf(booking);
+  const placed = await transition(booking, ['price_pending'], { ...seen.fields, line_items: [item] }, (q) => q.eq('updated_at', booking.updated_at));
+  const priced = await taxAdded.price(day, placed);
+  if (priced.status === 'price_offered') await afterPlaced(day, priced, { actorUserId: who.userId || null });
+  return priced;
 }
 
 /** POST /bookings/:id/details: what a home needs, added to a question or corrected before it reserves. Priced again. */
@@ -558,6 +598,7 @@ async function sendQuote(bookingId, userId, body = {}) {
   const minutes = lengths.minutesFor(body.minutes, day, booking);
   const scope = text(body.scope, 500);
   if (!scope) throw invalid('Say what the price includes.', 'scope');
+  if (taxAdded.itemOf(booking)) throw new CrewDayError(409, 'NOT_EDITABLE', 'This home\'s price is on your list, before tax. A private price isn\'t possible with it yet.');
   await lengths.mustFitNow(day, booking, minutes);
   const asked = (booking.line_items || []).filter((item) => item.kind !== 'quote' || item.asked);
   // Its price is for what was read. A word between the two meanwhile, or whether the address is shared, stays; another kind of work is priced anew.
@@ -598,9 +639,11 @@ async function declineHome(bookingId, userId, body = {}) {
  */
 async function reserve(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
+  taxAdded.mustNameIt(day, booking, body);
   if (['price_offered', 'booked'].includes(booking.status)) packages.checkRevision(booking, day, body);
   // The same tap twice: it is reserved, once.
   if (booking.status === 'booked' && booking.quote_no === Number(body.quote_no)) return { booking, approve: null };
+  if (taxAdded.waits(booking)) throw taxAdded.notKnown(taxAdded.itemOf(booking).tax_state?.code);
   if (booking.status !== 'price_offered') {
     throw new CrewDayError(409, 'NO_PRICE_OFFER', booking.status === 'price_pending' ? 'The crew is still working out your price.' : 'There is no price to accept.');
   }
@@ -663,7 +706,10 @@ async function place(given, day, { card: savedCard, body = {}, who, walking = fa
   const mark = await paidRoutes.take({ kind: 'home', visit: checked, cents: booking.price_cents, about: { day, booking }, same: (now) => sameOffer(now, booking) });
   try {
     // Read again: whoever was on duty may have withdrawn since this page was opened.
-    pilot.mustTake('household', await store.getDay(day.id), booking);
+    const now = await store.getDay(day.id);
+    pilot.mustTake('household', now, booking);
+    // And the crew may have saved another list.
+    packages.mustBeListed(booking, now);
   } catch (err) {
     await letGo(mark);
     if (err.gate) require('./checks').refused({ day, booking, gate: err.gate });
@@ -826,7 +872,7 @@ async function offerSpots(dayId) {
       continue;
     }
     try {
-      const placed = await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true }));
+      const placed = await withTotal(day, await transition(next, ['waitlisted'], await placeFor(day, next, { spotOpened: true })));
       offered += placed.status === 'waitlisted' ? 0 : 1;
       if (placed.status === 'waitlisted') passed.add(next.id);
       else {
@@ -892,6 +938,7 @@ async function useCard(bookingId, who, body = {}) {
     throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: first ? { ...booking, first_told: true } : booking });
   }
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
+  if (require('./taxAdded').hasNoTotal(booking)) throw Object.assign(require('./taxAdded').noTotalYet(), { now: booking });
   const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
   if (seenBefore) return statusOnly();
   // The home's yes to this sum on this card, as the visit is right now, and on record before its bank is asked.
@@ -927,6 +974,6 @@ async function dismiss(dayId, userId) {
 
 module.exports = {
   readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
-  requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
+  requestPhotos, priceAgain, useAddress, afterPlaced, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

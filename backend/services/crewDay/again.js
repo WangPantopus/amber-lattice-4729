@@ -21,6 +21,10 @@ const { CrewDayError, ENDED } = rules;
 const LOST = 'hold_lost';
 // The home gave another card, and its bank took its time to end the earlier hold: the home confirms the new card before it is asked.
 const CONFIRM = 'card_confirm';
+// Its sales tax is another one since it reserved. Its home agrees to the new total, and until then no card is asked (./money.js, newTotal).
+const TOTAL = 'total_changed';
+// The same, and there is no room for the higher total: it can't be offered yet, and its home can give no card.
+const ROOM = 'total_no_room';
 /** It is Pantopus that has to look at it: its bank has taken the money, or hasn't answered for a while and staff were told. */
 const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at || one.taken_cents);
 /** The record alone says that a payment of this visit may still be under way: a claim, a yes or an earlier payment that waits for its bank, a hold being let go, or a tap whose end nobody has written down. */
@@ -346,4 +350,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { LEAST, LOOK, dueNow, dueFor, goesBack, backFirst, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { LEAST, LOOK, dueNow, dueFor, goesBack, backFirst, owesBack, yesTo, OFFER_WAITS, RIGHT_WAITS, answered, silent, SILENT_CASE, SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, TOTAL, ROOM, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

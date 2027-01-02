@@ -86,7 +86,7 @@ const explainDay = named('explain_day', async (userId, id) => {
     state: { key: open ? page.standing.key : page.availability === 'open' ? 'closed' : page.availability, label: open || page.availability === 'open' ? page.standing.label : page.card.title },
     why: page.availability === 'open' ? page.standing.text : page.card.body || null,
     until: open ? until(page.confirmed ? page.booking_closes_at : page.decide_by || page.booking_closes_at, page.book_by_line) : null,
-    prices: page.price_options.map((o) => ({ label: typed(o.label), total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : `${m(o.price_cents)} with the street`,
+    prices: page.price_options.map((o) => ({ label: typed(o.label), total_cents: o.needs_look ? null : o.price_cents, text: o.needs_look ? 'The crew sets this price itself.' : o.price_convention ? `About ${m(o.price_cents)} with tax` : `${m(o.price_cents)} with the street`,
       compare: o.compare ? { together_cents: o.compare.together_cents, by_itself_cents: o.compare.by_itself_cents, certain: o.compare.certain, text: o.compare.text } : null, by_itself: itself(o.by_itself) })),
     tax_included: page.tax_included, included: allTyped(page.included), excluded: allTyped(page.excluded), rain_date_text: page.rain_date?.date_text || null, by_itself: itself(page.by_itself),
     by_hand: [...live.map(visitWay), { label: 'Open this Crew Day', path: crew ? crewPath(day) : `/crew-day/${day.share_code}` }],
@@ -123,7 +123,7 @@ const compareOffers = named('compare_offers', async (userId, id) => {
     kind: 'crew_day_offers', id: request.id, service: request.service_label || rules.SERVICES[request.service]?.label || null, state: { key: request.status },
     offers: offers.map((o) => ({
       id: o.id, crew: typed(o.crew?.name), rating: o.crew?.rating || null, state: o.status, date: o.service_date, date_text: o.date_text, window_text: o.window_text, goes_text: o.needs_text, for_my_home: Boolean(o.fits_my_home),
-      prices: o.price_options.map((p) => ({ label: typed(p.label), total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : m(p.price_cents) })),
+      prices: o.price_options.map((p) => ({ label: typed(p.label), total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : p.price_convention ? `About ${m(p.price_cents)} with tax` : m(p.price_cents) })),
       tax_included: o.tax_included, included: allTyped(o.included), excluded: allTyped(o.excluded), rain_date_text: o.rain_date?.date_text || null, until: o.status === 'pending' ? until(o.expires_at, o.expires_text) : null, why: o.choose_text || null,
     })),
     beside: sideBySide(beside),

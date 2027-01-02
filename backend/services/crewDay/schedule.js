@@ -97,7 +97,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   });
   // The morning a trip is decided: a home whose card still can't is reminded, once and alone.
   const undecided = new Map(forming.filter((day) => Date.parse(day.decide_by) > now.getTime() + 30 * 60 * 1000 && isMorningOf(day, now)).map((day) => [String(day.id), day]));
-  const unrepaired = undecided.size ? (await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards')).filter((b) => !rules.waitsForBank(b)) : [];
+  const unrepaired = undecided.size ? (await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards')).filter((b) => !rules.waitsForBank(b) && !require('./taxAdded').hasNoTotal(b)) : [];
   await step('cards_reminded', unrepaired, async (b) => {
     const { data: events, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('booking_id', b.id).in('kind', ['hold_failed', 'card_reminded']).order('created_at', { ascending: false });
     if (error) throw store.unavailable('card_events', error);
@@ -123,12 +123,28 @@ async function runDeadlines({ now = new Date() } = {}) {
     await notices.replyLate(day, late).catch(() => {});
     return true;
   });
+  // Prices before tax whose sales tax nobody could look up (./taxAdded.js): asked again every five minutes where the lookup didn't answer, once a day where its date has no rate yet, and over when their time is. Whatever else is missing is asked when its home taps.
+  const untaxed = (q) => q.eq('status', 'price_pending').eq('line_items->0->>price_convention', 'tax_added');
+  await step('totals_again', await read(untaxed(homes()).gt('quote_expires_at', at).lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString())
+    .or(`line_items->0->tax_state.is.null,line_items->0->tax_state->>code.in.(UNAVAILABLE,CHANGED),and(line_items->0->tax_state->>code.eq.DATE_NOT_COVERED,line_items->0->tax_state->>at.lte.${new Date(now.getTime() - 24 * HOUR).toISOString()})`), 'totals_again'), async (b, day) => {
+    const mine = {};
+    const priced = await require('./taxAdded').price(day, b, mine);
+    // Its home tapped this very moment, and that tap told it.
+    if (!mine.offered) return false;
+    await store.addEvent({ day, booking: priced, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: priced.quote_no, total_cents: priced.price_cents, tax_cents: priced.tax_cents, items: require('./lengths').forHome(priced.line_items), scope: null, expires_at: priced.quote_expires_at, listed: true } });
+    await notices.priceReady(day, priced, { own: true }).catch(() => {});
+    return true;
+  });
+  await step('totals_over', await read(untaxed(homes()).lte('quote_expires_at', at), 'totals_over'), endFor('total_not_known', (q) => q.eq('status', 'price_pending').lte('quote_expires_at', at)));
   await step('quotes_expired', await read(homes().eq('status', 'price_offered').lte('quote_expires_at', at), 'expired_quotes'), endFor('quote_expired', (q) => q.eq('status', 'price_offered').lte('quote_expires_at', at)));
   // Another day that a home asked for: nobody answered in time, and the visit stands.
   await step('date_asks_ended', (await read(homes().eq('status', 'booked').in('proposal->date_ask->>state', ['open', 'offered']), 'date_asks')).filter((b) => Date.parse(b.proposal.date_ask.due_at) <= now.getTime()), (b, day) => require('./askDate').endUnanswered(b, day));
   await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
     (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
+  // A higher total that had no room (money.newTotal): asked again once an hour, quietly.
+  await step('totals_without_room', await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', require('./again').ROOM).is('started_at', null).is('hold_claimed_at', null).gt('hold_fix_by', at)
+    .lte('line_items->0->again->>room_at', new Date(now.getTime() - HOUR).toISOString()), 'without_room'), (b, day) => money.roomAgain(b, day));
   await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b) && !rules.waitsForBank(b)),
     async (b, day) => {
       if (require('./days').waitsForDecision(b, day)) return false;
@@ -136,8 +152,10 @@ async function runDeadlines({ now = new Date() } = {}) {
       const after = await money.checkCard(b.id);
       if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
       // Not where another card is asked at this moment, or its time was set anew.
-      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at))(after, day);
+      const noRoom = require('./taxAdded').hasNoTotal(after);
+      await endFor(noRoom ? 'no_room' : 'card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at), require('./taxAdded').newTotalText(after) ? 'Your total had changed, and you didn\'t agree to the new one in time. Nothing was charged.' : null)(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
+      if (noRoom) await notices.endedWithoutRoom(day, after).catch(() => {});
       return true;
     });
   // Its bank says nothing about a change of cards: it is asked at every run (money.runHolds, askDate.finishMoves), and the place waits until the crew's route is made.
@@ -232,7 +250,7 @@ async function runDeadlines({ now = new Date() } = {}) {
 
   // Homes still asking when booking closes.
   const asking = await read(homes().in('status', ['waitlisted', 'price_pending']), 'still_asking');
-  await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : 'price_not_ready')(b, day) : false));
+  await step('asks_closed', asking, async (b, day) => (!bookings.isTaking(day, now) ? endFor(b.status === 'waitlisted' ? 'no_spot' : require('./taxAdded').waits(b) ? 'total_not_known' : 'price_not_ready')(b, day) : false));
 
   // Visits the crew never made: the household hears once the day is over, and the visit ends free if nobody moves it.
   const past = await read(homes().in('status', ['booked', 'on_the_way']).lte('service_date', DateTime.fromJSDate(now).toISODate()), 'missed');

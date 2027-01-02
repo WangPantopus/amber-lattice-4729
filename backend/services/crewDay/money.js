@@ -60,9 +60,12 @@ async function patch(bookingId, given, guard = (q) => q) {
 // ── What the crew keeps ────────────────────────────────────────
 
 /** Who brought this household to the crew: Pantopus, unless it had paid the crew before (as on a street's payment link). */
-async function basisFor(day, booking) {
+async function basisFor(day, booking, strict = false) {
   const viewer = cards.paysAsGuest(booking) ? { id: null, guest: { email: await require('./links').firstAddress(booking) } } : { id: booking.household_user_id };
-  return require('../businessMoney/crewDayLinks').basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
+  const links = require('../businessMoney/crewDayLinks');
+  // `strict`: for terms that a home agrees to. What can't be read is no answer then, never a guess.
+  if (strict) return await links.paidBefore({ business_user_id: day.business_user_id, crew_day_link_id: 'none', crew_day_booking_id: booking.id }, viewer) ? 'own' : 'pantopus';
+  return links.basisFor({ business_user_id: day.business_user_id, crew_day_link_id: 'none' }, viewer);
 }
 
 /** Pantopus's fee and the crew's share of one home's total, at the rate a new customer pays. */
@@ -227,10 +230,10 @@ function linesBeforeTax(items, totalCents, taxCents) {
 }
 
 /** The rate a home's money is priced at, settled by its first invoice: an extra, or a hold made again, never changes it. */
-async function agreedBasis(day, booking) {
+async function agreedBasis(day, booking, { strict = false } = {}) {
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('fee_basis').eq('crew_day_booking_id', booking.id).order('created_at').limit(1).maybeSingle();
   if (error) throw store.unavailable('agreed_basis', error);
-  return data?.fee_basis || basisFor(day, booking);
+  return data?.fee_basis || basisFor(day, booking, strict);
 }
 
 /** What the crew keeps of another total for this home, at the rate it was agreed at. */
@@ -245,13 +248,186 @@ function billOf(booking, what, mark = booking.extra?.claim?.mark) {
   return why ? rail().uuidFrom(['crew-day-bill', booking.id, what, ...why].join(':')) : null;
 }
 
+// ── What a home agreed to, on its invoice ──────────────────────
+
+const termsGone = (more = {}) => Object.assign(new CrewDayError(409, 'TERMS_CHANGED', 'This visit isn\'t what was agreed any more, so no card was asked. Nothing was charged.'), more);
+/** What the fee of a visit is by now, on the tax it was agreed with. */
+const pricedNow = (day, { tax, fees }) => stripeService().priceSale({ businessUserId: day.business_user_id, soldType: 'invoice', amountCents: tax.pretax_cents, taxCents: tax.tax_cents, basis: fees.fee_basis, taxCollectedBy: tax.tax_collected_by });
+/**
+ * The terms of a visit whose tax was looked up, for its invoice and for the rail: { basis, share, terms }. They are made from what was kept with its home's yes (./workTax.js, basisOf), and
+ * every amount is the money side's. Throws where the visit isn't what was agreed: another price, date or quote, something beside it, or a fee that is another one by now. No address is in them.
+ */
+async function invoiceTerms(day, booking) {
+  const [item, ...others] = booking.line_items || [];
+  const { tax, fees, ...saved } = item?.tax_basis || {};
+  if (!tax || !fees || others.length || booking.crew_day_id !== day.id || booking.quote_no !== saved.quote_no || booking.price_cents !== tax.total_cents || booking.tax_cents !== tax.tax_cents
+    || booking.service_date !== tax.service_date) throw termsGone();
+  const priced = await pricedNow(day, { tax, fees });
+  const own = require('../businessMoney/chargePosition').ofQuote({ terms: tax, ...priced })?.original;
+  if (!own || priced.feePct !== fees.fee_pct || priced.cardFeeBorneBy !== fees.card_fee_by) throw termsGone();
+  return {
+    basis: fees.fee_basis,
+    share: { fee_cents: own.commission_cents + own.business_processing_cents, card_fee_cents: own.business_processing_cents, net_cents: own.payee_cents, tax_withheld_cents: own.tax_withheld_cents, fee_pct: priced.feePct },
+    terms: { v: 1, day_id: day.id, day_version: day.updated_at, booking_id: booking.id, booking_version: booking.updated_at, option_id: booking.option_id, quote_no: booking.quote_no,
+      package_revision: saved.package_revision, location_revision: saved.location_revision, ...fees, tax },
+  };
+}
+
+/**
+ * The day and the visit as they stand now, for a new bill of a home whose tax was looked up. The tax is asked once more. The same terms, checked again or with another fee for the crew, are
+ * written under the same yes. Another total, rate, place, treatment or collector is no sum its home agreed to: no bill, and its home is asked (newTotal). Where the lookup has nothing to say
+ * (STANDS) what was agreed stands. Any other answer takes a decision back: no bill, and staff look (taxUnsure). Once work began nobody is asked: what was agreed is what is billed, so that a rate
+ * that is corrected later never keeps work that was done from being paid.
+ */
+const STANDS = ['UNAVAILABLE', 'DATE_NOT_COVERED', 'NOT_SET_UP'];
+const begun = (b) => Boolean(b.started_at || b.done_at) || ['done', 'payment_failed'].includes(b.status);
+async function asAgreedNow(day, booking) {
+  const [today, whole] = await Promise.all([store.getDay(day.id), readBooking(booking.id)]);
+  if (!today || !whole || MEANT.some((key) => key !== 'price_cents' && whole[key] !== booking[key]) || rules.basePart(whole).price_cents !== booking.price_cents) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  const [item, ...others] = whole.line_items;
+  const said = begun(whole) ? null : await require('./workTax').forHome(today, whole);
+  if (said && !said.ok && !STANDS.includes(said.code)) throw notSure(said.code);
+  if (said?.ok && said.terms_ref !== item.tax_basis.terms_ref) throw termsGone({ new_total: true });
+  let { fees, tax } = item.tax_basis;
+  if (said?.ok) ({ fees, tax } = require('./workTax').basisOf(said));
+  else {
+    const priced = await pricedNow(today, item.tax_basis);
+    if (priced.feePct === fees.fee_pct && priced.cardFeeBorneBy === fees.card_fee_by) return { today, now: whole };
+    fees = { ...fees, fee_pct: priced.feePct, card_fee_by: priced.cardFeeBorneBy };
+  }
+  const now = await patch(whole.id, { line_items: [{ ...item, tax_basis: { ...item.tax_basis, fees, tax } }, ...others] }, (q) => q.eq('updated_at', whole.updated_at));
+  if (!now) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  return { today, now };
+}
+
+/**
+ * A visit that is booked and whose tax is another one by now, with the claim of whoever was about to ask its card: it gets its new total, which its home reads and agrees to like a card that
+ * needs it, by the same time and with the same way out. Until then no card is asked: a hold that failed never is without its home's yes to exactly this sum (placeHold, ./paymentYes.js). The
+ * price before tax stays. A higher total is offered only where there is room for what it adds. Without room it waits, off the route like every home without a hold: its home reads that we look at it and can
+ * cancel, staff have it on their list, the clock asks again (roomAgain), and it ends with its time. Answers the visit, or throws where nothing could be written.
+ */
+async function newTotal(day, claimed, { quiet = false } = {}) {
+  const [today, whole] = await Promise.all([store.getDay(day.id), readBooking(claimed.id)]);
+  const packages = require('./packages');
+  const workTax = require('./workTax');
+  const said = today && whole && isMeant(claimed, whole) && whole.hold_claimed_at === claimed.hold_claimed_at ? await workTax.forHome(today, whole, { next: true }) : null;
+  const [{ again: before, ...item }] = whole?.line_items || [{}];
+  const waited = whole?.hold_failure === again.ROOM;
+  // Changed once more before it agreed: the sum it did agree to is still the one it knows.
+  const was = [again.TOTAL, again.ROOM].includes(whole?.hold_failure) ? before?.was_cents ?? whole.price_cents : whole?.price_cents;
+  let kept = null;
+  if (said?.ok) {
+    const { total_cents: total, tax_cents: tax } = said.terms;
+    const now = nowIso();
+    const offered = before?.was_cents !== undefined && was !== whole.price_cents;
+    const failed = { hold_state: 'failed', hold_expires_at: null, hold_claimed_at: null, invoice_id: null };
+    const until = whole.hold_state === 'failed' && whole.hold_fix_by;
+    let fields;
+    if (waited && !offered && said.terms_ref === item.tax_basis.terms_ref) {
+      // What it agreed to is right again: its card is held like any other's.
+      fields = { hold_state: null, hold_failure: null, hold_fix_by: null, hold_claimed_at: null, line_items: [item] };
+    } else if (total > whole.price_cents && !await hasRoomFor(today, whole, total).catch(async (err) => { await unclaim(claimed); throw err; })) {
+      fields = { ...failed, hold_failure: again.ROOM, hold_fix_by: until || fixBy(whole, today, new Date(), { least: false }), line_items: [{ ...item, again: { ...(offered ? { was_cents: was } : {}), room_at: now, total_cents: total } }] };
+    } else {
+      const next = { ...whole, price_cents: total, tax_cents: tax, quote_no: whole.quote_no + 1, line_items: [{ ...item, price_cents: total, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) }] };
+      const [line] = next.line_items;
+      fields = { ...failed, hold_failure: again.TOTAL, price_cents: total, tax_cents: tax, quote_no: next.quote_no, line_items: [{ ...line, again: { was_cents: was }, tax_basis: { ...workTax.basisOf(said), agreement: packages.agreement(next, today) } }],
+        // Nothing waited for its home until now: it has an hour at least to read it. Before a day is decided there is one time for everybody (fixBy).
+        hold_fix_by: waited && (today.confirmed_at || !rules.byHeldCards(today)) ? DateTime.max(DateTime.fromISO(until), DateTime.now().plus({ hours: 1 })).toUTC().toISO() : until || fixBy(whole, today) };
+    }
+    kept = await patch(whole.id, fields, (q) => own(claimed)(q.in('status', rules.ON_ROUTE).is('started_at', null).eq('updated_at', whole.updated_at)));
+  }
+  if (!kept) {
+    await unclaim(claimed);
+    throw said && !said.ok ? unsaid() : new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+  }
+  if (!kept.hold_state) {
+    await notices.totalStands(today, kept).catch(() => {});
+    return kept;
+  }
+  const waits = kept.hold_failure === again.ROOM;
+  // Still no room: everybody heard that already.
+  if (waits && waited) return kept;
+  await store.addEvent({ day: today, booking: kept, actorRole: 'system', kind: 'hold_failed', data: { fix_by: kept.hold_fix_by, ...(waits ? { room: true } : { was_cents: was, total_cents: kept.price_cents }) }, visibleTo: 'household' });
+  // Where it is reading its page this moment it hears there. Everybody else hears once for each new total.
+  if (!quiet) await notices.holdFailed(today, kept).catch(() => {});
+  if (![again.TOTAL, again.ROOM].includes(whole.hold_failure)) await notices.homeNeedsCard(today, kept).catch(() => {});
+  await (waits ? notices.noRoomForTotal(today, kept) : notices.totalChanged(today, kept)).catch(() => {});
+  return kept;
+}
+/** Whether there is room for the new total of a visit that counts already with its old one (../businessMoney/crewDayCommitment.js). It keeps no room. */
+async function hasRoomFor(day, booking, cents) {
+  try {
+    return await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ key: `home:${booking.id}`, cents }] });
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED') throw unsaid();
+    return false;
+  }
+}
+/** The clock asks again for a home whose higher total had no room (./schedule.js): at most once an hour, whatever comes of it. True where its home heard something. */
+async function roomAgain(booking, day) {
+  const [{ again: before, ...item }] = booking.line_items;
+  const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1, line_items: [{ ...item, again: { ...before, room_at: nowIso() } }] },
+    (q) => asRead(booking)(unclaimed('hold_claimed_at')(q.in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', again.ROOM).is('started_at', null))));
+  return Boolean(claimed) && (await newTotal(day, claimed)).hold_failure !== again.ROOM;
+}
+/** Those homes, for staff's list: only they can make room. [{ booking, room }], `room` in words. */
+async function withoutRoom() {
+  const { data, error } = await supabaseAdmin.from('CrewDayBooking').select('*').in('status', rules.ON_ROUTE).eq('hold_state', 'failed').eq('hold_failure', again.ROOM).is('started_at', null).order('hold_fix_by').limit(200);
+  if (error) throw store.unavailable('without_room', error);
+  if (!data.length) return [];
+  const paidRoutes = require('./paidRoutes');
+  const [dayOf, now] = await Promise.all([store.daysById(data.map((b) => b.crew_day_id)), paidRoutes.standing()]);
+  return data.map((booking) => {
+    const day = dayOf.get(String(booking.crew_day_id));
+    const total = booking.line_items[0].again.total_cents;
+    // It counts already with what it agreed to: only what its new total is more needs room.
+    const counts = now.counted.find((one) => one.key === `home:${booking.id}`);
+    const ahead = now.state !== 'closed' && paidRoutes.roomAhead(now, { cents: total - (counts?.cents || 0), charges: counts ? 0 : 1 }, day.business_user_id);
+    const missing = ahead ? ahead.missing_cents : 0;
+    const why = missing ? `${rules.formatReceipt(missing)} of room is missing to offer it` : now.state === 'open' ? 'There is room by now, and it is asked again within the hour' : 'No paid visit is taken right now';
+    return { booking, room: `The sales tax of this home changed, and its new total is ${rules.formatReceipt(total)}. ${why}. Its card isn't held. Without room its visit ends ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}, and nothing is charged.` };
+  });
+}
+const notSure = (code) => Object.assign(new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax for this visit right now, so no card was asked. Nothing was charged. Pantopus looks at it.', { reason: code }), { tax_unsure: code });
+const unsaid = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your total just now. Nothing was charged. Please try again in a few minutes.');
+/** The same for the home that waits for the answer: it looks at its new total, or reads that there is none yet. */
+const agreeAnew = (b) => b.hold_failure === again.ROOM ? require('./taxAdded').noTotalYet() : !b.hold_state ? busyNow() : new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', was_cents: b.line_items[0].again.was_cents, total_cents: b.price_cents });
+/** The lookup took back what it had said of a visit: staff hear of it once for each reason, and the clock goes on asking. */
+async function taxUnsure(day, booking, code) {
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('booking_id', booking.id).eq('kind', 'tax_unsure').eq('data->>code', code).eq('data->>quote_no', String(booking.quote_no)).limit(1);
+  if (error) throw store.unavailable('tax_unsure', error);
+  if (data.length) return;
+  await store.addEvent({ day, booking, actorRole: 'system', kind: 'tax_unsure', data: { code, quote_no: booking.quote_no }, visibleTo: 'operator' });
+  await notices.taxUnsure(day, booking, code);
+}
+/** The same where asking a card ended with it. */
+const tellUnsure = async (day, booking, err) => { if (err.tax_unsure) await taxUnsure(day, booking, err.tax_unsure).catch((lost) => logger.warn('crewDay.tax_unsure_untold', { bookingId: booking.id, error: lost.message })); };
+
+// What of the terms its home agreed to. A later check of the same tax keeps them.
+const AGREED = ['total_cents', 'pretax_cents', 'tax_cents', 'tax_rate_bp', 'treatment', 'tax_collected_by', 'jurisdiction_code', 'service_date'];
+/** Whether a visit's own bill is still what its home agreed to. One without terms only where no tax was looked up for it. */
+function sameAgreement(invoice, booking) {
+  const saved = booking.line_items?.[0]?.tax_basis;
+  const t = invoice.crew_visit_terms;
+  if (!t) return !saved?.tax;
+  return t.v === 1 && Boolean(saved?.tax) && booking.line_items.length === 1 && t.booking_id === booking.id && t.day_id === booking.crew_day_id && t.option_id === booking.option_id && t.quote_no === booking.quote_no
+    && invoice.total_cents === booking.price_cents && invoice.tax_cents === booking.tax_cents && invoice.total_cents === t.tax.total_cents && booking.service_date === t.tax.service_date && AGREED.every((key) => saved.tax[key] === t.tax[key]);
+}
+
 /** An invoice for `booking`'s price and lines: a home's first agreement (rules.basePart), or one extra of it. */
 async function makeInvoice(day, booking, { part = false, id: given = null } = {}) {
   const whose = !part ? (claimLive(booking.charge_claimed_at) ? 'charge' : 'hold') : booking.line_items[0]?.id === booking.extra?.id ? 'extra' : null;
   const id = given || (whose && billOf(booking, whose)) || crypto.randomUUID();
-  const asGuest = cards.paysAsGuest(booking);
+  if (!part && booking.line_items[0]?.tax_basis?.tax) {
+    const { today, now } = await asAgreedNow(day, booking);
+    return writeInvoice(today, now, id, { ...await invoiceTerms(today, now), part });
+  }
   const basis = await agreedBasis(day, booking);
-  const share = await shareOf(day, booking.price_cents, booking.tax_cents, basis);
+  return writeInvoice(day, booking, id, { basis, share: await shareOf(day, booking.price_cents, booking.tax_cents, basis), part });
+}
+async function writeInvoice(day, booking, id, { basis, share, terms = null, part }) {
+  const asGuest = cards.paysAsGuest(booking);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').insert({
     id,
     business_user_id: day.business_user_id,
@@ -262,7 +438,9 @@ async function makeInvoice(day, booking, { part = false, id: given = null } = {}
     subtotal_cents: booking.price_cents - booking.tax_cents,
     tax_cents: booking.tax_cents,
     tips_on: false,
-    fee_cents: share.fee_cents,
+    // With terms the commission alone: the cost of the card stands on the payment.
+    fee_cents: terms ? share.fee_cents - share.card_fee_cents : share.fee_cents,
+    ...(terms ? { crew_visit_terms: terms } : {}),
     fee_basis: basis,
     total_cents: booking.price_cents,
     currency: 'usd',
@@ -422,13 +600,13 @@ function covers(booking, day, { spare = 0 } = {}) {
  */
 const goesAlong = (next, day) => !rules.extraHolds(next).length && !(next.proposal?.letting_go && next.proposal.letting_go.invoice_id === next.invoice_id) && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
 
-/** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. */
-function fixBy(booking, day, now = new Date()) {
+/** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. `least` false: where its home can do nothing, that hour isn't added. */
+function fixBy(booking, day, now = new Date(), { least = true } = {}) {
   // Before a day is decided there is one time for everybody: the decision.
   if (!day.confirmed_at && rules.byHeldCards(day)) return day.decide_by;
   const start = rules.localInstant(booking.service_date, booking.window_start, day.timezone);
   const at = DateTime.min(DateTime.fromJSDate(now).plus({ hours: 12 }), start.minus({ hours: 3 }));
-  return DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })).toUTC().toISO();
+  return (least ? DateTime.max(at, DateTime.fromJSDate(now).plus({ hours: 1 })) : at).toUTC().toISO();
 }
 
 /** The same once its bank has said that a lost hold is gone: until the end of the time that its day's decision waits for it (days.decide), also shortly before that decision, so that half an hour is the least it has. */
@@ -555,6 +733,13 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   try {
     asked = await authorize(day, booking);
   } catch (err) {
+    // No bank was asked for it. At the first yes the home reads its new total at the next turn.
+    if (err.new_total && !first && !rules.asking(booking)) {
+      const asks = await newTotal(day, booking, { quiet: quiet && aloud });
+      if (aloud) throw agreeAnew(asks);
+      return asks;
+    }
+    await tellUnsure(day, booking, err);
     if (err.left_open && !first && (booking.hold_state === 'failed' || rules.betweenCards(booking))) return afterSilentCard(booking, err.left_open, { aloud });
     // Nobody can say whether the bill it names, or an earlier one, still holds something: that is remembered too.
     const after = await unclaim(booking, { named: err.code === 'HOLD_UNSURE' });
@@ -934,6 +1119,8 @@ async function letGoForSure(given, { card = null, lost = false, all = false, qui
  * `covered(visit)`: whether a yes from before still allows it (./paymentYes.js, stillCovers); else `failure` is 'yes', and nothing has moved.
  */
 async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
+  // Every way to another date asks this first. Here for a tap that was on its way: its hold would be for the tax of the old date.
+  if (fields.service_date !== booking.service_date && require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('household');
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = goesAlong(next, day);
@@ -1377,7 +1564,9 @@ async function useCard(given, day, card, { checked = false, agreed = true } = {}
   // Only on the visit as it was when its home said yes: another card may have taken its place since (./paymentYes.js, take).
   // A card that can't be held yet is no refused one any more: it is saved, under the yes it was given with.
   const waits = rules.ON_ROUTE.includes(booking.status) && booking.hold_state === 'failed' && !await holdsNow(booking, day) ? { hold_state: null, hold_failure: null, hold_fix_by: null } : {};
-  const current = await patch(booking.id, { ...card, ...yes, ...waits }, (q) => asRead({ ...booking, hold_attempts: given.hold_attempts })(unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents)))));
+  // A new total: its agreement shows the words of this yes from here on, and no longer the earlier sum.
+  const anew = booking.hold_failure === again.TOTAL && agreed?.text ? { consent_text: agreed.text, consent_at: nowIso() } : {};
+  const current = await patch(booking.id, { ...card, ...yes, ...waits, ...anew }, (q) => asRead({ ...booking, hold_attempts: given.hold_attempts })(unclaimed('charge_claimed_at')(unclaimed('hold_claimed_at')(q.eq('status', booking.status).eq('price_cents', booking.price_cents)))));
   if (!current) {
     const now = await readBooking(booking.id);
     // Nobody is asking its card: something else was written on the visit, a word on another date for instance.
@@ -1446,7 +1635,12 @@ async function approval(current, day) {
     await unclaimQuietly(claimed);
     throw busyNow();
   }
-  const { sheet, invoice } = await authorize(day, { ...current, hold_claimed_at: claimed.hold_claimed_at }, { onSession: true }).catch(async (err) => { await unclaimQuietly(claimed); throw err; });
+  const { sheet, invoice } = await authorize(day, { ...current, hold_claimed_at: claimed.hold_claimed_at }, { onSession: true }).catch(async (err) => {
+    if (err.new_total && rules.ON_ROUTE.includes(claimed.status) && !rules.asking(claimed)) throw agreeAnew(await newTotal(day, claimed, { quiet: true }));
+    await tellUnsure(day, claimed, err);
+    await unclaimQuietly(claimed);
+    throw err;
+  });
   const waiting = await patch(current.id, { invoice_id: invoice.id, hold_claimed_at: null }, (q) => {
     const same = own(claimed)(unclaimed('charge_claimed_at')(q).eq('status', current.status).eq('price_cents', current.price_cents));
     return current.invoice_id ? same.eq('invoice_id', current.invoice_id) : same.is('invoice_id', null);
@@ -1504,13 +1698,16 @@ async function mayCapture(invoice) {
   if (!extra) {
     // The visit's own hold, after every extra's: the home is paid with it. Never an earlier total: the charge lets such a
     // hold go and asks for the one agreed.
-    if (booking.invoice_id !== invoice.id || invoice.total_cents !== rules.basePart(booking).price_cents || rules.extraHolds(booking).some((h) => !h.paid)) return false;
+    if (booking.invoice_id !== invoice.id || invoice.total_cents !== rules.basePart(booking).price_cents || rules.extraHolds(booking).some((h) => !h.paid) || !sameAgreement(invoice, booking)) return false;
     // While a debit of its bank account is under way, or arrived, this hold is only the cover.
     if (await require('./debits').underWay(booking.id)) return false;
     // Nor for extra work once the whole visit costs less than what is held for it: those holds are let go first (charge).
   } else if (invoice.total_cents !== extra.amount_cents || rules.basePart(booking).price_cents < 0) return false;
   return reviewed(booking);
 }
+
+/** The same, as the rail asks it for a bill with terms. An older Crew Day, without this, can't answer for one. */
+const mayCaptureVisit = async (invoice) => invoice?.crew_visit_terms?.v === 1 && mayCapture(invoice);
 
 /** The household said yes, or had its 24 hours. */
 const reviewed = (booking) => Boolean(booking.household_confirmed_at) || Date.parse(booking.charge_due_at) <= Date.now();
@@ -2565,12 +2762,12 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  extrasGone, openPayment, notCounted, fixBy, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, WORKING, workingText, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
-  approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
+  extrasGone, openPayment, notCounted, fixBy, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, WORKING, workingText, allKnown, invoiceSettled, closeInvoice, readBooking, patch, agreedBasis, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  approval, checkCard, mayCapture, mayCaptureVisit, invoiceTerms, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.
 Object.assign(module.exports, { makeInvoice, paidByBank });
 // For ../../stripe/stripeWebhooks.js.
 Object.assign(module.exports, { backAfterWin, owedAfterWin });
 // For ./admin.js.
-Object.assign(module.exports, { howBack, wonForStaff });
+Object.assign(module.exports, { howBack, wonForStaff, roomAgain, withoutRoom });

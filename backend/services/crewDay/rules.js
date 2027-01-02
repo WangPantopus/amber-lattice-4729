@@ -56,6 +56,11 @@ const ENDED = ['cancelled', 'declined', 'refunded'];
 const NOT_OPENED = ['draft', 'declined', 'awaiting_crew', 'pending_review'];
 // Everything still going on, asked or committed.
 const LIVE = ['question', 'waitlisted', ...ASKING, ...COMMITTED];
+/**
+ * Whether the price a home was given stands, whatever its crew's list says now: until it runs out, and for good once the home agreed. visitTax.visitOf has the same rule. Its option has
+ * to stay on the list meanwhile (./days.js, usedIn).
+ */
+const priceStands = (b) => (b.status === 'price_offered' ? Date.parse(b.quote_expires_at) > Date.now() : COMMITTED.includes(b.status) && Boolean(b.quote_accepted_at));
 // Before the crew has started the work: what a household can still leave free.
 const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'on_the_way'];
 // The work is still to do on the home's day.
@@ -378,6 +383,7 @@ module.exports = { backTo, bankPaid,
   SERVICES,
   SERVICE_KEYS,
   COMMITTED,
+  priceStands,
   ASKING,
   ENDED,
   NOT_OPENED,

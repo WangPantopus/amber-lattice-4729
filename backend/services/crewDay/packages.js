@@ -119,7 +119,7 @@ const OWN_WORD = ['gutter_cleaning'];
 /** The kinds whose packages ask the crew about its insurance. */
 const askedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && kindOf(service)?.covered);
 /** Whether the tax of this work has to be looked up. `free`: a day without the pilot's limits. Otherwise a kind that is new, as soon as its switch is on. */
-const looksUpTax = (day, free) => (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
+const looksUpTax = (day, free) => require('./taxAdded').has(day.price_options) || (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
 /** The kinds no day without the pilot's limits opens for, with a tax lookup or without: nothing here asks the crew whether its insurance covers them. "Something else" names no work at all. */
 const closedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && (service === 'other' || !kindOf(service)?.covered));
 /** Why no day of this kind can open now, in words, or null. Only without the pilot's limits. */
@@ -249,16 +249,25 @@ async function saidBefore(service, crew, userId) {
 // Include the unit and point even when the saved home or normalized street key did not change.
 const digest = values => createHash('sha256').update(JSON.stringify(values)).digest('hex');
 const locationRevision = b => digest([b.home_id, b.address_key, b.address_line, b.address_city, b.address_state, b.address_zip, b.latitude, b.longitude]);
-const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis);
+const applies = (booking, day) => Boolean(scopeOf(booking) || has(day.price_options) || booking.line_items?.[0]?.tax_basis || require('./taxAdded').itemOf(booking));
 const changed = () => new CrewDayError(409, 'QUOTE_CHANGED', 'This price or visit changed. Check your address and price, then agree again.');
+
+// What of the crew's list a home's agreement goes by. A price that was given stands by itself: of the list only the home's own option counts then, and not what it costs others now.
+function listFor(b, day) {
+  // One that ran out is refused as that (./bookings.js, reserve).
+  if (b.status !== 'price_offered' && !rules.priceStands(b)) return [day.tax_rate_bp, day.price_options];
+  const { price_cents: _price, pretax_cents: _pretax, ...own } = day.price_options?.find(o => o.id === b.option_id) || {};
+  // The day's rate beside prices before tax is an estimate. This home's own stands in its terms.
+  return [require('./taxAdded').itemOf(b) ? null : day.tax_rate_bp, own];
+}
 
 // The agreement survives our own writes (tax decision, claim and consent). The revision
 // on the private screen also covers both row versions at the time the price was read.
 function agreement(b, day) {
-  return digest([day.id, day.business_user_id, day.service, day.timezone, day.tax_rate_bp, day.price_options,
+  return digest([day.id, day.business_user_id, day.service, day.timezone, ...listFor(b, day),
     b.id, b.crew_day_id, b.household_user_id, b.contact_email, b.link_version, locationRevision(b),
     b.service_date, b.window_start, b.window_end, b.option_id, b.add_on_ids, b.quote_no, b.quote_scope, b.quote_expires_at,
-    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, ...item }) => item)]);
+    b.price_cents, b.tax_cents, b.line_items?.map(({ tax_basis: _tax, again: _again, ...item }) => item)]);
 }
 const revision = (b, day) => digest([agreement(b, day), b.updated_at, day.updated_at]);
 const quoteFields = (b, day) => (applies(b, day) ? { package_revision: revision(b, day) } : {});
@@ -280,8 +289,16 @@ function checkOption(b, day) {
   if (!line?.scope || !option || option.package !== line.scope.package || !crewOf(day.price_options)) throw changed();
   if (line.kind === 'quote') return; // The shared lookup refuses private prices.
   const fit = fitOf(day, line.scope.answers);
-  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id ||
-      line.price_cents !== option.price_cents || (!b.add_on_ids?.length && b.price_cents !== option.price_cents)) throw changed();
+  if (fit.package !== option.package || fit.option_id !== option.id || line.id !== option.id || (!b.add_on_ids?.length && b.price_cents !== line.price_cents) ||
+      (!rules.priceStands(b) && line.price_cents !== option.price_cents)) throw changed();
+}
+
+/** What a home says yes to has to be on its crew's list still, as what it was (./days.js, usedIn): asked before its card, and again once its claim stands. */
+function mustBeListed(b, day) {
+  const option = day.price_options?.find(o => o.id === b.option_id);
+  const line = b.line_items?.find(item => item.kind === 'option');
+  if (option && !(option.needs_look && line) && (!line?.scope || line.scope.package === option.package) && (b.add_on_ids || []).every(id => day.add_ons?.some(one => one.id === id))) return;
+  throw new CrewDayError(409, 'QUOTE_CHANGED', 'The crew just changed this on its list. Nothing was charged. Pick something else, or write to the crew.');
 }
 
 // A claim changes updated_at. Check the actual terms and the recorded decision again
@@ -299,15 +316,15 @@ async function mustStillStand(b, day, body) {
   const free = day.pilot?.no_limits === true;
   // What keeps such a day from opening keeps its homes from paying too.
   if (free && (closedKinds().includes(day.service) || !confirmed(day))) throw new CrewDayError(409, 'PAID_ROUTES_PAUSED', require('./pilot').NOT_THIS_CREW);
+  mustBeListed(b, day);
   if (!applies(b, day) && !looksUpTax(day, free)) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
-  const tax = await require('./workTax').mustKnowHome(day, b, {
-    package: scopeOf(b)?.package || null, quote_no: b.quote_no, location_revision: locationRevision(b), package_revision: revision(b, day),
-  });
+  const priced = require('./taxAdded').itemOf(b) ? await require('./taxAdded').mustStillBe(day, b) : await require('./workTax').mustKnowHome(day, b);
   await current(b, day);
-  const taxBasis = { ...tax, package_revision: revision(b, day), agreement: agreement(b, day) };
-  const lineItems = b.line_items.map((item, i) => (i ? item : { ...item, tax_basis: taxBasis }));
+  const taxBasis = { ...require('./workTax').basisOf(priced), agreement: agreement(b, day) };
+  // That its total had changed is over with this yes.
+  const lineItems = b.line_items.map(({ again: _again, ...item }, i) => (i ? item : { ...item, tax_basis: taxBasis }));
   const written = await require('./bookings').transition(b, ['price_offered'], { line_items: lineItems },
     q => q.eq('quote_no', b.quote_no).eq('updated_at', b.updated_at)).catch(err => {
     if (err.code === 'CHANGED') throw changed();
@@ -400,4 +417,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, closedKinds, askedKinds, choice, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, closedKinds, askedKinds, choice, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, revision, quoteFields, checkRevision, mustBeListed, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };

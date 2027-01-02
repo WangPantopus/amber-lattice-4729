@@ -25,6 +25,7 @@ const checks = require('./checks');
 const pilot = require('./pilot');
 const compare = require('./compare');
 const lengths = require('./lengths');
+const taxAdded = require('./taxAdded');
 const packages = require('./packages');
 const places = require('./places');
 const teams = require('./teams');
@@ -70,6 +71,14 @@ function parseOptions(list, existing = [], service = null) {
   if (!Array.isArray(list) || list.length < 1 || list.length > 6) {
     throw invalid('Add one to six price options.', 'price_options');
   }
+  const taken = new Set();
+  const added = taxAdded.parse(list, existing, {
+    label: (raw, i) => text(raw?.label, { field: `price_options.${i}.label`, label: 'Each option', min: 1, max: 60 }),
+    money: (value, field, label) => money(value, { field, label }),
+    idFor: (raw) => { const id = raw?.id && existing.some((o) => o.id === raw.id) && !taken.has(raw.id) ? raw.id : optionId('opt'); taken.add(id); return id; },
+    takes: (raw, i, { id, label }) => (raw.takes === undefined ? existing.find((o) => o.id === id && o.label === label)?.takes : require('./fits').takesFrom(raw.takes, service, `price_options.${i}.takes`)),
+  });
+  if (added) return added;
   const packaged = packages.parse(list, existing, service, { newId: () => optionId('opt'), kept: compare.kept, priceOf: (value, field, label) => money(value, { field, label }) });
   if (packaged) return packaged;
   const known = new Set(existing.map((o) => o.id));
@@ -291,6 +300,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const notTaxed = input.not_taxed !== undefined ? input.not_taxed === true : base.pilot?.not_taxed === true;
   if (input.not_taxed === true && taxRate > 0) throw invalid('Enter the sales tax, or say that this work isn\'t taxed. Not both.', 'tax_rate_bp');
   const addOns = parseAddOns(pick('add_ons'), base.add_ons || []);
+  taxAdded.mustStandAlone(priceOptions, addOns);
   const title = input.title !== undefined
     ? (text(input.title, { field: 'title', label: 'The title', min: 1, max: 80 }))
     : (base.title && input.service === undefined && input.street_label === undefined
@@ -330,8 +340,8 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   };
 }
 
-/** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. */
-const taxSaid = (day) => day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
+/** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. Prices before tax need no word: each home's tax is looked up (./taxAdded.js). */
+const taxSaid = (day) => taxAdded.has(day.price_options) || day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
 const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed.';
 // What to do in an app made before the choice: it shows these words as they are.
 const ELSEWHERE = {
@@ -345,6 +355,7 @@ function mustSayTax(day, what) {
 }
 /** The same in words, for the crew. */
 function taxText(day) {
+  if (taxAdded.has(day.price_options)) return `Your prices are before tax. Each home's sales tax comes on top, by its address. ${require('./workTax').NOTES.open}`;
   if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. ${require('./workTax').NOTES.open}`;
   if (day.pilot?.not_taxed) return 'You said that this work isn\'t taxed.';
   return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set.';
@@ -466,8 +477,17 @@ async function update(day, fields, statuses = [day.status], { asRead = Boolean(f
 }
 
 const week = () => require('./pilotWeek');
+/** A day with prices before tax, with the estimates of now: a rate can have changed since its form was saved. Every other day as it is. */
+async function withEstimates(day) {
+  const now = await taxAdded.estimated(day);
+  // The lookup says nothing this moment: the estimates stay on the draft, and the day stays closed.
+  if (taxAdded.has(day.price_options) && now.price_options.some((option) => option.price_cents === null)) throw require('./workTax').notKnownFor(day);
+  const moved = now !== day && (now.tax_rate_bp !== day.tax_rate_bp || now.price_options.some((option, i) => option.price_cents !== day.price_options[i].price_cents));
+  return moved ? update(day, { tax_rate_bp: now.tax_rate_bp, price_options: now.price_options }) : day;
+}
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null, ahead = null } = {}) {
+async function open(given, userId, { reviewed = false, asSent = false, checked = false, homes = null, ahead = null } = {}) {
+  const day = await withEstimates(given);
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   // With room for its least number of homes: a day that can't get them together is promised to nobody.
@@ -536,7 +556,7 @@ async function editorOf(businessUserId, userId) {
 async function create(userId, body = {}, { operatorId = null, from = null, ahead = null } = {}) {
   const businessUserId = String(body.business_id || '');
   if (!operatorId) await editorOf(businessUserId, userId);
-  const form = parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {});
+  const form = await taxAdded.estimated(parseForm(body, from ? { price_options: from.price_options, add_ons: from.add_ons } : {}));
   form.price_options = await compare.withUsualPrices(businessUserId, form.price_options, form);
   let repeatOf = null;
   let itsTeam; // the team of the day it repeats
@@ -604,6 +624,57 @@ async function edit(dayId, userId, body = {}) {
   });
 }
 
+const listOf = (day) => [...(day.price_options || []), ...(day.add_ons || [])];
+/**
+ * What a list of prices may not lose, each the first one of it or null: { asked, given, turned }. `asked`: a home still asks for something that it drops. `given`: one has something at a price that it
+ * drops or makes another kind of (a price to be looked at, another package, tax inside or before tax). `turned`: one asks for something whose price turns from tax inside to before tax, or back. A given price stands only while its option is on the list (./rules.js, priceStands): without it the home could not be charged. And its time on
+ * the route goes by it (./dayTime.js, ownMinutes). What it costs others and how long it takes stay free.
+ */
+function usedIn(before, after, rows) {
+  const { gone, other, turned } = lostFrom(before, after);
+  const firstOf = (homes, ids) => listOf(before).find((o) => ids.has(o.id) && homes.some((b) => [b.option_id, ...(b.add_on_ids || [])].includes(o.id))) || null;
+  const asking = rows.filter((b) => ['waitlisted', ...rules.ASKING].includes(b.status));
+  return { given: firstOf(rows.filter((b) => rules.COMMITTED.includes(b.status) || rules.priceStands(b)), other), asked: firstOf(asking, gone), turned: firstOf(asking, turned) };
+}
+/** The ids that a new list drops (`gone`), with those the ones it makes another kind of (`other`), and those whose price turns from tax inside to before tax or back (`turned`). */
+function lostFrom(before, after) {
+  const now = new Map(listOf(after).map((o) => [o.id, o]));
+  const added = (o) => taxAdded.isAdded(o);
+  const kindOf = (o) => JSON.stringify([Boolean(o.needs_look), o.package || null, added(o)]);
+  const gone = listOf(before).filter((o) => !now.has(o.id));
+  return { gone: new Set(gone.map((o) => o.id)), turned: new Set(listOf(before).filter((o) => now.has(o.id) && added(o) !== added(now.get(o.id))).map((o) => o.id)), other: new Set([...gone, ...listOf(before).filter((o) => now.has(o.id) && kindOf(o) !== kindOf(now.get(o.id)))].map((o) => o.id)) };
+}
+/** A day that waits for Pantopus has no visits yet, but homes that agreed to its offer's prices (./offers.js, homesKept). */
+const withKept = async (rows, day) => (['open', 'in_progress'].includes(day.status) ? rows : [...rows, ...await require('./offers').agreedOn(day)]);
+function mustKeepUsed(before, after, rows) {
+  const { asked, given, turned } = usedIn(before, after, rows);
+  const inUse = (option, text) => new CrewDayError(409, 'OPTION_IN_USE', text, { field: 'price_options', option_id: option.id });
+  if (given) throw inUse(given, `A home has “${given.label}” at the price it was given. Keep it, and change its price for others if you need to.`);
+  if (asked) throw inUse(asked, `A home is asking about “${asked.label}”. Change its price instead of removing it.`);
+  if (turned) throw inUse(turned, `A home is asking about “${turned.label}”. Whether its price has the sales tax inside can change once no home is asking.`);
+}
+/**
+ * The same once more when the new list stands: a home can have got its price since it was asked. Whoever says yes looks at the list after its claim (./bookings.js, place), and here the
+ * homes are read after the list: one of the two sees the other. Where a home was first, all of this save is taken back.
+ */
+async function stillKept(before, saved, keys) {
+  if (!lostFrom(before, saved).other.size) return;
+  const rows = (await store.bookingsByDay([saved.id])).get(String(saved.id));
+  try {
+    mustKeepUsed(before, saved, await withKept(rows, saved));
+  } catch (err) {
+    if (err.code !== 'OPTION_IN_USE') throw err;
+    const back = (names) => Object.fromEntries(names.map((key) => [key, before[key]]));
+    await update(saved, back(keys), [saved.status], { asRead: true }).catch(async (again) => {
+      if (again.code !== 'CHANGED') throw again;
+      // Somebody else wrote to the day in between: theirs stays, and the list alone goes back.
+      const now = await store.getDay(saved.id);
+      await update(now, back(['price_options', 'add_ons']), [now.status], { asRead: true });
+    }).catch((lost) => logger.error('crewDay.list_not_put_back', { crewDayId: saved.id, error: lost.message }));
+    throw err;
+  }
+}
+
 async function saveForm(dayId, userId, body) {
   const day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
@@ -626,22 +697,15 @@ async function saveForm(dayId, userId, body) {
   if (asked.length) {
     const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
     const committed = rows.filter((b) => rules.COMMITTED.includes(b.status));
-    const form = parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) });
+    const form = await taxAdded.estimated(parseForm(body, day, { checkTiming: !['open', 'in_progress'].includes(day.status) }));
     if (asked.includes('capacity') && ['open', 'in_progress'].includes(day.status)) require('./trials').mustKeep(day, form.capacity);
     const there = committed.filter((b) => require('./moved').holds(b, day)).length;
     if (form.capacity < there) {
       throw new CrewDayError(409, 'CAPACITY_BELOW_BOOKED', `${there} homes have reserved, so the day needs room for at least ${there}.`);
     }
-    // A home still asking for something the list drops would have nothing left to price.
-    const kept = new Set([...form.price_options, ...form.add_ons].map((o) => o.id));
-    if (rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && [b.option_id, ...(b.add_on_ids || [])].some((id) => id && !kept.has(id)))) {
-      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
-    }
-    // Its time on the route goes by its kind (./dayTime.js, ownMinutes): without it a long visit would count as a short one, and the day take more homes than fit.
+    mustKeepUsed(day, form, await withKept(rows, { ...day, ...form }));
+    const kept = new Set(form.price_options.map((o) => o.id));
     const byKind = form.price_options.some((o) => o.minutes);
-    if (day.price_options.some((o) => (o.minutes || byKind) && !kept.has(o.id) && committed.some((b) => b.option_id === o.id))) {
-      throw new CrewDayError(409, 'OPTION_IN_USE', 'A home reserved that option, and its time on your route goes by it. Keep it, and change its price or minutes if you need to.');
-    }
     // A home whose kind went before anybody said minutes for one counts with the day's number, so that never goes down while it is there.
     if (byKind && ['open', 'in_progress'].includes(day.status) && committed.some((b) => !kept.has(b.option_id))) form.minutes_per_home = Math.max(form.minutes_per_home, day.minutes_per_home || 0);
     // The same for one with a private price that its crew said minutes for.
@@ -649,8 +713,12 @@ async function saveForm(dayId, userId, body) {
     form.price_options = await compare.withUsualPrices(day.business_user_id, form.price_options, { ...day, ...form }, rows);
     const follows = { center_latitude: ['center'], center_longitude: ['center'], timezone: ['center'], title: ['title', 'service', 'street_label'],
       booking_closes_at: ['booking_closes_at', 'service_date', 'window_start'], decide_by: ['decide_by', 'commitment', 'service_date', 'window_start'],
-      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], minutes_per_home: ['minutes_per_home', 'price_options'], pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
+      min_homes: ['min_homes', 'commitment'], show_count: ['show_count', 'commitment'], minutes_per_home: ['minutes_per_home', 'price_options'],
+      // The estimates of prices before tax go by the street and the date. Nothing else moves them.
+      ...(taxAdded.has(form.price_options) || taxAdded.has(day.price_options) ? { tax_rate_bp: ['price_options', 'center', 'service_date', 'service'], price_options: ['price_options', 'center', 'service_date', 'service'] } : {}), pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
+    // Homes read an estimate on a day that is open: without a rate for the street now, its prices stay as they are.
+    if (changes.price_options && ['open', 'in_progress'].includes(day.status) && taxAdded.has(form.price_options) && form.price_options.some((o) => o.price_cents === null)) await require('./workTax').mustKnowDay(form);
     // The day's number alone, from an app that knows no other: the kinds follow it.
     if (asked.includes('minutes_per_home') && [...day.price_options, ...form.price_options].some((o) => o.minutes)) changes.price_options = form.price_options;
   }
@@ -688,6 +756,7 @@ async function saveForm(dayId, userId, body) {
   const marked = its && live && its.team_id !== day.team_id ? await teams.mark(after) : null;
   if (marked?.barriers) changes = { ...changes, pilot: { ...(changes.pilot || day.pilot || {}), ...marked } };
   const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }, [day.status], body.form_version == null ? {} : { asRead: true }), things);
+  await stillKept(day, updated, [...Object.keys(changes), ...Object.keys(team)]);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
   if (changes.capacity > day.capacity || freed || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
@@ -874,6 +943,7 @@ async function saveTemplate(businessUserId, userId, service, body = {}) {
   const rain = body.rain === undefined ? undefined : parseTemplateRain(body.rain);
   const listed = parseOptions(body.price_options, [], service);
   const { options, minutes } = kindMinutes(listed, { raw: packages.rawMinutes(listed, body.price_options), sent: number('minutes_per_home', 'The minutes a home takes', MINUTES), before: { options: [], minutes: null } });
+  taxAdded.mustStandAlone(options, body.add_ons);
   const row = {
     business_user_id: businessUserId, service, price_options: await compare.withUsualPrices(businessUserId, options), add_ons: parseAddOns(body.add_ons),
     included: parseLines(body.included, { field: 'included', max: 6, words: 'six things the crew does' }), excluded: parseLines(body.excluded, { field: 'excluded', max: 4, words: 'four things that are extra' }),

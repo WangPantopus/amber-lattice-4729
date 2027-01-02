@@ -101,7 +101,9 @@ const ENDED_WORDS = {
   quote_expired: 'The price wasn\'t accepted in time, so your request closed.',
   walk_up_not_held: 'Your card wasn\'t held in time, so there was no visit. Nothing was charged.',
   price_not_ready: 'The crew didn\'t get to your price before booking closed.',
+  total_not_known: 'We couldn\'t confirm the sales tax for this visit in time. Nothing was charged.',
   no_spot: 'Booking closed before a spot opened.',
+  no_room: 'We couldn\'t confirm your visit in time, so it\'s canceled. Nothing was charged.',
   card_not_fixed: 'No card was held for your visit in time, so your spot was released.',
   minimum_not_met: 'Not enough homes joined in time, so the day isn\'t going ahead.',
   crew_cancelled_day: 'The crew called off this day.',
@@ -116,7 +118,7 @@ const ENDED_WORDS = {
 /** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
 const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
 /** Whether what ended a visit says something of its home's card: that is for the home and for Pantopus's staff, never for the crew. */
-const ofItsCard = (reason, note) => reason === 'card_not_fixed' || (Boolean(note) && OUR_NOTES.includes(reason));
+const ofItsCard = (reason, note) => ['card_not_fixed', 'no_room'].includes(reason) || (Boolean(note) && OUR_NOTES.includes(reason));
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
@@ -139,10 +141,13 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
         closing ? 'You can keep talking here.' : 'You haven\'t asked for a price or reserved a spot. Check your price whenever you like.', 'crew');
     case 'waitlisted':
       return state('waitlisted', 'neutral', 'You\'re on the waitlist', 'Every spot is taken right now. If one opens, we\'ll email you your price. No card needed.', null);
-    case 'price_pending':
+    case 'price_pending': {
+      const why = require('./taxAdded').stateOf(b);
+      if (why) return state('price_pending', 'info', why.title, why.body, ['edit_details', 'price_again', 'use_address'].includes(why.action) ? 'you' : null);
       return b.reply_late_at
         ? state('reply_late', 'warn', `${crewName} is late with your price`, 'You can keep waiting, ask about another day, or close your request. You haven\'t reserved a spot and no card was used.', 'crew')
         : state('price_pending', 'info', 'Price requested', 'You haven\'t reserved a spot or added a card.', 'crew', b.reply_due_at, `${crewName} answers by`);
+    }
     case 'price_offered':
       if (closing) return state('price_ready', 'neutral', `Your price was ${m(b.price_cents)}. Not reserved.`, 'This day isn\'t taking more homes. You pay nothing.', null);
       if (paid && !paid.open) return state('price_ready', 'good', `Your price is ${m(b.price_cents)}. Not reserved yet.`, paid.text, null, b.quote_expires_at, 'Price good until');
@@ -247,6 +252,10 @@ function lostHold(b, day, state) {
   if (b.hold_state === 'failed' && b.proposal?.letting_go) {
     return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, rules.bankUntil(b, day), WAITS);
   }
+  const { NO_TOTAL, hasNoTotal, newTotalText } = require('./taxAdded');
+  if (hasNoTotal(b)) return state('card_problem', 'info', NO_TOTAL.title, NO_TOTAL.body, null);
+  const anew = newTotalText(b);
+  if (anew) return state('card_problem', 'warn', anew.title, anew.body, 'you', b.hold_fix_by, 'Agree by');
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return lookingInto(b, state);
@@ -324,14 +333,20 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (b.status === 'question' && taking) out.push(act('check_price', 'Check my price', 'primary'));
   if (b.status === 'waitlisted') out.push(act('leave', 'Leave the waitlist', 'quiet'));
   if (b.status === 'price_pending') {
-    out.push(...(taking ? [act('edit_details', 'Change my details')] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
+    const why = require('./taxAdded').stateOf(b);
+    if (why?.action === 'price_again') out.push(act('price_again', 'Try again', 'primary'));
+    // Nobody asks by itself whether that is known by now.
+    if (why?.action === 'message_crew') out.push(act('price_again', 'Check again'));
+    if (why?.key === 'address_corrected' && taking) out.push(act('use_address', 'Use this address', 'primary'));
+    const edit = { address_corrected: ['Fix it myself'], address_unclear: ['Fix my address', 'primary'] }[why?.key] || ['Change my details'];
+    out.push(...(taking ? [act('edit_details', ...edit)] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
   }
   if (b.status === 'price_offered') out.push(...(taking ? [...(reserving ? [act('reserve', `Review and reserve for ${m(b.price_cents)}`, 'primary')] : []), act('edit_details', 'Change my details')] : []), act('leave', 'Decline', 'quiet'));
   if (b.status === 'new_dates') out.push(...(b.proposal?.dates?.length ? [act('pick_date', 'Pick a date', 'primary'), act('cancel_dates', 'None of these, cancel free', 'quiet')] : [act('cancel_dates', 'End it free', 'quiet')]));
   // At the truck, while its card is asked: nothing of a visit, for there is none.
   if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
-    if (b.hold_state === 'failed' && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
+    if (b.hold_state === 'failed' && b.hold_failure !== again.ROOM && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', b.hold_failure === again.TOTAL ? 'See the new total' : [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state !== 'failed' && b.status === 'booked' && !b.started_at && !b.proposal?.letting_go && !rules.betweenCards(b) && !again.asking(b) ? [act('fix_card', 'Use another card', 'quiet')] : []));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
@@ -358,6 +373,8 @@ function cardForStaff(b, day, state) {
   if (b.proposal?.letting_go?.lost) return checked(again.lookedInto(b));
   // A new card was asked after the one that was refused, and nobody knows how that ended.
   if (rules.unknownCard(b)) return checked(again.lookedInto(b));
+  if (b.hold_state === 'failed' && b.hold_failure === again.ROOM) return state('waiting', 'No room for its new total', 'warn', `Off the route. It ends ${at(b.hold_fix_by)} without room.`, b.hold_fix_by);
+  if (b.hold_state === 'failed' && b.hold_failure === again.TOTAL) return state('waiting', 'Has to agree to its new total', 'warn', `Off the route. Agrees by ${at(b.hold_fix_by)}`, b.hold_fix_by);
   if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', b.status === 'booked' ? `Off the route. Fixes its card by ${at(b.hold_fix_by)}` : 'Off the route until it is fixed.', b.hold_fix_by);
   return b.status === 'booked' && (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) ? checked(again.bankTook(b)) : null;
 }
@@ -372,7 +389,8 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
   switch (b.status) {
     case 'question': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : 'Answered', needsReply ? 'warn' : 'neutral', needsReply ? 'Asked a question. No price or spot yet.' : 'Hasn\'t asked for a price.');
     case 'waitlisted': return state('waitlist', 'Waitlist', 'neutral', 'Gets a price if a spot opens.');
-    case 'price_pending': return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
+    case 'price_pending': if (require('./taxAdded').waits(b)) return state('waiting', 'Waiting for its total', 'info', 'We can\'t confirm the sales tax at its address yet. You don\'t have to do anything.');
+      return state('needs_reply', 'Needs a quote', 'warn', b.reply_late_at ? 'Your time to answer has passed.' : `Answer by ${at(b.reply_due_at)}`, b.reply_due_at);
     case 'price_offered': return state(needsReply ? 'needs_reply' : 'waiting', needsReply ? 'Question' : isOwnQuote(b) ? 'Quote sent' : 'Has its price', needsReply ? 'warn' : 'info', `${money ? `${m(b.price_cents)}, good` : 'Good'} until ${at(b.quote_expires_at)}`, b.quote_expires_at);
     case 'new_dates':
       if (!b.proposal?.dates?.length) return state('needs_reply', 'Needs another day', 'warn', `Offer it another day by ${at(b.proposal?.deadline_at)}, or it ends free.`, b.proposal?.deadline_at);
@@ -425,8 +443,10 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true, st
 function crewActions(b, day, { canEdit, today }) {
   const out = [];
   const edit = (...list) => { if (canEdit) out.push(...list); };
-  if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
-  if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
+  const added = require('./taxAdded').itemOf(b);
+  if (added && ['price_pending', 'price_offered'].includes(b.status)) edit(act('decline', 'Can\'t take this home', 'quiet'));
+  else if (b.status === 'price_pending') edit(act('quote', 'Send a private quote', 'primary'), ...(asks.may(b, 'photo') ? [act('ask_photo', 'Ask for one more photo')] : []), ...(asks.may(b, 'address') ? [act('ask_address', 'Ask to see the address')] : []), act('decline', 'Can\'t take this home', 'quiet'));
+  else if (b.status === 'price_offered') edit(act('quote', 'Change the quote'), act('decline', 'Can\'t take this home', 'quiet'));
   if (['question', 'waitlisted'].includes(b.status)) edit(act('decline', b.status === 'question' ? 'Close this question' : 'Can\'t take this home', 'quiet'));
   if (rules.ON_ROUTE.includes(b.status)) {
     if (rules.stopped(b)) {
@@ -633,7 +653,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'problem_help': return `${them} asked Pantopus support for help.`;
     case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
     case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`;
-    case 'hold_failed': return you ? 'Your card needs attention.' : null;
+    case 'hold_failed': return !you ? null : d.room ? 'We\'re looking at your new total.' : d.total_cents ? `Your total changed from ${m(d.was_cents)} to ${m(d.total_cents)}.` : 'Your card needs attention.';
     default: return null;
   }
 }
