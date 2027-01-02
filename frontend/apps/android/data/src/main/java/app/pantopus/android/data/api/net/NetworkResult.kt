@@ -103,10 +103,10 @@ sealed class NetworkError(
         val body: String?,
     ) : NetworkError(code, "Something went wrong on our side. Please try again.")
 
-    /** Network-layer failure (offline, timeout, DNS). */
+    /** Network-layer failure (offline, timeout, DNS). A write that left the phone may have arrived, and says so. */
     class Transport(
         cause: Throwable,
-    ) : NetworkError(null, "Can't reach Pantopus. Check your connection.", cause)
+    ) : NetworkError(null, if (mayHaveArrived(cause)) MAY_HAVE_ARRIVED else CANT_REACH, cause)
 
     /** Response decoded into an unexpected shape. */
     class Decoding(
@@ -132,6 +132,12 @@ private val NOT_AN_ANSWER = setOf(401, 408, 429)
 /** Instant Screens: a refused session, lost access or missing resource immediately retires its copy. */
 internal val NetworkError?.refusesStoredCopy: Boolean
     get() = this?.code in setOf(401, 403, 404)
+
+private const val CANT_REACH = "Can't reach Pantopus. Check your connection."
+
+private const val MAY_HAVE_ARRIVED = "We didn't get an answer, so this may have gone through. Check before you send it again."
+
+private fun mayHaveArrived(cause: Throwable): Boolean = generateSequence(cause) { it.cause }.any { it is WriteMayHaveArrivedException }
 
 private const val FORBIDDEN_FALLBACK = "You don't have permission to do that."
 

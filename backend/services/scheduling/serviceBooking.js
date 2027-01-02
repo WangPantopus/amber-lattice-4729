@@ -18,6 +18,8 @@ const { findPage, ensurePage, uniqueViolation } = require('./bookingPages');
 const { canManageOwner, ownerColumns, schedulingOn } = require('./schedulingShared');
 const payments = require('./schedulingPaymentsService');
 const guestCheckout = require('../guestCheckout');
+const serviceWays = require('./serviceWays');
+const resources = require('./businessResources');
 
 const { MIN_CARD_CENTS } = payments;
 
@@ -162,6 +164,9 @@ function pageBlocked(link) {
   return null;
 }
 
+// The catalog moved the service to another place, and what it needs stayed behind: nothing is offered until that is settled.
+const NEEDS_ELSEWHERE = { code: 'NEEDS_ELSEWHERE', text: 'This service is done at another place now. Choose what it needs there, then save. Until then customers see no times.', fix: null };
+
 /** How its customers can pay. asks_cancel: something is paid when they book, so what cancelling gives back (cancelChoices) matters. */
 function payChoices(item, payoutsReady) {
   const price = oneAmount(item);
@@ -193,15 +198,17 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
   // One never booked online is read at the place switching it on would use (setServiceBooking): the catalog's. So the
   // sheet says up front what the switch would refuse, and the address it shows is the one customers would read.
   const place = link ? link.location_id : catalogPlace(item);
-  const [hours, scheduled, where] = await Promise.all([
+  const [hours, scheduled, where, needs] = await Promise.all([
     loadBusinessHours(businessId, place), anyoneScheduled(staff), whereChoices(businessId, place),
+    resources.readNeeds(businessId, { eventTypeId: link?.id, place, seats: link?.assignment_mode === 'group' }),
   ]);
   const ownerToo = await ownerNarrows(businessId, link, hours, staff);
-  const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link);
+  const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link) || (link?.is_active && needs.moved ? NEEDS_ELSEWHERE : null);
   const price = oneAmount(item);
   const pay = link ? payOf(link) : price && payouts ? 'full' : 'visit';
   const on = Boolean(link?.is_active);
   const shown = link || { price_cents: price || 0, pay_when: pay === 'full' || item.price_cents === 0 ? 'booking' : 'visit' };
+  const ways = await waysInSheet(item, { link, businessId, canChange });
   return {
     on,
     can_change: canChange,
@@ -229,7 +236,42 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     page_slug: link?.page?.slug || null,
     event_type_slug: link?.slug || null,
     event_type_id: link?.id || null,
+    ways,
+    needs,
   };
+}
+
+/** What customers can do with a linked service, when it can be booked now: book it, or ask for a time. */
+function bookingWay(link, url) {
+  return {
+    key: link.requires_approval ? 'request_time' : 'book',
+    label: link.requires_approval ? 'Request a time' : 'Book',
+    detail: link.requires_approval ? 'The business confirms it' : payments.payText(link),
+    needs_sign_in: Boolean(payments.chargeNowCents(link)) && !guestCheckout.available(),
+    url,
+  };
+}
+
+/**
+ * The other ways of a service in its sheet: what customers see, signed out and signed in, and for someone who may edit, each
+ * choice and why one isn't shown. A draft's too, before it is published. Null when it can't be read: the sheet opens without.
+ */
+async function waysInSheet(item, { link, businessId, canChange }) {
+  if (!KINDS.has(item.kind)) return null;
+  try {
+    const page = await serviceWays.readPage(businessId, { items: [item] });
+    const chosen = serviceWays.chosenOf(item);
+    const open = link?.is_active && link.visibility === 'public' && !pageBlocked(link);
+    const seen = [...(open ? [bookingWay(link, bookUrl(link.page.slug, link.slug))] : []), ...serviceWays.shownWays(item, chosen, page)];
+    return {
+      chosen: canChange ? chosen : null,
+      choices: canChange ? serviceWays.choicesFor(item, page) : null,
+      preview: { signed_out: seen, signed_in: seen.map((way) => ({ ...way, needs_sign_in: false })) },
+    };
+  } catch (err) {
+    logger.warn('serviceBooking.ways_unread', { businessId, error: err.message });
+    return null;
+  }
 }
 
 // ── Switching it on and off ──────────────────────────────────
@@ -313,10 +355,10 @@ async function checkLocation(businessId, locationId) {
 }
 
 /** Saves the link: the service's own event type switched on again, or a new one with a free link on the page. */
-async function saveLink({ link, page, item, businessId, fields }) {
+async function saveLink({ link, page, item, businessId, fields, open = true }) {
   const update = async (id) => {
     const { data, error } = await supabaseAdmin.from('EventType')
-      .update({ ...fields, is_active: true, updated_at: new Date().toISOString() }).eq('id', id).select('id').single();
+      .update({ ...fields, is_active: open, updated_at: new Date().toISOString() }).eq('id', id).select('id').single();
     if (error) throw error;
     return data.id;
   };
@@ -326,7 +368,7 @@ async function saveLink({ link, page, item, businessId, fields }) {
     const slug = attempt === 1 ? base : attempt < 6 ? `${base}-${attempt}` : `${base}-${item.id.slice(0, 8)}`;
     const { data, error } = await supabaseAdmin.from('EventType').insert({
       ...ownerColumns('business', businessId), page_id: page.id, catalog_item_id: item.id, slug,
-      min_notice_min: 120, slot_interval_min: 30, ...fields,
+      min_notice_min: 120, slot_interval_min: 30, ...fields, is_active: open,
     }).select('id').single();
     if (!error) return data.id;
     if (!uniqueViolation(error)) throw error;
@@ -390,21 +432,31 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   // What cancelling gives back: what was asked for, or kept; a new link, the first choice.
   const cancel = CANCEL_RULES[body.cancel] ? body.cancel : link ? null : FIRST_CANCEL;
   const duration = body.duration_min || bookableMinutes(item.duration_minutes) || link?.default_duration || DEFAULT_DURATION_MIN;
+  // What it needs is settled first, with the visits it has: refused, nothing else of this is saved either.
+  const service = link && { id: link.id, location_id: locationId, assignment_mode: link.assignment_mode };
+  if (body.needs && link) await resources.setNeeds({ businessId, actorUserId, service, needs: body.needs });
+  else if (link && locationId !== link.location_id && await resources.hasNeeds(businessId, link.id)) {
+    throw fail(409, 'NEEDS_ELSEWHERE', 'This service reserves a room or equipment where it is now. Choose what it needs at the other place on pantopus.com, then move it.');
+  }
   const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
-  const eventTypeId = await saveLink({
-    link, page, item, businessId,
-    fields: {
-      ...serviceFields(item, { pay, deposit, duration, link }),
-      requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
-      ...(cancel && !(link && cancelOf(link) === cancel) ? { ...CANCEL_RULES[cancel], allow_invitee_cancel: true } : {}),
-      location_id: locationId,
-      ...(locationMode ? { location_mode: locationMode } : {}),
-      // A place its owner wrote in Scheduling goes when the service is done elsewhere.
-      ...(locationMode && link && locationMode !== link.location_mode ? { location_detail: null } : {}),
-      // Several people: whoever is free, in turn. A class with seats, or people who come together, keeps its own way.
-      ...(link && ['group', 'collective'].includes(link.assignment_mode) ? {} : { assignment_mode: staff.length > 1 ? 'round_robin' : 'one_on_one' }),
-    },
-  });
+  // A new one that needs something opens once it has it, so nobody books it without.
+  const fields = {
+    ...serviceFields(item, { pay, deposit, duration, link }),
+    requires_approval: body.requires_approval ?? link?.requires_approval ?? false,
+    ...(cancel && !(link && cancelOf(link) === cancel) ? { ...CANCEL_RULES[cancel], allow_invitee_cancel: true } : {}),
+    location_id: locationId,
+    ...(locationMode ? { location_mode: locationMode } : {}),
+    // A place its owner wrote in Scheduling goes when the service is done elsewhere.
+    ...(locationMode && link && locationMode !== link.location_mode ? { location_detail: null } : {}),
+    // Several people: whoever is free, in turn. A class with seats, or people who come together, keeps its own way.
+    ...(link && ['group', 'collective'].includes(link.assignment_mode) ? {} : { assignment_mode: staff.length > 1 ? 'round_robin' : 'one_on_one' }),
+  };
+  const waits = !link && body.needs?.length > 0;
+  const eventTypeId = await saveLink({ link, page, item, businessId, fields, open: !waits });
+  if (waits) {
+    await resources.setNeeds({ businessId, actorUserId, service: { id: eventTypeId, location_id: locationId, assignment_mode: fields.assignment_mode }, needs: body.needs });
+    await saveLink({ link: { id: eventTypeId }, page, item, businessId, fields });
+  }
   if (body.staff_user_ids) await setStaff(eventTypeId, staff);
   // The length is the service's own: the catalog shows it, and the next edit there keeps it.
   if (body.duration_min && body.duration_min !== item.duration_minutes) {
@@ -531,6 +583,36 @@ async function attachBooking(items, { businessId, viewerId = null }) {
 }
 
 /**
+ * The same services with `ways`: everything a customer can do with one whose business chose more than booking (serviceWays.js).
+ * `chosen`: those choices by item, as the page read them (storefront.forPage). `page`: what the page shows of the business, where
+ * it was read already. A service without a choice, and every one when something can't be read or across a block, stays as it is.
+ */
+async function attachWays(items, { businessId, viewerId = null, chosen, page = null }) {
+  if (!chosen?.size || !schedulingOn()) return items;
+  try {
+    const chosenItems = items.filter((item) => chosen.has(item.id));
+    const [links, blocked, shown] = await Promise.all([
+      linksByItem(chosenItems.filter((item) => item.book_url), 'owner_type, slug, is_active, visibility, requires_approval, price_cents, deposit_cents, pay_when', businessId),
+      viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      page || serviceWays.readPage(businessId, { items: chosenItems, viewerId }),
+    ]);
+    if (blocked) return items;
+    return items.map((item) => {
+      if (!chosen.has(item.id)) return item;
+      const { ways, available_at_location_ids: at } = chosen.get(item.id);
+      const link = links.get(item.id);
+      return {
+        ...item,
+        ways: [...(link ? [bookingWay(link, item.book_url)] : []), ...serviceWays.shownWays({ ...item, available_at_location_ids: at }, ways, shown)],
+      };
+    });
+  } catch (err) {
+    logger.warn('serviceBooking.ways_unread', { businessId, error: err.message });
+    return items;
+  }
+}
+
+/**
  * The business's booking page as a customer finds it (`booking` on its card and public page, business-discovery-map
  * CONTRACT §11): { enabled: true, slug, bookable_service_count, free_service_count } while public scheduling is on, its
  * page is live and not paused, and the page lists at least one active public event type (what GET /book/:slug lists);
@@ -607,4 +689,4 @@ async function attachOwnerBooking(items) {
   });
 }
 
-module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, syncServiceBookings, attachBooking, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
+module.exports = { readServiceBooking, setServiceBooking, syncServiceBooking, syncServiceBookings, attachBooking, attachWays, attachOwnerBooking, bookingSummary, bookingSlugs, isBookedOnline };
