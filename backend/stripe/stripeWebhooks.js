@@ -1446,7 +1446,7 @@ async function handleDispute(dispute, seconds) {
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
   if (now && now.dispute_status !== seen.row.dispute_status) throw new Error('The dispute changed while it was handled');
-  // With the win on record: a street day visit that was called off meanwhile gives back what was paid for its extra work. Never throws.
+  // With the win on record: a street day visit that was called off gives back what was paid for its extra work, and a decided refund goes on. Never throws.
   if (now?.dispute_status === 'won' && now.metadata?.crew_day_booking_id) await require('../services/crewDay/money').backAfterWin(now);
 }
 
@@ -1547,7 +1547,9 @@ async function tellLateWin(payment) {
   const closed = payment.dispute_status === 'won' && ({ gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
     || (payment.metadata?.type === 'invoice_payment' && 'invoice'));
   const refunds = await require('../services/paymentRefundService').missingAfterWin(payment);
-  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: closed || null, refunds } : null);
+  // A visit that was called off isn't opened again: its home is owed this money, and where it goes out by itself that is all of it.
+  const owed = payment.dispute_status === 'won' && payment.metadata?.crew_day_booking_id ? await require('../services/crewDay/money').owedAfterWin(payment) : null;
+  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: owed ? null : closed || null, refunds: owed?.how ? [] : refunds, ...(owed ? { owed } : {}) } : null);
 }
 
 /**

@@ -41,52 +41,55 @@ function holdEnds(b, day, now = Date.now()) {
   const ended = Date.parse(at) <= now;
   return { at, ended, before_due: Boolean(b.problem_due_at) && Date.parse(at) < Date.parse(b.problem_due_at), text: ended ? `The hold ended ${rules.formatDeadline(at, day.timezone)}` : `The hold ends ${rules.formatDeadline(at, day.timezone)}` };
 }
+const isMissing = (p) => p.amount_total - (p.refunded_amount || 0);
 /**
- * What was paid for extra work and had a dispute, beside what of it isn't back: once we won, its refund goes out by itself (money.backAfterWin, and the clock), or waits for somebody. Won and lost
- * are Stripe's words, for Pantopus: won, the money is still with us. { missing_cents, state, send_cents }: CALLED_OFF. Or { unread }, null where there was none.
+ * What was paid for extra work and had a dispute, beside what of it isn't back. `text`, for a visit that was called off: what staff do about it, for each payment by its name where there are several.
+ * { missing_cents, text } or { unread }, null where there was none.
  */
 async function extraDispute(b) {
   if (!again.owesBack(b) || again.dueNow(b).state === 'back' && b.status !== 'cancelled') return null;
   try {
     const bills = new Set(rules.extraHolds(b).filter((hold) => hold.paid).map((hold) => hold.invoice_id));
-    const left = ((await money.paymentsOf([b])).get(String(b.id)) || []).filter((p) => bills.has(p.metadata?.invoice_id) && (p.refunded_amount || 0) < p.amount_total);
-    const missing = (payments) => payments.reduce((sum, p) => sum + p.amount_total - (p.refunded_amount || 0), 0);
-    return left.some((p) => p.dispute_id) ? { missing_cents: missing(left), ...await disputeState(b, left.filter((p) => p.dispute_id), missing) } : null;
+    const left = ((await money.paymentsOf([b])).get(String(b.id)) || []).filter((p) => bills.has(p.metadata?.invoice_id) && isMissing(p) > 0);
+    if (!left.some((p) => p.dispute_id)) return null;
+    const each = b.status === 'cancelled' ? await Promise.all(left.map((p) => calledOff(b, p))) : [];
+    return { missing_cents: left.reduce((sum, p) => sum + isMissing(p), 0),
+      text: left.length > 1 ? left.map((p, n) => `${rules.formatReceipt(isMissing(p))} on payment ${p.stripe_payment_intent_id}: ${each[n]}`).join(' ') : each[0] };
   } catch (err) {
     logger.warn('crewDay.extra_dispute_unread', { bookingId: b.id, error: err.message });
     return { unread: true };
   }
 }
 const AN_HOUR = 60 * 60 * 1000;
-/** How that stands, the most careful first where there are several payments: { state, send_cents }. */
-async function disputeState(b, payments, missing) {
-  const refunds = require('../paymentRefundService');
-  if (payments.some(refunds.inDispute)) return { state: 'open' };
-  const won = payments.filter((p) => p.dispute_status === 'won');
-  if (!won.length) return { state: 'lost' };
-  const asked = await read(supabaseAdmin.from('PaymentRefundRequest').select('payment_id, status, provider_status').eq('operation', 'refund').in('payment_id', won.map((p) => p.id)), 'admin_extra_refunds');
-  if (asked.some(refunds.waitsForPerson)) return { state: 'person' };
-  // One with no refund on record yet is asked for by itself, at the win and then by the clock. That is soon: after an hour it has failed, and somebody does it.
-  const since = (p) => Math.max(Date.parse(b.cancelled_at) || 0, ...disputeDesk.entriesOf(p.dispute).map((one) => Date.parse(one.closed_at) || 0));
-  const goesOut = (p) => { const own = asked.filter((r) => r.payment_id === p.id); return own.length ? own.some((r) => ['pending', 'requires_action'].includes(r.status)) : Date.now() - since(p) < AN_HOUR; };
-  const stopped = won.filter((p) => !goesOut(p));
-  return stopped.length ? { state: 'stopped', send_cents: missing(stopped) } : { state: 'goes_out' };
+const NOT_THERE = 'Don\'t refund it at Stripe, or the home may get it twice.';
+const AT_STRIPE = (p) => `Give ${rules.formatReceipt(isMissing(p))} back once at Stripe, on that payment, never as a new payment.`;
+const IN_CASES = 'waits for somebody: open it in the money cases and do what it says there.';
+/** What staff read about one payment for extra work of a visit that was called off. Won and lost are Stripe's words, for Pantopus: won, the money is still with us. */
+async function calledOff(b, p) {
+  if (require('../paymentRefundService').inDispute(p)) return p.dispute_status === 'lost' ? 'The bank gave the home its money. Refund nothing. If the amounts differ, ask for help.' : 'The home\'s bank has an open dispute about it. Wait until it is over, and refund nothing.';
+  const { how, person, asks } = await money.howBack(p);
+  const entries = disputeDesk.entriesOf(p.dispute);
+  // Lost, and the bank took a part: the database refuses every refund of it, so what is left is for a person.
+  if (p.dispute_status === 'lost') {
+    const took = `The bank gave the home ${rules.formatReceipt(entries.reduce((sum, one) => sum + (one.status === 'lost' ? one.amount_cents : 0), 0))} after a dispute.`;
+    return person ? `${took} The refund of the rest ${IN_CASES}` : `${took} The rest is still owed, and nothing goes out by itself. ${AT_STRIPE(p)}`;
+  }
+  const won = p.dispute_id ? 'We won the dispute' : 'There was no dispute about it';
+  if (person) return `${won}. The refund ${IN_CASES}`;
+  if (!how) return `${won}${p.dispute_id ? ', so' : ', and'} this money is still owed and nothing goes out by itself. ${AT_STRIPE(p)}`;
+  // Asked for at the win, and then by the clock every ten minutes.
+  const since = Math.max(Date.parse(b.cancelled_at) || 0, ...entries.map((one) => Date.parse(one.closed_at) || 0));
+  if (asks && Date.now() - since > AN_HOUR) return `${won}. The refund hasn't gone out yet, and Pantopus tries it again every ten minutes. ${NOT_THERE} If this still stands tomorrow, ask for help.`;
+  return `${won}. ${{ soon: 'The refund goes out by itself, usually within minutes.', daily: 'The refund didn\'t go through several times, so Pantopus tries it once a day by itself.',
+    unknown: 'Stripe didn\'t say what became of an earlier try, so Pantopus looks there before it sends anything.' }[how]} ${NOT_THERE}`;
 }
-/** What staff read about a visit that was called off, by that state. */
-const CALLED_OFF = {
-  open: () => 'The home\'s bank has an open dispute about it. Wait until it is over, and refund nothing.',
-  goes_out: () => 'We won the dispute. The refund goes out by itself, usually within minutes. Don\'t refund it at Stripe, or the home may get it twice.',
-  person: () => 'We won the dispute. The refund waits for somebody: open it in the money cases and do what it says there.',
-  stopped: (dispute) => `We won the dispute, so this money is still owed and nothing goes out by itself. Give ${rules.formatReceipt(dispute.send_cents)} back once at Stripe, on that payment, never as a new payment.`,
-  lost: () => 'The bank gave the home its money. Refund nothing. If the amounts differ, ask for help.',
-};
 const DISPUTED = 'There was a dispute about it. Open the payment at Stripe. Only if the dispute says Won, and the payment doesn\'t show a refund yet, give back the amount that Pantopus shows, once. If it says Lost, the bank has already given the home its money: refund nothing, and ask for help if the amounts differ. If it is still open, wait. Refund that payment itself, never as a new payment to the home, or the visit never leaves this list.';
 const disputeText = (dispute) => (!dispute ? '' : dispute.unread ? ' We can\'t see right now whether there was a dispute about it. Refresh before you refund anything.' : ` ${DISPUTED}`);
 /** A payment that waits for its household: { text, since_text, unanswered }. `dispute`: extraDispute. */
 function paymentWaits(b, day, dispute = null, now = Date.now()) {
   if (b.problem_status === 'open') return null;
   const state = again.dueNow(b);
-  if (b.status === 'cancelled' && again.owesBack(b)) return { unanswered: false, since_text: null, text: `The visit was called off, and ${rules.formatReceipt(dispute?.missing_cents ?? rules.extraHolds(b).reduce((sum, hold) => sum + (hold.paid ? hold.amount_cents : 0), 0))} paid for extra work isn't back yet.${dispute?.state ? ` ${CALLED_OFF[dispute.state](dispute)}` : disputeText(dispute)}` };
+  if (b.status === 'cancelled' && again.owesBack(b)) return { unanswered: false, since_text: null, text: `The visit was called off, and ${rules.formatReceipt(dispute?.missing_cents ?? rules.extraHolds(b).reduce((sum, hold) => sum + (hold.paid ? hold.amount_cents : 0), 0))} paid for extra work isn't back yet.${dispute?.text ? ` ${dispute.text}` : disputeText(dispute)}` };
   if (['done', 'payment_failed'].includes(b.status) && ['back', 'nothing'].includes(state.state)) {
     return { unanswered: Boolean(state.over_cents), since_text: null, text: state.over_cents ? `The household paid ${rules.formatReceipt(state.paid_cents)} for extra work, and ${rules.formatReceipt(b.price_cents)} is the price now. ${rules.formatReceipt(state.over_cents)} is too much and didn't go back. The crew's share waits.${disputeText(dispute)}` : again.line(b, 'operator') };
   }
