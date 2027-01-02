@@ -181,7 +181,11 @@ class GigsRepository
             maxLat: Double,
             maxLon: Double,
             category: String? = null,
-        ): NetworkResult<GigsInBoundsResponse> = safeApiCall { api.inBounds(minLat, minLon, maxLat, maxLon, category = category) }
+            includeRemote: Boolean? = null,
+        ): NetworkResult<GigsInBoundsResponse> =
+            safeApiCall {
+                api.inBounds(minLat, minLon, maxLat, maxLon, category = category, includeRemote = includeRemote)
+            }
 
         suspend fun save(id: String): NetworkResult<GigSaveResponse> = safeApiCall { api.save(id) }
 
