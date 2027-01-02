@@ -450,28 +450,28 @@ async function payoutHold(day, { on, next_review: next, at }) {
       : 'We\'re done looking. What waited goes out next, or once its usual wait is over.' });
 }
 /**
- * A business's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout): once for each, only to who may see its money (`finance.view`). For businesses that were paid for a Crew
- * Day. A payout can hold money from any of its work, so this names no Crew Day, no sum and no balance: it is read on lock screens and in mailboxes. The rest is on the page behind it.
+ * A payee's own bank refused a payout (../../stripe/stripeWebhooks.js, handlePayout), whatever it was paid for: once for each, to the person, or at a business only to who may see its money
+ * (`finance.view`). A payout can hold money from any of its work, so this names no Crew Day, no sum and no balance: it is read on lock screens and in mailboxes. The rest is on the page behind it.
  * Throws where it can't be stored: then the bank's message is answered with an error and comes again.
  */
-async function payoutRefused(businessId, payoutId) {
-  const { data, error } = await supabaseAdmin.from('Payment').select('id').eq('payee_id', businessId).not('metadata->>crew_day_booking_id', 'is', null).not('captured_at', 'is', null).limit(1);
-  if (error) throw store.unavailable('payout_refused_crew', error);
-  if (!data.length) return;
-  const people = [...new Set((await getTeamMembersWithPermissions(businessId, ['finance.view'])).map(String))];
+async function payoutRefused(payeeId, payoutId) {
+  const isBusiness = await require('../businessMoney/shared').isBusinessAccount(payeeId);
+  if (isBusiness === null) throw store.unavailable('payout_refused_payee', new Error('the payee could not be read'));
+  const people = isBusiness ? [...new Set((await getTeamMembersWithPermissions(payeeId, ['finance.view'])).map(String))] : [String(payeeId)];
   if (!people.length) throw store.unavailable('payout_refused_people', new Error('nobody who may see its money could be read'));
   const title = 'Your bank didn\'t accept a payout';
   const body = 'Open Pantopus to see what to do.';
-  const link = `/app/businesses/${businessId}/dashboard?tab=payments`;
+  const link = isBusiness ? `/app/businesses/${payeeId}/dashboard?tab=payments` : '/app/settings/payments';
+  const about = isBusiness ? { business_id: payeeId } : {};
   // The plain email: the one for Crew Days has their name over it.
   const html = `<p>${title}. ${body}</p><p><a href="${rules.webUrl(link)}">Open Pantopus</a></p>`;
   const text = `${title}. ${body} ${rules.webUrl(link)}`;
   /* eslint-disable no-await-in-loop -- a few people */
   for (const userId of people) {
     const key = `payout-failed:${payoutId}:${userId}`;
-    await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { business_id: businessId, letter: 'due' }, context: 'personal', idempotencyKey: key, orThrow: true });
+    await notificationService.createNotification({ userId, type: 'payout_failed', title, body, icon: '❌', link, metadata: { ...about, letter: 'due' }, context: 'personal', idempotencyKey: key, orThrow: true });
     // The notice itself keeps whether its letter went, and one message alone can take it: so a message that comes again sends the letters still due, and none twice.
-    const taken = await supabaseAdmin.from('Notification').update({ metadata: { business_id: businessId, letter: 'sent' } }).eq('user_id', userId).eq('idempotency_key', key).eq('metadata->>letter', 'due').select('id');
+    const taken = await supabaseAdmin.from('Notification').update({ metadata: { ...about, letter: 'sent' } }).eq('user_id', userId).eq('idempotency_key', key).eq('metadata->>letter', 'due').select('id');
     if (taken.error) throw store.unavailable('payout_refused_letter', taken.error);
     if (taken.data.length) queueEmail(async () => { for (const to of await addressesOf([userId])) await emailService.sendEmail({ to, subject: title, html, text }); });
   }

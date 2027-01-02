@@ -79,10 +79,14 @@ async function loadLivePage(slug) {
   return data;
 }
 
-function publicPageView(page) {
+/**
+ * The page as guests read it. Setting one up never asks for a title: a business's then carries its public name, as its
+ * own page and its emails do. A person's or a home's stays without, as nothing else on it names them.
+ */
+async function publicPageView(page) {
   return {
     slug: page.slug,
-    title: page.title,
+    title: page.title?.trim() ? page.title : await businessNameOf(page).catch(() => null),
     tagline: page.tagline,
     avatar_url: page.avatar_url,
     intro: page.intro,
@@ -285,7 +289,7 @@ router.get('/book/:slug', previewLimiter, asyncHandler(async (req, res) => {
     .eq('visibility', 'public')
     .order('sort_order');
   res.json({
-    page: { ...publicPageView(page), cancellation_policy: pagePolicy(page),
+    page: { ...await publicPageView(page), cancellation_policy: pagePolicy(page),
       // Whether its packages can be bought without an account.
       ...(page.owner_type === 'business' ? { guest_checkout: { available: guestCheckout.available() } } : {}) },
     status: page.is_paused ? 'paused' : 'active',
@@ -958,7 +962,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
     } : {}),
     eventType: eventType ? await bookedServiceView(booking, eventType) : null,
-    page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
+    page: page ? { ...await publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
 
