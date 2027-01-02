@@ -98,7 +98,9 @@ extension CrewDayFormModel {
         if let then = saved.form.version, let now = day.form.version { return then == now }
         guard var now = fresh.began, var then = began else { return false }
         if draft.capacity == original.capacity {
-            for name in ["capacity", "min_homes"] { (now[name], then[name]) = (nil, nil) }
+            for name in ["capacity", "min_homes"] {
+                (now[name], then[name]) = (nil, nil)
+            }
         }
         return now == then
     }
