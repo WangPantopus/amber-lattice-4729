@@ -257,7 +257,7 @@ describe('POST /api/payments/:paymentId/admin-refund', () => {
     expect(res.status).toBe(200);
     expect(res.body.refund.id).toBe('refund-001');
     expect(refundService.create).toHaveBeenCalledWith(
-      { paymentId: 'pay-refund-1', reason: 'requested_by_customer', actorId: DEFAULT_USER, actorMode: 'admin' }
+      { paymentId: 'pay-refund-1', reason: 'requested_by_customer', actorId: DEFAULT_USER, actorMode: 'admin', staff: true }
     );
   });
 
@@ -274,7 +274,7 @@ describe('POST /api/payments/:paymentId/admin-refund', () => {
 
     expect(res.status).toBe(200);
     expect(refundService.create).toHaveBeenCalledWith(
-      { paymentId: 'pay-refund-2', amount: 3000, reason: 'work_not_completed', description: 'Partial work done', actorId: DEFAULT_USER, actorMode: 'admin' }
+      { paymentId: 'pay-refund-2', amount: 3000, reason: 'work_not_completed', description: 'Partial work done', actorId: DEFAULT_USER, actorMode: 'admin', staff: true }
     );
   });
 

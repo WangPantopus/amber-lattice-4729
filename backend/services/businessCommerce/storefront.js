@@ -111,7 +111,8 @@ function keepSoldOut(next, before) {
  * and `total` says how many there are. `ids`: only these items. Never throws: when the items, or what of them can be ordered,
  * couldn't be read, `unread` is true and `commerce` says so (`catalog_unread`), so a page never passes that off as a shop
  * with nothing to sell.
- * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean }>}
+ * `ways`: the services whose business chose more than booking, by item id, for serviceBooking.attachWays. Never part of an answer.
+ * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean, ways?: Map }>}
  */
 async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0, ids = null }) {
   let total = 0;
@@ -133,6 +134,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
   try {
     read = await settingsOf.read(businessUserId);
     if (!read.profile) return plain();
+    const { chosenOf } = require('../scheduling/serviceWays');
     const [rows, { data: categories }] = await Promise.all([
       readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? most : limit),
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
@@ -179,7 +181,8 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     });
     // Open or closed is said of the place an order without a place of its own goes to.
     const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
-    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
+    const ways = new Map(rows.map((item) => [item.id, { ways: chosenOf(item), available_at_location_ids: item.available_at_location_ids }]).filter(([, one]) => one.ways.length));
+    return { items: decorated, total, ways, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.
@@ -267,6 +270,8 @@ function itemWrites(body, current = {}) {
 function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
+  // Which ways a service has is read and changed in its own sheet alone.
+  if (rest.details?.service_ways) rest.details = Object.fromEntries(Object.entries(rest.details).filter(([key]) => key !== 'service_ways'));
   const batch = batches.teamView(rest);
   const old = oldCountNote(rest);
   const counts = stockSplit.teamView(rest);
