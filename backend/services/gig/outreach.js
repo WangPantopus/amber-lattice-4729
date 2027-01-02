@@ -63,14 +63,14 @@ async function shortlist(gigId, actorId, scopeVersion, question) {
   if (question && trades.regulatedTradesNamed(question).some(key =>
     key !== kind.category && !task.licences?.includes(key))) return null;
   const licensed = Boolean(task.licences?.length || trades.licenseRequiredFor(kind.category, task.work));
-  const { candidates } = await poolC({
+  const { candidates, locations } = await poolC({
     userId: actorId, home: { lat: task.point.latitude, lon: task.point.longitude },
     category: kind.category, licenseRequired: licensed, words: [task.work],
     // An edited message still counts for licence checks, but cannot widen the original cleaning search.
     cleaningPrompt: [task.title, task.description].join(' '),
   });
   const entries = await Promise.all(candidates.map(entry => eligibleBusiness(task, actorId, entry, licensed)));
-  return { task, service: kind.categoryLabel, businesses: entries.filter(Boolean) };
+  return { task, service: kind.categoryLabel, businesses: entries.filter(Boolean), locations };
 }
 
 async function businessChoices(gigId, actorId) {
@@ -87,11 +87,13 @@ async function businessChoices(gigId, actorId) {
 
 // Repeat the same list at send time, never the wider named rebooking search.
 // The chat service owns proof that a particular message was actually sent.
+// Answers null, or the business's own location that is near the Task: for its record, never for the person who asks.
 async function mayAskBusiness({ gigId, scopeVersion, businessUserId }, actorId, question) {
   if (!Number.isSafeInteger(scopeVersion) || !isUuid(businessUserId)
-    || typeof question !== 'string' || !question.trim()) return false;
+    || typeof question !== 'string' || !question.trim()) return null;
   const state = await shortlist(gigId, actorId, scopeVersion, question);
-  return state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  const allowed = state?.businesses.some(entry => entry.businessId === businessUserId) === true && await state.task.current();
+  return allowed ? { locationId: state.locations?.get(businessUserId) || null } : null;
 }
 
 module.exports = { businessChoices, mayAskBusiness };

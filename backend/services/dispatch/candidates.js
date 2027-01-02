@@ -197,8 +197,9 @@ async function lastPaid(userId, businessId, record) {
  * @param {string|null} [args.rebookBusinessId]  a business they asked to rebook: kept whatever its category, if eligible
  * @param {string[]|null} [args.only]     only these ids (to check a selection at route time); no limit on the count then
  * @param {string} [args.cleaningPrompt]  the original task wording, independent of an edited question
- * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
- *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
+ * @returns {Promise<{ candidates: object[], rebook: object|null, locations?: Map }>} candidates as CandidatePreviewDTO (kind
+ *   'business'); `rebook` is the one among them they have paid before for this kind of work (or asked for), or null;
+ *   `locations` is the location each was found by (business id → location id), never sent to anyone
  */
 async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [], cleaningPrompt = words[0] }) {
   const trade = trades.tradeOf(category);
@@ -286,7 +287,9 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const rebook = rebookEntry ? candidates[matches.indexOf(rebookEntry)] : null;
   // A rebook leads the list; the rest follow in their order, for "Get other quotes instead".
   if (rebook) candidates.sort((a, b) => Number(b === rebook) - Number(a === rebook));
-  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null };
+  // Which of its locations each was found by, for the server's own records. Apart from the candidates: they go to the customer.
+  const locations = new Map(matches.map((entry) => [entry.row.business_user_id, entry.row.location_id || null]));
+  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null, locations };
 }
 
 /**
