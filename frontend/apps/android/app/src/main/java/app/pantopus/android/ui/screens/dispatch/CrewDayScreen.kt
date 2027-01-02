@@ -259,7 +259,7 @@ private fun DayBody(
                 modifier = Modifier.fillMaxWidth().testTag("crewDay.move"),
             )
             Text(
-                "Every home is asked to approve the new day. A home that doesn't is cancelled and its hold released.",
+                "Every home is asked to approve the new day. A home that doesn't is cancelled, and any hold on its card is released.",
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 color = PantopusColors.appTextSecondary,

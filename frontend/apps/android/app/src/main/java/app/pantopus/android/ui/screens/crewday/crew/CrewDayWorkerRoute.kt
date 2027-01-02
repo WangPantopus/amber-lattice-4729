@@ -271,7 +271,7 @@ private fun Others(
     }
     if (route.offRoute.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-            CrewDayHeading("Off the route until their card is fixed")
+            CrewDayHeading("Not on the route yet")
             route.offRoute.forEach { home -> HomeRow(home.withoutMoney()) { actions.onOpenHome(home.id, null) } }
         }
     }

@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayLateUnheard
 import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
@@ -20,7 +21,9 @@ import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.NOT_ON_ROUTE_TEAM
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.isSilent
 import app.pantopus.android.data.crewday.takesAway
+import app.pantopus.android.data.crewday.waitingOn
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.loaded
@@ -66,6 +69,10 @@ private fun CrewDayDetailDto.withoutRoute(): CrewDayDetailDto =
         can = CrewDayCanDto(share = can.share),
     )
 
+/** Another page heard that the day or its crew isn't this person's any more: no answer of the day's own says it in words. */
+private val NOT_THEIRS =
+    NetworkError.Forbidden("""{"code":"$NOT_ON_ROUTE_TEAM","error":"This day isn't open to you any more. Ask an owner if you need it."}""")
+
 /** The same day without [homes] this person may not open any more; itself where none of them is on it. */
 private fun CrewDayDetailDto.without(homes: Set<String>): CrewDayDetailDto {
     if (reportDays().keys.none { it in homes }) return this
@@ -87,6 +94,7 @@ class CrewDayBoardViewModel
         private val teams: BusinessTeamRepository,
         private val reports: CrewDayReports,
         private val crews: CrewTeamsRepository,
+        private val loss: CrewDayMoneyLoss,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
         /** It names teammates: never asked of whoever is here for the money alone, also where the refusal comes late. */
@@ -110,6 +118,14 @@ class CrewDayBoardViewModel
                 held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
                     .collect { (_, arrived) -> if (arrived) refresh() }
             }
+            viewModelScope.launch {
+                loss.refused.collect { refused ->
+                    val day = state.value.loaded?.takeIf { refused == businessId } ?: return@collect
+                    // Shown as newer than any read still on its way: the sums don't come back with it.
+                    show(day.withoutMoney())
+                    refresh()
+                }
+            }
         }
 
         private val reader by lazy { reports.beforeReading() }
@@ -126,7 +142,7 @@ class CrewDayBoardViewModel
             val lostWith = if (moneyAlone) "" else dayId
             val since = workedSince ?: reader
             if (reports.routeAccess.current(since, reports.beforeReading(), businessId, "", lostWith)) return true
-            closeBoard(NetworkError.Forbidden)
+            closeBoard(NOT_THEIRS)
             return false
         }
 
@@ -186,6 +202,7 @@ class CrewDayBoardViewModel
             if (accessLost || day.id != dayId) return day
             if ((day.canEdit || day.onRoute) && worksAgain(asked)) {
                 reports.rememberDays(businessId, day.reportDays(), asked)
+                lookForLate(day)
                 return day
             }
             if (day.money != null) return keepMoney(day, asked)
@@ -232,6 +249,7 @@ class CrewDayBoardViewModel
             _team.value = null
             _past.value = null
             _outOfReach.value = null
+            _lateUnheard.value = null
             reach = CrewDayReachDto()
             calendarReview.drop()
         }
@@ -327,9 +345,40 @@ class CrewDayBoardViewModel
                 calendarReview.submit { repository.move(dayId, dates.copy(calendarChecked = it)) }
             }
 
-        fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
+        /** What the refusal about to be said says instead, where a step that writes to every home got no answer. */
+        private var unheardWords: String? = null
+
+        override suspend fun refused(error: NetworkError) {
+            val words = unheardWords
+            unheardWords = null
+            super.refused(error)
+            // The page may have been read by now. Once the homes' new times came with it, that was said, and the same press would move them again.
+            val heard = words in LATE_WORDS && _lateUnheard.value == null
+            when {
+                !heard -> words?.let(::say)
+                !moneyAlone -> clearProblem()
+            }
+        }
+
+        fun messageAll(text: String) =
+            act(MESSAGE, { "Sent to ${homes(it.sent)}." }, MESSAGE_ONCE to MESSAGE_UNSURE) { repository.messageAll(dayId, text.trim()) }
+
+        /** The press that got no answer, once more. Too late for that, it would be a new delay, and nobody is moved by it. */
+        fun lateAgain() {
+            val late = _lateUnheard.value ?: return
+            val same = late.isSamePress() && state.value.loaded?.onceNumbers == true
+            if (same) runningLate(late.minutes, late.date) else say(LATE_UNSURE)
+        }
 
         fun runningLate(
+            minutes: Int,
+            date: String,
+        ) {
+            val isOver = problem.value in LATE_WORDS && _lateUnheard.value?.isSamePress() == false
+            if (isOver) readTimesFirst("$LATE$minutes") else sendLate(minutes, date)
+        }
+
+        private fun sendLate(
             minutes: Int,
             date: String,
         ) = act("$LATE$minutes", { late ->
@@ -337,7 +386,40 @@ class CrewDayBoardViewModel
             _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
             // With homes out of reach the page says it, and there it stays.
             if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
-        }) { repository.runningLate(dayId, minutes, date) }
+        }, LATE_ONCE to LATE_UNSURE) {
+            val waiting = state.value.loaded?.waitingOn(date).orEmpty()
+            repository.runningLate(dayId, minutes, date, waiting).also { _lateUnheard.value = repository.lateUnheard(dayId) }
+        }
+
+        /**
+         * The sheet stood open until the unheard press was over, and its words still say that no home is moved twice. The next press would be
+         * a new delay, so this one only reads the homes' times and says so.
+         */
+        private fun readTimesFirst(key: String) {
+            if (!stillReading() || busy.value != null) return
+            working(key)
+            viewModelScope.launch {
+                val day = (read() as? NetworkResult.Success)?.data?.takeIf { it.id == dayId }
+                if (accessLost) return@launch
+                day?.let(::show)
+                working(null)
+                // Where that read showed the new times, it was said already.
+                if (problem.value in LATE_WORDS) say(LATE_OVER)
+            }
+        }
+
+        /** A read shows that the homes were told: the card goes, and so do the words that the same may be said again. */
+        private fun lookForLate(day: CrewDayDetailDto) {
+            if (!repository.lateSeen(day)) return
+            _lateUnheard.value = null
+            if (problem.value in LATE_WORDS) clearProblem()
+            finish(LATE, LATE_SEEN, late = true)
+        }
+
+        private val _lateUnheard = MutableStateFlow(repository.lateUnheard(dayId))
+
+        /** A "Running late" that got no answer: for a while the same press can go out again, where the server knows it. */
+        val lateUnheard: StateFlow<CrewDayLateUnheard?> = _lateUnheard.asStateFlow()
 
         private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
 
@@ -473,6 +555,8 @@ class CrewDayBoardViewModel
         private fun act(
             key: String,
             notice: (CrewDayReachDto) -> String?,
+            /** Said without an answer, for a step every home hears of: where the server does one press once, and where it doesn't. */
+            unheard: Pair<String, String>? = null,
             call: suspend () -> NetworkResult<CrewDayStep>,
         ) = stepSaying(key, { notice(reach) }) {
             val asked = reports.beforeReading()
@@ -483,7 +567,13 @@ class CrewDayBoardViewModel
                     if (!accessLost) reach = result.data.reach.let { if (moneyAlone) it.copy(homes = emptyList()) else it }
                     day.asOf(asked)
                 }
-                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked) }
+                is NetworkResult.Failure -> {
+                    refusedStep(result.error, asked)
+                    val silent = result.error.isSilent && result.error.code != TOO_MANY
+                    val once = state.value.loaded?.onceNumbers == true
+                    unheardWords = unheard?.takeIf { silent }?.let { (sure, unsure) -> if (once) sure else unsure }
+                    result
+                }
             }
         }
 
@@ -505,6 +595,18 @@ class CrewDayBoardViewModel
             const val ORDER = "order"
             const val TEAM = "team"
             const val ARRIVING = "on_the_way"
+
+            /** Refused before it came to any home. */
+            private const val TOO_MANY = 429
+            private const val LATE_ONCE = "We didn't hear back. You can say the same again now: no home is moved twice."
+            private const val LATE_SEEN = "The homes were told. Look at their times before you say it again."
+            private const val LATE_OVER = "That was a while ago, and the homes may know. Look at their times before you say it again."
+            private const val LATE_UNSURE =
+                "We didn't hear back, so some homes may know already. Look at the homes' times before you say it again."
+            private val LATE_WORDS = setOf(LATE_ONCE, LATE_UNSURE)
+            private const val MESSAGE_ONCE = "We didn't hear back. You can send the same words again now: no home gets them twice."
+            private const val MESSAGE_UNSURE =
+                "We didn't hear back, so some homes may have your message already. Look at their messages before you send it again."
             const val START = "start"
         }
     }

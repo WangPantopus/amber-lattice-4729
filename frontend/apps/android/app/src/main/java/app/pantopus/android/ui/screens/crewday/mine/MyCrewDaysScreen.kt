@@ -54,6 +54,8 @@ class MyCrewDaysViewModel
     ) : CrewDayStepsViewModel<MyCrewDaysResponse>() {
         override suspend fun read(): NetworkResult<MyCrewDaysResponse> = repository.mine()
 
+        override val leavesWhenClosed: Boolean get() = true
+
         fun withdraw(request: CrewDayRequestDto) =
             step(request.id, if (request.isWaiting) "Taken back." else "Removed.") {
                 when (val result = repository.withdrawRequest(request.id)) {
@@ -179,10 +181,12 @@ private fun RequestRow(
     onOpen: () -> Unit,
 ) {
     CrewDayRowCard(onOpen, Modifier.testTag("crewDays.request.${request.id}")) {
-        Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+        Text("${request.serviceLabel} ${request.where}", style = semibold, color = PantopusColors.appText)
         CrewDayQuiet(listOfNotNull(request.monthsText, request.homesText).joinToString(", "))
         val offers = request.offers.count { it.can.choose }
-        request.statusText?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
+        // What this home reserved there says more than how the street is doing.
+        val stands = request.liveReservation?.title ?: request.statusText
+        stands?.let { Text(it, style = smallBold, color = PantopusColors.appTextStrong) }
         request.nextWord?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         if (offers > 0) CrewDayChip(if (offers == 1) "One crew can come" else "$offers crews can come", "good")
     }
@@ -198,7 +202,7 @@ private fun RequestCard(
     val offer = request.offer
     CrewDayCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text("${request.serviceLabel} on ${request.streetLabel}", style = semibold, color = PantopusColors.appText)
+            Text("${request.serviceLabel} ${request.where}", style = semibold, color = PantopusColors.appText)
             CrewDayQuiet(request.crew?.name ?: "Any local crew")
         }
         request.statusText?.let {

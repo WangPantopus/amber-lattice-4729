@@ -49,6 +49,8 @@ data class CrewDayServiceDto(
     val key: String = "",
     val label: String = "",
     val included: List<String> = emptyList(),
+    /** Why no day of this kind can open now; null: it can. */
+    @Json(name = "closed_text") val closedText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -80,6 +82,8 @@ data class CrewDayPilotDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayPlacesDto(
     val text: String = "",
+    /** The number the crew set. The day's own number goes up and down by itself, with the crew's calendars. */
+    val wanted: Int? = null,
 )
 
 /** Only what isn't null is asked for. Not [open]: such a day can be saved, and not opened yet. */
@@ -115,6 +119,8 @@ data class CrewDayListDto(
     @Json(name = "requests_note") val requestsNote: String? = null,
     /** For the form, when the homes' cards are held; null from an older server, and for who may not set up a day. */
     @Json(name = "hold_texts") val holdTexts: CrewDayHoldTextsDto? = null,
+    /** Who collects the sales tax, in the server's words; null while that isn't known, and then nothing is said of it. */
+    @Json(name = "tax_note") val taxNote: String? = null,
     @Json(name = "usual_prices") val usualPrices: List<CrewDayUsualPriceDto> = emptyList(),
     val services: List<CrewDayServiceDto> = emptyList(),
     val limits: CrewDayLimitsDto = CrewDayLimitsDto(),
@@ -161,6 +167,10 @@ data class CrewDayMyOfferDto(
     @Json(name = "waits_for_pantopus") val waitsForPantopus: Boolean = false,
     /** The street decides home by home: this crew opens its day itself, and nobody has to choose it. */
     val pooled: Boolean = false,
+    /** "2+ homes have reserved"; null says nothing, also when it is one. */
+    @Json(name = "reserved_text") val reservedText: String? = null,
+    /** Homes that are ready for this very offer and wait for the crew's yes. */
+    val group: CrewDayReadyGroupDto? = null,
     /** "5+ homes say this works"; null for one or none. */
     @Json(name = "works_text") val worksText: String? = null,
     /** Enough homes for what this offer needs. */
@@ -190,10 +200,15 @@ data class CrewDayCalendarCheckDto(
 
 @JsonClass(generateAdapter = true)
 data class CrewDayConfirmOfferBody(
-    val discoverable: Boolean,
+    val discoverable: Boolean? = null,
     /** Only when another team than the offer named goes. */
     @Json(name = "team_id") val teamId: String? = null,
     @Json(name = "calendar_checked") val calendarChecked: Boolean? = null,
+    /** The group that was read, so that nobody says yes to another one. */
+    val stops: Int? = null,
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    val version: String? = null,
+    val guarantee: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -244,6 +259,11 @@ data class CrewDayJobDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
+    /**
+     * When somebody is busy in a calendar outside Pantopus. Only shown and counted, never kept as the day's own other work: there it would
+     * outlast the calendar. Null while those calendars are off, and from an older server.
+     */
+    @Json(name = "calendar_times") val calendarTimes: List<CrewDayJobDto>? = null,
     /** Null for a crew outside the pilot, and from an older server. */
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
     /** Whether the asked hours are in daylight, and whether the saved day's people are free then; null: nothing to say. */
@@ -262,6 +282,63 @@ data class CrewDayDaylightDto(
 data class CrewDayTeamFreeDto(
     val text: String,
     val free: Boolean = true,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayCouldGoDto(
+    val text: String = "",
+)
+
+/**
+ * Homes that reserved and go with this offer, before anybody says who they are. The sums are null for whoever doesn't see money.
+ * Two of them are the same group only when everything in them is the same.
+ */
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupDto(
+    /** Goes back with the yes: the server takes none to another group. */
+    val version: String? = null,
+    /** `checking`: it waits for the yes. `short`: a home left, and the crew may come for fewer. */
+    val state: String = "",
+    val title: String = "",
+    val text: String? = null,
+    @Json(name = "changed_text") val changedText: String? = null,
+    val stops: Int = 0,
+    val minutes: Int? = null,
+    @Json(name = "minutes_text") val minutesText: String? = null,
+    val work: List<CrewDayReadyGroupWorkDto> = emptyList(),
+    @Json(name = "total_cents") val totalCents: Int? = null,
+    @Json(name = "net_cents") val netCents: Int? = null,
+    @Json(name = "net_text") val netText: String? = null,
+    @Json(name = "answer_by_text") val answerByText: String? = null,
+    val short: CrewDayReadyGroupShortDto? = null,
+    val can: CrewDayReadyGroupCanDto = CrewDayReadyGroupCanDto(),
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupWorkDto(
+    val label: String = "",
+    val homes: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupShortDto(
+    @Json(name = "until_text") val untilText: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class CrewDayReadyGroupCanDto(
+    val accept: Boolean = false,
+    /** To come for the homes that are left. */
+    val guarantee: Boolean = false,
+    val decline: Boolean = false,
+)
+
+/** How a day is doing, for homes: a status and never a number of homes. */
+@JsonClass(generateAdapter = true)
+data class CrewDayStandingDto(
+    val key: String = "",
+    val label: String = "",
+    val text: String? = null,
 )
 
 /** Whether a paid day can be on one date, and its hours, "10:00". A hint: the server decides when the day opens. */
@@ -287,14 +364,6 @@ data class CrewDayPilotHoursDto(
     val text: String? = null,
 )
 
-/** How a day is doing, for homes: a status and never a number of homes. */
-@JsonClass(generateAdapter = true)
-data class CrewDayStandingDto(
-    val key: String = "",
-    val label: String = "",
-    val text: String? = null,
-)
-
 @JsonClass(generateAdapter = true)
 data class CrewDayHomeProblemDto(
     /** `open`, or `resolved` once it is settled. */
@@ -317,6 +386,8 @@ data class CrewDayHomeProblemDto(
     @Json(name = "owner_text") val ownerText: String? = null,
     val history: List<CrewDayCaseLineDto> = emptyList(),
     val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** This reader's own side has asked for another look at the decision. Missing before that, and from an older server. */
+    @Json(name = "my_appeal") val myAppeal: Boolean = false,
     /** One line on where the money stands. */
     @Json(name = "money_text") val moneyText: String? = null,
     /** The agreement before anything was taken off. */
@@ -402,6 +473,8 @@ data class CrewDayApprovedExtraDto(
 data class CrewDayHomeDto(
     val id: String = "",
     val label: String = "",
+    /** Where its visit stands: `booked`, `on_the_way`, `done`… */
+    val status: String = "",
     val state: CrewDayStateDto = CrewDayStateDto(),
     /** "Moved to Tue, Jan 12", while this home's visit is on another date; [state] may say something else by then. */
     @Json(name = "moved_text") val movedText: String? = null,
@@ -639,6 +712,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    /** Held cards decide, at a time the server sets itself, whatever a form says. */
+    @Json(name = "decided_by_cards") val decidedByCards: Boolean = false,
     val worth: CrewDayTripTermsDto? = absentTerms,
     @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */
@@ -667,6 +742,10 @@ data class CrewDayDetailDto(
     /** Whether this person works the route: named on it, or an editor while nobody is. */
     @Json(name = "on_route") val onRoute: Boolean = true,
     @Json(name = "editable_fields") val editableFields: List<String> = emptyList(),
+    /** The form as it was read, for whoever may edit: it goes back with a change. Null from an older server. */
+    @Json(name = "form_version") val formVersion: String? = null,
+    /** The server does a "Running late" and a message to every home once for each press: only then may the same one be sent again. */
+    @Json(name = "once_numbers") val onceNumbers: Boolean = false,
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>? = null,
     val money: CrewDayMoneyDto? = null,
     val groups: List<CrewDayGroupDto> = emptyList(),
@@ -674,6 +753,8 @@ data class CrewDayDetailDto(
     val rain: CrewDayDatesDto? = null,
     @Json(name = "rain_date") val rainDate: CrewDayRainDateDto? = null,
     @Json(name = "rain_check") val rainCheck: CrewDayRainCheckDto? = null,
+    /** How many homes that need a day another of this crew's days could take. Nobody is moved by it. */
+    @Json(name = "could_go") val couldGo: CrewDayCouldGoDto? = null,
     /** Another job took places of this day away. Null: every place the crew set still fits. */
     val places: CrewDayPlacesDto? = null,
     /** Which homes still fit a day whose kinds take different times. */
@@ -854,6 +935,8 @@ data class CrewDayOrderBody(
 data class CrewDayLateBody(
     val minutes: Int,
     val date: String,
+    /** The press it belongs to: the same one again, after a lost answer, reaches nobody twice. Null from where nothing is numbered. */
+    @Json(name = "client_request_id") val clientRequestId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)

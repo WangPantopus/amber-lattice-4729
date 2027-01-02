@@ -135,7 +135,7 @@ fun CrewDayBoardScreen(
     CrewDayRefreshing(DAY_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
-            sheet = null
+            if (!done.late || sheet == CrewDayBoardSheet.Late) sheet = null
             done.notice?.let(toast::success)
         }
     }
@@ -186,6 +186,9 @@ fun CrewDayBoardScreen(
         CrewDayColumn(stands = page.state.key) {
             BoardHead(page)
             page.credits.forEach { CrewDayCredit(it) }
+            page.couldGo?.text?.takeIf { it.isNotBlank() && page.rain == null }?.let {
+                CrewDayCard(title = "Homes that need another day") { CrewDayQuiet(it) }
+            }
             if (page.canEdit) CrewDayPaused(page.paidRoutes)
             if (sheet == null) CrewDayProblem(problem)
             OutOfReach(page, viewModel, guarded)
@@ -343,6 +346,7 @@ private fun BoardFirst(
                 CrewDayChip("${rain.declined} declined")
             }
             CrewDayQuiet("Homes answer by ${rain.deadlineText.orEmpty()}. No answer releases that spot, free.")
+            day.couldGo?.text?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it) }
         }
     }
 }
@@ -444,7 +448,7 @@ private fun Route(
             }
         }
         if (route.offRoute.isNotEmpty()) {
-            CrewDayHeading("Off the route until their card is fixed")
+            CrewDayHeading("Not on the route yet")
             route.offRoute.forEach { home -> HomeRow(home) { actions.onOpenHome(home.id, null) } }
         }
         if (route.done < route.total) {
@@ -527,7 +531,7 @@ private fun Money(
             "Paid out to you" to money.paidOutCents,
             "In review, not charged yet" to money.inReviewCents,
             "Paused with support" to money.pausedCents,
-            "Card needs attention" to money.cardProblemCents,
+            "Homes not on the route yet" to money.cardProblemCents,
             "Refunded" to money.refundedCents,
         )
     val ink = PantopusColors.appTextInverse

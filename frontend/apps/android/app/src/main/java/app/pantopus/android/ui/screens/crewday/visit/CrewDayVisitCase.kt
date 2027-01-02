@@ -42,6 +42,7 @@ internal fun Report(
     visit: CrewDayVisitDto,
     busy: String?,
     viewModel: CrewDayVisitViewModel,
+    answers: CrewDayAnswers,
     onAppeal: () -> Unit,
 ) {
     val report = visit.problem ?: return
@@ -50,21 +51,19 @@ internal fun Report(
     if (offer != null && offer.isOpen) {
         CrewDayCard(title = offerTitle(visit, offer), modifier = Modifier.testTag("crewDay.case.offer")) {
             CrewDaySettleOffer(offer, report.originalTotalCents)
-            if (report.can.answer) {
-                Answer(
-                    offer,
-                    busy,
-                    onAccept = { if (offer.kind == LOWER_PRICE) accepting = true else viewModel.settle(CrewDayVisitViewModel.ACCEPT) },
-                ) {
-                    viewModel.settle("decline")
+            if (answers.yes || answers.no) {
+                val accept: () -> Unit = {
+                    if (offer.kind == LOWER_PRICE) accepting = true else viewModel.settle(CrewDayVisitViewModel.ACCEPT)
                 }
+                val decline: () -> Unit = { viewModel.settle("decline") }
+                Answer(offer, busy, accept.takeIf { answers.yes }, decline.takeIf { answers.no })
             }
         }
     }
     // While the return visit is only agreed, the card at the top of the page says so already.
     report.comingBack?.takeIf { it.status != "booked" }?.let { back ->
         CrewDayComingBack(back)
-        if (back.status == "reported" && report.can.answer) IsItRight(visit.payBeside("answer"), busy, viewModel)
+        if (back.status == "reported" && (answers.yes || answers.no)) IsItRight(visit.payBeside("answer"), busy, viewModel, answers)
     }
     // Opened by Pantopus over the crew's late report: the household said nothing, and nothing is missing from it.
     val theirs = !report.isBare || report.can.withdraw || report.photos.isNotEmpty()
@@ -99,7 +98,7 @@ internal fun Report(
         }
     }
     CrewDayHistory(report.history)
-    if (accepting && offer != null && offer.isOpen) {
+    if (accepting && answers.yes && offer?.isOpen == true) {
         AcceptSheet(visit, offer, busy, onClose = { accepting = false }) {
             accepting = false
             viewModel.settle(CrewDayVisitViewModel.ACCEPT, offer.pay)
@@ -113,34 +112,48 @@ private fun IsItRight(
     pay: CrewDayPayDto?,
     busy: String?,
     viewModel: CrewDayVisitViewModel,
+    answers: CrewDayAnswers,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         PayWords(pay)
-        CrewDayButton(
-            "It's right now",
-            { viewModel.settle(CrewDayVisitViewModel.ACCEPT, pay) },
-            Modifier.testTag("crewDay.case.right"),
-            busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
-            enabled = busy == null,
-        )
-        CrewDayButton(
-            "Still not right",
-            { viewModel.settle("decline") },
-            Modifier.testTag("crewDay.case.notRight"),
-            CrewDayButtonStyle.Secondary,
-            busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
-            enabled = busy == null,
-        )
-        CrewDayQuiet("If it's right, the case closes and the payment goes on.")
+        if (answers.yes) {
+            CrewDayButton(
+                "It's right now",
+                { viewModel.settle(CrewDayVisitViewModel.ACCEPT, pay) },
+                Modifier.testTag("crewDay.case.right"),
+                busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
+                enabled = busy == null,
+            )
+        }
+        if (answers.no) {
+            CrewDayButton(
+                "Still not right",
+                { viewModel.settle("decline") },
+                Modifier.testTag("crewDay.case.notRight"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
+                enabled = busy == null,
+            )
+        }
+        if (answers.yes) CrewDayQuiet("If it's right, the case closes and the payment goes on.")
     }
 }
 
 /** The words the server wants read before a tap that pays; [tap]: whose they are. */
 internal fun CrewDayVisitDto.payBeside(tap: String): CrewDayPayDto? = pay?.takeIf { it.with == tap && it.text.isNotBlank() }
 
+private const val BANK_ASKS = " Your bank will ask you to approve it."
+
+/** [approved]: the bank has the approval already. Only what is shown changes: a yes is compared with the server's own words. */
 @Composable
-internal fun PayWords(pay: CrewDayPayDto?) {
-    if (pay != null) Text(pay.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+internal fun PayWords(
+    pay: CrewDayPayDto?,
+    approved: Boolean = false,
+) {
+    if (pay == null) return
+    val now = " This may take your payment of ${crewDollars(pay.totalCents)} now."
+    val words = if (approved && pay.text.endsWith(BANK_ASKS)) pay.text.removeSuffix(BANK_ASKS) + now else pay.text
+    Text(words, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
 }
 
 private fun offerTitle(
@@ -159,8 +172,9 @@ private fun offerTitle(
 private fun Answer(
     offer: CrewDayOfferToSettleDto,
     busy: String?,
-    onAccept: () -> Unit,
-    onDecline: () -> Unit,
+    /** Null for an answer that can't be given now. */
+    onAccept: (() -> Unit)?,
+    onDecline: (() -> Unit)?,
 ) {
     val yes =
         when (offer.kind) {
@@ -169,21 +183,25 @@ private fun Answer(
             else -> "That settles it"
         }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        CrewDayButton(
-            yes,
-            onAccept,
-            Modifier.testTag("crewDay.case.accept"),
-            busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
-            enabled = busy == null,
-        )
-        CrewDayButton(
-            "No, that doesn't settle it",
-            onDecline,
-            Modifier.testTag("crewDay.case.decline"),
-            CrewDayButtonStyle.Secondary,
-            busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
-            enabled = busy == null,
-        )
+        if (onAccept != null) {
+            CrewDayButton(
+                yes,
+                onAccept,
+                Modifier.testTag("crewDay.case.accept"),
+                busy = busy == CrewDayVisitViewModel.SETTLE + CrewDayVisitViewModel.ACCEPT,
+                enabled = busy == null,
+            )
+        }
+        if (onDecline != null) {
+            CrewDayButton(
+                "No, that doesn't settle it",
+                onDecline,
+                Modifier.testTag("crewDay.case.decline"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == CrewDayVisitViewModel.SETTLE + "decline",
+                enabled = busy == null,
+            )
+        }
         CrewDayQuiet("Saying nothing keeps this open. It never counts as a yes.")
     }
 }
@@ -204,11 +222,10 @@ private fun AcceptSheet(
         when {
             pay != null -> "${pay.text} The case closes." to pay.button
             total == 0 && paid -> "Everything you paid, $back, goes back to your card, and the case closes." to "Accept and get $back back"
-            total == 0 -> "You pay nothing for this visit, and the case closes." to "Accept and pay nothing"
+            total == 0 -> "The total is ${crewDollars(0)} now, and the case closes." to "Agree to ${crewDollars(0)} in all"
             paid -> "$back goes back to your card, and the case closes." to "Accept and get $back back"
-            else ->
-                "Your card is charged ${crewDollars(total)} now instead of the first total, and the case closes." to
-                    "Accept and pay ${crewDollars(total)}"
+            // When it is paid, only the server says: an earlier hold may still be on its way back, and its own line stands above.
+            else -> "You pay ${crewDollars(total)} instead of the first total, and the case closes." to "Agree to pay ${crewDollars(total)}"
         }
     CrewDaySheet("Accept this price?", onClose, "crewDay.case.acceptSheet") {
         CrewDaySettleOffer(offer, visit.problem?.originalTotalCents)
