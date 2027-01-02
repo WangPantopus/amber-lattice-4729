@@ -13,6 +13,7 @@
  *
  * `subject`  { type: 'order', id, by, since }   `by`: the buyer. Never sent to an app.
  * `outcome`  { no: [who said no to this order], ... }   kept when somebody else is chosen, so that nobody is asked again.
+ *            told: the pickup (markOf) it was already reminded of by the very notice that said who asked, as it was so soon.
  * `due_at`   when the job looks at it next: an hour before the pickup time, and at least once an hour until then, since an order can end or move.
  *
  * It uses no model, so it goes on while the assistant is switched off.
@@ -34,7 +35,8 @@ const AHEAD_MS = HOUR_MS;
 const LOOK_MS = HOUR_MS;
 // An order without a time is looked at this often: it reminds once the shop has it ready.
 const READY_LOOK_MS = 10 * 60 * 1000;
-const MOST_MS = 14 * 24 * HOUR_MS;
+// A pickup can be fourteen days ahead, and later in the day than the asking.
+const MOST_MS = 15 * 24 * HOUR_MS;
 const MOST_ORDERS = 50;
 const BATCH = 200;
 const FIELDS = 'id, user_id, home_id, status, summary, subject, due_at, outcome, created_at, updated_at';
@@ -97,6 +99,9 @@ async function stands(buyerId, homeId, memberId) {
   return people.some((one) => one.may_give && String(one.user_id) === String(memberId)) && (await rules.householdStanding(buyerId, homeId, memberId)).ok;
 }
 
+/** Whether they want reminders of their home at all. Who doesn't isn't offered, and nobody is told why. */
+const wantsReminders = async (userId) => (await rules.memberPrefs(userId)).home_reminders_enabled !== false;
+
 /** Everyone of the buyer's households who can be asked: [{ user_id, name, home_id }]. */
 async function people(buyerId) {
   const { homes } = await homesOf(buyerId, { orThrow: true });
@@ -105,7 +110,8 @@ async function people(buyerId) {
     // eslint-disable-next-line no-await-in-loop -- one home, seldom two
     for (const one of await require('../homeAsks').peopleAtHome(home.id, buyerId)) {
       // eslint-disable-next-line no-await-in-loop -- somebody blocked never has `may_give`
-      if (!out.has(one.user_id) && one.may_give && await canSayNo(one.user_id) && (await rules.householdStanding(buyerId, home.id, one.user_id)).ok) out.set(one.user_id, { user_id: one.user_id, name: one.name, home_id: home.id });
+      if (!out.has(one.user_id) && one.may_give && await canSayNo(one.user_id) && await wantsReminders(one.user_id)
+        && (await rules.householdStanding(buyerId, home.id, one.user_id)).ok) out.set(one.user_id, { user_id: one.user_id, name: one.name, home_id: home.id });
     }
   }
   return [...out.values()];
@@ -125,6 +131,8 @@ const over = (row, status, outcome) => write(row, { status, outcome: { ...row.ou
 const refusals = (row) => row?.outcome?.no || [];
 const saidNo = (row, memberId) => refusals(row).includes(String(memberId));
 
+/** Whether it is time to remind: within the hour before a pickup time, or the shop has an order without one ready. */
+const isTime = (order, now) => (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) - AHEAD_MS <= now : order.status === 'ready');
 /** When to look at it next. */
 function nextLook(order, now) {
   if (!order.scheduled_for_at) return new Date(order.status === 'ready' ? now : now + READY_LOOK_MS).toISOString();
@@ -146,7 +154,7 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
   const order = await orderOf(buyerId, orderId);
   if (!order || !isOpen(order)) throw new PartnerError(410, 'CARD_EXPIRED', "That order isn't waiting to be picked up any more.");
   if (markOf(order) !== mark) throw new PartnerError(409, 'TERMS_CHANGED', 'The pickup changed since this card was made. Ask again to see it as it is now.');
-  if (!await stands(buyerId, homeId, memberId)) throw new PartnerError(409, 'TERMS_CHANGED', "Pantopus can't ask them to remind you any more. Ask again and choose somebody of your household.");
+  if (!await stands(buyerId, homeId, memberId) || !await wantsReminders(memberId)) throw new PartnerError(409, 'TERMS_CHANGED', "Pantopus can't ask them to remind you any more. Ask again and choose somebody of your household.");
   const [told, name] = await Promise.all([tellable([order]).then((map) => map.get(order.id)), rules.firstName(memberId)]);
   const id = idOf(buyerId, orderId);
   for (let round = 0; round < 3; round += 1) {
@@ -154,9 +162,12 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
     if (row?.status === 'waiting' && String(row.user_id) === String(memberId)) return { status: 200, name, id };
     if (saidNo(row, memberId)) throw new PartnerError(409, 'PARTNER_SAID_NO', `${name} said no to this one. You can ask somebody else at home.`);
     const since = new Date().toISOString();
+    // So soon that the word of who asked is the reminder too: one notice, not two within minutes. The job looks later, should that one not get out.
+    const soon = isTime(order, Date.now());
     const next = {
       user_id: memberId, home_id: homeId, origin: 'nudge', kind: KIND, status: 'waiting', summary: 'A pickup to be reminded of',
-      subject: { type: 'order', id: order.id, by: buyerId, since }, due_at: nextLook(order, Date.now()), outcome: refusals(row).length ? { no: refusals(row) } : {}, closed_at: null,
+      subject: { type: 'order', id: order.id, by: buyerId, since }, due_at: soon ? new Date(Date.now() + READY_LOOK_MS).toISOString() : nextLook(order, Date.now()),
+      outcome: refusals(row).length ? { no: refusals(row) } : {}, closed_at: null,
     };
     let saved;
     if (row) saved = await write(row, next); // eslint-disable-line no-await-in-loop
@@ -168,10 +179,12 @@ async function set({ buyerId, orderId, memberId, homeId, mark }) {
     if (!saved) continue;
     const buyer = await rules.firstName(buyerId); // eslint-disable-line no-await-in-loop
     // eslint-disable-next-line no-await-in-loop
-    await rules.notify(memberId, {
-      title: `${buyer} asked you to remember a pickup`, body: `${told.shop}. ${told.when}. Pantopus will remind you then. You can say no.`,
+    const notice = await rules.notify(memberId, {
+      title: `${buyer} asked you to remember a pickup`,
+      body: soon ? `${[told.shop, told.where].filter(Boolean).join(', ')}. ${told.when}. This is the reminder too. You can say no.` : `${told.shop}. ${told.when}. Pantopus will remind you then. You can say no.`,
       link: linkFor('rules_settings'), key: `pickup-partner:${id}:${since}:told`, ruleId: id, kind: 'pickup_partner_set',
     });
+    if (soon && notice) await write(saved, { outcome: { ...saved.outcome, told: mark }, due_at: new Date(Date.now() + LOOK_MS).toISOString() }); // eslint-disable-line no-await-in-loop
     // eslint-disable-next-line no-await-in-loop -- who moved out or blocked them hears nothing
     if (row?.status === 'waiting' && await stands(buyerId, row.home_id, row.user_id)) {
       // eslint-disable-next-line no-await-in-loop
@@ -251,19 +264,21 @@ async function visit(row, now) {
     await over(row, 'done', { ended: 'order' });
     return false;
   }
-  const told = await tellable([order]);
-  const { shop, where, when, ends_at: endsAt } = told.get(order.id);
+  const words = await tellable([order]);
+  const { shop, where, when, ends_at: endsAt } = words.get(order.id);
   // Whatever it is that stands in the way, the buyer hears only that it won't come: why is the other person's own.
   const cant = async (why) => {
-    if (await over(row, 'couldnt', { error: why })) await tellBuyer(row, told, { title: "Your pickup reminder didn't go out", body: `Pantopus couldn't remind anybody else of your pickup at ${shop}: ${when}.`, key: 'not-sent' });
+    if (await over(row, 'couldnt', { error: why })) await tellBuyer(row, words, { title: "Your pickup reminder didn't go out", body: `Pantopus couldn't remind anybody else of your pickup at ${shop}: ${when}.`, key: 'not-sent' });
     return false;
   };
   if (!await stands(by, row.home_id, row.user_id)) return cant('left');
-  if (order.scheduled_for_at ? Date.parse(order.scheduled_for_at) - AHEAD_MS > now : order.status !== 'ready') {
-    await write(row, { due_at: nextLook(order, now) });
+  // Not yet, or told of this very pickup when they were asked: it only waits for the order to end, or to move to another time.
+  const told = row.outcome?.told === markOf(order);
+  if (told || !isTime(order, now)) {
+    await write(row, { due_at: told ? new Date(now + LOOK_MS).toISOString() : nextLook(order, now) });
     return false;
   }
-  if ((await rules.memberPrefs(row.user_id)).home_reminders_enabled === false) return cant('off');
+  if (!await wantsReminders(row.user_id)) return cant('off');
   // Everything paused by one of them: it waits, and goes out late only while it can still be picked up.
   if ((await pauses.pausedAmong([row.user_id, by])).size) return false;
   // From here on it is this server's. Whoever said no or took it back before this has won.
