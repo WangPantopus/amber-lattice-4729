@@ -13,8 +13,10 @@ package app.pantopus.android.ui.screens.scheduling.bookings_extra
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.models.scheduling.CreateBookingRequest
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
+import app.pantopus.android.data.api.models.scheduling.RebookAccountRequest
 import app.pantopus.android.data.api.models.scheduling.SlotDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -34,6 +36,10 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 enum class ManualStep { EventType, Time, Details, Review, Created }
 
@@ -72,7 +78,23 @@ data class ManualBookingUiState(
     val createdBookingId: String? = null,
     val doubleBook: DoubleBookConflict? = null,
     val slotConflict: SchedulingError.Conflict? = null,
+    /** Whoever is booked in again, from their earlier booking; null for somebody new, and once Unlink was tapped. */
+    val again: BookingDto? = null,
+    /** "Linked to Priya's Pantopus account", in the server's words. */
+    val linkText: String? = null,
 ) {
+    /**
+     * Who the booking is for, as it goes out. Only the contact that is chosen, and a phone number beside the email of the
+     * same person's earlier booking.
+     */
+    val person: ManualBookingPerson
+        get() {
+            val email = inviteeEmail.trim().takeIf { contactMode == ContactMode.Email && it.isNotEmpty() }
+            val sameEmail = email != null && email.equals(again?.inviteeEmail, ignoreCase = true)
+            val phone = inviteePhone.trim().takeIf { (contactMode == ContactMode.Phone || sameEmail) && it.isNotEmpty() }
+            return ManualBookingPerson(again?.id, inviteeName.trim(), email, phone)
+        }
+
     val zoneName: String get() = zone.id.substringAfterLast('/').replace('_', ' ')
     val tzLabel: String get() = "Times in $zoneName · tap to change"
 
@@ -95,6 +117,9 @@ data class ManualBookingUiState(
                 ManualStep.Created -> true
             }
 }
+
+/** Who the form books in, and the earlier booking it is made from. */
+data class ManualBookingPerson(val againId: String?, val name: String, val email: String?, val phone: String?)
 
 /**
  * E12 Manual / On-Behalf Booking. A host books for someone else (phone/walk-in):
@@ -122,6 +147,10 @@ class ManualBookingViewModel
                 savedStateHandle[SchedulingRoutes.ARG_OWNER_ID],
             )
 
+        /** "Rebook" on a business's booking: the one the form is filled in from. */
+        private val fromId: String? =
+            savedStateHandle.get<String>(SchedulingRoutes.ARG_FROM_BOOKING)?.takeIf { it.isNotBlank() && owner is SchedulingOwner.Business }
+
         private val _state = MutableStateFlow(ManualBookingUiState(pillar = owner.pillar()))
         val state: StateFlow<ManualBookingUiState> = _state.asStateFlow()
         private val zone: ZoneId get() = _state.value.zone
@@ -135,6 +164,43 @@ class ManualBookingViewModel
             if (started) return
             started = true
             loadEventTypes()
+            if (fromId != null) askForAccount()
+        }
+
+        /** Which account the booking would keep, asked again as the name, email or phone change. */
+        private fun askForAccount() {
+            viewModelScope.launch {
+                _state.map { it.person }.distinctUntilChanged().collectLatest { person ->
+                    val from = person.againId ?: return@collectLatest
+                    delay(ASK_WAIT_MILLIS)
+                    val asked = RebookAccountRequest(from, person.name, person.email.orEmpty(), person.phone.orEmpty())
+                    val text = repo.rebookAccount(owner, asked).dataOrNull()?.text
+                    _state.update { if (it.person == person) it.copy(linkText = text) else it }
+                }
+            }
+        }
+
+        /** Books without the earlier booking, so without the account. */
+        fun unlink() = _state.update { it.copy(again = null, linkText = null) }
+
+        /** The form as their earlier booking had it: on to the time when its service can still be booked. */
+        private fun fillIn(earlier: BookingDto) {
+            val email = earlier.inviteeEmail.orEmpty()
+            val phone = earlier.inviteePhone.orEmpty()
+            val service = earlier.eventTypeId?.takeIf { it in eventTypesById }
+            _state.update {
+                it.copy(
+                    again = earlier,
+                    inviteeName = earlier.inviteeName.orEmpty(),
+                    inviteeEmail = email,
+                    inviteePhone = phone,
+                    contactMode = if (email.isNotEmpty()) ContactMode.Email else ContactMode.Phone,
+                    address = earlier.locationDetail?.takeIf { _ -> earlier.locationMode == "ask" }.orEmpty(),
+                    selectedEventTypeId = service,
+                    step = if (service == null) ManualStep.EventType else ManualStep.Time,
+                )
+            }
+            if (service != null) loadSlots()
         }
 
         private fun loadEventTypes() {
@@ -145,12 +211,15 @@ class ManualBookingViewModel
                     is NetworkResult.Success -> {
                         val active = r.data.eventTypes.filter { it.isActive != false }
                         eventTypesById = active.associateBy { it.id }
+                        // Without it the form starts empty.
+                        val earlier = fromId?.let { repo.getBooking(owner, it).dataOrNull() }?.takeIf { it.participant == null }?.booking
                         _state.update {
                             it.copy(
                                 loadingEventTypes = false,
                                 eventTypes = active.map { et -> et.toOption() },
                             )
                         }
+                        earlier?.let(::fillIn)
                     }
                     is NetworkResult.Failure ->
                         _state.update {
@@ -292,17 +361,19 @@ class ManualBookingViewModel
             val current = _state.value
             val etId = current.selectedEventTypeId ?: return
             val start = current.selectedSlotStart ?: return
+            val person = current.person
             _state.update { it.copy(creating = true, createError = null) }
             val body =
                 CreateBookingRequest(
                     eventTypeId = etId,
                     startAt = start,
-                    inviteeName = current.inviteeName.trim().ifBlank { null },
-                    inviteeEmail = if (current.contactMode == ContactMode.Email) current.inviteeEmail.trim().ifBlank { null } else null,
-                    inviteePhone = if (current.contactMode == ContactMode.Phone) current.inviteePhone.trim().ifBlank { null } else null,
+                    inviteeName = person.name.ifBlank { null },
+                    inviteeEmail = person.email,
+                    inviteePhone = person.phone,
                     inviteeTimezone = zone.id,
                     intakeAnswers = current.note.trim().takeIf { it.isNotEmpty() }?.let { mapOf("note" to it) },
                     address = current.address.trim().takeIf { current.goesToInvitee && it.isNotEmpty() },
+                    fromBookingId = person.againId,
                 )
             when (val r = repo.createBooking(owner, body)) {
                 is NetworkResult.Success ->
@@ -398,6 +469,7 @@ class ManualBookingViewModel
             const val WINDOW_DAYS = 14L
             const val SECONDS_PER_DAY = 86_400L
             const val ALT_COUNT = 3
+            const val ASK_WAIT_MILLIS = 400L
 
             /** The server's limit. */
             const val MAX_ADDRESS = 300

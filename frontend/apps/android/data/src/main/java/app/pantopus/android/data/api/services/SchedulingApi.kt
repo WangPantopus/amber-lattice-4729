@@ -78,6 +78,8 @@ import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRespons
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
+import app.pantopus.android.data.api.models.scheduling.RebookAccountRequest
+import app.pantopus.android.data.api.models.scheduling.RebookAccountResponse
 import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
 import app.pantopus.android.data.api.models.scheduling.ResourceResponse
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
@@ -465,6 +467,13 @@ interface SchedulingApi {
         @Path(value = "base", encoded = true) base: String,
         @Body body: CreateBookingRequest,
     ): CreateBookingResponse
+
+    /** `POST /api/scheduling/bookings/rebook-account`: whose account it would keep. Books nothing. */
+    @POST("api/{base}/bookings/rebook-account")
+    suspend fun rebookAccount(
+        @Path(value = "base", encoded = true) base: String,
+        @Body body: RebookAccountRequest,
+    ): RebookAccountResponse
 
     /** `POST /api/scheduling/bookings/:id/collect-balance` — the bill for what's left (Wave C). */
     @POST("api/{base}/bookings/{id}/collect-balance")

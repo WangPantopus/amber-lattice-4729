@@ -97,6 +97,7 @@ object BookingDetailTags {
     const val CANCEL = "bookingDetailCancel"
     const val REASSIGN = "bookingDetailReassign"
     const val MESSAGE = "bookingDetailMessage"
+    const val REBOOK = "bookingDetailRebook"
     const val REQUESTER_MESSAGE = "bookingDetailRequesterMessage"
     const val REQUESTER_CALL = "bookingDetailRequesterCall"
     const val CONFLICT_BANNER = "bookingDetailConflictBanner"
@@ -299,6 +300,7 @@ fun BookingDetailScreen(
                     onMessage = viewModel::messageCustomer,
                     onApprove = viewModel::openApprove,
                     onDecline = viewModel::openDecline,
+                    onRebook = { onNavigate(SchedulingRoutes.bookAgain(viewModel.businessId, data.id)) },
                     onReschedule = {
                         rescheduleViewModel.open(
                             data.owner,
@@ -1216,17 +1218,18 @@ private fun DetailDock(
     onMessage: () -> Unit,
     onApprove: () -> Unit,
     onDecline: () -> Unit,
+    onRebook: () -> Unit,
     onReschedule: () -> Unit,
 ) {
-    // The design's Follow up, Rebook and Send rebook link have nothing behind them yet, so they aren't drawn; with no
-    // button left there's no bar.
+    // The design's Follow up and Send rebook link have nothing behind them yet, so they aren't drawn; with no button
+    // left there's no bar.
     val canMessage = data.requesterUserId != null
     val hasButtons =
         when (data.status) {
             BookingStatus.Pending -> data.canApprove || data.canDecline
             BookingStatus.Confirmed -> data.canReschedule || canMessage
-            BookingStatus.NoShow -> canMessage
-            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> false
+            BookingStatus.NoShow -> canMessage || data.canBookAgain
+            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> data.canBookAgain
         }
     if (!hasButtons) return
     Column(
@@ -1281,14 +1284,25 @@ private fun DetailDock(
                         )
                     }
                 }
-            BookingStatus.NoShow ->
-                DockGhostButton(
-                    label = "Message",
-                    leadingIcon = PantopusIcon.MessageCircle,
-                    onClick = onMessage,
-                    modifier = Modifier.fillMaxWidth().testTag(BookingDetailTags.MESSAGE),
-                )
-            BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined -> Unit
+            BookingStatus.NoShow, BookingStatus.Completed, BookingStatus.Cancelled, BookingStatus.Declined ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                    if (data.status == BookingStatus.NoShow && canMessage) {
+                        DockGhostButton(
+                            label = "Message",
+                            leadingIcon = PantopusIcon.MessageCircle,
+                            onClick = onMessage,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.MESSAGE),
+                        )
+                    }
+                    if (data.canBookAgain) {
+                        DockPrimaryButton(
+                            label = "Rebook",
+                            leadingIcon = PantopusIcon.RotateCcw,
+                            onClick = onRebook,
+                            modifier = Modifier.weight(1f).testTag(BookingDetailTags.REBOOK),
+                        )
+                    }
+                }
         }
     }
 }

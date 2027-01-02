@@ -51,6 +51,9 @@ data class BookingDto(
     @Json(name = "updated_at") val updatedAt: String? = null,
     /** `GET /my-bookings` only: the booking page's slug while it is live, for "Book again". */
     @Json(name = "page_slug") val pageSlug: String? = null,
+    /** Where it is done; at the customer's ("ask"), the detail is their address. */
+    @Json(name = "location_mode") val locationMode: String? = null,
+    @Json(name = "location_detail") val locationDetail: String? = null,
     /** The booking's money for this viewer; null when none is involved (Wave C). */
     val money: BookingMoneyDto? = null,
     /** A business's booking in words (Wave C): where it is, what it is, who it's with. */
@@ -272,6 +275,25 @@ data class CreateBookingRequest(
     @Json(name = "owner_id") val ownerId: String? = null,
     /** The customer's, for a business's service done there. */
     val address: String? = null,
+    /** The business's earlier booking this books again: its customer's account comes with it. */
+    @Json(name = "from_booking_id") val fromBookingId: String? = null,
+)
+
+/** Body for `POST /bookings/rebook-account`: the form that books someone again, as it stands. */
+@JsonClass(generateAdapter = true)
+data class RebookAccountRequest(
+    @Json(name = "from_booking_id") val fromBookingId: String,
+    @Json(name = "invitee_name") val inviteeName: String,
+    @Json(name = "invitee_email") val inviteeEmail: String,
+    @Json(name = "invitee_phone") val inviteePhone: String,
+    @Json(name = "owner_type") val ownerType: String? = null,
+    @Json(name = "owner_id") val ownerId: String? = null,
+)
+
+/** "Linked to Priya's Pantopus account", in the server's words; null when the booking would keep none. */
+@JsonClass(generateAdapter = true)
+data class RebookAccountResponse(
+    val text: String? = null,
 )
 
 /** Body for `POST /bookings/recurring`. `sessions` = 1–52 ISO start times. */
