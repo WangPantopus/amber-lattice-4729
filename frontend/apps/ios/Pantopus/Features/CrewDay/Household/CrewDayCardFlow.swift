@@ -123,6 +123,7 @@ final class CrewDayCardFlow {
         isWanted: @MainActor () -> Bool,
         bank: Bank? = nil,
         changingCard: Bool = false,
+        packageRevision: String? = nil,
         send: @MainActor (_ setupIntentId: String) async throws -> CrewDayVisitAnswer
     ) async -> CrewDayVisitDTO? {
         guard !isWorking else { return nil }
@@ -131,8 +132,8 @@ final class CrewDayCardFlow {
         let started = opening
         defer { isWorking = false }
         do {
-            guard let setup = try await card(for: visitId, isWanted: isWanted), started == opening, stillHere, isWanted(),
-                  saved?.visitId == visitId, saved?.setupId == setup else { return nil }
+            guard let setup = try await card(for: visitId, revision: packageRevision, isWanted: isWanted),
+                  started == opening, stillHere, isWanted(), saved?.visitId == visitId, saved?.setupId == setup else { return nil }
             let away = CrewDayAway.count()
             let answer = try await send(setup)
             saved = nil
@@ -199,6 +200,7 @@ final class CrewDayCardFlow {
         for visitId: String,
         opens form: Endpoint? = nil,
         button: String = "Use this card",
+        revision: String? = nil,
         isWanted: @MainActor () -> Bool
     ) async throws -> String? {
         guard stillHere, isWanted() else { return nil }
@@ -208,7 +210,7 @@ final class CrewDayCardFlow {
         let applePay = !cardOnly && StripeAPI.deviceSupportsApplePay()
         let away = CrewDayAway.count()
         let setup: CrewDayCardSetupDTO = try await APIClient.shared.request(
-            form ?? CrewDayEndpoints.cardSetup(visit: visitId, applePayNow: applePay),
+            form ?? CrewDayEndpoints.cardSetup(visit: visitId, applePayNow: applePay, packageRevision: revision),
             expectedSessionGeneration: session
         )
         guard started == opening, stillHere, isWanted(), CrewDayAway.count() == away else { return nil }

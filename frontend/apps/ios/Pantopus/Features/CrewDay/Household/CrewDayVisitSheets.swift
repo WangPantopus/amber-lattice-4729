@@ -182,7 +182,7 @@ private struct CrewDayReserveSheet: View {
         } else {
             rows.append(.init(label: "Arrives", value: visit.visit.text))
         }
-        return rows + CrewDayPriceRows.rows(items: quote.items, total: quote.totalCents, tax: quote.taxCents)
+        return rows + CrewDayPriceRows.rows(of: quote, items: quote.items)
     }
 }
 

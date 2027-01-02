@@ -74,6 +74,8 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
     let can: [String: Bool]?
     let covered: Bool?
     @KeptPart var priceCents: Int?
+    /// `tax_added`: `priceCents` is an estimate then, with the day's rate. Missing: the tax is inside.
+    @KeptPart var priceConvention: String?
     /// Both ways' totals, while there is something to compare.
     @KeptPart var compare: CrewDayCompareDTO?
     /// For the crew alone: its catalog price for the same work, where the comparison stands, and what it said of a trip.
@@ -86,7 +88,12 @@ struct CrewDayOptionDTO: Decodable, Hashable, Identifiable {
         case workMinutes = "work_minutes"
         case needsLook = "needs_look"
         case priceCents = "price_cents"
+        case priceConvention = "price_convention"
         case usualItemId = "usual_item_id"
+    }
+
+    var addsTax: Bool {
+        priceConvention == "tax_added"
     }
 }
 
@@ -261,13 +268,20 @@ struct CrewDayPriceDTO: Decodable, Hashable {
     let fit: CrewDayPackageFit?
     @KeptPart var priceCents: Int?
     @Kept var taxCents: Int
+    /// `tax_added`: nobody looked the address up yet, so the price is an estimate.
+    @KeptPart var priceConvention: String?
     @KeptPart var message: String?
+
+    var addsTax: Bool {
+        priceConvention == "tax_added"
+    }
 
     private enum CodingKeys: String, CodingKey {
         case message, fit
         case inArea = "in_area"
         case priceCents = "price_cents"
         case taxCents = "tax_cents"
+        case priceConvention = "price_convention"
     }
 }
 

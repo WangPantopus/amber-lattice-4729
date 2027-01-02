@@ -47,14 +47,14 @@ extension CrewDayVisitDTO {
 
     /// There is something to reserve: the usual way, or joining today while a visit still fits.
     var canReserve: Bool {
-        guard quote != nil, !needsPackageReview, paidRoutes?.closedText == nil else { return false }
+        guard let quote, quote.isExact, !needsPackageReview, paidRoutes?.closedText == nil else { return false }
         return walkUp.map { $0.state == "price" } ?? actions.contains { $0.key == "reserve" }
     }
 
     /// What can be done now. Joining today has a button of its own, and only while a visit fits.
     var stepsNow: [CrewDayActionDTO] {
-        guard walkUp != nil else { return actions }
         let others = actions.filter { $0.key != "reserve" }
+        guard walkUp != nil else { return quote?.isExact == false ? others : actions }
         guard canReserve, let quote else { return others }
         let label = "Review and hold \(CrewDayMoney.text(quote.totalCents))"
         return [CrewDayActionDTO(key: "reserve", label: label, style: "primary")] + others
@@ -88,7 +88,8 @@ struct CrewDayWalkUpCard: View {
             case "price":
                 CrewDayStateCard(
                     tone: "good",
-                    title: visit.quote.map { "A visit fits today for \(CrewDayMoney.text($0.totalCents))" } ?? visit.state.title,
+                    title: visit.quote.flatMap { $0.isExact ? "A visit fits today for \(CrewDayMoney.text($0.totalCents))" : nil }
+                        ?? visit.state.title,
                     words: "\(when)There's no visit until your card is held.",
                     deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
                 ) { EmptyView() }

@@ -104,12 +104,18 @@ struct CrewDayInvitationView: View {
 
     private func price(_ price: CrewDayOptionDTO, _ cents: Int, offer: CrewDayOfferDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text((offer.priceOptions.count > 1 ? "From " : "") + CrewDayMoney.text(cents))
-                .scaledFont(34, weight: .bold)
-                .monospacedDigit()
-                .foregroundStyle(Theme.Color.appText)
-                .wholePrice()
-            CrewDayWords(text: price.label + (offer.taxIncluded ? ", including tax." : "."), isQuiet: true)
+            let isLowest = offer.priceOptions.count > 1
+            if price.addsTax {
+                CrewDayEstimateText(cents: cents, isLowest: isLowest, size: 24)
+            } else {
+                Text((isLowest ? "From " : "") + CrewDayMoney.text(cents))
+                    .scaledFont(34, weight: .bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appText)
+                    .wholePrice()
+            }
+            CrewDayWords(text: price.label + (offer.taxIncluded && !price.addsTax ? ", including tax." : "."), isQuiet: true)
+            if price.addsTax { CrewDayWords(text: CrewDayEstimate.under, isQuiet: true) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -117,10 +123,14 @@ struct CrewDayInvitationView: View {
     /// Every kind of home with its price, so nobody asks only to learn what theirs would be.
     private func prices(_ offer: CrewDayOfferDTO) -> some View {
         let rows = (offer.priceOptions.map { ($0, "") } + offer.addOns.map { ($0, "Extra: ") }).map { option, before in
-            CrewDayRows.Row(label: before + option.label, value: option.priceCents.map(CrewDayMoney.text) ?? "Private quote")
+            let price = option.priceCents.map { option.addsTax ? CrewDayEstimate.text($0) : CrewDayMoney.text($0) }
+            return CrewDayRows.Row(label: before + option.label, value: price ?? "Private quote")
         }
-        return CrewDayPanel(title: offer.taxIncluded ? "Prices, tax included" : "Prices", identifier: "crewDay.invitation.prices") {
+        let addsTax = offer.priceOptions.contains(where: \.addsTax)
+        let title = offer.taxIncluded && !addsTax ? "Prices, tax included" : "Prices"
+        return CrewDayPanel(title: title, identifier: "crewDay.invitation.prices") {
             CrewDayRows(rows: rows)
+            if addsTax { CrewDayWords(text: CrewDayEstimate.under, isQuiet: true) }
         }
     }
 

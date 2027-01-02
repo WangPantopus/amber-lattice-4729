@@ -42,11 +42,13 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    struct Quote: Decodable, Hashable {
+    struct Quote: Decodable, Hashable, CrewDayPriced {
         @Kept var no: Int
         let packageRevision: String?
-        @Kept var totalCents: Int
-        @Kept var taxCents: Int
+        @KeptPart var knownTotalCents: Int?
+        @KeptPart var knownTaxCents: Int?
+        @KeptPart var beforeTaxCents: Int?
+        @KeptPart var priceConvention: String?
         @KeptList var items: [CrewDayLineDTO]
         @KeptPart var scope: String?
         @Kept var consentText: String
@@ -63,8 +65,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         private enum CodingKeys: String, CodingKey {
             case no, items, scope, compare
             case packageRevision = "package_revision"
-            case totalCents = "total_cents"
-            case taxCents = "tax_cents"
+            case knownTotalCents = "total_cents"
+            case knownTaxCents = "tax_cents"
+            case beforeTaxCents = "price_before_tax_cents"
+            case priceConvention = "price_convention"
             case consentText = "consent_text"
             case cancelText = "cancel_text"
             case payText = "pay_text"
@@ -75,9 +79,11 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
         }
     }
 
-    struct Agreement: Decodable, Hashable {
-        @Kept var totalCents: Int
-        @Kept var taxCents: Int
+    struct Agreement: Decodable, Hashable, CrewDayPriced {
+        @KeptPart var knownTotalCents: Int?
+        @KeptPart var knownTaxCents: Int?
+        @KeptPart var beforeTaxCents: Int?
+        @KeptPart var priceConvention: String?
         @KeptList var items: [CrewDayLineDTO]
         @KeptPart var scope: String?
         @Kept var cardText: String
@@ -89,8 +95,10 @@ struct CrewDayVisitDTO: Decodable, Hashable, Identifiable {
 
         private enum CodingKeys: String, CodingKey {
             case items, scope, holds
-            case totalCents = "total_cents"
-            case taxCents = "tax_cents"
+            case knownTotalCents = "total_cents"
+            case knownTaxCents = "tax_cents"
+            case beforeTaxCents = "price_before_tax_cents"
+            case priceConvention = "price_convention"
             case cardText = "card_text"
             case cardStatus = "card_status"
             case cardChangeText = "card_change_text"

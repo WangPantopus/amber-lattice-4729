@@ -451,6 +451,7 @@ private extension CrewDayVisitView {
     func price(_ visit: CrewDayVisitDTO) -> some View {
         CrewDayPanel(title: visit.agreement == nil ? "Your price" : "Your agreement", identifier: "crewDay.price") {
             CrewDayRows(rows: CrewDayPriceRows.rows(of: visit))
+            if visit.quote?.isExact == false { CrewDayTotalUnknown() }
             if let credit = visit.credit { CrewDayCreditNotice(credit: credit) }
             if let scope = visit.quote?.scope ?? visit.agreement?.scope, !scope.isEmpty { CrewDayWords(text: scope) }
         }

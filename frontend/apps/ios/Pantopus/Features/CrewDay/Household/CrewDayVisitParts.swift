@@ -18,19 +18,29 @@ enum CrewDayPriceRows {
             + [.init(label: "Total", value: CrewDayMoney.text(total), isStrong: true, under: under)]
     }
 
-    static func rows(items: [CrewDayLineDTO], total: Int, tax: Int) -> [CrewDayRows.Row] {
-        rows(lines: items.map { ($0.label, $0.priceCents) }, total: total, tax: tax)
+    /// What was ordered stands small under the price before tax where the tax comes on top. No amount while a part isn't known.
+    static func rows(of price: some CrewDayPriced, items: [CrewDayLineDTO]) -> [CrewDayRows.Row] {
+        guard price.addsTax else {
+            return rows(lines: items.map { ($0.label, $0.priceCents) }, total: price.totalCents, tax: price.taxCents)
+        }
+        return onTop(price, work: items.map(\.label))
+    }
+
+    static func onTop(_ price: some CrewDayPriced, work: [String]) -> [CrewDayRows.Row] {
+        guard price.isExact, let before = price.beforeTaxCents else { return [] }
+        let work = work.filter { !$0.isEmpty }.joined(separator: ", ")
+        return [
+            .init(label: "Price before tax", value: CrewDayMoney.text(before), under: work.isEmpty ? nil : work),
+            .init(label: "Sales tax", value: CrewDayMoney.text(price.taxCents)),
+            .init(label: "Total", value: CrewDayMoney.text(price.totalCents), isStrong: true)
+        ]
     }
 
     /// The visit's home and price as offered or agreed, and the card once there is one.
     static func rows(of visit: CrewDayVisitDTO) -> [CrewDayRows.Row] {
         var rows: [CrewDayRows.Row] = []
         if let address = visit.address { rows.append(.init(label: "Your home", value: address.short)) }
-        rows += self.rows(
-            items: visit.quote?.items ?? visit.agreement?.items ?? [],
-            total: visit.quote?.totalCents ?? visit.agreement?.totalCents ?? 0,
-            tax: visit.quote?.taxCents ?? visit.agreement?.taxCents ?? 0
-        )
+        rows += visit.quote.map { self.rows(of: $0, items: $0.items) } ?? visit.agreement.map { self.rows(of: $0, items: $0.items) } ?? []
         if let agreement = visit.agreement {
             // The bank shows each part by itself. One line says so while they stand alike.
             let isOneState = Set(agreement.holds.map(\.stateText)).count == 1
@@ -87,9 +97,13 @@ struct CrewDayPaidPanel<Buttons: View>: View {
         var rows: [CrewDayRows.Row] = []
         if let address = visit.address { rows.append(.init(label: "Home", value: address.short)) }
         rows.append(.init(label: "Visit", value: visit.visit.text))
-        rows += CrewDayPriceRows.rows(items: agreement.items, total: agreement.totalCents, tax: agreement.taxCents)
+        rows += CrewDayPriceRows.rows(of: agreement, items: agreement.items)
         rows.append(.init(label: "Paid with", value: agreement.cardText))
         return rows
+    }
+
+    private var paid: String? {
+        visit.agreement?.knownTotalCents.map(CrewDayMoney.text)
     }
 
     /// The payment's own words, while a problem's stand over the page.
@@ -104,7 +118,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                     Icon(.checkCircle, size: 20, color: isProblem ? Theme.Color.appTextSecondary : CrewDayTone.ink(state.tone))
                         .accessibilityHidden(true)
-                    Text(isProblem ? "Paid \(CrewDayMoney.text(visit.agreement?.totalCents ?? 0))" : state.title)
+                    Text(isProblem ? ["Paid", paid].compactMap { $0 }.joined(separator: " ") : state.title)
                         .scaledFont(24, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityAddTraits(.isHeader)

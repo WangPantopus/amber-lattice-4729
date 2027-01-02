@@ -69,7 +69,8 @@ extension CrewDayVisitModel {
         guard let quote = terms.quote, isFree, stillOffered(terms) else { return }
         let visitId = id
         let wanted: @MainActor () -> Bool = { self.stillOffered(terms) }
-        let booking = await card.run(visitId: visitId, isWanted: wanted) { setupId in
+        let revision = quote.addsTax ? quote.packageRevision : nil
+        let booking = await card.run(visitId: visitId, isWanted: wanted, packageRevision: revision) { setupId in
             guard self.stillOffered(terms) else { throw CancellationError() }
             return try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
                 quoteNo: quote.no,

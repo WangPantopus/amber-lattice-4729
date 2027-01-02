@@ -76,6 +76,17 @@ struct CrewDayYes: Encodable, Hashable {
     }
 }
 
+/// `POST /visits/:id/card-setup`: the version of a price with the tax on top goes with it, before that is reserved.
+struct CrewDayCardSetupBody: Encodable {
+    let device: [String: String]?
+    let packageRevision: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case device
+        case packageRevision = "package_revision"
+    }
+}
+
 /// `POST /visits/:id/new-date`: one of the crew's dates with the yes beside it, or `cancel`.
 struct CrewDayNewDateBody: Encodable, Hashable {
     let proposalId: String

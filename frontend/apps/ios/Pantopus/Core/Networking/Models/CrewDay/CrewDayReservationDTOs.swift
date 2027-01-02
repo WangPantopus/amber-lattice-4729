@@ -40,13 +40,24 @@ struct CrewDayReservationPageDTO: Decodable, Hashable {
         @Kept var id: String
         @Kept var label: String
         @Kept var priceCents: Int
+        @KeptPart var priceConvention: String?
         @Kept var isSuggested: Bool
 
         private enum CodingKeys: String, CodingKey {
             case label
             case id = "option_id"
             case priceCents = "price_cents"
+            case priceConvention = "price_convention"
             case isSuggested = "suggested"
+        }
+
+        /// "$217.60", or "About $217.60 with tax" where the tax comes on top.
+        var priceText: String {
+            addsTax ? CrewDayEstimate.text(priceCents) : CrewDayMoney.text(priceCents)
+        }
+
+        var addsTax: Bool {
+            priceConvention == "tax_added"
         }
     }
 
@@ -207,13 +218,17 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
         }
     }
 
-    struct Alternative: Decodable, Hashable, Identifiable {
+    struct Alternative: Decodable, Hashable, Identifiable, CrewDayPriced {
         let id: String
         let consentText: String
         @Kept var crewName: String
         @Kept var whenText: String
         @KeptList var lines: [Line]
         @Kept var priceCents: Int
+        @KeptPart var knownTotalCents: Int?
+        @KeptPart var knownTaxCents: Int?
+        @KeptPart var beforeTaxCents: Int?
+        @KeptPart var priceConvention: String?
         @Kept var isFirst: Bool
         @KeptPart var rainText: String?
 
@@ -224,6 +239,10 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
             case whenText = "when_text"
             case lines = "line_items"
             case priceCents = "price_cents"
+            case knownTotalCents = "total_cents"
+            case knownTaxCents = "tax_cents"
+            case beforeTaxCents = "price_before_tax_cents"
+            case priceConvention = "price_convention"
             case consentText = "consent_text"
             case isFirst = "first"
         }
@@ -236,6 +255,11 @@ struct CrewDayReservationPreviewDTO: Decodable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case version, alternatives
         case consentText = "consent_text"
+    }
+
+    /// Nobody agrees to a day whose total isn't known.
+    var isExact: Bool {
+        alternatives.allSatisfy(\.isExact)
     }
 }
 
