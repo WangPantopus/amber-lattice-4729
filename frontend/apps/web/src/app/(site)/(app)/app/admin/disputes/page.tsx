@@ -46,12 +46,12 @@ export default function AdminDisputesPage() {
   const [problem, setProblem] = useState('');
   const reads = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (picked: string[] = []) => {
     const read = ++reads.current;
     setProblem('');
     try {
       if (one) {
-        const next = await api.admin.getBankDispute(one);
+        const next = picked.length ? await api.admin.previewBankDispute(one, picked) : await api.admin.getBankDispute(one);
         if (read === reads.current) setFound(next);
       } else {
         const next = await api.admin.getBankDisputes();
@@ -68,9 +68,10 @@ export default function AdminDisputesPage() {
     void load();
   }, [router, load, one]);
 
-  const owed = disputes?.filter((dispute) => dispute.owed_cents) ?? [];
+  const needs = (dispute: Dispute) => Boolean(dispute.owed_cents) || (dispute.stuck && !OPEN.includes(dispute.state));
+  const owed = disputes?.filter(needs) ?? [];
   const open = disputes?.filter((dispute) => OPEN.includes(dispute.state)) ?? [];
-  const over = disputes?.filter((dispute) => !OPEN.includes(dispute.state) && !dispute.owed_cents) ?? [];
+  const over = disputes?.filter((dispute) => !OPEN.includes(dispute.state) && !needs(dispute)) ?? [];
   const ready = one ? found : disputes;
 
   return (
@@ -97,12 +98,12 @@ export default function AdminDisputesPage() {
               </div>
             ) : null}
             {!ready ? (problem ? null : <div role="status" aria-label="Loading disputes" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />)
-              : one ? found && <OneDispute key={found.dispute.id} dispute={found.dispute} preview={found.preview} credits={found.credits ?? []} onRead={load} />
+              : one ? found && <OneDispute key={`${found.dispute.id}${found.dispute.dispute_id}`} dispute={found.dispute} preview={found.preview} credits={found.credits ?? []} onRead={load} />
                 : (
                   <>
                     {owed.length > 0 && (
                       <section>
-                        <h2 className="mb-3 text-base font-semibold text-app-text">Won after a loss: needs a person</h2>
+                        <h2 className="mb-3 text-base font-semibold text-app-text">Needs a person</h2>
                         <ul className="space-y-4">{owed.map((dispute) => <Row key={dispute.id} dispute={dispute} />)}</ul>
                       </section>
                     )}
@@ -137,7 +138,14 @@ function Summary({ dispute, title }: { dispute: Dispute; title: 'h2' | 'h3' }) {
       )}
       {dispute.state === 'late' && dispute.deadline && <p className="mt-1 text-sm text-app-text">The deadline was {when(dispute.deadline)}.</p>}
       {dispute.state === 'sent' && dispute.sent_at && <p className="mt-1 text-sm text-app-text">We answered on {when(dispute.sent_at)}.</p>}
-      {dispute.owed_cents ? <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-owed">We lost this first and won it later. {dispute.campaign ? 'The campaign stays stopped. The business must get' : 'The helper or shop must get'} {formatCents(dispute.owed_cents)} back. A person has to do that.</p> : null}
+      {dispute.owed_cents ? <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-owed">We lost a dispute first and won it later. {dispute.campaign ? 'The campaign stays stopped. The business must get' : 'The helper or shop must get'} {formatCents(dispute.owed_cents)} back. A person has to do that.</p> : null}
+      {dispute.on_way_cents ? <p className="mt-1 text-sm text-app-text" data-testid="admin-dispute-on-way">A refund of {formatCents(dispute.on_way_cents)} to the business is on its way. If it does not arrive, we ask for it here.</p> : null}
+      {dispute.stuck && <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-stuck">This needs a person: our books and the bank do not agree.</p>}
+      {dispute.others.map((other) => (
+        <p key={other.dispute_id} className="mt-1 text-sm text-app-text" data-testid="admin-dispute-other">
+          This payment has another dispute, {formatCents(other.amount_cents)}: {STATE[other.state]}.{['answer', 'sending'].includes(other.state) ? ` ${other.deadline ? `Answer before ${when(other.deadline)}. ` : ''}It opens here once this one is answered.` : ''}
+        </p>
+      ))}
       {dispute.closed_at && <p className="mt-1 text-sm text-app-text">Decided on {when(dispute.closed_at)}.</p>}
     </>
   );
@@ -238,26 +246,70 @@ function GiveBack({ dispute, credits, onRead }: { dispute: Dispute; credits: Cre
   );
 }
 
-function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; preview: Preview | null; credits: Credit[]; onRead: () => Promise<void> }) {
+/** What people wrote. It stays out of the answer until the admin picks it, one by one. */
+function LeftOut({ preview, onPick, disabled }: { preview: Preview; onPick: (picked: string[]) => void; disabled: boolean }) {
+  const [picked, setPicked] = useState(preview.picked);
+  // What was sent for last stands until the page has it, so that two quick presses both count.
+  const pick = (id: string) => {
+    const next = picked.includes(id) ? picked.filter((other) => other !== id) : [...picked, id];
+    setPicked(next);
+    onPick(next);
+  };
+  const notes = preview.extra.filter((one) => !one.id.startsWith('message:'));
+  const messages = preview.extra.filter((one) => one.id.startsWith('message:'));
+  const line = (one: Preview['extra'][number]) => (
+    <li key={one.id}>
+      <label className="flex min-h-[44px] cursor-pointer items-start gap-3 py-2 text-sm text-app-text">
+        <input type="checkbox" checked={picked.includes(one.id)} disabled={disabled} onChange={() => pick(one.id)} className="mt-0.5 h-5 w-5 shrink-0" />
+        <span className="min-w-0 break-words">{one.id.startsWith('message:') ? null : <span className="block font-semibold">{one.about}</span>}{one.text}</span>
+      </label>
+    </li>
+  );
+  return (
+    <section className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-dispute-left-out">
+      <h2 className="text-base font-semibold text-app-text">What people wrote: not sent</h2>
+      <p className="mt-1 text-sm text-app-text-secondary">None of this goes to the bank until you pick it. Pick only what helps to answer. Leave out keys, door codes, health, family and other people.</p>
+      {notes.length > 0 && <ul className="mt-2 divide-y divide-app-border">{notes.map(line)}</ul>}
+      {messages.length > 0 && (
+        <details className="mt-2">
+          <summary className="flex min-h-[44px] cursor-pointer items-center text-sm font-semibold text-violet-700">Messages between the two: {messages.length}{picked.some((id) => id.startsWith('message:')) ? `, ${picked.filter((id) => id.startsWith('message:')).length} picked` : ''}</summary>
+          <ul className="divide-y divide-app-border">{messages.map(line)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; preview: Preview | null; credits: Credit[]; onRead: (picked?: string[]) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(0);
   const [problem, setProblem] = useState('');
+  // The page shows what the bank will read only while it is for the picks on the page.
+  const [picked, setPicked] = useState(preview?.picked ?? []);
+  const fits = preview != null && asked === 0 && picked.length === preview.picked.length && picked.every((id) => preview.picked.includes(id));
+  const pick = (next: string[]) => {
+    setPicked(next);
+    setProblem('');
+    setAsked((n) => n + 1);
+    void onRead(next).finally(() => setAsked((n) => n - 1));
+  };
   const missing = dispute.missing ?? [];
 
   const send = async () => {
-    if (busy || !preview) return;
+    if (busy || !preview || !fits) return;
     const sure = await confirmStore.open({ title: 'Send this to the bank?', description: 'The bank takes only one answer. You can’t change it or add to it later.', confirmLabel: 'Send it', cancelLabel: 'Not yet' });
     if (!sure) return;
     setBusy(true);
     setProblem('');
     try {
-      const { already } = await api.admin.sendBankDispute(dispute.id, preview.version);
+      const { already } = await api.admin.sendBankDispute(dispute.id, preview.version, preview.picked);
       toast.success(already ? 'It was sent already.' : 'Sent. The bank decides now.');
       await onRead();
     } catch (err) {
       const status = statusOf(err);
       setProblem(status ? errorText(err, 'That wasn’t finished. Press the button again: nothing is sent twice.') : 'We couldn’t tell if it was sent. Press the button again: nothing is sent twice.');
       // Changed, decided or sent meanwhile: what is on the page must be what is so now.
-      if (status === 409) await onRead();
+      if (status === 409) await onRead(picked);
     } finally {
       setBusy(false);
     }
@@ -285,10 +337,11 @@ function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; p
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-app-text" data-testid="admin-dispute-missing">{missing.map((line) => <li key={line}>{line}</li>)}</ul>
         </section>
       )}
+      {preview && preview.extra.length > 0 && <LeftOut preview={preview} onPick={pick} disabled={busy} />}
       {preview && (
         <section className="rounded-xl border border-app-border bg-app-surface p-4">
           <h2 className="text-base font-semibold text-app-text">What the bank will read</h2>
-          <dl className="mt-3 space-y-4" data-testid="admin-dispute-preview">
+          <dl className={`mt-3 space-y-4 ${fits ? '' : 'opacity-50'}`} aria-busy={!fits} data-testid="admin-dispute-preview">
             {PARTS.filter(([key]) => preview.evidence[key]).map(([key, name]) => (
               <div key={key}>
                 <dt className="text-sm font-semibold text-app-text">{name}</dt>
@@ -300,7 +353,7 @@ function OneDispute({ dispute, preview, credits, onRead }: { dispute: Dispute; p
       )}
       {problem && <p role="alert" className="text-sm text-red-600">{problem}</p>}
       {preview && !dispute.stop && (
-        <button type="button" disabled={busy} onClick={() => void send()} className="min-h-[44px] w-full rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50 sm:w-auto">{busy ? 'Sending…' : 'Send this to the bank'}</button>
+        <button type="button" disabled={busy || !fits} onClick={() => void send()} className="min-h-[44px] w-full rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50 sm:w-auto">{busy ? 'Sending…' : 'Send this to the bank'}</button>
       )}
     </div>
   );

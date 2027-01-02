@@ -724,7 +724,8 @@ router.post('/request-problems/:requestId', async (req, res) => {
 // ============================================================
 // GET  /api/admin/payment-ops/disputes          the payments that a cardholder disputed with their bank: open ones first, the nearest deadline first
 // GET  /api/admin/payment-ops/disputes/:id      one (a payment's or a mail campaign's id), with what would be sent to the bank and its version
-// POST /api/admin/payment-ops/disputes/:id/send { version }
+// POST /api/admin/payment-ops/disputes/:id/preview { include }: the same with the messages and notes that staff picked; none of them is in it otherwise
+// POST /api/admin/payment-ops/disputes/:id/send { version, include }
 // POST /api/admin/payment-ops/disputes/:id/given-back { how: 'wallet' | 'outside', reference, cents, left_cents }: how a payee got their money
 // back after a dispute that was won late. It writes that down, and moves nothing.
 // The answer goes to the bank only by this press, for the version that was read, and once (services/disputeDesk.js). Who pressed stays on the
@@ -755,11 +756,26 @@ router.get('/disputes/:id', async (req, res) => {
   }
 });
 
+// A note ('memo') or a message ('message:' and its id), by the names that disputeService gives them.
+const picksOf = (value = []) => (Array.isArray(value) && value.length <= 100 && value.every((id) => typeof id === 'string' && /^[a-z_]{1,20}(:[0-9a-f-]{1,40})?$/.test(id)) ? value : null);
+
+router.post('/disputes/:id/preview', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const include = picksOf(req.body?.include);
+  if (!REFUND_ROW.test(req.params.id) || !include) return res.status(400).json({ error: 'Read this dispute again.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json(await require('../services/disputeDesk').one(req.params.id, include));
+  } catch (err) {
+    return disputeFailed(res, err, "We couldn't read this dispute. Please try again.");
+  }
+});
+
 router.post('/disputes/:id/send', async (req, res) => {
   const { version } = req.body || {};
-  if (!REFUND_ROW.test(req.params.id) || typeof version !== 'string' || !/^[0-9a-f]{32}$/.test(version)) return res.status(400).json({ error: 'Read this dispute again, then send it.', code: 'INVALID_REQUEST' });
+  const include = picksOf(req.body?.include);
+  if (!REFUND_ROW.test(req.params.id) || !include || typeof version !== 'string' || !/^[0-9a-f]{32}$/.test(version)) return res.status(400).json({ error: 'Read this dispute again, then send it.', code: 'INVALID_REQUEST' });
   try {
-    const { sent, already, dispute } = await require('../services/disputeDesk').submit({ id: req.params.id, version, adminId: req.user.id });
+    const { sent, already, dispute } = await require('../services/disputeDesk').submit({ id: req.params.id, version, include, adminId: req.user.id });
     if (sent) auditLog('dispute_evidence_submitted', req.user.id, { id: dispute.id, dispute_id: dispute.dispute_id, version });
     return res.json({ sent, already, dispute });
   } catch (err) {
@@ -779,8 +795,8 @@ router.post('/disputes/:id/given-back', async (req, res) => {
   if (how === 'outside' && !(Number.isSafeInteger(cents) && cents > 0)) return res.status(400).json({ error: 'Say how much they got.', code: 'AMOUNT_NEEDED' });
   try {
     const desk = require('../services/disputeDesk');
-    const { already, left: rest } = await desk.givenBack({ id: req.params.id, how, reference, cents, left, adminId: req.user.id });
-    if (!already) auditLog('dispute_given_back', req.user.id, { id: req.params.id, how, reference, left_cents: rest });
+    const { already, left: rest, cents: given } = await desk.givenBack({ id: req.params.id, how, reference, cents, left, adminId: req.user.id });
+    if (!already) auditLog('dispute_given_back', req.user.id, { id: req.params.id, how, cents: given });
     return res.json({ already, left_cents: rest });
   } catch (err) {
     return disputeFailed(res, err, "We don't know if that was saved. Press the button again: nothing is counted twice.");

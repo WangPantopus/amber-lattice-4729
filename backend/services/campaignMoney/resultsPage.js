@@ -235,9 +235,9 @@ const leftOver = (budget) => (budget ? budget.refund_pending_cents || budget.ref
 const returned = (campaign) => campaign.close_reason === shared.DISPUTE_RETURNED;
 /** The bank decided for the business: nothing more comes of the campaign, and nothing is refunded here. Not while it looks at it again. */
 const takenBack = ({ campaign, status }) => status === 'disputed' && (campaign.close_reason === shared.DISPUTE_LOST || returned(campaign))
-  && !(campaign.dispute && !['won', 'lost'].includes(campaign.dispute.status));
+  && !(campaign.dispute && !['won', 'lost', 'warning_closed', 'prevented'].includes(campaign.dispute.status));
 /** What an admin has to give back of it, and what they have (services/disputeDesk.js). */
-const owedBack = ({ dispute }) => ({ left: dispute?.owed_cents || 0, given: (dispute?.paid_back || []).reduce((sum, one) => sum + one.cents, 0) });
+const owedBack = ({ dispute }) => ({ left: dispute?.owed_cents || 0, coming: dispute?.on_way?.cents || 0, given: (dispute?.paid_back || []).reduce((sum, one) => sum + one.cents, 0) });
 
 /** What wasn't spent should have gone back by now: a read still waits (its reader's reward, up to seven days). */
 const isLate = ({ campaign, status, now }) => status === 'settling' && Boolean(campaign.ends_at) && now.getTime() > new Date(campaign.ends_at).getTime() + shared.CLEARING_MS + 24 * HOUR;
@@ -299,8 +299,9 @@ function meterOf(c) {
   if (!budget) return null;
   let foot = 'What isn’t spent goes back to your card 48 hours after it ends.';
   if (takenBack(c) && returned(c.campaign)) {
-    const { left, given } = owedBack(c.campaign);
-    foot = [given > 0 && `${cash(given)} was given back to you.`, left > 0 && `${cash(left)} is still owed to you, and Pantopus has to look at it.`].filter(Boolean).join(' ') || 'Nothing was left to send back.';
+    const { left, given, coming } = owedBack(c.campaign);
+    // What had gone back before its bank took the payment, and what is still on its way, are no debt (settle_campaign_dispute).
+    foot = [budget.refunded_cents > 0 && `${cash(budget.refunded_cents)} went back to your card.`, coming > 0 && `${cash(coming)} is on its way back to your card.`, given > 0 && `${cash(given)} was given back to you.`, left > 0 && `${cash(left)} is still owed to you, and Pantopus has to look at it.`].filter(Boolean).join(' ') || 'Nothing was left to send back.';
   } else if (takenBack(c)) {
     // Over a part of it, what is left isn't sent back by itself: the alert of the lost dispute asks somebody to look.
     const rest = budget.disputed_cents > 0 && budget.funded_cents - budget.spent_cents - budget.disputed_cents > 0;

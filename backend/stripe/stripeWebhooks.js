@@ -1419,9 +1419,11 @@ async function handleDispute(dispute, seconds) {
   logger.warn('Dispute looked at', { paymentId: payment.id, disputeId: dispute.id, status: note.status, changed: seen.changed });
   // Not waited for: Stripe gets its answer first, and a notice that fails goes out with the next payment check.
   if (disputeDesk.noticeDue(note)) disputeDesk.tell('Payment', payment.id);
-  if (seen.row.dispute_status === 'lost') await afterLostDispute(seen.row);
-  else if (seen.row.dispute_status === 'won') await afterWonDispute(seen.row);
-  else await afterOpenDispute(seen.row);
+  // What follows is said of the dispute this message is about: the charge can have others.
+  const row = { ...seen.row, dispute: disputeDesk.focus(note, dispute.id) };
+  if (row.dispute_status === 'lost') await afterLostDispute(row);
+  else if (row.dispute_status === 'won') await afterWonDispute(row, disputeDesk.wonLate(note));
+  else await afterOpenDispute(row);
 
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
@@ -1473,9 +1475,8 @@ async function afterOpenDispute(payment) {
   notifyDisputeCreated({ userId: payee.userId, about, role: 'provider', walletLink: payee.walletLink, idempotencyKey: disputeKey(payment, 'open', 'payee') });
 }
 
-/** Won, or a bank's question that ended without a dispute: nothing was taken, or it came back. */
-async function afterWonDispute(payment) {
-  const lateWin = Boolean(payment.dispute.lost_cents);
+/** Won, or a bank's question that ended without a dispute: nothing was taken, or it came back (`lateWin`: after we had lost one of the charge's disputes). */
+async function afterWonDispute(payment, lateWin) {
   const refunds = require('../services/paymentRefundService');
   // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
   if (payment.refunded_amount > 0) await refunds.settleInvoiceAfterRefund(payment);

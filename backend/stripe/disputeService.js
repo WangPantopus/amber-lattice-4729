@@ -3,14 +3,16 @@
 // Builds what a bank is told about a disputed payment, from the records of its sale: who agreed to what and when, what was
 // done or delivered, and what was refunded. It sends nothing: staff read it and send it (services/disputeDesk.js).
 //
-// A fact that no record has is left out and listed in `missing`, for staff. Free text goes without addresses, phone numbers,
-// emails and codes. Shop orders, gift cards, items, requests, Crew Day visits and mail campaigns are in disputeSales.js.
+// A fact that no record has is left out and listed in `missing`, for staff. What people wrote in their own words (messages, notes, a
+// description) can say who is ill at home or where the key is, and no filter finds that. So all of it stays out: staff read it in `extra` and
+// pick what helps, one by one. Names of things (a task's title, an item, a service) and the terms somebody agreed to are facts of the sale.
+// Everything written goes without addresses, phone numbers, emails and codes. Shop orders, gift cards, items, requests, Crew Day visits and mail campaigns are in disputeSales.js.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const sales = require('./disputeSales');
 
-const { usd, at, dayOf, words } = sales;
+const { usd, at, dayOf, words, told } = sales;
 
 /**
  * The chat room a payment's conversation happened in. A task's room is retired when its
@@ -275,27 +277,29 @@ function taskRecord({ payment, gig, bid, review, chatMessages }) {
   return {
     product: [
       `Service: "${words(gig.title, 200)}"`,
-      gig.description ? `Description: ${words(gig.description, 500)}` : null,
+      told('description', 'The description of the task', gig.description, (text) => `Description: ${text}`, 500),
       fee ? `This payment is the fee for a task that was canceled${charged == null ? '.' : `: ${usd(charged)}`}` : tip ? `This payment is a tip chosen by the customer: ${usd(payment.amount_total)}`
         : agreed != null ? `Agreed price: ${usd(agreed)}` : null,
     ].filter(Boolean),
     day: own.started_at || own.scheduled_start ? dayOf(own.started_at || own.scheduled_start) : null,
     title: 'TASK RECORD',
     record: [
-      bid && `Offer made: ${at(bid.created_at)}${bid.message ? `, with the words "${words(bid.message, 200)}"` : ''}`,
+      bid && `Offer made: ${at(bid.created_at)}`,
+      told('offer', 'What the helper wrote with their offer', bid?.message, (text) => `Words with the offer: "${text}"`, 200),
       own.accepted_at && `${agreedHow}: ${at(own.accepted_at)}`,
       own.started_at && `Work started: ${at(own.started_at)}`,
       own.worker_completed_at && `Work marked as done: ${at(own.worker_completed_at)}`,
-      own.completion_note && `Note with it: "${words(own.completion_note, 500)}"`,
+      told('done_note', "The helper's note with the finished work", own.completion_note, (text) => `The helper's note with it: "${text}"`, 500),
       photos > 0 && `${photos} photo(s) of the work were given to the customer.`,
       list.length > 0 && `Checklist: ${list.filter((item) => item.done).length} of ${list.length} done.`,
       // The clock confirms a task that nobody answered (jobs/confirmByTime.js): that isn't the customer's word.
       own.owner_confirmed_at && (own.confirmed_by_time ? `Counted as confirmed because the customer reported nothing in the time they were given: ${at(own.owner_confirmed_at)}`
         : `Confirmed by the customer: ${at(own.owner_confirmed_at)}`),
-      own.owner_confirmation_note && `The customer's note: "${words(own.owner_confirmation_note, 500)}"`,
+      told('confirm_note', "The customer's note when they confirmed", own.owner_confirmation_note, (text) => `The customer's note: "${text}"`, 500),
       own.owner_satisfaction && `The customer's rating of the work: ${own.owner_satisfaction} of 5`,
       fee && own.cancelled_at && `Canceled: ${at(own.cancelled_at)}`,
-      theirs && review && `The customer's review: ${review.rating} of 5 stars${review.comment ? `, "${words(review.comment)}"` : ''}`,
+      theirs && review && `The customer's review: ${review.rating} of 5 stars`,
+      theirs && told('review', "The words of the customer's review", review?.comment, (text) => `Words of that review: "${text}"`),
     ].filter(Boolean),
     missing: [
       !theirs && 'The steps of the work. Somebody else did this task later.',
@@ -362,7 +366,7 @@ function businessRecord({ payment, business: b }) {
       record: [
         `Request made: ${at(inv.created_at)}${inv.due_date ? `, due ${String(inv.due_date).slice(0, 10)}` : ''}`,
         inv.paid_at && `Paid by the ${customer}: ${at(inv.paid_at)}`,
-        inv.memo && `Note on the request: "${words(inv.memo)}"`,
+        told('memo', 'The note on the payment request', inv.memo, (text) => `Note on the request: "${text}"`),
         b.lead && `From the task "${words(b.lead.title, 200)}"${confirmed ? `. The customer confirmed the work: ${at(b.lead.owner_confirmed_at)}` : ''}`,
       ].filter(Boolean),
       missing: [
@@ -424,12 +428,21 @@ function recordOf(bundle) {
   };
 }
 
-/** The bundle in the fields that Stripe takes, and in `missing` what we don't have, for staff. Pure. */
-function buildEvidence(bundle) {
+/**
+ * The bundle in the fields that Stripe takes, in `missing` what we don't have, and in `extra` what people wrote, which goes only when its id is in
+ * `include`: [{ id, about, text }], the text as the bank would read it. Both for staff. `picked`: those of `include` that are there. Pure.
+ */
+function buildEvidence(bundle, include = []) {
   const { payment, payer, chatMessages = [], refunds } = bundle;
   const sale = recordOf(bundle);
   const charged = sales.chargedCents(payment);
-  const evidence = { product_description: sale.product.join('\n').slice(0, 3000) };
+  const extra = [];
+  const picks = (lines) => lines.flatMap((one) => {
+    if (typeof one === 'string') return [one];
+    extra.push({ id: one.told, about: one.about, text: one.line });
+    return include.includes(one.told) ? [one.line] : [];
+  });
+  const evidence = { product_description: picks(sale.product).join('\n').slice(0, 3000) };
   if (sale.day) evidence.service_date = sale.day;
   if (sale.policy) evidence.cancellation_policy_disclosure = sale.policy;
   const name = payer ? payer.name || payer.username : sale.guest?.name;
@@ -444,14 +457,15 @@ function buildEvidence(bundle) {
     payment.captured_at && `Card charged: ${at(payment.captured_at)}${charged == null ? '' : `, ${usd(charged)}`}`,
   ].filter(Boolean);
   // Each part has its own room, so that long notes can't crowd out the conversation. Stripe's file fields need files: these are words.
-  if (sale.record.length) text.push('', sale.title, sale.record.join('\n').slice(0, 6000));
+  const record = picks(sale.record);
+  if (record.length) text.push('', sale.title, record.join('\n').slice(0, 6000));
   if (refunds?.total > 0) {
     text.push('', 'REFUNDS ALREADY MADE', ...(refunds.sentBack === 0 ? refunds.made.filter((one) => one.provider_created_at).map((one) => `${at(one.provider_created_at)}: ${usd(one.amount_cents)}`) : []),
       `Refunded in all: ${usd(refunds.total)}${charged == null ? '' : ` of ${usd(charged)}`}`);
   }
-  if (chatMessages.length) {
-    text.push('', 'MESSAGES', ...chatMessages.map((msg) => `[${msg.created_at ? at(msg.created_at) : 'no time'}] ${msg.user_id === payment.payer_id ? 'Customer' : 'Seller'}: ${words(msg.message, 200)}`));
-  }
+  const messages = picks(chatMessages.map((msg) => told(`message:${msg.id}`, 'Message', msg.message,
+    (line) => `[${msg.created_at ? at(msg.created_at) : 'no time'}] ${msg.user_id === payment.payer_id ? 'Customer' : 'Seller'}: ${line}`, 200)).filter(Boolean));
+  if (messages.length) text.push('', 'MESSAGES', ...messages);
   evidence.uncategorized_text = text.join('\n').slice(0, 20000);
 
   const missing = [
@@ -460,18 +474,18 @@ function buildEvidence(bundle) {
     refunds?.sentBack > 0 && `${sales.money(refunds.sentBack)} of a refund was sent back by the customer's bank and never reached them. It is not counted as refunded.`,
     refunds?.total > 0 && charged != null && refunds.total >= charged && 'All of this payment was already refunded. That alone is the answer to the bank.',
   ].filter(Boolean);
-  return { evidence, missing };
+  return { evidence, missing, extra, picked: extra.map((one) => one.id).filter((id) => include.includes(id)) };
 }
 
 /** A mail campaign's charge has no "Payment" row: its own record, in the same fields. */
-async function campaignEvidence(campaign) {
+async function campaignEvidence(campaign, include) {
   const sale = await sales.campaign(campaign);
   return buildEvidence({
     payment: { id: campaign.id, created_at: campaign.funded_at || campaign.created_at, captured_at: null, amount_total: 0 },
     payer: sale.person, sale, chatMessages: [], refunds: null,
-  });
+  }, include);
 }
 
-const paymentEvidence = async (payment) => buildEvidence(await gatherEvidence(payment));
+const paymentEvidence = async (payment, include) => buildEvidence(await gatherEvidence(payment), include);
 
 module.exports = { paymentEvidence, campaignEvidence };

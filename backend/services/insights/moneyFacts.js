@@ -16,7 +16,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { readAllRows, readByIds } = require('../businessMoney/shared');
+const { readAllRows, readByIds, feesNow } = require('../businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../../stripe/gigPaymentProof');
 const returnedRefunds = require('../returnedRefunds');
 
@@ -69,7 +69,8 @@ function kindOf(p) {
 }
 
 /** The person's share of a payment made to them, after the fee and after refunds. */
-function shareOf(p) {
+function shareOf(payment) {
+  const p = feesNow(payment);
   const total = Number(p.amount_total) || 0;
   const theirs = Number(p.amount_to_payee) || 0;
   const refunded = Number(p.refunded_amount) || 0;

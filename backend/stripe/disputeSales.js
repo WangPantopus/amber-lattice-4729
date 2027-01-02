@@ -5,7 +5,8 @@
  * request, a Crew Day visit and a mail campaign (disputeService.js has tasks, plans, invoices, bookings and packages).
  *
  * Each answers { product, day, title, record, missing, guest, policy }: lines for the bank, and in `missing` what we don't
- * have or what speaks against us, for staff alone. A fact is written only when a record has it. Nobody else's details, no address, no note
+ * have or what speaks against us, for staff alone. What somebody wrote in their own words is never a plain line: it is marked with
+ * `told`, and stays out until staff pick it (disputeService.buildEvidence). A fact is written only when a record has it. Nobody else's details, no address, no note
  * about getting in, no contact and no internal note is read here, so none can be sent.
  */
 
@@ -23,6 +24,8 @@ const dayOf = (value, timeZone = FALLBACK_TIME_ZONE) => new Date(value).toLocale
 /** Somebody's own words, without addresses, phone numbers, emails and codes. */
 const words = (text, max = 300) => scrub(text, max);
 const present = (lines) => lines.filter(Boolean);
+/** Somebody's own words: `id` names them for staff's pick, `about` says to staff what they are, and `line` is what the bank would read. Nothing when empty. */
+const told = (id, about, text, line, max = 300) => (words(text, max) ? { told: id, about, line: line(words(text, max)) } : null);
 
 async function read(query, what) {
   const { data, error } = await query;
@@ -167,14 +170,14 @@ async function request(payment) {
   const packet = row.scope_packet || {};
   const proof = row.completion_proof || {};
   const deposit = payment.metadata.role === 'deposit';
-  const name = words(packet.item_specs?.title || packet.summary || '', 300);
   const seller = await readSeller(payment.payee_id);
   // Silence counts as a yes after a last reminder (services/dispatch/afterDone.js) or a day after an item was handed off: then the clock confirmed it, not the customer.
   const byClock = Boolean(row.confirmed_at) && (proof.received?.by === 'system' || (Boolean(proof.last_told_at) && Date.parse(row.confirmed_at) >= Date.parse(proof.confirm_at)));
   return {
     product: present([
       `${ROUTE[row.route_mode] || 'A request'} through Pantopus, from ${sellerName(seller)}${packet.category_label ? ` (${words(packet.category_label, 60)})` : ''}.`,
-      name && `What was asked for: "${name}"`,
+      // An item has a title, as in a list. A request for help is told in the customer's own words.
+      packet.item_specs?.title ? `What was asked for: "${words(packet.item_specs.title, 300)}"` : told('request', 'What the customer asked for, in their words', packet.summary, (text) => `What was asked for: "${text}"`),
       deposit ? `This payment is the deposit: ${usd(payment.amount_total)}.` : `Price agreed: ${usd(payment.amount_total)}.`,
     ]),
     day: row.scheduled_start_at ? dayOf(row.scheduled_start_at, packet.tz) : null,
@@ -184,7 +187,7 @@ async function request(payment) {
       row.scheduled_start_at && `Time agreed: ${at(row.scheduled_start_at)}${row.scheduled_end_at ? ` to ${at(row.scheduled_end_at)}` : ''}`,
       proof.received?.at && proof.received.by !== 'system' && `The item was received: ${at(proof.received.at)}`,
       proof.reported_at && `Reported done: ${at(proof.reported_at)}`,
-      proof.notes && `Note with it: "${words(proof.notes)}"`,
+      told('request_note', 'The note with the finished work', proof.notes, (text) => `Note with it: "${text}"`),
       Array.isArray(proof.media_file_ids) && proof.media_file_ids.length > 0 && `${proof.media_file_ids.length} photo(s) came with it.`,
       row.confirmed_at && (byClock ? `Counted as done because the customer reported nothing in the time they were given: ${at(row.confirmed_at)}` : `Confirmed: ${at(row.confirmed_at)}`),
     ]),
@@ -222,7 +225,7 @@ async function crewVisit(payment, bookingId) {
       row.service_date && `Visit planned: ${row.service_date}${row.window_start ? `, ${clock(row.window_start)} to ${clock(row.window_end)} local time` : ''}`,
       row.started_at && `Work started: ${at(row.started_at)}`,
       row.done_at && `Work recorded as done: ${at(row.done_at)}`,
-      row.done_note && `The crew's note to the customer: "${words(row.done_note)}"`,
+      told('crew_note', "The crew's note to the customer", row.done_note, (text) => `The crew's note to the customer: "${text}"`),
       photos > 0 && `${photos} photo(s) of the finished work were shown to the customer.`,
       row.household_confirmed_at && `The customer confirmed the work: ${at(row.household_confirmed_at)}`,
       row.paid_at && `Card charged: ${at(row.paid_at)}`,
@@ -299,4 +302,4 @@ function kindOf(payment) {
   return { catalog_order: 'Shop order', gift_card: 'Gift card', listing_offer_checkout: 'Marketplace item', support_train_gift_fund: 'Support Train gift' }[meta.type] || 'Payment';
 }
 
-module.exports = { saleOf, campaign, kindOf, chargedCents, sellerName, money, usd, at, dayOf, words, read };
+module.exports = { saleOf, campaign, kindOf, chargedCents, sellerName, money, usd, at, dayOf, words, told, read };

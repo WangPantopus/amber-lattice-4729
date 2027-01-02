@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Two nullable columns that the backend before this one neither reads nor writes, new functions that only the
--- server calls, and two existing ones with the same name, arguments, answers, messages and privileges. A payment without a note goes
--- through those two as before, but for one repair: after a dispute was lost, a refund no longer fails on what the bank took, or drops it.
+-- server calls, and three existing ones with the same name, arguments, answers, messages and privileges. A payment without a note goes
+-- through those as before, but for one repair: after a dispute was lost, a refund no longer fails on what the bank took, or drops it.
 --
 -- How a dispute changes money: a message of Stripe only says "look at this dispute". The server reads how it stands at Stripe now, and
 -- settle_payment_dispute or settle_campaign_dispute works out, under the row's lock, what the row, its books and its payout should be,
@@ -16,6 +16,19 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
+-- settle_payment_refund_wallet is replaced below by its newest body with the disputes added. On an older one that body would be lost.
+DO $guard$
+DECLARE live text:=pg_get_functiondef('public.settle_payment_refund_wallet(uuid)'::regprocedure);
+BEGIN
+ IF position('order_share_held_tax' IN live)=0 OR position('sales_tax:=balance_cents-sale' IN live)=0 THEN
+  RAISE EXCEPTION 'This file comes after 20261231130647 (refund of a shop order after its payout) and 20261231130649 (visit price to the cent): settle_payment_refund_wallet doesn''t have both yet';
+ END IF;
+ live:=pg_get_functiondef('public.business_insights_payments_summary(uuid,text[],timestamptz,timestamptz,timestamptz,timestamptz)'::regprocedure);
+ IF position('gig_fee,state' IN live)=0 OR position('payment_held_tax' IN live)=0 THEN
+  RAISE EXCEPTION 'This file comes after 20261231130580 (Insights count the fee that was taken): business_insights_payments_summary isn''t that one yet';
+ END IF;
+END $guard$;
+
 ALTER TABLE public."Payment" ADD COLUMN IF NOT EXISTS dispute jsonb;
 ALTER TABLE public."AdCampaign" ADD COLUMN IF NOT EXISTS dispute jsonb;
 
@@ -26,7 +39,7 @@ COMMENT ON COLUMN public."AdCampaign".dispute IS
 
 -- ─── What a note says ───────────────────────────────────────────────────────
 
--- Every dispute of a charge that is known, as (id, status, amount_cents): the newest one, and the ones before it.
+-- Every dispute of a charge that is known, as (id, status, amount_cents): the one that staff look at now, and the others (`earlier`).
 CREATE OR REPLACE FUNCTION public.bank_disputes_in(p_note jsonb)
  RETURNS TABLE(id text, status text, amount_cents bigint)
  LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_temp'
@@ -40,7 +53,8 @@ CREATE OR REPLACE FUNCTION public.bank_dispute_over(p_status text)
  RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT coalesce(p_status IN ('won','lost','warning_closed','prevented'),false) $function$;
 
--- What the payee must get back, kept in the note until an admin writes down that they have it. Not while a bank still decides or keeps it.
+-- What the payee must get back, kept in the note until an admin writes down that they have it. Of the whole charge, whichever of its disputes
+-- was lost or won last, and not while a bank still decides over one of them.
 CREATE OR REPLACE FUNCTION public.note_dispute_owed(p_payment_id uuid, p_cents integer)
  RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
@@ -50,8 +64,7 @@ BEGIN
  SELECT dispute INTO n FROM public."Payment" WHERE id=p_payment_id FOR UPDATE;
  IF n IS NULL THEN RETURN; END IF;
  was:=coalesce((n->>'owed_cents')::integer,0);
- owed:=CASE WHEN n->>'status' IN ('won','warning_closed','prevented')
-  AND NOT EXISTS(SELECT FROM public.bank_disputes_in(n) d WHERE NOT public.bank_dispute_over(d.status)) THEN greatest(0,coalesce(p_cents,0)) ELSE 0 END;
+ owed:=CASE WHEN NOT EXISTS(SELECT FROM public.bank_disputes_in(n) d WHERE NOT public.bank_dispute_over(d.status)) THEN greatest(0,coalesce(p_cents,0)) ELSE 0 END;
  IF owed=was THEN RETURN; END IF;
  n:=(n-'owed_cents'-'owed_at')||CASE WHEN owed>0
   THEN jsonb_build_object('owed_cents',owed,'owed_at',CASE WHEN owed<was THEN n->'owed_at' END) ELSE '{}'::jsonb END;
@@ -162,8 +175,9 @@ BEGIN
  END IF;
  IF n IS DISTINCT FROM p.dispute THEN
   UPDATE public."Payment" SET dispute=n||jsonb_build_object('rev',p_rev+1),
-   -- The answer to the bank's question isn't one to the dispute that came of it.
-   dispute_evidence_submitted_at=CASE WHEN n->>'grown_at' IS DISTINCT FROM p.dispute->>'grown_at' THEN NULL ELSE dispute_evidence_submitted_at END
+   -- When this dispute was answered. The answer to the bank's question isn't one to the dispute that came of it, nor to another one.
+   dispute_evidence_submitted_at=CASE WHEN p.dispute IS NOT NULL AND (n->>'id' IS DISTINCT FROM p.dispute->>'id' OR n->>'grown_at' IS DISTINCT FROM p.dispute->>'grown_at')
+    THEN (n->'sent'->>'at')::timestamptz ELSE dispute_evidence_submitted_at END
    WHERE id=p.id;
  END IF;
  p:=public.apply_payment_dispute(p.id);
@@ -173,7 +187,8 @@ END $function$;
 -- ─── A mail campaign ────────────────────────────────────────────────────────
 
 -- The same for the charge that funded a campaign: its books hold the amount of each dispute while it is open or lost, and nothing of any
--- other end. A lost one empties the campaign for good: won later it stays stopped, and the business is owed what wasn't spent.
+-- other end. A lost one empties the campaign for good: won later it stays stopped, and the business is owed what wasn't spent and didn't
+-- reach them yet. `on_way` in the note: a refund of it that Stripe has sent and that hasn't arrived, {cents, fee}. Not owed meanwhile.
 CREATE OR REPLACE FUNCTION public.settle_campaign_dispute(p_campaign_id uuid, p_rev integer, p_note jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' SET lock_timeout TO '5s'
@@ -218,7 +233,11 @@ BEGIN
   IF c.close_reason IN ('dispute_lost','dispute_returned') THEN
    c.close_reason:='dispute_returned';
    SELECT coalesce(sum(CASE entry_type WHEN 'funded' THEN amount_cents WHEN 'read_released_fraud' THEN amount_cents
-     WHEN 'read_reserved' THEN -amount_cents WHEN 'unspent_refund_pending' THEN -amount_cents ELSE 0 END),0)
+     WHEN 'read_reserved' THEN -amount_cents
+     -- Only what went out, with what was kept of it. That it was to go ('unspent_refund_pending') is no money in anybody's hands.
+     WHEN 'unspent_refunded' THEN -amount_cents-coalesce((metadata->>'cancellation_fee_cents')::bigint,0)
+     WHEN 'refund_returned' THEN amount_cents WHEN 'refund_repaid' THEN -amount_cents ELSE 0 END),0)
+    -coalesce((n->'on_way'->>'cents')::bigint,0)-coalesce((n->'on_way'->>'fee')::bigint,0)
     -coalesce((SELECT sum((g->>'cents')::bigint) FROM jsonb_array_elements(coalesce(n->'paid_back','[]'::jsonb)) g),0)
     INTO unspent FROM public."CampaignLedgerEntry" WHERE campaign_id=c.id;
   ELSE
@@ -241,7 +260,7 @@ BEGIN
  RETURN jsonb_build_object('row',to_jsonb(c),'changed',held OR c IS DISTINCT FROM was,'held',held);
 END $function$;
 
--- ─── Two functions that are there already ───────────────────────────────────
+-- ─── Three functions that are there already ─────────────────────────────────
 
 -- From 20261219032638.
 CREATE OR REPLACE FUNCTION public.record_payment_refund_receipts_before_stop_fence(p_payment_id uuid, p_expected jsonb, p_receipts jsonb)
@@ -345,7 +364,7 @@ BEGIN
  RETURN jsonb_build_object('payment',to_jsonb(p));
 END $function$;
 
--- From 20261231130340.
+-- From 20261231130649, which has the shop order of 20261231130647 in it.
 CREATE OR REPLACE FUNCTION public.settle_payment_refund_wallet(p_payment_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -456,23 +475,23 @@ BEGIN
    pretax:=(terms->>'pretax_cents')::integer;
    card:=(terms->>'card_fee_cents')::integer;
    IF rate>10000 OR pretax+(terms->>'tax_cents')::integer<>p.amount_total
-      OR (pretax::bigint*rate+5000)/10000<>(terms->>'tax_cents')::integer
+      OR round(p.amount_total::numeric*10000/(10000+rate))<>pretax
       OR at_payout<0 OR at_payout>=p.amount_total OR refunded NOT BETWEEN (CASE WHEN p.dispute IS NULL THEN at_payout ELSE 0 END) AND p.amount_total
       OR (credit.id IS NOT NULL AND basis<>at_payout) THEN
     RAISE EXCEPTION 'Visit recovery terms do not match the payout' USING ERRCODE='PT409';
    END IF;
 
    -- Reconstruct both shares from the same snapshot. Do not collect a
-   -- pre-payout refund again. The remaining cents must represent a real
-   -- inclusive price at this rate, as in businessMoney/refunds.visitShare.
+   -- pre-payout refund again. What is left is split into work and tax to the
+   -- nearest cent, and the tax is the rest, as in businessMoney/refunds.visitShare.
    FOREACH balance_cents IN ARRAY ARRAY[p.amount_total-at_payout,p.amount_total-refunded] LOOP
     sale:=round(balance_cents::numeric*10000/(10000+rate));
-    sales_tax:=(sale::bigint*rate+5000)/10000;
+    sales_tax:=balance_cents-sale;
     commission:=floor(sale::numeric*round(p.fee_pct*100)/10000);
     vendor_card:=CASE WHEN terms->>'card_fee_by'='business' AND balance_cents>0 THEN card ELSE 0 END;
     net:=balance_cents-commission-vendor_card
       -CASE WHEN terms->>'tax_collected_by'='pantopus' THEN sales_tax ELSE 0 END;
-    IF sale+sales_tax<>balance_cents OR sale<commission+vendor_card THEN
+    IF sales_tax<0 OR sale<commission+vendor_card THEN
      RAISE EXCEPTION 'Visit refund requires reconciliation' USING ERRCODE='PT409';
     END IF;
     IF balance_cents=p.amount_total-at_payout
@@ -481,6 +500,29 @@ BEGIN
     END IF;
    END LOOP;
    target:=p.amount_to_payee-net;
+   basis:=at_payout;
+  END;
+ END IF;
+ -- A shop order whose tax Pantopus holds: each part of a refund took its own tax along, so the share is worked out again.
+ IF p.sold_type='catalog_order' AND p.gig_id IS NULL AND p.metadata->>'tax_collected_by'='pantopus' THEN
+  DECLARE
+   at_payout bigint:=0;
+   share_then bigint;
+   share_now bigint;
+  BEGIN
+   IF p.metadata ? 'repriced_refunded_amount' THEN
+    IF p.metadata->>'repriced_refunded_amount' !~ '^[0-9]{1,8}$' THEN RAISE EXCEPTION 'Order refund basis unavailable' USING ERRCODE='PT409'; END IF;
+    at_payout:=(p.metadata->>'repriced_refunded_amount')::bigint;
+   END IF;
+   -- The bank's take can be in what had gone back at the payout: once that came back, less has.
+   IF (p.dispute IS NULL AND at_payout>coalesce(p.refunded_amount,0)) OR (credit.id IS NOT NULL AND basis<>at_payout) THEN
+    RAISE EXCEPTION 'Order recovery terms do not match the payout' USING ERRCODE='PT409'; END IF;
+   share_then:=public.order_share_held_tax(p.amount_total,p.tip_cents,at_payout,p.fee_pct,p.amount_processing_fee,p.metadata);
+   share_now:=public.order_share_held_tax(p.amount_total,p.tip_cents,coalesce(p.refunded_amount,0),p.fee_pct,p.amount_processing_fee,p.metadata);
+   IF share_then IS NULL OR share_now IS NULL THEN RAISE EXCEPTION 'Order refund requires reconciliation' USING ERRCODE='PT409'; END IF;
+   IF share_then<>p.amount_to_payee THEN RAISE EXCEPTION 'Order payout share changed' USING ERRCODE='PT409'; END IF;
+   -- Never less than was taken back already: a cent of rounding is no debt the other way.
+   target:=greatest(CASE WHEN p.dispute IS NULL THEN paid END,share_then-share_now);
    basis:=at_payout;
   END;
  END IF;
@@ -515,6 +557,110 @@ BEGIN
   updated_at=clock_timestamp() WHERE payment_id=p.id AND operation='refund' AND status='succeeded';
  RETURN jsonb_build_object('target',target,'recovered',paid,'debt',owed);
 END $function$;
+
+-- From 20261231130580, with one step more (`seen`).
+CREATE OR REPLACE FUNCTION public.business_insights_payments_summary(p_business_user_id uuid, p_statuses text[], p_from timestamp with time zone, p_to timestamp with time zone, p_prev_from timestamp with time zone, p_prev_to timestamp with time zone)
+ RETURNS json
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  WITH asked AS (
+    SELECT p.captured_at, p.amount_total, p.amount_to_payee, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+           p.payment_status, p.sold_type, p.fee_basis, p.metadata
+      FROM "Payment" p
+     WHERE p.payee_id = p_business_user_id
+       AND p.payment_status = ANY (p_statuses)
+       AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
+    UNION ALL
+    SELECT p.captured_at, p.amount_total, p.amount_to_payee, p.refunded_amount, p.amount_platform_fee, p.amount_processing_fee, p.tip_cents,
+           p.payment_status, p.sold_type, p.fee_basis, p.metadata
+      FROM "Payment" p
+     WHERE (p.metadata->>'business_user_id') = p_business_user_id::text AND p.payee_id <> p_business_user_id
+       AND p.payment_status = ANY (p_statuses)
+       AND ((p.captured_at >= p_from AND p.captured_at < p_to) OR (p.captured_at >= p_prev_from AND p.captured_at < p_prev_to))
+  ),
+  -- A share that was worked out again for what a bank had taken, and that came back since: the sale has its first fees again. The row keeps
+  -- those of its payout, by which what is owed is worked out (businessMoney/shared.feesNow has the same rule).
+  seen AS (
+    SELECT a.captured_at, a.amount_total, a.amount_to_payee, a.refunded_amount,
+           CASE WHEN b.came_back THEN (a.metadata->>'original_platform_fee_cents')::bigint ELSE a.amount_platform_fee END AS amount_platform_fee,
+           a.amount_processing_fee, a.tip_cents, a.payment_status, a.sold_type, a.fee_basis,
+           CASE WHEN b.came_back THEN a.metadata - 'business_card_fee_cents' ELSE a.metadata END AS metadata
+      FROM asked a
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN a.metadata->>'repriced_refunded_amount' ~ '^[0-9]{1,9}$' AND a.metadata->>'original_platform_fee_cents' ~ '^[0-9]{1,9}$'
+                    THEN COALESCE(a.refunded_amount, 0) < (a.metadata->>'repriced_refunded_amount')::bigint ELSE false END AS came_back
+      ) b
+  ),
+  paid AS (
+    SELECT h.captured_at, COALESCE(f.taken, h.amount_total) AS amount_total, h.refunded_amount,
+           CASE WHEN f.taken IS NULL THEN h.amount_platform_fee
+                ELSE (f.taken - COALESCE(h.refunded_amount, 0)) - (div(f.taken::numeric * h.amount_to_payee, h.amount_total)
+                  - div(COALESCE(h.refunded_amount, 0)::numeric * h.amount_to_payee, h.amount_total))::bigint
+           END AS amount_platform_fee,
+           h.amount_processing_fee, h.tip_cents, h.payment_status, h.sold_type, h.fee_basis, h.metadata
+      FROM seen h
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN h.metadata #>> '{gig_fee,state}' = 'captured' AND h.amount_to_payee IS NOT NULL AND h.amount_total > 0
+                     AND jsonb_typeof(h.metadata #> '{gig_fee,fee_cents}') = 'number'
+                     AND h.metadata #>> '{gig_fee,fee_cents}' ~ '^[1-9][0-9]{0,14}$'
+                    THEN (h.metadata #>> '{gig_fee,fee_cents}')::bigint END AS taken
+      ) f
+  ),
+  lined AS (
+    SELECT
+      p.captured_at,
+      COALESCE(p.amount_total, 0)::bigint AS amount_total,
+      COALESCE(p.refunded_amount, 0)::bigint AS refunded,
+      (p.payment_status = 'refunded_full') AS is_full,
+      p.fee_basis,
+      CASE WHEN p.payment_status = 'refunded_full' THEN 0::bigint
+           ELSE COALESCE(p.amount_platform_fee, 0)::bigint END AS fee,
+      CASE
+        WHEN p.payment_status = 'refunded_full' THEN 0::bigint
+        WHEN p.metadata ? 'business_card_fee_cents'
+             AND NULLIF(p.metadata->>'business_card_fee_cents', '') IS NOT NULL
+             AND (p.metadata->>'business_card_fee_cents') ~ '^-?[0-9]+$'
+          THEN (p.metadata->>'business_card_fee_cents')::bigint
+        WHEN p.metadata->>'card_fee_by' = 'business'
+          THEN COALESCE(
+            CASE WHEN NULLIF(p.metadata->>'card_fee_cents', '') IS NOT NULL AND (p.metadata->>'card_fee_cents') ~ '^-?[0-9]+$'
+                 THEN (p.metadata->>'card_fee_cents')::bigint END,
+            p.amount_processing_fee, 0)::bigint
+        WHEN p.metadata->>'tip_card_fee_by' = 'business'
+             AND COALESCE(p.tip_cents, 0) > 0 AND COALESCE(p.amount_total, 0) > 0
+          THEN round((COALESCE(
+            CASE WHEN NULLIF(p.metadata->>'card_fee_cents', '') IS NOT NULL AND (p.metadata->>'card_fee_cents') ~ '^-?[0-9]+$'
+                 THEN (p.metadata->>'card_fee_cents')::bigint END,
+            p.amount_processing_fee, 0)::numeric * p.tip_cents) / p.amount_total)::bigint
+        ELSE 0::bigint
+      END AS card,
+      CASE
+        WHEN p.payment_status = 'refunded_full' THEN 0::bigint
+        WHEN p.sold_type IN ('plan_tip', 'invoice_tip', 'booking_tip') THEN COALESCE(p.amount_total, 0)::bigint
+        ELSE COALESCE(p.tip_cents, 0)::bigint
+      END AS tip,
+      -- Sales tax that Pantopus collects on a shop order or a Crew Day visit and sends in: not the business's.
+      CASE WHEN p.metadata->>'tax_collected_by' = 'pantopus'
+           THEN (public.payment_held_tax(p.sold_type, p.payment_status, p.amount_total, p.tip_cents, p.refunded_amount, p.metadata)->>'held_cents')::bigint
+           ELSE 0::bigint END AS held
+    FROM paid p
+  )
+  SELECT json_build_object(
+    'summary', json_build_object(
+      'gross_cents', COALESCE(sum(amount_total) FILTER (WHERE captured_at >= p_from AND captured_at < p_to), 0),
+      'refunded_cents', COALESCE(sum(refunded) FILTER (WHERE captured_at >= p_from AND captured_at < p_to), 0),
+      'fees_cents', COALESCE(sum(fee + card) FILTER (WHERE captured_at >= p_from AND captured_at < p_to), 0),
+      'net_cents', COALESCE(sum(CASE WHEN is_full THEN 0 ELSE amount_total - refunded - fee - card - held END) FILTER (WHERE captured_at >= p_from AND captured_at < p_to), 0),
+      'tips_cents', COALESCE(sum(tip) FILTER (WHERE captured_at >= p_from AND captured_at < p_to), 0),
+      'paid_transactions', count(*) FILTER (WHERE captured_at >= p_from AND captured_at < p_to),
+      'pantopus_cents', COALESCE(sum(amount_total) FILTER (WHERE captured_at >= p_from AND captured_at < p_to AND fee_basis IS DISTINCT FROM 'own'), 0),
+      'own_cents', COALESCE(sum(amount_total) FILTER (WHERE captured_at >= p_from AND captured_at < p_to AND fee_basis = 'own'), 0)
+    ),
+    'previous_paid_cents', COALESCE(sum(amount_total) FILTER (WHERE captured_at >= p_prev_from AND captured_at < p_prev_to), 0)
+  ) FROM lined;
+$function$;
 
 REVOKE ALL ON FUNCTION public.bank_disputes_in(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.bank_dispute_over(text) FROM PUBLIC, anon, authenticated;

@@ -12,7 +12,8 @@
  *   tell    The admins hear of a dispute once, and once more when its deadline is less than 48 hours away and nothing was sent.
  *           A notice that nobody got goes out with the next run of the payment check (routes/paymentOps.js).
  *   send    Pantopus sends nothing to the bank by itself. An admin reads what will be sent and presses; the press carries the version
- *           of what was read, and the same press again sends nothing twice. A bank takes one answer for a dispute.
+ *           of what was read, and the same press again sends nothing twice. A bank takes one answer for a dispute. What people wrote in
+ *           their own words stays out until the admin picks it, piece by piece; the picks are part of the version.
  *   owed    Won after it was lost: what the payee (or the business of a campaign) must get back stands in the note until an admin writes
  *           down how they got it (`givenBack`). That moves no money.
  *
@@ -20,6 +21,7 @@
  */
 
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { runLimited } = require('../utils/runLimited');
@@ -39,6 +41,8 @@ const CLOSED = ['won', 'lost', 'warning_closed', 'prevented'];
 const CLOSED_LIST = `(${CLOSED.join(',')})`;
 const MISSING_COLUMN = ['42703', 'PGRST204'];
 const MISSING_FUNCTION = ['42883', 'PGRST202'];
+// What our own functions in the database answer when the amounts on a payment don't fit together.
+const BOOKS_REFUSE = ['PT409', 'P0001'];
 
 const isClosed = (status) => CLOSED.includes(status);
 const needsAnswer = (status) => NEEDS_ANSWER.includes(status);
@@ -47,20 +51,33 @@ const isInquiry = (status) => String(status || '').startsWith('warning_');
 const iso = (seconds) => (seconds ? new Date(seconds * 1000).toISOString() : null);
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
 
-/**
- * The note once Stripe says `said` of a dispute, at `at`. The same again answers the note as it was. A charge can be disputed more than
- * once: the newest one is the note, and those before it stay in `earlier` with how they stand. Pure.
- */
+// A charge can be disputed more than once. The note is the dispute that staff look at now, and `earlier` has the others the same way, by their id.
+// These fields are of the charge, whichever dispute is in front. What a look finds out anew each time (`on_way`, `stuck`) isn't among them.
+const OF_CHARGE = ['rev', 'owed_cents', 'owed_at', 'paid_back', 'frozen_from', 'refunded_before'];
+const entriesOf = (note) => {
+  if (!note?.id) return [];
+  const { earlier, on_way: onWay, stuck, ...own } = note;
+  return [Object.fromEntries(Object.entries(own).filter(([key]) => !OF_CHARGE.includes(key))), ...Object.values(earlier || {})];
+};
+const entryOf = (note, id) => entriesOf(note).find((one) => one.id === id) || null;
+/** The note seen from one of its disputes, for what follows that one. Pure. */
+const focus = (note, id) => ({ ...Object.fromEntries(OF_CHARGE.filter((key) => key in note).map((key) => [key, note[key]])), ...(entryOf(note, id) || entriesOf(note)[0]) });
+/** Whether we lost one of them that isn't lost anymore. */
+const wonLate = (note) => entriesOf(note).some((one) => one.lost_cents && one.status !== 'lost');
+const withEntry = (note, id, more) => (note.id === id ? { ...note, ...more } : { ...note, earlier: { ...note.earlier, [id]: { ...note.earlier[id], ...more } } });
+
+const isLate = (entry, now = Date.now()) => Boolean(entry.due_by) && Date.parse(entry.due_by) <= now;
+const waitsForUs = (entry) => needsAnswer(entry.status) && !entry.sent;
+/** Which dispute is in front: one the bank still waits for us with, the nearest deadline first; then one that is open; then the newest. */
+function inFront(entries, now = Date.now()) {
+  const place = (one) => (waitsForUs(one) && !isLate(one, now) ? 0 : isClosed(one.status) ? 2 : 1);
+  const due = (one) => (place(one) === 0 ? Date.parse(one.due_by) || Number.MAX_SAFE_INTEGER : 0);
+  return [...entries].sort((a, b) => place(a) - place(b) || due(a) - due(b) || Date.parse(b.opened_at) - Date.parse(a.opened_at) || (a.id < b.id ? 1 : -1))[0];
+}
+
+/** The note once Stripe says `said` of a dispute, at `at`. The same again answers the note as it was. Pure, but for the clock that says which deadline passed. */
 function merged(note, said, at = new Date().toISOString()) {
-  const opened = iso(said.created) || at;
-  const amount = Number(said.amount) || 0;
-  const older = (a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at) || (a.id < b.id ? -1 : 1);
-  if (note && note.id !== said.id && older({ id: said.id, opened_at: opened }, note) < 0) {
-    const was = note.earlier?.[said.id];
-    if (was?.status === said.status && was.amount_cents === amount) return note;
-    return { ...note, earlier: { ...note.earlier, [said.id]: { status: said.status, amount_cents: amount, opened_at: opened } } };
-  }
-  const before = note?.id === said.id ? note : null;
+  const before = entryOf(note, said.id);
   // An open state after an end is a dispute that came back, and a dispute after the bank's question has a deadline and an answer of its own.
   const back = isClosed(before?.status) && !isClosed(said.status);
   const grown = back || (isInquiry(before?.status) && !isInquiry(said.status) && said.status !== 'prevented');
@@ -68,15 +85,14 @@ function merged(note, said, at = new Date().toISOString()) {
   const answers = Number(said.evidence_details?.submission_count) || 0;
   const earlierAnswers = grown ? Math.max(answers, before.submission_count || 0) : kept.earlier_answers || 0;
   const next = {
-    ...(note?.rev ? { rev: note.rev } : {}),
     id: said.id,
     status: said.status,
     reason: said.reason || before?.reason || null,
-    amount_cents: amount || before?.amount_cents || 0,
+    amount_cents: Number(said.amount) || before?.amount_cents || 0,
     currency: said.currency || before?.currency || 'usd',
     due_by: iso(said.evidence_details?.due_by) || kept.due_by || null,
     event_at: before?.event_at || at,
-    opened_at: opened,
+    opened_at: iso(said.created) || before?.opened_at || at,
     closed_at: isClosed(said.status) ? (before?.status === said.status && before.closed_at) || at : null,
     submission_count: answers,
     earlier_answers: earlierAnswers,
@@ -90,18 +106,21 @@ function merged(note, said, at = new Date().toISOString()) {
     sent: kept.sent || null,
     // What the bank took when we lost it, once it isn't lost anymore.
     ...(before?.status === 'lost' && said.status !== 'lost' ? { lost_cents: before.amount_cents } : before?.lost_cents ? { lost_cents: before.lost_cents } : {}),
-    // The database works out what is owed; here it only stays. Of the charge, whichever dispute it is in: what was given back, and how it
-    // stood before its first one.
-    ...Object.fromEntries(['owed_cents', 'owed_at'].filter((key) => key in kept).map((key) => [key, kept[key]])),
-    ...Object.fromEntries(['paid_back', 'frozen_from', 'refunded_before', 'earlier'].filter((key) => note && key in note).map((key) => [key, note[key]])),
-    ...(note && !before ? { earlier: { ...note.earlier, [note.id]: { status: note.status, amount_cents: note.amount_cents, opened_at: note.opened_at } } } : {}),
   };
   // Somebody answered at Stripe itself, or our own press went through and its end was never written.
   if (!next.sent && answers > earlierAnswers) next.sent = { at: next.sending?.at || at, by: next.sending?.by || null, version: next.sending?.version || null };
   if (next.sent) next.sending = null;
-  const keys = new Set([...Object.keys(next), ...Object.keys(before || {})]);
-  if (before && [...keys].every((key) => JSON.stringify(next[key]) === JSON.stringify(before[key]))) return note;
-  return { ...next, event_at: at };
+  const now = before && isDeepStrictEqual(next, before) ? before : { ...next, event_at: at };
+  const all = [...entriesOf(note).filter((one) => one.id !== said.id), now];
+  const front = inFront(all);
+  const others = all.filter((one) => one !== front);
+  // What is owed is worked out by the database; here it only stays.
+  const whole = {
+    ...Object.fromEntries(OF_CHARGE.filter((key) => note && key in note).map((key) => [key, note[key]])),
+    ...front,
+    ...(others.length ? { earlier: Object.fromEntries(others.map((one) => [one.id, one])) } : {}),
+  };
+  return isDeepStrictEqual(whole, note) ? note : whole;
 }
 
 /**
@@ -154,8 +173,19 @@ async function look(table, id, disputeId, seconds = null) {
     // eslint-disable-next-line no-await-in-loop
     const said = await live(disputeId);
     // eslint-disable-next-line no-await-in-loop
-    const { data, error } = await supabaseAdmin.rpc(name, { [key]: id, p_rev: row.dispute?.rev || 0, p_note: merged(row.dispute || null, said, iso(seconds) || undefined) });
+    const onWay = table === 'AdCampaign' ? await require('./campaignMoney/settlement').refundOnWay(row) : null;
+    const at = iso(seconds) || new Date().toISOString();
+    const { on_way: wasOnWay, stuck, ...next } = merged(row.dispute || null, said, at);
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await supabaseAdmin.rpc(name, { [key]: id, p_rev: row.dispute?.rev || 0, p_note: { ...next, ...(onWay ? { on_way: onWay } : {}) } });
     if (error) {
+      // eslint-disable-next-line no-await-in-loop
+      if (BOOKS_REFUSE.includes(error.code)) {
+        // eslint-disable-next-line no-await-in-loop -- nothing stops its payout yet
+        if (!row.dispute) await freezeWithoutNote(table, id, said);
+        // eslint-disable-next-line no-await-in-loop
+        await standStuck(table, id, said, at);
+      }
       // eslint-disable-next-line no-await-in-loop
       if (MISSING_FUNCTION.includes(error.code)) await freezeWithoutNote(table, id, said);
       throw new Error(`A dispute could not be settled: ${error.message}`);
@@ -165,6 +195,16 @@ async function look(table, id, disputeId, seconds = null) {
     if (data?.error !== 'CHANGED') throw new Error('A dispute could not be settled: no answer');
   }
   throw new Error('A dispute could not be settled: its note kept changing');
+}
+
+/**
+ * The bank said something that our books refuse, as the amounts on the row don't fit together. Nothing of it is written but that, so that it stands
+ * on the page for a person; the payment check tries it again.
+ */
+async function standStuck(table, id, said, at) {
+  await change(table, id, (note) => (note?.stuck?.id === said.id && note.stuck.status === said.status ? null
+    : { ...(note || merged(null, said, at)), stuck: { id: said.id, status: said.status, at } }))
+    .catch((err) => logger.error('disputeDesk.stuck_unwritten', { id, error: err.message }));
 }
 
 /** The database is missing its update: an open dispute still stops the payout, or the mail. The rest is done once Stripe sends its message again. */
@@ -180,33 +220,39 @@ async function freezeWithoutNote(table, id, said) {
 const givenIn = (note) => (note?.paid_back || []).reduce((sum, one) => sum + one.cents, 0);
 // ─── Telling the admins ────────────────────────────────────────────────────
 
-/** Which notice is due for this note: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss), or null. Pure. */
-function noticeDue(note, now = Date.now()) {
-  if (!note) return null;
-  if (isClosed(note.status)) return note.owed_cents && !note.owed_at ? 'owed' : null;
-  if (!note.told_at) return 'told';
-  const left = Date.parse(note.due_by) - now;
-  return needsAnswer(note.status) && !note.sent && !note.reminded_at && left > 0 && left <= SOON_MS && now - Date.parse(note.told_at) >= REMIND_AFTER_MS ? 'reminded' : null;
+/** The notice that is due, as { id, due }: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss). Null for none. */
+function nextNotice(note, now = Date.now()) {
+  const all = entriesOf(note);
+  if (all.length && all.every((one) => isClosed(one.status))) return note.owed_cents && !note.owed_at ? { id: note.id, due: 'owed' } : null;
+  for (const one of all.filter((each) => !isClosed(each.status))) {
+    if (!one.told_at) return { id: one.id, due: 'told' };
+    const left = Date.parse(one.due_by) - now;
+    if (waitsForUs(one) && !one.reminded_at && left > 0 && left <= SOON_MS && now - Date.parse(one.told_at) >= REMIND_AFTER_MS) return { id: one.id, due: 'reminded' };
+  }
+  return null;
 }
+const noticeDue = (note, now) => nextNotice(note, now)?.due || null;
 
 /** The notice that is due, sent once. Never throws: one that reached nobody is tried again by `remind`. */
 async function tell(table, id) {
   try {
     const began = new Date().toISOString();
-    let due = null;
+    let next = null;
     const claim = await change(table, id, (note) => {
-      due = noticeDue(note);
-      if (!due || (note.telling_at && Date.now() - Date.parse(note.telling_at) < TELLING_MS)) return null;
-      return { ...note, telling_at: began };
+      next = nextNotice(note);
+      const telling = next && entryOf(note, next.id).telling_at;
+      if (!next || (telling && Date.now() - Date.parse(telling) < TELLING_MS)) return null;
+      return withEntry(note, next.id, { telling_at: began });
     });
     if (!claim.changed) return false;
-    const { note } = claim;
     const { kind } = await rowOf(table, id);
-    const told = await send({ note, kind, id, again: due === 'reminded', owed: due === 'owed' }).catch((err) => {
+    const told = await send({ note: focus(claim.note, next.id), kind, id, again: next.due === 'reminded', owed: next.due === 'owed' }).catch((err) => {
       logger.error('disputeDesk.notice_failed', { id, error: err.message });
       return false;
     });
-    await change(table, id, (now) => (now?.telling_at === began ? { ...now, telling_at: null, ...(told ? { [`${due}_at`]: new Date().toISOString() } : {}) } : null));
+    await change(table, id, (now) => (entryOf(now, next.id)?.telling_at === began
+      ? { ...withEntry(now, next.id, { telling_at: null, ...(told && next.due !== 'owed' ? { [`${next.due}_at`]: new Date().toISOString() } : {}) }),
+        ...(told && next.due === 'owed' ? { owed_at: new Date().toISOString() } : {}) } : null));
     return told;
   } catch (err) {
     logger.error('disputeDesk.tell_failed', { id, error: err.message });
@@ -245,29 +291,39 @@ async function send({ note, kind, id, again, owed }) {
 const heard = (emailed, alerted) => Boolean(emailed) || ['accepted', 'unknown'].some((outcome) => [alerted?.slack, alerted?.pagerDuty].includes(outcome));
 
 /**
- * Run with the payment check (every 15 minutes): the first notice where nobody got it, the reminder before a deadline, and the
- * deadline of a dispute from before it was kept here, asked of Stripe. Answers how many notices went out.
+ * Run with the payment check (every 15 minutes): the first notice where nobody got it, and the reminder before a deadline. Stripe is asked again
+ * where what we know can't be the last word: a dispute from before it was kept here, one whose deadline passed without an answer, a refund on
+ * its way, and what our books refused. Answers how many notices went out.
  */
 async function remind() {
   const { rows: open, missing } = await openRows();
   if (missing) return 0;
   let sent = 0;
-  for (const { table, row } of [...open, ...await owedRows()]) {
+  const seen = new Set();
+  for (const { table, row } of [...open, ...await needRows()]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
     let note = noteOf(row);
     // No note yet, or the row was changed by a server that keeps none.
-    if (!note?.event_at || (row.dispute_status && isClosed(row.dispute_status) !== isClosed(note.status))) {
+    const unknown = !note?.event_at || (row.dispute_status && isClosed(row.dispute_status) !== isClosed(note.status));
+    const again = unknown || note.on_way ? [null] : entriesOf(note).filter((one) => (waitsForUs(one) && isLate(one)) || note.stuck?.id === one.id).map((one) => one.id);
+    for (const disputeId of again) {
       // eslint-disable-next-line no-await-in-loop -- a handful of rows, one after the other
-      note = await refresh(table, row).catch((err) => { logger.warn('disputeDesk.deadline_unread', { id: row.id, error: err.message }); return null; });
+      note = await refresh(table, row, disputeId).catch((err) => { logger.warn('disputeDesk.deadline_unread', { id: row.id, error: err.message }); return unknown ? null : note; });
     }
     // eslint-disable-next-line no-await-in-loop
-    if (noticeDue(note) && await tell(table, row.id)) sent += 1;
+    while (noticeDue(note) && await tell(table, row.id)) {
+      sent += 1;
+      // eslint-disable-next-line no-await-in-loop -- two disputes of one charge each have their own
+      note = noteOf((await rowOf(table, row.id)).row || {});
+    }
   }
   return sent;
 }
 
 /** What Stripe says right now, kept on the row. Throws when Stripe or the database doesn't answer. */
-async function refresh(table, row) {
-  let disputeId = row.dispute_id || row.dispute?.id;
+async function refresh(table, row, id = null) {
+  let disputeId = id || row.dispute?.id || row.dispute_id;
   if (!disputeId && table === 'AdCampaign') {
     // Frozen before the note was there: its ledger has the dispute's id.
     const holds = await require('./campaignMoney/shared').ledgerRows(row.id, ['dispute_hold']);
@@ -281,7 +337,12 @@ async function refresh(table, row) {
 
 /** The note of a row, when it is about the dispute that the row is in. */
 const noteOf = (row) => (row.dispute && (!row.dispute_id || row.dispute.id === row.dispute_id) ? row.dispute : null);
-const statusOf = (row) => noteOf(row)?.status || row.dispute_status || 'needs_response';
+/** Whether our books refused what the bank said of the dispute in front (`standStuck`). */
+const isStuck = (note) => Boolean(note?.stuck) && note.stuck.id === note.id;
+const statusOf = (row) => {
+  const note = noteOf(row);
+  return (isStuck(note) && note.stuck.status) || note?.status || row.dispute_status || 'needs_response';
+};
 
 async function rows(query) {
   const { data, error } = await query;
@@ -300,9 +361,10 @@ async function openRows() {
   return { rows: [...payments.map((row) => ({ table: 'Payment', row })), ...campaigns.map((row) => ({ table: 'AdCampaign', row }))].filter(({ row }) => !isClosed(statusOf(row))) };
 }
 
-/** Won after a loss: a person has to give the payee their share back, or the business its budget. */
-const owedRows = async () => (await Promise.all(TABLES.map(async (table) => (await rows(supabaseAdmin.from(table).select('*').not('dispute->>owed_cents', 'is', null)
-  .eq('dispute->>status', 'won').order('updated_at', { ascending: false }).limit(100)) || []).map((row) => ({ table, row }))))).flat();
+/** What needs a person, or Stripe's word, once the bank is done: money owed after a late win, a refund on its way, and what our books refused. */
+const needRows = async () => (await Promise.all(TABLES.map(async (table) => (await rows(supabaseAdmin.from(table).select('*')
+  .or('dispute->>owed_cents.not.is.null,dispute->>on_way.not.is.null,dispute->>stuck.not.is.null')
+  .order('updated_at', { ascending: false }).limit(100)) || []).map((row) => ({ table, row }))))).flat();
 
 async function closedRows(limit = 20) {
   const [payments, campaigns] = await Promise.all([
@@ -351,8 +413,9 @@ function stateOf(status, note, now = Date.now()) {
   if (note?.status === 'warning_closed' || ['warning_closed', 'prevented'].includes(status)) return 'closed';
   if (status === 'won') return 'won';
   if (note?.sent || !needsAnswer(status)) return 'sent';
-  if (note?.sending) return 'sending';
-  return note?.due_by && Date.parse(note.due_by) <= now ? 'late' : 'answer';
+  // Before 'sending': whether a press got there is asked of Stripe, and after the deadline none can follow it.
+  if (note && isLate(note, now)) return 'late';
+  return note?.sending ? 'sending' : 'answer';
 }
 
 /** Why nothing can be sent now, in words an admin reads; null when it can. */
@@ -366,10 +429,14 @@ function stopOf(state, note) {
   }[state] || (state === 'answer' && note?.event_at && !note.due_by ? 'The bank takes no answer to this dispute.' : null);
 }
 
-function view({ table, row, kind }, built, now = Date.now()) {
-  const note = noteOf(row);
-  const status = statusOf(row);
+const STUCK = 'Our books did not take what the bank said, because the amounts of this payment do not fit together. Nothing was changed. A person has to look at it.';
+/** One row for the page. `entry`: of the disputes of its charge, another one than the one in front. */
+function view({ table, row, kind }, built, { now = Date.now(), entry = null } = {}) {
+  const whole = noteOf(row);
+  const note = entry || whole;
+  const status = entry ? entry.status : statusOf(row);
   const state = stateOf(status, note, now);
+  const others = entriesOf(whole).filter((one) => one.id !== note.id);
   return {
     id: row.id,
     dispute_id: note?.id || row.dispute_id,
@@ -384,25 +451,28 @@ function view({ table, row, kind }, built, now = Date.now()) {
     deadline: note?.due_by || null,
     closed_at: note?.closed_at || null,
     state,
-    owed_cents: (state === 'won' && note?.owed_cents) || null,
-    given_back: (note?.paid_back || []).map(({ cents, how, reference, at }) => ({ cents, how, reference, at, by: null })),
+    owed_cents: whole?.owed_cents || null,
+    on_way_cents: whole?.on_way?.cents || null,
+    stuck: Boolean(whole?.stuck),
+    others: others.map((one) => ({ dispute_id: one.id, amount_cents: one.amount_cents, state: stateOf(one.status, one, now), deadline: one.due_by || null })),
+    given_back: (whole?.paid_back || []).map(({ cents, how, reference, at }) => ({ cents, how, reference, at, by: null })),
     sent_at: note?.sent?.at || (table === 'Payment' ? row.dispute_evidence_submitted_at : null) || null,
-    stop: stopOf(state, note),
+    stop: isStuck(whole) && !entry ? STUCK : stopOf(state, note),
     missing: built ? built.missing : null,
   };
 }
 
-const evidenceOf = ({ table, row }) => {
+const evidenceOf = ({ table, row }, include = []) => {
   const service = require('../stripe/disputeService');
-  return table === 'AdCampaign' ? service.campaignEvidence(row) : service.paymentEvidence(row);
+  return table === 'AdCampaign' ? service.campaignEvidence(row, include) : service.paymentEvidence(row, include);
 };
-/** Those where a person owes a payee money first; then open ones, the nearest deadline first; then those that wait for the bank, then what was decided lately. */
+/** Those that need a person first; then open ones, the nearest deadline first; then those that wait for the bank, then what was decided lately. */
 async function list() {
-  const [open, owed, closed] = await Promise.all([openRows(), owedRows(), closedRows()]);
+  const [open, needs, closed] = await Promise.all([openRows(), needRows(), closedRows()]);
   // Never an empty list instead: it would read as if no dispute were open.
   if (open.missing) throw fail(503, 'NOT_READY', "We can't show the disputes yet: the database is missing an update. Until then, look at Stripe.");
   const seen = new Set();
-  const all = [...open.rows, ...owed, ...closed].filter(({ row }) => !seen.has(row.id) && seen.add(row.id)).map((one) => ({ ...one, kind: kindOf(one.table, one.row) }));
+  const all = [...open.rows, ...needs, ...closed].filter(({ row }) => !seen.has(row.id) && seen.add(row.id)).map((one) => ({ ...one, kind: kindOf(one.table, one.row) }));
   const views = await runLimited(all, 4, async (one) => {
     const plain = view(one);
     if (!['answer', 'sending'].includes(plain.state)) return plain;
@@ -412,26 +482,31 @@ async function list() {
   const group = { answer: 0, sending: 0, late: 1, sent: 2, won: 3, lost: 3, closed: 3 };
   // A deadline nobody knows comes after those we know; what was decided last comes first.
   const order = (row) => (group[row.state] === 3 ? -(Date.parse(row.closed_at) || 0) : Date.parse(row.deadline) || Number.MAX_SAFE_INTEGER);
-  const place = (row) => (row.owed_cents ? -1 : group[row.state]);
+  const place = (row) => (row.owed_cents || row.stuck ? -1 : group[row.state]);
   return views.sort((a, b) => place(a) - place(b) || order(a) - order(b));
 }
 
-/** What was read, in one word: another sale, another wording or another stage of the dispute makes another one. */
-const versionOf = (row, evidence) => crypto.createHash('sha256')
-  .update(JSON.stringify([noteOf(row)?.id || row.dispute_id, isInquiry(statusOf(row)), noteOf(row)?.grown_at || null, evidence])).digest('hex').slice(0, 32);
+/** What was read, in one word: another sale, another wording, another pick or another stage of the dispute makes another one. */
+const versionOf = (row, built) => crypto.createHash('sha256')
+  .update(JSON.stringify([noteOf(row)?.id || row.dispute_id, isInquiry(statusOf(row)), noteOf(row)?.grown_at || null, built.picked, built.evidence])).digest('hex').slice(0, 32);
+const previewOf = (row, built) => ({ version: versionOf(row, built), evidence: built.evidence, picked: built.picked, extra: built.extra });
 
-/** One dispute, with what would be sent to the bank while something can be sent. */
-async function one(id) {
+/**
+ * One dispute, with what would be sent to the bank while something can be sent. `include`: which of the texts that stay out otherwise (`extra`) the
+ * admin picked. Without it, none, or those of a press whose end isn't known: the same press can go again.
+ */
+async function one(id, include = null) {
   let found = await find(id);
   if (!isClosed(statusOf(found.row)) && (!noteOf(found.row)?.event_at || !noteOf(found.row).due_by)) {
     // From before the deadline was kept here. Without Stripe's answer the page still shows the rest.
     await refresh(found.table, found.row).catch((err) => logger.warn('disputeDesk.deadline_unread', { id, error: err.message }));
     found = await find(id);
   }
-  const state = stateOf(statusOf(found.row), noteOf(found.row));
-  if (!['answer', 'sending'].includes(state)) return { dispute: await withNames(view(found), noteOf(found.row)), preview: null, credits: await creditsFor(found) };
-  const built = await evidenceOf(found);
-  return { dispute: view(found, built), preview: { version: versionOf(found.row, built.evidence), evidence: built.evidence } };
+  const note = noteOf(found.row);
+  const state = stateOf(statusOf(found.row), note);
+  if (isStuck(note) || !['answer', 'sending'].includes(state)) return { dispute: await withNames(view(found), note), preview: null, credits: await creditsFor(found) };
+  const built = await evidenceOf(found, include || note?.sending?.include || []);
+  return { dispute: await withNames(view(found, built), note), preview: previewOf(found.row, built) };
 }
 
 /** The same, with who wrote each line down. */
@@ -447,12 +522,14 @@ const payeeOf = ({ table, row }) => (table === 'AdCampaign' ? row.business_user_
 /** What was put into the payee's wallet by hand since the win: one of these may be the money. Nothing that a sale paid. */
 const BY_HAND = ['adjustment', 'transfer_in', 'deposit', 'refund'];
 const creditsQuery = (found) => supabaseAdmin.from('WalletTransaction').select('id, amount, type, description, created_at').eq('user_id', payeeOf(found))
-  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).gte('created_at', noteOf(found.row).closed_at);
+  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).gte('created_at', returnedAt(noteOf(found.row)));
+/** When the first of what we had lost came back. */
+const returnedAt = (note) => entriesOf(note).filter((one) => one.lost_cents && one.status !== 'lost' && one.closed_at).map((one) => one.closed_at).sort()[0] || note.closed_at;
 
 /** Those that no dispute has yet, for the page; null when nothing is owed. */
 async function creditsFor(found) {
   const note = noteOf(found.row);
-  if (!note?.owed_cents || note.status !== 'won' || !payeeOf(found)) return null;
+  if (!note?.owed_cents || !payeeOf(found)) return null;
   const lines = await rows(creditsQuery(found).order('created_at', { ascending: false }).limit(20)) || [];
   const free = await Promise.all(lines.map((line) => isCounted(line.id).then((counted) => !counted)));
   return lines.filter((_, i) => free[i]).map((line) => ({ id: line.id, cents: Number(line.amount), about: line.description || null, at: line.created_at }));
@@ -468,7 +545,7 @@ const counted = () => fail(409, 'COUNTED', 'This line was written down for anoth
 /**
  * An admin writes down how the payee got their money back: a line that is in their wallet already (`how` 'wallet', its id), or another way
  * ('outside', with its number or a few words, and how much). `left`: what the page showed as owed. The same line again counts once, and never
- * more than is owed. Moves no money. Answers { already, left }.
+ * more than is owed. Moves no money. Answers { already, left, cents }.
  */
 async function givenBack({ id, how, reference, cents, left, adminId }) {
   const found = await find(id);
@@ -486,7 +563,7 @@ async function givenBack({ id, how, reference, cents, left, adminId }) {
     const before = note?.paid_back?.find(same);
     if (before && (how === 'wallet' || before.cents === amount)) return null;
     if (before) throw fail(409, 'NOTED', `This was written down already, with ${money(before.cents)}. Use another number for another payment.`);
-    if (note?.status !== 'won' || !note.owed_cents) throw fail(409, 'NOTHING_OWED', 'Nothing is owed here anymore.');
+    if (!note?.owed_cents) throw fail(409, 'NOTHING_OWED', 'Nothing is owed here anymore.');
     if (note.owed_cents !== left) throw fail(409, 'OWED_CHANGED', `What is owed has changed: it is ${money(note.owed_cents)} now. Look at it again.`);
     if (amount > note.owed_cents) throw fail(409, 'TOO_MUCH', `That is more than is owed. ${money(note.owed_cents)} is owed.`);
     const { owed_cents: owed, owed_at: toldAt, ...rest } = note;
@@ -505,7 +582,7 @@ async function givenBack({ id, how, reference, cents, left, adminId }) {
   if (!rest && found.table === 'Payment') {
     await require('./notificationService').notifyDisputePaidBack({ paymentId: id, cents: givenIn(out.note), inWallet: out.note.paid_back.every((one) => one.how === 'wallet'), key: `${out.note.id}:${out.note.paid_back.length}` });
   }
-  return { already: !out.changed, left: rest };
+  return { already: !out.changed, left: rest, cents: out.note.paid_back.find(same)?.cents };
 }
 
 // ─── The press ─────────────────────────────────────────────────────────────
@@ -514,14 +591,18 @@ async function givenBack({ id, how, reference, cents, left, adminId }) {
 const isRefusal = (err) => err?.type === 'StripeInvalidRequestError' || (err?.statusCode >= 400 && err.statusCode < 500 && ![408, 409, 429].includes(err.statusCode));
 
 /**
- * An admin sends the answer they read. `version` is the one of that preview. Stripe is asked first how the dispute stands, so that
- * nothing goes out after its deadline or a decision we haven't heard of. Answers { sent, already, dispute }.
+ * An admin sends the answer they read: `version` is the one of that preview, and `include` what they picked for it. Stripe is asked first how the
+ * dispute stands, so that nothing goes out after its deadline or a decision we haven't heard of. Answers { sent, already, dispute }.
  */
-async function submit({ id, version, adminId }) {
+async function submit({ id, version, include = [], adminId }) {
+  // The same press again: it is already there. The next dispute of the same charge can be in front by now.
+  const done = (found) => {
+    const entry = entriesOf(noteOf(found.row)).find((one) => one.sent?.version === version);
+    return entry ? { sent: false, already: true, dispute: view(found, null, { entry }) } : null;
+  };
   const first = await find(id);
   const before = noteOf(first.row);
-  // The same press again: it is already there.
-  if (before?.sent && before.sent.version === version) return { sent: false, already: true, dispute: view(first) };
+  if (done(first)) return done(first);
   if (isClosed(statusOf(first.row))) throw fail(409, 'DISPUTE_CLOSED', stopOf(stateOf(statusOf(first.row), before), before));
   try {
     await refresh(first.table, first.row);
@@ -532,53 +613,66 @@ async function submit({ id, version, adminId }) {
   const found = await find(id);
   const note = noteOf(found.row);
   if (!note) throw fail(503, 'UNAVAILABLE', "We couldn't read this dispute. Nothing was sent. Please try again.");
-  if (note.sent && note.sent.version === version) return { sent: false, already: true, dispute: view(found) };
+  if (done(found)) return done(found);
   const state = stateOf(statusOf(found.row), note);
   const stop = stopOf(state, note);
   if (stop) throw fail(409, { late: 'DEADLINE_PASSED', sent: 'ALREADY_SENT' }[state] || (state === 'answer' ? 'NO_ANSWER_TAKEN' : 'DISPUTE_CLOSED'), stop);
 
-  const { evidence } = await evidenceOf(found);
-  if (versionOf(found.row, evidence) !== version) throw fail(409, 'CHANGED', 'Something changed since you read it. Nothing was sent. Read it again, then send it.');
+  const built = await evidenceOf(found, include);
+  if (versionOf(found.row, built) !== version) throw fail(409, 'CHANGED', 'Something changed since you read it. Nothing was sent. Read it again, then send it.');
+  const { evidence, picked } = built;
 
   // One press at a time. The same one may go again: Stripe knows it by its key and sends nothing twice.
   const began = new Date().toISOString();
-  const claim = await change(found.table, id, (now) => {
-    if (!now || now.id !== note.id || now.sent || !needsAnswer(now.status)) return null;
+  const claim = await change(found.table, id, (whole) => {
+    const now = entryOf(whole, note.id);
+    if (!now || now.sent || !needsAnswer(now.status)) return null;
     const busy = now.sending && Date.now() - Date.parse(now.sending.at) < SENDING_MS;
     if (busy && !(now.sending.unsure && now.sending.version === version)) return null;
-    return { ...now, sending: { at: began, by: adminId, version } };
+    return withEntry(whole, note.id, { sending: { at: began, by: adminId, version, include: picked } });
   });
   if (!claim.changed) {
-    if (claim.note?.sent?.version === version) return { sent: false, already: true, dispute: view(await find(id)) };
+    const again = await find(id);
+    if (done(again)) return done(again);
     throw fail(409, 'SENDING', 'It is being sent right now. Look again in a few minutes.');
   }
 
-  const mine = (now) => now?.sending?.at === began && now.sending.by === adminId;
+  const end = (more) => change(found.table, id, (whole) => {
+    const sending = entryOf(whole, note.id)?.sending;
+    return sending?.at === began && sending.by === adminId ? withEntry(whole, note.id, { sending: more && { ...sending, ...more } }) : null;
+  });
   let answer;
   try {
     answer = await getStripeClient().disputes.update(note.id, { evidence, submit: true }, { idempotencyKey: `dispute-evidence:${note.id}:${version}` });
   } catch (err) {
-    logger.error('disputeDesk.send_failed', { id, disputeId: note.id, type: err.type, code: err.code, error: err.message });
+    logger.error('disputeDesk.send_failed', { id, disputeId: note.id, type: err.type, code: err.code, param: err.param });
     if (isRefusal(err)) {
-      await change(found.table, id, (now) => (mine(now) ? { ...now, sending: null } : null));
+      await end(null);
       throw fail(409, 'STRIPE_REFUSED', 'Stripe did not take this answer. Nothing was sent. Open the dispute at Stripe to see why.');
     }
-    await change(found.table, id, (now) => (mine(now) ? { ...now, sending: { ...now.sending, unsure: true } } : null));
+    await end({ unsure: true });
     throw fail(503, 'UNSURE', "We don't know if it arrived. Press the button again: nothing is sent twice.");
   }
 
   // From here on it is sent. If this can't be written, the next look at Stripe writes it.
   const at = new Date().toISOString();
-  await change(found.table, id, (now) => (now?.id === note.id && !now.sent ? {
-    ...now, sending: null, sent: { at, by: adminId, version }, submission_count: Number(answer.evidence_details?.submission_count) || (now.submission_count || 0) + 1,
-    // A webhook that came in between knows better.
-    ...(needsAnswer(now.status) && answer.status && !isClosed(answer.status) ? { status: answer.status } : {}),
-  } : null));
+  await change(found.table, id, (whole) => {
+    const now = entryOf(whole, note.id);
+    return now && !now.sent ? withEntry(whole, note.id, {
+      sending: null, sent: { at, by: adminId, version, include: picked }, submission_count: Number(answer.evidence_details?.submission_count) || (now.submission_count || 0) + 1,
+      // A webhook that came in between knows better.
+      ...(needsAnswer(now.status) && answer.status && !isClosed(answer.status) ? { status: answer.status } : {}),
+    }) : null;
+  });
   if (found.table === 'Payment') {
     const { error } = await supabaseAdmin.from('Payment').update({ dispute_evidence_submitted_at: at }).eq('id', id).eq('dispute_id', note.id);
     if (error) logger.error('disputeDesk.sent_mark_failed', { id, error: error.message });
   }
-  return { sent: true, already: false, dispute: view(await find(id)), disputeId: note.id };
+  const after = await find(id);
+  const shown = view(after, null, { entry: entryOf(noteOf(after.row), note.id) });
+  // Another dispute of the same charge that waits for its own answer comes to the front.
+  if (entriesOf(noteOf(after.row)).length > 1) await refresh(after.table, after.row, note.id).catch((err) => logger.warn('disputeDesk.deadline_unread', { id, error: err.message }));
+  return { sent: true, already: false, dispute: shown, disputeId: note.id };
 }
 
-module.exports = { merged, look, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, look, focus, wonLate, givenBack, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

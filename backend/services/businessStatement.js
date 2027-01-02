@@ -33,7 +33,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf } = require('./businessMoney/shared');
+const { readAllRows, readByIds, orderFulfillment, taxHeld: taxHeldOf, feesNow } = require('./businessMoney/shared');
 const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
@@ -146,7 +146,8 @@ function bucketOf(p) {
 }
 
 /** One payment's figures for the statement. Pure. */
-function lineOf(p) {
+function lineOf(payment) {
+  const p = feesNow(payment);
   const full = p.payment_status === 'refunded_full';
   const refunded = p.refunded_amount || 0;
   const fee = full ? 0 : (p.amount_platform_fee || 0);

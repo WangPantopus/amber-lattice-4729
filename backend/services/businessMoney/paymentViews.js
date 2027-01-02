@@ -61,7 +61,8 @@ function payoutText(p, timeZone = 'UTC') {
 }
 
 /** The figures of one payment, as the business sees them. Pure over the row. */
-function figures(p) {
+function figures(payment) {
+  const p = shared.feesNow(payment);
   const full = p.payment_status === 'refunded_full';
   const tip = p.tip_cents || 0;
   const tax = Number(p.metadata?.tax_cents || 0);
