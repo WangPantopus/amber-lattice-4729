@@ -19,6 +19,42 @@ function walletShare(payment, refundedCents = payment.refunded_amount || 0) {
     ? Number(BigInt(refundedCents) * BigInt(payment.amount_to_payee) / BigInt(payment.amount_total)) : NaN;
   return feeCents === null ? payment.amount_to_payee - goesBack : refundedCents <= feeCents ? feeWorkerShare(payment, feeCents) - goesBack : NaN;
 }
+/** How much had gone back when the payee's share was last worked out anew (businessMoney/refunds, dispatch/payments, a Marketplace sale's payout): the share leaves that out. */
+function refundedAtShare(payment) {
+  const at = payment.metadata?.repriced_refunded_amount;
+  return Number.isSafeInteger(at) && at > 0 ? Math.min(at, Number(payment.refunded_amount) || 0) : 0;
+}
+const partOf = (cents, part, whole) => Number((BigInt(Math.trunc(cents)) * BigInt(Math.trunc(part))) / BigInt(Math.trunc(whole)));
+/**
+ * What the payee of a payment that was taken keeps of it, whatever went back and when: what their wallet is given for it less what it takes back
+ * (settle_payment_refund_wallet), in cents. One rule for everything that says what somebody earned; payment_payee_keeps is the same in the database.
+ * All of it back: nothing. Else the share, less the same part of it as of the money that was left when the share was worked out. A late or no-show fee keeps
+ * its own rule, and so do a Crew Day visit with its own tax terms and a shop order whose tax Pantopus holds: theirs is priced again (`priced`). A Marketplace
+ * item or a request that isn't paid out yet: what its payout gives (dispatch/payments.partRefundShare), to the nearest cent, and all that is left of a deposit.
+ */
+function keptBy(payment) {
+  const [total, share, back] = [payment.amount_total, payment.amount_to_payee, payment.refunded_amount].map((cents) => Number(cents) || 0);
+  if (['refunded_full', 'refunded'].includes(payment.payment_status)) return { cents: 0, priced: null };
+  const fee = capturedFeeCents(payment);
+  if (fee !== null && total > 0) return { cents: Math.max(0, partOf(fee, share, total) - partOf(back, share, total)), priced: null };
+  const before = refundedAtShare(payment);
+  if (back <= before) return { cents: share, priced: null };
+  if (back >= total) return { cents: 0, priced: null };
+  const meta = payment.metadata || {};
+  if (['listing_offer_checkout', 'dispatch'].includes(meta.type) && !payment.transfer_completed_at) return { cents: require('./dispatch/payments').partRefundShare(payment), priced: null };
+  const refunds = require('./businessMoney/refunds');
+  if ((refunds.hasVisitTerms(meta) || (payment.sold_type === 'catalog_order' && meta.tax_collected_by === 'pantopus'))
+    && payment.fee_pct != null && (meta.card_fee_reported_at || !refunds.cardFeeOwedByBusiness(payment))) {
+    try {
+      const priced = refunds.repricedShare(payment);
+      return { cents: priced.toPayeeCents, priced };
+    } catch (_) { /* Its amounts don't fit together, and a person settles it: until then it is counted like any other. */ }
+  }
+  return { cents: share - partOf(back - before, share, total - before), priced: null };
+}
+const payeeKeeps = (payment) => keptBy(payment).cents;
+/** What `payeeKeeps` reads of a payment. */
+const KEPT_COLUMNS = 'gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, transfer_completed_at, metadata';
 async function readProjection(payment) {
   const unknown = { payee_release_status: 'unknown', wallet_settlement: null };
   // The late fee of a canceled task is looked at first (gigLateFee.js): its payer isn't offered to let the hold go meanwhile, and an app that knows the note says it.
@@ -85,4 +121,4 @@ const settle = payment => settleWith('settle_paid_gig_wallet_income', payment);
 // A cancelled task's poster-fault fee: the same fenced receipt and deliveries,
 // crediting only the worker share of the captured fee.
 const settleFee = payment => settleWith('settle_gig_fee_wallet_income', payment);
-module.exports = { readProjection, settle, settleFee, snapshot, walletShare };
+module.exports = { readProjection, settle, settleFee, snapshot, walletShare, refundedAtShare, keptBy, payeeKeeps, KEPT_COLUMNS };

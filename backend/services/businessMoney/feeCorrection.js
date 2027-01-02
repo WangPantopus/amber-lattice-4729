@@ -49,7 +49,9 @@ function asSold(p) {
 function correctedCents(p) {
   const fixed = correctionOf(p);
   if (!fixed || isFull(p)) return 0;
-  if (fixed.paid === 'payment') return p.amount_to_payee - asSold(p).amount_to_payee;
+  // Of what the business has at both terms now: also after a refund that came once it was paid out.
+  const { lineOf } = require('../businessStatement');
+  if (fixed.paid === 'payment') return lineOf(p).share - lineOf(asSold(p)).share;
   const { left_out_cents: leftOut, own_share_cents: own, from: { to_payee_cents: paid } } = fixed;
   const back = p.refunded_amount || 0;
   if (back <= leftOut) return own - paid;

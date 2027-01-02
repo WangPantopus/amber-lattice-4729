@@ -10,7 +10,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { DateTime } = require('luxon');
 const { isUuid, isIsoTime } = require('../../utils/pagingValues');
 const { SERVICE_KEYS } = require('../crewDay/rules');
-const { visitShare } = require('./refunds');
+const { splitVisit, visitShare } = require('./refunds');
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
 const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && DateTime.fromISO(s, { zone: 'UTC' }).isValid;
@@ -59,7 +59,7 @@ async function lookupVisitTax({ day, booking }, resolve) {
   const rate = decision.tax_rate_bp;
   const base = decision.pretax_cents;
   if (!Number.isInteger(rate) || rate < 0 || rate > 10000 || (rate === 0) !== (decision.treatment === 'exempt')
-    || !money(base) || base + tax(base, rate) !== request.total_cents) return null;
+    || !money(base) || base !== splitVisit(request.total_cents, rate).work) return null;
 
   // Keep the accepted terms even after address removal. Never copy a point,
   // address, customer or raw provider response into the invoice.
@@ -68,7 +68,7 @@ async function lookupVisitTax({ day, booking }, resolve) {
     jurisdiction_code: decision.jurisdiction_code, jurisdiction_name: decision.jurisdiction_name,
     checked_at: decision.checked_at, effective_from: decision.effective_from, effective_through: decision.effective_through,
     tax_collected_by: decision.tax_collected_by, treatment: decision.treatment, tax_rate_bp: rate,
-    pretax_cents: base, tax_cents: tax(base, rate), total_cents: request.total_cents,
+    pretax_cents: base, tax_cents: request.total_cents - base, total_cents: request.total_cents,
   });
 }
 
@@ -98,13 +98,14 @@ function remainingVisit(quote, remainingCents, { captured, processingCents } = {
   const terms = quote?.terms;
   if (!terms || !collector(terms.tax_collected_by) || quote.taxCollectedBy !== terms.tax_collected_by || !money(terms.pretax_cents) || !money(terms.total_cents)
     || !Number.isInteger(terms.tax_rate_bp) || terms.tax_rate_bp < 0 || terms.tax_rate_bp > 10000
-    || terms.tax_cents !== tax(terms.pretax_cents, terms.tax_rate_bp)
+    || terms.pretax_cents !== splitVisit(terms.total_cents, terms.tax_rate_bp).work
     || terms.total_cents !== terms.pretax_cents + terms.tax_cents || !terms.total_cents
     || quote.chargeCents !== terms.total_cents || !money(remainingCents) || remainingCents > terms.pretax_cents
     || !Number.isFinite(quote.feePct) || quote.feePct < 0 || quote.feePct > 100
     || !['business', 'pantopus'].includes(quote.cardFeeBorneBy) || typeof captured !== 'boolean'
     || (captured ? !money(processingCents) : processingCents != null)) return null;
-  const taxCents = tax(remainingCents, terms.tax_rate_bp);
+  // All of the work has the tax that was agreed. Less work has its own, which is never more.
+  const taxCents = remainingCents === terms.pretax_cents ? terms.tax_cents : tax(remainingCents, terms.tax_rate_bp);
   const total = remainingCents + taxCents;
   const card = captured ? processingCents : total ? require('../../stripe/stripeService').estimateCardFeeCents(total) : 0;
   const released = terms.total_cents - total;

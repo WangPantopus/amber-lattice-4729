@@ -471,6 +471,9 @@ async function stateOf(paymentId, dispatch = null) {
   if (!payment) return { payment_id: null, state: 'none' };
   const row = dispatch || (payment.sold_id ? await readDispatch(payment.sold_id).catch(() => null) : null);
   const captured = [...CAPTURED_STATES, 'refunded_partial', 'refunded_full'].includes(payment.payment_status) ? payment.amount_total : 0;
+  // After a refund: what the payee keeps, and the fee that is left.
+  const back = captured > 0 && payment.refunded_amount > 0;
+  const [fee, gets] = back ? [require('../businessStatement').lineOf(payment).fee, require('../walletSettlementService').payeeKeeps(payment)] : [payment.amount_platform_fee, payment.amount_to_payee];
   return {
     payment_id: payment.id,
     role: payment.metadata?.role || 'price',
@@ -483,9 +486,9 @@ async function stateOf(paymentId, dispatch = null) {
     refunded_cents: payment.refunded_amount || 0,
     payout_after: payoutAfterOf(payment),
     paid_out: Boolean(payment.transfer_completed_at),
-    fee_cents: payment.amount_platform_fee,
-    payee_gets_cents: payment.amount_to_payee,
-    payee_gets_text: money(payment.amount_to_payee),
+    fee_cents: fee,
+    payee_gets_cents: gets,
+    payee_gets_text: money(gets),
     payer_id: payment.payer_id,
     payee_id: payment.metadata?.payee_pending ? null : payment.payee_id,
   };

@@ -15,6 +15,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { payeeKeeps, KEPT_COLUMNS } = require('./walletSettlementService');
 
 const COLUMNS = 'stripe_account_id, payouts_enabled, details_submitted, requirements';
 // A task somebody was picked for, up to its payment.
@@ -77,11 +78,11 @@ async function forTask(gig, userId) {
   if (!gig?.payment_id || String(gig.accepted_by) !== String(userId) || !TASK_AHEAD.includes(gig.status)) return null;
   const account = await accountOf(userId);
   if (stateOf(account) === 'ready') return null;
-  const { data: payment, error } = await supabaseAdmin.from('Payment').select('amount_to_payee, payment_status, payee_id')
+  const { data: payment, error } = await supabaseAdmin.from('Payment').select(`payee_id, ${KEPT_COLUMNS}`)
     .eq('id', gig.payment_id).maybeSingle();
   if (error) throw error;
   if (!payment || String(payment.payee_id) !== String(userId) || NO_MONEY.includes(payment.payment_status)) return null;
-  return viewOf(account, { cents: Number(payment.amount_to_payee) || 0, waiting: payment.payment_status === 'transferred', onTask: true });
+  return viewOf(account, { cents: payeeKeeps(payment), waiting: payment.payment_status === 'transferred', onTask: true });
 }
 
 /** Whether a paid task is ahead of this person or under way. */
