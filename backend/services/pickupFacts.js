@@ -145,7 +145,7 @@ function outcomeOf(order, payment) {
  * What each means paid and got back, in cents, whole (`paid`, `back`) and of the goods alone (`goods`, `left`). The counter's money is
  * known to have been taken, never whether it was given back. Who brought the buyer is one thing for the whole order (`basis`).
  */
-function moneyOf(order, payment, giftBack, confirmed) {
+function moneyOf(order, payment, giftBack, confirmed, app = null) {
   const parts = [];
   const settled = payment && KEPT.has(payment.payment_status) ? payment : null;
   const { card, gift } = tender.goodsOf(order, settled, giftBack);
@@ -162,7 +162,12 @@ function moneyOf(order, payment, giftBack, confirmed) {
   }
   const taken = order.payment_mode === 'pay_at_pickup' && (order.counter_paid_at || (confirmed && !order.pickup_code_required));
   const goods = order.subtotal_cents - (order.discount_cents || 0);
-  if (taken) parts.push({ tender: 'counter', id: `${order.id}:counter`, at: order.counter_paid_at || order.completed_at, paid: order.total_cents, back: 0, goods, left: goods, fee: 0, cardFee: 0 });
+  // Paid by card at the counter or by its link (businessMoney/orderPayment.js): that payment, and no cash.
+  if (app) {
+    const line = lineOf(app);
+    parts.push({ tender: 'card', id: app.id, at: app.captured_at, paid: app.amount_total, back: line.full ? app.amount_total : line.refunded, goods,
+      left: line.full ? 0 : goods - Math.round((goods * line.refunded) / app.amount_total), fee: line.fee, cardFee: line.card });
+  } else if (taken) parts.push({ tender: 'counter', id: `${order.id}:counter`, at: order.counter_paid_at || order.completed_at, paid: order.total_cents, back: 0, goods, left: goods, fee: 0, cardFee: 0 });
   return parts;
 }
 
@@ -195,8 +200,11 @@ async function needsUntil(through, { mapper, shops = null } = {}) {
     if (shops) query = query.in('business_user_id', shops);
     return query.order('placed_at').order('id').range(from, to);
   });
+  const named = require('./businessMoney/orderPayment');
+  const own = await named.paymentsOf(orders);
+  const appIn = (order) => named.moneyOf(own.get(order.id), order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null));
   const [payments, gifts, coupons, homes, owners, notices, shown, offers] = await Promise.all([
-    readByIds(orders.map((order) => order.payment_id), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
+    readByIds(orders.flatMap((order) => [order.payment_id, appIn(order)?.payment_id]), (some) => supabaseAdmin.from('Payment').select(PAYMENT_COLUMNS).in('id', some)),
     tender.refundedOf(orders),
     readByIds(orders.map((order) => order.coupon_redemption_id), (some) => supabaseAdmin.from('OfferRedemption').select('id, campaign_id').in('id', some)),
     homesOf(orders.map((order) => order.customer_user_id)),
@@ -216,7 +224,7 @@ async function needsUntil(through, { mapper, shops = null } = {}) {
     const now = outcomeOf(order, payment);
     const outcome = now !== 'unsettled' && ended > through ? 'open' : now;
     const confirmed = outcome === 'completed' && tender.wasPickedUp(order);
-    const parts = moneyOf(order, payment, gifts.get(order.id) || 0, confirmed);
+    const parts = moneyOf(order, payment, gifts.get(order.id) || 0, confirmed, paymentOf.get(appIn(order)?.payment_id) || null);
     const sum = (of) => parts.reduce((total, part) => total + of(part), 0);
     const id = keyOf('need', order.id);
     const placed = Date.parse(order.placed_at);

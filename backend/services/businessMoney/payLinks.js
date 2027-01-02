@@ -353,7 +353,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null, orderId = null }) {
   const order = orderId ? await orderPayment.billOf({ businessId, orderId }) : null;
   const existingLink = order && await orderPayment.byLink(orderId);
-  if (existingLink) return { invoice: existingLink, email: { sent: Boolean(existingLink.recipient_email), repeated: true } };
+  if (existingLink) return sendAgain(existingLink, recipientEmail);
   if (order) ({ line_items: lineItems, tax_cents: taxCents, memo } = order);
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount_cents * (item.quantity || 1), 0);
   const total = subtotal + taxCents;
@@ -412,7 +412,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     : supabaseAdmin.from('BusinessInvoice').insert(row)).select().maybeSingle();
   // Asked twice at once for one order: the other one made the link.
   const other = order && error?.code === '23505' ? await orderPayment.byLink(orderId) : null;
-  if (other) return { invoice: other, email: { sent: Boolean(other.recipient_email), repeated: true } };
+  if (other) return sendAgain(other, recipientEmail);
   if (error) throw new Error(`Failed to make the payment link: ${error.message}`);
   if (!invoice) {
     const { data: raced } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
@@ -435,14 +435,39 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
   let emailResult = { sent: false };
   if (email) {
     if (held) {
-      emailResult = { sent: false, reason: held, text: held === 'opted_out'
-        ? 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.'
-        : 'Not emailed: that address has had enough payment requests today. Share the link another way.' };
+      emailResult = { sent: false, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit };
     } else {
       emailResult = await sendPayLinkEmail(invoice);
     }
   }
   return { invoice, email: emailResult };
+}
+
+const NOT_EMAILED = {
+  opted_out: 'Not emailed: that address asked not to get payment requests from this business. Share the link another way.',
+  limit: 'Not emailed: that address has had enough payment requests today. Share the link another way.',
+};
+
+/**
+ * An order's link that is there already, asked for again. With an address it wasn't sent to, it goes there now, once however often it is asked; with
+ * none, or the same one, nothing is sent. Answers as createPayLink.
+ */
+async function sendAgain(invoice, typed) {
+  const email = typed ? String(typed).trim().toLowerCase() : null;
+  if (!email || email === invoice.recipient_email) return { invoice, email: { sent: Boolean(invoice.recipient_email), repeated: true } };
+  const held = await emailHeld(email, invoice.business_user_id);
+  if (held) return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
+  const save = supabaseAdmin.from('BusinessInvoice').update({ recipient_email: email }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
+  const { data, error } = await (invoice.recipient_email ? save.eq('recipient_email', invoice.recipient_email) : save.is('recipient_email', null)).select().maybeSingle();
+  if (error) throw new Error(`Failed to save the link's address: ${error.message}`);
+  // Another press was first, and sends it.
+  if (!data) return { invoice: await orderPayment.byLink(invoice.business_order_id) || invoice, email: { sent: true, repeated: true } };
+  const sent = await sendPayLinkEmail(data);
+  if (sent.sent) return { invoice: data, email: { ...sent, repeated: true } };
+  // It didn't go: the address is taken off again, so that the next press tries it once more.
+  const { data: was } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: invoice.recipient_email || null })
+    .eq('id', invoice.id).eq('recipient_email', email).select().maybeSingle();
+  return { invoice: was || data, email: { ...sent, repeated: true } };
 }
 
 async function sendPayLinkEmail(invoice, { isReminder = false } = {}) {
