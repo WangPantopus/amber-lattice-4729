@@ -251,11 +251,23 @@ private fun WayOn(
     }
 }
 
+/** What only an order that is shipped is refused for, or null. */
+private fun StorefrontCheckoutUi.onlyShipped(
+    shop: String,
+    not: NotBrought,
+): Pair<String, String?>? =
+    when (not.reason) {
+        NotBroughtFor.NotShippable -> notShipped(shop)
+        NotBroughtFor.OtherState -> "$shop ships only within its own state" to null
+        NotBroughtFor.StateUnknown -> "We can’t tell whether $shop ships to this home" to null
+        else -> null
+    }
+
 private fun StorefrontCheckoutUi.whyNot(not: NotBrought): Pair<String, String?> {
     val shop = businessName.ifBlank { "The store" }
     val ships = not.how == BY_SHIPPING
     val send = if (ships) "ship" else "deliver"
-    return when (not.reason) {
+    return onlyShipped(shop, not) ?: when (not.reason) {
         NotBroughtFor.BelowMinimum -> belowMinimum(shop, not.said)
         NotBroughtFor.NotDeliverable -> notDelivered(shop)
         NotBroughtFor.TooFar ->
@@ -263,13 +275,10 @@ private fun StorefrontCheckoutUi.whyNot(not: NotBrought): Pair<String, String?> 
                 not.said?.maxMiles?.let { "$shop delivers up to $it ${if (it == 1) "mile" else "miles"}." }
         NotBroughtFor.DistanceUnknown -> "We can’t tell whether $shop delivers to this home" to null
         NotBroughtFor.TaxUndecided -> "We can’t $send to this home yet" to "We don’t know the sales tax for it."
-        NotBroughtFor.NotShippable -> notShipped(shop)
-        NotBroughtFor.OtherState -> "$shop ships only within its own state" to null
-        NotBroughtFor.StateUnknown -> "We can’t tell whether $shop ships to this home" to null
         NotBroughtFor.NeedsHome -> needsHome(shop, ships)
         NotBroughtFor.NoTime -> "$shop has no delivery time left" to "They bring orders on set days."
         NotBroughtFor.Closed -> "$shop isn’t ${if (ships) "shipping" else "delivering"} right now" to "Your bag is as you left it."
-        NotBroughtFor.NotPickup, null -> (not.words ?: "$shop can’t $send this") to null
+        else -> (not.words ?: "$shop can’t $send this") to null
     }
 }
 

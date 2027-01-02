@@ -186,7 +186,9 @@ data class StorefrontCheckoutUi(
     val nothingDue: Boolean get() = isPrepaid && preview?.amountDueCents == 0
 
     val tipWrong: Boolean
-        get() = isPrepaid && !delivery.isShipped && tip is TipChoice.Custom && tip.text.isNotBlank() && MoneyText.centsFromDollars(tip.text) == null
+        get() =
+            isPrepaid && !delivery.isShipped && tip is TipChoice.Custom && tip.text.isNotBlank() &&
+                MoneyText.centsFromDollars(tip.text) == null
 
     /** What a card would be asked for now. */
     val dueCents: Int? get() = preview?.let { it.amountDueCents ?: it.totalCents }
