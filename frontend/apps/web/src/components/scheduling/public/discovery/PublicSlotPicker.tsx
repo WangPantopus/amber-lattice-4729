@@ -58,6 +58,14 @@ function sameClock(a: string, b: string): boolean {
   }
 }
 
+/** A reload, and Back from the review, keep what was added. */
+function keepInAddress(ids: string[]) {
+  const here = new URL(window.location.href);
+  if (ids.length) here.searchParams.set("add_ons", ids.join(","));
+  else here.searchParams.delete("add_ons");
+  window.history.replaceState(window.history.state, "", here);
+}
+
 // The page can outlive its service, price or duration. A different service behind the same
 // URL must not inherit a calendar choice or appear to have an empty waitlist.
 function checkedSlots(res: PublicSlotsResponse, service: PublicEventType, tz: string, hostId: string | null, minutes = service.default_duration) {
@@ -310,6 +318,7 @@ export default function PublicSlotPicker({
       // Taken off the list meanwhile: the times are read again for the service alone, and the page says why.
       if (addedKey && read === latestRead.current && refused.kind === "error" && (refused.code === "ADD_ONS_CHANGED" || refused.code === "ADD_ONS_TOO_LONG")) {
         setAdded([]);
+        keepInAddress([]);
         setAddedGone(refused.message);
         return null;
       }
@@ -402,10 +411,7 @@ export default function PublicSlotPicker({
     setAddedGone(null);
     setPicked(null);
     setAdded(ids);
-    const here = new URL(window.location.href);
-    if (ids.length) here.searchParams.set("add_ons", ids.join(","));
-    else here.searchParams.delete("add_ons");
-    window.history.replaceState(window.history.state, "", here);
+    keepInAddress(ids);
   };
 
   const handlePick = useCallback((slot: BookingSlot, reviewedMinutes?: number) => {
