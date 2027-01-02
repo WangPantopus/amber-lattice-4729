@@ -114,6 +114,7 @@ private fun CrewDayVisitDto.offers(tap: CrewDayPayTap): Boolean =
         CrewDayPayTap.Extra -> actions.any { it.key == "approve_extra" }
         CrewDayPayTap.AskAnswer -> asks.any { it.holdsCard }
         CrewDayPayTap.NewDate -> actions.any { it.key == "pick_date" }
+        CrewDayPayTap.Instead -> otherDays.isNotEmpty()
         CrewDayPayTap.Check -> offersPaying
     }
 
