@@ -8,8 +8,8 @@
 
 import SwiftUI
 
-/// The frame both have: what is asked, why it didn't go, and the two buttons.
-private struct VisitAnswerFrame<Content: View>: View {
+/// The frame they have: what is asked, why it didn't go, and the two buttons.
+struct VisitAnswerFrame<Content: View>: View {
     let title: String
     let refusal: String?
     let send: DealAct
@@ -111,13 +111,14 @@ struct VisitDeclineSheet: View {
     }
 }
 
-/// The one change: the time or the length. The price stays, as long as a visit here can only be free.
+/// The one change: the time, the length, or the price where the visit has one.
 struct VisitChangeSheet: View {
     let model: VisitRequestModel
     let request: VisitRequest
     let onClose: () -> Void
     @State private var start: Date
     @State private var minutes: Int
+    @State private var price: String
     @State private var note = ""
     private let asked: Date
 
@@ -128,19 +129,28 @@ struct VisitChangeSheet: View {
         asked = DealTimes.date(request.asked.start) ?? Date().addingTimeInterval(86400)
         _start = State(initialValue: asked)
         _minutes = State(initialValue: request.asked.minutes ?? 60)
+        _price = State(initialValue: VisitMoneyWords.typed(request.asked.price))
+    }
+
+    /// A free visit stays free here.
+    private var hasPrice: Bool {
+        request.asked.price > 0
     }
 
     private var isChanged: Bool {
         abs(start.timeIntervalSince(asked)) >= 60 || minutes != (request.asked.minutes ?? 60)
+            || (hasPrice && VisitMoneyWords.amount(typed: price) != request.asked.price)
     }
 
     private var why: String? {
-        if !isChanged { return "Change the time or the length first." }
+        if !isChanged { return hasPrice ? "Change the time, the length or the price first." : "Change the time or the length first." }
+        if hasPrice, VisitMoneyWords.amount(typed: price) == nil { return VisitMoneyWords.enterPrice }
         return start <= Date() ? "Choose a time that is still ahead." : nil
     }
 
     private var change: VisitTerms {
-        VisitTerms(start: DealTimes.iso(start), minutes: minutes, price: request.asked.price)
+        let amount = hasPrice ? VisitMoneyWords.amount(typed: price) : nil
+        return VisitTerms(start: DealTimes.iso(start), minutes: minutes, price: amount ?? request.asked.price)
     }
 
     var body: some View {
@@ -173,6 +183,10 @@ struct VisitChangeSheet: View {
                     zone: request.zone,
                     identifier: "visitChange"
                 )
+            }
+            if hasPrice {
+                VisitPriceField(label: "Your price", text: $price, identifier: "visitChange.price")
+                DealNote(text: "This is what \(request.otherName) pays. What you get of it stands on your request once it is sent.")
             }
             VisitNoteField(prompt: "A short note", text: $note, identifier: "visitChange.note")
             DealNote(text: "\(request.otherName) reads this.")

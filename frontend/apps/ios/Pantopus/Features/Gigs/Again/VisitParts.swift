@@ -79,6 +79,24 @@ struct VisitNoteField: View {
     }
 }
 
+/// A price in dollars, as it is typed.
+struct VisitPriceField: View {
+    let label: String
+    @Binding var text: String
+    let identifier: String
+
+    var body: some View {
+        PantopusTextField(
+            label,
+            text: Binding(get: { text }, set: { text = DealMoney.clean($0) }),
+            placeholder: "0",
+            keyboardType: .decimalPad,
+            identifier: identifier,
+            leadingText: "$"
+        )
+    }
+}
+
 /// The day, the hour and the length, by the clock where the visit is.
 struct VisitTimeFields: View {
     @Binding var start: Date

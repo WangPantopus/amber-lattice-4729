@@ -13,6 +13,7 @@ struct BookAgainView: View {
     @State private var opensTime = false
     @State private var isSplit = false
     @State private var asksToLeave = false
+    @State private var isChoosingCard = false
     @State private var post: PublicTaskStart?
     @Environment(\.scenePhase) private var scenePhase
     private let onBack: @MainActor () -> Void
@@ -45,7 +46,9 @@ struct BookAgainView: View {
         .background(Theme.Color.appBg)
         .wideColumnsScreen()
         .task { await read() }
+        .task(id: model.price) { await model.readSums() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await read() } } }
+        .sheet(isPresented: $isChoosingCard) { cardSheet }
         .alert("Leave without sending?", isPresented: $asksToLeave) {
             Button("Leave", role: .destructive, action: onBack)
             Button("Keep writing", role: .cancel) {}
@@ -97,8 +100,21 @@ struct BookAgainView: View {
     private func visit(_ page: BookAgainPage) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let helper = page.helper { VisitPersonRow(person: helper, earlier: VisitWords.earlier(page.source)) }
-            if !page.paid.allowed, let line = page.paid.line {
-                DealCard(title: line, line: "You can ask for a visit that is free.", tone: .info, identifier: "bookAgain.free")
+            if let line = page.paid.line {
+                DealCard(
+                    title: line,
+                    line: page.paid.allowed ? nil : "You can ask for a visit that is free.",
+                    tone: .info,
+                    identifier: page.paid.allowed ? "bookAgain.money" : "bookAgain.free"
+                )
+            }
+            if model.needsCard {
+                DealCard(
+                    title: "Add a card",
+                    line: model.expiredCard.map { "\($0.name) has expired" },
+                    opens: true,
+                    identifier: "bookAgain.addCard"
+                ) { chooseCard() }
             }
             DealOverline(text: "The work")
             TextField("", text: $model.title, prompt: Text("What needs doing"), axis: .vertical)
@@ -119,11 +135,14 @@ struct BookAgainView: View {
             VisitIncludes(rows: page.startFrom.includes ?? [])
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 time(page)
-                PlaceRowDivider()
-                DealRow(label: "Price", value: VisitWords.price(0), identifier: "bookAgain.price")
+                if !model.canHavePrice {
+                    PlaceRowDivider()
+                    DealRow(label: "Price", value: VisitWords.price(0), identifier: "bookAgain.price")
+                }
                 PlaceRowDivider()
                 DealRow(label: "Where", value: VisitWords.samePlace, identifier: "bookAgain.where")
             }
+            if model.canHavePrice { money }
         }
         .padding(.bottom, Spacing.s3)
     }
@@ -157,6 +176,51 @@ struct BookAgainView: View {
         }
     }
 
+    // MARK: Its price
+
+    /// The price, what comes of it, the card, and when that is asked for the money.
+    @ViewBuilder private var money: some View {
+        VisitPriceField(label: "Price", text: $model.price, identifier: "bookAgain.price")
+        if model.amount == 0 {
+            DealNote(text: "This visit is free.").accessibilityIdentifier("bookAgain.isFree")
+        } else if model.amount != nil {
+            PlaceGroupSurface(horizontalPadding: Spacing.s4) {
+                if let sums = model.sums {
+                    VisitSumRows(sums: sums, other: model.name, isHelpers: false)
+                    PlaceRowDivider()
+                }
+                DealRow(label: "Card", value: model.card?.name ?? "Choose a card", opens: true, identifier: "bookAgain.card") {
+                    chooseCard()
+                }
+            }
+            if let terms = model.terms {
+                DealNote(text: VisitMoneyWords.held(terms, on: model.card, .yes("\(model.name) says yes")))
+                    .accessibilityIdentifier("bookAgain.held")
+            }
+        }
+    }
+
+    private func chooseCard() {
+        Keyboard.close()
+        model.forgetRefusal()
+        isChoosingCard = true
+    }
+
+    private var cardSheet: some View {
+        VisitCardSheet(
+            title: model.expiredCard.map { "\($0.name) has expired" },
+            refusal: model.wantsCard ? model.refusal : nil,
+            chosen: model.card?.id,
+            known: model.page?.paid.cards ?? [],
+            button: { _ in "Use this card" },
+            onUse: { card in
+                isChoosingCard = false
+                Task { await model.choose(card.id) }
+            },
+            onClose: { isChoosingCard = false }
+        )
+    }
+
     private func closing(_ page: BookAgainPage) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealOverline(text: "A note to \(model.name)")
@@ -188,7 +252,9 @@ struct BookAgainView: View {
                 identifier: "bookAgain.send"
             ) {
                 Keyboard.close()
-                Task { if let id = await model.send() { onSent(id) } }
+                Task {
+                    if let id = await model.send() { onSent(id) } else if model.wantsCard { isChoosingCard = true }
+                }
             },
             why: NetworkMonitor.shared.isOnline ? model.missing : DealWords.offline,
             isNextStep: NetworkMonitor.shared.isOnline,

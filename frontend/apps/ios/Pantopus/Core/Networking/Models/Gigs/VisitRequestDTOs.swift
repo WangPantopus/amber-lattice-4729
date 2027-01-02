@@ -52,6 +52,39 @@ public struct VisitIncluded: Decodable, Sendable, Hashable {
     public let label: String
 }
 
+/// What a price comes to, as the server worked it out: nobody else does. In dollars.
+public struct VisitSums: Decodable, Sendable, Hashable {
+    public let total: Double
+    public let fee: Double
+    public let helperGets: Double
+    /// The lower fee of two who have done this before.
+    public let isRepeat: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case total, fee
+        case helperGets = "helper_gets"
+        case isRepeat = "repeat"
+    }
+}
+
+/// One of the poster's own cards. Only they read it.
+public struct VisitCard: Decodable, Sendable, Hashable, Identifiable {
+    public let id: String
+    /// "Visa ending in 4242", shown as it is.
+    public let name: String
+    public let expired: Bool?
+    /// A visit that is over by then has its money held at the last yes; a later one the day before it starts.
+    public let heldAtOnceUntil: String?
+    /// By when a visit has to be over on this card. Nil: not known.
+    public let goodUntil: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, expired
+        case heldAtOnceUntil = "held_at_once_until"
+        case goodUntil = "good_until"
+    }
+}
+
 /// `GET /api/gigs/:gigId/book-again`.
 public struct BookAgainPage: Decodable, Sendable, Hashable {
     public struct Refusal: Decodable, Sendable, Hashable {
@@ -64,11 +97,14 @@ public struct BookAgainPage: Decodable, Sendable, Hashable {
         public let category: String?
         public let includes: [VisitIncluded]?
         public let minutes: Int?
+        public let price: Double?
     }
 
+    /// Whether a visit can have a price yet, and what holds for its money.
     public struct Paid: Decodable, Sendable, Hashable {
         public let allowed: Bool
         public let line: String?
+        public let cards: [VisitCard]?
     }
 
     public struct Rules: Decodable, Sendable, Hashable {
@@ -95,11 +131,13 @@ public struct BookAgainPage: Decodable, Sendable, Hashable {
     /// What was told about the earlier visit alone, and isn't taken along.
     public let leftOut: [VisitIncluded]
     public let timeZone: String?
+    /// Of the price that was asked about.
+    public let sums: VisitSums?
     public let paid: Paid
     public let rules: Rules
 
     private enum CodingKeys: String, CodingKey {
-        case refusal, helper, source, paid, rules
+        case refusal, helper, source, sums, paid, rules
         case canAsk = "can_ask"
         case requestId = "request_id"
         case startFrom = "start_from"
@@ -127,10 +165,17 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
         public let note: String?
     }
 
-    /// Both said yes, and nothing is held. The helper reads nothing in it.
+    /// Why nothing was held. The helper reads nothing in it.
     public struct Unpaid: Decodable, Sendable, Hashable {
-        /// Why, shown as it is.
+        /// Shown as it is.
         public let line: String?
+        /// The same card can't do it, however often it is asked.
+        public let anotherCard: Bool?
+
+        private enum CodingKeys: String, CodingKey {
+            case line
+            case anotherCard = "another_card"
+        }
     }
 
     /// A booked visit whose money isn't held yet, or any more.
@@ -165,11 +210,17 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
     /// `free`, `busy` or `unclear`, for the helper alone.
     public let yourTime: String?
     public let canAskAgain: Bool
+    /// Of the price on the table, for both, until somebody is booked.
+    public let sums: VisitSums?
+    /// The card it is held on, for the poster alone.
+    public let card: VisitCard?
     public let unpaid: Unpaid?
     public let notHeld: NotHeld?
 
     private enum CodingKeys: String, CodingKey {
         case id, version, role, state, can, title, description, category, includes, asked, change, note, answer, agreed, other, source
+        case sums, card, unpaid
+        case notHeld = "not_held"
         case endedBy = "ended_by"
         case timeZone = "time_zone"
         case answerBy = "answer_by"
@@ -177,8 +228,6 @@ public struct VisitRequest: Decodable, Sendable, Hashable, Identifiable {
         case taskId = "task_id"
         case yourTime = "your_time"
         case canAskAgain = "can_ask_again"
-        case unpaid
-        case notHeld = "not_held"
     }
 
     public var isHelpers: Bool {
@@ -205,21 +254,31 @@ public struct VisitAskBody: Encodable, Sendable, Hashable {
     public let title: String
     public let description: String?
     public let note: String?
+    /// What a price is held on. A free visit has none.
+    public let cardId: String?
 
     private enum CodingKeys: String, CodingKey {
         case start, minutes, price, title, description, note
         case requestId = "request_id"
+        case cardId = "card_id"
     }
 }
 
 public struct VisitAnswerBody: Encodable, Sendable, Hashable {
     /// As it was read.
     public let version: Int
-    /// `yes`, `no`, `suggest` or `take_back`.
+    /// `yes`, `no`, `suggest`, `take_back` or `pay`.
     public let answer: String
     public var reason: String?
     public var note: String?
     public var start: String?
     public var minutes: Int?
     public var price: Double?
+    /// The poster's, with a yes to a price and with `pay`.
+    public var cardId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case version, answer, reason, note, start, minutes, price
+        case cardId = "card_id"
+    }
 }

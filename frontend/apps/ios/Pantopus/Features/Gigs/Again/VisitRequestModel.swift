@@ -18,7 +18,7 @@ final class VisitRequestModel {
     }
 
     enum Answer: String {
-        case yes, no, suggest
+        case yes, no, suggest, pay
         case takeBack = "take_back"
     }
 
@@ -28,6 +28,10 @@ final class VisitRequestModel {
     private(set) var busy: Answer?
     /// Why the last answer didn't go.
     private(set) var refusal: String?
+    /// It didn't go because of the card: another one is chosen next.
+    private(set) var wantsCard = false
+    /// Another card than the one the poster chose when they asked.
+    private(set) var chosen: VisitCard?
     /// The last read failed: what stands here may have changed.
     private(set) var isStale = false
     @ObservationIgnored private var reads = 0
@@ -47,6 +51,16 @@ final class VisitRequestModel {
         request?.isKnown == true && request?.can.contains(answer.rawValue) == true
     }
 
+    /// What the money is held on with the next yes.
+    var card: VisitCard? {
+        chosen ?? request?.card
+    }
+
+    func choose(_ card: VisitCard) {
+        chosen = card
+        forgetRefusal()
+    }
+
     func read() async {
         reads += 1
         let mine = reads
@@ -57,7 +71,7 @@ final class VisitRequestModel {
             // An answer that was sent meanwhile knows more.
             guard mine == reads else { return }
             // It went on meanwhile: why an answer didn't go is no longer so.
-            if reply.request.version != request?.version || reply.request.state != request?.state { refusal = nil }
+            if reply.request.version != request?.version || reply.request.state != request?.state { forgetRefusal() }
             show(reply.request)
         } catch {
             guard isCurrent else { return retire() }
@@ -73,11 +87,13 @@ final class VisitRequestModel {
         }
     }
 
-    /// True once the server has it.
-    func send(_ answer: Answer, reason: String? = nil, note: String? = nil, change: VisitTerms? = nil) async -> Bool {
+    /// True once the server has it. `card`: the one the poster's yes to a price is for.
+    func send(
+        _ answer: Answer, reason: String? = nil, note: String? = nil, change: VisitTerms? = nil, card: String? = nil
+    ) async -> Bool {
         guard busy == nil, isCurrent, let request, can(answer) else { return false }
         busy = answer
-        refusal = nil
+        forgetRefusal()
         reads += 1
         defer { busy = nil }
         let words = note?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,7 +104,8 @@ final class VisitRequestModel {
             note: words?.isEmpty == false ? words : nil,
             start: change?.start,
             minutes: change?.minutes,
-            price: change?.price
+            price: change?.price,
+            cardId: card
         )
         do {
             let endpoint = VisitRequestEndpoints.answer(id: id, body: body)
@@ -97,6 +114,7 @@ final class VisitRequestModel {
                 retire()
                 return false
             }
+            chosen = nil
             show(reply.request)
             return true
         } catch {
@@ -105,6 +123,7 @@ final class VisitRequestModel {
                 return false
             }
             refusal = VisitWords.refusal(error)
+            wantsCard = !request.isHelpers && VisitMoneyWords.isAboutCard(DealWords.code(of: error))
             if let newest = Self.newest(error) {
                 show(newest)
             } else if case APIError.notFound = error {
@@ -117,6 +136,7 @@ final class VisitRequestModel {
 
     func forgetRefusal() {
         refusal = nil
+        wantsCard = false
     }
 
     /// Its time runs out while the page is open: what that came to is read then.
