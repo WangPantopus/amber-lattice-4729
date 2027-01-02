@@ -2,8 +2,9 @@
 //  BookingNewTime.swift
 //  Pantopus
 //
-//  A business's new time for a booking, and the customer's answer (contract 14, section 9): in My bookings and in Needs
-//  you. A yes goes through only for the time that was on the screen; doing nothing keeps the booking as it is.
+//  A business's new time for a booking, and the customer's answer (contract 14, section 9): in My bookings, in Needs
+//  you and on the page behind a booking's link. A yes goes through only for the time that was on the screen; doing
+//  nothing keeps the booking as it is.
 //
 
 import SwiftUI
@@ -27,6 +28,8 @@ struct BookingNewTimeAnswer {
     struct Outcome {
         let isDone: Bool
         let words: String
+        /// Only the answer was lost: it may have gone through.
+        var isUnsure = false
     }
 
     let bookingId: String
@@ -41,18 +44,31 @@ struct BookingNewTimeAnswer {
                 ServiceBookingEndpoints.answerNewTime(bookingId: bookingId, body: BookingNewTimeBody(startAt: startAt, accept: accept)),
                 api: api
             )
+            return outcome(after: nil)
+        } catch {
+            return outcome(after: error)
+        }
+    }
+
+    /// What to say once it was sent; `problem`: how that failed, if it did.
+    func outcome(after problem: (any Error)?) -> Outcome {
+        guard let problem else {
             guard accept else { return Outcome(isDone: true, words: "Your booking stays as it was.") }
             return Outcome(isDone: true, words: line.map { "Changed to \($0)." } ?? "Your booking has its new time.")
-        } catch let failure as StorefrontFailure where failure.refusal != nil {
-            return Outcome(isDone: false, words: failure.message(or: "That didn\u{2019}t go through."))
-        } catch {
-            // No answer isn't a no: the list, read again, says how it stands.
-            return Outcome(isDone: false, words: "We couldn\u{2019}t tell if that went through. This is how it stands now.")
         }
+        if let failure = problem as? StorefrontFailure, failure.refusal != nil {
+            return Outcome(isDone: false, words: failure.message(or: "That didn\u{2019}t go through."))
+        }
+        // No answer isn't a no: the booking, read again, says how it stands.
+        return Outcome(
+            isDone: false,
+            words: "We couldn\u{2019}t tell if that went through. This is how it stands now.",
+            isUnsure: true
+        )
     }
 }
 
-/// The suggestion in My bookings, above the bookings themselves.
+/// The suggestion: in My bookings above the bookings themselves, and on top of a booking's own page.
 struct BookingNewTimeCard: View {
     let bookingId: String
     let time: BookingNewTimeDTO

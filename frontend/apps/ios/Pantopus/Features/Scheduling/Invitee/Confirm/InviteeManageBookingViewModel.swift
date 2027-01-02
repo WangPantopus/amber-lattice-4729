@@ -51,6 +51,8 @@ final class InviteeManageBookingViewModel {
     var quoteJobRefusal: QuoteJobRefusal?
     /// The card went through and the server hasn't heard yet: Pay is "Check again", which only asks.
     var checksAgain = false
+    /// A time the business suggested (`InviteeManageBookingViewModel+NewTime.swift`).
+    let newTime = LinkNewTime()
 
     // Local sheets
     var showCancelSheet = false
@@ -58,6 +60,8 @@ final class InviteeManageBookingViewModel {
 
     private var didLoad = false
     private var readAt = Date()
+    /// The newest read or answer wins: a read that was on its way when a new time was answered would bring the old one back.
+    private var newest = 0
 
     init(
         token: String,
@@ -201,31 +205,6 @@ final class InviteeManageBookingViewModel {
         return reason?.isEmpty == false ? reason : nil
     }
 
-    /// Until when cancelling gives back all that was paid, at a business: the start time is all that limits a change. For
-    /// anyone else, until when it can be changed.
-    var policySentence: String? {
-        if isBusiness { return BookingRefund.deadline(response, tz: bookingTz) }
-        guard let window = eventType?.cancellationWindowMin, window > 0 else { return nil }
-        return "You can reschedule or cancel up to \(max(1, window / 60)) hours before the start time."
-    }
-
-    /// Where neither change can be made here.
-    var windowClosedNote: String {
-        if let name = page?.businessName { return "Message \(name) to reschedule or cancel." }
-        return "Too late to change online — contact your host to reschedule or cancel."
-    }
-
-    /// Window-closed-specific policy copy (design Frame 4): leads with the cutoff
-    /// then reassures that the host can still help directly.
-    var windowClosedPolicySentence: String? {
-        guard !isBusiness else { return nil }
-        let host = hostFirstName.isEmpty ? "Your host" : hostFirstName
-        if let window = eventType?.cancellationWindowMin, window > 0 {
-            return "Changes close \(max(1, window / 60)) hours before the start time. \(host) can still help directly."
-        }
-        return "Changes are closed online. \(host) can still help directly."
-    }
-
     var hostFirstName: String {
         DiscoveryTheme.firstName(from: page?.title)
     }
@@ -289,35 +268,48 @@ final class InviteeManageBookingViewModel {
         await fetch()
     }
 
-    /// Reads it again, keeping what is on screen meanwhile.
-    func reread() async {
+    /// Reads it again, keeping what is on screen meanwhile; false: it couldn't be read.
+    @discardableResult
+    func reread() async -> Bool {
         await fetch(quietly: true)
     }
 
+    /// The booking as the answer to a suggested time says it stands, also when the page can't be read again.
+    func show(_ now: LinkNewTimeResponse.Booking) {
+        newest += 1
+        response?.booking.take(now)
+    }
+
     /// `quietly` keeps what is on screen while it reads, and when it can't.
-    private func fetch(quietly: Bool = false) async {
+    @discardableResult
+    private func fetch(quietly: Bool = false) async -> Bool {
+        newest += 1
+        let mine = newest
         let session = AuthManager.shared.requestSessionGeneration
         if !quietly { state = .loading }
         do {
             let response: ManageBookingResponse = try await client.request(
                 SchedulingPublicEndpoints.manage(token: token, signedIn: BookingPlace.isSignedIn)
             )
-            guard session == AuthManager.shared.requestSessionGeneration else { return }
+            guard session == AuthManager.shared.requestSessionGeneration else { return false }
+            guard mine == newest || state != .loaded else { return true }
             paymentSession = session
             self.response = response
             readAt = Date()
             forgetPayingIfPaid()
             state = .loaded
+            return true
         } catch let error as SchedulingError {
-            guard !quietly else { return }
+            guard !quietly else { return false }
             switch error {
             case .notFound: state = .expired
             default: state = .error(message: error.userMessage ?? "We couldn't load your booking.")
             }
         } catch {
-            guard !quietly else { return }
+            guard !quietly else { return false }
             state = .error(message: "We couldn't load your booking.")
         }
+        return false
     }
 
     // MARK: - Actions

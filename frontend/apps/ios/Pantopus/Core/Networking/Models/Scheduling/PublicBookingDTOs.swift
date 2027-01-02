@@ -253,9 +253,9 @@ public struct PublicBookingCreateRequest: Encodable, Sendable {
 /// The booking shape returned by the public create / manage endpoints.
 public struct PublicBookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
-    public let status: String
-    public let startAt: String?
-    public let endAt: String?
+    public private(set) var status: String
+    public private(set) var startAt: String?
+    public private(set) var endAt: String?
     public let inviteeName: String?
     public let inviteeTimezone: String?
     public let locationMode: String?
@@ -264,6 +264,8 @@ public struct PublicBookingDTO: Decodable, Sendable, Hashable, Identifiable {
     public let previousStartAt: String?
     public let cancelReason: String?
     public let policySnapshot: JSONValue?
+    /// Another time the business suggested, to answer on the link's page; nil: none, or it is switched off.
+    public private(set) var newTime: BookingNewTimeDTO?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -278,6 +280,15 @@ public struct PublicBookingDTO: Decodable, Sendable, Hashable, Identifiable {
         case previousStartAt = "previous_start_at"
         case cancelReason = "cancel_reason"
         case policySnapshot = "policy_snapshot"
+        case newTime = "new_time"
+    }
+
+    /// As the answer to a suggested time says it stands now.
+    mutating func take(_ now: LinkNewTimeResponse.Booking) {
+        status = now.status
+        startAt = now.startAt ?? startAt
+        endAt = now.endAt ?? endAt
+        newTime = now.newTime
     }
 }
 
@@ -334,7 +345,7 @@ public struct ManagePayment: Decodable, Sendable, Hashable {
 /// `GET /api/public/booking/:token` → booking + actions + payment + eventType +
 /// page. The manage surface (D4).
 public struct ManageBookingResponse: Decodable, Sendable, Hashable {
-    public let booking: PublicBookingDTO
+    public internal(set) var booking: PublicBookingDTO
     public let actions: ManageActions?
     public let payment: ManagePayment?
     public let eventType: PublicEventTypeView?
@@ -367,8 +378,7 @@ public struct ManageBookingResponse: Decodable, Sendable, Hashable {
     }
 }
 
-/// Envelope for the public reschedule / cancel / accept / decline mutations →
-/// `{ booking }`.
+/// Envelope for the public reschedule / cancel mutations → `{ booking }`.
 public struct PublicBookingResponse: Decodable, Sendable, Hashable {
     public let booking: PublicBookingDTO
 }

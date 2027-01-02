@@ -72,12 +72,21 @@ struct InviteeManageBookingView: View {
             // Where the screen holds two phone-wide columns: the booking and its money on the left, what they can do
             // on the right; elsewhere one column in this order.
             WideColumns {
+                if viewModel.showsNewTime {
+                    LinkNewTimeSection(viewModel: viewModel)
+                        .schedulingSection(.leading, order: -1, spacing: Spacing.s3, isFirst: true)
+                }
                 if let banner = viewModel.inlineBanner {
                     ConfirmBanner(tone: .error, icon: .alertTriangle, title: "Couldn't cancel", message: banner)
-                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                        .schedulingSection(.leading, order: 0, spacing: Spacing.s3, isFirst: !viewModel.showsNewTime)
                 }
                 SchedulingStatusPill(status: viewModel.pillStatus)
-                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3, isFirst: viewModel.inlineBanner == nil)
+                    .schedulingSection(
+                        .leading,
+                        order: 1,
+                        spacing: Spacing.s3,
+                        isFirst: viewModel.inlineBanner == nil && !viewModel.showsNewTime
+                    )
                 BookingSummaryCard(
                     summary: viewModel.summary,
                     dimmed: viewModel.lifecycle == .cancelled || viewModel.lifecycle == .past,
