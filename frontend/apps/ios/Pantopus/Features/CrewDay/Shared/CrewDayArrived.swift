@@ -178,25 +178,56 @@ struct CrewDayPress {
     /// The words, or the minutes and the date: anything else is another press.
     let said: String
     var at = Date()
-    /// What the page said of each home that waited then.
-    var waiting: [String: CrewDayHomeDTO.State] = [:]
+    /// What the page said then of the time of each home that waited.
+    var waiting: [String: CrewDayToldTime] = [:]
 
     /// After a while without an answer the same words, or minutes, are meant anew. The homes' times stand on the page by then.
     func isOver(_ key: String) -> Bool {
         Date().timeIntervalSince(at) > (key == "late" ? 15 : 30) * 60
     }
 
-    /// Every home that waited then reads something else now, or waits no more: they were all told.
+    /// Every home that waited then reads another time now, or waits no more, and one at least still waits: they were all told.
     func isSeen(on day: CrewDayDetailDTO) -> Bool {
         guard !waiting.isEmpty else { return false }
         let now = Self.waiting(on: day, at: said.split(separator: " ").last.map(String.init))
-        return waiting.contains { now[$0.key] != nil } && waiting.allSatisfy { now[$0.key] != $0.value }
+        return waiting.contains { now[$0.key] != nil } && waiting.allSatisfy { now[$0.key]?.isLater(than: $0.value) ?? true }
     }
 
-    static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayHomeDTO.State] {
+    static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayToldTime] {
         let stops = day?.routes.first { $0.date == date }?.stops ?? []
         let open = stops.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
-        return open.reduce(into: [:]) { $0[$1.id] = $1.state }
+        return open.reduce(into: [:]) { $0[$1.id] = CrewDayToldTime($1) }
+    }
+}
+
+/// What a home's line says of when the crew comes, as far as "Running late" changes it. Not its whole state: that its gate is
+/// ready, that it wrote, or that its card needs something says nothing of a delay.
+struct CrewDayToldTime: Hashable {
+    private let hours: String
+    /// "Told 10:15 to 10:45 AM", once the crew is on its way there.
+    private let arrival: String?
+    /// The crew's last question about another time that day, and whether the home can still answer it.
+    private let question: String?
+    private let isAsked: Bool
+    private let isOutOfReach: Bool
+
+    init(_ home: CrewDayHomeDTO) {
+        let asked = home.asks.first { $0.kind == "date" && $0.by == "crew" }
+        hours = home.visitText
+        arrival = home.status == "on_the_way" ? home.state.line.flatMap { $0.hasPrefix("Told ") ? $0 : nil } : nil
+        question = asked?.id
+        isAsked = asked?.state == "offered"
+        isOutOfReach = home.state.label == "Can't be reached today"
+    }
+
+    /// Where a question was open before, other hours may be the home's own yes to it, and no word of a new delay.
+    func isLater(than before: CrewDayToldTime) -> Bool {
+        if let question, question != before.question { return true }
+        if isOutOfReach, !before.isOutOfReach { return true }
+        guard !before.isAsked else { return false }
+        if hours != before.hours { return true }
+        guard let arrival, let was = before.arrival else { return false }
+        return arrival != was
     }
 }
 

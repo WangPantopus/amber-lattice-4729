@@ -182,6 +182,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
     /// What the household pays after refunds: the most a lower price can be.
     @KeptPart var paysNowCents: Int?
     @KeptList var extras: [CrewDayTakenExtraDTO]
+    @KeptList var asks: [CrewDayAskDTO]
     @KeptPart var onDay: CrewDayOnDayDTO?
     /// Nobody could get in, and the crew went on. Last on the route, until there is a way in.
     @Kept var skipped: Bool
@@ -222,6 +223,7 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, label, status, state, actions, details, note, scope, unread, address, problem, extra, stop, extras, fee, minutes, skipped
+        case asks
         case newDates = "proposal"
         case aboutText = "about_text"
         case movedText = "moved_text"
@@ -280,14 +282,17 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
     @KeptPart var netCents: Int?
     @Kept var included: [String]
     @Kept var canMessage: Bool
-    @KeptList var asks: [CrewDayAskDTO]
 
     var id: String {
         home.id
     }
 
+    var asks: [CrewDayAskDTO] {
+        home.asks
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case day, thread, photos, summary, included, asks
+        case day, thread, photos, summary, included
         case requestPhotos = "request_photos"
         case problemPhotos = "problem_photos"
         case photoOut = "photo_out"
@@ -308,7 +313,6 @@ struct CrewDayHomePageDTO: Decodable, Hashable, Identifiable {
         _netCents = try container.decode(KeptPart<Int>.self, forKey: .netCents)
         _included = try container.decode(Kept<[String]>.self, forKey: .included)
         _canMessage = try container.decode(Kept<Bool>.self, forKey: .canMessage)
-        _asks = try container.decode(KeptList<CrewDayAskDTO>.self, forKey: .asks)
     }
 }
 
