@@ -220,7 +220,9 @@ extension ChatConversationView {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                     // Launch cuts #3 / #4: it names only what can still be drafted.
-                    Text("I can draft \(Self.aiDraftables), and use your saved places to help.")
+                    Text(viewModel.aiBusinessId != nil
+                        ? viewModel.aiTopic?.intro?.line ?? ""
+                        : "I can draft \(Self.aiDraftables), and use your saved places to help.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)

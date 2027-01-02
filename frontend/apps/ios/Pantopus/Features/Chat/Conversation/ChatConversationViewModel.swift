@@ -106,19 +106,35 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// What the person was looking at when they tapped Ask, for a thread
     /// opened from a screen.
     public let context: AIChatContext?
+    /// The business this is asked inside (Business Mode); nil for the person's own conversation.
+    public let businessId: String?
+
+    /// Inside a business: its one-tap cards and what became of them. Nothing of the person's own is offered there.
+    private static let businessCards = ["action", "state"]
+
+    static func cards(identityChecked: Bool = false, businessId: String?) -> [String] {
+        businessId == nil ? cardsForRequest(identityChecked: identityChecked) : businessCards
+    }
 
     public init(
         message: String,
         conversationId: String? = nil,
         images: [String]? = nil,
         context: AIChatContext? = nil,
-        identityChecked: Bool = false
+        identityChecked: Bool = false,
+        businessId: String? = nil
     ) {
         self.message = message
         self.conversationId = conversationId
         self.images = images
-        cards = Self.cardsForRequest(identityChecked: identityChecked)
-        self.context = context
+        cards = Self.cards(identityChecked: identityChecked, businessId: businessId)
+        self.context = businessId == nil ? context : nil
+        self.businessId = businessId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case message, conversationId, images, cards, context
+        case businessId = "business_id"
     }
 }
 
@@ -132,6 +148,8 @@ public enum AIChatStreamEvent: Sendable, Equatable {
     case link(ChatAILink)
     case done
     case error(String)
+    /// The person's place in the business changed, or the conversation is another place's: it doesn't go on.
+    case closed(String)
 }
 
 protocol AIChatStreaming: Sendable {
@@ -294,7 +312,9 @@ final class AIChatStreamClient: AIChatStreaming, @unchecked Sendable {
             continuation.yield(.done)
         case "error":
             // AI_BUDGET and AI_DISABLED, like every error, show their message as sent.
-            continuation.yield(.error((object["message"] as? String) ?? (object["error"] as? String) ?? "AI error."))
+            let message = (object["message"] as? String) ?? (object["error"] as? String) ?? "AI error."
+            let code = object["code"] as? String
+            continuation.yield(code == "BUSINESS_CLOSED" || code == "OTHER_WORKSPACE" ? .closed(message) : .error(message))
         default:
             break
         }
@@ -1121,8 +1141,24 @@ public final class ChatConversationViewModel {
         // screen alike (as on Android). A thread opened at a nudge
         // continues the nudge's conversation.
         if case .ai = mode, nudge == nil {
-            aiConversationId = aiConversationStore.conversationId(forUserId: currentUserId)
+            aiConversationId = aiConversationStore.conversationId(
+                forUserId: Self.aiThreadOwner(userId: currentUserId, businessId: topic?.businessId)
+            )
         }
+    }
+
+    /// Whose conversation this phone goes on with: the person's own, or theirs inside one business. Each is apart.
+    private static func aiThreadOwner(userId: String, businessId: String?) -> String {
+        businessId.map { "\(userId)|business|\($0)" } ?? userId
+    }
+
+    private var aiThreadOwner: String {
+        Self.aiThreadOwner(userId: currentUserId, businessId: aiBusinessId)
+    }
+
+    /// The business this thread is asked inside, or nil for the person's own assistant.
+    var aiBusinessId: String? {
+        aiTopic?.businessId
     }
 
     /// Preview/snapshot seam — seeds a fixed render state with no network
@@ -1268,7 +1304,8 @@ public final class ChatConversationViewModel {
         switch mode {
         case let .person(id): "person|\(id)|\(asBusinessUserId ?? "")"
         case let .room(id): "room|\(id)|\(asBusinessUserId ?? "")"
-        case .ai: "ai"
+        // What is being written for one business is never in the box of another, or of the person's own assistant.
+        case .ai: aiBusinessId.map { "ai|business|\($0)" } ?? "ai"
         }
     }
 
@@ -1395,17 +1432,17 @@ public final class ChatConversationViewModel {
             await loadAIHistory(conversationId: aiConversationId)
             return
         }
-        guard !aiConversationStore.didStartFresh(forUserId: currentUserId) else { return }
+        guard !aiConversationStore.didStartFresh(forUserId: aiThreadOwner) else { return }
         do {
-            let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations())
+            let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations(businessId: aiBusinessId))
             // A message sent meanwhile already has its conversation.
             guard let latest = response.conversations.first, aiConversationId == nil else { return }
             aiConversationId = latest.id
-            aiConversationStore.setConversationId(latest.id, forUserId: currentUserId)
+            aiConversationStore.setConversationId(latest.id, forUserId: aiThreadOwner)
             await loadAIHistory(conversationId: latest.id)
         } catch {
-            // Non-fatal — the thread simply starts a fresh conversation.
-            logger.warning("AI conversation restore failed: \(error)")
+            // Non-fatal — the thread simply starts a fresh conversation. Someone off the business's team is told so.
+            if !closeBusinessThread(after: error) { logger.warning("AI conversation restore failed: \(error)") }
         }
     }
 
@@ -1453,7 +1490,7 @@ public final class ChatConversationViewModel {
     /// The person's newest assistant conversation (`GET /api/ai/conversations`
     /// lists them newest-updated first), nil when there is none.
     private func newestAIConversationId() async throws -> String? {
-        let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations())
+        let response: AIConversationsResponse = try await api.request(AIEndpoints.conversations(businessId: aiBusinessId))
         return response.conversations.first?.id
     }
 
@@ -1461,7 +1498,7 @@ public final class ChatConversationViewModel {
     @discardableResult
     private func continueAIConversation(_ conversationId: String) async -> AIHistoryLoad {
         aiConversationId = conversationId
-        aiConversationStore.setConversationId(conversationId, forUserId: currentUserId)
+        aiConversationStore.setConversationId(conversationId, forUserId: aiThreadOwner)
         return await loadAIHistory(conversationId: conversationId)
     }
 
@@ -1479,9 +1516,9 @@ public final class ChatConversationViewModel {
     private func loadAIHistory(conversationId: String) async -> AIHistoryLoad {
         guard messages.isEmpty else { return .read }
         do {
-            let cards = AIChatStreamRequest.cardsForRequest(identityChecked: AppLockManager.shared.passesSensitiveCheckNow)
+            let cards = AIChatStreamRequest.cards(identityChecked: AppLockManager.shared.passesSensitiveCheckNow, businessId: aiBusinessId)
             let history: AIConversationMessagesResponse = try await api.request(
-                AIEndpoints.conversationMessages(id: conversationId, cards: cards)
+                AIEndpoints.conversationMessages(id: conversationId, cards: cards, businessId: aiBusinessId)
             )
             // A message sent (or "New chat") while this loaded wins.
             guard messages.isEmpty, aiConversationId == conversationId else { return .read }
@@ -1562,8 +1599,27 @@ public final class ChatConversationViewModel {
             return .missing
         } catch {
             logger.warning("AI conversation history unavailable: \(error)")
-            return .failed
+            return closeBusinessThread(after: error) ? .read : .failed
         }
+    }
+
+    /// The server refused this business thread: off the team, or a right was lost since it began. Its words stand alone,
+    /// and the next question starts a new conversation (which the server checks again).
+    private func closeBusinessThread(after error: any Error) -> Bool {
+        guard aiBusinessId != nil, messages.isEmpty, case let APIError.forbidden(message) = error else { return false }
+        closeBusinessThread(message ?? "You can\u{2019}t ask about this business any more.")
+        return true
+    }
+
+    private func closeBusinessThread(_ words: String, givingBack text: String = "") {
+        aiStatus = nil
+        if composerText.isEmpty, !text.isEmpty { setComposerTextSilently(text) }
+        aiConversationId = nil
+        aiConversationStore.startFresh(forUserId: aiThreadOwner)
+        aiDraftsByMessageId = [:]
+        aiLinksByMessageId = [:]
+        messages = [localMessage(id: "ai_closed_\(UUID().uuidString)", text: words, userId: "ai", type: "ai_reply")]
+        rebuild()
     }
 
     /// A restored message of the person's: their words, or a line for the
@@ -2308,8 +2364,8 @@ public final class ChatConversationViewModel {
 
     /// Nothing asked yet, in any thread: a question that waits for another thread's joins the conversation that one starts.
     private var isFirstQuestionEver: Bool {
-        aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
-            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
+        aiConversationId == nil && aiConversationStore.conversationId(forUserId: aiThreadOwner) == nil
+            && !aiConversationStore.didStartFresh(forUserId: aiThreadOwner)
     }
 
     /// Nothing is uploaded or sent before the person knows who runs Pantopus AI; "Not now" leaves the words in the box.
@@ -2374,7 +2430,7 @@ public final class ChatConversationViewModel {
                         // A reply cancelled by "New chat" must not bring its conversation back.
                         guard !Task.isCancelled else { break }
                         aiConversationId = id
-                        aiConversationStore.setConversationId(id, forUserId: currentUserId)
+                        aiConversationStore.setConversationId(id, forUserId: aiThreadOwner)
                     case let .status(message):
                         aiStatus = message
                     case let .textDelta(delta):
@@ -2392,9 +2448,11 @@ public final class ChatConversationViewModel {
                         rebuild()
                     case let .error(message):
                         ended = true
-                        aiStatus = nil
-                        if !Task.isCancelled { giveBackIfUnanswered(assistantId: assistantId, text: text, files: files) }
-                        replaceLocalMessage(id: assistantId, text: message, type: "ai_reply", userId: "ai")
+                        showAIFailure(message, assistantId: assistantId, text: text, files: files)
+                    case let .closed(message):
+                        ended = true
+                        // A reply stopped by "New chat" leaves the new one alone.
+                        if !Task.isCancelled { closeBusinessThread(message, givingBack: text) }
                     case .done:
                         ended = true
                         aiStatus = nil
@@ -2403,8 +2461,7 @@ public final class ChatConversationViewModel {
                 if !ended { throw URLError(.networkConnectionLost) }
             } catch {
                 if !Task.isCancelled {
-                    self?.giveBackIfUnanswered(assistantId: assistantId, text: text, files: files)
-                    self?.replaceLocalMessage(id: assistantId, text: Self.lostConnection, type: "ai_reply", userId: "ai")
+                    self?.showAIFailure(Self.lostConnection, assistantId: assistantId, text: text, files: files)
                 }
             }
             if Task.isCancelled {
@@ -2427,7 +2484,7 @@ public final class ChatConversationViewModel {
         isFirstEver: Bool
     ) -> AIChatStreamRequest {
         if isFirstEver, aiConversationId == nil {
-            aiConversationId = aiConversationStore.conversationId(forUserId: currentUserId)
+            aiConversationId = aiConversationStore.conversationId(forUserId: aiThreadOwner)
         }
         return AIChatStreamRequest(
             message: message,
@@ -2436,7 +2493,8 @@ public final class ChatConversationViewModel {
             images: references.isEmpty ? nil : references,
             context: context,
             // Mail and the Wallet are read for the assistant only while their own screens would open.
-            identityChecked: AppLockManager.shared.passesSensitiveCheckNow
+            identityChecked: AppLockManager.shared.passesSensitiveCheckNow,
+            businessId: aiBusinessId
         )
     }
 
@@ -2498,7 +2556,7 @@ public final class ChatConversationViewModel {
         guard case .ai = mode else { return }
         aiStreamTask?.cancel()
         aiConversationId = nil
-        aiConversationStore.startFresh(forUserId: currentUserId)
+        aiConversationStore.startFresh(forUserId: aiThreadOwner)
         aiSentPhotos = [:]
         aiSentFiles = [:]
         try? FileManager.default.removeItem(at: aiPhotoFolder)
@@ -2520,6 +2578,13 @@ public final class ChatConversationViewModel {
         if composerText.isEmpty { setComposerTextSilently(text) }
         let picked = queuedAttachments.filter { queued in !files.contains { $0.id == queued.id } }
         queuedAttachments = Array((files + picked).prefix(5))
+    }
+
+    /// Why a reply failed, in its bubble, with what was asked back in the composer. A stopped one gives nothing back.
+    private func showAIFailure(_ message: String, assistantId: String, text: String, files: [ChatQueuedAttachment]) {
+        aiStatus = nil
+        if !Task.isCancelled { giveBackIfUnanswered(assistantId: assistantId, text: text, files: files) }
+        replaceLocalMessage(id: assistantId, text: message, type: "ai_reply", userId: "ai")
     }
 
     private static let lostConnection = "I lost the connection. Please try again."
@@ -2558,7 +2623,9 @@ public final class ChatConversationViewModel {
         do {
             // Read oldest first across every page; the displayed thread is deleted only when it is alone.
             for _ in 0..<20 {
-                let listed: AIConversationsResponse = try await api.request(AIEndpoints.conversations(oldestFirst: true))
+                let listed: AIConversationsResponse = try await api.request(
+                    AIEndpoints.conversations(oldestFirst: true, businessId: aiBusinessId)
+                )
                 let onlyActive = listed.conversations.count == 1 && listed.conversations.first?.id == activeId
                 let ids = listed.conversations.map(\.id).filter { !deleted.contains($0) && ($0 != activeId || onlyActive) }
                 cleared = listed.conversations.isEmpty
@@ -2596,7 +2663,11 @@ public final class ChatConversationViewModel {
         let history: AIConversationMessagesResponse
         do {
             history = try await api.request(
-                AIEndpoints.conversationMessages(id: conversationId, cards: AIChatStreamRequest.supportedCards)
+                AIEndpoints.conversationMessages(
+                    id: conversationId,
+                    cards: AIChatStreamRequest.cards(businessId: aiBusinessId),
+                    businessId: aiBusinessId
+                )
             )
         } catch APIError.notFound {
             return []

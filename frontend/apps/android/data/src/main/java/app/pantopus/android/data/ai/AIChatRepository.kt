@@ -111,6 +111,12 @@ private const val IDENTITY_CARD = "identity"
 /** A turn may take 45 seconds and eight tool rounds (contract section 8); a quiet stretch must not end it. */
 private const val STREAM_READ_TIMEOUT_SECONDS = 60L
 
+/** Inside a business: its one-tap cards and what became of them. Nothing of the person's own is offered there. */
+private val BUSINESS_CARDS = listOf("action", "state")
+
+/** Errors after which a conversation doesn't go on: the person's place in the business changed, or it is another place's. */
+private val CLOSED_CODES = setOf("BUSINESS_CLOSED", "OTHER_WORKSPACE")
+
 /** What the stream says for the assistant's daily budget and its off switch when the server sends no message. */
 private val AI_ERROR_TEXT =
     mapOf(
@@ -243,6 +249,9 @@ sealed interface AIChatStreamEvent {
 
     data class Error(val message: String) : AIChatStreamEvent
 
+    /** The conversation doesn't go on ([CLOSED_CODES]); [message] says why. */
+    data class Closed(val message: String) : AIChatStreamEvent
+
     data object Done : AIChatStreamEvent
 }
 
@@ -288,18 +297,26 @@ class AIChatRepository
          * first). Route `backend/routes/ai.js:358`. Used to restore the
          * latest conversation id across app relaunches.
          */
-        suspend fun conversations(oldestFirst: Boolean = false): NetworkResult<AIConversationsResponse> =
-            safeApiCall { api.conversations(if (oldestFirst) "oldest" else null) }
+        suspend fun conversations(
+            oldestFirst: Boolean = false,
+            businessId: String? = null,
+        ): NetworkResult<AIConversationsResponse> = safeApiCall { api.conversations(if (oldestFirst) "oldest" else null, businessId) }
+
+        /** Whether this server keeps what is asked inside a business apart; an older one would answer it as a personal question. */
+        suspend fun asksInBusiness(): Boolean = ((safeApiCall { api.health() } as? NetworkResult.Success)?.data?.businessAsk ?: 0) >= 1
 
         /**
          * One conversation's earlier turns, so a restored thread shows what
          * the assistant remembers. It sends the chat request's card list, so
          * history holds only the cards this app shows. Route `backend/routes/ai.js:459`.
          */
-        suspend fun conversationMessages(id: String): NetworkResult<AIConversationMessagesResponse> {
+        suspend fun conversationMessages(
+            id: String,
+            businessId: String? = null,
+        ): NetworkResult<AIConversationMessagesResponse> {
             val session = tokenStorage.sessionMarker() ?: return NetworkResult.Failure(NetworkError.Unauthorized)
-            val cards = cardsForRequest()
-            val result = safeApiCall { api.conversationMessages(id, cards.joinToString(",")) }
+            val cards = if (businessId == null) cardsForRequest() else BUSINESS_CARDS
+            val result = safeApiCall { api.conversationMessages(id, cards.joinToString(","), businessId) }
             if (session != tokenStorage.sessionMarker()) return NetworkResult.Failure(NetworkError.Unauthorized)
             if (result !is NetworkResult.Success || (IDENTITY_CARD in cards && appLock.passesSensitiveCheckNow())) return result
 
@@ -331,7 +348,8 @@ class AIChatRepository
 
         /**
          * One turn of the assistant over server-sent events. [context] says which screen the thread was
-         * opened from (contract section 6); it goes with every message while the thread keeps it.
+         * opened from (contract section 6); it goes with every message while the thread keeps it. Inside a business only the
+         * business goes: the server checks the person's role there for every message.
          */
         fun streamChat(
             message: String,
@@ -348,8 +366,9 @@ class AIChatRepository
                             if (images.isNotEmpty()) put("images", org.json.JSONArray(images))
                             // The cards this app shows beyond the original ones; the server offers
                             // the matching tools only to apps that list them.
-                            put("cards", org.json.JSONArray(cardsForRequest()))
-                            context?.let { put("context", it.toRequestJson()) }
+                            val businessId = context?.businessId
+                            put("cards", org.json.JSONArray(if (businessId == null) cardsForRequest() else BUSINESS_CARDS))
+                            if (businessId != null) put("business_id", businessId) else context?.let { put("context", it.toRequestJson()) }
                         }
                         .toString()
                         .toRequestBody("application/json".toMediaType())
@@ -421,7 +440,10 @@ class AIChatRepository
                 "text_delta" -> AIChatStreamEvent.TextDelta(json.optString("delta"))
                 "draft" -> parseDraft(json)?.let(AIChatStreamEvent::Draft)
                 "link" -> link(json.text("label"), json.text("url"))?.let(AIChatStreamEvent::Link)
-                "error" -> AIChatStreamEvent.Error(aiErrorMessage(json) ?: json.text("message") ?: json.text("error") ?: "AI error.")
+                "error" -> {
+                    val message = aiErrorMessage(json) ?: json.text("message") ?: json.text("error") ?: "AI error."
+                    if (json.text("code") in CLOSED_CODES) AIChatStreamEvent.Closed(message) else AIChatStreamEvent.Error(message)
+                }
                 "done" -> AIChatStreamEvent.Done
                 else -> null
             }

@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.ai.AIDraftListingVisionRequest
 import app.pantopus.android.data.api.models.ai.AIDraftPickupScheduleRequest
 import app.pantopus.android.data.api.models.ai.AIDraftPickupScheduleResponse
 import app.pantopus.android.data.api.models.ai.AIDraftPostRequest
+import app.pantopus.android.data.api.models.ai.AIHealthResponse
 import app.pantopus.android.data.api.models.ai.AIListingVisionResponse
 import app.pantopus.android.data.api.models.ai.AIMemoryEditBody
 import app.pantopus.android.data.api.models.ai.AIMemoryForgetAllResponse
@@ -60,13 +61,18 @@ interface AIApi {
     @DELETE("api/ai/notice")
     suspend fun takeBackNotice(): AINoticeResponse
 
+    /** What this server can do for the assistant. */
+    @GET("api/ai/health")
+    suspend fun health(): AIHealthResponse
+
     /**
-     * List the user's AI conversations, newest-updated first.
-     * Route `backend/routes/ai.js:358`.
+     * List the user's AI conversations, newest-updated first. With [businessId], only the ones they had inside that
+     * business; those are never in their own list. Route `backend/routes/ai.js:358`.
      */
     @GET("api/ai/conversations")
     suspend fun conversations(
         @Query("order") order: String? = null,
+        @Query("business_id") businessId: String? = null,
     ): AIConversationsResponse
 
     /**
@@ -79,6 +85,7 @@ interface AIApi {
     suspend fun conversationMessages(
         @Path("id") id: String,
         @Query("cards") cards: String,
+        @Query("business_id") businessId: String? = null,
     ): AIConversationMessagesResponse
 
     /**

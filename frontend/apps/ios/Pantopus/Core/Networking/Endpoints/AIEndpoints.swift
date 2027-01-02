@@ -36,8 +36,17 @@ public enum AIEndpoints {
     /// newest-updated first (server caps at 50). Summaries only; a
     /// conversation's turns come from `conversationMessages(id:)`.
     /// Route `backend/routes/ai.js:359`.
-    public static func conversations(oldestFirst: Bool = false) -> Endpoint {
-        Endpoint(method: .get, path: "/api/ai/conversations", query: oldestFirst ? ["order": "oldest"] : [:])
+    /// With `businessId`, only the ones the person had inside that business; those are never in their own list.
+    public static func conversations(oldestFirst: Bool = false, businessId: String? = nil) -> Endpoint {
+        var query: [String: String] = oldestFirst ? ["order": "oldest"] : [:]
+        if let businessId { query["business_id"] = businessId }
+        return Endpoint(method: .get, path: "/api/ai/conversations", query: query)
+    }
+
+    /// `GET /api/ai/health` — `business_ask`: this server keeps what is asked inside a business apart. An older one would
+    /// answer it as a personal question, so the app asks there only once the server says so.
+    static var health: Endpoint {
+        Endpoint(method: .get, path: "/api/ai/health", timeout: 8)
     }
 
     /// `GET /api/ai/conversations/:id/messages?cards=` — one conversation's
@@ -47,12 +56,10 @@ public enum AIEndpoints {
     /// cards an app doesn't list, so builds without action cards never get
     /// one back from history (contract section 4.1).
     /// Route `backend/routes/ai.js:445`.
-    public static func conversationMessages(id: String, cards: [String]) -> Endpoint {
-        Endpoint(
-            method: .get,
-            path: "/api/ai/conversations/\(id)/messages",
-            query: ["cards": cards.joined(separator: ",")]
-        )
+    public static func conversationMessages(id: String, cards: [String], businessId: String? = nil) -> Endpoint {
+        var query = ["cards": cards.joined(separator: ",")]
+        if let businessId { query["business_id"] = businessId }
+        return Endpoint(method: .get, path: "/api/ai/conversations/\(id)/messages", query: query)
     }
 
     /// `DELETE /api/ai/conversations/:id` — delete one AI conversation.

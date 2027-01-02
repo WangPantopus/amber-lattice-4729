@@ -211,7 +211,7 @@ public struct ChatConversationView: View {
             gigContextStrip
             if let planContext { PlanChatStrip(context: planContext) }
             // Ask on a screen: what the thread is about.
-            if let topic = viewModel.aiTopic { AIAboutStrip(about: topic.about) }
+            if let topic = viewModel.aiTopic { AIAboutStrip(about: topic.about, isBusiness: topic.businessId != nil) }
             if mode == .creatorThread {
                 ChatCreatorAudienceStrip(context: resolvedCreatorContext) {
                     leaveWithoutKeyboard()
@@ -308,6 +308,7 @@ public struct ChatConversationView: View {
                         showsSendCost: mode == .fanThread && viewModel.fanEntitlement != nil && !isFanReplyLocked,
                         isLockedAction: isFanReplyLocked || isCreatorQuotaLocked,
                         isStreaming: viewModel.isAIStreaming,
+                        takesFiles: viewModel.aiBusinessId == nil,
                         onAttach: {
                             dismissComposerInput()
                             attachmentsPresented = true
@@ -695,7 +696,10 @@ public struct ChatConversationView: View {
     }
 
     private var composerPlaceholder: String {
-        if mode == .aiAssistant { return "Ask Pantopus AI…" }
+        if mode == .aiAssistant {
+            if let topic = viewModel.aiTopic, topic.businessId != nil { return "Ask about \(topic.about)…" }
+            return "Ask Pantopus AI…"
+        }
         if isCreatorQuotaLocked, let quota = resolvedCreatorContext.quota {
             return "Out of replies until \(quota.resetCopy.replacingOccurrences(of: "Resets ", with: ""))"
         }

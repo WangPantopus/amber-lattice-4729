@@ -34,6 +34,15 @@ public struct AIConversationsResponse: Decodable, Sendable, Hashable {
     public let conversations: [AIConversationSummaryDTO]
 }
 
+/// `GET /api/ai/health`: what this server can do for the assistant.
+struct AIHealthResponse: Decodable {
+    let businessAsk: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case businessAsk = "business_ask"
+    }
+}
+
 /// `GET /api/ai/conversations/:id/messages` (`backend/routes/ai.js:445`) — a
 /// conversation as the thread shows it after a relaunch: the person's
 /// messages, the replies, and the drafts as cards.

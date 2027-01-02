@@ -70,6 +70,8 @@ internal object AIActionAllowlist {
             "POST" to "/api/dispatch/goods/wants/:id/watch",
             "POST" to "/api/dispatch/goods/:id/offers/:id/approve",
             "POST" to "/api/dispatch/goods/:id/offers/:id/decline",
+            // Asked inside a business: a reply to one of its reviews, for a member who may answer them.
+            "POST" to "/api/businesses/:id/reviews/:id/respond",
         ).map { (method, path) -> method to Regex("^" + path.replace(":id", UUID).replace(":system", SYSTEM_KEY) + "$") }
 
     fun allows(request: ChatAICardRequest): Boolean =
