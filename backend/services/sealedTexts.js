@@ -4,6 +4,8 @@
  * Everything that is stored sealed for a home's sake, looked at as a whole (P35): the address of an order, the place a delivery photo was
  * taken, and the note on how to get in that a request on Dispatch has. What seals them is dispatch/sealing.js, one key for each purpose.
  *
+ * Who a booking is for (a child, a pet) is kept the same way, and is one of them.
+ *
  * For changing a key, and for the staff page that says how it stands. Counts and record ids come out of here, never what a text says.
  */
 
@@ -14,6 +16,7 @@ const ORDERS = sealing.forPurpose('order_address');
 const KINDS = [
   { kind: 'order_address', name: 'Addresses of orders', table: 'BusinessOrder', column: 'address_sealed', seal: ORDERS },
   { kind: 'delivery_place', name: 'Places of delivery photos', table: 'BusinessOrder', column: 'delivery_proof->>place', seal: ORDERS },
+  { kind: 'booking_for_whom', name: 'Who bookings are for', table: 'Booking', column: 'for_whom->>sealed', seal: sealing.forPurpose('booking_for_whom') },
   { kind: 'access_note', name: 'Access notes', table: 'Dispatch', column: 'access_grant_encrypted', seal: sealing },
 ];
 const PAGE = 200;

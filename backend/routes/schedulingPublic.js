@@ -36,6 +36,7 @@ const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
 const { cancelOutcome, ifCancelled, moneyShown } = require('../services/scheduling/bookingMoney');
 const newTime = require('../services/scheduling/newTime');
+const bookingForWhom = require('../services/scheduling/bookingForWhom');
 const { noteNoTimes } = require('../services/scheduling/noTimes');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
@@ -150,6 +151,7 @@ async function bookingQuestions(eventTypes) {
 }
 
 function publicEventTypeView(et) {
+  const asksFor = bookingForWhom.asked(et);
   // A service paid for after the visit is booked like a free one: the booking screens open a payment for any price.
   const paidLater = et.pay_when === 'visit';
   return {
@@ -170,6 +172,7 @@ function publicEventTypeView(et) {
     cancellation_window_min: et.cancellation_window_min,
     reschedule_cutoff_min: et.reschedule_cutoff_min,
     requires_approval: et.requires_approval,
+    ...(asksFor ? { asks_for: asksFor } : {}), // who it is for: a child or a pet
     ...(et.owner_type === 'business' && schedulingOn() ? { ...payTerms(et),
       allow_invitee_cancel: et.allow_invitee_cancel !== false,
       allow_invitee_reschedule: et.allow_invitee_reschedule !== false,
@@ -420,8 +423,10 @@ const createSchema = Joi.object({
   requested_host_id: Joi.string().uuid().allow(null),
   // The `?source=` of the link the customer came by. Only 'mcp_agent' means anything here (wayInOf).
   source: Joi.string().max(40).allow('', null),
+  // Who it is for, when its service asks (bookingForWhom.js). Sealed when it is stored, and in no answer.
+  for_whom: bookingForWhom.answerSchema,
 }).or('email', 'guest_email');
-const validateBooking = validate(createSchema, { hide: ['expected_actor_id'] });
+const validateBooking = validate(createSchema, { hide: ['expected_actor_id', 'for_whom'] });
 
 /** How a booking's customer found the business, when their link said: a link from Pantopus's MCP server, or nothing. */
 const wayInOf = (req) => (req.body.source === 'mcp_agent' ? 'mcp_agent' : null);
@@ -452,11 +457,11 @@ const emailOf = (req) => normalizeEmail(req.body.email || req.body.guest_email);
 
 /**
  * Whose booking it is. A free one belongs to the signed-in account only when the email typed is its own, as always. One
- * that is paid for, or that uses their package, is theirs whatever contact email they typed: it is their card, or theirs.
+ * that is paid for, that uses their package or that names a child or pet is theirs whatever contact email they typed.
  */
 function inviteeUserIdFor(eventType, req) {
   if (!req.user?.id) return null;
-  if (payments.isPriced(eventType) || req.body.credit_id) return req.user.id;
+  if (payments.isPriced(eventType) || req.body.credit_id || bookingForWhom.needsAccount(eventType, req.body.for_whom)) return req.user.id;
   return normalizeEmail(req.user.email) === emailOf(req) ? req.user.id : null;
 }
 
@@ -506,6 +511,7 @@ function bookingDetails(eventType, req, inviteeUserId, host = null) {
     intakeAnswers: req.body.answers,
     offerRedemptionId: req.body.offer_redemption_id || null,
     address: customerAddress(eventType, req.body.address),
+    forWhom: req.body.for_whom || null,
   };
 }
 
@@ -695,6 +701,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
     manageToken: result.manageToken,
     clientSecret: result.clientSecret || null,
     ...extrasOf(result, host, guest, inviteeUserId),
+    ...bookingForWhom.notKept(req.body.for_whom, result.booking),
   });
   const refuse = (err) => res.status(err.statusCode).json({ error: err.code || 'ERROR', message: takenWords(err, eventType, inviteeUserId) });
   try {
@@ -770,6 +777,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
       address,
       chosenHost: host,
       creditId: req.body.credit_id || null,
+      forWhom: req.body.for_whom || null,
     });
     booked = true;
     // An earlier booking made independently did not use this link.
@@ -821,6 +829,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       chosenHost: host,
       creditId: req.body.credit_id || null,
       wayIn: wayInOf(req),
+      forWhom: req.body.for_whom || null,
     };
     const result = guest ? await bookingService.bookAsGuest({ ...args, guest: guest.guest }, guest.receipt) : await bookingService.bookOnce(args, req.user);
     res.status(result.again ? 200 : 201).json({
@@ -838,6 +847,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
       ...extrasOf(result, host, guest, inviteeUserId),
+      ...bookingForWhom.notKept(req.body.for_whom, result.booking),
     });
   } catch (err) {
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.

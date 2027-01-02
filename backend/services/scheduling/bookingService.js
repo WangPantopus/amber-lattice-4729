@@ -15,6 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
+const bookingForWhom = require('./bookingForWhom');
 const { whereOf } = require('./bookingPlace');
 const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
@@ -576,7 +577,7 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, walkIn = false }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, walkIn = false, forWhom = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
@@ -660,8 +661,14 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
   // free bookings honor requires_approval.
   const status = priced || creditId || eventType.requires_approval ? 'pending' : 'confirmed';
 
+  // Only what its customer books asks who it is for: what the business enters itself has nobody there to say yes.
+  const isFor = ['public_link', 'one_off'].includes(createdVia) && !walkIn;
+  const ownId = id || crypto.randomUUID(); // it is sealed for this very booking
+  const sealedFor = isFor ? bookingForWhom.forBooking(eventType, forWhom, { userId: invitee.user_id, bookingId: ownId }) : null;
+
   const row = {
     ...(id ? { id } : {}),
+    ...(sealedFor ? { id: ownId, for_whom: sealedFor } : {}),
     event_type_id: eventType.id,
     ...oc,
     page_id: eventType.page_id,
@@ -1226,7 +1233,7 @@ async function finishPaying(booking, user, guestToken = null) {
  * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }; `emailToo` for a guest,
  *   whose booking and receipt are known by the email they typed
  */
-async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address, chosenHost, emailToo = false }) {
+async function withDetails(booking, eventType, { durationMin, invitee, intakeAnswers, address, chosenHost, forWhom = null, emailToo = false }) {
   const minutes = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(minutes)) throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
   const endMs = Date.parse(booking.start_at) + minutes * MIN_MS;
@@ -1237,6 +1244,8 @@ async function withDetails(booking, eventType, { durationMin, invitee, intakeAns
     ...(emailToo && invitee.email ? { invitee_email: invitee.email } : {}),
   };
   const patch = Object.fromEntries(Object.entries(asked).filter(([field, value]) => !isDeepStrictEqual(value, booking[field])));
+  const isFor = bookingForWhom.again(booking, eventType, forWhom);
+  if (isFor) patch.for_whom = isFor;
   // First available may have assigned the very person the customer now chooses on the way back to payment.
   const named = chosenHost && booking.owner_type === 'business' && chosenHost.userId === booking.host_user_id;
   if (named && !selectedHostOnly(booking)) patch.policy_snapshot = { ...booking.policy_snapshot, selected_host_only: true };
@@ -1302,6 +1311,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
       requested = details?.();
+      bookingForWhom.assertSamePerson(booking, requested?.forWhom);
       await assertOriginalCheckout(booking, eventType, startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
@@ -1321,12 +1331,13 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
       }
       if (clientSecret && requested) booking = await withDetails(booking, eventType, requested);
     } catch (err) {
-      if (err instanceof BookingError || err.statusCode === 422) throw err;
+      if (err instanceof BookingError || err.statusCode === 422 || err.code?.startsWith?.('FOR_WHOM')) throw err;
       logger.warn('[bookingService] payment of a repeated booking unchecked', { bookingId: booking.id, error: err.message });
       throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
     }
   }
   requested ??= details?.();
+  bookingForWhom.assertSamePerson(booking, requested?.forWhom);
   if (requested) assertSameInterval(booking, eventType, startMs, requested);
   assertSameChoice(booking, requested?.chosenHost);
   return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
