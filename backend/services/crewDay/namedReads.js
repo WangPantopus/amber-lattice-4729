@@ -220,7 +220,7 @@ const workDay = named('work_day', async (userId, id) => {
   const onIt = visits.filter((b) => rules.ON_ROUTE.includes(b.status) && !b.missed_at);
   const kept = (b) => rules.stopped(b) || rules.skipped(b) || Boolean(b.cant_get_in_at && !b.gate_ready_at && !b.started_at);
   // Its hours are over and nobody has reported the work. Not where no report can be sent now: a home that isn't on the route yet, or extra work the home still decides on (./dayOf.js, markDone).
-  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && b.hold_state !== 'failed' && !rules.offRoute(b) && !rules.extraOpen(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now.getTime());
+  const due = !day.confirmed_at ? [] : onIt.filter((b) => !kept(b) && rules.stillServed(b) && !rules.extraOpen(b) && rules.localInstant(b.service_date, b.window_end, day.timezone).toMillis() < now.getTime());
   // Only a report for work nobody started has a midnight, and only that one is looked at first when it comes late (reportBy, as on the crew's page).
   const begun = due.filter((b) => b.started_at);
   const waiting = due.filter((b) => !b.started_at).map((b) => ({ b, by: reportBy(b, day, now) }));

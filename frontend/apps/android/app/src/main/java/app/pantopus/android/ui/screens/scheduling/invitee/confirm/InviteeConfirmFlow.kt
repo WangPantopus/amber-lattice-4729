@@ -82,6 +82,7 @@ fun InviteeConfirmFlow(
     /** Leaving once it's booked; before that [onClose] goes back to the times. */
     onDone: () -> Unit = onClose,
     onMessage: (BookedBusiness) -> Unit = {},
+    onMyBookings: () -> Unit = {},
     /** The booking being paid for, by its manage token; null when none is. */
     onPaying: (manageToken: String?) -> Unit = {},
     viewModel: InviteeConfirmViewModel = hiltViewModel(),
@@ -167,7 +168,14 @@ fun InviteeConfirmFlow(
                 verticalArrangement = Arrangement.spacedBy(Spacing.s3),
             ) {
                 state.errorMessage?.let { message ->
-                    ConfirmBanner(tone = BannerTone.Error, icon = PantopusIcon.AlertCircle, title = message)
+                    val earlier = message == state.earlierBooking
+                    ConfirmBanner(
+                        tone = BannerTone.Error,
+                        icon = PantopusIcon.AlertCircle,
+                        title = message,
+                        actionLabel = "My bookings".takeIf { earlier },
+                        onAction = onMyBookings.takeIf { earlier },
+                    )
                 }
                 when (state.step) {
                     ConfirmStep.Details ->
@@ -412,7 +420,12 @@ private fun ConfirmFooter(
                     ) {
                         Shimmer(width = 320.dp, height = 46.dp, cornerRadius = Radii.lg)
                         Text(
-                            text = if (state.step == ConfirmStep.Details) "Submitting your booking" else "Confirming your booking",
+                            text =
+                                when (state.step) {
+                                    ConfirmStep.Details -> "Submitting your booking"
+                                    ConfirmStep.Payment -> "Checking your payment"
+                                    else -> "Confirming your booking"
+                                },
                             style = PantopusTextStyle.caption,
                             fontWeight = FontWeight.SemiBold,
                             color = PantopusColors.appTextMuted,

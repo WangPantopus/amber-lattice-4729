@@ -286,7 +286,7 @@ function OwnerPart({ value }: { value: Item }) {
           <button type="button" data-testid="item.refund" disabled={!!busy}
             onClick={async () => {
               if (!(await confirmStore.open({ title: 'Refund in full?', description: 'They get all of it back.', confirmLabel: 'Refund', cancelLabel: 'Back', givesUp: true }))) return;
-              await run('refund', () => api.dispatchGoods.refund(value.id, requestId()), 'Refunded.');
+              await run('refund', () => api.dispatchGoods.refund(value.id, requestId()), 'The refund was sent to the bank.');
             }}
             className={`${QUIET} w-full`}>Refund</button>
         ) : null}
@@ -500,7 +500,7 @@ function ResolveButtons({ value, busy, run }: { value: Item; busy: string | null
         <button type="button" data-testid="item.resolve.giveBack" disabled={!!busy}
           onClick={async () => {
             if (!(await confirmStore.open({ title: 'Call it off and give it all back?', description: 'Every hold is released and anything charged is refunded in full.', confirmLabel: 'Give it back', cancelLabel: 'Back', variant: 'destructive' }))) return;
-            await run('give_back', () => api.dispatchGoods.resolve(value.id, 'give_back'), 'Called off. Everything goes back.');
+            await run('give_back', () => api.dispatchGoods.resolve(value.id, 'give_back'), 'Everything goes back to them.');
           }} className={`${QUIET} flex-1`}>Call it off and give it back</button>
       ) : null}
     </div>
