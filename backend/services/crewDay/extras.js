@@ -272,10 +272,14 @@ async function answer(bookingId, who, body = {}) {
   pilot.mustAllowExtras(day, 'household');
   mustBeCovered(day, booking);
   const card = body.setup_intent_id || body.payment_method_id ? await cards.chosen(booking, body) : null;
-  // Its claim first, then whether there is room (./paidRoutes.js): another server may be approving something this very moment.
+  // What an earlier try left, then its claim and the room for it in one step (./paidRoutes.js): another server may be approving something this very moment.
   await claims.mustBeSettled(booking.id, 'extra');
-  const mark = await paidRoutes.take({ key: `extra:${extra.id}`, cents: extra.amount_cents, about: { day, booking }, letGo: (one) => claims.giveBack(booking.id, 'extra', one),
-    claim: () => claims.write(booking.id, 'extra', (now) => now.extra?.id === extra.id && now.extra.status === 'open' && ON_ROUTE.includes(now.status)) });
+  const same = (now) => ON_ROUTE.includes(now.status) && now.price_cents === booking.price_cents && now.extra?.id === extra.id && now.extra.status === 'open' && now.extra.amount_cents === extra.amount_cents;
+  const read = async () => { const now = await bookings.loadBooking(booking.id); if (!now || !same(now)) throw changed(); return now; };
+  let visit = await read();
+  // What a bank was asked at the truck and never answered is asked first: one question at a time.
+  if (visit.proposal?.walk_unsure) { await require('./walkUp').mustBeKnown(visit); visit = await read(); }
+  const mark = await paidRoutes.take({ kind: 'extra', extraId: extra.id, visit, cents: extra.amount_cents, about: { day, booking }, same });
   // Written before the bank is asked. Whoever settles it meanwhile takes the mark away, and then nothing is added here.
   const mine = await claims.asking(booking.id, 'extra', mark);
   if (!mine) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
