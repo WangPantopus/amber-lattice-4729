@@ -22,7 +22,7 @@ async function expireGigs() {
     .or('engagement_mode.is.null,engagement_mode.neq.instant_accept')
     .not('deadline', 'is', null)
     .lt('deadline', now)
-    .select('id, user_id, title, hold_payment_method_id');
+    .select('id, user_id, title, deadline');
 
   if (error) {
     logger.error('[expireGigs] Failed to cancel expired gigs', { error: error.message });

@@ -52,7 +52,6 @@ async function savedStop(gigId, actorId, orderId) {
   }
 }
 
-const tooNear = (deadline) => Boolean(deadline) && Date.parse(deadline) < Date.now() + PICK_HOURS * 60 * 60 * 1000;
 /** Sets a task's end where it is still the one that was read. Whether it was. */
 async function endAt(gigId, to, from) {
   const { data, error } = await supabaseAdmin.from('Gig').update({ deadline: to }).eq('id', gigId).eq('deadline', from).select('id');
@@ -61,25 +60,33 @@ async function endAt(gigId, to, from) {
 }
 /**
  * The end of a Need now task was for finding somebody, and somebody is here. Left where it is, it would keep the offer from coming back at the new
- * price, so it moves to when that offer has to be paid by. `{ from, to }`, or null when nothing was moved.
+ * price, so it moves: first to twelve hours after the poster's yes, then to when the offer lapses. Both follow from that yes alone, and by them a task
+ * whose end was moved is known again. An end that is the poster's own, on any other task, is never one of them and stays.
  */
-async function moveEnd(gig) {
-  if (priceStyle(gig) !== 'need_now' || !tooNear(gig.deadline)) return null;
-  const to = new Date(Date.now() + PICK_HOURS * 60 * 60 * 1000).toISOString();
+const movedEnd = (order) => new Date(Date.parse(order.reviewed_at) + PICK_HOURS * 60 * 60 * 1000).toISOString();
+const offersEnd = (gig, order) => offerExpiry({ ...gig, deadline: null, engagement_mode: 'curated_offers', pay_type: 'fixed' }, Date.parse(order.reviewed_at));
+const sameTime = (a, b) => Boolean(a && b) && Date.parse(a) === Date.parse(b);
+
+/** `{ from, to }`, or null when nothing was moved. */
+async function moveEnd(gig, order) {
+  const to = movedEnd(order);
+  if (priceStyle(gig) !== 'need_now' || !gig.deadline || Date.parse(gig.deadline) >= Date.parse(to)) return null;
   return (await endAt(gig.id, to, gig.deadline)) ? { from: gig.deadline, to } : null;
 }
 
 /**
- * Of tasks that were just closed at their end: those that had been a Need now until a new price was agreed. Each poster hears once that nobody comes.
+ * Of tasks that were just closed at their end: those whose end was moved for a new price. Each poster hears once that nobody comes.
  * Either the new price was never paid, or it was and the helper left: the words are true for both.
  */
 async function tellEnded(gigs) {
   if (!gigs.length) return;
-  const { data: orders, error } = await supabaseAdmin.from('GigChangeOrder').select('gig_id').in('gig_id', gigs.map((gig) => gig.id))
-    .eq('type', ORDER).eq('status', 'approved').gt('amount_change', 0);
+  const { data: orders, error } = await supabaseAdmin.from('GigChangeOrder').select('gig_id, reviewed_at').in('gig_id', gigs.map((gig) => gig.id))
+    .eq('type', ORDER).eq('status', 'approved').gt('amount_change', 0).not('reviewed_at', 'is', null);
   if (error) throw new Error(error.message);
-  const agreed = new Set(orders.map((order) => order.gig_id));
-  for (const gig of gigs.filter((one) => one.hold_payment_method_id && agreed.has(one.id))) {
+  for (const gig of gigs) {
+    const mine = orders.filter((order) => order.gig_id === gig.id);
+    const ends = await Promise.all(mine.map((order) => offersEnd({ ...gig, price: 1 }, order)));
+    if (![...ends, ...mine.map(movedEnd)].some((end) => sameTime(end, gig.deadline))) continue;
     await tellPoster(gig, {
       type: 'gig_auto_cancelled', title: `Nobody is coming for “${gig.title || 'your task'}”`,
       body: 'It closed at its end time, and no one is on the way. Nothing is held on your card.',
@@ -105,7 +112,7 @@ async function agree(gig, order, { actorId, sessionScope }) {
     }
     let moved = null;
     try {
-      moved = await moveEnd(gig);
+      moved = await moveEnd(gig, order);
       const { terms } = await gigStop.preview({ gigId: gig.id, actorId, action: 'reopen_bidding' });
       stop = await gigStop.execute({ ...command, expectedTerms: terms });
     } catch (error) {
@@ -114,8 +121,6 @@ async function agree(gig, order, { actorId, sessionScope }) {
       throw error;
     }
   } else if (stop.status === 'pending' && stop.canRetry) {
-    // A release that took long: the end must still be ahead when the offer comes back.
-    await moveEnd(gig);
     stop = await gigStop.execute({ ...command, expectedTerms: stop.request.terms });
   }
   if (stop.status !== 'completed') return { releasing: true };
@@ -124,13 +129,14 @@ async function agree(gig, order, { actorId, sessionScope }) {
     .eq('user_id', order.requested_by).in('status', WAITING).limit(1).maybeSingle();
   if (error) throw new Error(error.message);
   if (!offer) return { settled: true };
-  // The database gave it 12 hours flat; the poster's night is not counted here either. What was a Need now task ends with the offer, so that it never
+  // The database gave it 12 hours flat; the poster's night is not counted here either. A task whose end was moved ends with the offer, so that it never
   // waits open for a payment that doesn't come.
-  const { data: now, error: unread } = await supabaseAdmin.from('Gig').select('deadline, hold_payment_method_id').eq('id', gig.id).maybeSingle();
+  const { data: now, error: unread } = await supabaseAdmin.from('Gig').select('deadline').eq('id', gig.id).maybeSingle();
   if (unread || !now) throw new Error(unread?.message || 'The task could not be read.');
-  const endsTogether = Boolean(now.hold_payment_method_id) && tooNear(now.deadline);
-  const expiresAt = await offerExpiry({ ...gig, deadline: endsTogether ? null : now.deadline, engagement_mode: 'curated_offers', pay_type: 'fixed' });
-  if (endsTogether) await endAt(gig.id, expiresAt, now.deadline);
+  const together = await offersEnd(gig, order);
+  const moved = sameTime(now.deadline, movedEnd(order)) || sameTime(now.deadline, together);
+  const expiresAt = moved ? together : await offerExpiry({ ...gig, deadline: now.deadline, engagement_mode: 'curated_offers', pay_type: 'fixed' });
+  if (moved) await endAt(gig.id, together, now.deadline);
   await supabaseAdmin.from('GigBid').update({ expires_at: expiresAt }).eq('id', offer.id).in('status', WAITING);
   return { bidId: offer.id, amount: Number(offer.bid_amount) };
 }
