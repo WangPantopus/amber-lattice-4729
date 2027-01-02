@@ -91,7 +91,11 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    let teamRead = CrewDayTeamRead()
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
+    var packageChoices: CrewDayPackagesDTO?
+    var otherPrices: [CrewDayPriceInput]?
+    var packageReadFailed = false
     var draft = Draft()
     private(set) var original = Draft()
     /// Its other jobs on the date, and what may be on it (`CrewDayFormDates`).
@@ -106,6 +110,7 @@ final class CrewDayFormModel {
     var givenHours: [String] = []
     private(set) var step = Step.work
     private(set) var busy: String?
+    let calendarReview = CrewDayCalendarReview()
     var problem: String?
     /// How often something was missing at a press: each time, the page goes to it.
     private(set) var asked = 0
@@ -152,7 +157,7 @@ final class CrewDayFormModel {
     // MARK: Starting
 
     func load() async {
-        guard list == nil else { return }
+        guard list == nil, teamRead.current else { return }
         do {
             let list: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
             var from = editing
@@ -167,6 +172,7 @@ final class CrewDayFormModel {
                 begin(list)
             }
             await readTeams(list)
+            guard teamRead.current else { return denyTeamAccess() }
             phase = .loaded(list)
             fillPlaces()
             original = draft
@@ -267,18 +273,6 @@ final class CrewDayFormModel {
         return draft
     }
 
-    private static func price(_ option: CrewDayOptionDTO, repeats: Bool) -> CrewDayPriceInput {
-        CrewDayPriceInput(
-            savedId: repeats ? nil : option.id,
-            label: option.label,
-            priceCents: option.needsLook ? nil : option.priceCents,
-            needsLook: option.needsLook,
-            usualItemId: option.usualItemId,
-            // A copy for another day is asked anew.
-            usual: repeats ? nil : option.usual
-        )
-    }
-
     /// The sales tax as the server keeps it, in hundredths of a percent; nil while it isn't a number.
     var taxRateBp: Int? {
         let typed = draft.tax.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
@@ -288,13 +282,8 @@ final class CrewDayFormModel {
         return Int((percent * 100).rounded())
     }
 
-    func keeps(_ cents: Int) -> Int? {
-        list.map { CrewDayOfferPreview.keeps(cents, taxBp: taxRateBp ?? 0, feePct: $0.feePct) }
-    }
-
     // MARK: Sending
 
-    /// What is missing in the first step.
     private func missingWork() -> String? {
         if draft.streetLabel.isEmpty || draft.center == nil {
             return "Pick an address on the street from the list, so homes nearby can find their price."
@@ -309,6 +298,7 @@ final class CrewDayFormModel {
     private func missing(goesOut: Bool) -> String? {
         if let work = missingWork() { return work }
         if taxRateBp == nil { return "Enter the sales tax as a percent, like 8.7." }
+        if let packageProblem { return packageProblem }
         if !hasPrice { return "Set at least one price." }
         if let unpriced { return "Give \(unpriced) a price, or choose the private quote." }
         if hasUnsaidCatalogTax { return "Say whether sales tax is in your catalog price." }
@@ -336,7 +326,7 @@ final class CrewDayFormModel {
 
     /// Makes the day, or changes the saved one; answers its id.
     func send(opens: Bool) async -> String? {
-        guard busy == nil else { return nil }
+        guard busy == nil, teamRead.current, list?.canEdit == true else { return nil }
         problem = missing(goesOut: opens && goesOut)
         guard problem == nil else {
             // A draft saved from the first step can miss a price: the page goes to where that is.
@@ -349,7 +339,7 @@ final class CrewDayFormModel {
         do {
             if let editing, let saved {
                 let fields = fields.keeping(saved.editableFields)
-                _ = try await APIClient.shared.request(CrewDayCrewEndpoints.edit(day: editing, fields), as: CrewDayDetailAnswer.self)
+                let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: editing, fields))
                 changed()
                 return editing
             }
@@ -364,12 +354,13 @@ final class CrewDayFormModel {
             var body = CrewDayFormBody(businessId: businessId, open: opens, fields: fields)
             if case let .repeating(dayId) = start { body.repeatOf = dayId }
             if case let .request(id) = start { body.requestId = id }
-            let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.create(body))
+            let day: CrewDayDetailDTO = try await sendOnceChecked(CrewDayCrewEndpoints.create(body))
             changed()
             return day.id
         } catch {
             problem = CrewDayErrors.message(error)
             await askTeamAgain(after: error)
+            if teamRead.replacing { asked += 1 }
             return nil
         }
     }
@@ -383,10 +374,14 @@ final class CrewDayFormModel {
 extension CrewDayFormModel {
     /// Saves the prices and terms on the form for the next day of this kind of work. Its own action, never a side effect.
     func saveUsual() async {
-        guard busy == nil else { return }
+        guard busy == nil, teamRead.current, !teamRead.replacing || team != nil else { return }
         usualSaid = nil
         guard taxRateBp != nil else {
             problem = "Enter the sales tax as a percent, like 8.7."
+            return
+        }
+        if let packageProblem {
+            problem = packageProblem
             return
         }
         await changeUsual(
@@ -423,12 +418,19 @@ extension CrewDayFormModel {
         if let step = earlier ?? Step(rawValue: step.rawValue - 1) { self.step = step }
     }
 
-    /// The first field that still needs an answer, by the name its place on the page has.
+    func denyTeamAccess() {
+        // The question can name somebody of the team.
+        calendarReview.answer(false)
+        phase = .gone
+    }
+
     var missingPart: String? {
         if draft.streetLabel.isEmpty || draft.center == nil { return "crewDay.form.address" }
         if draft.date == nil { return "crewDay.form.date" }
         if draft.hasRainDate, draft.rainDate == nil { return "crewDay.form.rainDate" }
+        if missingTeam != nil { return "crewDay.form.team" }
         if missingMinutes != nil { return CrewDayFormMinutes.place }
+        if packageProblem != nil { return "crewDay.form.prices" }
         return taxRateBp == nil || (hasPrice && unpriced == nil && !hasUnsaidCatalogTax) ? "crewDay.form.tax" : "crewDay.form.prices"
     }
 
@@ -446,7 +448,7 @@ extension CrewDayFormModel {
             excluded: Self.words(draft.excluded),
             prepNote: draft.prepNote.trimmingCharacters(in: .whitespacesAndNewlines),
             outsideOnly: draft.isOutside,
-            prices: (draft.prices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
+            prices: (currentPrices.map { ($0, "") } + draft.addOns.map { ($0, "Extra: ") })
                 .filter { !$0.0.label.trimmingCharacters(in: .whitespaces).isEmpty }
                 .map { .init(typed: $0.0, before: $0.1) },
             taxRateBp: taxRateBp ?? 0,
@@ -465,11 +467,13 @@ extension CrewDayFormModel {
     /// Another kind of work brings its own list of what is included, unless the crew wrote its own.
     func pick(service: String) {
         guard let list, service != draft.service else { return }
+        let unchanged = given == terms
+        resetPackageChoices()
         usualSaid = nil
         // It was said about the other work.
         draft.isNotTaxed = false
         // Untouched terms belong to the kind of work they came with: another kind starts from its own, or from none.
-        if let given, given == terms {
+        if unchanged {
             let blank = Draft()
             draft.prices = blank.prices
             draft.addOns = blank.addOns

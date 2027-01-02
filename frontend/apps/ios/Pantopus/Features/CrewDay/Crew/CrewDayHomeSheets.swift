@@ -14,6 +14,7 @@ struct CrewDayHomeSheet: View {
     @State private var text: String
     @State private var cents: Int?
     @State private var minutes = 20
+    @State private var quoteMinutes: Int?
     private let startText: String
 
     init(step: CrewDayHomeModel.Step, page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
@@ -27,6 +28,7 @@ struct CrewDayHomeSheet: View {
         }
         _text = State(initialValue: startText)
         _cents = State(initialValue: step == .quote ? page.home.priceCents : nil)
+        _quoteMinutes = State(initialValue: page.home.minutes)
     }
 
     private var home: CrewDayHomeDTO {
@@ -158,10 +160,14 @@ struct CrewDayHomeSheet: View {
 
     @ViewBuilder private var quote: some View {
         CrewDayDollarBox(label: "Total, tax included", cents: $cents, identifier: "crewDay.quote.total")
+        if home.minutes != nil || home.package != nil {
+            CrewDayPackageMinutes(label: "Minutes, including travel", value: $quoteMinutes, tag: "crewDay.quote.minutes")
+            CrewDayWords(text: "Only you see this.", isQuiet: true)
+        }
         box("What it includes", hint: "They approve exactly this price and scope. It stands even if you change it later in a message.")
         send(
             cents.map { "Send quote for \(CrewDayMoney.text($0))" } ?? "Send quote",
-            CrewDayCrewEndpoints.quote(home: home.id, totalCents: cents ?? 0, scope: words),
+            CrewDayCrewEndpoints.quote(home: home.id, totalCents: cents ?? 0, scope: words, minutes: quoteMinutes),
             isReady: cents != nil && !words.isEmpty,
             done: "Private quote sent."
         )
