@@ -37,6 +37,11 @@ function asSold(p) {
   // A refund before the payout priced it again: at the old terms too. What isn't the business's (tax that Pantopus sends in) is the same at both.
   try {
     const { metadata, fee, card } = shareAt(p, fixed.from, Number(p.metadata.repriced_refunded_amount) || 0);
+    // What the whole sale left, which counts again where a bank's take came back after the payout (shared.feesNow).
+    if (metadata.original_to_payee_cents != null) {
+      const whole = shareAt(p, fixed.from, 0);
+      Object.assign(metadata, { original_platform_fee_cents: whole.fee, original_to_payee_cents: whole.net });
+    }
     was = { metadata, fee, card, net: p.amount_to_payee + p.amount_platform_fee - fee + Number(p.metadata.business_card_fee_cents) - card };
   } catch (err) {
     logger.error('feeCorrection.sold_terms_unclear', { paymentId: p.id, error: err.message });
@@ -54,7 +59,11 @@ function correctedCents(p) {
   if (fixed.paid === 'payment') return lineOf(p).share - lineOf(asSold(p)).share;
   const { left_out_cents: leftOut, own_share_cents: own, from: { to_payee_cents: paid } } = fixed;
   const back = p.refunded_amount || 0;
-  if (back <= leftOut) return own - paid;
+  if (back === leftOut) return own - paid;
+  // Less has gone back than at the payout: a bank's take came back.
+  if (back < leftOut) {
+    try { return shareAt(p, fixed.to, back).net - require('../walletSettlementService').payeeKeeps(p); } catch { return own - paid; }
+  }
   const meta = p.metadata;
   const again = require('./refunds').hasVisitTerms(meta) || (p.sold_type === 'catalog_order' && meta.tax_collected_by === 'pantopus');
   const keeps = (share, terms) => {

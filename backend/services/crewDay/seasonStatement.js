@@ -39,7 +39,7 @@ function movesOf({ payment: row, invoice, receipts = [], kept: now }) {
   if (fees.correctionOf(row)) {
     const payment = fees.asSold(row);
     const { fee_correction: fixed, ...metadata } = payment.metadata;
-    const kept = { ...now, net: now.net - corrected, platform: fixed.paid === 'payment' && now.left ? payment.amount_platform_fee : now.platform };
+    const kept = { ...now, net: now.net - corrected, platform: fixed.paid === 'payment' && now.left ? require('../businessStatement').lineOf(payment).fee : now.platform };
     return [...movesOf({ payment: { ...payment, metadata }, invoice, receipts, kept }), ...(corrected ? [{ at: fixed.at, kind: 'fee_corrected', cents: corrected }] : [])];
   }
   const [payment, kept] = [row, now];

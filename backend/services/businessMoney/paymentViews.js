@@ -134,7 +134,7 @@ function summary(p, names, houses) {
 
 /**
  * A business's payment in full: its lines, payout and what can be refunded now. `manages`: whether it is read by somebody who may also manage the
- * money, who alone can question the fee and reads what came of it (feeCases.js).
+ * money, who alone can question the fee and reads what came of it (feeCases.js). `opensHouses`: whether they may read which house it was for.
  */
 async function detail(payment, { manages = false, opensHouses = false } = {}) {
   if (payment.metadata?.package_refund_holds) {

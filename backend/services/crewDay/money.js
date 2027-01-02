@@ -108,13 +108,14 @@ function keptOf(row) {
   const { amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
   const left = payment.amount_total - back;
-  const { toWallet, walletCents, correctedCents } = require('../businessMoney/feeCorrection');
-  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee + walletCents(payment), left), platform: Math.min(fee || 0, left) };
+  const { toWallet, correctedCents } = require('../businessMoney/feeCorrection');
+  const corrected = toWallet(row) ? correctedCents(row) : 0;
+  if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee + corrected, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
     return { left, net: next.toPayeeCents, platform: next.platformFeeCents };
   }
-  const keeps = require('../walletSettlementService').payeeKeeps(row) + (toWallet(row) ? correctedCents(row) : 0);
+  const keeps = require('../walletSettlementService').payeeKeeps(row) + corrected;
   return { left, net: Math.min(left, keeps), platform: require('../businessStatement').lineOf(row).fee };
 }
 /**

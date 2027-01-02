@@ -83,6 +83,10 @@ BEGIN
     OR (p.sold_type = 'catalog_order' AND m->>'tax_collected_by' = 'pantopus') THEN
     RETURN coalesce((public.fee_correction_share(p, (c->'to'->>'fee_pct')::numeric, 'business', NULL, (c->>'card_fee_cents')::bigint, p_back)->>'net')::bigint, 0);
   END IF;
+  -- Less has gone back than at the payout, as a bank's take came back (share_after_late_win): priced again for what really went back.
+  IF p_back < left_out THEN
+    RETURN coalesce((public.fee_correction_share(p, (c->'to'->>'fee_pct')::numeric, 'business', NULL, (c->>'card_fee_cents')::bigint, p_back)->>'net')::bigint, share);
+  END IF;
   RETURN share - floor((p_back - left_out)::numeric * share / (p.amount_total - left_out));
 END $$;
 
@@ -120,7 +124,9 @@ BEGIN
     SELECT * INTO credit FROM public."WalletTransaction" WHERE payment_id = p.id AND type IN ('gig_income', 'tip_income') AND direction = 'credit';
     IF credit.user_id IS DISTINCT FROM p.payee_id OR credit.amount IS DISTINCT FROM p.amount_to_payee::bigint THEN RETURN jsonb_build_object('error', 'NOT_CLEAR'); END IF;
     IF jsonb_typeof(credit.metadata->'refunded_cents') = 'number' THEN left_out := (credit.metadata->>'refunded_cents')::bigint; END IF;
-    SELECT target_amount INTO recovered FROM public."PaymentRefundRecovery" WHERE payment_id = p.id;
+    -- (What an admin gave back after a dispute is in the amount to take back, as settle_payment_refund_wallet puts it there, and is the business's.)
+    SELECT target_amount - (SELECT coalesce(sum((g->>'cents')::integer), 0) FROM jsonb_array_elements(coalesce(p.dispute->'paid_back', '[]')) g)
+      INTO recovered FROM public."PaymentRefundRecovery" WHERE payment_id = p.id;
     -- A refund after the payout that isn't taken back from the wallet yet.
     IF back > left_out AND recovered IS NULL THEN RETURN jsonb_build_object('error', 'BUSY'); END IF;
   ELSE
@@ -253,7 +259,7 @@ END $$;
 -- ── Afterwards ──────────────────────────────────────────────
 
 -- A refund after a correction that went to the wallet. These lines go into settle_payment_refund_wallet right before it compares with what it took back already;
--- the rest of it, in whichever newest form this database has, stays as it is. Two forms are known: with a bank's disputes (20261231130656) and without.
+-- the rest of it, in whichever newest form this database has, stays as it is. Two forms are known: with a bank's disputes (20261231130737) and without.
 -- Anything else stops this file, and nothing of it is applied.
 DO $do$
 DECLARE
