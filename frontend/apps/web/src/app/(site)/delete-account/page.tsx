@@ -80,7 +80,8 @@ export default function DeleteAccountPage() {
             <PlainList items={[
               'Your profile, sign-in and devices.',
               'Your posts, comments and the messages you sent.',
-              'Your Support Train sign-ups: open ones are cancelled so organizers can fill the slot.',
+              'Your Support Train sign-ups: open ones are canceled so organizers can fill the slot.',
+              'Your bookings and waitlist requests: those to come are canceled and the business is told, without your name. Past ones stay with the business, without your name, email or phone.',
               'Homes only you used: a home in private setup is deleted; if you were its last member, its household records are removed too.',
             ]} />
           </PolicySection>
