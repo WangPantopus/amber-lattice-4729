@@ -6448,7 +6448,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     if (openOrdersError) throw openOrdersError;
     if (openOrders > 0) {
       return res.status(409).json({
-        error: 'Cannot delete account while you have an order in progress. Please pick it up or cancel it first.',
+        error: 'Cannot delete account while you have an order in progress. Please wait for the order to finish or cancel it first.',
         code: 'ORDER_IN_PROGRESS',
         openOrderCount: openOrders,
       });
