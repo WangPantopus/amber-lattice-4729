@@ -234,6 +234,8 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
     page_slug: link?.page?.slug || null,
     event_type_slug: link?.slug || null,
     event_type_id: link?.id || null,
+    // Several people share one start, each with a seat of their own.
+    is_class: link?.assignment_mode === 'group',
     needs,
   };
 }
@@ -400,7 +402,7 @@ async function setServiceBooking({ businessId, itemId, actorUserId, body }) {
   const service = link && { id: link.id, location_id: locationId, assignment_mode: link.assignment_mode };
   if (body.needs && link) await resources.setNeeds({ businessId, actorUserId, service, needs: body.needs });
   else if (link && locationId !== link.location_id && await resources.hasNeeds(businessId, link.id)) {
-    throw fail(409, 'NEEDS_ELSEWHERE', 'This service reserves a room or equipment where it is now. Choose what it needs at the other place on pantopus.com, then move it.');
+    throw fail(409, 'NEEDS_ELSEWHERE', 'This service reserves a room or equipment where it is now. Change where it’s offered first, then choose what it needs there.');
   }
   const { page, closed } = await livePage({ businessId, actorUserId, timezone: hours?.timezone });
   // A new one that needs something opens once it has it, so nobody books it without.
