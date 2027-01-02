@@ -145,6 +145,7 @@ fun BookingsInboxScreen(
                 onToggleSearch = viewModel::toggleSearch,
                 onQueryChange = viewModel::setQuery,
                 onFilter = { onNavigate(SchedulingRoutes.BOOKING_SEARCH) }.takeIf { viewModel.hasFilters },
+                onMyDay = viewModel.myDayRoute?.let { route -> { onNavigate(route) } },
             )
             // One business's bookings have no scopes to choose between.
             if (viewModel.hasFilters) ScopePillRow(scopes = scopes, active = scope, onSelect = viewModel::selectScope)
@@ -227,6 +228,7 @@ private fun InboxTopBar(
     onToggleSearch: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFilter: (() -> Unit)?,
+    onMyDay: (() -> Unit)?,
 ) {
     Row(
         modifier =
@@ -260,6 +262,7 @@ private fun InboxTopBar(
                 onClick = onToggleSearch,
             )
         } else {
+            if (hosted && onMyDay != null) MyDayLink(onMyDay)
             Text(
                 text = if (hosted) "" else "Bookings",
                 modifier = Modifier.weight(1f),
@@ -268,6 +271,7 @@ private fun InboxTopBar(
                 color = PantopusColors.appText,
                 textAlign = TextAlign.Center,
             )
+            if (!hosted && onMyDay != null) MyDayLink(onMyDay)
             TopBarIcon(
                 icon = PantopusIcon.Search,
                 label = "Search bookings",

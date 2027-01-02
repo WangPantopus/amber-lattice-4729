@@ -32,7 +32,7 @@ final class SchedulingRouterTests: XCTestCase {
         .weeklyHoursEditor(scheduleId: "s"),
         .dateOverrides(scheduleId: "s"),
         .bookingLimits(owner: .personal, eventTypeId: "e"),
-        .blockOffTime,
+        .blockOffTime(),
         // I4 Booking Page
         .bookingPageManagement(owner: .personal),
         .bookingPagePreview(owner: .personal, slug: "ada"),

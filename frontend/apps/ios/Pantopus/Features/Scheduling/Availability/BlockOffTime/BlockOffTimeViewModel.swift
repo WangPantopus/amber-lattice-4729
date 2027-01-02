@@ -92,9 +92,10 @@ final class BlockOffTimeViewModel {
     private let onViewBooking: (@MainActor (String) -> Void)?
     private var conflictTask: Task<Void, Never>?
 
-    init(client: SchedulingClient = .shared, onViewBooking: (@MainActor (String) -> Void)? = nil) {
+    init(client: SchedulingClient = .shared, day: String? = nil, onViewBooking: (@MainActor (String) -> Void)? = nil) {
         self.client = client
         self.onViewBooking = onViewBooking
+        if let noon = day.flatMap({ MyDayTime.noon(of: $0, tz: TimeZone.current.identifier) }) { date = noon }
     }
 
     /// Timed blocks need a positive window; all-day blocks are always valid.

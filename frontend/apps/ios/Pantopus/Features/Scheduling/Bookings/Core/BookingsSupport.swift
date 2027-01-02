@@ -162,7 +162,7 @@ enum BookingsTime {
         return "\(minutes) min"
     }
 
-    private static func timeString(_ date: Date, tz: String) -> String {
+    static func timeString(_ date: Date, tz: String) -> String {
         format(date, tz: tz) { fmt in
             // Pinned 12-hour clock (QA1480), matching `timeStringNoMeridiem` —
             // `timeStyle = .short` follows the user's 24-hour override, which
@@ -180,7 +180,7 @@ enum BookingsTime {
         }
     }
 
-    private static func dateString(_ date: Date, tz: String, format pattern: String) -> String {
+    static func dateString(_ date: Date, tz: String, format pattern: String) -> String {
         format(date, tz: tz) { $0.dateFormat = pattern }
     }
 

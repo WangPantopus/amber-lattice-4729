@@ -60,6 +60,7 @@ import app.pantopus.android.data.api.models.scheduling.MyPackagesResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistLeaveResponse
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistResponse
 import app.pantopus.android.data.api.models.scheduling.NoShowReportResponse
+import app.pantopus.android.data.api.models.scheduling.MyDayDto
 import app.pantopus.android.data.api.models.scheduling.NotificationPrefsResponse
 import app.pantopus.android.data.api.models.scheduling.NudgeRequest
 import app.pantopus.android.data.api.models.scheduling.OneOffLinkRequest
@@ -757,6 +758,22 @@ interface SchedulingApi {
         @Query("owner_type") ownerType: String? = null,
         @Query("owner_id") ownerId: String? = null,
     ): FreeByMemberResponse
+
+    /**
+     * `GET /api/scheduling/my-day` — the signed-in person's own confirmed visits and busy time at a business, on one local
+     * day. [visitId] asks for that one visit's place too, which the server gives until it ends. Never stored.
+     * Route `backend/routes/scheduling.js:1966`.
+     */
+    @Headers("Cache-Control: no-store")
+    @GET("api/{base}/my-day")
+    suspend fun myDay(
+        @Path(value = "base", encoded = true) base: String,
+        @Query("date") date: String,
+        @Query("tz") tz: String,
+        @Query("visit_id") visitId: String? = null,
+        @Query("owner_type") ownerType: String? = null,
+        @Query("owner_id") ownerId: String? = null,
+    ): MyDayDto
 
     // ─── Resources & visits (home-only) ─────────────────────────────────────
 

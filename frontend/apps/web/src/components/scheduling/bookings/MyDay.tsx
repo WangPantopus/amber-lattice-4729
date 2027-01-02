@@ -52,7 +52,8 @@ export default function MyDay({ businessId }: { businessId: string }) {
     return <ErrorState message="Your account changed. Reload to see your schedule." onRetry={() => window.location.reload()} />;
   }
   if (viewer.isPending) return <p role="status">Loading your account…</p>;
-  if (viewer.isError || !viewer.data?.id) {
+  // A later read of the account that fails, as on the way with no signal, leaves the day where it is.
+  if (!viewer.data?.id) {
     return <ErrorState message="We couldn’t load your account." onRetry={() => void viewer.refetch()} />;
   }
   return <WorkerDay key={`${viewer.data.id}:${businessId}`} workerId={viewer.data.id} businessId={businessId} session={session} />;
@@ -79,12 +80,10 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
     const hide = () => { if (document.hidden) close(); };
     const left = Date.parse(stop.end) - Date.now();
     const timer = left > 0 && left < 2_147_483_647 ? window.setTimeout(close, left) : undefined;
-    window.addEventListener("offline", close);
     window.addEventListener("pagehide", close);
     document.addEventListener("visibilitychange", hide);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("offline", close);
       window.removeEventListener("pagehide", close);
       document.removeEventListener("visibilitychange", hide);
     };
@@ -95,7 +94,12 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
   const day = useQuery({
     queryKey: ["scheduling", "my-day", businessId, workerId, session, business.active?.role, date, tz, stop?.id, stop?.opening],
     queryFn: async () => {
-      const result = await scheduling.getMyDay({ date, tz, visit_id: stop?.id }, businessId);
+      const result = await scheduling.getMyDay({ date, tz, visit_id: stop?.id }, businessId).catch((error: unknown) => {
+        // A clear no takes the place of what an open visit showed, so a lost signal after it can't bring the address back.
+        const refused = (error as { statusCode?: number } | null)?.statusCode;
+        if (!stop || (refused !== 403 && refused !== 404)) throw error;
+        return { date, timezone: tz, visits: [], busy: [], brief: undefined, refused };
+      });
       if (session !== authSessionMarker() || result.date !== date || result.timezone !== tz ||
         !Array.isArray(result.visits) || !Array.isArray(result.busy)) {
         throw new Error("Day unavailable");
@@ -143,8 +147,11 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
   }
 
   if (stop) {
-    const visit = rows?.find(row => row.kind === "visit" && row.id === stop.id &&
-      row.start_at === stop.start && row.end_at === stop.end);
+    // Once it was read, an open visit stays through a lost signal or a failed read until it ends or the page is left. The
+    // next good answer decides again.
+    const read = day.data;
+    const visit = read?.visits.find(row => row.id === stop.id && row.start_at === stop.start && row.end_at === stop.end);
+    const unchecked = day.isError || day.isPaused;
     return (
       <div className="mx-auto max-w-2xl pb-24">
         <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-primary-600"
@@ -152,17 +159,23 @@ function WorkerDay({ workerId, businessId, session }: { workerId: string; busine
           <ChevronLeft className="h-4 w-4" aria-hidden /> My day
         </button>
         <h1 className="break-words text-2xl font-bold text-app-text">
-          {visit?.kind === "visit" ? visit.service_name || "Visit" : "Visit"}
+          {visit?.service_name || "Visit"}
         </h1>
         <p className="mt-2 inline-block max-w-full break-words rounded-full bg-primary-50 px-3 py-1 text-xs font-semibold text-primary-700">
           {business.active.name}
         </p>
-        {day.isError || day.isPaused ? (
-          <ErrorState message={denied ? "You don’t have access to this team’s schedule." : "We couldn’t check this visit."}
-            onRetry={() => void day.refetch()} />
-        ) : !rows ? (
+        {visit && unchecked && (
+          <p role="status" className="mt-3 text-sm text-app-text-secondary">
+            No connection. Last checked {clock(new Date(day.dataUpdatedAt).toISOString(), toISODate(new Date()))}.
+          </p>
+        )}
+        {read && "refused" in read && read.refused === 403 ? (
+          <ErrorState message="You don’t have access to this team’s schedule." onRetry={() => void day.refetch()} />
+        ) : !read && unchecked ? (
+          <ErrorState message="We couldn’t check this visit." onRetry={() => void day.refetch()} />
+        ) : !read ? (
           <p role="status" className="py-6 text-sm text-app-text-secondary">Checking this visit…</p>
-        ) : visit?.kind !== "visit" ? (
+        ) : !visit ? (
           <p role="status" className="py-6 text-sm text-app-text-secondary">This visit has changed. Check My day for the latest schedule.</p>
         ) : (
           <section aria-label="Visit details" className="mt-5 space-y-4 rounded-2xl border border-app-border bg-app-surface p-5">
