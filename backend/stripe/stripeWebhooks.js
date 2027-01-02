@@ -2403,6 +2403,15 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     personaId: meta.persona_id,
   });
   const { data: existing } = existingResult;
+  // Recorded already, by an earlier delivery or when the person came back from
+  // paying (personaCheckoutReturn). What changed since comes by the later
+  // events; this one is older, and would bring back a membership that ended.
+  if (existing?.stripe_subscription_id === subscription.id) {
+    logger.info('persona.subscription.created.recorded_already', {
+      subscriptionId: subscription.id, membershipId: existing.id,
+    });
+    return;
+  }
 
   const { identity: audienceIdentity, fanSnapshot } =
     await resolveAudienceIdentityForSubscriptionMetadata(meta);
@@ -2423,14 +2432,11 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     ...periodColumns(shapes.periodOf(subscription)),
     cancel_at_period_end: !!subscription.cancel_at_period_end,
     trial_end: tsToIso(subscription.trial_end),
+    // New subscriptions opt into Beacon updates. (A repeat for the same one
+    // returned above, so it doesn't undo a later mute.)
+    notification_level: 'all',
     updated_at: new Date().toISOString(),
   };
-  // New subscriptions opt into Beacon updates; Stripe retries for the same
-  // subscription must not undo a later user mute.
-  const shouldDefaultNotificationsOn = !existing || existing.stripe_subscription_id !== subscription.id;
-  if (shouldDefaultNotificationsOn) {
-    payload.notification_level = 'all';
-  }
 
   let isFirstTime = false;
   if (existing) {

@@ -196,8 +196,16 @@ function isActivePersonaConflict(error) {
   return text.includes('one_active_per_user') || text.includes('user_id');
 }
 
+// How a person follows a Beacon. Coming back from the payment page, they may have paid before Stripe's message about it is here.
+async function followNow(persona, viewerId) {
+  const membership = await getPersonaMembershipForUser(persona.id, viewerId);
+  const found = viewerId && viewerId !== persona.user_id
+    && await require('../services/personaCheckoutReturn').foundOnReturn({ personaId: persona.id, fanUserId: viewerId, membership });
+  return projectMembershipAsLegacyFollow(found ? await getPersonaMembershipForUser(persona.id, viewerId) : membership);
+}
+
 async function personaViewerOptions(persona, viewerId) {
-  const follow = await getPersonaFollow(persona.id, viewerId);
+  const follow = await followNow(persona, viewerId);
   let bridgeLocalProfile = null;
   const bridge = await getBridgeSetting(persona.user_id, persona.id);
   if (bridge?.show_local_on_persona) {
@@ -1536,7 +1544,7 @@ async function handlePrivacyHandshake(req, res, persona) {
     let stripeError = null;
     try {
       const session = await require('../services/personaPaymentsService')
-        .createCheckoutSession({
+        .openCheckout({
           persona,
           tier,
           fanUserId: req.user.id,
@@ -1547,8 +1555,31 @@ async function handlePrivacyHandshake(req, res, persona) {
             fan_avatar_url: fanSnapshot.fan_avatar_url,
           },
         });
+      // They had paid already, and are a member as of now: the answer every app shows as done.
+      if (session.member) {
+        const now = await getPersonaMembershipForUser(persona.id, req.user.id);
+        const follow = projectMembershipAsLegacyFollow(now);
+        return res.status(200).json({
+          follow,
+          status: now?.status,
+          membership: {
+            id: now?.id,
+            audience_identity_id: now?.audience_identity_id,
+            fan_handle: now?.fan_handle,
+            tier_id: now?.tier_id,
+            status: now?.status,
+          },
+        });
+      }
       subscribeUrl = session.url;
     } catch (err) {
+      if (err.code === 'checkout_unclear') {
+        // 424 and not a 5xx: the iPhone app shows its own words for those, and these matter.
+        return res.status(424).json({
+          code: 'checkout_unclear',
+          error: 'We couldn\'t check if you already paid. Wait a few minutes and try again.',
+        });
+      }
       stripeError = err.message || 'checkout_failed';
       logger.warn('persona_membership.checkout_session_error', {
         personaId: persona.id, tierRank, error: stripeError,
@@ -1798,7 +1829,7 @@ router.get('/:id/follow/status', verifyToken, async (req, res) => {
   try {
     const persona = await getPersonaById(req.params.id);
     if (!persona) return res.status(404).json({ error: 'Beacon not found' });
-    const follow = await getPersonaFollow(persona.id, req.user.id);
+    const follow = await followNow(persona, req.user.id);
     res.json({
       following: follow?.status === 'active',
       status: follow?.status || 'none',
