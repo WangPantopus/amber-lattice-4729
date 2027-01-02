@@ -486,7 +486,9 @@ async function bank(subject) {
     if (key.table === 'account') {
       const [account] = await rows(db.from('StripeAccount').select('stripe_account_id').eq('id', key.id), 'account');
       if (!account?.stripe_account_id) return said('We have no Stripe account for it, so Stripe can’t be asked.', false);
-      return said(await require('../stripe/stripeService').reachesAccount(account.stripe_account_id) ? 'We can reach their account again.' : 'We can’t reach their account: they disconnected it from us, or closed it.');
+      // Its number, so that it can be looked up at Stripe. Only admins get this answer.
+      const number = account.stripe_account_id;
+      return said(await require('../stripe/stripeService').reachesAccount(number) ? `We can reach their account again (${number}).` : `We can’t reach their account (${number}): they disconnected it from us, or closed it.`);
     }
     const parts = [];
     let until = null;
