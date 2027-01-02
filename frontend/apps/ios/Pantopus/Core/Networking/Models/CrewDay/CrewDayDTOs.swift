@@ -342,7 +342,8 @@ struct CrewDayAddressDTO: Decodable, Hashable {
 struct CrewDayThreadItemDTO: Decodable, Hashable, Identifiable {
     struct Quote: Decodable, Hashable {
         @Kept var no: Int
-        @Kept var totalCents: Int
+        /// Nil while it isn't known: then no amount is shown, never $0.
+        @KeptPart var totalCents: Int?
         @Kept var taxCents: Int
         @Kept var listed: Bool
         @KeptPart var acceptedAt: String?
