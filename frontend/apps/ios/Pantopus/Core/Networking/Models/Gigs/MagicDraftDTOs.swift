@@ -379,6 +379,8 @@ public struct MagicPostBody: Encodable, Sendable {
     public let taskFormat: String?
     public let aiConfidence: Double?
     public let aiDraftJson: MagicDraftDTO?
+    /// One for each form: sent again, however late, it is the same task. An older server leaves it aside.
+    public let clientRequestId: String?
 
     public init(
         text: String,
@@ -390,7 +392,8 @@ public struct MagicPostBody: Encodable, Sendable {
         holdPaymentMethodId: String? = nil,
         taskFormat: String? = nil,
         aiConfidence: Double? = nil,
-        aiDraftJson: MagicDraftDTO? = nil
+        aiDraftJson: MagicDraftDTO? = nil,
+        clientRequestId: String? = nil
     ) {
         self.text = text
         self.draft = draft
@@ -402,6 +405,7 @@ public struct MagicPostBody: Encodable, Sendable {
         self.taskFormat = taskFormat
         self.aiConfidence = aiConfidence
         self.aiDraftJson = aiDraftJson
+        self.clientRequestId = clientRequestId
     }
 
     enum CodingKeys: String, CodingKey {
@@ -413,6 +417,7 @@ public struct MagicPostBody: Encodable, Sendable {
         case taskFormat = "task_format"
         case aiConfidence = "ai_confidence"
         case aiDraftJson = "ai_draft_json"
+        case clientRequestId = "client_request_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -429,6 +434,7 @@ public struct MagicPostBody: Encodable, Sendable {
         try container.encodeIfPresent(taskFormat, forKey: .taskFormat)
         try container.encodeIfPresent(aiConfidence, forKey: .aiConfidence)
         try container.encodeIfPresent(aiDraftJson, forKey: .aiDraftJson)
+        try container.encodeIfPresent(clientRequestId, forKey: .clientRequestId)
     }
 }
 
@@ -596,11 +602,37 @@ public struct MagicPostResponse: Decodable, Sendable {
     public let gig: MagicPostGigDTO
     public let nearbyHelpers: Int?
     public let notifiedCount: Int?
+    /// This form was posted before: `gig` is the task it made then, as it stands now.
+    public let alreadyPosted: AlreadyPostedDTO?
 
     enum CodingKeys: String, CodingKey {
         case message, gig
+        case alreadyPosted = "already_posted"
         case nearbyHelpers = "nearby_helpers"
         case notifiedCount = "notified_count"
+    }
+}
+
+/// What a person reads instead of a second task, and whether they can still change the first.
+public struct AlreadyPostedDTO: Decodable, Sendable, Hashable {
+    public let notice: String
+    public let canEdit: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case notice
+        case canEdit = "can_edit"
+    }
+}
+
+/// Whether a form was posted, and the task it made.
+public struct GigPostedResponse: Decodable, Sendable {
+    public let posted: Bool
+    public let gig: MagicPostGigDTO?
+    public let alreadyPosted: AlreadyPostedDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case posted, gig
+        case alreadyPosted = "already_posted"
     }
 }
 
@@ -608,12 +640,13 @@ public struct MagicPostResponse: Decodable, Sendable {
 public struct MagicPostGigDTO: Decodable, Sendable, Hashable {
     public let id: String
     public let title: String?
+    public let status: String?
     public let undoExpiresAt: String?
     public let undoWindowMs: Int?
     public let canUndo: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, title
+        case id, title, status
         case undoExpiresAt = "undo_expires_at"
         case undoWindowMs = "undo_window_ms"
         case canUndo = "can_undo"

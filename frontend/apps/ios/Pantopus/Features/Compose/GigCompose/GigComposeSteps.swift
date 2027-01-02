@@ -495,6 +495,10 @@ public struct GigComposeFormState: Codable, Sendable, Equatable {
     public var instructions: PosterTerms?
     /// What Pantopus may do with them, as it was read on the sheet. Kept where they are.
     public var instructionsRead: DealReadPermission?
+    /// This form's own id, kept with it wherever it waits and sent with every try: posted twice, it is one task.
+    public var requestId: String?
+    /// It was sent and got no answer: what is known of it. Nil otherwise.
+    public var reply: GigFormReply?
 
     public init(
         step: Int = GigComposeStep.describe.rawValue,

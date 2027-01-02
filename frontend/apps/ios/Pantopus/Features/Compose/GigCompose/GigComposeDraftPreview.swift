@@ -19,10 +19,12 @@ struct GigComposeDraftPreview: View {
     let readTitle: String?
     /// The task is up (the last step): it no longer changes as the person writes.
     let isPosted: Bool
+    /// It was up before this form was sent: what is written here may differ from it.
+    var wasPostedBefore = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(isPosted ? "Your task" : "Preview")
+            Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityAddTraits(.isHeader)
@@ -30,18 +32,24 @@ struct GigComposeDraftPreview: View {
                 // A picture of the task, not a task: nothing on it opens.
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
-            Text(
-                isPosted
-                    ? "Check My Tasks for the latest status."
-                    : "This preview updates as you write."
-            )
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text(note)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("gigComposePreview")
+    }
+
+    private var title: String {
+        if wasPostedBefore { return "What you wrote here" }
+        return isPosted ? "Your task" : "Preview"
+    }
+
+    private var note: String {
+        if wasPostedBefore { return "Open your task to see what helpers see." }
+        return isPosted ? "Check My Tasks for the latest status." : "This preview updates as you write."
     }
 
     private var content: GigCardContent {
