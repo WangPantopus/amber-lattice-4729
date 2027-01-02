@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
+const { isNoAnswer } = require('../stripe/noAnswer');
 
 function getStripeClient() {
   const stripeModule = require('stripe');
@@ -51,7 +52,8 @@ const MAX_WITHDRAWAL_RETRY_AGE_MS = 23 * 60 * 60 * 1000;
 
 // Stripe refused the transfer request itself, so the same key and parameters get the same refusal:
 // no transfer exists, and none can be made with this key. Any other error (no reply, a timeout, a
-// 5xx, rate limiting, the key in use by another request) leaves the transfer's outcome unknown.
+// 5xx, rate limiting, the key in use by another request) leaves the transfer's outcome unknown: the last one has
+// the type of a refusal too (stripe/noAnswer.js).
 const DEFINITE_TRANSFER_FAILURES = new Set([
   'StripeInvalidRequestError',
   'StripeCardError',
@@ -77,7 +79,7 @@ async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotency
   }
   if (current?.stripe_transfer_id) return current;
   if (current?.status === 'reversed') throw withdrawalError('WITHDRAWAL_NOT_COMPLETED', WITHDRAWAL_NOT_COMPLETED);
-  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type)) {
+  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr)) {
     logger.error('withdrawal transfer outcome unknown', {
       userId, amount, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr?.message,
     });
