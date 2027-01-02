@@ -167,6 +167,8 @@ async function mustHaveSeen(booking, day, operatorId, amount, note) {
   const mine = last && String(last.by) === String(operatorId);
   // Their own decision was the last thing that happened here: they know it, and only the same press once more is a question.
   if (mine && asNow(last) && !same(last)) return;
+  // One whose money the bank sent back again came to nothing, and may be made anew.
+  if (mine && last.refund_id && last.price_cents === now.price_cents && last.back_cents - last.amount_cents === now.back_cents) return;
   const told = (booking.proposal?.staff_told || []).filter((one) => String(one.by) === String(operatorId) && asNow(one));
   if (told.length && !told.some(same)) return;
   const at = last && `${rules.formatTime(last.at, day.timezone)} on ${rules.formatDay(DateTime.fromISO(last.at).setZone(day.timezone).toISODate())}`;

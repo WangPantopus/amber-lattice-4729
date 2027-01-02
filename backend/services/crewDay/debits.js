@@ -395,7 +395,7 @@ async function finish(debit, booking, userId = null) {
   if (debit.reason === DECIDED.nobody) {
     // The charge is called off first. Until then nothing else may be asked for this visit.
     const left = (booking.price_cents || 0) - (booking.refunded_cents || 0);
-    if (['done', 'payment_failed'].includes(booking.status) && left > 0) await require('./problems').operatorAction(booking.id, userId, { action: 'refund', amount_cents: left, note: 'Your bank took its payment back, and you owe nothing for this visit.' });
+    if (['done', 'payment_failed'].includes(booking.status) && left > 0) await require('./problems').operatorAction(booking.id, userId, { action: 'refund', amount_cents: left, seen: { price_cents: booking.price_cents, refunded_cents: booking.refunded_cents || 0 }, note: 'Your bank took its payment back, and you owe nothing for this visit.' });
     return over();
   }
   // With a report open the card waits for its answer, like any charge.
