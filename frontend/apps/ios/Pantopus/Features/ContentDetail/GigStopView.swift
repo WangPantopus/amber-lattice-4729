@@ -61,8 +61,20 @@ struct GigStopView: View {
     private var consequence: String {
         guard leavesBooking, model.mayChoose else { return model.consequence }
         return model.displayedAction == .workerRelease
-            ? "They\u{2019}re told, and the task opens for others again. The hold on their card is let go."
-            : "Your helper is told, and your task opens for offers again. The hold on your card is let go."
+            ? "They\u{2019}re told, and the task opens for others again." + holdLine(whose: "their")
+            : "Your helper is told, and your task opens for offers again." + holdLine(whose: "your")
+    }
+
+    /// The hold can be over before the booking is: the server says what happens to the money, once it has answered.
+    private func holdLine(whose: String) -> String {
+        guard let action = model.preview?.financialAction else {
+            return " If \(whose) money is held for it, that hold is released."
+        }
+        switch action {
+        case .none: return ""
+        case .release: return " The hold on \(whose) card is let go."
+        case .refund, .review, .fee: return " " + model.consequence
+        }
     }
 
     private var lateLine: String? {
