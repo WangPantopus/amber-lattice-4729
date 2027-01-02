@@ -64,6 +64,9 @@ Staff's list of switches names whatever is still missing.
 
 `GET /business/:id/jobs` names these times in a list of their own, `calendar_times`: `{ what, start, end, time_text }`, for a business with teams also `team_name` and `other_team`.
 A form shows them and never copies them into the day's own other work (`busy`). Opening the day counts them as they are then, and the refusal names them.
+Pantopus's staff, who approve a day for a crew, read only that somebody is busy: no name and no hours.
+
+Extra work at a visit goes by them too, when the crew offers it and again when the household says yes. Neither the household nor the worker reads whose calendar it is or when.
 
 ## When a calendar ends
 
