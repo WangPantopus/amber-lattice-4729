@@ -6325,13 +6325,11 @@ const ACCOUNT_DELETE_OWN_ROWS = [
 ];
 
 // The rows steps 2c and 3 delete besides those: the person's chat messages,
-// wallet ledger, payouts, subscriptions and seeder configs. Never payments: an
-// account that has one isn't deleted. account_deletion_dry_run replays all of
-// these before anything changes.
+// subscriptions and seeder configs. Never payments, payouts or the wallet's
+// lines: an account that has any isn't deleted (services/leavingMoney.js).
+// account_deletion_dry_run replays all of these before anything changes.
 const ACCOUNT_DELETE_OTHER_ROWS = [
   { table: 'ChatMessage', column: 'user_id' },
-  { table: 'WalletTransaction', column: 'user_id' },
-  { table: 'Payout', column: 'user_id' },
   { table: 'Subscription', column: 'user_id' },
   { table: 'seeder_config', column: 'curator_user_id' },
 ];
@@ -6473,20 +6471,26 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .eq('user_id', userId)
       .in('payout_status', ['pending', 'in_transit']);
     if (payoutError) throw payoutError;
-    const theirMoney = await require('../services/leavingMoney').atStart(userId);
+    const leavingMoney = require('../services/leavingMoney');
+    const withdrawals = await leavingMoney.withdrawalsUnderWay(userId);
 
-    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0 || theirMoney.underWay > 0) {
+    if (escrowPayments.length > 0 || (payoutsInFlight || []).length > 0 || withdrawals > 0) {
       return res.status(409).json({
         error: 'Cannot delete account while you have pending or escrowed payments. Please resolve them first.',
-        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length + theirMoney.underWay,
+        pendingPaymentCount: escrowPayments.length + (payoutsInFlight || []).length + withdrawals,
       });
     }
 
-    // Settled payment history cannot be removed yet: every gig payment is still
-    // referenced by its task and settlement records, so the deletes below fail
-    // part-way, after erasing refunds, the wallet ledger and payouts and after
-    // signing the user out everywhere. Refuse before anything changes.
-    if ((userPaymentStates || []).length > 0) {
+    // Money still in the wallet would be lost with the account: it names the sum and the way out.
+    const walletLeft = await leavingMoney.walletLeft(userId);
+    if (walletLeft) {
+      return res.status(409).json({ error: walletLeft.text, code: 'WALLET_NOT_EMPTY', walletBalanceCents: walletLeft.balance });
+    }
+
+    // The books stay: settled payments, which tasks and settlement records still
+    // name, and a wallet's lines and payouts from before. Refuse before anything
+    // changes.
+    if ((userPaymentStates || []).length > 0 || await leavingMoney.books(userId)) {
       return res.status(409).json({
         error: "Your account has payment history, so it can't be deleted in the app yet. Contact support to close it.",
         code: 'PAYMENT_HISTORY_RETAINED',
@@ -6585,11 +6589,10 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     };
 
-    // Money that moved since the checks above stops the deletion: here, before the first thing changes, again before the
-    // wallet's lines go (3), and before a visit is cancelled (3f), which can't be taken back. What comes even later makes
-    // the User delete in step 4 fail: Payment, WalletTransaction and Payout are RESTRICT. The next try is refused above,
-    // with the reason, while a payment or a payout is there.
-    const moneyCame = () => theirMoney.cameSince().then((table) => table && { code: 'MONEY_CAME', table }, (error) => error);
+    // Money that moved since the checks above stops the deletion: here, before the first thing changes, again before rows
+    // are deleted (3), and before a visit is cancelled (3f), which can't be taken back. What comes even later makes the User
+    // delete in step 4 fail: Payment, Payout and WalletTransaction are RESTRICT. The next try is refused above, with the reason.
+    const moneyCame = () => leavingMoney.books(userId).then((table) => table && { code: 'MONEY_CAME', table }, (error) => error);
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
@@ -6727,14 +6730,9 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // ── 3. Delete rows from RESTRICT-constrained tables ──────────
     // These have ON DELETE RESTRICT and would block User deletion.
-    // No payment or refund is ever deleted, and of the wallet's lines and payouts only those there at the start.
+    // The books aren't among them: see moneyCame above.
     const came = await moneyCame();
     if (came) return stopDeletion('restrict', came.table || null, came);
-    try {
-      await theirMoney.erase();
-    } catch (error) {
-      return stopDeletion('restrict', error.table || null, error);
-    }
 
     const restrictDeletes = [
       // Subscriptions (RESTRICT on user_id)
