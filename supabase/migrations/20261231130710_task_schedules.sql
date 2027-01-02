@@ -180,18 +180,19 @@ BEGIN
 END $$;
 
 -- Either of the two ends it, at any time and for good. No visit is made after this: the round takes the same lock. Dates that aren't tasks yet are gone and cost nothing;
--- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `p_visit_id`: the visit that hasn't begun, as they saw it, or null. If the round
--- made one meanwhile, nothing ends: they haven't said yet what becomes of it.
-CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer, p_visit_id uuid DEFAULT NULL)
+-- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `p_visit_ids`: every visit that is booked and hasn't begun, as they saw them.
+-- There can be two or more: a weekly visit is made while the one before it waits if that one was moved to later, or nobody began it. If the round made one meanwhile, or
+-- one is gone, nothing ends and all of them are named: they haven't said yet what becomes of it.
+CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer, p_visit_ids uuid[] DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE s public."GigSeries"%ROWTYPE; visit uuid;
+DECLARE s public."GigSeries"%ROWTYPE; booked uuid[];
 BEGIN
  SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND p_actor_id IN (poster_id, helper_id) AND state <> 'proposed' FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
  IF s.state = 'ended' THEN RETURN '{"first": false}'; END IF;
  IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
- SELECT id INTO visit FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL ORDER BY series_occurrence_index LIMIT 1;
- IF visit IS DISTINCT FROM p_visit_id THEN RETURN '{"error": "NEXT_CHANGED"}'; END IF;
+ SELECT coalesce(array_agg(id ORDER BY series_occurrence_index), '{}') INTO booked FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL;
+ IF NOT (booked <@ coalesce(p_visit_ids, '{}') AND coalesce(p_visit_ids, '{}') <@ booked) THEN RETURN jsonb_build_object('error', 'NEXT_CHANGED', 'visit_ids', to_jsonb(booked)); END IF;
  UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp() WHERE id = s.id;
  RETURN '{"first": true}';
 END $$;
@@ -206,6 +207,6 @@ RETURNS TABLE(n integer, day date, starts_at timestamptz, ends_at timestamptz) L
  ) v WHERE v.end_date IS NULL OR v.day <= v.end_date ORDER BY v.n
 $$;
 
-REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid), public.gig_series_dates(jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid), public.gig_series_dates(jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[]), public.gig_series_dates(jsonb) TO service_role;
 COMMIT;

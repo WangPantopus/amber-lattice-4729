@@ -34,12 +34,14 @@ const answerSchema = Joi.object({
 
 const version = Joi.number().integer().min(1).required();
 const cardSchema = Joi.object({ card_id: Joi.string().uuid().required(), version });
-// `next`, `task_id` and `terms`: about the visit that is booked already, as the page before said it (GET …/end).
+// What becomes of every visit that is booked already, each with its terms as the page before said them (GET …/end).
 const endSchema = Joi.object({
-  version, next: Joi.string().valid('keep', 'cancel'), task_id: Joi.string().uuid().when('next', { is: Joi.exist(), then: Joi.required() }),
-  terms: Joi.object().min(1).when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
-  // Theirs for this one press: sent again after a lost answer, it is the same stop.
-  request_id: Joi.string().uuid().when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
+  version, booked: Joi.array().max(26).unique('task_id').default([]).items(Joi.object({
+    task_id: Joi.string().uuid().lowercase().required(), next: Joi.string().valid('keep', 'cancel').required(),
+    terms: Joi.object().min(1).when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
+    // Theirs for this one press: sent again after a lost answer, it is the same stop.
+    request_id: Joi.string().uuid().when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
+  })),
 });
 
 const route = (handler) => async (req, res, next) => {

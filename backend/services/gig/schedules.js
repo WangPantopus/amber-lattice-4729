@@ -35,7 +35,7 @@ const SAID = {
   CARD_REQUIRED: [400, 'Choose the card to hold the money on.'],
   CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
   CARD_ENDS_FIRST: [400, 'That card expires before the next visit is over and paid. Choose another card.'],
-  NEXT_NEEDED: [409, 'A visit is already booked. Say whether it stays or is called off.'],
+  NEXT_NEEDED: [409, 'Say of each visit that is booked already whether it stays or is called off.'],
   TERMS_CHANGED: [409, 'What calling off the next visit costs has changed. Look at it again. Nothing has ended.'],
 };
 const fail = (code, more) => new DealError(SAID[code][0], code, SAID[code][1], more);
@@ -47,6 +47,7 @@ const inZone = (value, timeZone, how) => new Date(value).toLocaleString('en-US',
 const dayOf = (value, zone) => inZone(value, zone, { weekday: 'short', month: 'short', day: 'numeric' });
 const atOf = (value, zone) => inZone(value, zone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
 const shortDay = (value, zone) => inZone(value, zone, { month: 'short', day: 'numeric' });
+const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
 const visits = (count) => `${count} ${count === 1 ? 'visit' : 'visits'}`;
 const priceOf = (series) => gigPriceRules.money(Number(series.price));
 
@@ -80,8 +81,8 @@ async function tasksOf(series) {
   if (error) throw unread('visits', error);
   return data || [];
 }
-/** The visit that is a task and hasn't begun: what an end has to say something about. */
-const waiting = (tasks) => tasks.find((task) => task.status === 'assigned' && !task.started_at) || null;
+/** The visits that are tasks and haven't begun: what an end has to say something about. More than one when a visit was moved near the next, or nobody began it. */
+const waiting = (tasks) => tasks.filter((task) => task.status === 'assigned' && !task.started_at);
 
 /** One date as one of the two reads it. Its task, once there is one, says when it really is: it may have been moved. */
 async function visitOf(series, date, task, { helper, otherName, now }) {
@@ -181,57 +182,58 @@ async function stopOf(series, task, user) {
 /** What ending it does and costs, read before the yes. */
 async function endPage(user, id) {
   const series = await load(id, user.id);
-  const task = series.state === 'ended' ? null : waiting(await tasksOf(series));
-  const stop = task && await stopOf(series, task, user);
-  return { version: series.terms_version,
-    line: `Dates that aren’t booked yet are gone, and cost nothing. This can’t be undone.${task ? ` ${atOf(task.scheduled_start, series.timezone)} is booked already: it can stay, or be called off.` : ''}`,
-    next: task ? { n: task.series_occurrence_index, start: task.scheduled_start, task_id: task.id, cancel: stop.view } : null };
+  const tasks = series.state === 'ended' ? [] : waiting(await tasksOf(series));
+  const booked = [];
+  for (const task of tasks) booked.push({ n: task.series_occurrence_index, start: task.scheduled_start, task_id: task.id, cancel: (await stopOf(series, task, user)).view });
+  const which = booked.length ? ` ${listed(booked.map((one) => atOf(one.start, series.timezone)))} ${booked.length === 1 ? 'is booked already: it' : 'are booked already: each'} can stay, or be called off.` : '';
+  return { version: series.terms_version, line: `Dates that aren’t booked yet are gone, and cost nothing. This can’t be undone.${which}`, booked };
 }
 // Android writes a time's +00:00 as Z; it is the same time.
 const plain = (terms) => terms && { ...terms, acceptedAt: terms.acceptedAt ? Date.parse(terms.acceptedAt) : null };
 
 /**
- * The schedule ends first, so that no round makes another visit; then the booked one is called off, if they said so, for exactly the terms they were shown.
+ * The schedule ends first, so that no round makes another visit; then each booked one is called off, if they said so, for exactly the terms they were shown.
  * While the bank hasn't answered, the schedule has ended all the same, and the task's own page (and gigStopService's round) goes on with the stop.
  */
-async function end(user, id, { version, next = null, task_id: seen = null, terms = null, request_id: requestId }, sessionScope) {
+async function end(user, id, { version, booked: said = [] }, sessionScope) {
   const series = await load(id, user.id);
-  const task = waiting(await tasksOf(series));
   const over = series.state === 'ended';
-  let stop = null;
-  if (!over && task && (!next || !same(seen, task.id))) throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
-  if (task && next === 'cancel' && same(seen, task.id)) {
-    stop = await stopOf(series, task, user);
-    if (!over && (!stop.view.allowed || !isDeepStrictEqual(plain(stop.terms), plain(terms)))) throw fail('TERMS_CHANGED', { end: await endPage(user, id) });
+  const tasks = waiting(await tasksOf(series));
+  const saidOf = new Map(said.map((one) => [String(one.task_id), one]));
+  if (!over && (tasks.length !== saidOf.size || tasks.some((task) => !saidOf.has(String(task.id))))) throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
+  const stops = [];
+  for (const task of tasks) {
+    const one = saidOf.get(String(task.id));
+    if (one?.next !== 'cancel') continue;
+    const stop = await stopOf(series, task, user);
+    if (!over && (!stop.view.allowed || !isDeepStrictEqual(plain(stop.terms), plain(one.terms)))) throw fail('TERMS_CHANGED', { end: await endPage(user, id) });
+    stops.push({ task, stop, one });
   }
-  const done = await rpc('end_gig_series', { p_series_id: id, p_actor_id: user.id, p_terms_version: version, p_visit_id: task?.id || null });
+  const done = await rpc('end_gig_series', { p_series_id: id, p_actor_id: user.id, p_terms_version: version, p_visit_ids: tasks.map((task) => task.id) });
   if (done.error === 'NEXT_CHANGED') throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
   if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED');
-  if (done.first) await tell(series, same(series.helper_id, user.id) ? 'poster' : 'helper', 'ended', { task: next === 'keep' ? task : null });
-  let became = task && next === 'keep' ? 'kept' : null;
-  if (stop) {
-    became = 'not_canceled';
+  if (done.first) await tell(series, same(series.helper_id, user.id) ? 'poster' : 'helper', 'ended', { kept: tasks.filter((task) => saidOf.get(String(task.id)).next === 'keep') });
+  // One after the other: each has its own hold, and its own answer from the bank.
+  for (const { task, stop, one } of stops) {
     try {
       // The terms they agreed to, also when this is the same press once more: other terms now are refused there.
-      const stopped = await gigStop.execute({ gigId: task.id, actorId: user.id, sessionScope, requestId, action: stop.action, expectedTerms: over ? terms : stop.terms, reason: stop.reason, user });
-      if (stopped.status === 'completed') became = 'canceled';
+      const stopped = await gigStop.execute({ gigId: task.id, actorId: user.id, sessionScope, requestId: one.request_id, action: stop.action, expectedTerms: over ? one.terms : stop.terms, reason: stop.reason, user });
+      if (stopped.status === 'completed') require('../liveCards').followTask(task.id, 'status-change');
     } catch (err) {
       logger.warn('schedules.visit_not_canceled', { scheduleId: id, gigId: task.id, code: err.code, error: err.message });
     }
-    if (became === 'canceled') require('../liveCards').followTask(task.id, 'status-change');
-  } else if (over && next === 'cancel' && seen) {
-    // The same press once more, after the visit was called off.
-    const { data, error } = await db.from('Gig').select('status').eq('id', seen).eq('series_id', id).maybeSingle();
-    if (error) throw unread('visit', error);
-    became = data?.status === 'cancelled' ? 'canceled' : 'not_canceled';
   }
-  return { first: done.first, schedule: await read(user, id), next: became };
+  // What became of each visit they said something about, as it stands now: also for the same press once more.
+  const now = new Map((await tasksOf(series)).map((task) => [String(task.id), task.status]));
+  const became = said.filter((one) => now.has(String(one.task_id))).map((one) => ({ task_id: one.task_id,
+    became: one.next === 'keep' ? 'kept' : now.get(String(one.task_id)) === 'cancelled' ? 'canceled' : 'not_canceled' }));
+  return { first: done.first, schedule: await read(user, id), booked: became };
 }
 
 // ─── One notice for each thing that happens ────────────────────────────────
 
 /** What one of the two reads. `date`: the visit it is about; `after`: the next one; `card`: until when a card can be mended. */
-function noticeFor(series, side, event, name, { task = null, date = null, after = null, why = null, left = 0, last = null, card = null } = {}) {
+function noticeFor(series, side, event, name, { kept = [], date = null, after = null, why = null, left = 0, last = null, card = null } = {}) {
   const helper = side === 'helper';
   const zone = series.timezone;
   const title = `“${series.service_title}”`;
@@ -247,7 +249,7 @@ function noticeFor(series, side, event, name, { task = null, date = null, after 
     old_price: [`The price stays the same: ${title}`, `Nobody answered the new price in time, so ${day} is booked for ${priceOf(series)}.`],
     paused: [`Your schedule is paused: ${title}`, whyPaused(why, helper)],
     two_left: [`Two visits left: ${title}`, `The last is on ${end}. It doesn’t renew by itself.`],
-    ended: [`${name} ended your schedule: ${title}`, task ? `${atOf(task.scheduled_start, zone)} is still booked. Nothing after it is.` : 'No more visits are booked from it.'],
+    ended: [`${name} ended your schedule: ${title}`, kept.length ? `${listed(kept.map((task) => atOf(task.scheduled_start, zone)))} ${kept.length === 1 ? 'is' : 'are'} still booked. Nothing else is.` : 'No more visits are booked from it.'],
     finished: [`Your schedule is finished: ${title}`, 'That was the last visit. To go on, start a new one from your finished visits.'],
   }[event];
 }
