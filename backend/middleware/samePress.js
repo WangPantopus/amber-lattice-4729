@@ -106,4 +106,9 @@ async function samePress(req, res, next) {
   return next();
 }
 
-module.exports = { samePress, forgetPresses };
+/** For an answer that soon isn't true any more: who waits for it gets it, and it isn't kept after that. */
+function answerOnce(res) {
+  if (res.locals.press) res.locals.press.overtaken = true;
+}
+
+module.exports = { samePress, forgetPresses, answerOnce };

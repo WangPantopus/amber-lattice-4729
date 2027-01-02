@@ -68,6 +68,7 @@ const browseCache = require('../services/gig/browseCacheService');
 const affinityService = require('../services/gig/affinityService');
 const rankingService = require('../services/gig/rankingService');
 const optionalAuth = require('../middleware/optionalAuth');
+const { samePress, forgetPresses, answerOnce } = require('../middleware/samePress');
 const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
 const { canonicalGigCategory } = require('../services/magicTaskService');
@@ -3350,7 +3351,7 @@ router.delete('/:gigId/save', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/report
  * Report a gig for moderation review.
  */
-router.post('/:gigId/report', verifyToken, validate(reportGigSchema), async (req, res) => {
+router.post('/:gigId/report', verifyToken, samePress, validate(reportGigSchema), async (req, res) => {
   try {
     const { gigId } = req.params;
     const { reason, details } = req.body;
@@ -4101,7 +4102,7 @@ router.delete('/:id', verifyToken, stopCommand('close'));
  * POST /api/gigs/:gigId/bids
  * Place a bid on a gig
  */
-router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, res) => {
+router.post('/:gigId/bids', verifyToken, samePress, forgetPresses, validate(createBidSchema), async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -4397,7 +4398,7 @@ router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bi
  * PUT /api/gigs/:gigId/bids/:bidId
  * Update own active bid (pending/countered).
  */
-router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async (req, res) => {
+router.put('/:gigId/bids/:bidId', verifyToken, samePress, forgetPresses, validate(createBidSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -4503,7 +4504,7 @@ async function helperGone(req, res, gig, bid, error = "This bidder can't take ta
  * POST /api/gigs/:gigId/bids/:bidId/accept
  * Accept a bid (poster only)
  */
-router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/accept', verifyToken, samePress, async (req, res) => {
   const { gigId, bidId } = req.params;
   const actorUserId = req.user.id;
 
@@ -4577,6 +4578,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Invalid agreed bid amount' });
     }
     if (agreedPrice > 0) {
+      answerOnce(res); // a paid pick can be let go and begun again at once: its payment sheet is never answered from memory
       let paymentResult;
       await taskBooking.assertNotAsked(gigId);
       try {
@@ -4932,7 +4934,7 @@ router.post('/:gigId/reopen-bidding', verifyToken, stopCommand('reopen_bidding')
  * POST /api/gigs/:gigId/bids/:bidId/reject
  * Reject a bid (poster only)
  */
-router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/reject', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5007,7 +5009,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/bids/:bidId/counter
  * Requester sends a counter-offer to a bidder (one counter per bid)
  */
-router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchema), async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter', verifyToken, samePress, forgetPresses, validate(counterBidSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5114,7 +5116,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
  * POST /api/gigs/:gigId/bids/:bidId/counter/accept
  * Bidder accepts a counter-offer
  */
-router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCounterSchema), async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, samePress, validate(acceptCounterSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5206,7 +5208,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
  * POST /api/gigs/:gigId/bids/:bidId/counter/decline
  * Bidder declines a counter-offer (bid reverts to original pending state)
  */
-router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5285,7 +5287,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
  * POST /api/gigs/:gigId/bids/:bidId/counter/withdraw
  * Gig owner withdraws their pending counter-offer (bid reverts to pending)
  */
-router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5365,7 +5367,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
  * Withdraw a bid (bidder only)
  * Body (optional): { reason: 'schedule_conflict' | 'underpriced' | 'mistake' | 'other' }
  */
-router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
+router.delete('/:gigId/bids/:bidId', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5582,7 +5584,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/remind-worker
  * Send a formal reminder to the assigned worker before work has started.
  */
-router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
+router.post('/:gigId/remind-worker', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const actorUserId = req.user.id;
@@ -6127,7 +6129,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
  * Owner confirms completion after worker marks completed.
  * Body: { expectedReview: string, satisfaction?: 1-5, note?: string }
  */
-router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
+router.post('/:gigId/confirm-completion', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -6213,16 +6215,16 @@ const endingRoute = (act) => async (req, res) => {
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 };
-router.post('/:gigId/ending', verifyToken, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
+router.post('/:gigId/ending', verifyToken, samePress, forgetPresses, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
   endingRoute((req) => require('../services/gigEnding').ask({ gigId: req.params.gigId, actor: req.user, reason: req.body.reason, note: req.body.note })));
-router.post('/:gigId/ending/answer', verifyToken, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
+router.post('/:gigId/ending/answer', verifyToken, samePress, forgetPresses, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
   endingRoute((req) => require('../services/gigEnding').answer({ gigId: req.params.gigId, actor: req.user, answer: req.body.answer, sessionScope: getRequestSessionScope(req).session_scope })));
 
 /**
  * POST /api/gigs/:gigId/complete
  * Owner confirmation alias (same as /confirm-completion)
  */
-router.post('/:gigId/complete', verifyToken, async (req, res) => {
+router.post('/:gigId/complete', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
