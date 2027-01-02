@@ -18,6 +18,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { createHash } = require('node:crypto');
 const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/businessConstants');
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
+const taskFee = require('../services/taskFee');
 
 // Default platform fee: 15%
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
@@ -741,11 +742,13 @@ class StripeService {
     if (!/^\d+$/.test(platformFeeText || '')) throw conflict('Provider fee terms could not be verified');
     const platformFee = Number(platformFeeText);
     if (!Number.isSafeInteger(platformFee) || platformFee > attempt.amount) throw conflict('Provider fee terms do not match the operation');
+    // Why it is that much, as the acceptance kept it when the two agreed.
+    const kept = attempt.fee_terms?.platformFee === platformFee ? taskFee.keptOn(attempt.fee_terms) : { columns: {}, metadata: {} };
     const expected = {
       gig_id: attempt.gig_id, payer_id: attempt.payer_id, payee_id: attempt.payee_id,
       amount_total: attempt.amount, currency: attempt.currency.toUpperCase(), payment_type: 'gig_payment',
       stripe_customer_id: payer.stripe_customer_id, stripe_payment_intent_id: intent.id,
-      metadata: { acceptance_attempt_id: attempt.id },
+      metadata: { acceptance_attempt_id: attempt.id, ...kept.metadata }, ...kept.columns,
     };
     assertPaymentTerms(expected, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
     assertIntentBinding(expected, intent);
@@ -1219,8 +1222,9 @@ class StripeService {
     try {
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
       const customerId = await this.getOrCreateCustomer(payerId);
-      const feeRate = await this.getEffectiveFeeRate(payeeId);
-      const fees = this.calculateFees(amount, feeRate);
+      const fees = await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
+      const kept = taskFee.keptOn(fees);
+      metadata = { ...metadata, ...kept.metadata };
 
       const siMetadata = {
         payer_id: payerId,
@@ -1260,6 +1264,7 @@ class StripeService {
           payment_type: 'gig_payment',
           is_escrowed: true,
           metadata: metadata,
+          ...kept.columns,
         })
         .select()
         .single();
@@ -1390,6 +1395,10 @@ class StripeService {
     // payerId. They get a Stripe customer of their own (`customerId` when they already have one,
     // with the card they saved), so a guest's payment is proven and refunded like any other.
     guest = null,
+    // A task's fee as its acceptance keeps it (services/taskFee agreedFee), and an earlier payment of the same agreement that was let go: either way it
+    // isn't worked out again.
+    fee = null,
+    earlierPayment = null,
   }) {
     try {
       // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
@@ -1459,6 +1468,12 @@ class StripeService {
           tip_cents: tipCents || null,
           payout_after: sale.payoutAfter || null,
         };
+      } else if (gigId && !itemRate && !feeRateSubjectId && paymentType === 'gig_payment') {
+        // A task: what it costs is decided in one place, and its payment keeps what was decided.
+        fees = fee || await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount, earlier: earlierPayment });
+        const kept = taskFee.keptOn(fees);
+        metadata = { ...metadata, ...kept.metadata };
+        saleColumns = kept.columns;
       } else {
         fees = this.calculateFees(amount, itemRate ? 0 : await this.getEffectiveFeeRate(feeRateSubjectId || payeeId));
         if (itemRate) {

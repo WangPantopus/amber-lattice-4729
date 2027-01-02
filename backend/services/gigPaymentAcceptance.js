@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const { agreedFee } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { conflict, assertPaymentTerms } = require('../stripe/gigPaymentProof');
 
@@ -89,6 +90,8 @@ async function begin(gig, bid, actorId = gig.user_id) {
       payerId: attempt.payer_id, payeeId: attempt.payee_id, gigId: attempt.gig_id,
       amount: attempt.amount, currency: attempt.currency, homeId: gig.origin_home_id || null,
       metadata: { acceptance_attempt_id: attempt.id }, idempotencyKey: `gig-accept:${attempt.id}`,
+      // Decided once for this acceptance: a retry asks the bank for exactly the same.
+      fee: await agreedFee(attempt),
     });
     assertPaymentTerms(result.payment, terms(gig, attempt.payee_id, attempt.amount));
     await rpc('bind_paid_gig_acceptance_as_actor', { p_attempt_id: attempt.id, p_payment_id: result.paymentId, p_actor_id: actorId }, 'attempt');

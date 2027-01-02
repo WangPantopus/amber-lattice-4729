@@ -500,6 +500,7 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
   // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment && checkout.gigId) return { earlier: existingPayments.find((one) => paymentHasSameTerms(one, { payerId, checkout })) || null };
   if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
@@ -791,6 +792,7 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       metadata: checkout.metadata,
       description: checkout.description,
       itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
+      earlierPayment: existingIntent?.earlier || null,
       idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
     });
 

@@ -11,7 +11,7 @@
  */
 
 const gigPricing = require('../gig/gigPricingService');
-const stripeService = require('../../stripe/stripeService');
+const taskFee = require('../taskFee');
 const compare = require('./compare');
 const takeHome = require('./takeHome');
 const words = require('./words');
@@ -64,7 +64,7 @@ async function helperTypical({ terms, home }, userId) {
   const trip = { minutes: terms.trip_minutes || 0, miles: 0, cents_per_mile: 0, other_minutes: terms.other_minutes || 0 };
   const beside = trip.minutes + trip.other_minutes;
   // In whole dollars, down: a guess that promises too much would only be passed on.
-  const perHour = Math.floor((takeHome.sums({ totalCents: high, workMinutes: 60, trip, feePct: await stripeService.getEffectiveFeeRate(userId) }).perHour || 0) / 100) * 100;
+  const perHour = Math.floor((takeHome.sums({ totalCents: high, workMinutes: 60, trip, rate: await taskFee.rateFor({ posterId: null, helperId: userId }) }).perHour || 0) / 100) * 100;
   if (perHour < 100 || (terms.min_net_cents_per_hour && perHour < terms.min_net_cents_per_hour)) return null;
   return from('typical', perHour, `Typical here: up to ${words.dollars(high)} for an hour of this work. That leaves about this after the fee${beside ? ` and ${words.minutesText(beside)} beside the work` : ''}.`);
 }
