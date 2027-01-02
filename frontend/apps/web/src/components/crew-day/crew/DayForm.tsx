@@ -175,7 +175,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   /** What this form started from changed on the server. What is typed stays. */ onBehind?: () => void; /** Given once that happened: starts again from what stands there now, or fails and leaves this form. */ onLoadNew?: () => Promise<void>;
   onSaveTemplate?: (service: string, data: Parameters<typeof crewDays.saveTemplate>[2], verify: () => Promise<void>) => Promise<crewDays.CrewDayTemplate>;
   /** The saved day this form is for. */ dayId?: string | null;
-  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
+  businessId: string; start: Form; list: Pick<crewDays.CrewDayList, 'services' | 'usual_prices' | 'limits'> & { /** What Pantopus keeps from a customer new to the crew. Null: whoever fills this in doesn't know the crew's rate. */ fee_pct: number | null } & Partial<Pick<crewDays.CrewDayList, 'hold_texts' | 'readiness' | 'paid_routes' | 'templates' | 'pilot' | 'tax_note'>>; editable?: string[] | null; fill?: boolean; submitLabel: string; draftLabel?: string;
   onSubmit: (form: Form, open: boolean, said: { note: string; hours: number; days: number }, /** Last before it is sent: whether what stands here is still what was pressed. */ verify: () => Promise<void>) => Promise<void>; pantopus?: boolean; /** A day that is there already: what it still needs is asked when it opens. */ saved?: boolean;
   /** The street these terms are an offer to: its place and service are its own, and sending opens nothing. */ offering?: string | null;
   steps?: boolean; /** Keeps what is typed in this tab under this name. */ keepAs?: string | null;
@@ -581,7 +581,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const taxAndReply = (
         <div className="space-y-4">
           {can('tax_rate_bp') && (pantopus ? <Field label="Sales tax inside these prices, %" hint="Leave it empty and the crew says it when it approves the day.">{(p) => <TextInput {...p} inputMode="decimal" value={tax} onChange={(e) => setTax(e.target.value)} />}</Field>
-            : <TaxSaid tax={said} asked={pressed} onTax={(next) => { setTax(next.rate); set({ not_taxed: next.none }); }} />)}
+            : <TaxSaid note={list.tax_note} tax={said} asked={pressed} onTax={(next) => { setTax(next.rate); set({ not_taxed: next.none }); }} />)}
           {!offering && <Field label="Answer quotes within">{(p) => <select {...p} className={inputClass} value={form.reply_hours} onChange={(e) => set({ reply_hours: Number(e.target.value) })}>{[4, 12, 24, 48, 72].concat([4, 12, 24, 48, 72].includes(form.reply_hours) ? [] : [form.reply_hours]).map((h) => <option key={h} value={h}>{h} hours</option>)}</select>}</Field>}
         </div>
   );

@@ -178,7 +178,7 @@ function Editor({ businessId, dayId }: { businessId: string; dayId: string | nul
               const changes = Object.fromEntries(keys.filter((key) => day.editable_fields.includes(key) || ['team_id', 'equipment_ids', 'assigned_user_ids'].includes(key)).map((key) => [key, form[key]]));
               await calendar.check(async (checked) => {
                 await before(form.service, verify);
-                return ask(() => crewDays.editDay(dayId, { ...changes, ...checked }));
+                return ask(() => crewDays.editDay(dayId, { ...changes, ...checked, ...(day.form_version ? { form_version: day.form_version } : {}) }));
               });
               router.replace(back);
               return;

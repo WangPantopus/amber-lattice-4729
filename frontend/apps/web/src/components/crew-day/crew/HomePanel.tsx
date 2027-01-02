@@ -8,6 +8,7 @@ import { crewDays } from '@pantopus/api';
 import MapsButton from '@/components/map/MapsMenu';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError, parseDollars } from '@/components/money/money';
+import { noAnswer } from '../PayAgain';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { AskEnded, openDateAsk } from '../Asks';
@@ -96,6 +97,14 @@ export function AddressOpens({ home }: { home: crewDays.CrewDayHome }) {
   return words ? <p className="flex items-center gap-2 text-sm leading-5 text-app-text-secondary"><MapPin className="h-4 w-4 flex-none" aria-hidden />{words}</p> : null;
 }
 
+const otherOffer = (before: Home, now: Home) => Boolean(now.problem?.offer) && now.problem?.offer?.id !== before.problem?.offer?.id;
+/** What shows, after a press without an answer, that this very press arrived: nothing that somebody else's step could have changed as well. */
+const ARRIVED: Partial<Record<string, (before: Home, now: Home) => boolean>> = {
+  finish: otherOffer, lower_price: otherOffer, explain: otherOffer,
+  appeal: (before, now) => before.problem?.can?.appeal === true && now.problem?.can?.appeal === false,
+  returned: (before, now) => before.problem?.can?.finish_done === true && now.problem?.status === 'open' && now.problem.can?.finish_done === false,
+  ask_photo: (before, now) => Boolean(now.asks?.some((one) => one.kind === 'photo' && one.by === 'crew' && !before.asks?.some((was) => was.id === one.id))),
+};
 const OUTSIDE = "We're outside and can't get in. Can you open the gate or tell us how?";
 export const DayPrices = createContext<crewDays.CrewDayPriceInput[]>([]);
 const MINUTES = [10, 15, 30, 45, 60];
@@ -166,6 +175,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   // Focus left on the page itself goes to the home's name, not to the top.
   useEffect(() => { if (acted && (!document.activeElement || document.activeElement === document.body)) heading.current?.focus({ preventScroll: true }); }, [acted]);
   const run = async (key: string, call: () => Promise<{ home: Home }>, done?: string, then?: () => void) => {
+    const before = home;
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -188,6 +198,23 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       // Nothing went wrong: the new time is outside the hours this home agreed to, so it was asked first.
       if (apiError(error).code === 'HOME_ASKED') { toast.info(apiError(error).message, 8000); setStep(null); load(); onChanged(); setBusy(''); return; }
       if (key === 'quote' && (error as { data?: { field?: string } })?.data?.field === 'minutes') setAskMinutes(true);
+      // No answer: the step closes only where the home as it stands now shows that this very press arrived. Otherwise it stays open with what was typed.
+      const arrived = before && ARRIVED[key];
+      if (arrived && noAnswer(error)) {
+        const now = await read().catch(() => null);
+        if (!current()) return;
+        if (now) {
+          if (arrived(before, now)) {
+            if (step) drafts.current.delete(step);
+            setStep(null);
+            setActed((count) => count + 1);
+            if (done) toast.success(done);
+          } else setProblem(apiError(error).message);
+          onChanged();
+          setBusy('');
+          return;
+        }
+      }
       setProblem(key === 'stop' && !apiError(error).status ? "We couldn't confirm the stop. Stay stopped and try again." : apiError(error).message);
       if (['agree_date', 'date_no', 'new_time', 'finish'].includes(key) && apiError(error).code !== 'INVALID') {
         // The home and the day may both have changed, including after a lost reply.

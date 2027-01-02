@@ -87,14 +87,33 @@ function Write({ steps, name, onSteps }: { steps: Steps; name: Key; onSteps: (st
   );
 }
 
+/** Reasons under a part, each on a line of its own. */
+function Reasons({ title, lines }: { title: string; lines?: string[] }) {
+  if (!lines?.length) return null;
+  return <div className="mt-1.5 text-sm leading-5 text-app-text-strong"><p className="font-semibold">{title}</p><ul className="list-disc space-y-0.5 pl-5">{lines.map((line) => <li key={line}>{line}</li>)}</ul></div>;
+}
+
 function Switches() {
-  const [parts, setParts] = useState<crewDays.AdminCrewDaySwitch[] | null>(null);
-  useEffect(() => { crewDays.adminSwitches().then((r) => setParts(r.parts)).catch(() => {}); }, []);
-  if (!parts) return null;
-  const list = (some: crewDays.AdminCrewDaySwitch[]) => <ul className="divide-y divide-app-border-subtle">{some.map((part) => <li key={part.key} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0"><div className="min-w-0 flex-1"><p className="text-sm font-semibold leading-5 text-app-text">{part.name}</p>{(part.why ?? part.text) && <p className="text-sm leading-5 text-app-text-secondary">{part.why ?? part.text}</p>}</div><Chip tone={part.on ? 'good' : 'neutral'}>{part.on ? 'On' : 'Off'}</Chip></li>)}</ul>;
+  const [page, setPage] = useState<Awaited<ReturnType<typeof crewDays.adminSwitches>> | null>(null);
+  useEffect(() => { crewDays.adminSwitches().then(setPage).catch(() => {}); }, []);
+  if (!page) return null;
+  const { parts, founder = [] } = page;
+  const row = 'flex items-start gap-3 py-3 first:pt-0 last:pb-0';
+  const head = 'mb-2 mt-5 text-sm font-bold leading-5 text-app-text';
+  const words = (name: string, text: string | null) => <><p className="text-sm font-semibold leading-5 text-app-text">{name}</p>{text && <p className="text-sm leading-5 text-app-text-secondary">{text}</p>}</>;
+  const list = (some: crewDays.AdminCrewDaySwitch[]) => <ul className="divide-y divide-app-border-subtle">{some.map((part) => (
+    <li key={part.key} className={row}><div className="min-w-0 flex-1">{words(part.name, part.why ?? part.text)}
+      <Reasons title="Can't work yet" lines={part.can_work === false ? part.missing : undefined} />
+      <Reasons title="Not all of it yet" lines={part.partly} />
+      {part.with_parts && part.with_parts.length > 0 && <p className="mt-1.5 text-sm leading-5 text-app-text-secondary">Works together with {part.with_parts.map((one) => `${one.name} (${one.on ? 'on' : 'off'})`).join(', ')}.</p>}
+    </div><Chip tone={part.on ? 'good' : 'neutral'}>{part.on ? 'On' : 'Off'}</Chip></li>))}</ul>;
   return (
     <Card title="What is switched on">{list(parts.filter((part) => part.in_pilot))}
-      {parts.some((part) => !part.in_pilot) && <><h3 className="mb-2 mt-5 text-sm font-bold leading-5 text-app-text">Not in the pilot</h3>{list(parts.filter((part) => !part.in_pilot))}</>}
+      {parts.some((part) => !part.in_pilot) && <><h3 className={head}>Not in the pilot</h3>{list(parts.filter((part) => !part.in_pilot))}</>}
+      {founder.length > 0 && <><h3 className={head}>Above all the parts</h3><ul className="divide-y divide-app-border-subtle">{founder.map((one) => (
+        <li key={one.key} className={row}><div className="min-w-0 flex-1">{words(one.name, one.text)}<Reasons title="What stays closed or as it was" lines={one.partly} />
+          {one.open_days && <p className="mt-1.5 text-sm leading-5 text-app-text-secondary">Open days now: {one.open_days.with_limits} with the limits, {one.open_days.without_limits} without.</p>}
+        </div><Chip tone={one.set ? 'good' : 'neutral'}>{one.set ? 'Set' : 'Not set'}</Chip></li>))}</ul></>}
       <p className="mt-3 text-sm leading-5 text-app-text-secondary">To read only. The founder sets these on the server.</p></Card>
   );
 }

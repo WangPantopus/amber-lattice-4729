@@ -6,6 +6,7 @@ import { ArrowLeft, Ban, ChevronRight, Clock, EyeOff, Share2 } from 'lucide-reac
 import { crewDays } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { apiError } from '@/components/money/money';
+import { noAnswer } from './PayAgain';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from './AskLine';
 import HomeFit, { Answers, fitText } from './HomeFit';
@@ -170,7 +171,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
     return () => clearInterval(timer);
   }, [read]);
 
-  const run = async (key: string, step: () => Promise<Page>, done?: string) => {
+  const run = async (key: string, step: () => Promise<Page>, done?: string, /** Without an answer: whether the request as it stands now shows that this very press arrived. */ arrived?: (now: Page) => boolean) => {
     if (busy) return;
     setBusy(key);
     setProblem('');
@@ -181,6 +182,17 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
       if (key === 'choose' || key.startsWith('change')) setTimeout(() => standing.current?.focus(), 350);
       if (done) toast.success(done);
     } catch (error) {
+      if (arrived && noAnswer(error)) {
+        const now = await crewDays.readRequest(id).catch(() => null);
+        if (now) setPage(now);
+        if (now && arrived(now)) {
+          setSheet(null);
+          setTimeout(() => standing.current?.focus(), 350);
+          if (done) toast.success(done);
+          setBusy('');
+          return;
+        }
+      }
       setProblem(apiError(error).message);
       // Somebody else was first, its time ran out, or the offer isn't there for this home any more: what stands now is shown under the words.
       if ([404, 409].includes(apiError(error).status ?? 0)) { setSheet(null); crewDays.readRequest(id).then(setPage).catch((again) => { if (apiError(again).status === 404) over(); }); }
@@ -365,7 +377,7 @@ export default function RequestPage({ id, onBack }: { id: string; onBack: () => 
             <When>{picked.date_text}, {picked.window_text}</When>
             <OfferTerms offer={picked} />
             <Problem>{problem}</Problem>
-            <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('choose', () => crewDays.chooseOffer(picked.id), `Asked. ${picked.crew?.name ?? 'The crew'} checks its calendar now.`)}><Busy on={busy === 'choose'}>Ask them to confirm</Busy></button>
+            <button type="button" className={primaryButton} disabled={Boolean(busy)} onClick={() => void run('choose', () => crewDays.chooseOffer(picked.id), `Asked. ${picked.crew?.name ?? 'The crew'} checks its calendar now.`, (now) => !isNearby(now.request) && now.request.offers?.find((one) => one.id === picked.id)?.status === 'chosen')}><Busy on={busy === 'choose'}>Ask them to confirm</Busy></button>
             <button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => setSheet(null)}>Not yet</button>
           </div>
         )}

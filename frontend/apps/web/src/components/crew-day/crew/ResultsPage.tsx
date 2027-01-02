@@ -78,7 +78,7 @@ function DayWorth({ day }: { day: Result }) {
       ) : day.compare_text && <p className="rounded-2xl border border-app-border bg-app-surface px-4 py-3 text-sm leading-5 text-app-text-secondary">{day.compare_text}</p>}
       {(way.length > 0 || fees.length > 0) && (
         <Card title="Time, money back and fees"><ul className="space-y-1.5">{way.map((text) => <li key={text} className="text-sm leading-5 text-app-text-strong">{text}</li>)}</ul>
-          {fees.length > 0 && <><h3 className={`text-sm font-bold leading-5 text-app-text ${way.length ? 'mt-4' : ''}`}>Which fee applied</h3><ul className="mt-1 space-y-1.5">{fees.map((fee) => <li key={fee.text} className="text-sm leading-5 text-app-text-strong">{fee.text}. {fee.homes} {fee.homes === 1 ? 'home' : 'homes'}.</li>)}</ul></>}</Card>
+          {fees.length > 0 && <><h3 className={`text-sm font-bold leading-5 text-app-text ${way.length ? 'mt-4' : ''}`}>Which fee applied</h3><ul className="mt-1 space-y-1.5">{fees.map((fee) => <li key={fee.text} className="text-sm leading-5 text-app-text-strong">{fee.text.replace(/\.$/, '')}. {fee.homes} {fee.homes === 1 ? 'home' : 'homes'}.</li>)}</ul></>}</Card>
       )}
       {day.assumed && day.assumed.length > 0 && <div className="px-1"><h3 className="text-sm font-bold leading-5 text-app-text">What isn&apos;t in these numbers</h3><ul className="mt-1 space-y-1">{day.assumed.map((text) => <li key={text} className="text-[0.8125rem] leading-5 text-app-text-secondary">{text}</li>)}</ul></div>}
     </>
@@ -99,11 +99,12 @@ function DayResult({ businessId, day, busy, problem, onCosts }: { businessId: st
         <p className="mt-2 text-sm leading-5 text-white/85">{day.result_line}</p>
       </section>
       <Card title="What it is made of">
-        <Rows rows={[{ label: day.estimate ? "You'd get" : 'You get', value: dollars(day.net_cents) }, ...(day.tax_cents ? [{ label: 'Sales tax you report and pay', value: dollars(-day.tax_cents) }] : []),
+        <Rows rows={[{ label: day.estimate ? "You'd get" : 'You get', value: dollars(day.net_cents) }, ...(day.tax_cents ? [{ label: 'Sales tax', value: dollars(-day.tax_cents) }] : []),
           ...(costs.work_cents !== null ? [{ label: 'Your work', value: dollars(-costs.work_cents) }] : []), ...(costs.trip_cents !== null ? [{ label: 'Your trip', value: dollars(-costs.trip_cents) }] : []),
           { label: day.left_cents === null ? 'Before your own costs' : lost ? 'Less than it cost you' : day.estimate ? "You'd keep" : 'Left for you', value: dollars(day.result_cents), strong: true },
           ...(day.crew_minutes && day.minutes_text ? [{ label: day.minutes_text, value: time(day.crew_minutes) }] : []), ...(day.per_hour_cents !== null ? [{ label: 'For each hour', value: dollars(day.per_hour_cents) }] : [])]} />
         {costs.note && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{costs.note}”</p>}
+        {day.tax_note && <p className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{day.tax_note}</p>}
         {day.notes.map((note) => <p key={note} className="mt-2 text-[0.8125rem] leading-5 text-app-text-secondary">{note}</p>)}
         {problem && <div className="mt-3"><Problem>{problem}</Problem></div>}
         <div className="mt-4 flex flex-wrap gap-2.5"><button type="button" className={`${hasCosts(day) ? secondaryButton : crewButton} !w-auto`} disabled={busy} onClick={onCosts}><Busy on={busy}>{hasCosts(day) ? 'Change your costs' : 'Add what it cost you'}</Busy></button>
