@@ -45,6 +45,39 @@ function orderFulfillment(payment) {
   return { total, itemCharges };
 }
 
+/**
+ * Where Pantopus collects an order's sales tax and sends it in (the order's own tax_terms said so when it was paid, orderPayments.start), the tax is
+ * nobody's income: it is held back from the shop's share. Money that goes back takes its tax along, out of what is held: first the goods
+ * the card paid for, each cent with its part of the goods' tax, then what bringing or sending cost with its own, then tax that is left
+ * (for goods a gift card paid for), and the tip last.
+ * Answers what went back of each part and the tax still held, in cents: { goodsBack, sentBack, taxBack, tipBack, heldCents }. Null for every
+ * other payment, also one from before this: its tax goes through to the shop and stays whole in a part refund.
+ */
+function heldOrderTax(payment, refundedCents = payment.refunded_amount || 0) {
+  const meta = payment.metadata || {};
+  if (payment.sold_type !== 'catalog_order' || meta.tax_collected_by === undefined) return null;
+  const { total: sent } = orderFulfillment(payment);
+  const tip = payment.tip_cents || 0;
+  const tax = meta.tax_cents;
+  const sale = payment.amount_total - tip - tax - sent;
+  const { taxed_goods_cents: goods, goods_tax_cents: goodsTax, taxed_fulfillment_cents: brought, fulfillment_tax_cents: broughtTax } = meta;
+  if (meta.tax_collected_by !== 'pantopus' || ![tip, tax, sale, goods, goodsTax, brought, broughtTax, refundedCents].every((n) => Number.isSafeInteger(n) && n >= 0)
+    || sale > goods || sent > brought || tax > goodsTax + broughtTax || refundedCents > payment.amount_total) throw new Error('Inconsistent order tax amounts');
+  let [left, taxLeft] = [refundedCents, tax];
+  const take = (paid, whole, wholeTax) => {
+    const most = paid + Math.min(taxLeft, whole > 0 ? Math.round((paid * wholeTax) / whole) : 0);
+    const back = Math.min(left, most);
+    const part = back === most ? paid : Math.min(paid, Math.round((back * whole) / (whole + wholeTax)));
+    left -= back;
+    taxLeft -= back - part;
+    return part;
+  };
+  const goodsBack = take(sale, goods, goodsTax);
+  const sentBack = take(sent, brought, broughtTax);
+  const rest = Math.min(left, taxLeft);
+  return { goodsBack, sentBack, taxBack: tax - taxLeft + rest, tipBack: left - rest, heldCents: taxLeft - rest };
+}
+
 function money(cents) {
   const n = Number(cents || 0);
   const sign = n < 0 ? '−' : '';
@@ -339,5 +372,5 @@ function orderTaxTerms(order, decision) {
 module.exports = {
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };
