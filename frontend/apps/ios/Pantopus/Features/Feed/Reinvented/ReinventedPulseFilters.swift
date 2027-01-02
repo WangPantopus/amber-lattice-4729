@@ -279,7 +279,7 @@ struct ReinventedPulseFiltersSheet: View {
 
     private func done() {
         store.set(picked)
-        map.pick(time: time)
+        map.apply(filters: store.params(time: time, forList: false), time: time)
         onDone()
     }
 
@@ -487,4 +487,9 @@ extension ReinventedPulseModel {
     var narrowed: Bool {
         (filters ?? [:]).contains { $0.key != "time" || $0.value != ReinventedMapModel.defaultTime }
     }
+}
+
+struct ReinventedFilterSnapshot: Equatable {
+    let filters: ReinventedPulseFilters
+    let time: String
 }

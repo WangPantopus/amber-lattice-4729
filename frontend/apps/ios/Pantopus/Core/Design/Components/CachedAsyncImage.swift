@@ -75,10 +75,11 @@ extension CachedAsyncImage {
     init<I: View, P: View>(
         url: URL?,
         keepsOnDisk: Bool = true,
+        maxPixelSize: Int? = nil,
         @ViewBuilder content: @escaping (Image) -> I,
         @ViewBuilder placeholder: @escaping () -> P
     ) where Content == _ConditionalContent<I, P> {
-        self.init(url: url, keepsOnDisk: keepsOnDisk) { phase in
+        self.init(url: url, keepsOnDisk: keepsOnDisk, maxPixelSize: maxPixelSize) { phase in
             if let image = phase.image {
                 content(image)
             } else {

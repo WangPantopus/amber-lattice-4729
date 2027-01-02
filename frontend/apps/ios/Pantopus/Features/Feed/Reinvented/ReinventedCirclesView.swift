@@ -11,7 +11,7 @@
 import SwiftUI
 
 /// Where the dial's navigation goes for circles.
-enum ReinventedCircleRoute: Hashable {
+enum ReinventedCircleRoute: Hashable, Sendable {
     case circles
     case new
     case circle(String)

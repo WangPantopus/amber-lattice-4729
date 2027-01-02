@@ -275,7 +275,11 @@ struct MomentRelicOpened: View {
                 .frame(height: 420)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         case .photo, .video:
-            AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
+            CachedAsyncImage(
+                url: moment.kind == .video ? moment.poster ?? moment.media : moment.media,
+                keepsOnDisk: false,
+                maxPixelSize: 1600
+            ) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
                 waiting

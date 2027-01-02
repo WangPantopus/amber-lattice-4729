@@ -18,7 +18,23 @@ final class MomentsViewerCache {
     private var details: [String: (moment: MomentDTO, readAt: Date)] = [:]
     private var images: [String: UIImage] = [:]
     private var order: [String] = []
+    private var memoryWarningObserver: (any NSObjectProtocol)?
     private static let linkLifetime: TimeInterval = 12 * 60
+    private static let maxPhotoPixels = 2048
+    private static let maxPosterPixels = 1200
+
+    init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.images.removeAll()
+                self?.order.removeAll()
+            }
+        }
+    }
 
     func cached(_ id: String) -> MomentDTO? {
         details[id]?.moment
@@ -59,9 +75,14 @@ final class MomentsViewerCache {
         if let image = images[moment.id] { return image }
         guard let url = moment.media else { throw MomentsFailure.notFound }
         let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else {
+        guard (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else {
             throw MomentsFailure.other("Couldn't load this Moment.")
         }
+        let maxPixels = Self.maxPhotoPixels
+        let image = await Task.detached(priority: .userInitiated) {
+            ReinventedTilePictures.downsample(data: data, maxPixelSize: maxPixels)
+        }.value
+        guard let image else { throw MomentsFailure.other("Couldn't load this Moment.") }
         hold(image, as: moment.id)
         return image
     }
@@ -71,7 +92,12 @@ final class MomentsViewerCache {
         let key = "poster.\(moment.id)"
         if let image = images[key] { return image }
         guard let url = moment.poster, let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode ?? 200 < 400, let image = UIImage(data: data) else { return nil }
+              (response as? HTTPURLResponse)?.statusCode ?? 200 < 400 else { return nil }
+        let maxPixels = Self.maxPosterPixels
+        let image = await Task.detached(priority: .userInitiated) {
+            ReinventedTilePictures.downsample(data: data, maxPixelSize: maxPixels)
+        }.value
+        guard let image else { return nil }
         hold(image, as: key)
         return image
     }
@@ -131,6 +157,9 @@ final class MomentsViewerCache {
     }
 
     deinit {
+        if let memoryWarningObserver {
+            NotificationCenter.default.removeObserver(memoryWarningObserver)
+        }
         // Each viewer has a session of its own: let go with it, not left open for the life of the app.
         session.finishTasksAndInvalidate()
     }

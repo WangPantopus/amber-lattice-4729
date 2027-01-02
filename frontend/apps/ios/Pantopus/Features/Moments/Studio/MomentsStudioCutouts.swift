@@ -176,6 +176,8 @@ final class MomentsCutoutShelf {
     private(set) var kept: [Kept] = []
     /// The account whose cutouts `kept` holds.
     @ObservationIgnored private var loadedFor: String?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    private static let ioQueue = DispatchQueue(label: "app.pantopus.ios.moments.cutouts.io", qos: .utility)
 
     /// The signed-in person's own folder; nil with nobody signed in.
     private static var folder: URL? {
@@ -185,38 +187,49 @@ final class MomentsCutoutShelf {
             .appendingPathComponent(account, isDirectory: true)
     }
 
-    /// Reads the signed-in person's kept cutouts, once per account in an app run.
+    /// Reads the signed-in person's kept cutouts off the main thread, once per account in an app run.
     func load() {
         let account = MomentsComposerModel.account
         guard loadedFor != account || account == nil else { return }
         loadedFor = account
-        guard let folder = Self.folder else {
-            kept = []
-            return
-        }
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ??
-            []
-        kept = files
-            .filter { $0.pathExtension == "png" }
-            .sorted { modified($0) > modified($1) }
-            .compactMap { url in
-                guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
-                      let image = UIImage(contentsOfFile: url.path) else { return nil }
-                return Kept(id: id, image: image)
+        loadTask?.cancel()
+        guard let account, let folder = Self.folder else { kept = []; return }
+        loadTask = Task { [weak self] in
+            let loaded: [Kept] = await withCheckedContinuation { continuation in
+                Self.ioQueue.async {
+                    let files = (try? FileManager.default.contentsOfDirectory(
+                        at: folder, includingPropertiesForKeys: [.contentModificationDateKey]
+                    )) ?? []
+                    let items: [Kept] = files.filter { $0.pathExtension == "png" }
+                        .sorted { Self.modified($0) > Self.modified($1) }
+                        .compactMap { url in
+                            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                                  let image = UIImage(contentsOfFile: url.path) else { return nil }
+                            return Kept(id: id, image: image)
+                        }
+                    continuation.resume(returning: items)
+                }
             }
+            guard !Task.isCancelled, let self, self.loadedFor == account else { return }
+            let inMemoryIds = Set(self.kept.map(\.id))
+            self.kept = Array((self.kept + loaded.filter { !inMemoryIds.contains($0.id) }).prefix(Self.most))
+        }
     }
 
     /// Keeps a newly lifted cutout first; the oldest beyond 24 go.
     func keep(_ cutout: MomentMarks.Cutout) {
         load()
-        guard let folder = Self.folder, let png = cutout.image.pngData() else { return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Kept under the phone's own lock (I-L5): cut from the person's photos, they were written with no protection.
-        let file = folder.appendingPathComponent("\(cutout.id.uuidString).png")
-        try? png.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        guard let folder = Self.folder else { return }
         kept.insert(Kept(id: cutout.id, image: cutout.image), at: 0)
-        while kept.count > Self.most, let last = kept.popLast() {
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(last.id.uuidString).png"))
+        var evicted: [UUID] = []
+        while kept.count > Self.most, let last = kept.popLast() { evicted.append(last.id) }
+        let (image, id) = (cutout.image, cutout.id)
+        Self.ioQueue.async {
+            guard let png = image.pngData() else { return }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent("\(id.uuidString).png")
+            try? png.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            for oldId in evicted { try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(oldId.uuidString).png")) }
         }
     }
 
@@ -224,10 +237,10 @@ final class MomentsCutoutShelf {
     func remove(_ id: UUID) {
         kept.removeAll { $0.id == id }
         guard let folder = Self.folder else { return }
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(id.uuidString).png"))
+        Self.ioQueue.async { try? FileManager.default.removeItem(at: folder.appendingPathComponent("\(id.uuidString).png")) }
     }
 
-    private func modified(_ url: URL) -> Date {
+    nonisolated private static func modified(_ url: URL) -> Date {
         (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 }

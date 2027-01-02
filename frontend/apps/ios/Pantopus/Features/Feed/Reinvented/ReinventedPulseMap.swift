@@ -207,6 +207,20 @@ final class ReinventedMapModel {
         reading = Task { [weak self] in await self?.read() }
     }
 
+    /// Both filters and time changed together (Filters Done / Clear): updates both before issuing a single read.
+    func apply(filters: [String: String]?, time: String, persist: Bool = true) {
+        let filtersChanged = filters != self.filters
+        let timeChanged = time != self.time
+        guard filtersChanged || timeChanged else { return }
+        self.filters = filters
+        if timeChanged {
+            self.time = time
+            keep(time: time, persist: persist)
+        }
+        reading?.cancel()
+        reading = Task { [weak self] in await self?.read() }
+    }
+
     func pick(time: String, persist: Bool = true) {
         guard time != self.time else { return }
         self.time = time
@@ -333,11 +347,16 @@ final class ReinventedMapModel {
         if ordered != groups { groups = ordered }
         let pictured: Set<String>
         if let center = region?.center {
-            let here = CLLocation(latitude: center.latitude, longitude: center.longitude)
-            let meters = { (group: ReinventedPinGroup) in
-                here.distance(from: CLLocation(latitude: group.lead.coordinate.latitude, longitude: group.lead.coordinate.longitude))
+            let centerLat = center.latitude
+            let centerLng = center.longitude
+            let cosLat = cos(centerLat * .pi / 180)
+            let cosLatSq = cosLat * cosLat
+            let ranked = made.map { group -> (id: String, distSq: Double) in
+                let dLat = group.lead.coordinate.latitude - centerLat
+                let dLng = group.lead.coordinate.longitude - centerLng
+                return (group.id, dLat * dLat + dLng * dLng * cosLatSq)
             }
-            pictured = Set(made.sorted { meters($0) < meters($1) }.prefix(Self.pictured).map(\.id))
+            pictured = Set(ranked.sorted { $0.distSq < $1.distSq }.prefix(Self.pictured).map(\.id))
         } else {
             pictured = Set(made.prefix(Self.pictured).map(\.id))
         }

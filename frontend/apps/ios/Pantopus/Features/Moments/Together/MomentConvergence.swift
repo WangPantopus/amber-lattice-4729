@@ -268,7 +268,11 @@ struct MomentConvergenceView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                         .overlay {
-                            AsyncImage(url: moment.kind == .video ? moment.poster : moment.media) { image in
+                            CachedAsyncImage(
+                                url: moment.kind == .video ? moment.poster : moment.media,
+                                keepsOnDisk: false,
+                                maxPixelSize: 720
+                            ) { image in
                                 image.resizable().scaledToFill()
                             } placeholder: {
                                 Theme.Color.appSurfaceSunken

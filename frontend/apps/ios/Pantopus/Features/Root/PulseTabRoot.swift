@@ -42,6 +42,20 @@ public enum PulseRoute: Hashable {
     case myPosts(initialTab: String)
     /// "View insights" on something of your own (`opensInsights`).
     case insights(InsightsPath)
+
+    /// Stable, Sendable identity key for `.pushedPage(...)` without requiring `InsightsPath` closures to be `Sendable`.
+    var pushedPageKey: String {
+        switch self {
+        case let .post(postId): "post:\(postId)"
+        case let .compose(intent, opening): "compose:\(intent):\(opening)"
+        case let .quote(quote): "quote:\(quote.id)"
+        case let .editPost(postId): "edit:\(postId)"
+        case let .publicProfile(userId): "profile:\(userId)"
+        case let .chatConversation(dest): "chat:\(dest.hashValue)"
+        case let .myPosts(initialTab): "myPosts:\(initialTab)"
+        case let .insights(path): "insights:\(path.path)"
+        }
+    }
 }
 
 /// NavigationStack wrapper for the Pulse tab.
@@ -143,7 +157,7 @@ public struct PulseTabRoot: View {
             .onChange(of: rootTabs.selected) { _, selected in
                 // A link owned by another tab selects it underneath a presented
                 // surface; close it so the destination is visible.
-                if selected != .pulse { presentedSurface = nil }
+                if selected != RootTab.pulseHome { presentedSurface = nil }
                 consumeDeepLinkIfNeeded(pending: pendingLink)
                 presentPendingSurfaceIfNeeded(pendingSurface)
             }
@@ -188,6 +202,7 @@ public struct PulseTabRoot: View {
                                 .environment(\.insightsStack, InsightsStack { path.append(.insights($0)) })
                                 // My posts keeps the system bar (its title, Back and filter), as in the Place stack.
                                 .modifier(OwnHeaderBar(drawsOwnHeader: route.drawsOwnHeader))
+                                .pushedPage("\(currentUserId)|\(route.pushedPageKey)")
                         }
                 }
                 .onAppear { stackRoutesBeside() }
@@ -236,7 +251,7 @@ public struct PulseTabRoot: View {
                 topMenu: topMenu,
                 quietCard: quietCard,
                 onRefresh: refreshQuietCard,
-                isActive: path.isEmpty && rootTabs.selected == .pulse && presentedSurface == nil
+                isActive: path.isEmpty && rootTabs.selected == RootTab.pulseHome && presentedSurface == nil
             )
         } else if PulseReinventedFlags.shared.isOn, !ReinventedServer.shared.behind {
             // "Pulse, reinvented" (phase 1), only while its switch is on: the one Pulse tab, beside today's feed.
@@ -311,7 +326,7 @@ public struct PulseTabRoot: View {
     }
 
     private func presentPendingSurfaceIfNeeded(_ pending: NeighborhoodDoorStore.Surface?) {
-        guard let pending, rootTabs.selected == .pulse else { return }
+        guard let pending, rootTabs.selected == RootTab.pulseHome else { return }
         door.pendingSurface = nil
         // Pulse is this tab itself; launch cuts #3/#4 never open a hidden surface.
         guard pending != .pulse, pending.isAvailableAtLaunch else { return }

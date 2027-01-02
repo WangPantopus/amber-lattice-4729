@@ -92,7 +92,7 @@ final class MomentsVideoController {
             }
             guard item.status == .readyToPlay else { return }
             Task { @MainActor [weak self] in
-                guard let self, !isReady else { return }
+                guard let self, player.currentItem === item, !isReady else { return }
                 isReady = true
                 onReady?()
             }
@@ -162,6 +162,13 @@ final class MomentsVideoController {
             // screen waits for it. Not while another viewer has a video, nor under Listen on the map or a voice that
             // began meanwhile (`MomentsVoiceAudio.giveBack` asks all of them).
             MomentsVoiceAudio.giveBack()
+        }
+    }
+
+    deinit {
+        let id = ObjectIdentifier(self)
+        Task { @MainActor in
+            MomentsVideoController.loaded.remove(id)
         }
     }
 }

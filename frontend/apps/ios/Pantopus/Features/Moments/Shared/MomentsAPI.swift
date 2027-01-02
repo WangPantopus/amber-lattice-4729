@@ -158,12 +158,45 @@ enum MomentsFailure: Error, Equatable {
 
 @MainActor
 enum MomentsAPI {
+    /// Sends `endpoint` and decodes its `Sendable` answer off the main thread, or throws a `MomentsFailure`.
+    static func send<Response: Decodable & Sendable>(
+        _ endpoint: Endpoint,
+        as _: Response.Type = Response.self,
+        api: APIClient = .shared
+    ) async throws -> Response {
+        let data = try await fetchData(endpoint, api: api)
+        if Response.self == EmptyResponse.self {
+            // swiftlint:disable:next force_cast
+            return EmptyResponse() as! Response
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            do {
+                return try JSONDecoder().decode(Response.self, from: data)
+            } catch {
+                throw MomentsFailure.other("Something went wrong loading this. Please try again.")
+            }
+        }.value
+    }
+
     /// Sends `endpoint` and decodes its answer, or throws a `MomentsFailure`.
     static func send<Response: Decodable>(
         _ endpoint: Endpoint,
         as _: Response.Type = Response.self,
         api: APIClient = .shared
     ) async throws -> Response {
+        let data = try await fetchData(endpoint, api: api)
+        if Response.self == EmptyResponse.self {
+            // swiftlint:disable:next force_cast
+            return EmptyResponse() as! Response
+        }
+        do {
+            return try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw MomentsFailure.other("Something went wrong loading this. Please try again.")
+        }
+    }
+
+    private static func fetchData(_ endpoint: Endpoint, api: APIClient) async throws -> Data {
         let response: APIClient.DataResponse
         do {
             response = try await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
@@ -176,15 +209,7 @@ enum MomentsAPI {
             if failure == .unavailable { flagWentOff() }
             throw failure
         }
-        if Response.self == EmptyResponse.self {
-            // swiftlint:disable:next force_cast
-            return EmptyResponse() as! Response
-        }
-        do {
-            return try JSONDecoder().decode(Response.self, from: response.data)
-        } catch {
-            throw MomentsFailure.other("Something went wrong loading this. Please try again.")
-        }
+        return response.data
     }
 
     /// The server says Moments are off for this account: the flag is read

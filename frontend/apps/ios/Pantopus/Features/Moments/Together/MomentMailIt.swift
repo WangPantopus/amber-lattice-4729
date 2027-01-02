@@ -180,7 +180,7 @@ struct MomentMailItForm: View {
             }
             letter
         }
-        .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
         .padding(Spacing.s4)
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

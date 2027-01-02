@@ -84,7 +84,10 @@ final class MomentsViewerModel {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var skipTask: Task<Void, Never>?
+    @ObservationIgnored private var viewersTask: Task<Void, Never>?
     @ObservationIgnored var readingAhead: Task<Void, Never>?
+    @ObservationIgnored private var inFlightActions: Set<String> = []
     @ObservationIgnored private var toastAction: (@MainActor () -> Void)?
     @ObservationIgnored private let onWatched: @MainActor (Set<String>) -> Void
     static let photoSeconds = 6.0
@@ -116,6 +119,8 @@ final class MomentsViewerModel {
         started = false
         clock?.cancel()
         loading?.cancel()
+        skipTask?.cancel()
+        viewersTask?.cancel()
         readingAhead?.cancel()
         // A voice, a whisper or a voice pin stops with the viewer (I-H7); asked before the video lets go, so the phone's
         // sound is given back once. A pin's card or a pin being dropped closes with it too: either holds every viewer
@@ -200,6 +205,8 @@ final class MomentsViewerModel {
     private func show() {
         clock?.cancel()
         loading?.cancel()
+        skipTask?.cancel()
+        viewersTask?.cancel()
         video.stop()
         progress = 0
         image = nil
@@ -313,9 +320,10 @@ final class MomentsViewerModel {
     }
 
     private func skipSoon(_ id: String) {
-        Task { [weak self] in
+        skipTask?.cancel()
+        skipTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
-            guard let self, started, brief?.id == id else { return }
+            guard !Task.isCancelled, let self, started, brief?.id == id else { return }
             advance()
         }
     }
@@ -359,9 +367,11 @@ final class MomentsViewerModel {
         guard !isMine else { return }
         Task { try? await MomentsAPI.send(MomentsEndpoints.view(id: id)) }
     }
+}
 
-    // MARK: - Toasts
+// MARK: - Toasts, reacting, replying, the … menu and your own
 
+extension MomentsViewerModel {
     func show(_ toast: Toast, action: (@MainActor () -> Void)? = nil) {
         self.toast = toast
         toastAction = action
@@ -382,7 +392,7 @@ final class MomentsViewerModel {
 
     /// Nothing is left to play (the last person was muted or blocked): the
     /// note, with its Undo, stays up for a few seconds before the viewer closes.
-    private func lingerThenClose() {
+    func lingerThenClose() {
         clock?.cancel()
         loading?.cancel()
         video.stop()
@@ -395,11 +405,7 @@ final class MomentsViewerModel {
             self?.close()
         }
     }
-}
 
-// MARK: - Reacting, replying, the … menu and your own
-
-extension MomentsViewerModel {
     /// Tries the one showing again after a failure.
     func retry() {
         show()
@@ -408,6 +414,10 @@ extension MomentsViewerModel {
     /// A quick reaction; the one already chosen takes it back.
     func react(_ emoji: PostReactionEmoji) async {
         guard let moment else { return }
+        let actionKey = "react:\(moment.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return }
+        defer { inFlightActions.remove(actionKey) }
+        let targetId = moment.id
         let choice: String? = myReaction.flatMap(PostReactionEmoji.init(wire:)) == emoji ? nil : emoji.rawValue
         let before = myReaction
         myReaction = choice
@@ -416,10 +426,10 @@ extension MomentsViewerModel {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
         do {
-            let reply: MomentReactionResponse = try await MomentsAPI.send(MomentsEndpoints.react(id: moment.id, emoji: choice))
-            myReaction = reply.myReaction
+            let reply: MomentReactionResponse = try await MomentsAPI.send(MomentsEndpoints.react(id: targetId, emoji: choice))
+            if self.moment?.id == targetId { myReaction = reply.myReaction }
         } catch {
-            myReaction = before
+            if self.moment?.id == targetId { myReaction = before }
             show(Toast(text: (error as? MomentsFailure)?.message ?? "Couldn't react. Try again."))
         }
     }
@@ -429,6 +439,9 @@ extension MomentsViewerModel {
         guard let moment else { return false }
         let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
         guard !trimmed.isEmpty else { return false }
+        let actionKey = "reply:\(moment.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return false }
+        defer { inFlightActions.remove(actionKey) }
         do {
             let _: MomentReplyResponse = try await MomentsAPI.send(MomentsEndpoints.reply(id: moment.id, text: trimmed))
             show(Toast(text: "Sent to \(moment.author.shortName) in Messages"))
@@ -441,6 +454,9 @@ extension MomentsViewerModel {
 
     func report(reason: String) async {
         guard let moment else { return }
+        let actionKey = "report:\(moment.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return }
+        defer { inFlightActions.remove(actionKey) }
         do {
             try await MomentsAPI.send(MomentsEndpoints.report(id: moment.id, reason: reason))
             show(Toast(text: "Thanks. The Pantopus team will take a look."))
@@ -455,6 +471,9 @@ extension MomentsViewerModel {
     /// Mutes the author's Moments: their rings leave, with an Undo.
     func muteAuthor(onHide: @escaping @MainActor (String) -> Void, onShow: @escaping @MainActor (String) -> Void) async {
         guard let author = ring?.author else { return }
+        let actionKey = "mute:\(author.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return }
+        defer { inFlightActions.remove(actionKey) }
         do {
             try await MomentsAPI.send(MomentsEndpoints.mute(authorId: author.id))
             onHide(author.id)
@@ -473,6 +492,9 @@ extension MomentsViewerModel {
     /// Blocks the author: neither of you sees the other's Moments.
     func blockAuthor(onHide: @escaping @MainActor (String) -> Void) async {
         guard let author = ring?.author else { return }
+        let actionKey = "block:\(author.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return }
+        defer { inFlightActions.remove(actionKey) }
         do {
             try await APIClient.shared.request(BlocksEndpoints.block(userId: author.id))
             onHide(author.id)
@@ -499,12 +521,23 @@ extension MomentsViewerModel {
 
     func loadViewers() async {
         guard let moment, isMine else { return }
-        viewers = try? await MomentsAPI.send(MomentsEndpoints.viewers(id: moment.id))
+        let targetId = moment.id
+        viewersTask?.cancel()
+        let task = Task { [weak self] in
+            let loaded: MomentViewersResponse? = try? await MomentsAPI.send(MomentsEndpoints.viewers(id: targetId))
+            guard !Task.isCancelled, let self, self.moment?.id == targetId else { return }
+            self.viewers = loaded
+        }
+        viewersTask = task
+        await task.value
     }
 
     /// Deletes the Moment showing; the viewer moves on.
     func delete() async -> Bool {
         guard let moment else { return false }
+        let actionKey = "delete:\(moment.id)"
+        guard inFlightActions.insert(actionKey).inserted else { return false }
+        defer { inFlightActions.remove(actionKey) }
         do {
             try await MomentsAPI.send(MomentsEndpoints.delete(id: moment.id))
         } catch let failure as MomentsFailure where failure != .ended && failure != .notFound {

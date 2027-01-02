@@ -50,8 +50,8 @@ enum ReinventedSun {
 }
 
 /// One live beam (CONTRACT 9h): where several people's captures were all looking, and from where.
-struct ReinventedBeamDTO: Decodable, Identifiable {
-    struct Point: Decodable {
+struct ReinventedBeamDTO: Decodable, Identifiable, Sendable {
+    struct Point: Decodable, Sendable {
         let latitude: Double
         let longitude: Double
 
@@ -69,7 +69,7 @@ struct ReinventedBeamDTO: Decodable, Identifiable {
     }
 }
 
-private struct ReinventedBeamsResponse: Decodable {
+private struct ReinventedBeamsResponse: Decodable, Sendable {
     let beams: [ReinventedBeamDTO]
 
     private enum CodingKeys: String, CodingKey {
@@ -199,7 +199,11 @@ final class ReinventedLivingMap {
                   !Task.isCancelled, let self else { return }
             switch response.response.statusCode {
             case 200..<300:
-                let read = (try? JSONDecoder().decode(ReinventedBeamsResponse.self, from: response.data))?.beams ?? []
+                let data = response.data
+                let read = await Task.detached(priority: .userInitiated) {
+                    (try? JSONDecoder().decode(ReinventedBeamsResponse.self, from: data))?.beams ?? []
+                }.value
+                guard !Task.isCancelled else { return }
                 if read.map(\.id) != beams.map(\.id) { beams = read }
             case 404:
                 // A server from before the beams: none are drawn, and it isn't asked again in this run.

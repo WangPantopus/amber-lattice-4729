@@ -253,7 +253,7 @@ struct MomentPinFace: View {
             if pin.checking || pin.imageURL == nil {
                 bubble { Text("Checking…").font(.system(size: 12, weight: .semibold)) }
             } else {
-                AsyncImage(url: pin.imageURL.flatMap(URL.init(string:))) { image in
+                CachedAsyncImage(url: pin.imageURL.flatMap(URL.init(string:)), keepsOnDisk: false, maxPixelSize: 720) { image in
                     image.resizable().scaledToFit()
                 } placeholder: {
                     Color.clear

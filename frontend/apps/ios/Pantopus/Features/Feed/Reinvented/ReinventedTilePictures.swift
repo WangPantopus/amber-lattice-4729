@@ -89,7 +89,7 @@ final class ReinventedTilePictures {
         if let image {
             cache.setObject(image, forKey: key as NSURL, cost: Self.pixelCost(of: image))
             failedAt[url] = nil
-        } else {
+        } else if !task.isCancelled {
             // One entry per failed link: kept few (they only matter for `retryAfter`).
             if failedAt.count > 200 { failedAt = [:] }
             failedAt[url] = Date()

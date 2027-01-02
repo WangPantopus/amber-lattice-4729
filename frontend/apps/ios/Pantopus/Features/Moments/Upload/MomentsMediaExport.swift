@@ -305,3 +305,33 @@ enum MomentsUploadBody {
         try handle.write(contentsOf: Data("\r\n".utf8))
     }
 }
+
+/// One stretch of background time, handed back once: when the work ends, or when the system says the time is up.
+@MainActor
+final class MomentsBackgroundHold {
+    var id = UIBackgroundTaskIdentifier.invalid
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// Coalesces high-frequency upload progress callbacks so the main actor updates smoothly without flooding.
+final class MomentsProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastFraction: Double = -1
+
+    func shouldPublish(_ fraction: Double) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if fraction >= 1.0 && lastFraction < 1.0 {
+            lastFraction = 1.0
+            return true
+        }
+        guard fraction - lastFraction >= 0.02 else { return false }
+        lastFraction = fraction
+        return true
+    }
+}

@@ -74,7 +74,10 @@ enum MomentsLibraryLoader {
                 once.resume(data)
             }
         }
-        return data.flatMap(UIImage.init(data:))
+        guard let data else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            UIImage(data: data)
+        }.value
     }
 
     /// The video as a file of its own, for the export: copied as it is, or

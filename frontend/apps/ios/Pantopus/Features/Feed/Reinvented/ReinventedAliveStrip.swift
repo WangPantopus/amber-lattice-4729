@@ -28,12 +28,16 @@ final class ReinventedStripModel {
         let here = DeviceLocationProvider.shared.lastKnown()
         let endpoint = ReinventedEndpoints.strip(at: here.map { ($0.latitude, $0.longitude) })
         guard let response = try? await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true),
+              !Task.isCancelled,
               (200..<300).contains(response.response.statusCode) else { return }
         // An answer that can't be read leaves the last strip where it is.
-        if let read = try? JSONDecoder().decode(ReinventedStripResponse.self, from: response.data) {
-            strip = read
-            if let scheduled = read.scheduled { MomentsScheduled.shared.moments = scheduled }
-        }
+        let data = response.data
+        let read = await Task.detached(priority: .userInitiated) {
+            try? JSONDecoder().decode(ReinventedStripResponse.self, from: data)
+        }.value
+        guard !Task.isCancelled, let read else { return }
+        strip = read
+        if let scheduled = read.scheduled { MomentsScheduled.shared.moments = scheduled }
     }
 }
 

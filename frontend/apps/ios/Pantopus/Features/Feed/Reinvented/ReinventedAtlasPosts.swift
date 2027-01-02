@@ -367,7 +367,7 @@ struct ReinventedAtlasPostsView: View {
         Group {
             if let picture = row.picture {
                 Color.clear.overlay {
-                    AsyncImage(url: picture) { image in
+                    CachedAsyncImage(url: picture, keepsOnDisk: false, maxPixelSize: 720) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Theme.Color.appSurfaceRaised

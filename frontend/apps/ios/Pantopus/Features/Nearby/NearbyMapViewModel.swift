@@ -192,6 +192,7 @@ public final class NearbyMapViewModel {
             )
             let gigs = await gigsResult
             let listings = await listingsResult
+            guard !Task.isCancelled else { return }
 
             if gigs == nil && listings == nil {
                 state = .error(message: "Couldn't load map data.")

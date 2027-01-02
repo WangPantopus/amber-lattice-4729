@@ -65,9 +65,16 @@ struct MomentWholeVideo: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(moment.author.shortName)'s video, whole")
         .accessibilityIdentifier("moments.viewer.video")
-        .task(id: moment.id) {
-            guard moment.layers.backdrop == nil, let poster else { return }
-            ownBackdrop = MomentPlacementDrawing.backdrop(of: poster)
+        .task(id: "\(moment.id)|\(poster != nil)") {
+            guard moment.layers.backdrop == nil, let poster else {
+                ownBackdrop = nil
+                return
+            }
+            let sampled = await Task.detached(priority: .userInitiated) {
+                MomentPlacementDrawing.backdrop(of: poster)
+            }.value
+            guard !Task.isCancelled else { return }
+            ownBackdrop = sampled
         }
     }
 

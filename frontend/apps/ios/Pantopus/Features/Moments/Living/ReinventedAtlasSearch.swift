@@ -144,10 +144,13 @@ final class ReinventedAtlasSearchModel {
                 results += read.results.filter { !seen.contains($0.id) }
                 cursor = read.nextCursor
             } catch {
-                guard !Task.isCancelled, let self else { return }
-                self.error = await Self.words(for: error)
+                guard !Task.isCancelled, let self, self.q == q else { return }
+                let message = await Self.words(for: error)
+                guard !Task.isCancelled, self.q == q else { return }
+                self.error = message
             }
-            self?.reading = false
+            guard !Task.isCancelled, let self, self.q == q else { return }
+            self.reading = false
         }
     }
 

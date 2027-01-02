@@ -239,9 +239,12 @@ private enum PulsePickedMedia {
             let clipURL = directory.appendingPathComponent("clip.mov")
             try await write(still, to: stillURL)
             try await write(clip, to: clipURL)
-            let bytes = try jpeg(from: boundedData(at: stillURL, megabytes: 30))
+            let stillData = try boundedData(at: stillURL, megabytes: 30)
+            let bytes = try await Task.detached(priority: .userInitiated) {
+                try jpeg(from: stillData)
+            }.value
             let motion = try await videoData(at: clipURL)
-            let location = try await MediaLocationExtractor.imageLocation(from: boundedData(at: stillURL, megabytes: 30))
+            let location = await MediaLocationExtractor.imageLocation(from: stillData)
             return PulseComposePhoto(
                 data: bytes,
                 capturedLatitude: location?.latitude,

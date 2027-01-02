@@ -127,12 +127,17 @@ extension MomentsComposerModel {
     /// The picture changed: the Live Photo taken at that moment, if there's exactly one, gives its clip; else none.
     func studioFindMotion() {
         guard let taken = studioMotionKey else { return }
-        let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "creationDate == %@", taken as NSDate)
-        options.fetchLimit = 2
-        let found = PHAsset.fetchAssets(with: .image, options: options)
-        guard found.count == 1, let asset = found.firstObject else { return }
-        studioKeepMotion(of: asset)
+        Task { @MainActor [weak self] in
+            let asset: PHAsset? = await Task.detached(priority: .utility) {
+                let options = PHFetchOptions()
+                options.predicate = NSPredicate(format: "creationDate == %@", taken as NSDate)
+                options.fetchLimit = 2
+                let found = PHAsset.fetchAssets(with: .image, options: options)
+                return found.count == 1 ? found.firstObject : nil
+            }.value
+            guard let self, !Task.isCancelled, studioMotionKey == taken, let asset else { return }
+            studioKeepMotion(of: asset)
+        }
     }
 
     /// The photo picked: a Live Photo's clip is copied for the Studio, in the background; any other photo lets the last
@@ -216,6 +221,8 @@ struct MomentsStudioMotionSend {
             if failure.code == "PULSE_REINVENTED_OFF" { await PulseReinventedFlags.shared.recheck() }
             guard kept else { break }
         }
+        // All retries are exhausted: remove the temporary motion clip before exiting.
+        kept = false
         return failure.message("It couldn't be sent.")
     }
 

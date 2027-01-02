@@ -131,8 +131,7 @@ struct ReinventedPulseView: View {
             height: $height,
             topOffset: topHeight
         ))
-        .onChange(of: filterStore.filters) { _, _ in applyFilters() }
-        .onChange(of: map.time) { _, _ in applyFilters() }
+        .onChange(of: ReinventedFilterSnapshot(filters: filterStore.filters, time: map.time)) { _, _ in applyFilters() }
         // On a phone (or a narrow window) Filters is a sheet; side by side, a card at the right (`filtersCard`).
         .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { if !wide { showsFilters = $0 } })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
@@ -482,7 +481,8 @@ extension ReinventedPulseView {
 
     private func clearFilters() {
         filterStore.clear()
-        map.pick(time: ReinventedMapModel.defaultTime)
+        let time = ReinventedMapModel.defaultTime
+        map.apply(filters: filterStore.params(time: time, forList: false), time: time)
     }
 
     /// Map from the switch. On a phone the sheet lowers to its peek to show the map; on a big screen the panel folds

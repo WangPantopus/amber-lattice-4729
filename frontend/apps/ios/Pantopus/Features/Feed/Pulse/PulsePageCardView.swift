@@ -19,6 +19,8 @@ struct PulsePageCardView: View {
     let onAction: () -> Void
     /// Opens the card's "…" (the page shows its entries).
     let onMenu: () -> Void
+    /// Dialogs anchored at the card's "…" button so iPad/Duo popovers point at the button rather than the list center.
+    var menuDialogs: AnyView?
     @ScaledMetric(relativeTo: .body) private var photoHeight: CGFloat = 160
 
     var body: some View {
@@ -72,7 +74,7 @@ struct PulsePageCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let url = card.photoURL {
-                AsyncImage(url: url) { image in
+                CachedAsyncImage(url: url, maxPixelSize: 1200) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     Theme.Color.appSurfaceSunken
@@ -108,6 +110,7 @@ struct PulsePageCardView: View {
                 .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
+        .dialogsOpenHere { _ in menuDialogs }
         .accessibilityLabel("Post options")
         .accessibilityIdentifier("pulseCardMenu_\(card.id)")
     }
