@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
@@ -258,19 +259,32 @@ class PulsePostDetailViewModel
                     isOwner && !isPlanPost
                 }
 
+        private var pinPending = false
+        private var deletingPost = false
+        private var reportingPost = false
+        private val likingComments = mutableSetOf<String>()
+        private val deletingComments = mutableSetOf<String>()
+        private val reportingComments = mutableSetOf<String>()
+
         /** "Pin to profile" / "Unpin from profile"; a 4th pin shows the server's sentence. */
         fun toggleProfilePin() {
+            if (pinPending) return
             val pinned = profilePinned ?: return
+            pinPending = true
             dismissOverflowMenu()
             viewModelScope.launch {
-                when (val result = repo.setProfilePin(postId, !pinned)) {
-                    is NetworkResult.Success -> {
-                        _toastMessage.value = if (result.data.profilePinned) ProfilePinCopy.PINNED else ProfilePinCopy.UNPINNED
-                        ProfileChanges.notifyChanged()
-                        postsRefresh.notifyPostsDidChange()
-                        load()
+                try {
+                    when (val result = repo.setProfilePin(postId, !pinned)) {
+                        is NetworkResult.Success -> {
+                            _toastMessage.value = if (result.data.profilePinned) ProfilePinCopy.PINNED else ProfilePinCopy.UNPINNED
+                            ProfileChanges.notifyChanged()
+                            postsRefresh.notifyPostsDidChange()
+                            load()
+                        }
+                        is NetworkResult.Failure -> _toastMessage.value = result.error.displayMessage(ProfilePinCopy.FAILED)
                     }
-                    is NetworkResult.Failure -> _toastMessage.value = result.error.displayMessage(ProfilePinCopy.FAILED)
+                } finally {
+                    pinPending = false
                 }
             }
         }
@@ -586,9 +600,13 @@ class PulsePostDetailViewModel
 
         /** Toggle the heart on one comment — optimistic with rollback. */
         fun toggleCommentLike(commentId: String) {
-            val loaded = _state.value as? PulsePostDetailUiState.Loaded ?: return
-            val index = loaded.content.comments.indexOfFirst { it.id == commentId }
-            if (index < 0) return
+            if (!likingComments.add(commentId)) return
+            val loaded = _state.value as? PulsePostDetailUiState.Loaded
+            val index = loaded?.content?.comments?.indexOfFirst { it.id == commentId } ?: -1
+            if (loaded == null || index < 0) {
+                likingComments.remove(commentId)
+                return
+            }
             val original = loaded.content.comments[index]
             val toggled = !original.userReacted
             val optimisticRow =
@@ -599,63 +617,84 @@ class PulsePostDetailViewModel
             applyCommentRow(index, optimisticRow)
 
             viewModelScope.launch {
-                when (val result = repo.toggleCommentLike(postId, commentId, liked = toggled)) {
-                    is NetworkResult.Success -> {
-                        val current = _state.value as? PulsePostDetailUiState.Loaded ?: return@launch
-                        val rIndex = current.content.comments.indexOfFirst { it.id == commentId }
-                        if (rIndex >= 0) {
-                            applyCommentRow(
-                                rIndex,
-                                current.content.comments[rIndex].copy(
-                                    userReacted = result.data.liked,
-                                    reactionCount = result.data.likeCount,
-                                ),
-                            )
+                try {
+                    when (val result = repo.toggleCommentLike(postId, commentId, liked = toggled)) {
+                        is NetworkResult.Success -> {
+                            val current = _state.value as? PulsePostDetailUiState.Loaded ?: return@launch
+                            val rIndex = current.content.comments.indexOfFirst { it.id == commentId }
+                            if (rIndex >= 0) {
+                                applyCommentRow(
+                                    rIndex,
+                                    current.content.comments[rIndex].copy(
+                                        userReacted = result.data.liked,
+                                        reactionCount = result.data.likeCount,
+                                    ),
+                                )
+                            }
+                        }
+                        is NetworkResult.Failure -> {
+                            _toastMessage.value = "Couldn't update the comment"
+                            val current = _state.value as? PulsePostDetailUiState.Loaded ?: return@launch
+                            val rIndex = current.content.comments.indexOfFirst { it.id == commentId }
+                            if (rIndex >= 0) applyCommentRow(rIndex, original)
                         }
                     }
-                    is NetworkResult.Failure -> {
-                        _toastMessage.value = "Couldn't update the comment"
-                        val current = _state.value as? PulsePostDetailUiState.Loaded ?: return@launch
-                        val rIndex = current.content.comments.indexOfFirst { it.id == commentId }
-                        if (rIndex >= 0) applyCommentRow(rIndex, original)
-                    }
+                } finally {
+                    likingComments.remove(commentId)
                 }
             }
         }
 
         /** Delete the signed-in user's own comment, then refetch. */
         fun deleteComment(commentId: String) {
+            if (!deletingComments.add(commentId)) return
             viewModelScope.launch {
-                when (repo.deleteComment(postId, commentId)) {
-                    is NetworkResult.Success -> {
-                        fetch(force = true)
-                        // A business's reply taken away may be written again.
-                        if (_businessReplyOptions.value.isNotEmpty()) loadBusinessReplyOptions()
+                try {
+                    when (repo.deleteComment(postId, commentId)) {
+                        is NetworkResult.Success -> {
+                            fetch(force = true)
+                            // A business's reply taken away may be written again.
+                            if (_businessReplyOptions.value.isNotEmpty()) loadBusinessReplyOptions()
+                        }
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the comment"
                     }
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the comment"
+                } finally {
+                    deletingComments.remove(commentId)
                 }
             }
         }
 
         /** Author-only post delete — flips [didDeletePost] on success. */
         fun deletePost() {
+            if (deletingPost) return
+            deletingPost = true
             viewModelScope.launch {
-                when (repo.deletePost(postId)) {
-                    is NetworkResult.Success -> {
-                        postsRefresh.notifyPostEnded(postId)
-                        _didDeletePost.value = true
+                try {
+                    when (repo.deletePost(postId)) {
+                        is NetworkResult.Success -> {
+                            postsRefresh.notifyPostEnded(postId)
+                            _didDeletePost.value = true
+                        }
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the post"
                     }
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't delete the post"
+                } finally {
+                    deletingPost = false
                 }
             }
         }
 
         /** Flag the post with one of the report reasons. */
         fun reportPost(reason: String) {
+            if (reportingPost) return
+            reportingPost = true
             viewModelScope.launch {
-                when (repo.report(postId, reason)) {
-                    is NetworkResult.Success -> _toastMessage.value = POST_REPORT_SUBMITTED_TOAST
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't submit the report"
+                try {
+                    when (repo.report(postId, reason)) {
+                        is NetworkResult.Success -> _toastMessage.value = POST_REPORT_SUBMITTED_TOAST
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't submit the report"
+                    }
+                } finally {
+                    reportingPost = false
                 }
             }
         }
@@ -665,10 +704,15 @@ class PulsePostDetailViewModel
             commentId: String,
             reason: String,
         ) {
+            if (!reportingComments.add(commentId)) return
             viewModelScope.launch {
-                when (repo.reportComment(postId, commentId, reason)) {
-                    is NetworkResult.Success -> _toastMessage.value = POST_REPORT_SUBMITTED_TOAST
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't submit the report"
+                try {
+                    when (repo.reportComment(postId, commentId, reason)) {
+                        is NetworkResult.Success -> _toastMessage.value = POST_REPORT_SUBMITTED_TOAST
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't submit the report"
+                    }
+                } finally {
+                    reportingComments.remove(commentId)
                 }
             }
         }
@@ -832,25 +876,28 @@ class PulsePostDetailViewModel
             val submittedRevision = composerRevision
             _isSendingComment.value = true
             viewModelScope.launch {
-                when (val result = repo.createComment(postId, req)) {
-                    is NetworkResult.Success -> {
-                        pendingComment = null
-                        if (submittedRevision == composerRevision) {
-                            _composerText.value = ""
-                            _replyTarget.value = null
-                            _selectedReplyAttachment.value = null
+                try {
+                    when (val result = repo.createComment(postId, req)) {
+                        is NetworkResult.Success -> {
+                            pendingComment = null
+                            if (submittedRevision == composerRevision) {
+                                _composerText.value = ""
+                                _replyTarget.value = null
+                                _selectedReplyAttachment.value = null
+                            }
+                            fetch(force = true)
+                            if (selectedBizId != null) loadBusinessReplyOptions()
                         }
-                        fetch(force = true)
-                        if (selectedBizId != null) loadBusinessReplyOptions()
+                        is NetworkResult.Failure -> {
+                            // A made-up-name refusal's sentence shows as it is; PEN_NAME_NEEDED opens the name screen.
+                            val refusal = PenNameRefusal.from(result.error)
+                            if (refusal?.code == PenNameRefusal.NEEDED) _penNameNeeded.value = true
+                            _toastMessage.value = refusal?.message ?: result.error.displayMessage("Couldn't post your comment. Try again.")
+                        }
                     }
-                    is NetworkResult.Failure -> {
-                        // A made-up-name refusal's sentence shows as it is; PEN_NAME_NEEDED opens the name screen.
-                        val refusal = PenNameRefusal.from(result.error)
-                        if (refusal?.code == PenNameRefusal.NEEDED) _penNameNeeded.value = true
-                        _toastMessage.value = refusal?.message ?: result.error.displayMessage("Couldn't post your comment. Try again.")
-                    }
+                } finally {
+                    _isSendingComment.value = false
                 }
-                _isSendingComment.value = false
             }
         }
 
@@ -1115,21 +1162,21 @@ class PulsePostDetailViewModel
             return if (!locality.isNullOrEmpty()) "$ts · $locality" else ts
         }
 
+        private fun parseIsoInstant(iso: String?): Instant? {
+            if (iso.isNullOrEmpty()) return null
+            return runCatching { OffsetDateTime.parse(iso).toInstant() }
+                .recoverCatching { Instant.parse(iso) }
+                .getOrNull()
+        }
+
         /** An unreadable date is not "just posted" (its header shows no time either). */
         private fun postedWithinHour(iso: String?): Boolean {
-            if (iso.isNullOrEmpty()) return false
-            val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return false
+            val instant = parseIsoInstant(iso) ?: return false
             return Duration.between(instant, Instant.now()).seconds < 3_600
         }
 
         private fun relativeTimestamp(iso: String?): String {
-            if (iso.isNullOrEmpty()) return ""
-            val instant =
-                try {
-                    Instant.parse(iso)
-                } catch (_: Throwable) {
-                    return ""
-                }
+            val instant = parseIsoInstant(iso) ?: return ""
             val elapsed = Duration.between(instant, Instant.now())
             val seconds = elapsed.seconds
             return when {

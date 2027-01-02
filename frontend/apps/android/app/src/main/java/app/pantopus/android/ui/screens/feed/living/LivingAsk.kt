@@ -255,7 +255,14 @@ class LivingAskViewModel
         fun clear() {
             asking?.cancel()
             matches = emptyList()
-            _state.value = LivingAskState()
+            _state.update {
+                LivingAskState(
+                    listening = it.listening,
+                    playing = it.playing,
+                    quiet = it.quiet,
+                    headphones = it.headphones,
+                )
+            }
         }
 
         /** A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket. */

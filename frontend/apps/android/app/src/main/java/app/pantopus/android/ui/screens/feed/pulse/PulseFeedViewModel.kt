@@ -376,6 +376,16 @@ class PulseFeedViewModel
         private val liking = mutableSetOf<String>()
         private val saving = mutableSetOf<String>()
         private val reposting = mutableSetOf<String>()
+        private val pinning = mutableSetOf<String>()
+        private val hiding = mutableSetOf<String>()
+        private val markingNotHelpful = mutableSetOf<String>()
+        private val solving = mutableSetOf<String>()
+        private val dismissingFacts = mutableSetOf<String>()
+        private val mutingAuthors = mutableSetOf<String>()
+        private val mutingTypes = mutableSetOf<String>()
+        private val mutingTopics = mutableSetOf<String>()
+        private val reporting = mutableSetOf<String>()
+        private val deleting = mutableSetOf<String>()
         private var actionRevision = 0
 
         /**
@@ -809,16 +819,21 @@ class PulseFeedViewModel
         /** "Pin to profile" / "Unpin from profile" on your own post (PRF step 5); a 4th pin shows the server's sentence. */
         fun toggleProfilePin(postId: String) {
             val pinned = loadedPosts.firstOrNull { it.id == postId }?.profilePinned ?: return
+            if (!pinning.add(postId)) return
             viewModelScope.launch {
-                when (val result = repo.setProfilePin(postId, !pinned)) {
-                    is NetworkResult.Success -> {
-                        val now = result.data.profilePinned
-                        loadedPosts = loadedPosts.map { if (it.id == postId) it.copy(profilePinned = now) else it }
-                        _toastMessage.value = if (now) ProfilePinCopy.PINNED else ProfilePinCopy.UNPINNED
-                        ProfileChanges.notifyChanged()
-                        rebuildLoadedState()
+                try {
+                    when (val result = repo.setProfilePin(postId, !pinned)) {
+                        is NetworkResult.Success -> {
+                            val now = result.data.profilePinned
+                            loadedPosts = loadedPosts.map { if (it.id == postId) it.copy(profilePinned = now) else it }
+                            _toastMessage.value = if (now) ProfilePinCopy.PINNED else ProfilePinCopy.UNPINNED
+                            ProfileChanges.notifyChanged()
+                            rebuildLoadedState()
+                        }
+                        is NetworkResult.Failure -> _toastMessage.value = result.error.displayMessage(ProfilePinCopy.FAILED)
                     }
-                    is NetworkResult.Failure -> _toastMessage.value = result.error.displayMessage(ProfilePinCopy.FAILED)
+                } finally {
+                    pinning.remove(postId)
                 }
             }
         }
@@ -979,20 +994,25 @@ class PulseFeedViewModel
          * it if the call fails. "Post hidden." comes with "Undo" (contract §6).
          */
         fun hidePost(postId: String) {
+            if (!hiding.add(postId)) return
             rememberHiddenRow(postId)
             // The hide is recorded app-wide (RN's `addHiddenPost`), so the
             // post stays gone on every other surface too.
             moderation.addHiddenPost(postId)
             rebuildLoadedState()
             viewModelScope.launch {
-                when (feedActions.hidePost(postId)) {
-                    is NetworkResult.Success -> showToast(PulsePostCopy.HIDDEN, PulseToastAction.UndoHide(postId))
-                    is NetworkResult.Failure -> {
-                        hiddenRows.remove(postId)
-                        moderation.removeHiddenPost(postId)
-                        _toastMessage.value = PulsePostCopy.HIDE_FAILED
-                        rebuildLoadedState()
+                try {
+                    when (feedActions.hidePost(postId)) {
+                        is NetworkResult.Success -> showToast(PulsePostCopy.HIDDEN, PulseToastAction.UndoHide(postId))
+                        is NetworkResult.Failure -> {
+                            hiddenRows.remove(postId)
+                            moderation.removeHiddenPost(postId)
+                            _toastMessage.value = PulsePostCopy.HIDE_FAILED
+                            rebuildLoadedState()
+                        }
                     }
+                } finally {
+                    hiding.remove(postId)
                 }
             }
         }
@@ -1064,32 +1084,42 @@ class PulseFeedViewModel
          * card stays.
          */
         fun markNotHelpful(postId: String) {
+            if (!markingNotHelpful.add(postId)) return
             viewModelScope.launch {
-                when (val result = feedActions.markNotHelpful(postId, _surface.value.moderationSurface)) {
-                    is NetworkResult.Success ->
-                        if (result.data.hidden) {
-                            rememberHiddenRow(postId)
-                            moderation.addHiddenPost(postId)
-                            rebuildLoadedState()
-                            showToast(PulsePostCopy.NOT_HELPFUL_HIDDEN, PulseToastAction.UndoHide(postId))
-                        } else {
-                            _toastMessage.value = PulsePostCopy.NOT_HELPFUL_KEPT
-                        }
-                    is NetworkResult.Failure -> _toastMessage.value = PulsePostCopy.NOT_HELPFUL_FAILED
+                try {
+                    when (val result = feedActions.markNotHelpful(postId, _surface.value.moderationSurface)) {
+                        is NetworkResult.Success ->
+                            if (result.data.hidden) {
+                                rememberHiddenRow(postId)
+                                moderation.addHiddenPost(postId)
+                                rebuildLoadedState()
+                                showToast(PulsePostCopy.NOT_HELPFUL_HIDDEN, PulseToastAction.UndoHide(postId))
+                            } else {
+                                _toastMessage.value = PulsePostCopy.NOT_HELPFUL_KEPT
+                            }
+                        is NetworkResult.Failure -> _toastMessage.value = PulsePostCopy.NOT_HELPFUL_FAILED
+                    }
+                } finally {
+                    markingNotHelpful.remove(postId)
                 }
             }
         }
 
         /** `PATCH /api/posts/:id/solve` — author-only (RN `useFeedData.ts:202`). */
         fun markSolved(postId: String) {
+            if (!solving.add(postId)) return
             viewModelScope.launch {
-                when (feedActions.markSolved(postId)) {
-                    is NetworkResult.Success -> {
-                        putOverride(postId) { it.copy(isSolved = true) }
-                        _toastMessage.value = "Marked as solved."
-                        rebuildLoadedState()
+                try {
+                    when (feedActions.markSolved(postId)) {
+                        is NetworkResult.Success -> {
+                            putOverride(postId) { it.copy(isSolved = true) }
+                            _toastMessage.value = "Marked as solved."
+                            rebuildLoadedState()
+                        }
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't mark that solved."
                     }
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't mark that solved."
+                } finally {
+                    solving.remove(postId)
                 }
             }
         }
@@ -1099,12 +1129,17 @@ class PulseFeedViewModel
          * (RN `useFeedData.ts:194`).
          */
         fun dismissSeededFact(factId: String) {
+            if (!dismissingFacts.add(factId)) return
             removedPostIds = removedPostIds + factId
             rebuildLoadedState()
             viewModelScope.launch {
-                if (feedActions.dismissSeededFact(factId) is NetworkResult.Failure) {
-                    removedPostIds = removedPostIds - factId
-                    rebuildLoadedState()
+                try {
+                    if (feedActions.dismissSeededFact(factId) is NetworkResult.Failure) {
+                        removedPostIds = removedPostIds - factId
+                        rebuildLoadedState()
+                    }
+                } finally {
+                    dismissingFacts.remove(factId)
                 }
             }
         }
@@ -1120,19 +1155,25 @@ class PulseFeedViewModel
             val businessId = post.businessAuthorId
             val entityType = if (businessId != null) FeedMuteEntityType.Business else FeedMuteEntityType.User
             val entityId = businessId ?: post.userId ?: return
+            val muteKey = "${entityType.name}:$entityId"
+            if (!mutingAuthors.add(muteKey)) return
             val name = post.creator?.displayName() ?: "this author"
             // App-wide: RN's `addMute` lives on the provider, so the author is
             // filtered on every surface, not just this one.
             moderation.addMute(entityType, entityId)
             rebuildLoadedState()
             viewModelScope.launch {
-                when (feedActions.mute(entityType, entityId)) {
-                    is NetworkResult.Success -> _toastMessage.value = "Muted $name."
-                    is NetworkResult.Failure -> {
-                        moderation.removeMute(entityType, entityId)
-                        _toastMessage.value = "Couldn't mute $name."
-                        rebuildLoadedState()
+                try {
+                    when (feedActions.mute(entityType, entityId)) {
+                        is NetworkResult.Success -> _toastMessage.value = "Muted $name."
+                        is NetworkResult.Failure -> {
+                            moderation.removeMute(entityType, entityId)
+                            _toastMessage.value = "Couldn't mute $name."
+                            rebuildLoadedState()
+                        }
                     }
+                } finally {
+                    mutingAuthors.remove(muteKey)
                 }
             }
         }
@@ -1147,17 +1188,23 @@ class PulseFeedViewModel
             val postType = post.postType?.takeIf { it.isNotEmpty() } ?: return
             val label = PulseIntent.fromPostType(postType).cardChipLabel
             val targetSurface = _surface.value
+            val muteKey = "$postType:${targetSurface.backendSurface}"
+            if (!mutingTypes.add(muteKey)) return
             moderation.addPostTypeMute(postType, targetSurface.backendSurface)
             rebuildLoadedState()
             viewModelScope.launch {
-                when (feedActions.muteTopic(postType, targetSurface.backendSurface)) {
-                    is NetworkResult.Success ->
-                        _toastMessage.value = "Muted $label on ${targetSurface.toggleLabel}."
-                    is NetworkResult.Failure -> {
-                        moderation.removePostTypeMute(postType, targetSurface.backendSurface)
-                        _toastMessage.value = "Couldn't mute $label."
-                        rebuildLoadedState()
+                try {
+                    when (feedActions.muteTopic(postType, targetSurface.backendSurface)) {
+                        is NetworkResult.Success ->
+                            _toastMessage.value = "Muted $label on ${targetSurface.toggleLabel}."
+                        is NetworkResult.Failure -> {
+                            moderation.removePostTypeMute(postType, targetSurface.backendSurface)
+                            _toastMessage.value = "Couldn't mute $label."
+                            rebuildLoadedState()
+                        }
                     }
+                } finally {
+                    mutingTypes.remove(muteKey)
                 }
             }
         }
@@ -1171,16 +1218,21 @@ class PulseFeedViewModel
             val post = loadedPosts.firstOrNull { it.id == postId } ?: return
             if (isOwner(post) || post.isSeeded) return
             val topic = PulseTopic.fromKey(post.topic) ?: return
+            if (!mutingTopics.add(topic.key)) return
             mutedTopicKeys = mutedTopicKeys + topic.key
             if (_activeTopic.value == topic) selectTopic(null) else rebuildLoadedState()
             viewModelScope.launch {
-                when (feedActions.mutePulseTopic(topic.key)) {
-                    is NetworkResult.Success -> _toastMessage.value = "${topic.label} muted."
-                    is NetworkResult.Failure -> {
-                        mutedTopicKeys = mutedTopicKeys - topic.key
-                        _toastMessage.value = "Couldn't mute ${topic.label}."
-                        rebuildLoadedState()
+                try {
+                    when (feedActions.mutePulseTopic(topic.key)) {
+                        is NetworkResult.Success -> _toastMessage.value = "${topic.label} muted."
+                        is NetworkResult.Failure -> {
+                            mutedTopicKeys = mutedTopicKeys - topic.key
+                            _toastMessage.value = "Couldn't mute ${topic.label}."
+                            rebuildLoadedState()
+                        }
                     }
+                } finally {
+                    mutingTopics.remove(topic.key)
                 }
             }
         }
@@ -1200,11 +1252,16 @@ class PulseFeedViewModel
             reason: String,
         ) {
             _reportingPostId.value = null
+            if (!reporting.add(postId)) return
             viewModelScope.launch {
-                when (repo.report(postId, reason)) {
-                    is NetworkResult.Success ->
-                        _toastMessage.value = "Report sent. We'll review it shortly."
-                    is NetworkResult.Failure -> _toastMessage.value = "Couldn't send that report."
+                try {
+                    when (repo.report(postId, reason)) {
+                        is NetworkResult.Success ->
+                            _toastMessage.value = "Report sent. We'll review it shortly."
+                        is NetworkResult.Failure -> _toastMessage.value = "Couldn't send that report."
+                    }
+                } finally {
+                    reporting.remove(postId)
                 }
             }
         }
@@ -1215,13 +1272,18 @@ class PulseFeedViewModel
          */
         fun deletePost(postId: String) {
             _deletingPostId.value = null
+            if (!deleting.add(postId)) return
             removedPostIds = removedPostIds + postId
             rebuildLoadedState()
             viewModelScope.launch {
-                if (repo.deletePost(postId) is NetworkResult.Failure) {
-                    removedPostIds = removedPostIds - postId
-                    _toastMessage.value = "Could not delete post."
-                    rebuildLoadedState()
+                try {
+                    if (repo.deletePost(postId) is NetworkResult.Failure) {
+                        removedPostIds = removedPostIds - postId
+                        _toastMessage.value = "Could not delete post."
+                        rebuildLoadedState()
+                    }
+                } finally {
+                    deleting.remove(postId)
                 }
             }
         }

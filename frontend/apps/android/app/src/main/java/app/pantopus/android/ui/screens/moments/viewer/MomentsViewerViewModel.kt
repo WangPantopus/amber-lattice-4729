@@ -133,8 +133,23 @@ class MomentsViewerViewModel
         /** A person just muted: the viewer offers Undo (MOMLEAD 22:10Z: no confirm, a note with Undo, as on iPhone). */
         val muted: SharedFlow<MutedAuthor> = _muted.asSharedFlow()
 
-        private val loaded = mutableMapOf<String, Pair<MomentDto, Long>>()
+        private val loaded = LinkedHashMap<String, Pair<MomentDto, Long>>(MAX_LOADED_CACHE + 1, 0.75f, true)
         private val viewed = mutableSetOf<String>()
+        private val inFlightActions = mutableSetOf<String>()
+        private var loadingJob: Job? = null
+        private var viewersJob: Job? = null
+
+        private fun putLoaded(
+            id: String,
+            moment: MomentDto,
+            at: Long = System.currentTimeMillis(),
+        ) {
+            loaded[id] = moment to at
+            while (loaded.size > MAX_LOADED_CACHE) {
+                val oldest = loaded.keys.firstOrNull() ?: break
+                loaded.remove(oldest)
+            }
+        }
 
         init {
             val playback = repository.playback
@@ -227,6 +242,7 @@ class MomentsViewerViewModel
          * time is up never shows, whatever copy the phone holds: it says it ended and the viewer moves on.
          */
         private fun load() {
+            loadingJob?.cancel()
             val brief = _state.value.brief ?: return finish()
             if (hasEnded(brief.expiresAt)) return showEnded(brief.id)
             val cached = loaded[brief.id]?.takeIf { System.currentTimeMillis() - it.second < LINK_REUSE_MS }?.first
@@ -237,22 +253,23 @@ class MomentsViewerViewModel
                 return
             }
             _state.update { it.copy(load = ViewerLoad.Loading) }
-            viewModelScope.launch {
-                val result = repository.moment(brief.id)
-                if (_state.value.brief?.id != brief.id) return@launch
-                when (result) {
-                    is NetworkResult.Success ->
-                        if (hasEnded(result.data.expiresAt)) {
-                            showEnded(brief.id)
-                        } else {
-                            loaded[brief.id] = result.data to System.currentTimeMillis()
-                            _state.update { it.copy(load = ViewerLoad.Ready(result.data)) }
-                            prefetchNext()
-                        }
-                    is NetworkResult.Failure ->
-                        if (result.error.isGone()) showEnded(brief.id) else _state.update { it.copy(load = ViewerLoad.Failed) }
+            loadingJob =
+                viewModelScope.launch {
+                    val result = repository.moment(brief.id)
+                    if (_state.value.brief?.id != brief.id) return@launch
+                    when (result) {
+                        is NetworkResult.Success ->
+                            if (hasEnded(result.data.expiresAt)) {
+                                showEnded(brief.id)
+                            } else {
+                                putLoaded(brief.id, result.data)
+                                _state.update { it.copy(load = ViewerLoad.Ready(result.data)) }
+                                prefetchNext()
+                            }
+                        is NetworkResult.Failure ->
+                            if (result.error.isGone()) showEnded(brief.id) else _state.update { it.copy(load = ViewerLoad.Failed) }
+                    }
                 }
-            }
         }
 
         /** The Moment ended (time up, deleted, removed): its copy and its pictures are forgotten, and the viewer says so. */
@@ -303,11 +320,11 @@ class MomentsViewerViewModel
                     val missing = wanted.filter { held(it) == null }
                     val read = repository.moments(missing)
                     val now = System.currentTimeMillis()
-                    read.forEach { loaded[it.id] = it to now }
+                    read.forEach { putLoaded(it.id, it, now) }
                     // A server from before the batch read (or a read that failed): the two nearest, one at a time.
                     if (read.isEmpty()) {
                         missing.take(SINGLE_READS_AHEAD).forEach { id ->
-                            (repository.moment(id) as? NetworkResult.Success)?.data?.let { loaded[id] = it to System.currentTimeMillis() }
+                            (repository.moment(id) as? NetworkResult.Success)?.data?.let { putLoaded(id, it) }
                         }
                     }
                     wanted.mapNotNull(::held).take(PICTURES_AHEAD).forEach { next ->
@@ -345,15 +362,21 @@ class MomentsViewerViewModel
         /** A quick reaction: the same emoji again takes it back. */
         fun react(emoji: String) {
             val moment = _state.value.moment ?: return
+            val actionKey = "react:${moment.id}"
+            if (!inFlightActions.add(actionKey)) return
             val next = if (moment.myReaction == emoji) null else emoji
             replaceMoment(moment.copy(myReaction = next))
             viewModelScope.launch {
-                when (val result = repository.react(moment.id, next)) {
-                    is NetworkResult.Success -> replaceMoment(moment.copy(myReaction = result.data))
-                    is NetworkResult.Failure -> {
-                        replaceMoment(moment)
-                        _messages.tryEmit(result.error.viewerMessage("Couldn't send that reaction."))
+                try {
+                    when (val result = repository.react(moment.id, next)) {
+                        is NetworkResult.Success -> replaceMoment(moment.copy(myReaction = result.data))
+                        is NetworkResult.Failure -> {
+                            replaceMoment(moment)
+                            _messages.tryEmit(result.error.viewerMessage("Couldn't send that reaction."))
+                        }
                     }
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
@@ -366,30 +389,42 @@ class MomentsViewerViewModel
             val moment = _state.value.moment ?: return
             val body = text.trim().take(MAX_REPLY)
             if (body.isEmpty()) return
+            val actionKey = "reply:${moment.id}"
+            if (!inFlightActions.add(actionKey)) return
             viewModelScope.launch {
-                when (val result = repository.reply(moment.id, body)) {
-                    is NetworkResult.Success -> {
-                        onSent()
-                        _messages.tryEmit("Sent to ${moment.author.firstName ?: moment.author.name ?: "them"} in Messages")
+                try {
+                    when (val result = repository.reply(moment.id, body)) {
+                        is NetworkResult.Success -> {
+                            onSent()
+                            _messages.tryEmit("Sent to ${moment.author.firstName ?: moment.author.name ?: "them"} in Messages")
+                        }
+                        is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't send your reply."))
                     }
-                    is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't send your reply."))
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
 
         fun report(reason: String) {
             val moment = _state.value.moment ?: return
+            val actionKey = "report:${moment.id}"
+            if (!inFlightActions.add(actionKey)) return
             viewModelScope.launch {
-                when (val result = repository.report(moment.id, reason)) {
-                    is NetworkResult.Success -> {
-                        _messages.tryEmit("Thanks. The Pantopus team will take a look.")
-                        // What you reported doesn't keep playing for you: the viewer moves on (staying a moment with
-                        // the note when nothing is left), and the map leaves it out.
-                        loaded.remove(moment.id)
-                        MomentImages.forget(context, moment.id)
-                        if (_state.value.moment?.id == moment.id) removeCurrent(lingering = true)
+                try {
+                    when (val result = repository.report(moment.id, reason)) {
+                        is NetworkResult.Success -> {
+                            _messages.tryEmit("Thanks. The Pantopus team will take a look.")
+                            // What you reported doesn't keep playing for you: the viewer moves on (staying a moment with
+                            // the note when nothing is left), and the map leaves it out.
+                            loaded.remove(moment.id)
+                            MomentImages.forget(context, moment.id)
+                            if (_state.value.moment?.id == moment.id) removeCurrent(lingering = true)
+                        }
+                        is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't send your report."))
                     }
-                    is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't send your report."))
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
@@ -397,16 +432,22 @@ class MomentsViewerViewModel
         /** Mutes this person's Moments at once: their rings leave the queue and the map, and the viewer offers Undo. */
         fun muteAuthor() {
             val author = _state.value.ring?.ring?.author ?: return
+            val actionKey = "mute:${author.id}"
+            if (!inFlightActions.add(actionKey)) return
             viewModelScope.launch {
-                when (val result = repository.mute(author.id)) {
-                    is NetworkResult.Success -> {
-                        val who = author.firstName ?: author.name
-                        _muted.tryEmit(
-                            MutedAuthor(author.id, if (who != null) "You won't see $who's Moments." else "You won't see their Moments."),
-                        )
-                        dropAuthor(author.id, lingering = true)
+                try {
+                    when (val result = repository.mute(author.id)) {
+                        is NetworkResult.Success -> {
+                            val who = author.firstName ?: author.name
+                            val mutedText =
+                                if (who != null) "You won't see $who's Moments." else "You won't see their Moments."
+                            _muted.tryEmit(MutedAuthor(author.id, mutedText))
+                            dropAuthor(author.id, lingering = true)
+                        }
+                        is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't mute them."))
                     }
-                    is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't mute them."))
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
@@ -424,14 +465,20 @@ class MomentsViewerViewModel
         /** Blocks this person (the existing blocks): their rings leave the queue and the map. */
         fun blockAuthor() {
             val author = _state.value.ring?.ring?.author ?: return
+            val actionKey = "block:${author.id}"
+            if (!inFlightActions.add(actionKey)) return
             viewModelScope.launch {
-                when (val result = repository.block(author.id)) {
-                    is NetworkResult.Success -> {
-                        // The first name: "Grace K." would end in two periods.
-                        _messages.tryEmit("You blocked ${author.firstName?.takeIf { it.isNotBlank() } ?: author.name ?: "them"}.")
-                        dropAuthor(author.id)
+                try {
+                    when (val result = repository.block(author.id)) {
+                        is NetworkResult.Success -> {
+                            // The first name: "Grace K." would end in two periods.
+                            _messages.tryEmit("You blocked ${author.firstName?.takeIf { it.isNotBlank() } ?: author.name ?: "them"}.")
+                            dropAuthor(author.id)
+                        }
+                        is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't block them."))
                     }
-                    is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't block them."))
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
@@ -455,27 +502,36 @@ class MomentsViewerViewModel
         /** Seen by (V5): who watched your Moment, newest first, with their reaction or "Replied". */
         fun loadViewers() {
             val moment = _state.value.moment ?: return
+            viewersJob?.cancel()
             _state.update { it.copy(viewersLoading = true) }
-            viewModelScope.launch {
-                val result = repository.viewers(moment.id)
-                _state.update {
-                    it.copy(viewersLoading = false, viewers = (result as? NetworkResult.Success)?.data ?: it.viewers)
+            viewersJob =
+                viewModelScope.launch {
+                    val result = repository.viewers(moment.id)
+                    if (_state.value.moment?.id != moment.id) return@launch
+                    _state.update {
+                        it.copy(viewersLoading = false, viewers = (result as? NetworkResult.Success)?.data ?: it.viewers)
+                    }
+                    if (result is NetworkResult.Failure) _messages.tryEmit(result.error.viewerMessage("Couldn't load who saw it."))
                 }
-                if (result is NetworkResult.Failure) _messages.tryEmit(result.error.viewerMessage("Couldn't load who saw it."))
-            }
         }
 
         /** Deletes your Moment: it leaves the map now, and the viewer moves on. */
         fun delete(onDeleted: () -> Unit) {
             val moment = _state.value.moment ?: return
+            val actionKey = "delete:${moment.id}"
+            if (!inFlightActions.add(actionKey)) return
             viewModelScope.launch {
-                when (val result = repository.delete(moment.id)) {
-                    is NetworkResult.Success -> {
-                        onDeleted()
-                        _messages.tryEmit("Moment deleted")
-                        removeCurrent()
+                try {
+                    when (val result = repository.delete(moment.id)) {
+                        is NetworkResult.Success -> {
+                            onDeleted()
+                            _messages.tryEmit("Moment deleted")
+                            removeCurrent()
+                        }
+                        is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't delete it."))
                     }
-                    is NetworkResult.Failure -> _messages.tryEmit(result.error.viewerMessage("Couldn't delete it."))
+                } finally {
+                    inFlightActions.remove(actionKey)
                 }
             }
         }
@@ -538,7 +594,7 @@ class MomentsViewerViewModel
         }
 
         private fun replaceMoment(moment: MomentDto) {
-            loaded[moment.id] = moment to (loaded[moment.id]?.second ?: System.currentTimeMillis())
+            putLoaded(moment.id, moment, loaded[moment.id]?.second ?: System.currentTimeMillis())
             _state.update { state -> if (state.moment?.id == moment.id) state.copy(load = ViewerLoad.Ready(moment)) else state }
         }
 
@@ -551,6 +607,7 @@ class MomentsViewerViewModel
         }
 
         private companion object {
+            const val MAX_LOADED_CACHE = 48
             const val LINK_REUSE_MS = 10 * 60 * 1000L
             const val READ_AHEAD = 24
             const val PICTURES_AHEAD = 4

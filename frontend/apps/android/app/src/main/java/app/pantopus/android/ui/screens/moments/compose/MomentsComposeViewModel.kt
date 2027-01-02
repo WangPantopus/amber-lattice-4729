@@ -553,6 +553,12 @@ class MomentsComposeViewModel
 
         /** Ends the sheet's Live line 10 minutes after the camera's shot ([endLiveAfter]). */
         private var liveTimer: Job? = null
+        private var startJob: Job? = null
+        private var weatherJob: Job? = null
+        private var openJob: Job? = null
+        private var noticeJob: Job? = null
+        private var businessPreviewJob: Job? = null
+        private var combiningPhotos = false
 
         /** The limits, read once as posting opens (contract v3.11); the state carries them for the camera and the sheet. */
         private val limitsRead: Deferred<MomentLimits> =
@@ -582,38 +588,40 @@ class MomentsComposeViewModel
 
         /** Opening (or coming back with location allowed): a fresh fix, the place it pins at, and the 18+ state. */
         fun start() {
+            startJob?.cancel()
             if (!locations.hasLocationPermission()) {
                 _state.update { it.copy(gate = ComposeGate.NeedsLocation) }
                 return
             }
             _state.update { it.copy(gate = ComposeGate.Locating) }
-            viewModelScope.launch {
-                val fix = locations.newFix()
-                if (fix == null) {
-                    // As a business nothing waits for the fix, so nothing says it's missing.
-                    _state.update { it.copy(gate = ComposeGate.NeedsLocation, notice = if (it.asBusiness) it.notice else NO_FIX) }
-                    return@launch
-                }
-                val here = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false)
-                // Without the weather: the pin and the camera never wait on it (it's asked once a camera draft lands).
-                when (val preview = repository.placePreview(here.latitude, here.longitude)) {
-                    is NetworkResult.Success -> {
-                        val height = fixHeightFor(preview.data)
-                        _state.update {
-                            it.copy(
-                                here = here.copy(height = height),
-                                herePlace = preview.data,
-                                hasConnections = preview.data.hasConnections ?: it.hasConnections,
-                                gate = if (preview.data.adultConfirmed) ComposeGate.Open else ComposeGate.NeedsAdult,
-                                notice = null,
-                            )
-                        }
+            startJob =
+                viewModelScope.launch {
+                    val fix = locations.newFix()
+                    if (fix == null) {
+                        // As a business nothing waits for the fix, so nothing says it's missing.
+                        _state.update { it.copy(gate = ComposeGate.NeedsLocation, notice = if (it.asBusiness) it.notice else NO_FIX) }
+                        return@launch
                     }
-                    is NetworkResult.Failure ->
-                        // The chip can do without a name; the server checks everything again on Post.
-                        _state.update { it.copy(here = here, gate = ComposeGate.Open, notice = null) }
+                    val here = ComposePin(fix.latitude, fix.longitude, fix.at, capture = false)
+                    // Without the weather: the pin and the camera never wait on it (it's asked once a camera draft lands).
+                    when (val preview = repository.placePreview(here.latitude, here.longitude)) {
+                        is NetworkResult.Success -> {
+                            val height = fixHeightFor(preview.data)
+                            _state.update {
+                                it.copy(
+                                    here = here.copy(height = height),
+                                    herePlace = preview.data,
+                                    hasConnections = preview.data.hasConnections ?: it.hasConnections,
+                                    gate = if (preview.data.adultConfirmed) ComposeGate.Open else ComposeGate.NeedsAdult,
+                                    notice = null,
+                                )
+                            }
+                        }
+                        is NetworkResult.Failure ->
+                            // The chip can do without a name; the server checks everything again on Post.
+                            _state.update { it.copy(here = here, gate = ComposeGate.Open, notice = null) }
+                    }
                 }
-            }
         }
 
         /**
@@ -749,18 +757,20 @@ class MomentsComposeViewModel
             herePlace: MomentPlacePreviewDto?,
         ) {
             if (herePlace?.atHome != false || herePlace.weather != null) return
-            viewModelScope.launch {
-                val preview = repository.placePreview(shot.latitude, shot.longitude, weather = true)
-                val weather = (preview as? NetworkResult.Success)?.data?.weather ?: return@launch
-                _state.update {
-                    val sameFix = it.here?.latitude == shot.latitude && it.here?.longitude == shot.longitude
-                    it.copy(
-                        // Only the draft it was asked for; a retake meanwhile asks again.
-                        place = if (it.shot == shot) it.place?.copy(weather = weather) else it.place,
-                        herePlace = if (sameFix) it.herePlace?.copy(weather = weather) else it.herePlace,
-                    )
+            weatherJob?.cancel()
+            weatherJob =
+                viewModelScope.launch {
+                    val preview = repository.placePreview(shot.latitude, shot.longitude, weather = true)
+                    val weather = (preview as? NetworkResult.Success)?.data?.weather ?: return@launch
+                    _state.update {
+                        val sameFix = it.here?.latitude == shot.latitude && it.here?.longitude == shot.longitude
+                        it.copy(
+                            // Only the draft it was asked for; a retake meanwhile asks again.
+                            place = if (it.shot == shot) it.place?.copy(weather = weather) else it.place,
+                            herePlace = if (sameFix) it.herePlace?.copy(weather = weather) else it.herePlace,
+                        )
+                    }
                 }
-            }
         }
 
         /**
@@ -820,8 +830,13 @@ class MomentsComposeViewModel
             video: PreparedVideo,
             keep: java.io.File?,
         ) {
-            runCatching {
-                (listOf(video.video, video.poster) + video.frames).filter { it != keep }.forEach { it.delete() }
+            deleteFilesAsync((listOf(video.video, video.poster) + video.frames).filter { it != keep })
+        }
+
+        private fun deleteFilesAsync(files: List<java.io.File>) {
+            if (files.isEmpty()) return
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                files.forEach { file -> runCatching { file.delete() } }
             }
         }
 
@@ -878,15 +893,17 @@ class MomentsComposeViewModel
          */
         fun picked(uris: List<Uri>) {
             val first = uris.firstOrNull() ?: return
+            openJob?.cancel()
             waiting = uris.drop(1).take(MOMENTS_PICK_LIMIT - 1)
-            viewModelScope.launch {
-                val opened = open(first)
-                if (opened) {
-                    _state.update { it.copy(pickedTogether = waiting.size + 1, pickedAt = 1) }
-                } else {
-                    waiting = emptyList()
+            openJob =
+                viewModelScope.launch {
+                    val opened = open(first)
+                    if (opened) {
+                        _state.update { it.copy(pickedTogether = waiting.size + 1, pickedAt = 1) }
+                    } else {
+                        waiting = emptyList()
+                    }
                 }
-            }
         }
 
         private val waitingFlow = MutableStateFlow<List<Uri>>(emptyList())
@@ -962,9 +979,9 @@ class MomentsComposeViewModel
                 _state.update { it.copy(notice = "Couldn't open that file.") }
                 return false
             }
-            val duration = if (video) MomentMedia.videoDurationMs(copy) else 0L
+            val duration = if (video) withContext(Dispatchers.IO) { MomentMedia.videoDurationMs(copy) } else 0L
             if (video && !fitsLibrary(duration)) {
-                copy.delete()
+                withContext(Dispatchers.IO) { runCatching { copy.delete() } }
                 return false
             }
             val picked = withContext(Dispatchers.IO) { readPickedPlace(context, uri, mime) }
@@ -1074,7 +1091,7 @@ class MomentsComposeViewModel
             unsent.forget(requestId)
             requestId = java.util.UUID.randomUUID().toString()
             dropPreparation()
-            current.media?.file?.delete()
+            current.media?.file?.let { deleteFilesAsync(listOf(it)) }
             marksKeeper.drop()
             // The ones picked with it that were still waiting go too.
             waiting = emptyList()
@@ -1168,23 +1185,30 @@ class MomentsComposeViewModel
          */
         fun beforeAfter() {
             val current = _state.value
-            if (current.media !is MomentMediaFile.Photo || current.studioPair != null || current.placement != null) return
-            if (current.posting || current.marking != null || current.marks.cutouts.isNotEmpty()) return
+            val invalidMedia = combiningPhotos || current.media !is MomentMediaFile.Photo
+            val blocked = invalidMedia || current.studioPair != null || current.placement != null
+            val busy = current.posting || current.marking != null || current.marks.cutouts.isNotEmpty()
+            if (blocked || busy) return
+            combiningPhotos = true
             viewModelScope.launch {
-                if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
-                val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
-                val next = waiting.firstOrNull { !MomentMedia.isVideo(context, it) } ?: return@launch
-                val copy = MomentMedia.copyIn(context, next, "jpg")
-                val made = copy?.let { withContext(Dispatchers.Default) { MomentBeforeAfterPicture.make(context, shown, it) } }
-                copy?.let { runCatching { it.delete() } }
-                if (made == null) {
-                    _state.update { it.copy(notice = "Couldn't open the after photo. Try another one.") }
-                    return@launch
+                try {
+                    if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
+                    val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
+                    val next = waiting.firstOrNull { !MomentMedia.isVideo(context, it) } ?: return@launch
+                    val copy = MomentMedia.copyIn(context, next, "jpg")
+                    val made = copy?.let { withContext(Dispatchers.Default) { MomentBeforeAfterPicture.make(context, shown, it) } }
+                    copy?.let { deleteFilesAsync(listOf(it)) }
+                    if (made == null) {
+                        _state.update { it.copy(notice = "Couldn't open the after photo. Try another one.") }
+                        return@launch
+                    }
+                    waiting = waiting - next
+                    forgetMarks()
+                    val pair = StudioPair(made = made, before = shown, after = next)
+                    _state.update { it.copy(media = MomentMediaFile.Photo(made), pickedTogether = it.pickedTogether - 1, pair = pair) }
+                } finally {
+                    combiningPhotos = false
                 }
-                waiting = waiting - next
-                forgetMarks()
-                val pair = StudioPair(made = made, before = shown, after = next)
-                _state.update { it.copy(media = MomentMediaFile.Photo(made), pickedTogether = it.pickedTogether - 1, pair = pair) }
             }
         }
 
@@ -1195,7 +1219,7 @@ class MomentsComposeViewModel
             if (current.posting || current.marking != null) return
             waiting = listOf(pair.after) + waiting
             forgetMarks()
-            runCatching { pair.made.delete() }
+            deleteFilesAsync(listOf(pair.made))
             _state.update { it.copy(media = MomentMediaFile.Photo(pair.before), pickedTogether = it.pickedTogether + 1, pair = null) }
         }
 
@@ -1289,23 +1313,28 @@ class MomentsComposeViewModel
 
         fun photostrip() {
             val current = _state.value
-            if (current.media !is MomentMediaFile.Photo || waiting.isEmpty()) return
+            if (combiningPhotos || current.media !is MomentMediaFile.Photo || waiting.isEmpty()) return
             if (current.posting || current.marking != null) return
+            combiningPhotos = true
             viewModelScope.launch {
-                if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
-                val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
-                val used = waiting.filterNot { MomentMedia.isVideo(context, it) }.take(MomentPhotostrip.MOST - 1)
-                val copies = used.mapNotNull { MomentMedia.copyIn(context, it, "jpg") }
-                val strip = withContext(Dispatchers.Default) { MomentPhotostrip.make(context, listOf(shown) + copies) }
-                copies.forEach { runCatching { it.delete() } }
-                if (strip == null) {
-                    _state.update { it.copy(notice = "Couldn't make the strip.") }
-                    return@launch
+                try {
+                    if (marksKeeper.busy && !marksKeeper.awaitDrawn()) return@launch
+                    val shown = (_state.value.media as? MomentMediaFile.Photo)?.file ?: return@launch
+                    val used = waiting.filterNot { MomentMedia.isVideo(context, it) }.take(MomentPhotostrip.MOST - 1)
+                    val copies = used.mapNotNull { MomentMedia.copyIn(context, it, "jpg") }
+                    val strip = withContext(Dispatchers.Default) { MomentPhotostrip.make(context, listOf(shown) + copies) }
+                    deleteFilesAsync(copies)
+                    if (strip == null) {
+                        _state.update { it.copy(notice = "Couldn't make the strip.") }
+                        return@launch
+                    }
+                    waiting = waiting - used.toSet()
+                    forgetMarks()
+                    deleteFilesAsync(listOf(shown))
+                    _state.update { it.copy(media = MomentMediaFile.Photo(strip), pickedTogether = it.pickedTogether - used.size) }
+                } finally {
+                    combiningPhotos = false
                 }
-                waiting = waiting - used.toSet()
-                forgetMarks()
-                runCatching { shown.delete() }
-                _state.update { it.copy(media = MomentMediaFile.Photo(strip), pickedTogether = it.pickedTogether - used.size) }
             }
         }
 
@@ -1418,8 +1447,12 @@ class MomentsComposeViewModel
             if (!marksKeeper.busy) return false
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
-                val drawn = marksKeeper.awaitDrawn()
-                _state.update { it.copy(posting = false) }
+                val drawn =
+                    try {
+                        marksKeeper.awaitDrawn()
+                    } finally {
+                        _state.update { it.copy(posting = false) }
+                    }
                 if (drawn) post(retried, motion)
             }
             return true
@@ -1560,11 +1593,13 @@ class MomentsComposeViewModel
 
         /** A short notice over the camera ("Couldn't take the photo."), gone after a few seconds. */
         fun showNotice(message: String) {
+            noticeJob?.cancel()
             _state.update { it.copy(notice = message) }
-            viewModelScope.launch {
-                kotlinx.coroutines.delay(NOTICE_MS)
-                _state.update { if (it.notice == message) it.copy(notice = null) else it }
-            }
+            noticeJob =
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(NOTICE_MS)
+                    _state.update { if (it.notice == message) it.copy(notice = null) else it }
+                }
         }
 
         private var businessesRead = false
@@ -1628,17 +1663,19 @@ class MomentsComposeViewModel
             businessId: String,
             locationId: String,
         ) {
-            viewModelScope.launch {
-                val result = repository.businessPlacePreview(businessId, locationId)
-                _state.update {
-                    when {
-                        it.selectedBusinessId != businessId || it.selectedBusinessLocationId != locationId -> it
-                        result is NetworkResult.Success -> it.copy(businessPreview = result.data)
-                        result is NetworkResult.Failure -> it.copy(notice = result.error.displayMessage(BUSINESS_UNREADABLE))
-                        else -> it
+            businessPreviewJob?.cancel()
+            businessPreviewJob =
+                viewModelScope.launch {
+                    val result = repository.businessPlacePreview(businessId, locationId)
+                    _state.update {
+                        when {
+                            it.selectedBusinessId != businessId || it.selectedBusinessLocationId != locationId -> it
+                            result is NetworkResult.Success -> it.copy(businessPreview = result.data)
+                            result is NetworkResult.Failure -> it.copy(notice = result.error.displayMessage(BUSINESS_UNREADABLE))
+                            else -> it
+                        }
                     }
                 }
-            }
         }
 
         /** Post: makes the Moment now (so its location is checked while fresh); a photo or video then uploads. */
@@ -1654,21 +1691,28 @@ class MomentsComposeViewModel
             val pin = current.pin ?: return
             _state.update { it.copy(posting = true, notice = null) }
             viewModelScope.launch {
-                // A video is ready first (sized, split into parts when long): no Moment for a file that can't be sent.
-                val videos = (current.media as? MomentMediaFile.Video)?.let { awaitVideo(it) ?: return@launch }
-                // A fix older than about 4 minutes is read again: the server takes one no older than 5.
-                val usable =
-                    if (!pin.capture && Instant.now().toEpochMilli() - pin.at.toEpochMilli() > FIX_REFRESH_MS) {
-                        locations.newFix()?.let { freshPin(it, current.place) } ?: pin
-                    } else {
-                        pin
+                try {
+                    // A video is ready first (sized, split into parts when long): no Moment for a file that can't be sent.
+                    val videos = (current.media as? MomentMediaFile.Video)?.let { awaitVideo(it) ?: return@launch }
+                    // A fix older than about 4 minutes is read again: the server takes one no older than 5.
+                    val usable =
+                        if (!pin.capture && Instant.now().toEpochMilli() - pin.at.toEpochMilli() > FIX_REFRESH_MS) {
+                            locations.newFix()?.let { freshPin(it, current.place) } ?: pin
+                        } else {
+                            pin
+                        }
+                    val now = Instant.now()
+                    endLapsedLive(current, usable, now)
+                    val body = buildPersonalMomentBody(current, usable, now)
+                    if (publish(body, current, videos, usable.latitude to usable.longitude, retried, motion)) {
+                        saveChoices(current)
+                        postedOne()
                     }
-                val now = Instant.now()
-                endLapsedLive(current, usable, now)
-                val body = buildPersonalMomentBody(current, usable, now)
-                if (publish(body, current, videos, usable.latitude to usable.longitude, retried, motion)) {
-                    saveChoices(current)
-                    postedOne()
+                } catch (cancelled: CancellationException) {
+                    _state.update { it.copy(posting = false, readying = null) }
+                    throw cancelled
+                } catch (_: Throwable) {
+                    _state.update { it.copy(posting = false, readying = null, notice = "Couldn't post your Moment. Try again.") }
                 }
             }
         }
@@ -1930,7 +1974,7 @@ class MomentsComposeViewModel
         ) {
             preparation = null
             readyVideos = null
-            if (videos.none { it.video == media.file }) runCatching { media.file.delete() }
+            if (videos.none { it.video == media.file }) deleteFilesAsync(listOf(media.file))
         }
 
         /**
@@ -2106,7 +2150,7 @@ class MomentsComposeViewModel
                 // Post was pressed, it couldn't be sent, and nobody said "Discard": Pulse's list offers it.
                 unsent.release(requestId)
             } else {
-                if (!current.done) current.media?.file?.delete()
+                if (!current.done) current.media?.file?.let { deleteFilesAsync(listOf(it)) }
                 readyVideos?.forEach { deleteFiles(it, keep = null) }
             }
             marksKeeper.drop()

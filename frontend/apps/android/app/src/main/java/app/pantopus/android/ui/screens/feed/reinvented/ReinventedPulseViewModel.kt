@@ -117,6 +117,8 @@ class ReinventedPulseViewModel
             )
 
         private var reading: Job? = null
+        private var stripJob: Job? = null
+        private val deletingScheduled = mutableSetOf<String>()
 
         /** Where the list stands once the first page asked for now has come. */
         private var place = ReinventedPlace.Top
@@ -384,11 +386,13 @@ class ReinventedPulseViewModel
 
         /** Alive right now (CONTRACT 6c), around the same place as the list; an answer that fails keeps the last one. */
         fun readStrip() {
-            viewModelScope.launch {
-                val answer = repository.strip(here) as? NetworkResult.Success ?: return@launch
-                _strip.value = answer.data
-                moments.noteScheduled(answer.data.scheduled)
-            }
+            stripJob?.cancel()
+            stripJob =
+                viewModelScope.launch {
+                    val answer = repository.strip(here) as? NetworkResult.Success ?: return@launch
+                    _strip.value = answer.data
+                    moments.noteScheduled(answer.data.scheduled)
+                }
         }
 
         /** The Sky: the person's own Moments that share later, over the list with "Shares at 6:40 pm". */
@@ -399,7 +403,14 @@ class ReinventedPulseViewModel
             id: String,
             onDone: (Boolean) -> Unit,
         ) {
-            viewModelScope.launch { onDone(moments.delete(id) is NetworkResult.Success) }
+            if (!deletingScheduled.add(id)) return
+            viewModelScope.launch {
+                try {
+                    onDone(moments.delete(id) is NetworkResult.Success)
+                } finally {
+                    deletingScheduled.remove(id)
+                }
+            }
         }
 
         /** A Moment of the list or the strip plays in today's viewer; the screen then opens the viewer's route. */
@@ -520,7 +531,12 @@ class ReinventedPulseViewModel
                     cards.show(items.mapNotNull { it.post }, readRevision = revision)
                     _firstPage.value = true
                 }
-                is NetworkResult.Failure -> failed(cursor)
+                is NetworkResult.Failure ->
+                    if (cursor != null && answer.error.cursorOver) {
+                        readExplore(cursor = null, from = from, revision = revision)
+                    } else {
+                        failed(cursor)
+                    }
             }
         }
 

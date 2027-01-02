@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -124,6 +125,7 @@ class LivingAtlasSearchViewModel
             q: String,
             cursor: String?,
         ) {
+            reading?.cancel()
             _state.update { it.copy(reading = true, error = null) }
             reading =
                 viewModelScope.launch {
@@ -135,7 +137,11 @@ class LivingAtlasSearchViewModel
                                 val fresh = answer.data.results.filter { it.drawable && it.key !in seen }
                                 now.copy(results = now.results + fresh, cursor = answer.data.nextCursor, reading = false)
                             }
-                        is NetworkResult.Failure -> _state.update { it.copy(reading = false, error = searchRefusal(answer.error)) }
+                        is NetworkResult.Failure ->
+                            _state.update { now ->
+                                if (now.q != q) return@update now
+                                now.copy(reading = false, error = searchRefusal(answer.error))
+                            }
                     }
                 }
         }
@@ -331,7 +337,12 @@ private fun said(result: LivingAtlasResultDto): String {
 
 /** "Nov 27": the day a result was captured, in the phone's own time. */
 private fun day(at: String?): String? {
-    val instant = at?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
+    val instant =
+        at?.let { iso ->
+            runCatching { OffsetDateTime.parse(iso).toInstant() }
+                .recoverCatching { Instant.parse(iso) }
+                .getOrNull()
+        } ?: return null
     return DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()).format(instant.atZone(ZoneId.systemDefault()))
 }
 

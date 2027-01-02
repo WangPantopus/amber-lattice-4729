@@ -380,7 +380,14 @@ private fun ReinventedAtlasPane(
     below: Dp,
     modifier: Modifier,
 ) {
-    ReinventedAtlasList(state, model::openMoment, model::loadMore, model::retry, modifier, below) {
+    ReinventedAtlasList(
+        state = state,
+        onOpen = model::openMoment,
+        onMore = model::loadMore,
+        onRetry = model::retry,
+        modifier = modifier,
+        below = below,
+    ) {
         LivingAtlasSearch(onOpenOwn = model::openMoment, onOpenMoment = watch::moment, onOpenPost = actions.onOpenPost)
     }
 }
