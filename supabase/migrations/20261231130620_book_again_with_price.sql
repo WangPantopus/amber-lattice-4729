@@ -1,6 +1,7 @@
 -- Backwards compatible: yes. A private request to the same helper (20261231130560) may have a price. Still behind `book_again`, off.
 -- The money is held on the card that the poster chose when they asked, at the yes, by the functions that hold it for any accepted
--- offer (begin_paid_gig_acceptance, finalize_paid_gig_acceptance). Nobody is booked before it is held. Two more states:
+-- offer (begin_paid_gig_acceptance, finalize_paid_gig_acceptance). Nobody is booked before it is held, unless the visit is too far
+-- ahead for any hold to last: then it is booked with nothing held, and both read that. Two more states:
 --   holding   both said yes, and the bank is being asked. For that moment the task is `open` and private, with one offer: the
 --             helper's. gigRequests' clock finishes what a stopped server left.
 --   unpaid    both said yes, and nothing is held: the card was declined, has expired or is gone. The poster has a day to pay.
@@ -18,15 +19,24 @@ CREATE UNIQUE INDEX gig_request_open_once ON public."Gig" (direct_invite_source_
 DROP INDEX public.gig_request_due;
 CREATE INDEX gig_request_due ON public."Gig" (direct_invite_expires_at) WHERE direct_invite_status IN ('pending', 'countered', 'holding', 'unpaid');
 
--- Whether this card can hold a visit's money until two days after it ends, asked of the bank now with nobody there: the rule of
--- an automatic booking (reserve_task_hold, item_hold_length). Null when it can.
+-- Why this card can't be held for a visit that ends then, or null. It must still be good two days after the visit: until then the
+-- money may be held or taken.
 CREATE FUNCTION public.gig_request_card_error(p_poster_id uuid, p_card_id uuid, p_ends timestamptz)
 RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
  SELECT nullif(coalesce((SELECT CASE
+   WHEN c.card_exp_year IS NULL OR c.card_exp_month IS NULL THEN ''
    -- A card is good through the last day of the month it names.
-   WHEN c.card_exp_year IS NOT NULL AND c.card_exp_month IS NOT NULL AND make_date(c.card_exp_year, c.card_exp_month, 1) + interval '1 month' <= clock_timestamp() THEN 'CARD_EXPIRED'
-   WHEN p_ends + interval '48 hours' > clock_timestamp() + public.item_hold_length(c.card_brand) THEN 'HOLD_TOO_FAR' ELSE '' END
+   WHEN make_date(c.card_exp_year, c.card_exp_month, 1) + interval '1 month' <= clock_timestamp() THEN 'CARD_EXPIRED'
+   WHEN make_date(c.card_exp_year, c.card_exp_month, 1) + interval '1 month' <= p_ends + interval '48 hours' THEN 'CARD_ENDS_FIRST' ELSE '' END
   FROM public."PaymentMethod" c WHERE c.id = p_card_id AND c.user_id = p_poster_id AND c.payment_method_type = 'card'), 'CARD_REQUIRED'), '')
+$$;
+-- Whether the bank, asked now with nobody there, would keep the hold until two days after the visit: the rule of an automatic
+-- booking (reserve_task_hold, item_hold_length). If not, the visit is booked with nothing held, and the hourly job that holds the
+-- money of every booked task (authorizeUpcomingGigs) asks the bank 24 hours before it starts. That fits every card: a visit is
+-- 24 hours long at most, so 96 hours are enough, and the shortest hold is 114.
+CREATE FUNCTION public.gig_request_holds_now(p_card_id uuid, p_ends timestamptz)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT p_ends + interval '48 hours' <= clock_timestamp() + public.item_hold_length((SELECT card_brand FROM public."PaymentMethod" WHERE id = p_card_id))
 $$;
 
 -- What the poster allowed, as it is kept with the request: this card as it is now, and this sum, for this version of it.
@@ -140,7 +150,7 @@ CREATE OR REPLACE FUNCTION public.answer_gig_request(p_id uuid, p_actor_id uuid,
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
 DECLARE
  r public."Gig"%ROWTYPE; people record; helper boolean; at_time timestamptz; step jsonb; note text; wrong text;
- begins timestamptz; minutes integer; cost numeric; change jsonb; state text; card uuid; unpaid boolean;
+ begins timestamptz; minutes integer; cost numeric; change jsonb; state text; card uuid; unpaid boolean; paying uuid; amount integer;
 BEGIN
  SELECT user_id AS poster, preferred_helper_id AS asked INTO people FROM public."Gig" WHERE id = p_id AND direct_invite_version > 0;
  IF people.poster IS NULL OR p_actor_id IS NULL OR (p_actor_id <> people.poster AND p_actor_id IS DISTINCT FROM people.asked) THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
@@ -197,6 +207,31 @@ BEGIN
   IF wrong IS NOT NULL AND NOT helper THEN RETURN jsonb_build_object('error', wrong, 'request', to_jsonb(r)); END IF;
   -- The helper says yes to what the poster allowed, or nothing is asked of the bank: a card that is another one now is the poster's to choose.
   IF wrong IS NULL AND helper AND NOT public.gig_request_permitted(r.direct_invite_details->'permission', people.poster, card, cost, p_version) THEN wrong := 'CARD_CHANGED'; END IF;
+  IF wrong IS NULL AND NOT public.gig_request_holds_now(card, begins + make_interval(mins => minutes)) THEN
+   -- A later visit: booked now, with nothing held. Its payment waits for the day before with exactly this card, as the one of a
+   -- task that somebody took at once (reserve_instant_gig). The fee is the server's (services/taskFee.js), for exactly this sum.
+   amount := round(cost * 100)::integer;
+   IF (p_details->'fee'->>'amount')::integer IS DISTINCT FROM amount OR coalesce((p_details->'fee'->>'platform')::integer NOT BETWEEN 0 AND amount, true) THEN RETURN jsonb_build_object('error', 'CHANGED', 'request', to_jsonb(r)); END IF;
+   INSERT INTO public."Payment" (gig_id, payer_id, payee_id, amount_total, amount_subtotal, amount_to_payee, amount_platform_fee, currency, payment_type, payment_status,
+     stripe_customer_id, stripe_payment_method_id, home_id, fee_basis, metadata)
+    SELECT r.id, people.poster, people.asked, amount, amount, amount - (p_details->'fee'->>'platform')::integer, (p_details->'fee'->>'platform')::integer, 'usd', 'gig_payment', 'ready_to_authorize',
+     c.stripe_customer_id, c.stripe_payment_method_id, r.origin_home_id, p_details->'fee'->>'basis', jsonb_strip_nulls(jsonb_build_object('private_visit', true, 'task_fee_version', p_details->'fee'->'version'))
+    FROM public."PaymentMethod" c JOIN public."User" u ON u.id = c.user_id AND u.stripe_customer_id = c.stripe_customer_id WHERE c.id = card AND c.user_id = people.poster RETURNING id INTO paying;
+   IF paying IS NULL AND NOT helper THEN RETURN jsonb_build_object('error', 'CARD_CHANGED', 'request', to_jsonb(r)); END IF;
+   IF paying IS NULL THEN wrong := 'CARD_CHANGED'; END IF;
+  END IF;
+  IF paying IS NOT NULL THEN
+   UPDATE public."Gig" SET status = 'assigned', accepted_by = people.asked, accepted_at = at_time, updated_at = at_time, payment_id = paying, payment_status = 'ready_to_authorize',
+    scheduled_start = begins, estimated_duration = minutes / 60.0, price = cost, hold_payment_method_id = card,
+    direct_invite_status = 'accepted', direct_invite_expires_at = NULL, direct_invite_version = direct_invite_version + 1,
+    direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step, 'later', true)
+     || CASE WHEN helper THEN '{}'::jsonb ELSE jsonb_build_object('permission', public.gig_request_permission(people.poster, card, cost, r.direct_invite_version + 1, at_time)) END
+     || CASE WHEN helper OR unpaid THEN '{}'::jsonb ELSE jsonb_build_object('asked', jsonb_build_object('start', r.scheduled_start, 'minutes', round(r.estimated_duration * 60)::integer, 'price', r.price)) END
+    WHERE id = r.id RETURNING * INTO r;
+   INSERT INTO public."GigBid" (gig_id, user_id, bid_amount, posted_price, status, starts_at, ends_at, fee_terms, created_at, updated_at)
+    VALUES (r.id, r.accepted_by, r.price, r.price, 'accepted', begins, begins + make_interval(mins => minutes), r.direct_invite_details->'fee', at_time, at_time);
+   RETURN jsonb_build_object('request', to_jsonb(r), 'first', true);
+  END IF;
   UPDATE public."Gig" SET scheduled_start = begins, estimated_duration = minutes / 60.0, price = cost, hold_payment_method_id = card, updated_at = at_time,
    status = CASE WHEN wrong IS NULL THEN 'open' ELSE 'draft' END, direct_invite_status = CASE WHEN wrong IS NULL THEN 'holding' ELSE 'unpaid' END,
    direct_invite_expires_at = least(at_time + interval '24 hours', begins), direct_invite_version = direct_invite_version + 1,
@@ -329,6 +364,6 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
-REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
 COMMIT;

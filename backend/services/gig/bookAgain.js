@@ -10,8 +10,10 @@
  * by the poster; what was sent can be answered all the same.
  *
  * A visit with a price is held on the card that the poster chose when they asked, at the last yes, by the same steps as any
- * accepted offer (gigPaymentAcceptance.js, off the same fee: taskFee.js). Nobody is booked before the money is held. How far ahead
- * that can be is the card's own (deals/spend/cards.js): the bank must still hold it two days after the visit ends.
+ * accepted offer (gigPaymentAcceptance.js, off the same fee: taskFee.js). Nobody is booked before the money is held. The bank must
+ * still hold it two days after the visit ends (deals/spend/cards.js). A visit further ahead than that is booked with nothing held,
+ * as both read; jobs/authorizeUpcomingGigs.js asks the bank the day before, as for every booked task, and the work can't start
+ * before the money is held.
  *
  * What is read here says nothing of the street, how to get in, or what stood in the notes of the earlier visit.
  */
@@ -56,7 +58,7 @@ const SAID = {
   PRICE: [400, 'Enter a price.'],
   CARD_REQUIRED: [400, 'Choose the card to hold the money on.'],
   CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
-  HOLD_TOO_FAR: [400, 'The bank can’t hold the money that long with this card. Choose an earlier day, or another card.'],
+  CARD_ENDS_FIRST: [400, 'That card expires before the visit is over and paid. Choose another card, or an earlier day.'],
   CARD_CHANGED: [409, 'That card has changed since you chose it. Choose the card to hold the money on.'],
   HOLDING: [409, 'The money is being held right now. Look again in a moment.'],
   SAME: [400, 'Change the time, the length or the price first.'],
@@ -140,14 +142,32 @@ async function cardsOf(posterId) {
   return data || [];
 }
 const expired = (card) => Boolean(card.card_exp_year && card.card_exp_month) && Date.UTC(card.card_exp_year, card.card_exp_month, 1) <= Date.now();
-/** One of the poster's own cards. `ends_by`: by when a visit has to be over, so that the bank still holds its money long enough. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * One of the poster's own cards. `held_at_once_until`: a visit that is over by then has its money held at the last yes, a later one
+ * the day before it starts. `good_until`: by when a visit has to be over on this card at all, two days before it expires.
+ */
 const cardView = (card) => ({ id: card.id, name: cardName(card), brand: BRANDS[String(card.card_brand).toLowerCase()] || null, last4: card.card_last4, is_default: Boolean(card.is_default),
-  expired: expired(card), ends_by: expired(card) ? null : new Date(Date.now() - cardFrom(card.card_brand, 0)).toISOString() });
+  expired: expired(card), held_at_once_until: expired(card) ? null : new Date(Date.now() - cardFrom(card.card_brand, 0)).toISOString(),
+  good_until: card.card_exp_year && card.card_exp_month ? new Date(Date.UTC(card.card_exp_year, card.card_exp_month, 1) - 2 * DAY_MS).toISOString() : null });
 /** What the page says about the money before anything is filled in. */
 async function paid(posterId) {
   const cards = (await cardsOf(posterId)).map(cardView);
-  const last = cards.map((card) => card.ends_by).filter(Boolean).sort().pop() || null;
-  return { allowed: true, until: last, cards, line: last ? 'The money is held on your card when both of you have said yes. How far ahead you can ask depends on the card.' : 'Add a card first: the money is held on it when both of you have said yes.' };
+  const usable = cards.some((card) => !card.expired);
+  return { allowed: true, cards, line: usable ? 'The money is held on your card when both of you have said yes. For a visit further ahead it is held the day before.'
+    : 'Add a card first: the money for the visit is held on it.' };
+}
+/** What both read about the money of a booked visit while nothing is held yet, or any more; null once it is, and for a free one. */
+async function notHeld(gig, helper) {
+  if (!gig.direct_invite_details?.later || gig.status !== 'assigned' || !gig.payment_id || gig.payment_status === 'authorized') return null;
+  const amount = gigPriceRules.money(Number(gig.price));
+  if (gig.payment_status !== 'ready_to_authorize') {
+    return { state: 'failed', hold_at: null, line: helper ? 'The money isn’t held. Don’t set off before it is.' : `${amount} isn’t held. Hold it on the task’s page, or the visit is called off two hours before it starts.` };
+  }
+  const { card_id: cardId, brand, last4 } = gig.direct_invite_details.permission || {};
+  const card = !helper && cardId ? ` on ${cardName({ card_brand: brand, card_last4: last4 })}` : '';
+  return { state: 'later', hold_at: new Date(Date.parse(gig.scheduled_start) - DAY_MS).toISOString(),
+    line: `Nothing is held yet. ${helper ? `${amount} is held on their card` : `We hold ${amount}${card}`} the day before.` };
 }
 
 function stateOf(gig, blocked, now = Date.now()) {
@@ -203,7 +223,7 @@ async function view(gig, readerId) {
     // Booked: the ordinary task, for as long as they are part of it.
     agreed: state === 'booked' ? { start: gig.scheduled_start, minutes: minutesOf(gig), price: Number(gig.price) } : null,
     task_id: state === 'booked' && (!helper || same(gig.accepted_by, readerId)) ? gig.id : null,
-    sums: money,
+    sums: money, not_held: state === 'booked' ? await notHeld(gig, helper) : null,
     // The poster's alone: which card it is held on, and what was wrong with it.
     card: card ? cardView(card) : null, unpaid: state === 'unpaid' ? { why: helper ? null : details.unpaid || 'declined' } : null,
     other, source, same_place: true, your_time: hours,
@@ -380,6 +400,15 @@ async function pay(gig, by) {
   return now;
 }
 
+/** What Pantopus keeps of a visit that this answer may book with nothing held: decided now, never more than its helper was shown. */
+async function feeFor(gig, { answer: what }, helper) {
+  const price = what === 'yes' && !helper ? gig.direct_invite_counter?.price : gig.price;
+  if (!['yes', 'pay'].includes(what) || !(Number(price) > 0) || !gig.preferred_helper_id) return null;
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: gig.preferred_helper_id, gigId: gig.id, strict: true });
+  const { platformFee, basis, version } = taskFee.priceTask(centsOf(price), taskFee.withKept(rate, gig.direct_invite_details?.fee || null));
+  return { amount: centsOf(price), platform: platformFee, basis, version };
+}
+
 /** @param {'yes'|'no'|'suggest'|'take_back'|'pay'} body.answer */
 async function answer(user, id, body) {
   const before = await load(id, user.id);
@@ -391,8 +420,9 @@ async function answer(user, id, body) {
     const licence = await eligibility.licenceRefusal(user.id, before);
     if (licence) throw new DealError(licence.status, licence.body.code, licence.body.error);
   }
+  const fee = await feeFor(before, body, helper);
   const done = await rpc('answer_gig_request', { p_id: id, p_actor_id: user.id, p_version: body.version, p_answer: body.answer, p_details: {
-    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null,
+    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null, fee,
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
@@ -401,8 +431,8 @@ async function answer(user, id, body) {
   }
   if ('hold' in done) return { first: done.first, request: await view(await pay(done.request, helper ? 'helper' : 'poster'), user.id) };
   if (done.first) {
-    await tell(done.request, helper ? 'poster' : 'helper', { yes: 'booked', no: helper ? 'declined' : 'passed', suggest: 'suggested', take_back: 'taken_back' }[body.answer]);
-    if (body.answer === 'yes') require('../liveCards').followTask(id, 'status-change');
+    await tell(done.request, helper ? 'poster' : 'helper', { yes: helper ? 'booked' : 'booked_helper', pay: 'booked_helper', no: helper ? 'declined' : 'passed', suggest: 'suggested', take_back: 'taken_back' }[body.answer]);
+    if (done.request.direct_invite_status === 'accepted') require('../liveCards').followTask(id, 'status-change');
   }
   return { first: done.first, request: await view(done.request, user.id) };
 }
@@ -420,11 +450,14 @@ function noticeFor(gig, event, name) {
   const when = at(gig.scheduled_start, zone);
   const until = gig.direct_invite_expires_at && at(gig.direct_invite_expires_at, zone);
   const held = gigPriceRules.money(Number(gig.price));
+  const money = !gig.direct_invite_details?.later ? `${held} is held on your card, and you haven’t been charged.`
+    : event === 'booked_helper' ? `Nothing is held yet: ${held} is held on their card the day before.` : `Nothing is held yet. We hold ${held} on your card the day before.`;
   const change = gig.direct_invite_counter && at(gig.direct_invite_counter.start, zone);
   return {
     asked: [`${name} asks you again`, `${title} on ${when}. Only you were asked. Answer by ${until}.`],
     suggested: [`${name} suggests a change: ${title}`, `They can do ${change}. Nothing is booked until you say yes. Answer by ${until}.`],
-    booked: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${held} is held on your card, and you haven’t been charged.` : ''}`],
+    booked: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${money}` : ''}`],
+    booked_helper: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${money}` : ''}`],
     declined: [`${name} can’t make it: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
     passed: [`${name} said no to your change: ${title}`, 'This request has ended, and nothing was booked.'],
     taken_back: gig.direct_invite_status === 'pending'
@@ -432,7 +465,7 @@ function noticeFor(gig, event, name) {
       : [`${name} took this request back: ${title}`, 'Nothing was booked.'],
     no_answer_helper: [`${name} didn’t answer in time: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
     no_answer_poster: [`${name} didn’t answer in time: ${title}`, 'This request has ended, and nothing was booked.'],
-    held: [`You booked ${name}: ${title}`, `${when}. ${held} is held on your card, and you haven’t been charged.`],
+    held: [`You booked ${name}: ${title}`, `${when}. ${money}`],
     unpaid: [`${held} couldn’t be held: ${title}`, `You both said yes, but nobody is booked yet. Choose a card by ${until}.`],
     unpaid_helper: [`Not booked yet: ${title}`, `The money for ${when} isn’t held. Don’t set off. We’ll tell you when it is.`],
     ended: [`A request has ended: ${title}`, 'Nothing was booked.'],
@@ -445,7 +478,7 @@ async function tell(gig, side, event) {
     const name = otherId ? await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId) : 'Your helper';
     const [title, body] = noticeFor(gig, event, name);
     await require('../notificationService').createNotification({ userId, type: 'gig_request', icon: '🗓️', title, body,
-      link: event === 'booked' ? `/gigs/${gig.id}` : `/gigs/requests/${gig.id}`, metadata: { gig_request_id: gig.id, event },
+      link: ['booked', 'booked_helper', 'held'].includes(event) ? `/gigs/${gig.id}` : `/gigs/requests/${gig.id}`, metadata: { gig_request_id: gig.id, event },
       idempotencyKey: `gig-request:${gig.id}:${gig.direct_invite_version}:${userId}` });
   } catch (err) {
     logger.warn('Somebody was not told about a private request', { requestId: gig.id, event, error: err.message });
