@@ -40,7 +40,7 @@ const KINDS = {
   capture_unknown: { title: 'A charge began, and nobody knows how it ended', next: 'The payout job asks Stripe each hour. If Stripe says it was charged and this stays here, our record never heard of it.' },
   payout_none: { title: 'Refunded in part, and nobody is paid the rest', next: 'The payout job pays out this kind of sale only when it is whole. Whose the rest is has to be settled by hand.' },
   payout_stuck: { title: 'Charged, and the payee’s share is stuck', next: 'The payout job tries again each hour. Their wallet may or may not have it already: look there before anything is paid by hand.' },
-  fee_unknown: { title: 'A late cancellation’s fee, and nobody knows whether it was charged', next: 'The task’s own job asks Stripe again. The helper isn’t paid the fee, and the rest of the hold isn’t let go, until it is known.' },
+  fee_unknown: { title: 'A late cancellation’s fee, and nobody knows whether it was charged', next: 'The task’s own job asks Stripe again for a day, and only looks after that. If the card is still held then, whoever called it off has to press once more. Until it is known, the helper isn’t paid the fee and the rest of the hold isn’t let go.' },
   hold_over: { title: 'A card hold that is past its end', next: 'We still count it as held. If Stripe says it’s gone, nobody was charged, and the seller isn’t paid for it.' },
   hold_left: { title: 'A card hold that nobody charged', next: 'It should have been charged at once. It lapses after seven days, and then the seller is never paid.' },
   not_charged: { title: 'A finished task whose card wasn’t charged', next: 'The poster confirmed the work and the charge didn’t go through. The helper isn’t paid until it does.' },
@@ -136,10 +136,10 @@ async function problems(only = null, now = Date.now()) {
     });
     // A task called off late: its fee is charged out of the hold, and the payment reads held until Stripe has answered (gigStopService.js).
     collect('late cancellation fees', () => (only ? db.from('GigStopRequest').select('id, payment_id, created_at, terms, late_fee').eq('payment_id', only.id) : db.from('GigStopRequest').select('id, payment_id, created_at, terms, late_fee').not('payment_id', 'is', null))
-      .eq('state', 'pending').eq('financial_action', 'fee').lte('created_at', ago(30 * MINUTE)).order('created_at'), async (stops) => {
+      .or('state.eq.pending,and(state.eq.completed,late_fee->>decided.eq.stand,late_fee->settled_at.is.null)').eq('financial_action', 'fee').lte('created_at', ago(30 * MINUTE)).order('created_at'), async (stops) => {
       const held = await byId('Payment', PAYMENT, stops.map((stop) => stop.payment_id));
-      // One that somebody asked us to look at waits for that answer first, and one we let go charges nothing.
-      const waits = (stop) => stop.late_fee?.waived_by || (stop.late_fee?.asked_at && !(stop.late_fee.decided && Date.parse(stop.late_fee.decided_at || stop.created_at) <= now - 30 * MINUTE));
+      // One that somebody asked us to look at ends its stop first and waits for our answer: it counts from the moment we said that it stands.
+      const waits = ({ late_fee: fee }) => fee?.waived_by || (fee?.asked_at && !(fee.decided === 'stand' && Date.parse(fee.decided_at) <= now - 30 * MINUTE));
       return stops.map((stop) => { const payment = waits(stop) ? null : held.get(stop.payment_id); return ['authorized', 'capture_pending'].includes(payment?.payment_status) ? { ...ofPayment('fee_unknown', payment, { since: stop.late_fee?.decided_at || stop.created_at, cents: stop.terms?.policyFeeCents ?? null }), sold: SOLD.cancellation_fee } : null; });
     });
     payments('ended holds', (q) => q.eq('payment_status', 'authorized').lte('authorization_expires_at', ago(6 * HOUR)).order('authorization_expires_at'), (list) => list.map((p) => ofPayment('hold_over', p, { since: p.authorization_expires_at })));
