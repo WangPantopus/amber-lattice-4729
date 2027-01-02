@@ -515,7 +515,7 @@ async function complete({ user, dispatchId }) {
     // or only the answer to this move was lost. Whoever did the work hears it once (the notice's key).
     const now = await store.readDispatch(dispatch.id).catch(() => null);
     if (!['confirmed', 'recorded'].includes(now?.status)) throw err;
-    await tellConfirmed(now);
+    if (now.status === 'recorded') await tellConfirmed(now);
     return confirmedAlready(now);
   }
   dispatch = moved.dispatch;
@@ -529,7 +529,8 @@ async function complete({ user, dispatchId }) {
 
 /**
  * Confirmed already: what a first try left undone is done now (a payout still held, a capture that didn't finish, the
- * customer record). Nothing is ever taken or released twice.
+ * customer record), and whoever did the work is told if the server stopped before it. Nothing is ever taken, released
+ * or told twice (the notice's key).
  */
 async function confirmedAlready(dispatch) {
   await releaseAfterConfirm(dispatch);
@@ -537,6 +538,7 @@ async function confirmedAlready(dispatch) {
     await payments().unfreeze(dispatch.id);
     await captureFor(dispatch);
   }
+  if (dispatch.status === 'confirmed') await tellConfirmed(dispatch);
   return { dispatchId: (await record(dispatch)).id };
 }
 
@@ -864,18 +866,20 @@ async function landConfirm(dispatch) {
 
 /**
  * A confirmed dispatch whose card hold was never taken (a stop between the two), or whose held payout was never
- * unfrozen (a stop after a confirm or a closed dispute): settled now. Safe to repeat; answers whether it moved anything.
+ * unfrozen (a stop after a confirm or a closed dispute), or that was never told and recorded: settled now. Safe to
+ * repeat; answers whether it moved anything.
  */
 async function captureConfirmed(dispatch) {
   if (!onRail(dispatch) || !['confirmed', 'recorded'].includes(dispatch.status)) return false;
   const list = await payments().paymentsOf(dispatch);
   const waiting = list.filter((payment) => payment.payment_status === 'authorized' && (payment.metadata?.role || 'price') !== 'deposit');
   const frozen = list.some((payment) => payment.payout_after === 'infinity' && !payment.transfer_completed_at && payment.payment_status !== 'disputed');
-  if (!waiting.length && !frozen) return false;
+  const untold = dispatch.status === 'confirmed' && dispatch.dispatch_kind === 'service';
+  if (!waiting.length && !frozen && !untold) return false;
   if (waiting.length) await captureFor(dispatch);
   await payments().unfreeze(dispatch.id);
-  await record(dispatch);
-  return true;
+  if (untold) await tellConfirmed(dispatch);
+  return (await record(dispatch)).status !== dispatch.status || waiting.length > 0 || frozen;
 }
 
 /** The dispatch payment a caller still owes a card for, or null. */
