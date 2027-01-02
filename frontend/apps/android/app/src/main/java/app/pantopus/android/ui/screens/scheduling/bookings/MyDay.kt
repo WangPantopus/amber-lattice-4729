@@ -62,12 +62,22 @@ data class MyDay(
             date: LocalDate,
             zone: ZoneId,
         ): MyDay? {
-            val visits = dto.visits.map { MyDayRow(it.id, it, instant(it.startAt) ?: return null, instant(it.endAt) ?: return null) }
-            val busy =
-                dto.busy.map {
-                    MyDayRow("busy-${it.startAt}", null, instant(it.startAt) ?: return null, instant(it.endAt) ?: return null)
-                }
-            return MyDay(date, zone, (visits + busy).sortedBy { it.start })
+            val visits = dto.visits.map { row(it.id, it, it.startAt, it.endAt) }
+            val busy = dto.busy.map { row("busy-${it.startAt}", null, it.startAt, it.endAt) }
+            val rows = (visits + busy).filterNotNull()
+            if (rows.size < visits.size + busy.size) return null
+            return MyDay(date, zone, rows.sortedBy { it.start })
+        }
+
+        private fun row(
+            id: String,
+            visit: MyDayVisitDto?,
+            startAt: String,
+            endAt: String,
+        ): MyDayRow? {
+            val start = instant(startAt) ?: return null
+            val end = instant(endAt) ?: return null
+            return MyDayRow(id, visit, start, end)
         }
 
         private fun instant(value: String): Instant? = runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
