@@ -24,6 +24,7 @@ const logger = require('../utils/logger');
 const { IANAZone } = require('luxon');
 const availabilityService = require('../services/scheduling/availabilityService');
 const { customerAddress, describeBookings, forTeam, serviceNameOf } = require('../services/scheduling/bookingPlace');
+const addOns = require('../services/scheduling/addOns');
 const { moneyFor, moneyShown, waitingToBePaid, cancelText, canCollect, payLinkFor, collectBalance, standingBill, priceOf, cancelOutcome } = require('../services/scheduling/bookingMoney');
 const { isVisitType } = require('../services/scheduling/quoteVisits');
 const bookingService = require('../services/scheduling/bookingService');
@@ -1184,6 +1185,9 @@ const manualBookingSchema = Joi.object({
   intake_answers: Joi.object().unknown(true).default({}),
   address: Joi.string().allow('', null), // the customer's, for a business's service done there
   from_booking_id: Joi.string().uuid().allow(null), // the business's earlier booking this books again: its customer's account comes with it
+  // What is added to the service, and the whole price it was shown with.
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(addOns.MOST),
+  expected_total_cents: Joi.number().integer().min(0),
 });
 
 // A business's service as its own team books it for someone: confirmed at once, since nobody approves their own booking,
@@ -1225,10 +1229,12 @@ router.post('/bookings', withOwner('edit'), samePress, forgetPresses, validate(m
       fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,
     });
     await bookingService.assertMayBookFor(et, req.body.invitee_email, req.user.id);
+    const service = await addOns.withAddOns(et, req.body.add_on_ids);
     const result = await bookingService.createBooking({
-      eventType: bookedByHand(et),
+      eventType: bookedByHand(service),
       startIso: req.body.start_at,
-      durationMin: req.body.duration_min,
+      durationMin: addOns.lengthWith(service, req.body.duration_min),
+      shown: service.added ? { now: 0, total: req.body.expected_total_cents } : null,
       invitee: {
         user_id: account,
         name: req.body.invitee_name,
@@ -2324,6 +2330,7 @@ router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.s
   const bill = await standingBill(booking);
   if (bill?.status === 'paid') return res.status(409).json({ error: 'ALREADY_PAID', message: 'This visit is already paid for.' });
   if (bill) return res.status(409).json({ error: 'ALREADY_BILLED', message: 'There is a bill for this visit already. To use a session instead, ask the business to cancel the bill first.' });
+  if (addOns.chosenOf(booking).length) return res.status(422).json({ error: 'CREDIT_WITH_ADD_ONS', message: "A session from your package is for the service alone, and this visit has add-ons." });
   const refusal = await packages.creditRefusal({ creditId: req.body.credit_id, userId: req.user.id, target: booking });
   if (refusal) return res.status(refusal.status).json({ error: refusal.error, message: refusal.message });
   const result = await packages.redeemForBooking({ bookingId: booking.id, creditId: req.body.credit_id, userId: req.user.id, oldBillId: booking.balance_invoice_id });
@@ -2342,10 +2349,12 @@ const recurringSchema = Joi.object({
   invitee_timezone: Joi.string().max(64).allow('', null),
   address: Joi.string().allow('', null), // as for one booking
   from_booking_id: Joi.string().uuid().allow(null),
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(addOns.MOST), // refused below
 });
 router.post('/bookings/recurring', withOwner('edit'), samePress, forgetPresses, validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
+  if (req.body.add_on_ids?.length) return res.status(422).json({ error: 'ADD_ONS_NOT_HERE', message: "Add-ons can't be booked with repeating visits." });
   try {
     const account = await bookingService.accountToRebook(et, {
       fromBookingId: req.body.from_booking_id, email: req.body.invitee_email, name: req.body.invitee_name, phone: req.body.invitee_phone, actorId: req.user.id,

@@ -410,8 +410,8 @@ const read = async (businessUserId, itemId) => answerFor(await readItem(business
 const audited = (item, actorUserId, action, metadata = {}) => Promise.resolve()
   .then(() => require('../businessActing').audit({ businessUserId: item.business_user_id, actorUserId, action, targetType: TABLE, targetId: item.id, metadata })).catch(() => null);
 
-// `service_ways`: what customers can do with a service beside booking it (scheduling/serviceWays.js).
-const OWN = ['batch', 'batch_past', 'counted_at', 'count_since', 'stock_split', 'service_ways'];
+// `service_ways`: what customers can do with a service beside booking it (scheduling/serviceWays.js); `add_ons`: what they can add to it (scheduling/addOns.js).
+const OWN = ['batch', 'batch_past', 'counted_at', 'count_since', 'stock_split', 'service_ways', 'add_ons'];
 
 /** An item's `details` about to be written, with its batch and the time of its count as `stored` has them: none that was sent, and never without what it has. */
 const ownDetails = (details, stored) => ({

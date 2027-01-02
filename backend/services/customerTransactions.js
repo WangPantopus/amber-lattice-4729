@@ -21,6 +21,7 @@ const { paymentRowAmounts } = require('../stripe/gigPaymentProof');
 const quoteCards = require('./quotes/quoteCards');
 const { SOURCES } = require('./businessReviews');
 const orderViews = require('./businessCommerce/orderViews');
+const addOns = require('./scheduling/addOns');
 
 const FILTERS = ['all', 'action_needed', 'upcoming', 'past', 'receipts'];
 const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan', 'order', 'task'];
@@ -239,7 +240,7 @@ function bookingParts(row, page, zone) {
   const proposed = row.status === 'new_time' ? quoteCards.whenText({ start_at: booking.proposed_start_at, duration_min: minutes }, zone) : null;
   return {
     kind_text: 'Booking', way_in: null,
-    title: page.services.get(booking.event_type_id)?.name || 'Appointment',
+    title: addOns.withNames(page.services.get(booking.event_type_id)?.name, addOns.chosenOf(booking)) || 'Appointment',
     status_text: BOOKING_WORDS[row.status] || 'Booking',
     detail_text: proposed ? `They suggest ${proposed}` : booking.package_credit_id ? 'Paid with a package session'
       : row.status === 'to_pay' ? 'Your time is held for a few minutes' : null,

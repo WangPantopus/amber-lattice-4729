@@ -513,9 +513,29 @@ export interface Booking extends Invitee {
   location_mode?: EventTypeLocationMode | null;
   location_detail?: string | null;
   service_name?: string | null;
+  /** What was added to the service, as it was when it was booked. Absent when nothing was. */
+  add_ons?: { name: string; minutes: number }[];
   with_name?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Something a customer can add to a business's service when they book it. `minutes_text` is null when it takes no longer. */
+export interface ServiceAddOn {
+  id: string;
+  name: string;
+  minutes: number;
+  minutes_text: string | null;
+  price_cents: number;
+  price_text: string;
+}
+
+/** One line of a price with add-ons, drawn as it comes: the service, each add-on, the coupon. They add up to it. */
+export interface BookingPriceLine {
+  key: "service" | "add_on" | "coupon";
+  label: string;
+  cents: number;
+  text: string;
 }
 
 /** A booking's money, from the server: clients draw the texts and never add amounts up. */
@@ -537,6 +557,8 @@ export interface BookingMoney {
   pay_now_text?: string | null;
   /** One line for this viewer: "$60.00 deposit paid · $160.00 to pay after". */
   text: string;
+  /** What the price is made of, for a booking with add-ons only. */
+  lines?: BookingPriceLine[];
 }
 
 /** What the signed-in team member may do to a booking now. A missing one means no. */
@@ -596,6 +618,8 @@ export interface OwnerBookingDetail {
   /** A cancelled or declined business booking that took a payment: where that payment is now. */
   cancellation_payment?: BookingManageView["cancellation_payment"];
   where_text?: string | null;
+  /** What was added to the service, as it was when it was booked. Absent when nothing was. */
+  add_ons?: { name: string; minutes: number }[];
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
   pay_link?: {
     booking_id?: string;
@@ -661,6 +685,9 @@ export interface BookingCreateInput {
   address?: string;
   /** Booking the same person in again: the earlier booking. While the email is unchanged, their account comes along. */
   from_booking_id?: string;
+  /** What is added to the service, with the whole price that was on the page. `duration_min` stays the service's own. */
+  add_on_ids?: string[];
+  expected_total_cents?: number;
 }
 
 // ─── Slots & conflicts ──────────────────────────────────────
@@ -748,6 +775,15 @@ export interface PublicEventType {
   /** A business's: where it is done ("They come to you"), and whether booking it needs the customer's address. */
   where_text?: string | null;
   address_needed?: boolean;
+  /** What can be added to it. Only in GET .../slots, and only when there is something. */
+  add_ons?: ServiceAddOn[];
+  /**
+   * Asked for with add-ons (`add_ons` of GET .../slots): `durations` stay the service's own, and these say what it takes and
+   * costs in all. The other prices and words on this service already include them.
+   */
+  total_duration_min?: number;
+  total_cents?: number;
+  price_lines?: BookingPriceLine[];
 }
 
 /** publicPageView returned by GET /public/book/:slug. */
@@ -870,6 +906,13 @@ export interface PublicBookingInput {
   source?: 'mcp_agent';
   /** Who does it: an id from `hosts`. Left out: anyone. 409 HOST_UNAVAILABLE has `alternatives`. */
   requested_host_id?: string | null;
+  /**
+   * What is added to the service, with the two sums that were on the page: to pay now, and in all (less a coupon). `duration_min`
+   * stays the service's own. 409 ADD_ONS_CHANGED | BOOKING_TERMS_CHANGED: nothing was booked.
+   */
+  add_on_ids?: string[];
+  expected_now_cents?: number;
+  expected_total_cents?: number;
 }
 
 /**
@@ -950,6 +993,8 @@ export interface BookingManageView {
   money?: BookingMoney | null;
   /** A business's booking: where it is; the customer's own address only for them, signed in. */
   where_text?: string | null;
+  /** What was added to the service, as it was when it was booked. Absent when nothing was. */
+  add_ons?: { name: string; minutes: number }[];
   /** The business, for the customer who booked it, signed in, to write to. */
   business?: { id: string; name: string } | null;
   /** A quote's visit, for its customer signed in: its job, and Cancel job & get refund once the business dropped the visit. */

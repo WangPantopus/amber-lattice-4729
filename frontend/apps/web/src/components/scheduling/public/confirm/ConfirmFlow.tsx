@@ -50,7 +50,7 @@ import CreditChoice from "./CreditChoice";
 import CouponField from "@/components/money/CouponField";
 import { apiError } from "@/components/money/money";
 import { creditName, creditsFor } from "@/components/scheduling/packages/credits";
-import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, keepPayment, sendsAgain } from "./bookingPayment";
+import { bankReturnUrl, checkPayment, confirmedPath, guestScope as bookingScope, keepGuestBooking, dropPayment, keepPayment, sendsAgain } from "./bookingPayment";
 import { requestId } from "@/components/money/money";
 import { dropPurchase, keepPurchase, keptPurchase } from "@/lib/guestPurchase";
 import IntakeForm, { BookingSessionChanged, useBookingActor } from "./IntakeForm";
@@ -93,7 +93,11 @@ interface ConfirmFlowProps {
   host?: { id: string; name: string | null } | null;
   /** The link they came by was one Pantopus's MCP server gave an AI assistant: the booking says so. */
   source?: "mcp_agent" | null;
+  /** What they added to the service: `eventType` is then the service with it, longer and dearer. */
+  addOnIds?: string[];
 }
+
+const NOTHING_ADDED: string[] = [];
 
 function bookingOptions(service: PublicEventTypeWithQuestions, signedIn: boolean) {
   const cancel = service.allow_invitee_cancel;
@@ -123,7 +127,11 @@ export default function ConfirmFlow({
   coupon: broughtCoupon = null,
   host = null,
   source = null,
+  addOnIds = NOTHING_ADDED,
 }: ConfirmFlowProps) {
+  // How long the visit is: the service's own length, which is what is sent, and what they added.
+  const ownMinutes = durationMin ?? eventType.default_duration;
+  const visitMinutes = ownMinutes + ((eventType.total_duration_min ?? eventType.default_duration) - eventType.default_duration);
   // The one they came with, or one they pick on the last step.
   const [coupon, setCoupon] = useState(broughtCoupon);
   const router = useRouter();
@@ -158,6 +166,10 @@ export default function ConfirmFlow({
   const [manageToken, setManageToken] = useState<string | null>(null);
   const [checkOriginal, setCheckOriginal] = useState<"booking" | "coupon" | null>(null);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
+  // Asked for again after its price changed: the booking they have, at the price they agreed to. `held`, its link, while it isn't paid: to finish or to let go.
+  const [theirs, setTheirs] = useState<{ message: string; path: string; held: string | null; requested?: boolean } | null>(null);
+  const [lettingGo, setLettingGo] = useState(false);
+  const [stillHeld, setStillHeld] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // This email address has had its share of bookings as a guest: an account books on.
   const [emailFull, setEmailFull] = useState(false);
@@ -184,10 +196,12 @@ export default function ConfirmFlow({
     retry: false,
     staleTime: 0,
   });
-  const credits = useMemo(
+  const held = useMemo(
     () => (mayUseCredit ? creditsFor(packages.data?.credits ?? [], slug, eventType.id) : []),
     [mayUseCredit, packages.data, slug, eventType.id],
   );
+  // A session pays for the service alone.
+  const credits = useMemo(() => (addOnIds.length ? [] : held), [addOnIds, held]);
   // Already paid for, so a session is used unless they say otherwise; undefined until they choose.
   const [creditPick, setCreditPick] = useState<string | null | undefined>(undefined);
   const credit = credits.find((c) => c.id === (creditPick === undefined ? credits[0]?.id : creditPick)) ?? null;
@@ -214,8 +228,15 @@ export default function ConfirmFlow({
     if (eventType.requires_approval) { setCouponPreviewPending(false); setCouponNote("This business confirms each booking itself, so your coupon isn't taken off here. Use it on the bill, or in store."); return; }
     let cancelled = false;
     setCouponPreviewPending(true);
-    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug })
-      .then((answer) => { if (!cancelled) { setCouponOff(answer); setCouponNote(null); setCouponPreviewPending(false); } })
+    mailCoupons.previewOffer(couponDelivery, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug, ...(addOnIds.length ? { add_on_ids: addOnIds } : {}) })
+      .then((answer) => {
+        if (cancelled) return;
+        setCouponPreviewPending(false);
+        // With add-ons the sums are the server's alone: without its terms for this visit the coupon isn't taken off here.
+        const told = !addOnIds.length || Boolean(answer.booking);
+        setCouponOff(told ? answer : null);
+        setCouponNote(told ? null : "Your coupon wasn't taken off: it can't be used on this visit as it is shown here.");
+      })
       .catch((err) => {
         if (cancelled) return;
         setCouponOff(null);
@@ -225,6 +246,11 @@ export default function ConfirmFlow({
         const problem = apiError(err);
         if (problem.code === "COUPON_IN_USE") {
           setCheckOriginal("coupon");
+          return;
+        }
+        // Nothing can be booked with them: the same screen as when booking says so.
+        if (problem.code === "ADD_ONS_CHANGED" || problem.code === "ADD_ONS_TOO_LONG") {
+          setTermsChanged(problem.message);
           return;
         }
         if (
@@ -240,7 +266,7 @@ export default function ConfirmFlow({
         setCouponNote(`Your coupon wasn't taken off: ${problem.message}`);
       });
     return () => { cancelled = true; };
-  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug, couponAsked]);
+  }, [couponDelivery, signedIn, paidEnabled, eventType.requires_approval, eventType.price_cents, slug, eventTypeSlug, addOnIds, couponAsked]);
   const waitingForCoupon = Boolean(couponDelivery && (signedIn === null || (needsCouponPreview && (couponPreviewPending || (!couponOff && !couponNote)))));
   // The service at its price less the coupon, as the server will book it (a deposit stays a deposit while both
   // parts can still be put on a card).
@@ -264,11 +290,10 @@ export default function ConfirmFlow({
     return { ...eventType, price_cents: net, pay_now_cents: now, pay_now_text: undefined, balance_cents: net - now, balance_text: undefined, refund_text };
   }, [eventType, couponOff]);
 
-  const eventName = eventType.name;
-  const durLabel = durationLabelFromMinutes(
-    durationMin ?? eventType.default_duration,
-  );
-  const lineLabel = [eventName, durLabel].filter(Boolean).join(" · ");
+  const added = (eventType.price_lines ?? []).filter((line) => line.key === "add_on");
+  const eventName = [eventType.name, ...added.map((line) => line.label)].join(" + ");
+  const durLabel = durationLabelFromMinutes(ownMinutes);
+  const lineLabel = [eventType.name, durLabel].filter(Boolean).join(" · ");
 
   // When the handoff didn't carry a tz, default to the invitee's browser zone
   // after mount (avoids an SSR/CSR hydration mismatch from detecting on render).
@@ -452,6 +477,28 @@ export default function ConfirmFlow({
     return true;
   };
 
+  // They don't want the time they hold at the price it was: it is given back, and the times show the price there is now.
+  const letGo = async () => {
+    const held = theirs?.held;
+    if (!held || lettingGo) return;
+    setLettingGo(true);
+    setStillHeld(null);
+    try {
+      await publicBooking.letGoByToken(held);
+      dropPayment(held);
+      dropPurchase(guestScope);
+      hold.current = null;
+      if (active.current) await goBackToPicker();
+    } catch (err) {
+      if (!active.current) return;
+      const refused = decodeError(err);
+      if (refused.kind === "error" && refused.code === "ALREADY_PAID") setTheirs({ message: refused.message, path: confirmedPath(held), held: null });
+      else setStillHeld(refused.message);
+    } finally {
+      if (active.current) setLettingGo(false);
+    }
+  };
+
   const removeCoupon = async () => {
     if (!(await leaveCheckout())) return;
     setCoupon(null);
@@ -459,24 +506,26 @@ export default function ConfirmFlow({
     setCouponNote(null);
   };
 
-  const goBackToPicker = async () => {
+  const toPicker = async (withCoupon: boolean) => {
     if (!(await leaveCheckout())) return;
     closePanel();
     const base = buildBookingEventPath(slug, eventTypeSlug);
     const qs = new URLSearchParams();
-    if (coupon && !checkoutNotice) {
+    if (withCoupon && coupon && !checkoutNotice) {
       qs.set("coupon", coupon.redemptionId);
       qs.set("offer", coupon.deliveryId);
     }
     writeFinishBy(qs, finish);
     if (host) qs.set("host", host.id);
     if (source) qs.set("source", source);
+    if (addOnIds.length) qs.set("add_ons", addOnIds.join(","));
     // Returning from a review uses the day actually chosen, including a replacement after a conflict.
     if (new URLSearchParams(window.location.search).has("preferredDay") && Number.isFinite(Date.parse(slot.start))) {
       qs.set("preferredDay", wallTime(new Date(slot.start), initialTz).date);
     }
     router.push(qs.size ? `${base}?${qs.toString()}` : base);
   };
+  const goBackToPicker = () => toPicker(true);
 
   const answersSummary: SummaryAnswer[] = useMemo(
     () =>
@@ -546,6 +595,11 @@ export default function ConfirmFlow({
             ...(credit ? { credit_id: credit.id, ...(me?.email ? { email: me.email } : {}) } : {}),
             ...(host ? { requested_host_id: host.id } : {}),
             ...(source ? { source } : {}),
+            // With the two sums on this page: another one by now books nothing.
+            ...(addOnIds.length ? {
+              add_on_ids: addOnIds, expected_now_cents: priced.pay_now_cents ?? 0,
+              expected_total_cents: couponOff ? couponOff.net_cents : eventType.total_cents,
+            } : {}),
             ...(guest ? { guest_email: body.email, client_request_id: guestRequestId } : {}),
           },
         );
@@ -557,7 +611,7 @@ export default function ConfirmFlow({
           (booking.status !== "confirmed" && booking.status !== "pending") ||
           Date.parse(booking.start_at) !== Date.parse(slot.start) ||
           Date.parse(booking.end_at) !== Date.parse(slot.end) ||
-          Date.parse(booking.end_at) - Date.parse(booking.start_at) !== (durationMin ?? eventType.default_duration) * 60_000) {
+          Date.parse(booking.end_at) - Date.parse(booking.start_at) !== visitMinutes * 60_000) {
           setCheckOriginal("booking");
           setSubmitting(false);
           return;
@@ -610,15 +664,19 @@ export default function ConfirmFlow({
         const c = asSlotConflict(decoded);
         if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
           setChanged(true);
+        } else if (decoded.kind === "error" && decoded.code === "BOOKED_AT_AGREED_PRICE") {
+          const way = (err as { data?: { state?: "held" | "requested" | "booked"; manageToken?: string | null; guest_receipt_token?: string } }).data;
+          if (way?.manageToken && way.guest_receipt_token) keepGuestBooking(way.manageToken, way.guest_receipt_token, values.email.trim());
+          setTheirs({ message: decoded.message, held: way?.state === "held" ? way.manageToken ?? null : null, requested: way?.state === "requested", path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal("booking");
-        } else if (decoded.kind === "error" && decoded.code === "BOOKING_TERMS_CHANGED") {
+        } else if (decoded.kind === "error" && ["BOOKING_TERMS_CHANGED", "ADD_ONS_CHANGED", "ADD_ONS_TOO_LONG"].includes(decoded.code ?? "")) {
           setTermsChanged(decoded.message);
         } else if (host && decoded.kind === "error" && decoded.code === "HOST_NOT_OFFERED") {
           setConflict({ error: "HOST_UNAVAILABLE", message: decoded.message, alternatives: [] });
         } else if (c) {
           // Keep the duration and the original finish clock, even if the review now displays another zone.
-          const minutes = durationMin ?? eventType.default_duration;
+          const minutes = visitMinutes;
           const alternatives = c.alternatives.filter((alt) => {
             const start = Date.parse(alt?.start);
             const end = Date.parse(alt?.end);
@@ -662,7 +720,10 @@ export default function ConfirmFlow({
       finish,
       conflict,
       submitting,
-      eventType.default_duration,
+      visitMinutes,
+      addOnIds,
+      priced.pay_now_cents,
+      eventType.total_cents,
       coupon,
       eventType.terms_revision,
       eventType.id,
@@ -723,6 +784,34 @@ export default function ConfirmFlow({
 
   if (changed) return <BookingSessionChanged />;
 
+  if (theirs) {
+    return (
+      <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert" data-testid="already-theirs">
+        <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
+        <h1 className="mt-3 text-sm font-semibold text-app-text">{theirs.held ? "This time is held for you" : theirs.requested ? "You already sent this request" : "You already have this booking"}</h1>
+        <p className="mt-1 text-xs text-app-text-secondary">{theirs.message}</p>
+        <button
+          type="button"
+          onClick={() => router.push(theirs.path)}
+          className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
+        >
+          {theirs.held ? "Finish paying" : theirs.requested ? "See your request" : "See your booking"}
+        </button>
+        {theirs.held && (
+          <button
+            type="button"
+            onClick={() => void letGo()}
+            disabled={lettingGo}
+            className={clsx("mx-auto mt-2 flex min-h-11 items-center px-3 text-sm font-semibold hover:underline disabled:opacity-60", tk.text)}
+          >
+            Let this time go
+          </button>
+        )}
+        {stillHeld && <p className="mt-1 text-xs text-app-text">{stillHeld}</p>}
+      </div>
+    );
+  }
+
   if (checkOriginal) {
     return (
       <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert">
@@ -730,11 +819,10 @@ export default function ConfirmFlow({
         <h1 className="mt-3 text-sm font-semibold text-app-text">Check your original booking</h1>
         <p className="mt-1 text-xs text-app-text-secondary">
           {checkOriginal === "coupon"
-            ? "We couldn’t confirm that your coupon is available. "
-            : "We couldn’t match this request to your booking. "}
-          {signedIn
-            ? "Check the time and payment status in My bookings before trying again."
-            : "Check your confirmation email or ask the provider before trying again."}
+            ? "Your coupon is being used in another checkout right now. If you already booked, it’s in My bookings. To book without the coupon, at the full price, choose a time again."
+            : `We couldn’t match this request to your booking. ${signedIn
+              ? "Check the time and payment status in My bookings before trying again."
+              : "Check your confirmation email or ask the provider before trying again."}`}
         </p>
         {signedIn && (
           <button
@@ -743,6 +831,13 @@ export default function ConfirmFlow({
             className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
           >
             See my bookings
+          </button>
+        )}
+        {/* The offer's own way here brings the coupon along every time: this one leaves it out. */}
+        {checkOriginal === "coupon" && (
+          <button type="button" onClick={() => void toPicker(false)} data-testid="book-without-coupon"
+            className={clsx("mx-auto mt-2 block min-h-11 px-4 text-sm font-semibold", tk.text)}>
+            Book without the coupon
           </button>
         )}
       </div>
@@ -933,15 +1028,19 @@ export default function ConfirmFlow({
               lineLabel={lineLabel}
               pillar={pillar}
               creditName={credit ? creditName(credit) : null}
+              lines={added.length ? eventType.price_lines : undefined}
               coupon={couponOff ? { label: couponOff.label, discountCents: couponOff.discount_cents, listCents: couponOff.subtotal_cents } : null}
             />
+            {addOnIds.length > 0 && held.length > 0 && (
+              <p className="px-0.5 text-xs text-app-text-secondary" data-testid="credit-with-add-ons">A session from your package is for the service alone. Take the add-ons off to use one.</p>
+            )}
             {asksPayment && signedIn === true && !credit && !someoneElse && !eventType.requires_approval && !coupon ? (
               <CouponField
                 disabled={submitting}
                 // The booking page doesn't name its business: the server says which of their coupons fit this service.
                 fits={{
-                  what: `${slug}/${eventTypeSlug}`,
-                  check: (saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug }).then((answer) => Boolean(answer.booking)),
+                  what: [`${slug}/${eventTypeSlug}`, ...addOnIds].join("+"),
+                  check: (saved) => mailCoupons.previewOffer(saved.delivery_id, { subtotal_cents: eventType.price_cents, page_slug: slug, event_type_slug: eventTypeSlug, ...(addOnIds.length ? { add_on_ids: addOnIds } : {}) }).then((answer) => Boolean(answer.booking)),
                 }}
                 onUse={(taken) => { setErrorMsg(null); setCoupon({ redemptionId: taken.redemptionId, deliveryId: taken.deliveryId }); }}
               />

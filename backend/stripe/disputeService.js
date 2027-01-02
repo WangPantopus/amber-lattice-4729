@@ -11,6 +11,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const sales = require('./disputeSales');
+const { serviceNameOf } = require('../services/scheduling/bookingPlace');
 
 const { usd, at, dayOf, words, told } = sales;
 
@@ -382,7 +383,7 @@ function businessRecord({ payment, business: b }) {
     const terms = policy.refund_policy ? `Cancellation terms shown at booking: refund policy "${policy.refund_policy}", free cancellation until ${policy.cancellation_window_min || 0} minutes before the start` : null;
     const guest = !bk.invitee_user_id;
     return {
-      product: [`In-person appointment with ${seller}: "${words(b.eventType?.name, 120) || 'Appointment'}", ${usd(payment.amount_total)}.`],
+      product: [`In-person appointment with ${seller}: "${words(serviceNameOf(bk, b.eventType), 120) || 'Appointment'}", ${usd(payment.amount_total)}.`],
       day: dayOf(bk.start_at),
       title: 'BOOKING RECORD',
       record: [

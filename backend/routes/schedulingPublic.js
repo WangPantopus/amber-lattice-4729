@@ -31,6 +31,7 @@ const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
 const { otherWays } = require('../services/scheduling/serviceWays');
+const addOns = require('../services/scheduling/addOns');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -160,6 +161,8 @@ function publicEventTypeView(et) {
     color: et.color,
     durations: et.durations,
     default_duration: et.default_duration,
+    // With add-ons the lengths stay the service's own, and what it takes in all is said beside them.
+    ...addOns.ownLengths(et),
     location_mode: et.location_mode,
     location_detail: et.location_detail,
     price_cents: paidLater ? 0 : et.price_cents,
@@ -193,9 +196,13 @@ async function publicEventTypeViews(eventTypes, { review = false, detail = false
       // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
       const offer = [et.visibility, et.no_show_fee_cents, view];
       if (intake.length) offer.push(intake);
+      // What they chose, not what else there is: another add-on changing is no news for this booking.
+      if (et.added) offer.push(et.added.list);
       const terms = JSON.stringify(offer);
       view.terms_revision = createHash('sha256').update(terms).digest('hex');
     }
+    // The whole price with them, whenever it is paid, and what it is made of.
+    if (et.added) Object.assign(view, { total_cents: et.price_cents, price_lines: addOns.priceLines({ add_ons: et.added.list, total_cents: et.price_cents }, et.name) });
     if (detail) view.questions = intake;
     return view;
   });
@@ -225,7 +232,10 @@ function asBooked(booking, et) {
   const had = booking.policy_snapshot || {};
   const total = had.total_cents ?? had.price_cents;
   if (booking.owner_type !== 'business' || total == null) return et;
-  return { ...et, ...had, price_cents: total, pay_when: total > 0 && !had.price_cents ? 'visit' : 'booking' };
+  // With add-ons its own length too: an app may say it beside the name.
+  const minutes = addOns.chosenOf(booking).length ? Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / 60000) : null;
+  return { ...et, ...had, price_cents: total, pay_when: total > 0 && !had.price_cents ? 'visit' : 'booking',
+    ...(minutes ? { default_duration: minutes, durations: [minutes] } : {}) };
 }
 
 /** What the page of a booking says about its service. Its price and refund in words are for one still to be paid. */
@@ -350,10 +360,23 @@ async function loadPageEventType(slug, eventTypeSlug) {
   return { page, eventType: et || null };
 }
 
+/** The service with the add-ons a customer chose; undefined when it can't have them and the refusal is sent. */
+async function withChosen(service, ids, res, options) {
+  try {
+    return await addOns.withAddOns(service, ids, options);
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    res.status(err.statusCode).json({ error: err.code, message: err.message });
+    return undefined;
+  }
+}
+
 // ---------- GET /book/:slug/:eventTypeSlug/slots ----------
 
 router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
-  const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
+  const { page, eventType: service } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
+  const eventType = service && await withChosen(service, String(req.query.add_ons || '').split(',').filter(Boolean), res);
+  if (eventType === undefined) return undefined;
   // Switched off or paused: the answer older apps know, with what else the business offers for this service, if anything.
   const instead = async () => {
     const other = isValidSlug(req.params.slug) && isValidSlug(req.params.eventTypeSlug)
@@ -381,13 +404,15 @@ router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimit
     from: first,
     to: last,
     viewerTimezone: tz,
-    durationMin: Number.isFinite(requestedDuration) ? requestedDuration : undefined,
+    durationMin: addOns.lengthWith(eventType, requestedDuration),
   });
-  const [slots, view] = await Promise.all([times(from, to), publicEventType(eventType, true)]);
+  const [slots, view, extras] = await Promise.all([times(from, to), publicEventType(eventType, true),
+    // One that can't be read now leaves the service as it is, without them.
+    addOns.offeredOn(service).catch(() => [])]);
   noteNoTimes(req, { eventType, slots, tz, times });
   // Who could host is internal. A service shared out among several people names them, by an id of this service's own.
   res.json({
-    eventType: view,
+    eventType: extras.length ? { ...view, add_ons: extras.map(addOns.view) } : view,
     timezone: tz,
     status: 'active',
     ...await withHosts(eventType, slots),
@@ -418,6 +443,10 @@ const createSchema = Joi.object({
   credit_id: Joi.string().uuid().allow(null),
   // Who they want to do it: an id from `hosts` (GET .../slots).
   requested_host_id: Joi.string().uuid().allow(null),
+  // What they add to the service (`add_ons` of GET .../slots), and the two sums they were shown with it: to pay now, and in all.
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(addOns.MOST),
+  expected_now_cents: Joi.number().integer().min(0),
+  expected_total_cents: Joi.number().integer().min(0),
   // The `?source=` of the link the customer came by. Only 'mcp_agent' means anything here (wayInOf).
   source: Joi.string().max(40).allow('', null),
 }).or('email', 'guest_email');
@@ -650,7 +679,8 @@ function checkBookingSession(req, eventType) {
 async function assertBookingReview(req, eventType) {
   checkBookingSession(req, eventType);
   await bookingService.assertMayBook(eventType, req.user);
-  const reviewed = req.body.terms_revision;
+  // With an add-on that isn't offered any more there are no terms of today to compare with: that is refused later.
+  const reviewed = eventType.added?.gone ? null : req.body.terms_revision;
   if (reviewed && reviewed !== (await publicEventType(eventType, true)).terms_revision) {
     throw new bookingService.BookingError(
       'The service changed. Review the current price, terms and available times before booking.',
@@ -667,6 +697,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
+  if (req.body.add_on_ids?.length) return res.status(422).json({ error: 'ADD_ONS_NOT_HERE', message: "Add-ons can't be booked with this link." });
   if (tok.offered_slots && tok.offered_slots.length) {
     const requested = Date.parse(req.body.start_at);
     const offered = tok.offered_slots.filter((s) => Date.parse(s.start) === requested);
@@ -786,15 +817,24 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
 }));
 
 router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
-  const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
-  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  const { page, eventType: service } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
+  if (!page || !service) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
+  // One that isn't offered any more is refused after looking for the booking they may already have with it, too.
+  const eventType = await withChosen(service, req.body.add_on_ids, res, { late: true });
+  if (eventType === undefined) return undefined;
+  // They send the service's own length. What they added comes on top here.
+  const durationMin = addOns.lengthWith(eventType, req.body.duration_min);
   const inviteeEmail = emailOf(req);
   const inviteeUserId = inviteeUserIdFor(eventType, req);
 
   let host = null;
   try {
-    await assertBookingReview(req, eventType);
+    // With add-ons, terms that changed are refused only after looking for the booking they may already have (bookingService.assertSumsShown).
+    const changed = await assertBookingReview(req, eventType).catch((err) => {
+      if (!eventType.added || err.code !== 'BOOKING_TERMS_CHANGED') throw err;
+      return err;
+    });
     const address = addressOr422(eventType, req, res);
     if (address === undefined) return undefined;
     host = await chosenHost(eventType, req.body.requested_host_id);
@@ -805,7 +845,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
       eventType,
       page,
       startIso: req.body.start_at,
-      durationMin: req.body.duration_min,
+      durationMin,
+      shown: eventType.added ? { now: req.body.expected_now_cents, total: req.body.expected_total_cents, changed } : null,
       invitee: {
         user_id: inviteeUserId,
         name: req.body.name,
@@ -833,7 +874,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
         policy_snapshot: result.booking.policy_snapshot || null,
       },
       ...await bookedWhere(result.booking, eventType),
-      eventType: await publicEventType(eventType),
+      eventType: { ...await publicEventType(result.eventType || eventType), ...(eventType.added ? { name: serviceNameOf(result.booking, eventType) } : {}) },
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,
@@ -843,10 +884,10 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
     // On a slot conflict, hand back a few nearest open times for the "Slot Taken" screen.
     const code = err.code === 'DAILY_CAP_REACHED' ? 'SLOT_UNAVAILABLE' : err.code;
     if (err.statusCode === 409 && ['SLOT_TAKEN', 'SLOT_UNAVAILABLE', 'SLOT_FULL', 'HOST_UNAVAILABLE'].includes(code)) {
-      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host, req.body.duration_min);
+      const alternatives = await nearestAlternatives(eventType, req.body.start_at, req.body.timezone || page.timezone, host, durationMin);
       return res.status(409).json({ error: code, message: takenWords({ code, message: err.message }, eventType, inviteeUserId), alternatives });
     }
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...err.theirs });
     logger.error('[schedulingPublic] create booking failed', { error: err.message });
     return res.status(500).json({ error: 'INTERNAL', message: 'Could not create the booking.' });
   }
@@ -980,6 +1021,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
     ...(booking.owner_type === 'business' && schedulingOn() ? {
       money: closed ? readOnlyMoney(await ownMoney(booking, req.user?.id)) : await ownMoney(booking, req.user?.id),
       where_text: await whereTextFor(booking, eventType, req.user?.id),
+      ...addOns.named(booking),
       business: await businessToMessage(booking, req.user?.id),
       // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
       quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
@@ -1058,6 +1100,21 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
   const guest = req.body?.guest_receipt_token ? await guestCheckout.rowForReceipt(req.body.guest_receipt_token, ['booking']) : null;
   const claim = guest?.row.id === booking.id && guest.payment?.captured_at ? guestCheckout.claimTokenFor(guest) : {};
   res.json({ booking, paid: true, ...claim });
+}));
+
+// A time still held for a card payment, given back: as canceling, by whoever has its link. One paid meanwhile stays (409 ALREADY_PAID).
+router.post('/booking/:token/let-go', requireSchedulingOn, bookingWriteLimiter, sameMoment, forgetPresses, asyncHandler(async (req, res) => {
+  const ctx = await loadByManageToken(req.params.token);
+  if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
+  try {
+    await bookingService.dropUnpaid(ctx.booking);
+  } catch (err) {
+    if (err instanceof bookingService.BookingError) return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    logger.warn('[schedulingPublic] held time not let go', { bookingId: ctx.booking.id, error: err.message });
+    return res.status(503).json({ error: 'PAYMENT_CHECK_FAILED', message: "We couldn't check this payment. Please try again in a moment." });
+  }
+  forgetBooking(req, res, ctx.booking);
+  return res.json({ ok: true });
 }));
 
 // "Finish paying": the way to pay for a booking left unpaid. A manage link alone can't: only the customer, signed in.

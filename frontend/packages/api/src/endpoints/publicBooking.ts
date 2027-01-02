@@ -45,12 +45,13 @@ export function getPublicPage(slug: string, tz?: string) {
 /**
  * GET /public/book/:slug/:eventTypeSlug/slots — availability (fetch client-side, no-store). `asked`, from a customer's
  * page only: 'page' as it opens, or the day (YYYY-MM-DD) somebody tapped that has no time. A business is told how many
- * asked and had none, never who. Use the same offered duration_min here and when booking.
+ * asked and had none, never who. Use the same offered duration_min here and when booking. `add_ons`: ids from the answer's
+ * `eventType.add_ons`, comma-separated; the times are then as long as the service with them. 409 ADD_ONS_CHANGED.
  */
 export function getPublicSlots(
   slug: string,
   eventTypeSlug: string,
-  params: { from: string; to: string; tz?: string; asked?: string; duration_min?: number },
+  params: { from: string; to: string; tz?: string; asked?: string; duration_min?: number; add_ons?: string },
 ) {
   return get<PublicSlotsResponse>(
     `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}/slots`,
@@ -168,6 +169,11 @@ export function payForBooking(token: string, guestReceiptToken?: string | null) 
     `${PUBLIC}/booking/${encodeURIComponent(token)}/pay`,
     guestReceiptToken ? { guest_receipt_token: guestReceiptToken } : {},
   );
+}
+
+/** Gives back a time held for a card payment that is still open. 409 ALREADY_PAID: it was paid meanwhile, and stays. */
+export function letGoByToken(token: string) {
+  return post<{ ok: true }>(`${PUBLIC}/booking/${encodeURIComponent(token)}/let-go`, {});
 }
 
 /** One-click unsubscribe from reminder emails (transactional confirmations still sent). */

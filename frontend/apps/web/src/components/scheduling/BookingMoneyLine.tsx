@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Receipt } from "lucide-react";
 import type { BookingMoney } from "@pantopus/types";
+import { PriceLines } from "@/components/scheduling/AddOns";
 import { safeHttpUrl } from "@/lib/safeHttpUrl";
 
 const PAY = "mt-2.5 flex h-10 items-center justify-center rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700";
@@ -21,6 +22,7 @@ export default function BookingMoneyLine({ money, canPay = false }: { money: Boo
         <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-app-text-secondary" aria-hidden />
         <p className="min-w-0 flex-1 text-sm font-medium text-app-text">{money.text}</p>
       </div>
+      {money.lines?.length ? <PriceLines lines={money.lines} className="ml-6 mt-2 text-xs text-app-text-secondary" /> : null}
       {payUrl ? (
         <a href={payUrl} data-testid="booking-pay" className={PAY}>
           Pay {money.balance_text}

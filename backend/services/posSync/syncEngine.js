@@ -495,9 +495,9 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       }
     }
     await inTurns(gone, async (row) => {
-      const { error } = await supabaseAdmin.from('BusinessCatalogItem')
-        .update({ status: 'archived', in_stock: false, details: { ...(row.details || {}), archived_by_sync: true }, last_synced_at: now, updated_at: now })
-        .eq('id', row.id);
+      // `row` was read a while ago: what the shop said in its details since then stays.
+      const { error } = await saveUnchanged({ businessUserId, itemId: row.id, columns: 'details', select: 'id',
+        write: (latest) => ({ status: 'archived', in_stock: false, details: { ...latest.details, archived_by_sync: true }, last_synced_at: now }) });
       if (error) throw new Error(error.message);
       changedIds.push(row.id);
       archived += 1;

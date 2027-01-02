@@ -12,6 +12,7 @@ const logger = require('../../utils/logger');
 const { toPublicBusinessLocation } = require('../businessAddressService');
 const { readAllRows, readByIds } = require('../businessMoney/shared');
 const { hasOpenTimes } = require('./businessHours');
+const { chosenOf, named, withNames } = require('./addOns');
 const { schedulingOn } = require('./schedulingShared');
 
 const WHERE_OF_MODE = { in_person: 'business', ask: 'customer' };
@@ -178,8 +179,8 @@ async function whereTextFor(booking, eventType, viewerId) {
   return bookingWhere(booking, eventType, await placesFor([booking]), isCustomer(booking, viewerId) ? 'customer' : 'anyone');
 }
 
-/** What a booking is called: a visit booked from a quote by that quote's title, kept on it; any other by its service. */
-const serviceNameOf = (booking, eventType) => booking.policy_snapshot?.title || eventType?.name || null;
+/** What a booking is called: a visit booked from a quote by that quote's title, kept on it; any other by its service, and what was added to it. */
+const serviceNameOf = (booking, eventType) => booking.policy_snapshot?.title || withNames(eventType?.name, chosenOf(booking)) || null;
 
 /**
  * A list of bookings, each of a business's with what it is and where (`service_name`, `where_text`); for customers also
@@ -203,6 +204,7 @@ async function describeBookings(bookings, { viewer, viewerId }) {
     const who = !asCustomer ? 'business' : isCustomer(b, viewerId) ? 'customer' : 'anyone';
     return [b.id, {
       service_name: serviceNameOf(b, type),
+      ...named(b),
       where_text: bookingWhere(b, type, places, who),
       ...(asCustomer ? { with_name: nameOf.get(b.owner_id) || null } : {}),
     }];

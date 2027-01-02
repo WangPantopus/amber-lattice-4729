@@ -446,11 +446,12 @@ const customerOf = ({ businessId, payment, feature, wayIn }) => require('./busin
 kindOf.booking = {
   businessId: (row) => row.owner_user_id || row.owner_id,
   async paidScreen(row, payment) {
+    const { chosenOf, withNames } = require('./scheduling/addOns');
     const eventType = await read('EventType', row.event_type_id, 'name');
     const price = row.policy_snapshot?.total_cents ?? payment.amount_total;
     const later = Math.max(0, price - payment.amount_total);
     return screenOf({ row, payment, businessId: kindOf.booking.businessId(row), payer: guestShortName(row.invitee_name), lines: [
-      { key: 'subtotal', label: `${eventType?.name || 'Booking'}${later ? ', deposit' : ''}`, cents: payment.amount_total },
+      { key: 'subtotal', label: `${withNames(eventType?.name, chosenOf(row)) || 'Booking'}${later ? ', deposit' : ''}`, cents: payment.amount_total },
       ...(later && !['cancelled', 'declined'].includes(row.status) ? [{ key: 'later', label: 'To pay after', cents: later }] : []),
     ] });
   },

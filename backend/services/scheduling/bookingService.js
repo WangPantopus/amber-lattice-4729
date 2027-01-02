@@ -15,6 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
+const { asAgreed, asKept, lengthWith, sameAddOns, withAddOns } = require('./addOns');
 const { whereOf } = require('./bookingPlace');
 const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
@@ -48,6 +49,8 @@ function buildPolicySnapshot(et) {
     ...(et.owner_type === 'business' ? {
       total_cents: et.price_cents, requires_approval: et.requires_approval === true, allow_invitee_cancel: et.allow_invitee_cancel !== false,
     } : {}),
+    // What the customer added, as it was when they booked. The prices above hold it already (addOns.withAddOns).
+    ...(et.added ? { add_ons: et.added.list } : {}),
   };
 }
 
@@ -576,13 +579,14 @@ async function manageTokenFor(bookingId, user) {
   return token;
 }
 
-async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, walkIn = false }) {
+async function createBooking({ eventType, page, startIso, durationMin, invitee = {}, intakeAnswers = {}, createdVia = 'public_link', actorUserId = null, requestedHostId = null, recurrenceGroupId = null, address = null, id = null, offerRedemptionId = null, chosenHost = null, creditId = null, guest = null, linkToken = null, wayIn = null, walkIn = false, shown = null }) {
   if (!eventType || !eventType.is_active) throw new BookingError('Event type is not available.', 404, 'EVENT_TYPE_UNAVAILABLE');
   if (creditId) await assertCreditPays(eventType, { invitee, creditId, offerRedemptionId });
   // Booked with a mail coupon (Wave E): from here on the service costs its price less the coupon, and any deposit is
   // clamped to the discounted net price so policy_snapshot matches what Stripe actually charges.
   const coupon = offerRedemptionId ? await couponForBooking(eventType, invitee, offerRedemptionId) : null;
   if (coupon) eventType = pricedWithCoupon(eventType, coupon.netSaleCents);
+  assertSumsShown(eventType, shown);
   const duration = durationMin || eventType.default_duration;
   if (!(eventType.durations || [eventType.default_duration]).includes(duration)) {
     throw new BookingError('Unsupported duration.', 400, 'BAD_DURATION');
@@ -788,9 +792,11 @@ async function rollbackCheckout(booking) {
     .is('payment_id', null).is('package_credit_id', null));
 }
 
+const CREDIT_ALONE = 'A session from your package is for the service alone. Take the add-ons off, or pay for this visit.';
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */
 async function assertCreditPays(eventType, { invitee, creditId, offerRedemptionId }) {
   if (!invitee?.user_id) throw new BookingError('Sign in to use a session from your package.', 403, 'SIGNIN_FOR_CREDIT');
+  if (eventType.added) throw new BookingError(CREDIT_ALONE, 422, 'CREDIT_WITH_ADD_ONS');
   if (offerRedemptionId) throw new BookingError('Use a session from your package or a coupon, not both.', 422, 'CREDIT_WITH_COUPON');
   if (!(eventType.price_cents > 0)) throw new BookingError("There's nothing to pay for this, so your package keeps its session.", 422, 'CREDIT_NOT_NEEDED');
   const refusal = await packages.creditRefusal({ creditId, userId: invitee.user_id,
@@ -872,13 +878,15 @@ const stillBooking = () => new BookingError("We're still booking this. Please tr
  * @returns {Promise<{ booking, manageToken, clientSecret, again?: true }>}
  */
 async function bookOnce(args, user) {
-  const { eventType, invitee } = args;
+  const { invitee } = args;
   const startMs = Date.parse(args.startIso);
-  if (eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
+  if (args.eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
     return createBooking(args);
   }
+  if (args.eventType.added?.gone) args = withKept(args, await openBookingOf(args.eventType, startMs, user));
+  const { eventType } = args;
   const made = await alreadyBooked(eventType, startMs, user, () => args);
-  if (made) return made;
+  if (made) return { ...made, eventType };
   try {
     return await createBooking({ ...args, id: await freeBookingId(eventType, startMs, user) });
   } catch (err) {
@@ -895,10 +903,11 @@ async function bookOnce(args, user) {
  * (guestCheckout.receiptToken); the manage link is worked out from it, so it can be answered again too.
  */
 async function bookAsGuest(args, receipt) {
+  if (args.eventType.added?.gone) args = withKept(args, await bookingOfCheckout(args.eventType, receipt));
   const { eventType, guest } = args;
   const startMs = Date.parse(args.startIso);
   const made = await guestBooked(eventType, args, receipt);
-  if (made) return made;
+  if (made) return { ...made, eventType };
   try {
     const id = Number.isFinite(startMs) ? await freeBookingId(eventType, startMs, { id: `guest-${guest.ref}` }) : null;
     const booked = await createBooking({ ...args, id });
@@ -910,10 +919,36 @@ async function bookAsGuest(args, receipt) {
   }
 }
 
+/**
+ * Sent with an add-on that isn't offered any more, by somebody who has this very booking: `args` as that booking was made,
+ * so that it is found as ever. It can't be booked anew (`gone`). Throws the refusal when this booking isn't there.
+ */
+function withKept(args, booking) {
+  const eventType = asKept(booking, args.eventType);
+  return { ...args, eventType, durationMin: lengthWith(eventType, args.durationMin),
+    shown: { ...args.shown, changed: null, gone: args.eventType.added.gone } };
+}
+
 // A used link can resume only the hold made by this particular use of it.
 function sameLinkUse(booking, link) {
   const use = booking.policy_snapshot?.one_off;
   return use?.token_id === link.id && Date.parse(use?.used_at) === Date.parse(link.consumed_at);
+}
+
+/** The open booking this person has of a service at a time. */
+async function openBookingOf(eventType, startMs, user) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
+    .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
+}
+
+/** The last booking a guest's checkout made of a service, open or not. */
+async function bookingOfCheckout(eventType, receipt) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('guest_checkout_token_hash', receipt.hash)
+    .eq('event_type_id', eventType.id).is('cohost_of_booking_id', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
 }
 
 // A duplicate submission cannot turn an existing appointment into a named visit.
@@ -927,9 +962,50 @@ const checkoutChanged = () => new BookingError(
   'This checkout no longer matches. Check your original booking before trying again.', 409, 'BOOKING_CHANGED',
 );
 
+// Nor one with other add-ons, paid now or after: nothing is added to a booking, or taken off it, by booking again.
+function assertSameAddOns(booking, eventType) {
+  if (sameAddOns(booking, eventType)) return;
+  throw new BookingError('You already booked this time with other add-ons. Check that booking first.', 409, 'BOOKING_CHANGED');
+}
+
+/** "3:40 PM" on the clock of the place a service is done at (its location's, or the business's main one when it names none); null when that isn't known. */
+async function clockAtPlace(eventType, ms) {
+  if (!Number.isFinite(ms)) return null;
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, location')
+    .eq('business_user_id', eventType.owner_id).eq('is_active', true).order('is_primary', { ascending: false }).order('created_at');
+  const place = error ? null : eventType.location_id ? data.find((one) => one.id === eventType.location_id) : data[0];
+  const zone = place && require('./businessHours').locationZone(place);
+  return zone ? new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }).replace(/\s/g, ' ') : null;
+}
+
+/**
+ * Asked for again with the same add-ons at another price: theirs changed since, or the page shows other sums than this
+ * booking was made at. The booking stays at the price they agreed to, and no card request goes to a page that shows another.
+ * `state` in the answer: 'held' while its card payment is open (`unpaid`), to finish or to let go (dropUnpaid); 'requested'
+ * while the business hasn't said yes to it; 'booked' after. `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
+ */
+async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
+  const { total_cents: total, price_cents: charged, deposit_cents: deposit } = booking.policy_snapshot;
+  const now = charged > 0 ? payments.chargeNowCents({ ...eventType, pay_when: 'booking', price_cents: total, deposit_cents: deposit }) : 0;
+  if (asAgreed(booking, eventType).price_cents === eventType.price_cents && (!shown || (shown.now === now && shown.total === total))) return;
+  const sum = require('../businessMoney/shared').money(total);
+  const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
+  const requested = !unpaid && booking.status === 'pending';
+  // Never answered, and its time is over: the business can't say yes any more (approveBooking), so nothing stands at that price.
+  if (requested && Date.parse(booking.end_at) <= Date.now()) throw termsChanged();
+  const said = unpaid
+    ? `The price has changed since. This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
+    : requested ? `The price has changed since. You already asked for this time at ${sum}, the price you agreed to.`
+      : `The price has changed since. This time is already yours at ${sum}, the price you agreed to.`;
+  const err = new BookingError(said, 409, 'BOOKED_AT_AGREED_PRICE');
+  err.theirs = { state: unpaid ? 'held' : requested ? 'requested' : 'booked', ...await wayTo() };
+  throw err;
+}
+
 // A retry can find the same service and start but a different visit length.
 // Never return that receipt as confirmation of the newly requested time.
 function assertSameInterval(booking, eventType, startMs, requested) {
+  assertSameAddOns(booking, eventType);
   const minutes = requested?.durationMin ?? eventType.default_duration;
   if (!Number.isSafeInteger(minutes) || minutes <= 0 || !Number.isFinite(startMs)
     || Date.parse(booking.start_at) !== startMs || Date.parse(booking.end_at) !== startMs + minutes * MIN_MS) {
@@ -954,7 +1030,7 @@ function originalCharge(eventType, policy, requested) {
     priced = pricedWithCoupon(eventType, policy.total_cents);
   }
   const expected = buildPolicySnapshot(priced);
-  if (Object.entries(expected).some(([key, value]) => value == null || policy[key] !== value)) throw checkoutChanged();
+  if (Object.entries(expected).some(([key, value]) => value == null || !isDeepStrictEqual(policy[key], value))) throw checkoutChanged();
   const payable = payments.chargeNowCents(priced);
   if (!Number.isSafeInteger(payable) || payable <= 0) throw checkoutChanged();
   return payable;
@@ -993,12 +1069,7 @@ async function assertOriginalCheckout(booking, eventType, startMs, requested) {
 
 /** The booking this guest's checkout already made, with the way to pay for it; null when there is none to answer with. */
 async function guestBooked(eventType, args, receipt, usedLink = null) {
-  const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('guest_checkout_token_hash', receipt.hash)
-      .eq('event_type_id', eventType.id).is('cohost_of_booking_id', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-    return data;
-  };
+  const read = () => bookingOfCheckout(eventType, receipt);
   let booking = await read();
   for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1009,10 +1080,17 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     assertSameChoice(booking, args.chosenHost);
   }
   let clientSecret = null;
+  // Nothing of it is changed or paid for from a page that showed another price or other terms.
+  const asReviewed = async () => {
+    if (!eventType.added) return;
+    await assertSamePrice(booking, eventType, { shown: args.shown, unpaid: Boolean(clientSecret),
+      wayTo: async () => ({ manageToken: await guestManageToken(booking, receipt), guest_receipt_token: receipt.token }) });
+    if (args.shown?.changed) throw args.shown.changed;
+  };
   if (booking.status === 'pending') {
     let pay;
     try {
-      await assertOriginalCheckout(booking, eventType, Date.parse(args.startIso), args);
+      await assertOriginalCheckout(booking, asAgreed(booking, eventType), Date.parse(args.startIso), args);
       pay = await payingFor(booking);
     } catch (err) {
       if (err instanceof BookingError) throw err;
@@ -1029,12 +1107,14 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
     } else {
       ({ booking, clientSecret = null } = pay);
       if (clientSecret && Date.now() >= bookingMoney.payUntilMs(booking)) throw stillBooking();
+      await asReviewed();
       if (clientSecret) booking = await withDetails(booking, eventType, { ...args, emailToo: true });
     }
   }
   if (OPEN.includes(booking?.status)) {
     assertSameInterval(booking, eventType, Date.parse(args.startIso), args);
     assertSameChoice(booking, args.chosenHost);
+    await asReviewed();
     return { booking, manageToken: await guestManageToken(booking, receipt), clientSecret, again: true };
   }
   // Let go without being paid for: this checkout may book again, and its token opens the new booking alone.
@@ -1221,6 +1301,26 @@ async function finishPaying(booking, user, guestToken = null) {
 }
 
 /**
+ * Lets go of a time held for a card payment nobody finished, before it runs out: its customer doesn't want it at that price.
+ * Nothing was taken, and the business never heard of it. Stripe says first whether it was paid meanwhile: then it stays.
+ */
+async function dropUnpaid(booking) {
+  if (!OPEN.includes(booking.status)) return;
+  const paid = () => new BookingError("You've paid for this booking, so it's yours.", 409, 'ALREADY_PAID');
+  if (booking.owner_type !== 'business' || booking.status !== 'pending' || !(booking.payment_id || isUnstarted(booking))) throw paid();
+  const pay = await payingFor(booking);
+  if (pay.closed) return;
+  if (!pay.clientSecret) throw paid();
+  try {
+    await letGoUnpaid(booking.id);
+  } catch (err) {
+    if (err.code !== 'BAD_STATE') throw err;
+    const now = await payingFor(pay.booking); // it changed this moment: paid, most likely
+    if (!now.closed) throw now.paid ? paid() : stillBooking();
+  }
+}
+
+/**
  * A booking nobody has paid for yet, with the details its customer has just sent: they may have gone back from paying to
  * correct them. Checked as createBooking checks them; the same ones change nothing. Throws when they can't be saved.
  * @param {Object} details  as createBooking's: { durationMin, invitee, intakeAnswers, address }; `emailToo` for a guest,
@@ -1285,12 +1385,7 @@ async function correctGuestPayment(paymentId, { email, name }) {
  * @param {() => Object} [details]  the details they sent this time, kept while it isn't paid (withDetails)
  */
 async function alreadyBooked(eventType, startMs, user, details = null, usedLink = null) {
-  const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
-      .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
-    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-    return data;
-  };
+  const read = () => openBookingOf(eventType, startMs, user);
   let booking = await read();
   for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1299,10 +1394,17 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   if (!booking || (usedLink && !sameLinkUse(booking, usedLink))) return null;
   let clientSecret = null;
   let requested;
+  // Nothing of it is changed or paid for from a page that showed another price or other terms.
+  const asReviewed = async () => {
+    if (!eventType.added) return;
+    await assertSamePrice(booking, eventType, { shown: requested?.shown, unpaid: Boolean(clientSecret),
+      wayTo: async () => ({ manageToken: await manageTokenFor(booking.id, user) }) });
+    if (requested?.shown?.changed) throw requested.shown.changed;
+  };
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
     try {
       requested = details?.();
-      await assertOriginalCheckout(booking, eventType, startMs, requested);
+      await assertOriginalCheckout(booking, asAgreed(booking, eventType), startMs, requested);
       const pay = await payingFor(booking);
       if (pay.closed) return null; // booked afresh
       ({ booking, clientSecret = null } = pay);
@@ -1319,6 +1421,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
         await letGoUnpaid(booking.id).catch((err) => { throw err.code === 'BAD_STATE' ? stillBooking() : err; });
         return null;
       }
+      await asReviewed();
       if (clientSecret && requested) booking = await withDetails(booking, eventType, requested);
     } catch (err) {
       if (err instanceof BookingError || err.statusCode === 422) throw err;
@@ -1329,6 +1432,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   requested ??= details?.();
   if (requested) assertSameInterval(booking, eventType, startMs, requested);
   assertSameChoice(booking, requested?.chosenHost);
+  await asReviewed();
   return { booking, manageToken: await manageTokenFor(booking.id, user), clientSecret, again: true };
 }
 
@@ -1492,6 +1596,20 @@ async function recordBookingContact(booking) {
   }
 }
 
+const termsChanged = () => new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');
+
+/**
+ * The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing, nor do other
+ * terms (`changed`, the refusal for them), nor an add-on that isn't offered any more (`gone`). Both wait until here so that a
+ * booking they already have is found first.
+ */
+function assertSumsShown(eventType, shown) {
+  if (eventType.added?.gone || shown?.gone) throw eventType.added?.gone || shown.gone;
+  if (shown?.changed) throw shown.changed;
+  if (!shown || (shown.now === payments.chargeNowCents(eventType) && shown.total === eventType.price_cents)) return;
+  throw termsChanged();
+}
+
 /** The service as a coupon books it: its price less the coupon, and any deposit no more than that. */
 function pricedWithCoupon(eventType, netCents) {
   const deposit = eventType.deposit_cents != null ? Math.min(eventType.deposit_cents, netCents) : eventType.deposit_cents;
@@ -1509,7 +1627,7 @@ const couponUnread = (what, error) => {
  * full price. Null when this isn't that business's service at that price, or a coupon doesn't go on its booking
  * (couponForBooking's rules). A failed read is no answer: it throws, so that the full price's terms never stand in.
  */
-async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents }) {
+async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents, addOnIds = [] }) {
   // As the public booking routes: these lookups use ilike, so only a real slug's characters get that far.
   const slugLike = (slug) => typeof slug === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/i.test(slug);
   if (!schedulingOn() || !slugLike(pageSlug) || !slugLike(eventTypeSlug)) return null;
@@ -1517,9 +1635,10 @@ async function couponBookingTerms({ pageSlug, eventTypeSlug, businessUserId, sub
     .ilike('slug', pageSlug).maybeSingle();
   if (pageError) throw couponUnread('page', pageError);
   if (!page || !page.is_live || page.owner_type !== 'business' || page.owner_id !== businessUserId) return null;
-  const { data: eventType, error: serviceError } = await supabaseAdmin.from('EventType').select('*')
+  const { data: service, error: serviceError } = await supabaseAdmin.from('EventType').select('*')
     .eq('page_id', page.id).ilike('slug', eventTypeSlug).eq('is_active', true).maybeSingle();
   if (serviceError) throw couponUnread('service', serviceError);
+  const eventType = service && await withAddOns(service, addOnIds);
   if (!eventType || eventType.owner_type !== 'business' || eventType.owner_id !== businessUserId
     || !payments.isPriced(eventType) || eventType.requires_approval
     || String(eventType.currency || 'USD').toUpperCase() !== 'USD' || eventType.price_cents !== subtotalCents) return null;
@@ -2383,7 +2502,7 @@ module.exports = {
   guestBooked,
   linkIsFree, bookingForLinkUse,
   alreadyBooked,
-  finishPaying,
+  finishPaying, dropUnpaid,
   guestMayCancel,
   assertNoBlock,
   assertMayBook,

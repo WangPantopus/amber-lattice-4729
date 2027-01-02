@@ -295,11 +295,11 @@ export const fetchPublicPackage = cache(
   }
 );
 
-/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. */
+/** One service with the questions its business asks and who can do it: the page's list carries neither. No times, so it costs little. `addOns`: with what was added to it (409 when it isn't offered any more). */
 export const fetchPublicEventType = cache(
-  async (slug: string, eventType: string): Promise<PublicFetchResult<any>> => {
+  async (slug: string, eventType: string, addOns = ''): Promise<PublicFetchResult<any>> => {
     const result = await fetchPublicJson<any>(
-      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01`,
+      `/api/public/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventType)}/slots?from=2000-01-01&to=2000-01-01${addOns ? `&add_ons=${encodeURIComponent(addOns)}` : ''}`,
       { noStore: true }
     );
     const service = result.data?.eventType;

@@ -6,7 +6,7 @@
 // A 409 SLOT_CONFLICT routes into the DoubleBookWarning (E10) with nearest open
 // times for a one-tap re-pick — never a dead end.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,10 +24,13 @@ import type {
   Booking,
   BookingSlot,
   EventType,
+  PublicEventType,
   SchedulingOwnerRef,
+  ServiceAddOn,
   SlotConflict,
 } from "@pantopus/types";
-import SlotPicker from "@/components/scheduling/SlotPicker";
+import { AddOnChoice, PriceLines } from "@/components/scheduling/AddOns";
+import SlotPicker, { type SlotFetchRange } from "@/components/scheduling/SlotPicker";
 import { detectTimezone } from "@/components/scheduling/TimezoneSelector";
 import { decodeError } from "@/components/scheduling/decodeError";
 import {
@@ -169,12 +172,28 @@ export default function ManualBooking({
     [eventTypes, eventTypeId],
   );
 
+  // What is added to the service. The times and the price with it are the server's.
+  const [offered, setOffered] = useState<ServiceAddOn[]>([]);
+  const [added, setAdded] = useState<string[]>([]);
+  const [longer, setLonger] = useState<{ with: string; service: PublicEventType } | null>(null);
+  const addedKey = added.join(",");
+  const withThem = added.length && longer?.with === addedKey ? longer.service : null;
+  const clearAdded = () => { setOffered([]); setAdded([]); setLonger(null); };
+  const serviceSlug = selectedEventType?.slug;
+  const fetchSlots = useCallback(async (range: SlotFetchRange) => {
+    if (!pageSlug || !serviceSlug) return [];
+    const res = await api.publicBooking.getPublicSlots(pageSlug, serviceSlug, { ...range, ...(addedKey ? { add_ons: addedKey } : {}) });
+    setOffered(res.eventType?.add_ons ?? []);
+    setLonger(addedKey ? { with: addedKey, service: res.eventType } : null);
+    return res.slots ?? [];
+  }, [pageSlug, serviceSlug, addedKey]);
+
   // A business's service done at the customer's: where to go, if they know it.
   const atCustomers = owner.ownerType === "business" && selectedEventType?.location_mode === "ask";
 
   const canNext =
     (step === 1 && !!selectedEventType) ||
-    (step === 2 && !!slot) ||
+    (step === 2 && !!slot && (!added.length || !!withThem)) ||
     (step === 3 && (name.trim().length > 0 || email.trim().length > 0)) ||
     step === 4;
 
@@ -194,6 +213,7 @@ export default function ManualBooking({
           intake_answers: note.trim() ? { note: note.trim() } : undefined,
           ...(atCustomers && address.trim() ? { address: address.trim() } : {}),
           ...(againId ? { from_booking_id: againId } : {}),
+          ...(added.length ? { add_on_ids: added, expected_total_cents: withThem?.total_cents } : {}),
         },
         owner,
       );
@@ -205,6 +225,12 @@ export default function ManualBooking({
       } else if (d.kind === "validation") {
         setError(d.message);
       } else {
+        // A price or an add-on changed meanwhile: chosen again, with what there is now.
+        if (added.length && d.kind === "error" && (d.code === "ADD_ONS_CHANGED" || d.code === "BOOKING_TERMS_CHANGED")) {
+          clearAdded();
+          setSlot(null);
+          setStep(2);
+        }
         setError(d.message);
       }
     } finally {
@@ -255,6 +281,7 @@ export default function ManualBooking({
               setNote("");
               setAddress("");
               setAgainId(null);
+              clearAdded();
             }}
             className="w-full rounded-xl border border-app-border bg-app-surface px-5 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover"
           >
@@ -294,6 +321,7 @@ export default function ManualBooking({
                     onClick={() => {
                       setEventTypeId(et.id);
                       setSlot(null);
+                      if (et.id !== eventTypeId) clearAdded();
                     }}
                     className={clsx(
                       "flex items-center gap-3 rounded-2xl border-[1.5px] px-3.5 py-3 text-left transition",
@@ -340,10 +368,15 @@ export default function ManualBooking({
           <h2 className="mb-3 text-lg font-bold text-app-text">
             Choose a time
           </h2>
+          {error && <div className="mb-3"><InlineError message={error} /></div>}
+          {offered.length > 0 && (
+            <div className="mb-4">
+              <AddOnChoice offered={offered} value={added} onChange={(ids) => { setAdded(ids); setSlot(null); setError(null); }} />
+            </div>
+          )}
           {pageSlug ? (
             <SlotPicker
-              slug={pageSlug}
-              eventTypeSlug={selectedEventType.slug}
+              fetchSlots={fetchSlots}
               pillar={pillar}
               tz={tz}
               onTzChange={setTz}
@@ -437,6 +470,7 @@ export default function ManualBooking({
               ["Time", fmtDateTime(slot.startLocal || slot.start, tz)],
               ["Invitee", name.trim() || email.trim() || "—"],
               ...(email.trim() ? ([["Email", email.trim()]] as const) : []),
+              ...(withThem?.price_text ? ([["Price", withThem.price_text]] as const) : []),
             ].map(([k, v], i) => (
               <div
                 key={k}
@@ -454,6 +488,7 @@ export default function ManualBooking({
               </div>
             ))}
           </dl>
+          {withThem?.price_lines && <PriceLines lines={withThem.price_lines} className="mt-3 px-4 text-xs text-app-text-secondary" />}
           {linkedLine}
           {error && (
             <div className="mt-4">

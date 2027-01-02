@@ -638,15 +638,15 @@ async function burnCaptured({ redemptionId, paymentId, payerId, orderTotalCents,
  * What the reader's coupon would take off a sale of `subtotalCents` (and its tax), for a checkout to show before it
  * starts. Nothing is written or held. The refusals are couponForSale's.
  */
-async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null }) {
+async function previewForResident({ deliveryId, user, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null, addOnIds = [] }) {
   const loaded = await deliveries.readableDelivery(deliveryId, user.id);
   const redemption = await redemptionForDelivery(loaded, user.id);
   if (!redemption) throw fail(404, 'COUPON_NOT_CLIPPED', 'Clip this coupon first.');
-  return previewSale({ redemptionId: redemption.id, buyerId: user.id, businessUserId: loaded.campaign.business_user_id, subtotalCents, taxCents, pageSlug, eventTypeSlug });
+  return previewSale({ redemptionId: redemption.id, buyerId: user.id, businessUserId: loaded.campaign.business_user_id, subtotalCents, taxCents, pageSlug, eventTypeSlug, addOnIds });
 }
 
 /** What this coupon would take off a sale at this business, as previewForResident answers. Nothing is written or held. */
-async function previewSale({ redemptionId, buyerId, businessUserId, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null }) {
+async function previewSale({ redemptionId, buyerId, businessUserId, subtotalCents, taxCents = 0, pageSlug = null, eventTypeSlug = null, addOnIds = [] }) {
   const applied = await couponForSale({
     redemptionId, buyerId, businessUserId, subtotalCents, taxCents, lineItems: [{ amount_cents: subtotalCents, quantity: 1 }],
   });
@@ -655,7 +655,7 @@ async function previewSale({ redemptionId, buyerId, businessUserId, subtotalCent
   // words about cancelling, change with the price).
   const booking = pageSlug && eventTypeSlug
     ? await require('../scheduling/bookingService').couponBookingTerms({
-      pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents: applied.netSaleCents,
+      pageSlug, eventTypeSlug, businessUserId, subtotalCents, netCents: applied.netSaleCents, addOnIds,
     })
     : null;
   return {

@@ -565,6 +565,8 @@ export type {
   OtherServiceWays,
   PublicOneOff,
   PublicBookingHost,
+  ServiceAddOn,
+  BookingPriceLine,
   PublicBookingInput,
   PublicBookingSummary,
   ManageBookingRow,

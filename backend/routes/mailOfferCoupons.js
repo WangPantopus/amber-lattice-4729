@@ -222,11 +222,13 @@ router.post('/:deliveryId/preview', savedGate, validate(Joi.object({
   // The service being booked with it, when it is a booking: the answer then carries `booking`.
   page_slug: Joi.string().max(100),
   event_type_slug: Joi.string().max(100),
+  // What the customer added to that service: the subtotal is for all of it (services/scheduling/addOns.js).
+  add_on_ids: Joi.array().items(Joi.string().max(64)).max(12),
 }).and('page_slug', 'event_type_slug')), async (req, res) => {
   try {
     res.json(await redemptions.previewForResident({
       deliveryId: req.params.deliveryId, user: req.offerUser, subtotalCents: req.body.subtotal_cents, taxCents: req.body.tax_cents || 0,
-      pageSlug: req.body.page_slug || null, eventTypeSlug: req.body.event_type_slug || null,
+      pageSlug: req.body.page_slug || null, eventTypeSlug: req.body.event_type_slug || null, addOnIds: req.body.add_on_ids || [],
     }));
     void startedFrom(req);
   } catch (err) {

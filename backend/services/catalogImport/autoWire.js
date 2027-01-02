@@ -21,10 +21,10 @@ const { calculateAndStoreCompleteness } = require('../../utils/businessCompleten
 const { payoutAccountReady, readByIds } = require('../businessMoney/shared');
 const { hidesAddress } = require('../businessLocations');
 const { keepSoldOut } = require('../businessCommerce/storefront');
-const { saveImported } = require('../businessCommerce/itemSaves');
+const { saveImported, saveUnchanged } = require('../businessCommerce/itemSaves');
 const serviceBooking = require('../scheduling/serviceBooking');
 const { schedulingOn } = require('../scheduling/schedulingShared');
-const { keepOwn } = require('../businessCommerce/batch');
+const { ownDetails } = require('../businessCommerce/batch');
 const { existingItems, matcher } = require('./duplicates');
 const { startRehost, imageUrlHash } = require('./imageRehost');
 const { canOrder, canBook, missesChoices, modeOf, nameKey } = require('./normalize');
@@ -120,14 +120,10 @@ async function attachLate(businessId, rows, results) {
   for (const row of rows) {
     const image = results.get(row.id);
     if (!image?.url) continue;
-    // Its batch as it is by now (services/businessCommerce/batch.js). One that can't be read leaves the other photos be.
-    const [own] = await keepOwn(businessId, [row]).catch(() => []);
-    if (!own) { logger.warn('Catalog photo not attached', { businessId, itemId: row.id, error: 'item unread' }); continue; }
-    let query = supabaseAdmin.from('BusinessCatalogItem')
-      .update({ image_url: image.url, image_file_id: null, details: { ...own.details, external_image_hash: image.hash }, updated_at: new Date().toISOString() })
-      .eq('id', row.id).eq('business_user_id', businessId);
-    query = row.image_url ? query.eq('image_url', row.image_url) : query.is('image_url', null);
-    const { error } = await query;
+    // What the shop keeps in its details stays as it is by now (services/businessCommerce/batch.js), also what is saved this very moment.
+    const { error } = await saveUnchanged({ businessUserId: businessId, itemId: row.id, columns: 'image_url, details', select: 'id',
+      write: (now) => ((now.image_url || null) !== (row.image_url || null) ? null
+        : { image_url: image.url, image_file_id: null, details: { ...ownDetails(row.details, now.details), external_image_hash: image.hash } }) });
     if (error) logger.warn('Catalog photo not attached', { businessId, itemId: row.id, error: error.message });
   }
 }
