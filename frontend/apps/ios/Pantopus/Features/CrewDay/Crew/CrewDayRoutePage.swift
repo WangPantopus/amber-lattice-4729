@@ -149,7 +149,12 @@ struct CrewDayRouteSections: View {
             list("Not today", off.map { (-1, $0) }).crewDaySection(.trailing, 8)
         }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+            CrewDayRouteTime(
+                time: time,
+                dateText: day.routes.count > 1 ? model.route?.dateText : nil,
+                takesHomes: day.takesHomes,
+                showsCards: false
+            )
                 .crewDaySection(.trailing, 9)
         }
         if let route = model.route, route.done < route.total {
@@ -270,8 +275,11 @@ struct CrewDayStoppedStop: View {
 }
 
 extension String {
-    /// What somebody who only works the route never reads: a sum, or anything about a household's card.
-    var saysMoneyOrCard: Bool {
-        contains("$") || localizedCaseInsensitiveContains("card")
+    /// For somebody who only works the route: never a sum, nor a sentence about a household's card. What else it says stays.
+    var forWorker: String? {
+        if contains("$") { return nil }
+        let rest = components(separatedBy: ". ").filter { !$0.localizedCaseInsensitiveContains("card") }.joined(separator: ". ")
+        if rest.isEmpty { return nil }
+        return rest.hasSuffix(".") || !hasSuffix(".") ? rest : rest + "."
     }
 }

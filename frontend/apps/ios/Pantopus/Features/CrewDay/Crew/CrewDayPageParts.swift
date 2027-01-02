@@ -230,8 +230,9 @@ struct CrewDayHomeRow: View {
                         if !facts.isEmpty { Text(facts).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
-                        if let line = home.state.line,
-                           !(hidesMoney && line.saysMoneyOrCard) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                        if let line = hidesMoney ? home.state.line?.forWorker : home.state.line {
+                            Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)

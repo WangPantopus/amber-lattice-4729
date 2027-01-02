@@ -210,7 +210,12 @@ struct CrewDayPageView: View {
         }
         if isWaitingForHomes(day), day.takesHomes { noHomes(day).crewDaySection(.leading, 20) }
         if let time = model.route?.timeLeft {
-            CrewDayRouteTime(time: time, dateText: day.routes.count > 1 ? model.route?.dateText : nil, takesHomes: day.takesHomes)
+            CrewDayRouteTime(
+                time: time,
+                dateText: day.routes.count > 1 ? model.route?.dateText : nil,
+                takesHomes: day.takesHomes,
+                showsCards: day.canEdit
+            )
                 .crewDaySection(.trailing, 20)
         }
         if let money = day.money, !isOff(day) || money.hasMoved { CrewDayMoneyCard(money: money, isOn: day.offer.confirmed || isOff(day)) {

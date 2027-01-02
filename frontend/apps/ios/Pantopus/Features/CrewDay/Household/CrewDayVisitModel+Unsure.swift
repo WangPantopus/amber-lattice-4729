@@ -84,6 +84,8 @@ extension CrewDayVisitModel {
             throw CrewDayNotStarted.another
         }
         noted = mark
+        // Its note took the older one's place on the device, so the page speaks of this tap alone.
+        if let older, pending?.id == older { (pending, pendingWords) = (nil, nil) }
         return endpoint.leaves(with: mark, of: id)
     }
 

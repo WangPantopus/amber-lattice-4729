@@ -261,8 +261,8 @@ extension CrewDayHomeView {
             CrewDayWords(text: [home.details, home.visitText].compactMap { $0 }.joined(separator: ", "), isQuiet: true)
             if let moved = home.movedText, moved != home.state.label { CrewDayWords(text: moved) }
             // A stopped home's card says it all, and what to do first.
-            let isPlain = hidesMoney || home.seesMoney == false
-            if home.stop == nil, let line = home.state.line, !(isPlain && line.saysMoneyOrCard) { CrewDayWords(text: line) }
+            let line = hidesMoney || home.seesMoney == false ? home.state.line?.forWorker : home.state.line
+            if home.stop == nil, let line { CrewDayWords(text: line) }
             CrewDayDue(home: home)
             if let short = home.timeText { CrewDayQuietLine(icon: .alertCircle, text: short) }
             if home.address == nil, let opens = home.opensText {
