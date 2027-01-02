@@ -73,8 +73,10 @@ data class DeliverySettingsResponse(
 data class DeliveryExampleRowsDto(
     @Json(name = "items_text") val itemsText: String,
     @Json(name = "offer_text") val offerText: String? = null,
-    @Json(name = "delivery_text") val deliveryText: String,
+    /** One of the two: what is charged to bring it, or to ship it. */
+    @Json(name = "delivery_text") val deliveryText: String? = null,
     @Json(name = "customer_pays_text") val customerPaysText: String,
+    @Json(name = "shipping_text") val shippingText: String? = null,
 )
 
 /** What the shop keeps of it: only for somebody who may see that. */
@@ -84,8 +86,10 @@ data class DeliveryExampleKeepsDto(
     @Json(name = "pantopus_text") val pantopusText: String,
     @Json(name = "card_text") val cardText: String,
     @Json(name = "you_keep_text") val youKeepText: String,
-    @Json(name = "delivery_note") val deliveryNote: String,
+    /** One of the two, as in the rows. */
+    @Json(name = "delivery_note") val deliveryNote: String? = null,
     @Json(name = "brought_note") val broughtNote: String? = null,
+    @Json(name = "shipping_note") val shippingNote: String? = null,
 )
 
 /** One example order. Every amount is the server's, in words. */

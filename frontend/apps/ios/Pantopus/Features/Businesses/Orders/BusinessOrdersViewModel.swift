@@ -333,7 +333,7 @@ extension BusinessOrdersViewModel {
     func move(_ order: BusinessOrderDTO, to status: BusinessOrderStatusBody.Status) async {
         let done = switch status {
         case .preparing: "\(order.orderNumber) started."
-        case .ready where order.delivery != nil: "\(order.orderNumber) is packed."
+        case .ready where !order.core.isPickup: "\(order.orderNumber) is packed."
         case .ready: "\(order.orderNumber) is ready. \(order.customer.firstName) was told."
         case .completed: "\(order.orderNumber) picked up."
         case .noShow: "\(order.orderNumber) marked as not picked up."

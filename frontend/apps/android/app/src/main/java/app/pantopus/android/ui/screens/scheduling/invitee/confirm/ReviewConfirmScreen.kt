@@ -100,6 +100,12 @@ fun ReviewConfirmBody(
             PriceLater(et)
         }
 
+        // The paid refund line covers cancellation. Moving an appointment has its own deadline.
+        val showsRefund = paidEnabled && !state.usingCredit && !et.refundText.isNullOrBlank()
+        et.changePolicy(showsRefund)?.let {
+            Text(text = it, style = PantopusTextStyle.caption, color = PantopusColors.appTextSecondary)
+        }
+
         PaidGate(enabled = paidEnabled) {
             Column(modifier = Modifier.padding(top = Spacing.s1)) {
                 ConfirmOverline("Payment")
@@ -107,6 +113,27 @@ fun ReviewConfirmBody(
                 TrustRow()
             }
         }
+    }
+}
+
+private fun PublicEventTypeView.changePolicy(showsRefund: Boolean): String? {
+    val cancel =
+        when {
+            showsRefund || allowInviteeCancel == null -> null
+            allowInviteeCancel == false -> "You can’t cancel this booking yourself."
+            else -> "You can cancel before the appointment starts."
+        }
+    return listOfNotNull(cancel, reschedulePolicy()).joinToString(" ").takeIf { it.isNotEmpty() }
+}
+
+private fun PublicEventTypeView.reschedulePolicy(): String? {
+    val minutes = rescheduleCutoffMin
+    return when {
+        allowInviteeReschedule == null -> null
+        allowInviteeReschedule == false -> "You can’t reschedule this booking yourself."
+        minutes == null || minutes < 0 -> "Check your confirmation for the rescheduling deadline."
+        minutes == 0 -> "You can reschedule until the appointment starts."
+        else -> "Reschedule at least ${ConfirmUtils.durationLabel(minutes)} before your appointment."
     }
 }
 

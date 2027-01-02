@@ -176,7 +176,7 @@ router.post('/', async (req, res) => {
         break;
 
       case 'payment_intent.requires_action':
-        await handlePaymentIntentRequiresAction(event.data.object, req);
+        await handlePaymentIntentRequiresAction(event.data.object, req, event.created);
         break;
 
       case 'payment_intent.amount_capturable_updated':
@@ -1002,7 +1002,7 @@ async function handlePaymentIntentCanceled(paymentIntent, req) {
   await require('../services/marketplace/listingOfferService').onPaymentEvent(payment);
 }
 
-async function handlePaymentIntentRequiresAction(paymentIntent, req) {
+async function handlePaymentIntentRequiresAction(paymentIntent, req, askedAt) {
   logger.info('Payment intent requires action', {
     paymentIntentId: paymentIntent.id,
   });
@@ -1039,6 +1039,10 @@ async function handlePaymentIntentRequiresAction(paymentIntent, req) {
     });
   } else {
     // On-session: leave payment in authorize_pending — frontend handles the 3DS challenge
+    // The time to pay for an accepted offer is counted from the bank's question.
+    if (payment.payment_type === 'gig_payment' && payment.metadata?.acceptance_attempt_id && askedAt) {
+      await require('../services/gigPaymentAcceptance').questionShown(payment.id, askedAt * 1000);
+    }
     logger.info('PI requires_action: on-session flow, staying in authorize_pending', {
       paymentId: payment.id,
       currentStatus: payment.payment_status,
@@ -1433,6 +1437,11 @@ async function handleDispute(dispute, seconds) {
   else await afterOpenDispute(row);
   // With all its disputes: of two, one can be lost and the other won since.
   if (['won', 'lost'].includes(row.dispute_status) && (disputeDesk.wonLate(note) || note.late_win)) await tellLateWin(seen.row);
+  // An open refund of which the bank took a part now waits for a person (settle_payment_dispute). Also while another dispute is open.
+  if (decided.some((one) => one.status === 'lost')) {
+    const part = await require('../services/paymentRefundService').partOpen(payment.id);
+    if (part) await disputeDesk.notePart(payment.id, part.id);
+  }
 
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
@@ -1505,6 +1514,7 @@ async function afterWonDispute(payment, decided, lateWin) {
   if (lateWin) {
     await refunds.reopenInvoiceAfterLateWin(payment);
     if (payment.metadata?.crew_day_booking_id) await reopenVisit(payment);
+    await recountTaskCustomer(payment);
   }
   await repriceWhatIsLeft(payment);
 
@@ -1549,6 +1559,12 @@ async function repriceWhatIsLeft(payment) {
   });
 }
 
+/** What a task's customer paid the business in all is counted again, as after a refund (businessMoney/refunds.onRefundRecorded). Never throws. */
+async function recountTaskCustomer(payment) {
+  if (!payment.gig_id || !payment.payer_id) return;
+  await require('../services/businessCustomers').recountBusinessCustomer(payment.metadata?.business_user_id || payment.payee_id, payment.payer_id);
+}
+
 /** The bank took the money: it counts as refunded, in full or in part, and the payee's share of it came out of their wallet with that. */
 async function afterLostDispute(payment, decided) {
   // What the wallet couldn't cover is owed: what is there now pays toward it, the rest comes out of the payee's
@@ -1570,6 +1586,7 @@ async function afterLostDispute(payment, decided) {
 
   // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
   await require('../services/paymentRefundService').settleInvoiceAfterRefund(payment, { strict: true });
+  await recountTaskCustomer(payment);
   // A street day's home says so too, as after any refund.
   if (payment.metadata?.crew_day_booking_id) await require('../services/crewDay/money').onRefundRecorded(payment);
   // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never

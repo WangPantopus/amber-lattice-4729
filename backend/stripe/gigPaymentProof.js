@@ -3,6 +3,8 @@
 function conflict(message = 'Payment does not match this gig') {
   return Object.assign(new Error(message), { statusCode: 409, code: 'payment_proof_required' });
 }
+// What Stripe says of an intent that nobody paid: nothing is held and nothing is on its way.
+const NEVER_PAID = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled']);
 function providerId(value) { return typeof value === 'object' ? value?.id : value; }
 // Who a payment's intent names as its payer: the account, or a guest (services/guestCheckout.js) by their reference, which
 // the intent keeps naming after the purchase is saved to an account.
@@ -127,11 +129,14 @@ function publicGigFee(p) {
   return { kind: fee.kind, fee_cents: feeCents, released_cents: fee.released_cents, worker_share_cents: feeWorkerShare(p, feeCents) };
 }
 // The amounts a payment history row shows: a charged poster-fault fee moved only
-// the fee (payer) and later its worker share (payee), never the authorized amount.
-function paymentRowAmounts(p) {
+// the fee (payer) and later its worker share (payee), never the authorized amount. Once
+// a part went back, or what a bank had taken came back, the payee's row shows what they keep (`keeps`: walletSettlementService.payeeKeeps). Whoever needs only the payer's sum leaves `keeps` out.
+function paymentRowAmounts(p, keeps) {
   const fee = publicGigFee(p);
+  const part = (p?.refunded_amount > 0 || p?.metadata?.repriced_refunded_amount > 0) && p.amount_to_payee > 0 && p.refunded_amount < (fee?.fee_cents ?? p.amount_total) && p.payment_status !== 'refunded_full';
+  if (keeps && part) return { payerCents: fee?.fee_cents ?? p.amount_total, payeeCents: Math.max(0, keeps(p)) };
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
-module.exports = { statusForPayee, publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
+module.exports = { NEVER_PAID, statusForPayee, publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
   capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts, isItemSale };
