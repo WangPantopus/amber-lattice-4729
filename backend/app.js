@@ -585,6 +585,7 @@ app.use('/api/businesses', require('./routes/mailCampaigns')); // Mail campaign 
 app.use('/api/businesses', require('./routes/mailCampaignMoney')); // Wave E: fund, pause, resume, end and metrics of a mail campaign (switch business_mail_campaigns)
 app.use('/api/businesses', require('./routes/businessMoney')); // Invoices, pay-links, refunds, statement, customers (Wave A)
 app.use('/api/businesses', require('./routes/quotes').businessRouter); // Quotes in chat, the business's side (Wave C)
+app.use('/api/businesses', require('./routes/localRequests')); // Public tasks shown to a business to quote (switch business_task_leads; param: /:businessId/local-requests)
 app.use('/api/businesses', require('./routes/businessItemSearch')); // Wave D: what nearby businesses sell (static: /items/search)
 app.use('/api/businesses', require('./routes/businessPosSync').businessRouter); // Wave D: Square, Shopify and Stripe Products sync (param: /:businessId/pos/*)
 app.use('/api/quotes', require('./routes/quotes').router); // Quotes in chat: read, accept, decline (Wave C)

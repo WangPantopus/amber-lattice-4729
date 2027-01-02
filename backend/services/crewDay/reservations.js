@@ -568,7 +568,9 @@ async function lastText(reservation) {
 async function mineView(mine, { facts }) {
   const base = { id: mine.id, mode: mine.mode, status: mine.status, tone: 'info', home_id: mine.home_id, last_text: null, card: null, alternatives: [], assigned_offer_id: null, answer_by: null, answer_by_text: null, ends_text: null, booking_id: null, ended_reason: null, can: { change: false, leave: false, renew: false }, leave_text: null };
   if (mine.status === 'ended') {
-    const [title, text] = ENDED[mine.ended_reason] || ENDED.no_crew;
+    const [title, said] = ENDED[mine.ended_reason] || ENDED.no_crew;
+    // It had a visit, and what became of its money stands there: nothing else is said here.
+    const text = require('./again').truly(await visitOf(mine), said);
     return { ...base, ...(mine.ended_reason === 'card' ? { tone: 'warn' } : {}), title, text, ended_reason: mine.ended_reason };
   }
   const [stand, last, visit] = await Promise.all([standOf(mine.options, [mine]), lastText(mine), mine.status === 'visit' ? visitOf(mine) : null]);
@@ -596,7 +598,7 @@ async function mineView(mine, { facts }) {
     const booked = visit || assigned || { price_cents: 0 };
     const { unsure } = require('./steps');
     const sure = !on || Boolean(on.confirmed_at);
-    const tone = visit?.hold_state === 'failed' ? 'warn' : visit && sure && !visit.proposal?.letting_go?.lost ? 'good' : 'info';
+    const tone = visit && rules.waitsForBank(visit) ? 'info' : visit?.hold_state === 'failed' ? 'warn' : visit && sure && !visit.proposal?.letting_go?.lost ? 'good' : 'info';
     return { ...whole, tone, last_text: null, title: !visit ? 'Your visit is booked' : `${visitCrew} ${sure ? 'comes on' : 'said yes to'} ${rules.formatDay(visit.service_date, { long: true })}`,
       text: `${sure ? '' : `${unsure(on)} `}${on ? cards.heldLine(on, { ...mine, ...visit, price_cents: booked.price_cents }) : `We hold ${rules.formatMoney(booked.price_cents)} on ${label} before the visit. You don't have to do anything.`}`, booking_id: visit?.id || null };
   }
@@ -694,7 +696,7 @@ async function clearHalf(reservation, only = (query) => query) {
 async function cardFailed(reservation, from, { tell = true } = {}) {
   if (!await finish(reservation, 'card', from) || !tell) return;
   const request = reservation.request_id && await store.getDay(reservation.request_id, { kind: 'request' });
-  if (request) await notices().reservationEnded(request, reservation, ...ENDED.card).catch(() => {});
+  if (request) await notices().reservationEnded(request, reservation, ENDED.card[0], require('./again').truly(await visitOf(reservation).catch(() => null), ENDED.card[1])).catch(() => {});
 }
 /** Its other alternatives whose day is open already and has a place: the first that works, each tried once. True when it is settled, or left to the clock. */
 async function elsewhere(reservation, stand, tried) {

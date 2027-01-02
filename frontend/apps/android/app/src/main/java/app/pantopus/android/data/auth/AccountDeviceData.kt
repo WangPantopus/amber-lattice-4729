@@ -29,7 +29,9 @@ import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
 import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.compose.pulse.PulseUnsentPostStore
+import app.pantopus.android.ui.screens.crewday.crew.removeStatementFiles
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseSuggestViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
@@ -101,6 +103,7 @@ class AccountDeviceData
             broadcastSeeds.clear()
             BroadcastDraftStore.clearAll()
             CardAnswerStore.clearAll()
+            BusinessPaymentWanted.clear()
             PulseUnsentPostStore.clear()
             gigDrafts.drafts.value.forEach { gigDrafts.remove(it.id) }
             withContext(Dispatchers.IO) {
@@ -145,6 +148,9 @@ class AccountDeviceData
                 // And the mail enclosures it opened.
                 runCatching { MailEnclosureFiles.remove(context.cacheDir) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the opened mail enclosures") }
+                // And the money of its crew days, shared as a file.
+                runCatching { removeStatementFiles(context.cacheDir) }
+                    .onFailure { Timber.w(it, "Sign-out could not remove the crew days' statements") }
                 // And its exported Home documents, emergency card and residency letters.
                 runCatching { HomeDocumentTemporaryFiles.clearPreviousLaunch(context.cacheDir) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the exported documents") }

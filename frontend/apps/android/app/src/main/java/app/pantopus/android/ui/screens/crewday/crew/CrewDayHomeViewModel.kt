@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
+import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -28,7 +29,6 @@ import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
-import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,8 +58,46 @@ class CrewDayHomeViewModel
         private val reports: CrewDayReports,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayHomeDto>() {
+        internal val calendarReview = CrewCalendarReview(::mayStep)
+
         val id: String = kept.get<String>(HOME_ID_KEY).orEmpty()
         val businessId: String = kept.get<String>(CrewDaysTabViewModel.BUSINESS_ID_KEY).orEmpty()
+
+        private val _found = MutableStateFlow<CrewDayScopeDto?>(null)
+
+        /** What the last check of the home's answers gave; null before one, and once an answer is changed. */
+        val found: StateFlow<CrewDayScopeDto?> = _found.asStateFlow()
+
+        /** The check whose answer is still wanted. */
+        private var checking: Any? = null
+
+        /** Also gives up a check that is under way: its answer belongs to answers that aren't shown any more. */
+        fun clearFound() {
+            _found.value = null
+            if (checking == null) return
+            checking = null
+            working(null)
+        }
+
+        /** Asks what the answers give. Nothing is written, so nothing is read again. */
+        fun checkScope(answers: Map<String, Any?>) {
+            if (!stillReading() || busy.value != null) return
+            val check = Any()
+            checking = check
+            working(SCOPE)
+            say(null)
+            viewModelScope.launch {
+                val result = repository.checkScope(id, answers)
+                if (result is NetworkResult.Failure) heardNo(result.error)
+                if (!stillReading() || checking !== check) return@launch
+                checking = null
+                working(null)
+                when (result) {
+                    is NetworkResult.Success -> _found.value = result.data
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
+        }
 
         private val _writing = MutableStateFlow(CrewDayWritingState())
         val writing: StateFlow<CrewDayWritingState> = _writing.asStateFlow()
@@ -74,11 +112,23 @@ class CrewDayHomeViewModel
             }
         }
 
+        private val _mixed = MutableStateFlow(false)
+
+        /** The day's kinds of home take different times, so a price of the crew's own may say its minutes. */
+        val mixed: StateFlow<Boolean> = _mixed.asStateFlow()
+
         private val reader = reports.beforeReading()
 
         override fun mayStep(): Boolean = stillReading()
 
         fun mayOpenReport(): Boolean = stillReading()
+
+        init {
+            // An open question can name a teammate, and the page isn't read while it waits: a loss found elsewhere closes both.
+            viewModelScope.launch {
+                reports.routeAccess.changes.collect { if (calendarReview.question.value != null) stillReading() }
+            }
+        }
 
         private fun canUpload(): Boolean = state.value.loaded != null && stillReading()
 
@@ -92,10 +142,13 @@ class CrewDayHomeViewModel
         private fun closeHome(error: NetworkError) {
             if (!closeIfDenied(error)) return
             photoReader = null
+            clearFound()
+            _mixed.value = false
             cancelPhotoCheck()
             replacements.clear()
             _writing.value = CrewDayWritingState()
             _outOfReach.value = false
+            calendarReview.leave()
         }
 
         override suspend fun read(): NetworkResult<CrewDayHomeDto> {
@@ -111,6 +164,31 @@ class CrewDayHomeViewModel
             if (result is NetworkResult.Success && !stillReading()) return NetworkResult.Failure(NetworkError.Forbidden)
             photoReader = if (result is NetworkResult.Success && asked == reports.beforeReading()) asked else null
             return result
+        }
+
+        /** Asked when the price is about to be written: only that form needs the whole day. */
+        fun lookForLengths() {
+            if (!stillReading()) return
+            val day = state.value.loaded?.takeIf { it.has("quote") }?.day?.id ?: return
+            viewModelScope.launch {
+                val asked = reports.beforeReading()
+                val read = repository.day(day)
+                if (!stillReading()) return@launch
+                if (read is NetworkResult.Failure) {
+                    // Any other no is about the minutes alone: the price can be sent without them.
+                    if (!read.error.takesAway) return@launch
+                    closeHome(read.error)
+                    return@launch reports.dayRefused(day, businessId, read.error, asked)
+                }
+                if (read !is NetworkResult.Success || read.data.id != day) return@launch
+                if (!read.data.canEdit && !read.data.onRoute) {
+                    closeHome(NetworkError.Forbidden)
+                    reports.dayRefused(day, businessId, NetworkError.Forbidden, asked)
+                    return@launch
+                }
+                reports.rememberDays(businessId, read.data.reportDays(), asked)
+                if (stillReading()) _mixed.value = read.data.priceOptions.orEmpty().any { it.minutes != null }
+            }
         }
 
         private fun accepts(home: CrewDayHomeDto): Boolean {
@@ -166,7 +244,8 @@ class CrewDayHomeViewModel
         fun quote(
             totalCents: Int,
             scope: String,
-        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim()) }
+            minutes: Int?,
+        ) = step("quote", "Private quote sent.") { repository.quoteHome(id, totalCents, scope.trim(), minutes) }
 
         fun decline(note: String) = step("decline") { repository.declineHome(id, note.trim()) }
 
@@ -187,10 +266,13 @@ class CrewDayHomeViewModel
             what: String,
             cents: Int,
             minutes: Int,
+            /** False for what a check of the home found: a colleague's photos show something else. */
+            withNote: Boolean,
         ) = step("extra", "Sent. The original agreement stands until they approve.") {
             val sent = extraPhotos.paths
             // What a colleague photographed goes with it, unless there are newer ones.
-            val photos = sent.ifEmpty { state.value.loaded?.extraNote?.photos.orEmpty().map { it.path } }
+            val noted = state.value.loaded?.extraNote?.takeIf { withNote }?.photos.orEmpty()
+            val photos = sent.ifEmpty { noted.map { it.path } }
             repository.proposeExtra(id, CrewDayExtraBody(what.trim(), cents, minutes, photos.ifEmpty { null })).also(::cleared)
         }
 
@@ -301,7 +383,7 @@ class CrewDayHomeViewModel
                     }
                 val answer = repository.takePhotoOut(id, review.path, listOfNotNull(instead), guard)
                 // A denied home closes even after dismissal. A missing photo alone says nothing about home access.
-                if (answer is NetworkResult.Failure && answer.error.deniesHome()) {
+                if (answer is NetworkResult.Failure && answer.error.takesAway) {
                     closeHome(answer.error)
                     keptAhead(answer, review.report.reader)
                     return@launch
@@ -372,7 +454,10 @@ class CrewDayHomeViewModel
 
         fun withdrawExtra() = step("withdraw_extra") { repository.withdrawExtra(id) }
 
-        fun offerTime(dates: CrewDayDatesBody) = step("new_time", "Sent. They pick one or cancel free.") { repository.offerTime(id, dates) }
+        fun offerTime(dates: CrewDayDatesBody) =
+            step("new_time", "Sent. They pick one or cancel free.") {
+                calendarReview.submit { repository.offerTime(id, dates.copy(calendarChecked = it)) }
+            }
 
         /** One more photo, with what it should show, or the address: the home decides, and a price can go out without it. */
         fun askHome(
@@ -391,7 +476,8 @@ class CrewDayHomeViewModel
             note: String,
         ) = step(AGREE_DATE) {
             val words = note.trim().ifEmpty { null }
-            repository.answerAskedDate(id, CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words))
+            val body = CrewDayAskedDateAnswerBody(ask.id, day.date, day.windowStart, day.windowEnd, note = words)
+            calendarReview.submit { repository.answerAskedDate(id, body.copy(calendarChecked = it)) }
         }
 
         fun refuseDate(
@@ -471,6 +557,7 @@ class CrewDayHomeViewModel
 
             /** Opened on a step: [DONE] from a notice, which goes on to the report. */
             const val STEP_KEY = "step"
+            const val SCOPE = "scope"
             const val DONE = "done"
             const val MESSAGE = "message"
             const val TOLD = "They know when to expect you."
@@ -520,9 +607,6 @@ internal class CrewDayPhotoReview(
 
     fun replacement(): String? = tray.paths.singleOrNull()?.takeIf { needsPhoto && it.validPhotoPath() && it !in report.rules.paths }
 }
-
-private fun NetworkError.deniesHome() =
-    CrewDayUiState.Error(this).closed && !(code == NetworkError.NotFound.code && crewDayCode == "PHOTO_NOT_IN_REPORT")
 
 private fun String.validPhotoPath() = isNotBlank() && this == trim()
 

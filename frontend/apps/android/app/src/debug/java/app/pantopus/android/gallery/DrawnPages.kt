@@ -838,7 +838,6 @@ private fun BusinessPage(path: GalleryPath) {
                     TakingCareLine("Pantopus is taking care of 2 things", { path.go("care") })
                 }
                 BusinessHomeTop(
-                    waiting = emptyList(),
                     quick =
                         listOf(
                             BusinessQuickAction(PantopusIcon.CreditCard, "Take payment", "Counter QR or pay link", "gallery.pay") {},

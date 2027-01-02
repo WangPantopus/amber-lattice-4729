@@ -40,6 +40,7 @@ import LogisticsModule, { type LogisticsData } from '@/components/gig-v2-create/
 import ProServicesModule, { isProCategory, type ProServicesData } from '@/components/gig-v2-create/ProServicesModule';
 import RemoteModule, { type RemoteData } from '@/components/gig-v2-create/RemoteModule';
 import UrgentModule, { type UrgentData } from '@/components/gig-v2-create/UrgentModule';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 
 // ─── Constants ───────────────────────────────────────────────────────
 
@@ -763,6 +764,8 @@ function QuickComposerContent() {
                   {postError}
                 </div>
               )}
+
+              {!scope && <BusinessesMayAnswer />}
 
               {/* CTAs */}
               {scope ? (

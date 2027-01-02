@@ -285,7 +285,7 @@ const STAYS = {
   crew: 'Visits can\'t move to another day while Pantopus reviews something. This one stays as it is. You can answer later, or say no.',
   household: 'Visits can\'t move to another day right now. Yours stays as it is, and nothing changed.',
   // Its visit is off already, for rain or because the crew couldn't come.
-  picking: 'We can\'t confirm a new date right now. Nothing is held or charged. Try again before your time to answer is over, or cancel free.',
+  picking: 'We can\'t confirm a new date right now, and no card was asked. Try again before your time to answer is over, or cancel free.',
 };
 /** While a dispute or a loss waits for its review, a visit isn't moved to a new date either: it stays as it is. */
 async function mustNotBeStopped(who) {
