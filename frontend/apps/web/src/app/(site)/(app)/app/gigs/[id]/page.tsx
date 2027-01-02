@@ -960,7 +960,7 @@ function GigDetails({ gigId }: { gigId: string }) {
             {/* Launch cut #4 (Open Gigs): offers, bids and instant-accept are hidden; the lifecycle above stays. */}
             {newPriceHere && <ErrorBoundary>
               <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
-                currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
+                keepsPrice={Boolean(gig?.private_visit)} currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
             </ErrorBoundary>}
             {scope && isMyGig && gig?.price_style !== 'need_now' && <ErrorBoundary>
               <PosterCard onAsked={setAskedBid} gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />

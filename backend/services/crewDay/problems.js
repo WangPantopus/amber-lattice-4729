@@ -242,7 +242,7 @@ async function act(bookingId, operatorId, body) {
       if (giveBack().pending(after)) throw new CrewDayError(409, 'REFUND_PENDING', `You already decided this at ${rules.formatTime(at, day.timezone)}. ${giveBack().text(after, 'operator')}`);
       return saidAlready(after, day, { amount_cents: to - from, at, refund_id: true });
     }
-    throw new CrewDayError(409, 'REFUND_PENDING', `A refund is still on its way. ${giveBack().text(booking, 'operator')}`);
+    throw new CrewDayError(409, 'REFUND_PENDING', `${giveBack().looked(booking) ? '' : 'A refund is still on its way. '}${giveBack().text(booking, 'operator')}`);
   }
   if (body.action === 'release' || body.action === 'resolve') {
     if (!note) throw invalid('Write a note for the household and the crew.', 'note');

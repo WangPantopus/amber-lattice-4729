@@ -8,7 +8,8 @@
  * gives a part twice. Each payment has one request for each decision, whatever the try, so an answer that was lost is found
  * again. Until all of it is back the case stays open, both sides read how much is still on its way, and the clock goes on.
  *
- * refund: { id, by: offer | support, from_cents, to_cents, resolution, offer_id?, note?, operator_id?, at, tries, done_at }
+ * refund: { id, by: offer | support, from_cents, to_cents, resolution, offer_id?, note?, operator_id?, at, tries, looked_at, done_at }
+ * `looked_at`: nothing more is sent by itself since then, and somebody at Pantopus looks at it (paymentRefundService.waitsForPerson).
  */
 
 const logger = require('../../utils/logger');
@@ -31,6 +32,8 @@ const caseOf = (booking) => booking.proposal?.case || {};
 const refundOf = (booking) => caseOf(booking).refund || null;
 /** Decided, and not all of it back yet. */
 const pending = (booking) => Boolean(refundOf(booking)) && !refundOf(booking).done_at;
+/** Nothing more of it is sent by itself: somebody at Pantopus looks at it. */
+const looked = (booking) => pending(booking) && Boolean(refundOf(booking).looked_at);
 const backSoFar = (payments) => payments.reduce((sum, payment) => sum + (payment.refunded_amount || 0), 0);
 
 /**
@@ -116,6 +119,10 @@ async function goOn(bookingId, { pressed = false } = {}) {
       // Nothing of this one went back. What is left is worked out anew, from what is back by now.
       again = err.code === 'REFUNDED_SINCE';
       logger.warn('crewDay.refund_goes_on', { bookingId, refundId: id, error: err.message });
+      const waits = err.code === 'refund_reconciliation_required';
+      if (waits !== Boolean(refundOf(booking).looked_at) && (waits || err.code === 'refund_refused')) {
+        await money.patch(bookingId, { proposal: { ...booking.proposal, case: { ...caseOf(booking), refund: { ...refundOf(booking), looked_at: waits ? nowIso() : null } } } }, (q) => q.eq('updated_at', booking.updated_at)); // eslint-disable-line no-await-in-loop
+      }
     }
   }
   for (let attempt = 0; all && attempt < 5; attempt += 1) {
@@ -147,7 +154,8 @@ async function run() {
     if (!pending(now)) continue;
     const tries = (refundOf(now).tries || 0) + 1;
     const counted = await money.patch(id, { proposal: { ...now.proposal, case: { ...caseOf(now), refund: { ...refundOf(now), tries } } } }, (q) => q.eq('updated_at', now.updated_at));
-    if (counted && tries === ALERT_AFTER) await notices.refundStuck(await store.getDay(now.crew_day_id), now, text(now, 'operator')).catch(() => {});
+    // The admins have an email of its own about one that somebody has to look at.
+    if (counted && tries === ALERT_AFTER && !refundOf(now).looked_at) await notices.refundStuck(await store.getDay(now.crew_day_id), now, text(now, 'operator')).catch(() => {});
     /* eslint-enable no-await-in-loop */
   }
   return result;
@@ -161,7 +169,8 @@ function text(booking, side) {
   const rest = to - from - back;
   const whose = `${side === 'household' ? 'your' : 'the household\'s'} ${rules.backTo(booking)}`;
   if (rest <= 0) return `${rules.formatReceipt(back)} went back to ${whose}.`;
+  if (looked(booking)) return back ? `${rules.formatReceipt(back)} went back to ${whose}. The other ${rules.formatReceipt(rest)} hasn't gone back yet. Pantopus is looking at it.` : `${rules.formatReceipt(rest)} hasn't gone back to ${whose} yet. Pantopus is looking at it.`;
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { notArrived, decided, pending, begun, refundOf, goOn, run, text };
+module.exports = { notArrived, decided, pending, looked, begun, refundOf, goOn, run, text };

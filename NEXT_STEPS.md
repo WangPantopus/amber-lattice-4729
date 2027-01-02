@@ -1332,7 +1332,7 @@ Today's apps and production's server draw none of it, and with the switches off 
 
 These are yours:
 
-- [ ] **Set `DISPATCH_ACCESS_ENCRYPTION_KEY`** on staging, then production: a different value for each, made with `openssl rand -hex 32` ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Set it before the switch goes on and never change it while jobs are open: a note sealed under an old value no longer opens.
+- [ ] **Set `DISPATCH_ACCESS_ENCRYPTION_KEY`** on staging, then production: a different value for each, made with `openssl rand -hex 32` ([release checklist](docs/release/prod-config-checklist.md), Appendix A). Set it before the switch goes on. To change it later, keep the old value as `DISPATCH_ACCESS_ENCRYPTION_KEY_PREV` until `scripts/reseal-addresses.js` says that it may go (the release checklist has the steps).
 - [ ] **Walk it on staging** with your own test accounts first (ask for them to be added to the switches there).
 - [ ] **Counsel reviews two things before the paid parts go on:** the terms for paid help by independent people (2B), and person-to-person rentals and sales, including whether Pantopus must collect sales tax as a facilitator (2C).
 - [ ] **New store builds** carry the iPhone and Android screens. Older apps keep working and show none of it.

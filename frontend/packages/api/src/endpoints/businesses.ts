@@ -15,6 +15,7 @@ import type {
   CreateBusinessLocationRequest,
   BusinessLocationEnhanced,
   BusinessMailingAddress,
+  ServiceWay,
 } from '@pantopus/types';
 
 // ---- Types ----
@@ -890,6 +891,8 @@ export interface PublicCatalogItem extends CatalogItem {
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+  /** Only where the business chose more than booking: these are shown in place of Book and Ask for a quote. */
+  ways?: ServiceWay[];
   category_name?: string | null;
   /** Three or fewer are left. */
   low_stock?: boolean;
@@ -1958,6 +1961,17 @@ export async function getOwnerLetter(businessId: string): Promise<OwnerLetterSet
 
 export async function setOwnerLetter(businessId: string, choice: OwnerLetterChoice): Promise<OwnerLetterSetting> {
   return patch<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`, { owner_letter: choice });
+}
+
+/** The business's own pause of what Pantopus does for it, for its whole team (profile.edit). Every sentence is the server's. */
+export interface AssistantPause { paused: { since: string; line: string } | null; line: string; question: { title: string; text: string } }
+
+export async function getAssistantPause(businessId: string): Promise<AssistantPause> {
+  return get<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`);
+}
+
+export async function setAssistantPause(businessId: string, paused: boolean): Promise<AssistantPause> {
+  return patch<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`, { paused });
 }
 
 /** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */

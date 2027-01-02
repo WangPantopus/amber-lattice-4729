@@ -273,13 +273,32 @@ public struct DispatchAccessBody: Encodable, Sendable, Hashable {
     }
 }
 
+/// Why somebody calls off their own request, in the words tasks use. Only they read it again.
+public enum DispatchCancelReason: String, Sendable, CaseIterable {
+    case changedPlans = "changed_plans"
+    case foundSomeoneElse = "found_someone_else"
+    case tooExpensive = "too_expensive"
+    case other
+
+    public var label: String {
+        switch self {
+        case .changedPlans: "Changed plans"
+        case .foundSomeoneElse: "Found someone else"
+        case .tooExpensive: "Too expensive"
+        case .other: "Other reason"
+        }
+    }
+}
+
 /// Confirm, "Something's wrong" and cancel: a business acting passes its id in the body.
 public struct DispatchActBody: Encodable, Sendable, Hashable {
     public var note: String?
     public var businessId: String?
+    /// Cancel only: the requester's own reason, if they gave one (`DispatchCancelReason`).
+    public var reason: String?
 
     private enum CodingKeys: String, CodingKey {
-        case note
+        case note, reason
         case businessId = "business_id"
     }
 }
