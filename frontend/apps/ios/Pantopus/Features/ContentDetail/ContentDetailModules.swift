@@ -329,8 +329,7 @@ public struct ContentDetailSimilarItem: Sendable, Hashable, Identifiable {
     }
 }
 
-/// Bid list (gig detail, owner-only — empty array hides the section).
-/// `sub` carries the low/high range (open) or "closed" (awarded).
+/// Owner's bids. An empty list hides the section. The subtitle shows the range or “closed”.
 public struct ContentDetailBidsModule: Sendable, Hashable {
     public let title: String
     public let sub: String?
@@ -348,20 +347,19 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
     public let initials: String
     public let displayName: String
     public let avatarColor: String
-    /// Trust line under the name ("4.8 · 12 jobs"); nil shows none.
+    /// Formatted average only. Reviews and paid work are independent.
     public let ratingLine: String?
     public let amount: String
     public let verified: Bool
-    /// Optional tag pill ("fastest reply" / "has van" — V2; "Picked" is
-    /// derived from `won`).
+    /// A winning bid shows “Picked” in place of its tag. Other bids dim after the award.
     public let tag: String?
-    /// The picked bid in the awarded state — green row tint + Picked pill +
-    /// green amount.
     public let won: Bool
-    /// Losing bid in the awarded state — 55% opacity + struck-through amount.
     public let dimmed: Bool
-    /// The person whose profile the row opens; nil opens nothing.
+    /// The row opens this person's profile when available.
     public let userId: String?
+    /// Only the server's paid_task_count. A missing count cannot identify a new helper.
+    public let paidTaskCount: Int?
+    public let reviewCount: Int?
 
     public init(
         id: String,
@@ -374,7 +372,9 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         tag: String? = nil,
         won: Bool = false,
         dimmed: Bool = false,
-        userId: String? = nil
+        userId: String? = nil,
+        paidTaskCount: Int? = nil,
+        reviewCount: Int? = nil
     ) {
         self.id = id
         self.initials = initials
@@ -387,6 +387,8 @@ public struct ContentDetailBidRow: Sendable, Hashable, Identifiable {
         self.won = won
         self.dimmed = dimmed
         self.userId = userId
+        self.paidTaskCount = paidTaskCount
+        self.reviewCount = reviewCount
     }
 }
 

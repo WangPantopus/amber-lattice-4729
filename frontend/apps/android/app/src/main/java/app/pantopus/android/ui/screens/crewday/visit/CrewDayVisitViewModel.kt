@@ -16,7 +16,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
-import app.pantopus.android.data.api.models.crewday.CrewDayTermsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
@@ -69,6 +68,10 @@ sealed interface CrewDayCardResult {
         val message: String?,
     ) : CrewDayCardResult
 }
+
+/** A package from an older server may have a quote but no binding revision yet. */
+internal val CrewDayVisitDto.packagePrice: Boolean
+    get() = quote?.packageRevision != null || pack != null || day.priceOptions.any { it.pack != null }
 
 /**
  * One household's visit: the agreement as it stands, what happens next, and the private conversation. A card is saved with
@@ -446,12 +449,36 @@ class CrewDayVisitViewModel
                     addOnIds = now.request?.addOnIds.orEmpty(),
                     note = now.request?.note.orEmpty(),
                     shares = now.addressShared,
+                    answers = now.pack?.answers.orEmpty().associate { it.key to it.value },
                 ),
             )
+            // A visit's page doesn't carry the crew's questions; the invitation does.
+            if (now.pack == null && now.day.priceOptions.none { it.pack != null }) return
+            viewModelScope.launch {
+                (repository.invitation(now.day.code) as? NetworkResult.Success)?.data?.packages?.let(details::questions)
+            }
         }
 
         fun sendDetails() {
-            if (details.ready()) step(DETAILS) { repository.setDetails(id, details.body()) }
+            if (busy.value != null || !details.ready()) return
+            val body = details.body()
+            if (visit?.packagePrice != true) return step(DETAILS) { repository.setDetails(id, body) }
+            if (body.answers == null) return say("Reopen your details to load the package questions.")
+            forgetCard()
+            clearProblem()
+            working(DETAILS)
+            viewModelScope.launch {
+                val result = repository.setDetails(id, body)
+                working(null)
+                if (body != details.body()) return@launch
+                when (result) {
+                    is NetworkResult.Success -> {
+                        show(result.data)
+                        finish(DETAILS)
+                    }
+                    is NetworkResult.Failure -> refused(result.error)
+                }
+            }
         }
 
         private suspend fun addPricePhoto(jpeg: ByteArray): NetworkResult<String> {
@@ -903,18 +930,37 @@ class CrewDayVisitViewModel
 
         // ── The card ──
 
-        /** Opens Stripe's form for the quote on screen ([quote]) or for another card; one already saved is only sent again. */
+        /** Use exactly the household's review. Another card without a reservation has no quote. */
         fun useCard(
-            quote: CrewDayTermsDto?,
+            review: CrewDayVisitDto?,
             button: String,
             /** They ticked that they may arrange this work; null where it wasn't asked. */
             mayArrange: Boolean? = null,
         ) {
             if (busy.value != null) return
+            val quote = review?.quote
+            val revision = quote?.packageRevision
+            if (review?.packagePrice == true) {
+                val current = visit
+                val hold = review.walkUp?.takeIf { it.state == "price" }?.consentText ?: quote?.consentText
+                if (hold.isNullOrBlank()) return reviewPackage()
+                val changed = current?.quote != quote || current?.address != review.address || current?.pack != review.pack
+                if (revision.isNullOrBlank() || changed || current?.canReserve() != true) return reviewPackage()
+                if (kept.get<String>(PACKAGE_REVISION) != revision) forgetCard()
+            }
+            kept[PACKAGE_REVISION] = revision
             kept[MAY_ARRANGE] = mayArrange
             kept[QUOTE_NO] = quote?.no
             kept[TOTAL] = quote?.totalCents
             openForm(button)
+        }
+
+        private fun reviewPackage() {
+            forgetCard()
+            working(null)
+            say("Check the package and its price again before reserving.")
+            finish(CARD)
+            load()
         }
 
         private fun openForm(button: String) {
@@ -956,6 +1002,17 @@ class CrewDayVisitViewModel
             }
         }
 
+        private fun currentPrice(
+            quoteNo: Int,
+            revision: String?,
+        ): Boolean {
+            val current = visit
+            if (revision == null && current?.packagePrice != true) return true
+            val price = current?.quote ?: return false
+            val same = price.no == quoteNo && price.totalCents == kept.get<Int>(TOTAL)
+            return same && current.canReserve() && !revision.isNullOrBlank() && price.packageRevision == revision
+        }
+
         private suspend fun sendCard() {
             val setup = kept.get<String>(SETUP) ?: return working(null)
             goesOut()
@@ -972,9 +1029,20 @@ class CrewDayVisitViewModel
                 working(null)
                 return paying(CARD, CrewDayPayTap.Card) { repository.changeCard(id, CrewDayCardBody(setup, tryId = it)) }
             }
+            val revision = kept.get<String>(PACKAGE_REVISION)
+            if (quoteNo != null && !currentPrice(quoteNo, revision)) return reviewPackage()
             val result =
                 if (quoteNo != null) {
-                    repository.reserve(id, CrewDayCardBody(setup, quoteNo, kept[TOTAL], consent = true, mayArrange = kept[MAY_ARRANGE]))
+                    val body =
+                        CrewDayCardBody(
+                            setup,
+                            quoteNo,
+                            kept[TOTAL],
+                            consent = true,
+                            mayArrange = kept[MAY_ARRANGE],
+                            packageRevision = revision,
+                        )
+                    repository.reserve(id, body)
                 } else {
                     repository.changeCard(id, CrewDayCardBody(setup))
                 }
@@ -987,7 +1055,11 @@ class CrewDayVisitViewModel
                     askBank(result.data.approve)
                 }
                 is NetworkResult.Failure -> {
-                    // A card already saved is sent again only when no answer came, or for a new price; else the form opens again.
+                    if (revision != null && result.error.crewDayCode == QUOTE_CHANGED) {
+                        // Clear both ticks, even if the quote number and total stayed the same.
+                        forgetCard()
+                        finish(CARD)
+                    }
                     val answered = result.error.code != null
                     if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
@@ -1133,7 +1205,7 @@ class CrewDayVisitViewModel
 
         /** A sheet opened anew starts with a new card: one saved for an earlier try is not used without being shown. */
         fun forgetCard() {
-            listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE).forEach { kept.remove<Any>(it) }
+            listOf(SETUP, SAVED, QUOTE_NO, TOTAL, EXTRA, MAY_ARRANGE, PACKAGE_REVISION).forEach { kept.remove<Any>(it) }
         }
 
         companion object {
@@ -1161,6 +1233,7 @@ class CrewDayVisitViewModel
             private const val SETUP = "crewDay.card.setup"
             private const val SAVED = "crewDay.card.saved"
             private const val QUOTE_NO = "crewDay.card.quote"
+            private const val PACKAGE_REVISION = "crewDay.card.packageRevision"
             private const val TOTAL = "crewDay.card.total"
             private const val EXTRA = "crewDay.card.extra"
             private const val MAY_ARRANGE = "crewDay.card.mayArrange"

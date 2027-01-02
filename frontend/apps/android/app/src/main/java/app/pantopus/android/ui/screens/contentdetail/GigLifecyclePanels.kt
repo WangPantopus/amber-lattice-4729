@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -334,6 +335,19 @@ fun GigLifecycleSections(
                 Text("Refunds and hold releases")
             }
         }
+        // Keep this private draft within the same signed-in session as the receipt.
+        if (LaunchFeatures.openGigs && viewModel.isCompletedOwner()) {
+            val session by viewModel.visitDraftSession.collectAsStateWithLifecycle()
+            if (session != null) {
+                key(session) {
+                    app.pantopus.android.ui.screens.gigs.GigRepeatVisitPreview(
+                        gig = gig,
+                        taskId = viewModel.currentGigId(),
+                        viewer = viewModel.viewerUserId(),
+                    )
+                }
+            }
+        }
     }
 
     GigReviewSection(
@@ -555,7 +569,11 @@ private fun GigOwnerBidsPanel(
                 )
             }
         } else {
+            // The rows and their ranking arrive separately on refresh. Never recommend from a stale comparison.
+            val showRecommendation =
+                !refreshing && readError == null && bids.all { it.bidder?.verifiedPaidCount(it.bidderIsNew) != null }
             bids.forEach { bid ->
+                val ranking = rankings[bid.id]
                 GigOwnerBidRow(
                     bid = bid,
                     busy = actionInFlightBidId != null || bids.any { it.beingBooked == true },
@@ -563,7 +581,8 @@ private fun GigOwnerBidsPanel(
                     onCounter = { onCounter(bid) },
                     onReject = { onReject(bid) },
                     onWithdrawCounter = { onWithdrawCounter(bid) },
-                    ranking = rankings[bid.id],
+                    ranking = ranking,
+                    recommended = showRecommendation && ranking?.isRecommended == true,
                     word = word,
                 )
             }
@@ -597,6 +616,7 @@ private fun GigOwnerBidRow(
     onReject: () -> Unit,
     onWithdrawCounter: () -> Unit,
     ranking: GigOfferRanking? = null,
+    recommended: Boolean = false,
     word: String = "bid",
 ) {
     val identity = bid.bidderIdentity()
@@ -637,13 +657,11 @@ private fun GigOwnerBidRow(
                         )
                     }
                 }
-                if (largeText && ranking?.isRecommended == true) BestMatchPill(bid.id)
+                if (largeText && recommended) BestMatchPill(bid.id)
                 relativeAgeLabel(bid.createdAt)?.let { age ->
                     Text(text = age, fontSize = 11.sp, color = PantopusColors.appTextMuted)
                 }
-                // v2 scored offers carry a trust capsule — "4.9★ · 12 tasks"
-                // (`backend/routes/offersV2.js:47`); the `/bids` fallback has none.
-                ranking?.trustLine?.let { trust ->
+                bid.offerHistory(ranking)?.let { trust ->
                     Text(
                         text = trust,
                         fontSize = 11.sp,
@@ -652,7 +670,7 @@ private fun GigOwnerBidRow(
                     )
                 }
             }
-            if (!largeText && ranking?.isRecommended == true) BestMatchPill(bid.id)
+            if (!largeText && recommended) BestMatchPill(bid.id)
             Text(
                 text = formatBidAmount(amount),
                 fontSize = 16.sp,
