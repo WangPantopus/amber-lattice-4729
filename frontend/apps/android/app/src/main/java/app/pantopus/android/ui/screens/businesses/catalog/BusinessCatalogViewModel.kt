@@ -177,6 +177,7 @@ class BusinessCatalogViewModel
                         val canSetStock = state.access.setsStock
                         BusinessCatalogAccess(
                             canEditItems = canEditItems,
+                            canPriceShipping = canEditItems && state.access.allows(BusinessPermission.FINANCE_MANAGE),
                             canManage = canManage,
                             canSetStock = canSetStock,
                             notice = NO_CATALOG_ACCESS.takeUnless { canEditItems || canManage || canSetStock },
@@ -400,7 +401,7 @@ class BusinessCatalogViewModel
             }
             _countNow.value = null
             mutate(BusinessPermission.CATALOG_EDIT, "Item saved", onDone) {
-                repo.updateItem(businessId, itemId, draft.asRequest()).also {
+                val saved = repo.updateItem(businessId, itemId, draft.asRequest()).also {
                     _countNow.value = countNowOf(itemId, it)
                     // Somebody started counting it by size meanwhile: the list is read again, and the open form takes its sizes.
                     if (saysCountedBySize(it)) {
@@ -408,6 +409,12 @@ class BusinessCatalogViewModel
                         val row = (_state.value as? BusinessCatalogUiState.Loaded)?.content?.items?.firstOrNull { row -> row.id == itemId }
                         _countNow.value = row?.let { now -> CatalogCountNow(itemId, now.stockLeft, row = now) }
                     }
+                }
+                // Its charge for shipping is its own route, and only a change is sent.
+                if (saved !is NetworkResult.Success || !draft.bigItemChanged) {
+                    saved
+                } else {
+                    repo.setBigItem(businessId, itemId, draft.bigItemCents)
                 }
             }
         }

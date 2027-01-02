@@ -32,7 +32,7 @@ data class DeliverySlotDto(
     @Json(name = "order_by_text") val orderByText: String? = null,
 )
 
-/** One way to get this very bag (`pickup`, `local_delivery`), and what it comes to that way. */
+/** One way to get this very bag (`pickup`, `local_delivery`, `shipping`), and what it comes to that way. */
 @JsonClass(generateAdapter = true)
 data class FulfillmentOptionDto(
     val mode: String,
@@ -44,9 +44,11 @@ data class FulfillmentOptionDto(
     @Json(name = "to_minimum_cents") val toMinimumCents: Int? = null,
     /** What of the bag the shop doesn't bring. */
     @Json(name = "blocked_item_ids") val blockedItemIds: List<String>? = null,
+    /** Shipping: "Leaves within 2 business days". */
+    @Json(name = "leaves_text") val leavesText: String? = null,
 )
 
-/** The delivery of a bag that was priced for one. */
+/** The delivery or shipping of a bag that was priced for one. Shipping has no [times] and no smallest order. */
 @JsonClass(generateAdapter = true)
 data class BagFulfillmentDto(
     /** Why it can't be brought; null while nothing stands in the way. */
@@ -65,6 +67,10 @@ data class BagFulfillmentDto(
     /** False: the tax isn't in the total yet, and nobody says it is zero. */
     @Json(name = "tax_known") val taxKnown: Boolean = false,
     val times: List<DeliverySlotDto>? = null,
+    /** Shipping: what the items count as toward free shipping, and the big items with their own charge. */
+    @Json(name = "eligible_cents") val eligibleCents: Int? = null,
+    @Json(name = "big_items") val bigItems: List<BigItemDto>? = null,
+    @Json(name = "leaves_text") val leavesText: String? = null,
 )
 
 /** What an item's page says of its delivery, only while the shop really delivers and brings it. */

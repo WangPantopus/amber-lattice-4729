@@ -83,6 +83,8 @@ internal fun BusinessCatalogItemEditor(
     /** The count as the server has it now, after it refused a save over an older one. */
     countNow: CatalogCountNow? = null,
     onCountTaken: () -> Unit = {},
+    /** The shop ships this item and this person may say what it costs. */
+    showsBigItem: Boolean = false,
 ) {
     val original = initialDraft
     // A location removed since is a change to save, or to put right when it was the only one.
@@ -240,6 +242,10 @@ internal fun BusinessCatalogItemEditor(
                 }
             }
 
+            if (showsBigItem) {
+                BigItemField(draft) { draft = draft.copy(bigItem = it) }
+            }
+
             if (places.isNotEmpty() && (places.size > 1 || draft.soldAt != null)) {
                 CatalogItemPlacesField(
                     places = places,
@@ -284,6 +290,25 @@ internal fun BusinessCatalogItemEditor(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BigItemField(
+    draft: BusinessCatalogItemDraft,
+    onChange: (String) -> Unit,
+) {
+    FormFieldGroup(title = "Shipping") {
+        PantopusTextField(
+            label = "Big item: costs more to ship",
+            value = draft.bigItem,
+            state = draft.bigItemError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
+            onValueChange = onChange,
+            placeholder = "Nothing extra",
+            keyboardType = KeyboardType.Decimal,
+            fieldTestTag = "businessCatalog.editor.bigItem",
+        )
+        FieldLabel("Added for each one. Buyers always see it, even when shipping is free.")
     }
 }
 

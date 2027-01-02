@@ -13,6 +13,8 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogStatusRequ
 import app.pantopus.android.data.api.models.businesses.CatalogItemCountsRequest
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -128,6 +130,14 @@ interface BusinessCatalogApi {
         @Path("itemId") itemId: String,
         @Body body: BusinessCatalogItemRequest,
     ): BusinessCatalogItemEnvelope
+
+    /** `{ big_item_cents }`, or null for none. Requires `catalog.edit` and `finance.manage`. */
+    @PATCH("api/businesses/{businessId}/catalog/items/{itemId}/big-item")
+    suspend fun setBigItem(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Body body: RequestBody,
+    ): ResponseBody
 
     /** The same route with only the counts by size: how many are left of each. Requires `catalog.edit`. */
     @PATCH("api/businesses/{businessId}/catalog/items/{itemId}")

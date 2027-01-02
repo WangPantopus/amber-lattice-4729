@@ -108,6 +108,9 @@ data class BusinessCatalogItemRow(
     val soldAt: List<String> = emptyList(),
     /** Offered as one batch, open or over. */
     val batch: ItemBatchDto? = null,
+    /** The shop ships it, and what one of it costs more to ship, if anything. */
+    val ships: Boolean = false,
+    val bigItemCents: Int? = null,
     /** Its count is old, or nobody has said when it was made; null for one to go by, and for a register's. */
     val countAsk: CountAsk? = null,
 ) {
@@ -183,7 +186,20 @@ data class BusinessCatalogItemDraft(
     /** The locations it is sold at; null is every one. [soldWas] is what it came with: only a change is sent. */
     val soldAt: List<String>? = null,
     val soldWas: List<String>? = null,
+    /** "Big item: costs more to ship", as typed: blank for nothing of its own. Saved by itself, and only when changed. */
+    val bigItem: String = "",
+    val bigItemWas: String = "",
 ) {
+    /** What to save of it; null is nothing of its own. */
+    val bigItemCents: Int? get() = centsOf(bigItem)
+
+    val bigItemChanged: Boolean get() = bigItem.trim() != bigItemWas.trim()
+
+    val bigItemError: String?
+        get() =
+            "Enter $0.01 to $10,000.00, or leave it empty."
+                .takeIf { bigItemChanged && bigItem.isNotBlank() && (centsOf(bigItem) ?: 0) !in 1..MOST_BIG_ITEM_CENTS }
+
     /** Without the locations that were removed since: they are no longer where it is sold. */
     fun soldAmong(places: List<StorefrontPlace>): BusinessCatalogItemDraft =
         if (places.isEmpty()) this else copy(soldAt = soldAt?.filter { id -> places.any { it.id == id } })
@@ -243,7 +259,7 @@ data class BusinessCatalogItemDraft(
                 "Name is required"
             } else {
                 priceError ?: maxPriceError ?: durationError ?: orderingError ?: stockError ?: prepError ?: optionsError ?: sizeError
-                    ?: soldAtError
+                    ?: soldAtError ?: bigItemError
             }
 
     val isValid: Boolean get() = validationError == null
@@ -325,6 +341,8 @@ data class BusinessCatalogItemDraft(
                 optionsWas = row.options.map(CatalogOptionGroupDraft::from),
                 soldAt = row.soldAt.ifEmpty { null },
                 soldWas = row.soldAt.ifEmpty { null },
+                bigItem = row.bigItemCents?.let(MoneyAndFlag::editText).orEmpty(),
+                bigItemWas = row.bigItemCents?.let(MoneyAndFlag::editText).orEmpty(),
             )
 
         /** A new item that starts as [row]: everything but its place, its count and being featured, and all of it is sent. */
@@ -339,10 +357,14 @@ data class BusinessCatalogItemDraft(
                 prepWas = "",
                 optionsWas = emptyList(),
                 soldWas = null,
+                // A copy isn't shipped until it is chosen, so it has no charge of its own.
+                bigItem = "",
+                bigItemWas = "",
             )
 
         private const val MOST_NAME = 200
         private const val MOST_PREP_MINUTES = 240
+        private const val MOST_BIG_ITEM_CENTS = 1_000_000
 
         /** The least a card can be charged; the server refuses to sell for less. */
         private const val LEAST_ORDER_CENTS = 50
@@ -369,6 +391,8 @@ data class BusinessCatalogItemDraft(
  */
 data class BusinessCatalogAccess(
     val canEditItems: Boolean = false,
+    /** What a big item costs more to ship is money too: `finance.manage` beside `catalog.edit`. */
+    val canPriceShipping: Boolean = false,
     val canManage: Boolean = false,
     val canSetStock: Boolean = false,
     val isChecking: Boolean = false,
@@ -481,6 +505,8 @@ internal fun BusinessCatalogManagedItemDto.asRow(): BusinessCatalogItemRow =
         options = modifiers.orEmpty(),
         soldAt = soldAt.orEmpty(),
         batch = batch,
+        ships = fulfillmentModes?.contains("shipping") == true,
+        bigItemCents = bigItemCents,
         countAsk =
             when {
                 oldCount?.byHand == true -> CountAsk.Old(details?.countedAt)

@@ -102,9 +102,7 @@ data class OrderDeliveryDto(
     val isCollected: Boolean get() = how == COLLECTED
 
     /** How many of a line are still to be brought. */
-    fun left(item: OrderItemDto): Int =
-        (item.quantity - leftOut.orEmpty().flatMap { it.items.orEmpty() }.filter { it.lineId == item.id }.sumOf { it.quantity })
-            .coerceAtLeast(0)
+    fun left(item: OrderItemDto): Int = item.stillIn(leftOut)
 }
 
 /** What isn't in it, and what became of its money ("$7.99 back"). */
