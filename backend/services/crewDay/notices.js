@@ -849,7 +849,7 @@ async function groupForCrew(request, offer, what, { homes = 0 } = {}) {
 }
 /** The crew's yes from before opened this day: it hears so at once, once. */
 async function openedAhead(request, offer, dayId, { homes = null, said, most = null }) {
-  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']).catch(() => []);
+  const to = await getTeamMembersWithPermissions(offer.business_user_id, ['profile.edit']);
   if (!to.length) return;
   const many = homes === null ? 'Homes' : homes === 1 ? '1 home' : `${homes} homes`;
   await crew({ ...request, business_user_id: offer.business_user_id }, { type: visit('opened_ahead'), title: `Your day is open: ${rules.formatDay(offer.service_date, { long: true })}`, body: `${many} near ${request.street_label} reserved, and your calendar was free. The day opened by itself, after the yes your team gave on ${by(said, request)}.${most < offer.capacity ? ` It takes up to ${most} homes, as that yes said. You can change that on the day's page.` : ''} If you can't come, open it now and call it off.`, to, mail: true, link: links.crewDay({ id: dayId, business_user_id: offer.business_user_id }), key: `crew-day-opened-ahead:${offer.id}` });

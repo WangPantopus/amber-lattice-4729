@@ -659,7 +659,11 @@ async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');
-  const taken = await move(offer, [from], { status: 'opened' }, (q) => q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso()));
+  // A yes from beforehand has to be there still, in this very step: whoever took it back is first. What opened by it says so from here on.
+  const taken = await move(offer, [from], { status: 'opened', ...(ahead ? { worth: { ...offer.worth, yes_ahead: { ...ahead, opened: nowIso() } } } : {}) }, (q) => {
+    const open = q.gt(from === 'pending' ? 'expires_at' : 'confirm_by', nowIso());
+    return ahead ? open.eq('worth->yes_ahead->>id', ahead.id).eq('worth->yes_ahead->>used', ahead.used) : open;
+  });
   if (!taken) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   let day;
   try {
@@ -671,7 +675,7 @@ async function confirm(offerId, userId, body = {}, { ahead = null } = {}) {
     // For fewer homes than it said it comes all the same.
     day = await openFrom(fewer ? { ...taken, commitment: 'guaranteed', min_homes: null } : taken, request, userId, body, { homes, ahead });
   } catch (err) {
-    await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
+    await move(taken, ['opened'], { status: from, ...(pooled ? { crew_day_id: null } : {}), ...(ahead ? { worth: offer.worth } : {}) }).catch((again) => logger.error('crewDay.offer_left_open', { offerId: offer.id, error: again.message }));
     throw err;
   }
   await finish(taken, request, day, ahead);
@@ -737,7 +741,7 @@ async function tellPool(offer, request, day) {
 /** The day is open: the offer names it, and the same crew's other offers over those hours close. Everyone else's run on. */
 async function finish(offer, request, day, ahead = null) {
   await move(offer, ['opened'], { crew_day_id: day.id, ended_at: nowIso() });
-  await store.addEvent({ day: request, actorRole: 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id, ...(ahead ? { by_itself: true, yes_by: ahead.by, yes_at: ahead.at } : {}) }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorRole: ahead ? 'system' : 'crew', kind: 'offer_opened', data: { offer_id: offer.id, crew_day_id: day.id, business_user_id: offer.business_user_id, ...(ahead ? { by_itself: true, yes_by: ahead.by, yes_at: ahead.at } : {}) }, visibleTo: 'operator' });
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('business_user_id', offer.business_user_id).eq('service_date', offer.service_date).in('status', LIVE).neq('id', offer.id);
   if (error) return void logger.warn('crewDay.offers_not_closed', { offerId: offer.id, error: error.message });
   for (const other of data.filter((o) => overlap(o, { ...offer, team_id: day.team_id }))) {
@@ -867,4 +871,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayThatGoes, forCrew, load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { dayThatGoes, finish, forCrew, load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

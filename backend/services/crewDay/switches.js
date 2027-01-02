@@ -46,7 +46,7 @@ const PARTS = {
   package_windows: { setting: 'CREW_DAY_PACKAGE_WINDOWS', name: 'Packages for windows', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   package_yards: { setting: 'CREW_DAY_PACKAGE_YARDS', name: 'Packages for yard work', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false, built: false, held: true },
-  accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false, needs: ['calendar_sync'], along: ['groups'], text: 'To one offer, for what was on the screen. It opens the day as the crew\'s own tap does, from 8 AM to 6 PM. Switched off, every such yes is over.' },
+  accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false, after_pilot: true, needs: ['calendar_sync'], along: ['groups'], text: 'To one offer, for what was on the screen. It opens the day as the crew\'s own tap does, from 8 AM to 6 PM. Switched off, every such yes is over.' },
   calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, text: 'Switched off again, open days no longer look at anybody\'s calendar and may take more homes within a minute. Tell the crews first.', along: ['routes_at_once'] },
   instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'], built: false, held: true },
   season_plan: { setting: 'CREW_DAY_SEASON_PLAN', name: 'A crew\'s plan for the season', pilot: false, text: 'Its months, statements and credits for homes. To end credits, stop their budget: with this off, promised ones wait too.' },
@@ -60,10 +60,11 @@ const PARTS = {
 
 // `needs`: the part is off without these. `along`: it does nothing without these, and what is under way still goes on. Its own code asks for both.
 // `paid`: it works on visits that somebody new books, so it has little to do while paid Crew Days are closed.
+// `after_pilot`: it also waits until the pilot's limits have ended.
 // `built: false`: nothing on the server asks for this switch yet. It stays off whatever its setting says, so whoever connects it takes this away. `held`: and nobody connects it before Pantopus has decided.
 const HELD = 'On hold. Needs Pantopus\'s decision first.';
 /** Whether the pilot keeps a part off, whatever its setting says. */
-const keptOff = (part) => !part.pilot && !morePartsMayBeOn();
+const keptOff = (part) => !part.pilot && !(morePartsMayBeOn() && (!part.after_pilot || pilot.setting.ended()));
 
 /** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */
 function on(key) {
@@ -79,7 +80,7 @@ async function standing() {
   const own = new Map(await Promise.all(Object.keys(PARTS).map(async (key) => [key, await require('./switchNeeds').of(key)])));
   const others = (key) => [...(PARTS[key].needs || []), ...(PARTS[key].along || [])];
   const lacks = (key) => (PARTS[key].held ? [HELD] : [...(PARTS[key].built === false ? ['Nothing on the server asks for this switch yet.'] : []),
-    ...(keptOff(PARTS[key]) ? [`It is outside the pilot, and parts outside the pilot may not be on yet (${MORE}).`] : []), ...own.get(key).missing,
+    ...(keptOff(PARTS[key]) ? [morePartsMayBeOn() ? 'It is never used in the pilot, and the pilot\'s limits still stand (CREW_DAY_NO_PILOT_LIMITS).' : `It is outside the pilot, and parts outside the pilot may not be on yet (${MORE}).`] : []), ...own.get(key).missing,
     ...others(key).filter((one) => lacks(one).length).map((one) => `It works only together with "${PARTS[one].name.replaceAll('"', '')}", and that can't work yet.`)]);
   // What another part can't do yet, this one can't either.
   const partly = (key) => (PARTS[key].held ? [] : [...new Set([...own.get(key).partly, ...others(key).flatMap(partly), ...(PARTS[key].paid && (lacks('paid_routes').length || !on('paid_routes')) ? ['Nobody new can book while "Paid Crew Days" is closed.'] : [])])]);
