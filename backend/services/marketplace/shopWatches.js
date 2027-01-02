@@ -122,13 +122,12 @@ async function answersTo(watch, itemIds = null) {
 }
 
 /**
- * Changes a watch, only while it is still the one that was read (watchPlaces.js) and still to be told: the same person, words,
- * place and distance, running, its alerts on, and nothing told since.
+ * Changes a watch, only while it is still the one that was read (watchPlaces.js) and still to be told: the same person and words,
+ * running, its alerts on, and nothing told since. Another place or distance is another `rev`: the place itself is never compared,
+ * as a database may leave off its last digits when it is read, and it would never be the same again.
  */
 const changeIfSame = async (watch, change, now = Date.now()) => (hasEnded(watch, now) ? null : changeExactly(watch, change, (query) => {
-  let same = query.eq('notify_new_matches', true).eq('filters->>shops', 'true').is('filters->>held', null).eq('query', watch.query);
-  // One on an exact item has no point.
-  if (!watch.filters.exact) same = same.eq('latitude', watch.latitude).eq('longitude', watch.longitude).eq('radius_miles', watch.radius_miles);
+  const same = query.eq('notify_new_matches', true).eq('filters->>shops', 'true').is('filters->>held', null).eq('query', watch.query);
   return watch.last_matched_at ? same.eq('last_matched_at', watch.last_matched_at) : same.is('last_matched_at', null);
 }));
 

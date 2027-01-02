@@ -85,16 +85,17 @@ function visit(booking, day) {
 
   const moving = booking.status === 'new_dates' || Boolean(booking.missed_at);
   // By every hold of the visit, not by its first one alone. After the work, one that nobody can call certain any more says nothing here: the payment has its own words.
-  const stands = booking.hold_state === 'placed' && !booking.proposal?.letting_go?.lost && !settled;
+  const stands = booking.hold_state === 'placed' && !booking.proposal?.letting_go?.lost && !rules.changingCard(booking) && !settled;
   if (stands && words.heldNow(booking)) out.push(step('hold', 'Card held', words.setAside(booking), 'done'));
   else if (stands && !worked && !moving) out.push(step('hold', 'Card hold', words.setAside(booking), 'now'));
+  else if (!moving && !worked && rules.waitsForBank(booking) && !again.asking(booking)) out.push(step('hold', 'Checking your new card', again.bankTook(booking) ? 'Pantopus is looking into it.' : `We're asking your bank. Your spot waits for it until ${at(rules.bankUntil(booking, day))}.`, 'now'));
   else if (booking.proposal?.letting_go?.lost && !worked) out.push(step('hold', 'Checking your card hold', again.lookedInto(booking) ? 'Pantopus is looking into it.' : 'We\'re asking your bank.', 'now'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (again.asking(booking)) out.push(step('hold', 'Checking your card', 'This takes a moment.', 'now'));
   else if (booking.hold_state === 'failed') out.push([again.LOST, again.CONFIRM].includes(booking.hold_failure) ? step('hold', booking.hold_failure === again.CONFIRM ? 'Confirm your new card' : 'Confirm your card again', booking.hold_fix_by ? `By ${at(booking.hold_fix_by)}. Nothing was charged.` : 'Nothing was charged.', 'failed')
     : step('hold', 'Card hold didn\'t work', booking.hold_fix_by ? `Fix it by ${at(booking.hold_fix_by)}` : 'Use another card.', 'failed'));
   else out.push(step('hold', 'Card hold', moving ? 'When your visit has a new date' : `${holdTime(booking, day) || 'Soon'}. ${m(rules.basePart(booking).price_cents)}.`, rules.holdsCards(day) && !moving && !unsure ? 'now' : 'next'));
-  if (undecided) out.push(step('decide', 'Enough homes', `Decided ${at(day.decide_by)}, by cards that hold`, booking.hold_state === 'placed' ? 'now' : 'next'));
+  if (undecided) out.push(step('decide', 'Enough homes', `Decided ${at(day.decide_by)}, by cards that hold`, stands ? 'now' : 'next'));
 
   const window = `${rules.formatDay(booking.service_date)}, ${rules.formatWindow(booking.window_start, booking.window_end)}`;
   const halted = Boolean(booking.proposal?.case?.stopped) && booking.problem_status === 'open' && !(booking.proposal.stop?.reason === 'wrong_home' && !booking.started_at);
@@ -115,10 +116,12 @@ function visit(booking, day) {
     : booking.status === 'refunded' ? step('paid', 'Refunded', rules.formatReceipt(booking.refunded_cents), 'done')
       : settled ? step('paid', 'Paid, with a private receipt', booking.paid_at && at(booking.paid_at), 'done')
         : bankWait ? step('paid', 'Payment is waiting', 'Your card is not charged meanwhile.', 'now')
+        : again.checking(booking) && again.dueNow(booking).state === 'back' ? step('paid', 'Your money for extra work goes back first', 'Please don\'t pay a second time.', 'now')
+        : again.checking(booking) && again.dueNow(booking).state === 'nothing' ? step('paid', 'Nothing more is charged', `You paid for extra work already.${again.dueNow(booking).over_cents ? ' Our team looks at what goes back to you.' : ''}`, 'now')
         : again.checking(booking) ? step('paid', 'We\'re checking your payment', 'Please don\'t pay a second time.', 'now')
           : failed && (again.waits(booking) || again.bankAsks(booking)) ? step('paid', 'Your payment waits', 'Approve it, and it\'s done.', 'now')
           : failed ? step('paid', 'Your card didn\'t go through', 'Use another card to pay.', 'failed') : step('paid', 'Paid, with a private receipt', null, 'next'));
-  return out;
+  return out.map((one) => ({ ...one, text: again.truly(booking, one.text, 'short') }));
 }
 
 /** Of a trip that isn't sure yet, for a home that has a visit on it: what decides it, and until when. */

@@ -9,20 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -49,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.dispatch.DispatchCancelReason
 import app.pantopus.android.data.api.models.dispatch.DispatchDto
 import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.EmptyState
@@ -360,20 +365,58 @@ private fun ColumnScope.AttentionAndCancel(
         )
     }
     if (cancelling) {
-        AlertDialog(
-            onDismissRequest = { cancelling = false },
-            title = { Text(if (dispatch.viewerRole == DispatchViewModel.ROLE_FULFILLER) "Cancel this job?" else "Cancel this request?") },
-            text = { Text(cancelWords(dispatch)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    cancelling = false
-                    viewModel.cancel()
-                }) { Text("Cancel it", color = PantopusColors.error) }
-            },
-            dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Keep it") } },
-        )
+        CancelDialog(dispatch, onKeep = { cancelling = false }) { reason ->
+            cancelling = false
+            viewModel.cancel(reason)
+        }
     }
     ui.depositPaid?.let { refused -> DepositPaidDialog(refused, viewModel, onMessage) }
+}
+
+/** Asked once. The requester may also say why, or not: only they read it again. */
+@Composable
+private fun CancelDialog(
+    dispatch: DispatchDto,
+    onKeep: () -> Unit,
+    onCancel: (DispatchCancelReason?) -> Unit,
+) {
+    val doesTheJob = dispatch.viewerRole == DispatchViewModel.ROLE_FULFILLER
+    var reason by rememberSaveable { mutableStateOf<DispatchCancelReason?>(null) }
+    AlertDialog(
+        onDismissRequest = onKeep,
+        title = { Text(if (doesTheJob) "Cancel this job?" else "Cancel this request?") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(cancelWords(dispatch))
+                if (!doesTheJob) {
+                    Text(
+                        "Why, if you’d like to say. Only you see it here.",
+                        fontSize = 13.sp,
+                        color = PantopusColors.appTextSecondary,
+                        modifier = Modifier.padding(top = Spacing.s3, bottom = Spacing.s1),
+                    )
+                    DispatchCancelReason.entries.forEach { option ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    // Tapped again, a chosen one is taken back: none is needed.
+                                    .selectable(selected = reason == option, role = Role.RadioButton) {
+                                        reason = option.takeIf { it != reason }
+                                    }.testTag("dispatch.cancel.${option.wireValue}"),
+                        ) {
+                            RadioButton(selected = reason == option, onClick = null)
+                            Text(option.label, modifier = Modifier.padding(start = Spacing.s3))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCancel(reason) }) { Text("Cancel it", color = PantopusColors.error) } },
+        dismissButton = { TextButton(onClick = onKeep) { Text("Keep it") } },
+    )
 }
 
 /** A cancel refused because the deposit is paid: the server's words and both doors (the business, or the team). */

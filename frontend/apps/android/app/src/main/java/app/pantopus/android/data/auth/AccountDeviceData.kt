@@ -30,6 +30,7 @@ import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
 import app.pantopus.android.ui.screens.audience_profile.compose_broadcast.BroadcastDraftStore
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.compose.pulse.PulseUnsentPostStore
 import app.pantopus.android.ui.screens.crewday.crew.removeStatementFiles
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
@@ -103,6 +104,7 @@ class AccountDeviceData
             broadcastSeeds.clear()
             BroadcastDraftStore.clearAll()
             CardAnswerStore.clearAll()
+            BusinessPaymentWanted.clear()
             PulseUnsentPostStore.clear()
             gigDrafts.drafts.value.forEach { gigDrafts.remove(it.id) }
             withContext(Dispatchers.IO) {

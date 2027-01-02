@@ -180,8 +180,8 @@ export default function EarnWalletSection({ onCashOut }: { onCashOut: () => void
             <p className="text-sm font-semibold text-app-text">{tax.year} earnings from local mail: {tax.ytd_text}</p>
             <p className="text-xs text-app-text-secondary">
               {tax.threshold_reached
-                ? `Past $${(tax.threshold_cents / 100).toFixed(0)} in a year, a tax form (1099) is filed for these earnings.`
-                : `A tax form (1099) is needed only past $${(tax.threshold_cents / 100).toFixed(0)} in a year.`}
+                ? `You've passed $${(tax.threshold_cents / 100).toFixed(0)} this year. These earnings can count for your taxes.`
+                : `Past $${(tax.threshold_cents / 100).toFixed(0)} in a year, cashing these out needs your tax ID.`}
             </p>
           </div>
         </div>
@@ -190,7 +190,7 @@ export default function EarnWalletSection({ onCashOut }: { onCashOut: () => void
         </div>
         {tax.tax_info_required ? (
           <Link href="/app/settings/payments" className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
-            Add your tax ID to your payout account to cash out again.
+            Add your tax ID to your payout account to cash out what you earned from local mail. Your other money doesn’t wait for it.
             <ChevronRight className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
           </Link>
         ) : null}

@@ -1057,6 +1057,16 @@ object DeepLinkRouter {
         return canRoute(path) && isLaunchAvailable(resolveString(normalized))
     }
 
+    /** Whether a link on a business's Home opens something: a page this version doesn't know resolves to that same Home. */
+    fun opensBeyondHome(
+        path: String,
+        businessId: String,
+    ): Boolean {
+        if (!opensInApp(path)) return false
+        val page = resolveString(Paths.normalizeIncoming(path)) as? Destination.BusinessOwner ?: return true
+        return page.section != null || !page.businessId.equals(businessId, ignoreCase = true)
+    }
+
     /** Whether [path] is a page of the deal agent's, whatever this build or the person has switched on. */
     fun isDeal(path: String): Boolean =
         when (resolveString(Paths.normalizeIncoming(path))) {
@@ -1456,6 +1466,9 @@ object DeepLinkRouter {
         val named = (if (trailing == null || trailing == "dashboard") Paths.queryParam(query, "tab") else trailing)?.lowercase()
         val section = named?.let { BUSINESS_SECTION_ALIASES[it] ?: it }
         if (section == "profile") return Destination.EditBusinessPage(id)
+        // `?tab=orders&order=<id>`: the order queue, at that order, as on iOS.
+        val order = if (section == "orders") Paths.queryParam(query, "order")?.takeIf(MAIL_UUID::matches) else null
+        if (order != null) return Destination.BusinessOrder(id.lowercase(), order.lowercase())
         return Destination.BusinessOwner(id, section?.takeIf { it in BUSINESS_OWNER_SECTIONS }, businessOpens(section, query))
     }
 
@@ -1469,6 +1482,7 @@ object DeepLinkRouter {
                 "coupon".takeIf { Paths.queryParam(query, "view") == "new" }
                     ?.let { if (Paths.queryParam(query, "format") == "customer_note") "customer_note" else it }
             "catalog" -> Paths.queryParam(query, "item")?.takeIf { runCatching { java.util.UUID.fromString(it) }.isSuccess }
+            "money" -> Paths.queryParam(query, "payment")?.takeIf(MAIL_UUID::matches)?.lowercase()
             else -> null
         }
 

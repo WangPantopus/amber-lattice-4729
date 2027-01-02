@@ -247,6 +247,8 @@ export interface GigOutreach {
   scopeVersion: number;
   updatedAt: string;
   service: string;
+  /** False once someone has offered: only the businesses already asked are listed. An older server doesn't say. */
+  asking?: boolean;
   businesses: GigBusinessChoice[];
 }
 
@@ -941,6 +943,23 @@ export async function saveTaskSearch(
   },
 ): Promise<{ search: SavedTaskSearch; deduped?: boolean }> {
   return post('/api/gigs/saved-searches', params);
+}
+
+type SeveralSettings = Pick<SavedTaskSearch, 'latitude' | 'longitude' | 'radius_miles' | 'notify'>;
+/**
+ * Up to eight kinds of work (null: any task) with one area, distance and alert setting: all are saved, or none. Without
+ * `previous` nothing is written, and the answer is each kind as it is now, in the same order (null: not saved yet).
+ */
+export async function saveSeveralTaskSearches(params: SeveralSettings & {
+  categories: string[] | null;
+  previous?: (SeveralSettings & { id: string; version: string; category: string | null })[];
+}): Promise<{ searches: (SavedTaskSearch | null)[] }> {
+  return post('/api/gigs/saved-searches/several', params);
+}
+
+/** Pause an alert (`notify` false) or start it again. */
+export async function setTaskSearchNotify(id: string, notify: boolean): Promise<{ search: SavedTaskSearch }> {
+  return patch(`/api/gigs/saved-searches/${id}`, { notify });
 }
 
 export async function deleteSavedTaskSearch(id: string): Promise<{ message: string }> {
