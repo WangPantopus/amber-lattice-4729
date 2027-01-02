@@ -71,6 +71,7 @@ class TasksMapViewModel
         /** What [items] answer, `null` when the last question failed. */
         private var answered: AreaAnswer? = null
         private var hasAsked = false
+        private var hasLoaded = false
 
         /** There may be more tasks here than the ones loaded, so their number is only a part. */
         private val _isPartial = MutableStateFlow(false)
@@ -149,7 +150,12 @@ class TasksMapViewModel
             }
         }
 
-        fun refresh() = load()
+        /** Try again after a failure: the area on screen once the map has shown one, else from the start. */
+        fun refresh() {
+            val region = visibleRegion?.takeIf { hasLoaded } ?: return load()
+            _state.value = TasksMapUiState.Loading
+            viewModelScope.launch { fetchInBounds(region, movesCamera = false) }
+        }
 
         /** Re-resolve GPS and re-fetch the viewport around the updated anchor. */
         fun locate() {
@@ -355,8 +361,11 @@ class TasksMapViewModel
         // ── Fetch ─────────────────────────────────────────────────────
 
         /** Ask for the given viewport and the chosen category. */
-        private suspend fun fetchInBounds(region: MapListHybridRegion) {
-            val question = AreaQuestion(region, chosenCategory(), movesCamera = true)
+        private suspend fun fetchInBounds(
+            region: MapListHybridRegion,
+            movesCamera: Boolean = true,
+        ) {
+            val question = AreaQuestion(region, chosenCategory(), movesCamera)
             hasAsked = true
             asking = question
             answer(question)
@@ -378,6 +387,7 @@ class TasksMapViewModel
             asking = null
             when (result) {
                 is NetworkResult.Success -> {
+                    hasLoaded = true
                     val center =
                         _anchor.value
                             ?: MapAnchor(region.centerLatitude, region.centerLongitude)
