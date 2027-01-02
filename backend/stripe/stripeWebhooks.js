@@ -1442,6 +1442,8 @@ async function handleDispute(dispute, seconds) {
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
   if (now && now.dispute_status !== seen.row.dispute_status) throw new Error('The dispute changed while it was handled');
+  // With the win on record: a street day visit that was called off meanwhile gives back what was paid for its extra work. Never throws.
+  if (now?.dispute_status === 'won' && now.metadata?.crew_day_booking_id) await require('../services/crewDay/money').backAfterWin(now);
 }
 
 /**
