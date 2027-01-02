@@ -120,6 +120,10 @@ export function resolveWebNotificationPath(link: string | null | undefined, noti
   const talkMatch = path.match(/^\/gigs\/([^/?#]+)\/talks\/([^/?#]+)\/?$/i);
   if (talkMatch && uuid.test(talkMatch[1]) && uuid.test(talkMatch[2])) return `/app/gigs/${talkMatch[1].toLowerCase()}/talks/${talkMatch[2].toLowerCase()}`;
 
+  // A private request for one more visit, for its two people.
+  const requestMatch = path.match(/^\/gigs\/requests\/([^/?#]+)\/?$/i);
+  if (requestMatch && uuid.test(requestMatch[1])) return `/app/gigs/requests/${requestMatch[1].toLowerCase()}`;
+
   // An order's own page for whoever placed it, and the business's queue at that order for its team (Wave D).
   const orderMatch = path.match(/^\/order\/([^/?#]+)/i);
   if (orderMatch && uuid.test(orderMatch[1])) return `/app/orders/${orderMatch[1].toLowerCase()}`;

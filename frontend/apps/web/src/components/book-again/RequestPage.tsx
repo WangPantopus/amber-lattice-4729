@@ -1,0 +1,316 @@
+'use client';
+
+// One private request, as its poster or its helper reads it. Every button comes from `can`; the server alone decides.
+
+import { useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarCheck, CalendarClock, CalendarPlus, CalendarX, Check, Clock, Info, Lock, Undo2, Users, X } from 'lucide-react';
+import { gigRequests } from '@pantopus/api';
+import { CouldNotLoad, FILLED_BUTTON, PageFrame, QUIET_BUTTON, Row, RowList, RowsWaiting } from '@/components/takenCareOf/parts';
+import { fromField, otherClock, toField } from '@/components/deals/times';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { useGigListSession } from '@/hooks/useGigListSession';
+import { askingAdult } from '@/lib/askingAdult';
+import { launchFeatures } from '@/lib/featureFlags';
+import { CARD, FIELD, Fact, Includes, LABEL, Person, Problem, Said, WhenFields } from './parts';
+import { publicTaskFrom } from './publicTask';
+import { LISTS_KEY, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
+
+type GigRequest = gigRequests.GigRequest;
+type Extra = Omit<Parameters<typeof gigRequests.answerGigRequest>[1], 'version' | 'answer'>;
+type Send = (answer: gigRequests.GigRequestAnswer, extra?: Extra) => Promise<void>;
+
+const back = (role?: GigRequest['role']) => (role === 'helper' ? '/app/my-bids' : '/app/my-gigs');
+const messagesWith = (id: string) => `/app/chat/conversation/${encodeURIComponent(id)}`;
+
+export default function RequestPage({ requestId }: { requestId: string }) {
+  const session = useGigListSession();
+  const queryClient = useQueryClient();
+  const key = ['gig-request', requestId, session.key];
+  const read = useQuery({
+    queryKey: key,
+    queryFn: async () => (await gigRequests.getGigRequest(requestId)).request,
+    enabled: session.active,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: true,
+    // The other one may answer while this page is open.
+    refetchInterval: (query) => (['asked', 'suggested'].includes(query.state.data?.state ?? '') ? 30_000 : false),
+  });
+  const [form, setForm] = useState<'suggest' | 'no' | null>(null);
+  const [sending, setSending] = useState<gigRequests.GigRequestAnswer | null>(null);
+  const [problem, setProblem] = useState('');
+  const pressed = useRef(false);
+  const request = read.data;
+
+  const send: Send = async (answer, extra) => {
+    if (!request || pressed.current) return;
+    pressed.current = true;
+    setSending(answer);
+    setProblem('');
+    try {
+      const { request: now } = await askingAdult(() => gigRequests.answerGigRequest(requestId, { version: request.version, answer, ...extra }));
+      if (!session.isCurrent()) return;
+      queryClient.setQueryData(key, now);
+      setForm(null);
+      window.scrollTo({ top: 0 });
+    } catch (error) {
+      if (!session.isCurrent()) return;
+      const refused = refusalOf(error);
+      if (refused.newest) {
+        queryClient.setQueryData(key, refused.newest);
+        // What they typed stays, unless there is nothing left to send it for.
+        if (form && !refused.newest.can.includes(form)) setForm(null);
+      } else if (refused.lost || refused.missing) void read.refetch();
+      setProblem(refused.line);
+    } finally {
+      pressed.current = false;
+      setSending(null);
+      void queryClient.invalidateQueries({ queryKey: [LISTS_KEY] });
+    }
+  };
+
+  if (session.retired) return <PageFrame title="Request" back={back()} testId="gig-request"><CouldNotLoad title="Your session changed" body="Reload this page to go on." trying={false} onRetry={() => window.location.reload()} /></PageFrame>;
+  if (!request && read.error) {
+    const { missing } = refusalOf(read.error);
+    return (
+      <PageFrame title="Request" back={back()} testId="gig-request">
+        <CouldNotLoad title={missing ? 'This request isn’t here' : 'We couldn’t load this request'} body={missing ? 'Only the two people in a request can open it.' : 'Nothing about it has changed.'} trying={read.isFetching} onRetry={() => void read.refetch()} />
+      </PageFrame>
+    );
+  }
+  if (!request) return <PageFrame title="Request" back={back()} testId="gig-request"><RowsWaiting label="Loading the request" /></PageFrame>;
+
+  const name = firstName(request.other);
+  const helper = request.role === 'helper';
+  const open = form && request.can.includes(form) ? form : null;
+  const title = open === 'suggest' ? 'Suggest a change' : open === 'no' ? 'Can’t make it'
+    : request.state === 'booked' ? (helper ? 'Your visit' : 'Your task') : helper ? `Request from ${name}` : 'Your request';
+  const answering = helper && request.state === 'asked' && !open;
+  return (
+    <PageFrame title={title} back={back(request.role)} onBack={open ? () => { setForm(null); setProblem(''); } : undefined} testId="gig-request" width={answering ? 'max-w-5xl' : 'max-w-2xl'}>
+      {open === 'suggest' ? <Suggest request={request} name={name} sending={sending !== null} problem={problem} onProblem={setProblem} send={send} />
+        : open === 'no' ? <SayNo name={name} sending={sending !== null} problem={problem} send={send} />
+          : answering ? <Asked request={request} name={name} sending={sending} problem={problem} send={send} onForm={(next) => { setProblem(''); setForm(next); }} />
+            : <Standing request={request} name={name} sending={sending} problem={problem} send={send} />}
+    </PageFrame>
+  );
+}
+
+const poster = (request: GigRequest): string => {
+  const { other, source, time_zone: zone } = request;
+  return [
+    other?.verified_home ? 'Verified home' : null,
+    source ? `you worked together ${dayOf(source.done_at, zone)}` : null,
+    other?.miles != null ? (other.miles < 1 ? 'less than a mile away' : `${other.miles} mi`) : null,
+  ].filter(Boolean).join(' · ') || 'You worked together before';
+};
+const Where = ({ request }: { request: GigRequest }) => (request.same_place ? <Fact label="Where">{request.source ? `Same place as ${dayOf(request.source.done_at, request.time_zone)}` : 'Same place as last time'}</Fact> : null);
+
+/** The helper, before they answer. */
+function Asked({ request, name, sending, problem, send, onForm }: { request: GigRequest; name: string; sending: string | null; problem: string; send: Send; onForm: (form: 'suggest' | 'no') => void }) {
+  const { asked, time_zone: zone, can, your_time: fits } = request;
+  const when = whenOf(asked, zone);
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="min-w-0 space-y-5">
+        <section className={CARD}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[14px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 font-semibold text-primary-700 dark:bg-primary-950 dark:text-primary-200"><Lock aria-hidden className="h-3.5 w-3.5" />Only you were asked</span>
+            {request.answer_by && <span className="text-app-text-secondary">Answer by {momentOf(request.answer_by)}</span>}
+          </div>
+          <Person person={request.other} line={poster(request)} />
+          {request.note && <blockquote className="mt-3 whitespace-pre-line break-words rounded-xl bg-app-surface-sunken px-3 py-2.5 text-[15px] leading-6 text-app-text">“{request.note}”</blockquote>}
+        </section>
+        <section className={CARD}>
+          <h2 className="break-words text-[18px] font-bold text-app-text">{request.title}</h2>
+          <p className="mt-1 whitespace-pre-line break-words text-[15px] leading-6 text-app-text-secondary">{request.description}</p>
+          <Includes rows={request.includes} mine />
+          <dl className="mt-3 divide-y divide-app-border-subtle border-t border-app-border-subtle">
+            <Fact label="When">{when}</Fact>
+            <Fact label="Takes about">{lengthOf(asked.minutes)}</Fact>
+            <Where request={request} />
+            <Fact label="Price">{priceOf(asked.price)}</Fact>
+          </dl>
+        </section>
+      </div>
+      <div className="min-w-0 space-y-4 lg:sticky lg:top-20">
+        {fits === 'free' && <Said tone="good" icon={CalendarCheck} title="You’re free then" testId="fits-free">{when}</Said>}
+        {fits === 'busy' && <Said tone="warning" icon={CalendarX} title="You have something then" testId="fits-busy">Free that time first{can.includes('suggest') ? ', or suggest another one' : ''}. {name} isn’t told that you’re busy.</Said>}
+        {fits === 'unclear' && <Said tone="plain" icon={CalendarClock} title="Check your own calendar" testId="fits-unclear">We couldn’t tell whether you’re free then.</Said>}
+        {asked.price === 0 && <p className="text-[14px] leading-5 text-app-text-secondary">This visit is free: {name} doesn’t pay you for it here. You get the address once you say yes.</p>}
+        {problem && <Problem>{problem}</Problem>}
+        {can.includes('yes') && (
+          <button type="button" onClick={() => void send('yes')} disabled={sending !== null} data-testid="request-yes" className={`w-full ${FILLED_BUTTON}`}>
+            {sending === 'yes' ? 'Saying yes…' : asked.price > 0 ? `Accept for ${priceOf(asked.price)}` : 'Accept this free visit'}
+          </button>
+        )}
+        <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+          {can.includes('suggest') && <button type="button" onClick={() => onForm('suggest')} disabled={sending !== null} data-testid="request-suggest" className={QUIET_BUTTON}>Suggest a change</button>}
+          {can.includes('no') && <button type="button" onClick={() => onForm('no')} disabled={sending !== null} data-testid="request-no" className={QUIET_BUTTON}>Can’t make it</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Suggest({ request, name, sending, problem, onProblem, send }: { request: GigRequest; name: string; sending: boolean; problem: string; onProblem: (line: string) => void; send: Send }) {
+  const { asked, time_zone: zone } = request;
+  const [start, setStart] = useState(() => toField(asked.start, zone));
+  const [minutes, setMinutes] = useState(asked.minutes);
+  const [note, setNote] = useState('');
+  const from = fromField(start, zone);
+  const suggest = () => {
+    if (!from) { onProblem('Choose when it starts.'); return; }
+    if (from.getTime() <= Date.now()) { onProblem('Choose a time that’s still ahead.'); return; }
+    const change = { start: from.toISOString(), minutes };
+    if (sameTime(change, asked)) { onProblem('Change the time or the length first.'); return; }
+    void send('suggest', { ...change, price: asked.price, note: note.trim() || null });
+  };
+  return (
+    <div className="space-y-5">
+      <p className="text-[15px] leading-6 text-app-text-secondary">You can do this once. {name} says yes or no.</p>
+      <section className={CARD}>
+        <p className="mb-4 text-[15px] leading-6 text-app-text"><span className="text-app-text-secondary">{name} asked for</span> <strong>{whenOf(asked, zone)}</strong></p>
+        <WhenFields start={start} minutes={minutes} zoneName={otherClock(zone, from ?? new Date(asked.start))} onStart={setStart} onMinutes={setMinutes} disabled={sending} />
+        <label className={`mt-4 ${LABEL}`}>
+          A short note (optional)
+          <textarea value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} disabled={sending} data-testid="suggest-note" className={FIELD} />
+        </label>
+        <p className="mt-1.5 text-[13px] text-app-text-secondary">{name} reads this.</p>
+      </section>
+      {problem && <Problem>{problem}</Problem>}
+      <button type="button" onClick={suggest} disabled={sending} data-testid="suggest-send" className={`w-full ${FILLED_BUTTON}`}>{sending ? 'Sending…' : `Send to ${name}`}</button>
+    </div>
+  );
+}
+
+const REASONS: { key: gigRequests.GigRequestReason; label: string }[] = [
+  { key: 'busy', label: 'Busy at that time' }, { key: 'break', label: 'Taking a break' }, { key: 'private', label: 'I’d rather not say' },
+];
+function SayNo({ name, sending, problem, send }: { name: string; sending: boolean; problem: string; send: Send }) {
+  const [reason, setReason] = useState<gigRequests.GigRequestReason | null>(null);
+  const [note, setNote] = useState('');
+  return (
+    <div className="space-y-5">
+      <fieldset className="space-y-2">
+        <legend className="mb-2 text-[15px] font-semibold text-app-text">Tell {name} why, if you like</legend>
+        {REASONS.map(({ key, label }) => (
+          <label key={key} className={`flex min-h-[48px] cursor-pointer items-center gap-3 rounded-xl border bg-app-surface px-4 text-[15px] text-app-text ${reason === key ? 'border-primary-500 ring-1 ring-primary-500' : 'border-app-border'}`}>
+            <input type="radio" name="reason" checked={reason === key} onChange={() => setReason(key)} disabled={sending} className="h-4 w-4 accent-primary-600" />
+            {label}
+          </label>
+        ))}
+        {reason === 'private' && <p className="text-[13px] text-app-text-secondary">{name} is told only that you can’t make it.</p>}
+      </fieldset>
+      <label className={LABEL}>
+        Add a note (optional)
+        <textarea value={note} maxLength={500} rows={3} onChange={(e) => setNote(e.target.value)} disabled={sending} data-testid="no-note" className={FIELD} />
+      </label>
+      {problem && <Problem>{problem}</Problem>}
+      <button type="button" onClick={() => void send('no', { ...(reason ? { reason } : {}), note: note.trim() || null })} disabled={sending} data-testid="no-send" className={`w-full ${FILLED_BUTTON}`}>{sending ? 'Sending…' : `Tell ${name}`}</button>
+    </div>
+  );
+}
+
+/** What stands now, in one sentence, for the one reading it. */
+function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'plain'; icon: typeof Info; title: string; line: string } {
+  const { role, state, ended_by: by, change, agreed, answer, answer_by: until, ended_at: ended, asked, time_zone: zone } = request;
+  const helper = role === 'helper';
+  const day = (terms: { start: string }) => dayOf(terms.start, zone);
+  const mine = by === role;
+  switch (state) {
+    case 'asked': return { tone: 'info', icon: Clock, title: `Sent to ${name}`, line: `${name} has until ${until ? momentOf(until) : 'the visit'} to answer. Nobody else can see it.` };
+    case 'suggested': return helper
+      ? { tone: 'info', icon: Clock, title: `You suggested ${change ? whenOf(change, zone) : 'a change'}`, line: `${name} has until ${until ? momentOf(until) : 'the visit'} to answer. Nothing is booked yet. If ${name} says no, this request ends.` }
+      : { tone: 'info', icon: CalendarClock, title: `${name} suggests ${change && sameTime(change, asked) ? 'a change' : 'another time'}`, line: change?.note ? `“${change.note}”` : 'Nothing is booked until you say yes.' };
+    case 'booked': return { tone: 'good', icon: CalendarCheck, title: helper ? `You’re booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}` : `${name} is booked for ${agreed ? whenOf(agreed, zone) : 'this visit'}`, line: 'It’s an ordinary task of the two of you now. Nobody else can see it.' };
+    case 'declined': return helper
+      ? { tone: 'plain', icon: X, title: 'You said no', line: `${name} was told. Nothing is booked.` }
+      : { tone: 'plain', icon: X, title: `${name} can’t make ${day(asked)}`, line: answer?.note ? `“${answer.note}”` : answer?.reason === 'busy' ? 'Busy at that time.' : answer?.reason === 'break' ? `${name} is taking a break.` : 'Nobody is booked.' };
+    case 'passed': return helper
+      ? { tone: 'plain', icon: X, title: `${name} said no to your change`, line: 'This request has ended. Nothing is booked.' }
+      : { tone: 'plain', icon: X, title: change ? `You passed on ${day(change)}` : 'You passed on the change', line: `${name} was told. This request has ended.` };
+    case 'no_answer': return mine
+      ? { tone: 'plain', icon: Clock, title: 'This request has ended', line: `It was open until ${ended ? momentOf(ended) : 'its time ran out'}. ${name} may have made other plans.` }
+      : { tone: 'plain', icon: Clock, title: `${name} didn’t answer in time`, line: `This request ended${ended ? ` ${momentOf(ended)}` : ''}. Nobody is booked.` };
+    case 'taken_back': return mine
+      ? { tone: 'plain', icon: Undo2, title: helper ? 'You took your change back' : 'You took this request back', line: 'This request has ended. Nothing is booked.' }
+      : { tone: 'plain', icon: Undo2, title: `${name} took ${helper ? 'this request' : 'the change'} back`, line: 'This request has ended. Nothing is booked.' };
+    case 'ended': return { tone: 'plain', icon: Info, title: 'This request has ended', line: 'Nothing is booked.' };
+    // A state this page doesn't know yet.
+    default: return { tone: 'plain', icon: Info, title: request.title, line: 'Reload this page to see the latest version.' };
+  }
+}
+
+function Standing({ request, name, sending, problem, send }: { request: GigRequest; name: string; sending: string | null; problem: string; send: Send }) {
+  const router = useRouter();
+  const { role, state, can, asked, change, agreed, time_zone: zone, source, other } = request;
+  const helper = role === 'helper';
+  const said = words(request, name);
+  const over = ['declined', 'passed', 'no_answer', 'taken_back', 'ended'].includes(state);
+  const choosing = state === 'suggested' && !helper && change;
+  const day = change ? new Date(change.start).toLocaleDateString('en-US', { ...(zone ? { timeZone: zone } : {}), weekday: 'long' }) : '';
+
+  const takeBack = async () => {
+    const ok = await confirmStore.open({
+      title: helper ? 'Take your change back?' : 'Take this request back?',
+      description: helper ? `${name}’s first time stays, if there’s still time to answer. You can’t suggest another change.` : `${name} can’t say yes to it any more. You can ask again later.`,
+      confirmLabel: 'Take it back', cancelLabel: 'Keep it', variant: 'primary',
+    });
+    if (ok) await send('take_back');
+  };
+
+  return (
+    <div className="space-y-5">
+      <Said tone={said.tone} icon={said.icon} title={said.title} testId={`request-${state}`}>{said.line}</Said>
+
+      <section className={CARD}>
+        {choosing && <div className="mb-3"><Person person={other} line={other?.rating != null ? `${other.rating.toFixed(1)} from ${other.reviews} ${other.reviews === 1 ? 'review' : 'reviews'}` : 'You worked together before'} /></div>}
+        <h2 className="break-words text-[17px] font-bold text-app-text">{request.title}</h2>
+        {!over && !choosing && <p className="mt-1 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{request.description}</p>}
+        <dl className="mt-2 divide-y divide-app-border-subtle">
+          {agreed ? <Fact label="When">{whenOf(agreed, zone)}</Fact>
+            : <Fact label={helper ? `${name} asked for` : over || change ? 'You asked for' : 'When'}>{whenOf(asked, zone)}</Fact>}
+          {change && !agreed && <Fact label={helper ? 'You suggested' : over ? `${name} suggested` : `${name} can do`}>{whenOf(change, zone)}</Fact>}
+          <Fact label="Price">{change && !agreed && change.price !== asked.price ? `${priceOf(change.price)}, not ${priceOf(asked.price)}` : priceOf((agreed ?? asked).price)}</Fact>
+          {!over && <Where request={request} />}
+          {over && <Fact label="Who saw it">Only you and {other ? name : 'the other person'}</Fact>}
+        </dl>
+        {request.note && !over && <p className="mt-2 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{helper ? `${name} wrote` : 'You wrote'}: “{request.note}”</p>}
+      </section>
+
+      {problem && <Problem>{problem}</Problem>}
+
+      {choosing && (
+        <>
+          <p className="text-[14px] leading-5 text-app-text-secondary">If you say yes, {name} is booked. If you say no, this request ends.{request.answer_by ? ` Answer by ${momentOf(request.answer_by)}.` : ''} {name} can suggest only one change.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {can.includes('yes') && <button type="button" onClick={() => void send('yes')} disabled={sending !== null} data-testid="change-yes" className={FILLED_BUTTON}>{sending === 'yes' ? 'Booking…' : sameTime(change, asked) ? 'Yes, that works' : `Yes, ${day} works`}</button>}
+            {can.includes('no') && <button type="button" onClick={() => void send('no')} disabled={sending !== null} data-testid="change-no" className={QUIET_BUTTON}>{sending === 'no' ? 'Saying no…' : 'No, thanks'}</button>}
+          </div>
+        </>
+      )}
+      {state === 'asked' && <p className="text-[14px] leading-5 text-app-text-secondary">Nothing is booked until {name} says yes. If {name} can’t, you choose what’s next. It never becomes a public task by itself.</p>}
+      {can.includes('take_back') && (
+        <button type="button" onClick={() => void takeBack()} disabled={sending !== null} data-testid="request-take-back" className={`w-full sm:w-auto ${QUIET_BUTTON}`}>{sending === 'take_back' ? 'Taking it back…' : helper ? 'Take my change back' : 'Take back this request'}</button>
+      )}
+
+      {state === 'booked' && request.task_id && <button type="button" onClick={() => router.push(`/app/gigs/${request.task_id}`)} data-testid="request-task" className={`w-full sm:w-auto ${FILLED_BUTTON}`}>Open the task</button>}
+      {helper && state === 'no_answer' && other && <button type="button" onClick={() => router.push(messagesWith(other.id))} className={`w-full sm:w-auto ${QUIET_BUTTON}`}>Message {name}</button>}
+
+      {over && !helper && (
+        <section aria-label="What next?">
+          <h2 className="mb-2 px-1 text-[17px] font-bold text-app-text">What next?</h2>
+          <RowList>
+            {request.can_ask_again && source && <Row look={{ icon: CalendarPlus, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-950 dark:text-primary-200' }} title={`Ask ${name} for another date`} line="Still private" href={`/app/gigs/${source.id}/book-again`} testId="next-again" />}
+            {launchFeatures.openGigs && <Row look={{ icon: Users, tile: 'bg-app-surface-sunken text-app-text-secondary' }} title="Look for someone else" line="You review a new public task first" testId="next-public"
+              onOpen={() => router.push(publicTaskFrom({ title: request.title, description: request.description, category: request.category, includes: request.includes, start: asked.start, minutes: asked.minutes }))} />}
+            <Row look={{ icon: Check, tile: 'bg-app-surface-sunken text-app-text-secondary' }} title="Leave it for now" line="Nothing is charged" href="/app/my-gigs" testId="next-leave" />
+          </RowList>
+        </section>
+      )}
+    </div>
+  );
+}

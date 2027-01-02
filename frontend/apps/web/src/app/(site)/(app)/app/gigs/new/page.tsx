@@ -28,7 +28,7 @@ import { takeAskedTask } from '@/components/deals/asked';
 import { DraftInstructions, HandleItCard, NO_TERMS, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import { draftSubject, levelOf } from '@/components/deals/negotiate';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
-import { compareUntil, endOf, fromField, lengthText, momentText, toField, whenText } from '@/components/deals/times';
+import { compareUntil, endOf, fromField, lengthText, momentText, timeField, toField, whenText } from '@/components/deals/times';
 
 interface TaskItem {
   name: string;
@@ -116,6 +116,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
   const [deadlineTime, setDeadlineTime] = useState('');
   const [showCategories, setShowCategories] = useState(false);
   const [items, setItems] = useState<TaskItem[]>([]);
+  const [fromRequest, setFromRequest] = useState(false);
   const [prefillSource, setPrefillSource] = useState<{ sourceType: string; sourceId: string; sourceTitle: string } | null>(null);
   // A Home seasonal-checklist "Hire": link the posted task back to that item.
   const [checklistLink, setChecklistLink] = useState<{ homeId: string; itemId: string } | null>(null);
@@ -352,6 +353,12 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       if (data.tags?.length) setTags(data.tags.join(', '));
       if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
+      // From a private request that came to nothing: the same job, for everyone this time.
+      if (data.from_request) {
+        setFromRequest(true);
+        if (Array.isArray(data.includes) && data.includes.length) setTaps(tapsOf(data.includes));
+        if (data.start) { setFrom(toField(data.start)); setUntil(timeField(data.end)); }
+      }
     } catch { /* ignore */ }
   }, [isEditMode, chooseCategory, setPrice, setHours]);
 
@@ -809,6 +816,13 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
           {scope && offered && !isEditMode ? (
             <DraftOffer title={offered.data.title} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
+
+          {fromRequest && (
+            <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100" data-testid="from-request">
+              <p className="font-semibold">Everyone would see this</p>
+              <p className="mt-0.5">This is a separate task. Your private request stays private: the helper’s name, your note to them, your address and how to get in are left out. Nothing is posted until you post it.</p>
+            </div>
+          )}
 
           {/* Prefill banner */}
           {prefillSource && (

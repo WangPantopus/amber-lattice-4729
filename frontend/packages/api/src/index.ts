@@ -167,6 +167,7 @@ export * as dealItems from './endpoints/dealItems';                // The deal a
 export * as dealHolds from './endpoints/dealHolds';              // The deal agent, phase 5C: one automatic hold for one search (off unless the server says)
 export * as dealLearning from './endpoints/dealLearning';        // The deal agent, phase 6: what Pantopus may learn from, a suggestion, one preference (off unless the server says)
 export * as magicTask from './endpoints/magicTask';                // Magic Task — AI-powered task posting
+export * as gigRequests from './endpoints/gigRequests';            // Asking a past helper again, in private
 export * as ai from './endpoints/ai';                              // AI Agent — chat, drafts, place brief
 export * as mailCompose from './endpoints/mailCompose';            // Mail Compose — four-moment flow
 export * as chatItems from './endpoints/chatItems';                // Anything Pantopus in a chat

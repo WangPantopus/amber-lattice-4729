@@ -13,6 +13,7 @@ import {
   XCircle, Ban, Hourglass, Handshake, Bell, PartyPopper, Rocket,
   CheckSquare, Mailbox,
 } from 'lucide-react';
+import { AskedOfYou } from '@/components/book-again/RequestLists';
 import SearchInput from '@/components/SearchInput';
 import { matchesTyped } from '@/lib/searchText';
 import { BID_STATUS, statusClasses } from '@/components/statusColors';
@@ -242,6 +243,8 @@ export default function MyBidsPage() {
           renderHeader={() => loadFailedMessage ? null : (
             <>
               {fetchError && <ErrorState message={fetchError} onRetry={retryBids} />}
+
+              <AskedOfYou />
 
               {/* Summary cards */}
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
