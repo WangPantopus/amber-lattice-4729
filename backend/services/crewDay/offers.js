@@ -15,6 +15,7 @@
  *  - A crew that opens a day closes its own other offers over those hours, and nobody else's.
  */
 
+const crypto = require('node:crypto');
 const { DateTime } = require('luxon');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -632,7 +633,7 @@ async function calendar(offerId, userId) {
     return { offer: { ...forItsCrew(offer, request), ...mine }, jobs, clash, hours_left: left, can_confirm: Boolean(group) && !waits && !clash && !late && paid.open,
       text: !group ? mine.text || forItsCrew(offer, request).text : clash ? `You have a job then, ${clash.time_text}. You can't open this day.` : late ? 'It is too late to open this day.' : !paid.open ? paid.text : waits || group.state === 'short' ? group.text : 'You\'re free then. Check your phone jobs too: we can\'t see those.' };
   }
-  const mine = forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null });
+  const mine = { ...forItsCrew(offer, request, { answered: status === 'pending' ? (await answeredByOthers([request], offer.business_user_id, await rowsOf([request.id]))).get(String(request.id)) : null }), ...(await tripGroups().forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id)) };
   const text = status !== 'chosen' ? mine.text : clash ? `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. You can't open this day.`
     : late ? `There isn't time to fill this day. Homes need ${BOOKING_HOURS} hours to book, and opening now leaves ${left}.` : not ? not : !paid.open ? paid.text : waits ? forItsCrew(offer, request).text : 'You\'re free then. Check your phone jobs too: we can\'t see those.';
   return { offer: mine, jobs, clash, hours_left: left, can_confirm: status === 'chosen' && !clash && !late && !not && !waits && paid.open, text };
@@ -642,8 +643,10 @@ async function calendar(offerId, userId) {
 const whoGoes = (read, { team_id: teamId } = {}) => (teams.on() && teamId ? { ...read, offer: { ...read.offer, team_id: String(teamId).toLowerCase() } } : read);
 /** POST /offers/:id/confirm { discoverable? }: the crew's yes. Only now a day opens, at the terms it offered. `ahead`: it was given beforehand (./yesAhead.js), and is recorded as that, never as a tap. */
 async function confirm(offerId, userId, body = {}, more = {}) {
+  // Who it is comes first: what somebody else gets refused says nothing about this crew.
+  const read = await forCrew(offerId, userId);
   try {
-    return await sayYes(offerId, userId, body, more);
+    return await sayYes(read, userId, body, more);
   } catch (err) {
     // Refused for our money rules, or something on our side couldn't be read: either way the crew did answer.
     const why = err.code === 'PAID_ROUTES_PAUSED' ? 'no_room' : !(err.status < 500) ? 'went_wrong' : null;
@@ -651,8 +654,8 @@ async function confirm(offerId, userId, body = {}, more = {}) {
     throw err;
   }
 }
-async function sayYes(offerId, userId, body, { ahead = null } = {}) {
-  const { offer, request } = whoGoes(await forCrew(offerId, userId), body);
+async function sayYes(read, userId, body, { ahead = null } = {}) {
+  const { offer, request } = whoGoes(read, body);
   if (offer.status === 'opened' && offer.crew_day_id) return offer.crew_day_id;
   // In a pool the crew opens its day by itself; nobody chose it for the others.
   const pooled = pool.isPooled(request);
@@ -707,9 +710,10 @@ async function pooledOf(day) {
   return data;
 }
 /** What a home read about the work before it said yes, the same way for an offer and for the day that came of it. */
-const WORDS = ['included', 'excluded', 'outside_only', 'prep_note'];
 const linesOf = (lines) => (lines || []).map((line) => String(line).trim()).filter(Boolean);
 const wordsOf = (one) => JSON.stringify([linesOf(one.included), linesOf(one.excluded), one.outside_only ?? true, (one.prep_note || '').trim()]);
+/** The same in a few letters, as a day keeps them from the moment it opens (./days.js, open). */
+const wordsMark = (one) => crypto.createHash('sha256').update(wordsOf(one)).digest('hex').slice(0, 16);
 /**
  * Whether the day that came of an offer isn't what the offer said any more: a crew may change a day that waits for Pantopus, or that Pantopus sent back. Another date, other hours, another
  * kind of work than `service`, the one the street asked for, other words about it, a minimum that wasn't there, or another one. Without a minimum it comes in any case, which is never
@@ -719,19 +723,16 @@ const changedSince = (offer, day, service, { words = true } = {}) => day.service
   || rules.hhmm(day.window_end) !== rules.hhmm(offer.window_end) || (words && wordsOf(day) !== wordsOf(offer))
   || (day.commitment === 'conditional' && (offer.commitment !== 'conditional' || (day.min_homes || 1) !== (offer.min_homes || 1)));
 /**
- * Of these [{ offer, day }] the days, by id, that say other words than their offer because the crew changed them while the day waited for Pantopus. A home that only waits never read
- * those, so its yes isn't for that day, however late its turn comes. What a crew corrects once the day is open isn't meant.
+ * Of these [{ offer, day }] the days, by id, that opened with other words than their offer's: the crew changed them while the day waited for Pantopus. A home that only waits never read
+ * those, so its yes isn't for that day, however late its turn comes. What a crew corrects once the day is open isn't meant. Where nobody kept the words a day opened with, its words of now count.
  */
 async function reworded(pairs) {
-  const ids = [...new Set(pairs.filter(({ offer, day }) => offer && day && wordsOf(day) !== wordsOf(offer)).map(({ day }) => String(day.id)))];
+  const agreed = new Map(pairs.filter(({ offer, day }) => offer && day && wordsOf(day) !== wordsOf(offer)).map(({ offer, day }) => [String(day.id), wordsMark(offer)]));
+  const ids = [...agreed.keys()];
   if (!ids.length) return new Set();
-  const { data, error } = await store.inParts(ids, 50, (some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data, created_at').in('crew_day_id', some).in('kind', ['day_edited', 'day_opened']).order('created_at').limit(1000));
+  const { data, error } = await store.inParts(ids, 50, (some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').in('crew_day_id', some).eq('kind', 'day_opened').limit(1000));
   if (error) throw store.unavailable('offer_reworded', error);
-  return new Set(ids.filter((id) => {
-    const mine = data.filter((e) => String(e.crew_day_id) === id);
-    const opened = mine.find((e) => e.kind === 'day_opened');
-    return mine.some((e) => e.kind === 'day_edited' && WORDS.some((field) => e.data?.fields?.includes(field)) && (!opened || Date.parse(e.created_at) <= Date.parse(opened.created_at)));
-  }));
+  return new Set(ids.filter((id) => !data.some((e) => String(e.crew_day_id) === id && e.data?.words === agreed.get(id))));
 }
 /** What the homes that are kept for such a day come to, as it opens (./tripGroups.js, homesOf), or null where they don't come with it: then its own least number counts. */
 async function homesKept(day) {
@@ -863,8 +864,11 @@ async function end({ request = null, business = null } = {}) {
       await tripGroups().ranOut(offer, theirs, { ours }).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message }));
       continue;
     }
-    await tellHomes(theirs, offer, ours ? 'no_duty' : 'no_answer').catch(() => {});
-    await notices.offerForCrew(theirs, offer, ours ? 'no_duty' : 'ran_out').catch(() => {});
+    // Nobody can say what kept its yes: that is ours too.
+    const missing = ours ? 'no_duty' : await tripGroups().keptByUs(offer, theirs).catch(() => 'went_wrong');
+    if (missing && !ours) await tripGroups().endedFor(offer, theirs, missing);
+    await tellHomes(theirs, offer, missing || 'no_answer').catch(() => {});
+    await notices.offerForCrew(theirs, offer, missing || 'ran_out').catch(() => {});
     /* eslint-enable no-await-in-loop */
   }
   return data.length;
@@ -932,4 +936,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayThatGoes, finish, forCrew, load, move, pooledOf, changedSince, reworded, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { dayThatGoes, finish, forCrew, load, move, pooledOf, changedSince, reworded, wordsMark, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

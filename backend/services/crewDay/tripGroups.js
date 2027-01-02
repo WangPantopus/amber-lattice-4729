@@ -266,10 +266,11 @@ async function giveBack(offer, why) {
 async function timeChanged(offer) {
   for (const { reservation } of await membersOf(offer)) await reservations().protect(reservation, offer.confirm_by); // eslint-disable-line no-await-in-loop -- eight at most
 }
-/** Its crew said yes, and Pantopus took nothing new just then, or something failed on our side (./offers.js, confirm): `why` is one of OURS. Written down once for this group: if its time runs out now, the crew wasn't silent. */
+/** Its crew said yes, and Pantopus took nothing new just then, or something failed on our side (./offers.js, confirm): `why` is one of OURS. Written down once for this choice: if its time runs out now, the crew wasn't silent.
+ * That holds for the whole of its time, also after a short pause: it did say yes, and nobody tells it when it could say so again. */
 async function refusedByUs(offerId, why) {
   const offer = await offers().load(offerId);
-  if (!offer || !isGroup(offer) || await saidYes(offer)) return;
+  if (!offer || offers().standing(offer) !== 'chosen' || await saidYes(offer)) return;
   await store.addEvent({ day: await store.getDay(offer.request_id, { kind: 'request' }), actorRole: 'system', kind: KINDS.refused, data: { offer_id: offer.id, why }, visibleTo: 'operator' });
 }
 /** What kept its yes from counting, or null where it gave none. */
@@ -280,9 +281,13 @@ async function saidYes(offer) {
 }
 /** Whether its page has no button for its yes just now, because Pantopus takes nothing new (./offers.js, calendar). What can't be read closes that page too. */
 const keptFromIt = async (offer, request) => !require('./pilot').within(await require('./paidRoutes').view('crew'), 'crew', offers().dayOf(offer, request), null, { duty: false }).open;
-/** Of these offers those that ended as a group because of Pantopus: Map(id => 'no_room' | 'went_wrong'). */
+/** What kept this crew's yes from counting, 'no_room' or 'went_wrong', or null where it could have given one. */
+const keptByUs = async (offer, request) => await saidYes(offer) || (await keptFromIt(offer, request) ? 'no_room' : null);
+/** Written down: it ended because of Pantopus. */
+const endedFor = (offer, request, reason) => store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason }, visibleTo: 'operator' });
+/** Of these offers those that ended because of Pantopus: Map(id => 'no_room' | 'went_wrong'). */
 async function endedByUs(list) {
-  const ids = list.filter((offer) => offer.pooled === true).map((offer) => String(offer.id));
+  const ids = list.map((offer) => String(offer.id));
   if (!ids.length) return new Map();
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', KINDS.over).in('data->>reason', ['no_room', 'went_wrong']).in('data->>offer_id', ids).limit(1000);
   if (error) throw store.unavailable('groups_paused', error);
@@ -293,9 +298,9 @@ const OURS = { no_duty: 'Pantopus had nobody on duty.', no_room: 'new paid visit
 /** Its time to answer ran out (./offers.js, end): after silence it isn't asked for this street for a while, a short group just ends. */
 async function ranOut(offer, request, { ours = false } = {}) {
   const short = (await membersOf(offer)).length < needsOf(offer);
-  const missing = ours ? 'no_duty' : await saidYes(offer) || (!short && await keptFromIt(offer, request) ? 'no_room' : null);
+  const missing = ours ? 'no_duty' : await (short ? saidYes(offer) : keptByUs(offer, request));
   if (missing) {
-    await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: missing }, visibleTo: 'operator' });
+    await endedFor(offer, request, missing);
     await notices().offerForCrew(request, offer, missing).catch(() => {});
     await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: ${OURS[missing]}`);
     return;
@@ -340,10 +345,11 @@ async function view(offer, request, { changed = false, known = null } = {}) {
   };
 }
 
-/** For a crew's list and its calendar page: Map of offer id → { group, title, text } for each of its offers that is or was a group. */
+/** For a crew's list and its calendar page: Map of offer id → { group, title, text } for each of its offers that is or was a group; for another one how it ended, where that was Pantopus. */
 async function forCrew(list, requestOf) {
   const out = new Map();
-  const mine = list.filter((offer) => offer.pooled === true);
+  // Of one street only how a chosen one ended: that is a group's line too (endedFor).
+  const mine = list.filter((offer) => offer.pooled === true || (offer.chosen_at && offers().standing(offer) === 'expired'));
   if (!mine.length) return out;
   const story = () => supabaseAdmin.from('CrewDayEvent').select('id, kind, data, created_at').in('kind', [KINDS.changed, KINDS.over]).in('data->>offer_id', mine.map((offer) => String(offer.id)));
   const data = (await require('./clock').everyRow(story, 'groups_story')).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
@@ -352,7 +358,7 @@ async function forCrew(list, requestOf) {
     if (isGroup(offer)) {
       const group = await view(offer, requestOf.get(String(offer.request_id)), { changed: told?.data.replaced === true }); // eslint-disable-line no-await-in-loop -- a few offers of one crew
       out.set(String(offer.id), { group, title: group.title, text: [group.text, group.answer_by_text && `${group.answer_by_text}.`].filter(Boolean).join(' ') });
-    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && ['no_room', 'went_wrong'].includes(told.data.reason) ? { title: `${told.data.reason === 'no_room' ? 'New paid visits were paused' : 'Something went wrong'} at Pantopus`, text: 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.' } : told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
+    } else out.set(String(offer.id), { ...(offer.pooled ? { group: null } : {}), ...(told?.kind === KINDS.over && ['no_room', 'went_wrong'].includes(told.data.reason) ? { title: `${told.data.reason === 'no_room' ? 'New paid visits were paused' : 'Something went wrong'} at Pantopus`, text: 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.' } : told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
   }
   return out;
 }
@@ -403,4 +409,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, endedByUs, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, keptByUs, endedFor, endedByUs, view, forCrew, mustBeRead, run };
