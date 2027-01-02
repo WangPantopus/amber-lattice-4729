@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.orders.CatalogModifierOptionDto
 import app.pantopus.android.data.api.models.orders.ItemBatchDto
 import app.pantopus.android.data.api.models.orders.ItemDeliveryDto
+import app.pantopus.android.data.api.models.orders.ItemShippingDto
 import app.pantopus.android.data.api.models.orders.StorefrontCommerceDto
 import app.pantopus.android.data.orders.BagLine
 import app.pantopus.android.data.orders.clockWords
@@ -31,6 +32,8 @@ data class StorefrontItem(
     val quotable: Boolean,
     /** "Only at Downtown, Camas", for what isn't sold at every location. */
     val onlyAt: String? = null,
+    /** "Ships too", "Pickup only": where the shop has more ways than pickup. */
+    val waysText: String? = null,
     /** What it takes to make, where that isn't the shop's usual. */
     val prepMinutes: Int? = null,
     /** The shop counted it by hand a while ago, and it may have run out since. */
@@ -41,6 +44,8 @@ data class StorefrontItem(
     val batch: ItemBatchDto? = null,
     /** What it costs brought, and when it can come first; null unless the shop brings it. */
     val delivery: ItemDeliveryDto? = null,
+    /** What it costs shipped; null unless the shop ships it. */
+    val shipping: ItemShippingDto? = null,
 ) {
     val hasChoices: Boolean get() = choices.any { !it.options.isNullOrEmpty() }
 
@@ -52,6 +57,9 @@ data class StorefrontItem(
 
     /** Its delivery as its page says it: nothing while the shop takes no orders ([paused]), or while this can't be had. */
     fun shownDelivery(paused: Boolean): ItemDeliveryDto? = delivery.takeIf { !paused && orderable && whyNot == null }
+
+    /** Its shipping, by the same rule. */
+    fun shownShipping(paused: Boolean): ItemShippingDto? = shipping.takeIf { !paused && orderable && whyNot == null }
 
     /** Why it can't be had, for its row and the bag: sold out, or its batch is over; null while it can. */
     val whyNot: String?
@@ -168,11 +176,13 @@ data class StorefrontItem(
             booking = booking,
             quotable = quotable,
             onlyAt = onlyAt,
+            waysText = dto.waysText,
             prepMinutes = dto.prepMinutes,
             stockUnsure = dto.stockUnsure == true,
             looksFirst = dto.looksFirst == true,
             batch = dto.batch,
             delivery = dto.delivery,
+            shipping = dto.shipping,
         )
     }
 }

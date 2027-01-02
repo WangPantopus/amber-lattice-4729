@@ -105,6 +105,8 @@ struct StorefrontBag: Codable, Hashable {
     var toCar: Bool?
     /// Brought by the shop; nil is no. Only that: where to isn't kept on the phone.
     var delivers: Bool?
+    /// Shipped by a carrier instead; nil is no. Never together with `delivers`.
+    var ships: Bool?
     /// What Pantopus said this bag costs when it suggested it, until something in the bag changes.
     var seenCents: Int?
     /// What costs more or less than when it was ordered before ("Order again"), until something in the bag changes.
@@ -152,7 +154,8 @@ struct StorefrontBag: Codable, Hashable {
             note.trimmingCharacters(in: .whitespacesAndNewlines)
         ]
         // Only named when it is chosen, so that an order sent by an app from before this is still known by its bag.
-        return (things + rest.map { $0 ?? "" } + (delivers == true ? ["delivery"] : toCar == true ? ["car"] : [])).joined(separator: "|")
+        let how = ships == true ? ["shipping"] : delivers == true ? ["delivery"] : toCar == true ? ["car"] : []
+        return (things + rest.map { $0 ?? "" } + how).joined(separator: "|")
     }
 
     /// Before a coupon, tax or tip, at the page's prices.
@@ -410,11 +413,12 @@ final class StorefrontBags {
         edit(businessId) { $0.toCar = toCar ? true : nil }
     }
 
-    /// Brought, or picked up after all. Where that is `another` way than before, a coupon that couldn't be kept for the last one is
-    /// tried again: the bag is priced anew then.
-    func setDelivers(_ delivers: Bool, another: Bool = false, businessId: String) {
+    /// Brought or shipped (`way`), or picked up after all (nil). Where that is `another` way than before, a coupon that couldn't
+    /// be kept for the last one is tried again: the bag is priced anew then.
+    func setSent(_ way: FulfillmentWay?, another: Bool = false, businessId: String) {
         edit(businessId) { bag in
-            bag.delivers = delivers ? true : nil
+            bag.delivers = way == .delivery ? true : nil
+            bag.ships = way == .shipping ? true : nil
             if another { bag.takeCouponBack() }
         }
     }

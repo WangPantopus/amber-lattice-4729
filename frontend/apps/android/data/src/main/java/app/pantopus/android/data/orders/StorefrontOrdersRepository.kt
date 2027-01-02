@@ -40,6 +40,8 @@ import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
+import app.pantopus.android.data.api.models.orders.ShippedItemsResponse
+import app.pantopus.android.data.api.models.orders.ShippingSettingsOwnerDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
@@ -482,6 +484,41 @@ open class StorefrontOrdersRepository
             add: List<String>,
             remove: List<String>,
         ): NetworkResult<BroughtItemsResponse> = safeApiCall { api.chooseBrought(businessId, BroughtItemsRequest(add, remove)) }
+
+        // ---- shipping ----
+
+        open suspend fun shippingSettings(businessId: String): NetworkResult<ShippingSettingsOwnerDto> =
+            safeApiCall { api.shippingSettings(businessId).commerceSettings }
+
+        /** As [updateDeliverySettings], for `shipping`: a null value goes as an explicit null, which is "never free". */
+        open suspend fun updateShippingSettings(
+            businessId: String,
+            changes: Map<String, Any?>,
+        ): NetworkResult<ShippingSettingsOwnerDto> =
+            safeApiCall {
+                val shipping = JSONObject()
+                changes.forEach { (key, value) -> shipping.put(key, value ?: JSONObject.NULL) }
+                val body = JSONObject().put("shipping", shipping).toString().toRequestBody(JSON)
+                api.updateShippingSettings(businessId, body).commerceSettings
+            }
+
+        /** Null [freeFromCents]: never free. */
+        open suspend fun shippingExample(
+            businessId: String,
+            feeCents: Int,
+            freeFromCents: Int?,
+            withOffer: Boolean,
+        ): NetworkResult<DeliveryExampleDto> =
+            safeApiCall {
+                api.shippingExample(businessId, feeCents, freeFromCents?.toString() ?: "none", if (withOffer) 1 else 0).example
+            }
+
+        /** The items the shop ships from now on, and those it doesn't any more; answers how many it ships then. */
+        open suspend fun chooseShipped(
+            businessId: String,
+            add: List<String>,
+            remove: List<String>,
+        ): NetworkResult<ShippedItemsResponse> = safeApiCall { api.chooseShipped(businessId, BroughtItemsRequest(add, remove)) }
 
         // ---- the business's live room ----
 

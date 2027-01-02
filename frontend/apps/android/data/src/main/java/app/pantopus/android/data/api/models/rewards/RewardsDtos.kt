@@ -252,4 +252,6 @@ data class PaidByGiftCardDto(
     @Json(name = "applied_text") val appliedText: String? = null,
     @Json(name = "refunded_cents") val refundedCents: Int? = null,
     @Json(name = "refunded_text") val refundedText: String? = null,
+    /** Where it isn't the gift card first: how a refund goes back, in the server's words. */
+    @Json(name = "refund_text") val refundText: String? = null,
 )
