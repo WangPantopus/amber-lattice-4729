@@ -113,12 +113,28 @@ data class VisitRequestDto(
     /** `free`, `busy` or `unclear`, for the helper alone. */
     @Json(name = "your_time") val yourTime: String? = null,
     @Json(name = "can_ask_again") val canAskAgain: Boolean = false,
+    val unpaid: VisitUnpaidDto? = null,
+    @Json(name = "not_held") val notHeld: VisitNotHeldDto? = null,
 ) {
     val isHelpers: Boolean get() = role == "helper"
 
     /** The helper let the time to answer pass. */
     val missedByHelper: Boolean get() = state == "no_answer" && endedBy == "helper"
 }
+
+/** Both said yes, and nothing is held. The helper reads nothing in it. */
+@JsonClass(generateAdapter = true)
+data class VisitUnpaidDto(
+    /** Why, shown as it is. */
+    val line: String? = null,
+)
+
+/** A booked visit whose money isn't held yet, or any more. */
+@JsonClass(generateAdapter = true)
+data class VisitNotHeldDto(
+    /** Shown as it is, to both. */
+    val line: String? = null,
+)
 
 /** The helper's one suggestion. */
 @JsonClass(generateAdapter = true)

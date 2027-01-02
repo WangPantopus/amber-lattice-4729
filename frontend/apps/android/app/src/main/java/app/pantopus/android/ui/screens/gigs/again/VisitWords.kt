@@ -134,9 +134,13 @@ internal data class VisitStanding(
 
 internal val VisitRequestDto.zone: ZoneId get() = visitZone(timeZone)
 internal val VisitRequestDto.otherName: String get() = other?.name ?: "Someone"
-internal val VisitRequestDto.isWaiting: Boolean get() = state == "asked" || state == "suggested"
+
+/** Nobody is booked, and somebody still can be. */
+internal val VisitRequestDto.isWaiting: Boolean get() = state in setOf("asked", "suggested", "holding", "unpaid")
 internal val VisitRequestDto.askedTime: VisitTime get() = VisitTime(asked, timeZone)
-internal val VisitRequestDto.bookedTime: VisitTime get() = VisitTime(agreed ?: asked, timeZone)
+
+/** As agreed, else as suggested where there was a change, else as asked. */
+internal val VisitRequestDto.agreedTime: VisitTime get() = VisitTime(agreed ?: change?.terms ?: asked, timeZone)
 internal val VisitRequestDto.changedTime: VisitTime? get() = change?.let { VisitTime(it.terms, timeZone) }
 
 /** The bar at the top. */
@@ -144,13 +148,13 @@ internal val VisitRequestDto.pageTitle: String get() = if (isHelpers) "Request f
 
 /** A step this version of the app doesn't know has its title, the way to a newer one, and no button. */
 internal val VisitRequestDto.isKnown: Boolean
-    get() = isWaiting || state in setOf("booked", "declined", "passed", "no_answer", "taken_back", "ended")
+    get() = isWaiting || state in setOf("booked", "declined", "passed", "no_answer", "not_paid", "taken_back", "ended")
 
 /** "Yes, Sunday works"; where only the length or the price is another, "Yes, that works". */
 internal val VisitRequestDto.yesToChange: String
     get() = changedTime?.takeIf { it.day != askedTime.day }?.let { "Yes, ${it.weekday} works" } ?: "Yes, that works"
 
-private val VisitRequestDto.until: String get() = VisitWords.moment(answerBy, zone) ?: "the visit"
+internal val VisitRequestDto.until: String get() = VisitWords.moment(answerBy, zone) ?: "the visit"
 
 /** "Your request ended Sat, Jan 16, 9 AM." */
 private fun VisitRequestDto.ended(words: String): String = "$words${VisitWords.moment(endedAt, zone)?.let { " $it" }.orEmpty()}."
@@ -158,8 +162,7 @@ private fun VisitRequestDto.ended(words: String): String = "$words${VisitWords.m
 internal fun VisitRequestDto.standing(): VisitStanding =
     when {
         !isKnown -> VisitStanding(title, "Open the latest version of Pantopus to answer this.")
-        isHelpers -> helperReads()
-        else -> posterReads()
+        else -> moneyStanding() ?: if (isHelpers) helperReads() else posterReads()
     }
 
 private fun VisitRequestDto.posterReads(): VisitStanding {
@@ -168,7 +171,7 @@ private fun VisitRequestDto.posterReads(): VisitStanding {
         "asked" -> VisitStanding("Sent to $name", "$name has until $until to answer. Nobody else can see it.", DealTone.Info)
         "suggested" ->
             VisitStanding("$name suggests a change", "Answer by $until. Nothing is booked until you say yes.", DealTone.Info)
-        "booked" -> VisitStanding("$name is booked for ${bookedTime.whenWords}", tone = DealTone.Good)
+        "booked" -> VisitStanding("$name is booked for ${agreedTime.whenWords}", tone = DealTone.Good)
         "declined" -> VisitStanding("$name can’t make ${askedTime.day}", whyNot())
         "passed" -> VisitStanding("You passed on ${changedTime?.day ?: "the change"}", "$name was told. This request has ended.")
         "no_answer" ->
@@ -202,7 +205,7 @@ private fun VisitRequestDto.helperReads(): VisitStanding {
                 "$name has until $until to answer. Nothing is booked yet. If $name says no, this request ends.",
                 DealTone.Info,
             )
-        "booked" -> VisitStanding("You’re booked for ${bookedTime.whenWords}", tone = DealTone.Good)
+        "booked" -> VisitStanding("You’re booked for ${agreedTime.whenWords}", tone = DealTone.Good)
         "declined" -> VisitStanding("You said no", "$name was told. $over.")
         "passed" -> VisitStanding("$name said no to your change", "$over. ${VisitWords.NOTHING_BOOKED}")
         "no_answer" ->

@@ -77,7 +77,15 @@ class VisitRequestViewModel
             reading =
                 viewModelScope.launch {
                     when (val result = visits.request(id)) {
-                        is NetworkResult.Success -> show(result.data.request)
+                        is NetworkResult.Success -> {
+                            val newest = result.data.request
+                            // It went on meanwhile: why an answer didn't go is no longer so.
+                            _ui.update {
+                                val same = newest.version == it.request?.version && newest.state == it.request.state
+                                if (same) it else it.copy(refusal = null)
+                            }
+                            show(newest)
+                        }
                         is NetworkResult.Failure ->
                             if (result.error == NetworkError.NotFound) {
                                 lose()

@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.gigs.again
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -9,7 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.gigs.VisitRequestDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
@@ -25,8 +28,10 @@ import app.pantopus.android.ui.screens.deals.DealTone
 import app.pantopus.android.ui.screens.settings.rules.CarePage
 import app.pantopus.android.ui.screens.settings.rules.CareQuestion
 import app.pantopus.android.ui.screens.settings.rules.rememberCarePull
+import kotlinx.coroutines.delay
 
 private const val ROWS = 5
+private const val BANK_ASKED_MS = 5000L
 
 /** Where a request leads. */
 internal class VisitWays(
@@ -50,6 +55,7 @@ internal fun VisitRequestScreen(
     var takesBack by rememberSaveable { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
     val request = ui.request
+    ReadsWhileHolding(request?.state == "holding") { if (!viewModel.ui.value.loading) viewModel.load() }
 
     CarePage(
         title = request?.pageTitle ?: "Request",
@@ -88,22 +94,26 @@ internal fun VisitRequestScreen(
     }
 }
 
-private fun takeBackWords(request: VisitRequestDto) =
-    if (request.isHelpers) {
-        AICareConfirmDto(
-            "Take back your suggestion?",
-            "While there is time you can still say yes or no to what was asked.",
-            "Take it back",
-            "Keep it",
-        )
-    } else {
-        AICareConfirmDto(
-            "Take back this request?",
-            "Nothing is booked, and ${request.otherName} is told.",
-            "Take it back",
-            "Keep it",
-        )
+/** Both said yes, and the bank is being asked: nobody can do anything until its answer is there. */
+@Composable
+private fun ReadsWhileHolding(
+    holding: Boolean,
+    onRead: () -> Unit,
+) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(holding, owner) {
+        if (!holding) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(BANK_ASKED_MS)
+                onRead()
+            }
+        }
     }
+}
+
+private fun takeBackWords(request: VisitRequestDto) =
+    AICareConfirmDto(request.takeBackTitle, request.takeBackLine, "Take it back", "Keep it")
 
 @Composable
 private fun Visit(
@@ -116,12 +126,16 @@ private fun Visit(
     request.other?.let { VisitPersonRow(it, request.source?.let(VisitWords::earlier)) }
     DealHeading(request.title)
     request.description?.takeIf { it.isNotBlank() }?.let { DealNote(it) }
+    // The server's own words, and they end once it is held.
+    if (request.state == "booked") {
+        request.notHeld?.line?.let { DealCard(it, null, Modifier.testTag("visitRequest.notHeld"), tone = DealTone.Info) }
+    }
     val changed = request.changedTime
-    if (changed != null) {
+    if (changed != null && !request.isAgreed) {
         VisitTimeRows(request.askedTime, "What was asked for")
         VisitTimeRows(changed, if (request.isHelpers) "Your suggestion" else "${request.otherName} can do", showsPlace = true)
     } else {
-        VisitTimeRows(request.bookedTime, showsPlace = true)
+        VisitTimeRows(request.agreedTime, showsPlace = true)
     }
     VisitWords.fits(request.yourTime)?.let {
         val tone = if (request.yourTime == "free") DealTone.Good else DealTone.Warn
@@ -148,7 +162,7 @@ private fun Beside(
                 "It never becomes a public task by itself.",
         )
     }
-    if (request.canAskAgain) Next(request, ways)
+    if (request.isKnown && request.canAskAgain) Next(request, ways)
     val earlier = request.source
     if (request.isHelpers && request.missedByHelper && earlier != null) {
         DealCard(

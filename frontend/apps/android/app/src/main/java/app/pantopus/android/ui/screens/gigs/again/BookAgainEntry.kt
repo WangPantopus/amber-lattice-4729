@@ -142,9 +142,9 @@ private fun RequestCard(
 ) {
     // A helper reads who asks first, a poster where it stands.
     val asks = request.isHelpers && request.state == "asked"
-    val time = request.changedTime ?: request.askedTime
+    val time = request.agreedTime
     DealCard(
-        if (asks) "${request.otherName} asks you again" else request.standing().title,
+        if (asks) "${request.otherName} asks you again" else request.listTitle(),
         "${request.title} · ${time.whenWords}",
         Modifier.testTag("visitRequests.${request.id}"),
         tone = if ("yes" in request.can) DealTone.Info else DealTone.Plain,
