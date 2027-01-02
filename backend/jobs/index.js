@@ -145,6 +145,7 @@ const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
 const { sweep: gigNewTimes } = require('../services/gigNewTime');
+const { sweep: gigRequests } = require('../services/gig/bookAgain');
 const { sweep: gigCases } = require('../services/gigCases');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
@@ -1037,6 +1038,13 @@ function startJobs(options = {}) {
   // Every 15 minutes at :08/:23/:38/:53. Work marked done whose poster was reminded and never answered counts as
   // confirmed three days later, and is charged.
   scheduleCron('8,23,38,53 * * * *', wrapJob('confirmByTime', () => confirmByTime()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
+  // ─── Private requests ───
+  // Every 5 minutes. A helper who was asked again has a day to answer; whoever waited for the answer reads that none came.
+  scheduleCron('*/5 * * * *', wrapJob('gigRequests', () => gigRequests()), {
     scheduled: true,
     timezone: 'UTC',
   });

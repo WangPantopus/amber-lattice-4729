@@ -11,7 +11,7 @@ import { toast } from '@/components/ui/toast-store';
 // Accepted and not handed over yet. A new order isn't on the paper: it may still be declined.
 const TO_HAND_OVER = new Set(['accepted', 'preparing', 'ready']);
 /** One that has left the shop, or is being cancelled, isn't there to pack. */
-const isGone = (order: QueueOrder) => order.delivery?.state === 'out' || order.delivery?.is_called_off === true;
+const isGone = (order: QueueOrder) => { const sent = order.delivery ?? order.shipping; return ['out', 'lost'].includes(sent?.state ?? '') || sent?.is_called_off === true; };
 
 interface Day { label: string; orders: { order: QueueOrder; time: string }[] }
 
@@ -24,7 +24,7 @@ export function pickupDays(orders: QueueOrder[], now: number): Day[] {
     // "Sat, Jan 2 · 9:00 AM – 10:00 AM", the business's own day and time.
     const [day, time] = (order.scheduled_pickup_text ?? '').split(' · ');
     const at = Date.parse(order.scheduled_for_at ?? order.ready_by_at ?? order.placed_at ?? '') || now;
-    return { order, at, label: time ? day : dayOf(now, order.pickup_timezone), time: time ?? (order.status === 'ready' ? (order.delivery ? 'Packed' : 'Ready now') : `By ${clockTime(order.ready_by_at, new Date(now)) ?? 'now'}`) };
+    return { order, at, label: time ? day : dayOf(now, order.pickup_timezone), time: time ?? (order.status === 'ready' ? (order.delivery || order.shipping ? 'Packed' : 'Ready now') : order.shipping?.leaves_by_text ?? `By ${clockTime(order.ready_by_at, new Date(now)) ?? 'now'}`) };
   }).sort((a, b) => a.at - b.at);
   const days = new Map<string, Day>();
   for (const { order, label, time } of rows) {
@@ -69,7 +69,7 @@ function printDay(day: Day): boolean {
   };
   add(page.head, 'style', STYLE);
   // With one to deliver among them, they aren't all picked up.
-  const heading = day.orders.some(({ order }) => order.delivery) ? 'Orders' : 'Pickup orders';
+  const heading = day.orders.some(({ order }) => order.delivery || order.shipping) ? 'Orders' : 'Pickup orders';
   page.title = `${heading}, ${day.label}`;
   add(page.body, 'h1', `${heading} · ${day.label}`);
   add(page.body, 'p', plural(day.orders.length, 'order', 'orders'), 'count');
@@ -91,6 +91,7 @@ function printDay(day: Day): boolean {
     if (order.customer_note) add(what, 'div', `Note for the order: ${order.customer_note}`, 'small');
     const when = add(row, 'td', time);
     if (order.delivery) add(when, 'div', 'To deliver', 'pay');
+    if (order.shipping) add(when, 'div', 'To ship', 'pay');
     if (order.pickup_place) add(when, 'div', order.pickup_place, 'small');
     if (order.car_side) add(when, 'div', 'To the car', 'small');
     add(row, 'td', moneyOf(order), 'pay');

@@ -28,7 +28,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { smallOnes } = require('../marketplace/listingPhotos');
 const { loadChatPeople } = require('../chatPeople');
-const { onlyReleasedGigs, openToAll } = require('../gigSides');
+const { onlyReleasedGigs, openToAll, withoutRequests } = require('../gigSides');
 const { holdingWords, holdsWord, namesHold } = require('../../utils/typedWords');
 const { ilikeContains, quoteFilterValue } = require('../../utils/escapeIlike');
 const { wantedText } = require('../../utils/wantedBudget');
@@ -327,7 +327,7 @@ const task = {
   },
   /** Their own; typing also looks through every open task, as the task picker did. */
   async mine(viewer, typed) {
-    const own = supabaseAdmin.from('Gig').select('id').eq('user_id', viewer.id).neq('status', 'cancelled')
+    const own = withoutRequests(supabaseAdmin.from('Gig').select('id')).eq('user_id', viewer.id).neq('status', 'cancelled')
       .order('created_at', { ascending: false }).limit(LIMIT);
     if (!typed) return idsOf(own);
     const [mine, open] = await Promise.all([idsOf(holdingWords(own, typed, ['title'])), idsOf(holdingWords(openToAll(supabaseAdmin.from('Gig').select('id'))
