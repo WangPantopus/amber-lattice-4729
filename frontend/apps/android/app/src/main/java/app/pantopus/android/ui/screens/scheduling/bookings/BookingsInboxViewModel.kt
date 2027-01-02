@@ -18,6 +18,7 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling.bookings.moveday.AskedNewTimeWords
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -74,6 +75,11 @@ class BookingsInboxViewModel
          */
         private val _mayShare = MutableStateFlow(business == null)
         val mayShare: StateFlow<Boolean> = _mayShare.asStateFlow()
+
+        private val _moveDayRoute = MutableStateFlow<String?>(null)
+
+        /** "Move a day's visits" in one business's list, once it is known that the person runs its bookings. */
+        val moveDayRoute: StateFlow<String?> = _moveDayRoute.asStateFlow()
 
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
@@ -366,7 +372,11 @@ class BookingsInboxViewModel
             val linkKnown = business?.let { it.businessUserId in runsBookings } ?: true
             if (!viewingPending && linkKnown) return
             readRunsBookings(shown)
-            business?.let { _mayShare.value = runsBookings[it.businessUserId] != false }
+            business?.let {
+                val runs = runsBookings[it.businessUserId]
+                _mayShare.value = runs != false
+                _moveDayRoute.value = if (runs == true) SchedulingRoutes.moveDay(it.businessUserId) else null
+            }
         }
 
         /**
@@ -470,6 +480,7 @@ class BookingsInboxViewModel
                 // A visit made from a quote is of no service: only the server names it.
                 eventName = serviceName?.takeIf { it.isNotBlank() } ?: eventTypeId?.let { nameMap[it] } ?: "Booking",
                 whenLabel = rowWhenLabel(startAt),
+                askedLine = AskedNewTimeWords.lineFor(this),
                 pillStatus = status.toPillStatus(),
                 showOwnerGlyph = true,
                 // hostDisplayName is not in the list DTO. Keep this null (chip

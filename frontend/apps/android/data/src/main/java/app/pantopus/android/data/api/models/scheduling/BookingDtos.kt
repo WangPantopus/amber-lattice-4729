@@ -61,6 +61,8 @@ data class BookingDto(
     @Json(name = "cancellation_payment") val cancellationPayment: CancellationPaymentDto? = null,
     /** Another time the business suggested (`booking_new_time`; contract 14, section 9). */
     @Json(name = "new_time") val newTime: BookingNewTimeDto? = null,
+    /** On a business's list, for whoever runs its bookings: the last new time asked about. */
+    val asked: AskedNewTimeDto? = null,
 )
 
 /** A new time to take or not, in the server's words. An answer counts only for [startAt]. */

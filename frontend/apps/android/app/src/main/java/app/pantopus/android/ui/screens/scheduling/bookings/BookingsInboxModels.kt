@@ -45,6 +45,8 @@ data class BookingRowUi(
     val inviteeName: String,
     val eventName: String,
     val whenLabel: String,
+    /** What became of a new time its customer was asked about. */
+    val askedLine: String? = null,
     val pillStatus: SchedulingPillStatus,
     val showOwnerGlyph: Boolean,
     /** Non-null when a host member is assigned; the value is the assignee display label

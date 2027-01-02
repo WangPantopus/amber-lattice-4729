@@ -236,6 +236,11 @@ object SchedulingRoutes {
     /** One business's bookings, from its side menu. */
     fun businessBookings(businessId: String) = BOOKINGS_INBOX + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
+    /** A day of a business's visits that can't happen, from its bookings. */
+    const val MOVE_DAY = "scheduling/bookings/move-day?$OWNER_ARGS"
+
+    fun moveDay(businessId: String) = "scheduling/bookings/move-day" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val BOOKING_DETAIL = "scheduling/bookings/{$ARG_BOOKING_ID}?$OWNER_ARGS"
 
     fun bookingDetail(
