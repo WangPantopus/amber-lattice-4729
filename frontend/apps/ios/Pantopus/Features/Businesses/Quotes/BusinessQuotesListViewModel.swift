@@ -45,6 +45,8 @@ enum BusinessQuotesOpening {
     case conversation(BusinessQuoteCardDTO)
     /// A quote request, or a job from one.
     case request(String)
+    /// A public task that fits what the business chose.
+    case localRequest(LocalRequestDTO)
 }
 
 @Observable
@@ -85,6 +87,7 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private var cards: [BusinessQuoteCardDTO] = []
     /// Private quote requests and jobs from them (Track A dispatch), over the quotes while the switch is on.
     private var requests = DispatchInviteRows.Lists()
+    private var localRequests = LocalRequestRows.Answer.none
     /// What each row shown so far opens: one open beside the list stays there when its row is on a page not read again.
     @ObservationIgnored private var openings: [String: BusinessQuotesOpening] = [:]
     private var cursor: String?
@@ -95,17 +98,20 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private let api: APIClient
     private let onOpenChat: @MainActor (InboxConversationDestination) -> Void
     private let onOpenRequest: @MainActor @Sendable (String) -> Void
+    private let onOpenLocal: @MainActor @Sendable (LocalRequestsRoute) -> Void
 
     init(
         businessId: String,
         api: APIClient = .shared,
         onOpenChat: @escaping @MainActor (InboxConversationDestination) -> Void,
-        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in }
+        onOpenRequest: @escaping @MainActor @Sendable (String) -> Void = { _ in },
+        onOpenLocal: @escaping @MainActor @Sendable (LocalRequestsRoute) -> Void = { _ in }
     ) {
         self.businessId = businessId
         self.api = api
         self.onOpenChat = onOpenChat
         self.onOpenRequest = onOpenRequest
+        self.onOpenLocal = onOpenLocal
     }
 
     public func load() async {
@@ -137,15 +143,17 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
     private func read(after start: String?) async {
         readNumber += 1
         let number = readNumber
-        let (kept, client, business, status) = (requests, api, businessId, filter.status)
+        let (kept, keptLocal, client, business, status) = (requests, localRequests, api, businessId, filter.status)
         async let lists = start == nil ? DispatchInviteRows.load(businessId: business, filter: status, api: client) : kept
+        async let local = start == nil ? LocalRequestRows.load(businessId: business, filter: status, api: client) : keptLocal
         do {
             let answer: BusinessQuotesResponse = try await api.request(
                 BusinessQuotesEndpoints.list(businessId: businessId, status: filter.status, cursor: start)
             )
-            let requests = await lists
+            let (requests, localRequests) = await (lists, local)
             guard number == readNumber else { return }
             self.requests = requests
+            self.localRequests = localRequests
             var seen = Set<String>()
             cards = ((start == nil ? [] : cards) + answer.quotes).filter { seen.insert($0.id).inserted }
             cursor = answer.nextCursor
@@ -172,13 +180,17 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
 
     private func show() {
         openings.merge(DispatchInviteRows.requests(in: requests).mapValues(BusinessQuotesOpening.request)) { $1 }
+        openings.merge(LocalRequestRows.requests(in: localRequests).mapValues(BusinessQuotesOpening.localRequest)) { $1 }
         for card in cards where card.customer?.id != nil {
             openings[card.id] = .conversation(card)
         }
         let open = onOpenRequest
-        let mine = DispatchInviteRows.sections(requests) { id in open(id) }
+        let invites = DispatchInviteRows.sections(requests) { id in open(id) }
+        let mine = [localSection].compactMap { $0 } + invites
         guard !cards.isEmpty || mine.isEmpty else {
-            state = .loaded(sections: mine, hasMore: false)
+            // With only the way to local requests over it, the page still says that there are no quotes.
+            let none = invites.isEmpty ? [RowSection(id: "quotes", header: "Quotes", footer: filter.emptyWords + ".", rows: [])] : []
+            state = .loaded(sections: mine + none, hasMore: false)
             return
         }
         guard !cards.isEmpty else {
@@ -192,6 +204,17 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
             return
         }
         state = .loaded(sections: mine + [RowSection(id: "quotes", rows: cards.map(row))], hasMore: cursor != nil)
+    }
+
+    private var localSection: RowSection? {
+        let (open, business) = (onOpenLocal, businessId)
+        return LocalRequestRows.section(localRequests) { lead in
+            open(.request(businessId: business, lead))
+        } onSettings: {
+            open(.settings(businessId: business))
+        } onRetry: { [weak self] in
+            Task { await self?.refresh() }
+        }
     }
 
     private func row(_ card: BusinessQuoteCardDTO) -> RowModel {
