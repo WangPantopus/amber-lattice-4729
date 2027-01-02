@@ -1288,11 +1288,12 @@ router.post('/bookings/:id/decline', samePress, forgetPresses, validate(actionSc
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
- * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's.
+ * support", what that opens (`support_url`). As it was without words of its own for a person's or a home's, unless somebody at
+ * Pantopus looks at the refund: the apps' own words for those say that it is tried again.
  * `canChange`: the reader may change its bookings, which trying a refund again asks for.
  */
 function paymentForBusiness(booking, outcome, canChange = true) {
-  if (!outcome || booking.owner_type !== 'business' || !schedulingOn()) return outcome;
+  if (!outcome || (booking.owner_type !== 'business' && !outcome.waits_for_person) || !schedulingOn()) return outcome;
   const payments = require('../services/scheduling/schedulingPaymentsService');
   // `refund_note` is the customer's: it speaks of their bank.
   const { refund_note: sentBack, ...rest } = outcome;
@@ -2504,7 +2505,7 @@ async function checkWaitlistOpening(req, res, next) {
   if (pageError) throw pageError;
   if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
   try {
-    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
+    await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id, { starting: true });
     if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
       return unavailable();
     }

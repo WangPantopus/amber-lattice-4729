@@ -191,6 +191,17 @@ async function purchasePackage({ pkg, buyerUserId, clientRequestId, wayIn = null
     const existing = await readCredit(creditId);
     if (existing) return answerRetry(existing, pkg, buyerUserId, guest, expectedPriceCents);
   }
+  // A block, either way, with the business or an owner of it: nothing new is bought, as nothing is booked. One already
+  // started is answered above.
+  if (businessId && buyerUserId) {
+    try {
+      if (await require('../blockService').isBlockedWithBusiness(buyerUserId, businessId)) {
+        return { success: false, status: 422, error: 'UNABLE_TO_BOOK', message: "You can't book with this business." };
+      }
+    } catch (_) {
+      return { success: false, status: 503, error: 'PAYMENT_UNAVAILABLE', message: 'Could not load this purchase. Please try again.' };
+    }
+  }
   if (expectedPriceCents !== null && expectedPriceCents !== (pkg.price_cents || 0)) return priceChanged(pkg);
   const grantCredit = (paymentId) => {
     const row = { package_id: pkg.id, buyer_user_id: buyerUserId || null, total: pkg.sessions_count, remaining: pkg.sessions_count,
@@ -459,6 +470,15 @@ async function creditRefusal({ creditId, userId, target }) {
   return null;
 }
 
+/** Whether this credit is this person's to use for this business's service, and was bought before any block standing between them. Throws when unread. */
+async function boughtBeforeBlock({ creditId, userId, target }) {
+  const refusal = await creditRefusal({ creditId, userId, target });
+  if (refusal?.status === 503) throw new Error(refusal.message);
+  if (refusal) return false;
+  const [credit, since] = await Promise.all([readCredit(creditId), require('../blockService').blockedWithBusinessSince(userId, target.owner_id)]);
+  return Boolean(credit) && (!since || Date.parse(credit.created_at) < Date.parse(since));
+}
+
 /**
  * Where a person's packages can be used, for their list of them (each already known to be paid for): `usable` (sessions
  * left and not expired, as creditRefusal asks), and for a business's package `owner_name`, `page_slug` (its live booking
@@ -574,6 +594,7 @@ async function restoreForBooking(booking) {
 module.exports = {
   purchasePackage,
   creditRefusal,
+  boughtBeforeBlock,
   describeCredits,
   redeemForBooking,
   restoreForBooking,

@@ -561,7 +561,7 @@ async function attachBooking(items, { businessId, viewerId = null }) {
   try {
     const [links, blocked] = await Promise.all([
       linksByItem(items, 'owner_type, slug, is_active, visibility, default_duration, price_cents, deposit_cents, pay_when', businessId),
-      viewerId && schedulingOn() ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      viewerId && schedulingOn() ? require('../blockService').isBlockedWithBusiness(viewerId, businessId) : false,
     ]);
     if (!links.size || blocked) return items;
     return items.map((item) => {
@@ -595,7 +595,7 @@ async function attachWays(items, { businessId, viewerId = null, chosen, page = n
     const chosenItems = items.filter((item) => chosen.has(item.id));
     const [links, blocked, shown] = await Promise.all([
       linksByItem(chosenItems.filter((item) => item.book_url), 'owner_type, slug, is_active, visibility, requires_approval, price_cents, deposit_cents, pay_when', businessId),
-      viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      viewerId ? require('../blockService').isBlockedWithBusiness(viewerId, businessId) : false,
       page || serviceWays.readPage(businessId, { items: chosenItems, viewerId }),
     ]);
     if (blocked) return items;
@@ -627,7 +627,7 @@ async function bookingSummary(businessId, { viewerId = null } = {}) {
   try {
     const [page, blocked, insider] = await Promise.all([
       findPage('business', businessId),
-      viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      viewerId ? require('../blockService').isBlockedWithBusiness(viewerId, businessId) : false,
       viewerId ? require('../businessMoney/shared').isBusinessInsider(businessId, viewerId) : false,
     ]);
     if (!page?.is_live || page.is_paused || !page.slug || blocked || insider) return null;

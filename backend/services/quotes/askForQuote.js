@@ -39,7 +39,7 @@ async function canAskQuote({ businessId, businessType, items = null, viewerId = 
     if (!does) return false;
     if (!viewerId) return true;
     const [blocked, insider] = await Promise.all([
-      require('../blockService').isBlocked(viewerId, businessId),
+      require('../blockService').isBlockedWithBusiness(viewerId, businessId),
       require('../businessMoney/shared').isBusinessInsider(businessId, viewerId),
     ]);
     return !blocked && !insider;

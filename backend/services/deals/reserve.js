@@ -338,10 +338,13 @@ async function letGoBlocked({ between = null } = {}) {
   const { data, error } = await query.order('created_at', { ascending: true }).limit(500);
   if (error) throw new Error(`Reservations read failed: ${error.message}`);
   const gigs = await tasksOf(data);
+  const { isBlockedWithBusiness } = require('../blockService');
   let ended = 0;
   for (const claim of data) {
     const poster = gigs.get(claim.subject_id)?.user_id;
-    if (!poster || (between && !between.includes(poster)) || !(await require('../blockService').isBlocked(poster, claim.claimant_id))) continue;
+    if (!poster || (between && !between.includes(poster))) continue;
+    // Either of them may be a business, and a block with an owner of it refuses that button too.
+    if (!(await isBlockedWithBusiness(poster, claim.claimant_id)) && !(await isBlockedWithBusiness(claim.claimant_id, poster))) continue;
     // Their hours that were kept for it go too, as when it is released (release_gig_reservation).
     const { data: all, error: readError } = await supabaseAdmin.from('DealClaim').select('id, kind, by_hand').eq('bid_id', claim.bid_id).eq('state', 'held');
     if (readError) throw new Error(`Reservation read failed: ${readError.message}`);

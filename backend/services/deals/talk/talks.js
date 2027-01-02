@@ -63,7 +63,7 @@ async function open(user, gigId, talkId) {
 /** Why this helper couldn't take the task in the end: the same checks as a bid's, so nobody discusses what they can't send. */
 async function helperRefusal(gig, helperId) {
   if (await onBusinessSide(gig.user_id, helperId)) return new DealError(400, 'OWN_TASK', 'You can’t take your own task.');
-  if (await blockService.isBlocked(gig.user_id, helperId)) return new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
+  if (await blockService.isBlockedWithBusiness(helperId, gig.user_id)) return new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
   const refused = (await gigEligibility.takeRefusal(helperId, gig)) || (await gigEligibility.payeeRefusal(helperId));
   return refused ? new DealError(refused.status, refused.body.code, refused.body.error) : null;
 }

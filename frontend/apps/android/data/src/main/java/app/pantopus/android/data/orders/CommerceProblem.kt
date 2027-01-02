@@ -226,7 +226,7 @@ fun commerceWords(
 ): String =
     when (code) {
         CommerceCode.OWN_BUSINESS -> "You can't place an order with your own business."
-        CommerceCode.BLOCKED -> "You can't order from this business right now."
+        CommerceCode.BLOCKED -> said.ifBlank { "You can't order from this business right now." }
         CommerceCode.UNPUBLISHED_BUSINESS -> "This business isn't open on Pantopus right now."
         CommerceCode.GUEST_REFUSED -> "Sign in to pay at pickup, or pay by card."
         CommerceCode.VERIFICATION_REQUIRED -> "To pay at pickup, verify your home in Pantopus first. You can also pay by card."

@@ -20,7 +20,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { blockedUserIds } = require('../blockService');
+const { blockedBusinesses } = require('../blockService');
 const { money } = require('../businessMoney/shared');
 const trades = require('./trades');
 const { unavailable, same } = require('./errors');
@@ -200,8 +200,9 @@ async function lastPaid(userId, businessId, record) {
  * @param {string|null} [args.rebookBusinessId]  a business they asked to rebook: kept whatever its category, if eligible
  * @param {string[]|null} [args.only]     only these ids (to check a selection at route time); no limit on the count then
  * @param {string} [args.cleaningPrompt]  the original task wording, independent of an edited question
- * @returns {Promise<{ candidates: object[], rebook: object|null }>} candidates as CandidatePreviewDTO (kind 'business');
- *   `rebook` is the one among them they have paid before for this kind of work (or asked for), or null
+ * @returns {Promise<{ candidates: object[], rebook: object|null, locations?: Map }>} candidates as CandidatePreviewDTO (kind
+ *   'business'); `rebook` is the one among them they have paid before for this kind of work (or asked for), or null;
+ *   `locations` is the location each was found by (business id → location id), never sent to anyone
  */
 async function poolC({ userId, home, category, licenseRequired, rebookBusinessId = null, only = null, words = [], cleaningPrompt = words[0] }) {
   const trade = trades.tradeOf(category);
@@ -215,9 +216,8 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   if (!rows.length) return { candidates: [], rebook: null };
 
   const ids = rows.map((row) => row.business_user_id);
-  const [blocked, own, paid] = await Promise.all([blockedUserIds(userId), ownBusinesses(userId, ids), paidBefore(userId, ids)]);
-  const blockedIds = new Set([...blocked].map((id) => String(id).toLowerCase()));
-  rows = rows.filter((row) => !blockedIds.has(idOf(row)) && !own.has(idOf(row)));
+  const [blocked, own, paid] = await Promise.all([blockedBusinesses(userId, ids), ownBusinesses(userId, ids), paidBefore(userId, ids)]);
+  rows = rows.filter((row) => !blocked.has(idOf(row)) && !own.has(idOf(row)));
   const here = await workedHere(home.id, rows.filter((row) => paid.has(idOf(row))).map((row) => row.business_user_id), trade);
 
   // What a business says it does: its categories, its name and the start of its description.
@@ -289,7 +289,9 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   const rebook = rebookEntry ? candidates[matches.indexOf(rebookEntry)] : null;
   // A rebook leads the list; the rest follow in their order, for "Get other quotes instead".
   if (rebook) candidates.sort((a, b) => Number(b === rebook) - Number(a === rebook));
-  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null };
+  // Which of its locations each was found by, for the server's own records. Apart from the candidates: they go to the customer.
+  const locations = new Map(matches.map((entry) => [entry.row.business_user_id, entry.row.location_id || null]));
+  return { candidates, rebook: rebook && rebook.paid_before ? rebook : null, locations };
 }
 
 /**
