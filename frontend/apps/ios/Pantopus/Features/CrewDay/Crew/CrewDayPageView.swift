@@ -71,7 +71,7 @@ struct CrewDayPageView: View {
         .onAppear { model.workStart.show() }
         .onDisappear { model.workStart.leave() }
         .onChange(of: model.opened) { _, _ in model.workStart.moved() }
-        .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } }
+        .readsAgain(every: .seconds(30)) { if model.sheet == nil { await model.load() } else { await model.check() } }
         .onReceive(NotificationCenter.default.publisher(for: .crewDaysChanged)) { _ in Task { await model.load() } }
         .onReceive(NotificationCenter.default.publisher(for: CrewDayAccessLoss.notification)) { note in
             if let refusal = note.object as? CrewDayAccessLoss { model.closeIfAffected(refusal) }

@@ -105,25 +105,29 @@ final class CrewDayPageModel {
             }
             guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
             guard !dayId.isEmpty, !businessId.isEmpty, day.id == dayId, day.businessUserId == businessId else { throw APIError.notFound }
-            if !day.hasRouteAccess { return showSummary(day) }
-            needsConfirmationRead = false
-            if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
-                day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
-            // A worker's "Running late" stays open while a sent report or the clock reads the same route again.
-            let isSameRoute = self.day?.canEdit == day.canEdit && self.day?.team == day.team
-                && self.day?.assignedUserIds == day.assignedUserIds
-            if !day.canEdit || !isSameRoute { team = nil }
-            if !isSameRoute { sheet = nil }
-            if sheet == .past, day != self.day { sheet = nil }
-            phase = .loaded(day)
-            CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
-            comeUp(on: day)
+            take(day)
         } catch {
             guard currentReader, !(error is CancellationError) else { return }
             if CrewDayErrors.deniesAccess(error) { return deny(error) }
             guard number == readNumber, busy == nil else { return }
             phase = .after(error, showing: phase)
         }
+    }
+
+    private func take(_ day: CrewDayDetailDTO) {
+        if !day.hasRouteAccess { return showSummary(day) }
+        needsConfirmationRead = false
+        if sheet == .confirm, day.confirmHomes == nil || day.confirmHomes != self.day?.confirmHomes ||
+            day.confirmWith != self.day?.confirmWith || day.money != self.day?.money { sheet = nil }
+        // A worker's "Running late" stays open while a sent report or the clock reads the same route again.
+        let isSameRoute = self.day?.canEdit == day.canEdit && self.day?.team == day.team
+            && self.day?.assignedUserIds == day.assignedUserIds
+        if !day.canEdit || !isSameRoute { team = nil }
+        if !isSameRoute { sheet = nil }
+        if sheet == .past, day != self.day { sheet = nil }
+        phase = .loaded(day)
+        CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
+        comeUp(on: day)
     }
 
     /// Only what the day still offers.
@@ -373,6 +377,26 @@ final class CrewDayPageModel {
 }
 
 extension CrewDayPageModel {
+    /// The usual reading while a sheet is open. What is typed or picked there stays as it is: only a refusal, or less than
+    /// this reader could see before, changes the page.
+    func check() async {
+        guard busy == nil, currentReader, let shown = day else { return }
+        let number = readNumber
+        do {
+            let now: CrewDayDetailDTO = try await CrewDayReports.shared.current {
+                try await APIClient.shared.request(CrewDayCrewEndpoints.day(self.dayId), expectedSessionGeneration: self.reader.session)
+            }
+            guard number == readNumber, busy == nil, !Task.isCancelled, currentReader else { return }
+            guard now.id == dayId, now.businessUserId == businessId else { return deny(APIError.notFound) }
+            if !now.hasRouteAccess || (shown.canEdit && !now.canEdit) {
+                readNumber += 1
+                take(now)
+            }
+        } catch {
+            if currentReader, CrewDayErrors.deniesAccess(error) { deny(error) }
+        }
+    }
+
     func past(for shown: CrewDayDetailDTO) async throws -> CrewDayPastDTO {
         guard sheet == .past, shown.canEdit, day == shown else { throw CancellationError() }
         let question = sheetNumber

@@ -41,19 +41,27 @@ final class CrewDayTeamsModel {
     var toast: ToastMessage?
     /// A step was refused. The next read says what may still be here, and without an answer nothing stays.
     private var isDoubted = false
+    /// Counts the reads and the writes: an older answer never brings back what was refused or changed since.
+    private var turn = 0
 
     init(businessId: String) {
         self.businessId = businessId
     }
 
     func load() async {
+        turn += 1
+        let mine = turn
         do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId)))
+            let page: CrewDayTeamsDTO = try await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
+            guard mine == turn else { return }
+            phase = .loaded(page)
             isDoubted = false
         } catch {
+            guard mine == turn || CrewDayErrors.deniesAccess(error) else { return }
             guard isDoubted || !(error is CancellationError) else { return }
             phase = .after(error, showing: isDoubted ? .loading : phase)
-            if phase.isRefused { sheet = nil }
+            // With nothing to show a sheet would stay open and empty.
+            if phase.value == nil { sheet = nil }
         }
     }
 
@@ -61,11 +69,13 @@ final class CrewDayTeamsModel {
     func write(_ key: String, _ endpoint: Endpoint, done: String) async {
         guard busy == nil else { return }
         busy = key
+        turn += 1
         problem = nil
         inUse = []
         defer { busy = nil }
         do {
             let page: CrewDayTeamsDTO = try await APIClient.shared.request(endpoint)
+            turn += 1
             phase = .loaded(page)
             sheet = nil
             toast = ToastMessage(text: done, kind: .success)
@@ -74,7 +84,7 @@ final class CrewDayTeamsModel {
             // Read again first: the sheet's words stay, and the page behind them is as it is now.
             if CrewDayErrors.deniesAccess(error) { isDoubted = true }
             if isDoubted || CrewDayErrors.code(error) == "CHANGED" { await load() }
-            guard !phase.isRefused else { return }
+            guard phase.value != nil else { return }
             problem = CrewDayErrors.message(error)
             inUse = Self.days(in: error)
         }
