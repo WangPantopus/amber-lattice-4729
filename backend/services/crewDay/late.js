@@ -135,20 +135,29 @@ function sentence(homes) {
 }
 const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cannot: 'Can\'t be reached today. Offer another day.' };
 
-/** The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. */
-async function once(day, date, minutes, userId, run) {
+/**
+ * The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. `press`, the app's own number, says so at any time later too.
+ * `near: false`: only the number counts.
+ */
+async function once(day, date, minutes, userId, run, { press = null, near = true } = {}) {
+  const said = { date, minutes, ...(press ? { press } : {}) };
+  const { data: same, error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', said).limit(1).maybeSingle() : {};
+  if (unread) throw store.unavailable('late_press', unread);
   const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('late_before', error);
   // 60, then 90, then 60 again is a new 60: what the first one asked is over.
-  const last = newest?.data?.minutes === minutes ? newest : null;
-  const h = crypto.createHash('sha256').update([RECORD, day.id, date, minutes, newest?.id || Math.floor(Date.now() / SAME_TAP_MS)].join('|')).digest('hex');
-  const id = last?.id || `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  const last = same || (near && newest?.data?.minutes === minutes ? newest : null);
+  const id = last?.id || store.idOfPress(RECORD, day.id, date, minutes, near ? newest?.id || Math.floor(Date.now() / SAME_TAP_MS) : press);
   if (!last) {
-    const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { date, minutes } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: said }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (unsaved) throw store.unavailable('late_once', unsaved);
     if (mine.length) {
-      const result = await run();
-      const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { date, minutes, result } }).eq('id', id);
+      // It fails only before the first home is told: nothing was said then, and the same press may try again.
+      const result = await run().catch(async (err) => {
+        await supabaseAdmin.from('CrewDayEvent').delete().eq('id', id).eq('kind', RECORD);
+        throw err;
+      });
+      const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...said, result } }).eq('id', id);
       if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
       return result;
     }
@@ -164,7 +173,7 @@ async function once(day, date, minutes, userId, run) {
 }
 
 /** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
-async function runningLate(day, rows, { userId, minutes, date }) {
+async function runningLate(day, rows, { userId, minutes, date, press = null }) {
   return once(day, date, minutes, userId, async () => {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
@@ -189,7 +198,7 @@ async function runningLate(day, rows, { userId, minutes, date }) {
     // An app made before this shows no list: whoever said it hears it as well.
     if (result.asked || result.cannot) await notices().lateForCrew(day, userId, result.text).catch(() => {});
     return result;
-  });
+  }, { press });
 }
 
 /** Before the tap: what each choice would do, for whoever is on the route. Null when there is nothing to say. */

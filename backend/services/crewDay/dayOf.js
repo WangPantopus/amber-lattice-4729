@@ -205,7 +205,7 @@ async function startWork(bookingId, userId) {
   return updated;
 }
 
-/** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
+/** POST /:id/running-late { minutes, date, client_request_id? }: every home still waiting that date moves back and is told. With the app's own number, once however often it's sent. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireRoute(day, userId);
@@ -215,13 +215,19 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
-  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
+  const press = store.pressOf(body);
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press });
+  const move = () => moveBack(day, rows || [], { userId, minutes, date });
+  return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
+}
+
+async function moveBack(day, rows, { userId, minutes, date }) {
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
-  if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
+  if (rows.some((b) => shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
   const moved = [];
-  for (const b of rows || []) {
+  for (const b of rows) {
     const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
     if (b.eta_start) {
       Object.assign(fields, {
