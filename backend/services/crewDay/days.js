@@ -734,8 +734,10 @@ async function decide(day) {
   const rows = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked');
   const changing = rows.filter((b) => rules.betweenCards(b) || rules.changingCard(b));
   // One whose hold is lost is waited for in the same time: until its bank has answered (the clock asks it, askDate.finishMoves), and then until the home has confirmed its card again. Only a new hold counts.
+  // Not where the trip couldn't reach its minimum with them either: then nobody waits for nothing.
   const lost = rules.waitsForLost(day) ? rows.filter((b) => rules.holdLost(b) || confirmsLate(b, day)) : [];
-  if ((changing.length || lost.length) && Date.now() < rules.decideEnd(day)) return false;
+  const missing = rows.filter((b) => rules.cardRefused(b) && !b.hold_claimed_at && !changing.includes(b) && !lost.includes(b)).length;
+  if ((changing.length || (lost.length && rows.length - missing >= day.min_homes)) && Date.now() < rules.decideEnd(day)) return false;
   for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.

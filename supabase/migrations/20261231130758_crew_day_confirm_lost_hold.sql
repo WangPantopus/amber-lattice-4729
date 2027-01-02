@@ -1,6 +1,6 @@
 -- Backwards compatible: yes. Two existing functions are replaced, with the same names, arguments, answers, locks and rights: no table, column, index,
 -- trigger or row changes, and no money moves. An older backend calls them as before. They can only count fewer homes than they did, and then
--- answer 'fewer' or 'short', which every backend that calls them already understands. It goes in before the backend that counts the same way (rules.holdLost).
+-- answer 'fewer', 'waiting' or 'short', which every backend that calls them already understands. It goes in before the backend that counts the same way (rules.holdLost).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -63,8 +63,9 @@ $$;
 REVOKE ALL ON FUNCTION public.crew_day_confirm_early(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.crew_day_confirm_early(uuid, integer) TO service_role;
 
--- The decision a day before, by cards that hold: a hold that is lost isn't one, also while our own payment record still says that it is authorized. Only the count
--- changed: one condition at its end. The server asks for this decision only once it has waited for such a home (days.decide).
+-- The decision a day before, by cards that hold: a hold that is lost isn't one, also while our own payment record still says that it is authorized. Two
+-- conditions are new: such a home isn't counted, and it is waited for like a card that is being asked, up to 30 minutes. The server waits for it
+-- too (days.decide); this also holds for a mark that is written between its look and this one, and for a server from before this file.
 -- Body: 20261229400821_crew_day_decision_lock.sql, and its rights stay as they are.
 CREATE OR REPLACE FUNCTION public.crew_day_decide_held(p_day_id uuid, p_review_hours integer)
 RETURNS text
@@ -136,7 +137,9 @@ BEGIN
     RETURN 'early';
   END IF;
   SELECT count(*) INTO asking FROM public."CrewDayBooking"
-    WHERE crew_day_id = p_day_id AND status = 'booked' AND hold_state IS DISTINCT FROM 'placed' AND hold_claimed_at > now() - interval '15 minutes';
+    WHERE crew_day_id = p_day_id AND status = 'booked' AND ((hold_state IS DISTINCT FROM 'placed' AND hold_claimed_at > now() - interval '15 minutes')
+      -- or one whose own hold is lost, as in the count above: it is waited for as long, and never longer
+      OR coalesce((proposal->'letting_go'->>'lost')::boolean AND proposal->'letting_go'->>'invoice_id' = invoice_id::text AND started_at IS NULL AND missed_at IS NULL, false));
   -- What a card that is being asked would bring isn't known yet: with proceeds to reach, any of them is waited for.
   IF asking > 0 AND held + asking >= least_homes AND now() < day.decide_by + interval '30 minutes' THEN
     RETURN 'waiting';
