@@ -34,6 +34,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { readAllRows, readByIds, orderFulfillment } = require('./businessMoney/shared');
+const { capturedFeeCents, feeWorkerShare } = require('../stripe/gigPaymentProof');
 
 const CAPTURED = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full',
   'refund_pending', 'disputed'];
@@ -162,7 +163,21 @@ function lineOf(p) {
     ...(fulfillment ? { fulfillment, itemCharges: Math.min(itemCharges, fulfillment) } : {}), tipCard: tipCardFee(p, card), bucket: bucketOf(p) };
 }
 
-/** The month's payments to and for the business (deduplicated), never a task's payment. */
+/**
+ * A payment by what was really taken. Of a task that ended in a late-cancel or no-show fee, only the fee was (metadata.gig_fee, as on
+ * its receipt) and the rest of the hold went back: the helper's share is the one its wallet is paid (settle_gig_fee_wallet_income),
+ * less the same part of a refund, and Pantopus's fee is what is left. Every other payment is answered as it is.
+ */
+function asCaptured(p) {
+  const taken = capturedFeeCents(p);
+  if (taken === null || !Number.isSafeInteger(p.amount_to_payee) || !(p.amount_total > 0)) return p;
+  const share = feeWorkerShare(p, taken);
+  const refunded = p.refunded_amount || 0;
+  const back = feeWorkerShare(p, refunded);
+  return { ...p, amount_total: taken, amount_to_payee: share, amount_platform_fee: (taken - refunded) - (share - back) };
+}
+
+/** The month's payments to and for the business (deduplicated), each by what was really taken (asCaptured). */
 async function monthPayments(businessId, range) {
   // Every payment of the month, however many: read in ranges (the database's API answers at most 1,000 rows at a
   // time), so a busy month is never cut short and still said to add up.
@@ -181,7 +196,7 @@ async function monthPayments(businessId, range) {
   } catch (err) {
     throw new Error(`Failed to read the month's sales: ${err.message}`);
   }
-  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, p]));
+  const byId = new Map([...toBusiness, ...forBusiness].map((p) => [p.id, asCaptured(p)]));
   return [...byId.values()].sort((a, b) => String(a.captured_at).localeCompare(String(b.captured_at)));
 }
 
@@ -327,31 +342,71 @@ function shareDrift(p, line) {
   return { payment_id: p.id, statement_cents: line.share, payout_cents: p.amount_to_payee };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+/** Whether a note names an order by its number: "P-106", "order 106", "#106", or "106" alone. */
+const namesOrder = (note, number) => new RegExp(`(^|(?<![a-z])p|order|#)[\\s#-]*(p-?)?${String(number).replace(/\D/g, '')}(?!\\d)`, 'i').test(String(note || '').trim());
+
+/**
+ * Of these orders, the ones whose money a payment through Pantopus already is: the customer paid at the counter's QR code (or by a
+ * payment link), and the shop marked the order paid as well. Nothing ties such a payment to an order but its note, so it has to name
+ * the order's number (numbers start again each day), be for the order's exact amount before a tip, and have been taken after the order
+ * was placed and no later than an hour after it was marked paid. One refunded in full is no payment. A payment is one order's: the
+ * nearest in time. Without the number in the note nothing says they are the same sale, and none is guessed.
+ */
+async function paidThroughPantopus(businessId, orders) {
+  const found = new Set();
+  if (!orders.length) return found;
+  const from = Math.min(...orders.map((o) => Date.parse(o.created_at)));
+  const to = Math.max(...orders.map((o) => Date.parse(o.at))) + HOUR_MS;
+  const invoices = await readAllRows((a, b) => supabaseAdmin.from('BusinessInvoice')
+    .select('id, memo, line_items, subtotal_cents, tax_cents, payment_id, paid_at', { count: 'exact' })
+    .eq('business_user_id', businessId).in('way_in', ['counter_qr', 'pay_link']).not('payment_id', 'is', null)
+    .gte('paid_at', new Date(from).toISOString()).lte('paid_at', new Date(to).toISOString()).order('id').range(a, b));
+  const pairs = invoices.flatMap((i) => {
+    const notes = [i.memo, ...(Array.isArray(i.line_items) ? i.line_items : []).map((line) => line?.description)];
+    const paidAt = Date.parse(i.paid_at);
+    return orders.filter((o) => [i.subtotal_cents, i.subtotal_cents + (i.tax_cents || 0)].includes(o.total_cents)
+      && paidAt >= Date.parse(o.created_at) && paidAt <= Date.parse(o.at) + HOUR_MS && notes.some((note) => namesOrder(note, o.order_number)))
+      .map((o) => ({ order: o.id, payment: i.payment_id, apart: Math.abs(Date.parse(o.at) - paidAt) }));
+  }).sort((a, b) => a.apart - b.apart);
+  if (!pairs.length) return found;
+  const payments = await readByIds([...new Set(pairs.map((one) => one.payment))], (ids) => supabaseAdmin.from('Payment')
+    .select('id, amount_total, refunded_amount, payment_status').in('id', ids));
+  const stands = new Set(payments.filter((p) => CAPTURED.includes(p.payment_status) && p.payment_status !== 'refunded_full'
+    && (p.refunded_amount || 0) < p.amount_total).map((p) => p.id));
+  for (const one of pairs) {
+    if (found.has(one.order) || !stands.delete(one.payment)) continue;
+    found.add(one.order);
+  }
+  return found;
+}
+
 /**
  * The month's sales the business recorded as paid to it directly, in cash or its own way: shop orders paid at pickup, by the order's
  * own page's rule (orderViews.paymentState). Where the counter's payment was recorded, they count on the day it was; an order
  * without a pickup code counts on the day it was marked picked up, which says both. One the clock closed says neither and is left
- * out. No order with a card payment is here, so no charge is in the statement twice. The day's order: oldest first.
+ * out. No order with a card payment is here, nor one paid through Pantopus at the counter (paidThroughPantopus). Oldest first.
  */
 async function recordedSales(businessId, range) {
   const views = require('./businessCommerce/orderViews');
   const read = (whose) => readAllRows((from, to) => whose(supabaseAdmin.from('BusinessOrder')
-    .select('id, order_number, customer_user_id, location_id, status, payment_mode, total_cents, tax_cents, accepted_at, completed_at, '
+    .select('id, order_number, customer_user_id, location_id, status, payment_mode, total_cents, tax_cents, created_at, accepted_at, completed_at, '
       + 'pickup_window_end_at, pickup_code_required, pickup_proof, handed_over_by_user_id, counter_paid_at', { count: 'exact' }))
     .eq('business_user_id', businessId).eq('payment_mode', 'pay_at_pickup').is('payment_id', null).gt('total_cents', 0)
     .order('id').range(from, to));
   let orders;
+  let paid;
   try {
     orders = (await Promise.all([
       read((q) => q.in('status', [...views.OPEN, 'completed']).gte('counter_paid_at', range.from).lt('counter_paid_at', range.to)),
       read((q) => q.eq('status', 'completed').is('counter_paid_at', null).gte('completed_at', range.from).lt('completed_at', range.to)),
-    ])).flat();
+    ])).flat().filter((o) => o.counter_paid_at || (views.paymentState(o, null) === 'collected_at_pickup' && !views.unconfirmed(o)))
+      .map((o) => ({ ...o, at: o.counter_paid_at || o.completed_at }));
+    paid = await paidThroughPantopus(businessId, orders);
   } catch (err) {
     throw new Error(`Failed to read the month's recorded sales: ${err.message}`);
   }
-  return orders.filter((o) => o.counter_paid_at || (views.paymentState(o, null) === 'collected_at_pickup' && !views.unconfirmed(o)))
-    .map((o) => ({ ...o, at: o.counter_paid_at || o.completed_at }))
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
+  return orders.filter((o) => !paid.has(o.id)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || String(a.id).localeCompare(String(b.id)));
 }
 
 /**
@@ -646,7 +701,7 @@ function statementCsv(statement) {
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-// monthPayments reads any range ({ from, to }): Insights revenue (services/businessInsights/revenue.js) reads its window
-// with it and sums lineOf, so the two always agree to the cent.
+// Insights revenue (services/businessInsights/revenue.js) adds up the same lines in SQL (linePayments), so the two agree to the cent but
+// for a task's late-cancel or no-show fee: the SQL still counts the whole hold there (asCaptured is the statement's).
 module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
   csvCell, FEATURE_LABELS, CAPTURED };

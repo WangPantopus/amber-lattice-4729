@@ -38,7 +38,7 @@ export function RecordedByYou({ recorded }: { recorded: NonNullable<businessMone
           {all ? 'Show fewer' : `Show all ${recorded.list.length}`}
         </button>
       )}
-      <p className="mt-3 text-xs text-app-text-secondary">If you gave money back at the counter, Pantopus does not know about it.</p>
+      <p className="mt-3 text-xs text-app-text-secondary">If you gave money back at the counter, Pantopus does not know about it. If a customer paid with your counter QR code and did not write the order number, the order can be here too.</p>
     </section>
   );
 }
