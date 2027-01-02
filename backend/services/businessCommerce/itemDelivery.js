@@ -14,6 +14,8 @@ const settingsOf = require('./settings');
 const { listedAt } = require('./soldAt');
 
 const text = (cents) => (cents === null ? null : shared.money(cents));
+/** "Delivery, $5.00 · Free from $50.00": a way over the shop's list. */
+const line = (way, cost, rest) => [`${way}, ${cost.is_free ? 'free' : cost.fee_text}`, ...rest].filter(Boolean).join(' \u00b7 ');
 
 /**
  * @param {{ businessUserId: string, read: object, rows: object[], asksFirst: (item: object) => boolean }} input `read`: the settings, as settings.read()
@@ -49,7 +51,7 @@ async function forItems({ businessUserId, read, rows, asksFirst }) {
     if (!kept.has(key)) kept.set(key, orderDelivery.times({ way, settings: read.settings, location: place, open: (asks ? asked : byItself).get(place.id), prepMinutes })[0] || null);
     return kept.get(key);
   };
-  return (item, soldAt) => {
+  const say = (item, soldAt) => {
     if (!goes(item) || soldAt?.length === 0) return null;
     const place = from(soldAt);
     // A place that was changed while the page was read says nothing this time.
@@ -57,6 +59,47 @@ async function forItems({ businessUserId, read, rows, asksFirst }) {
     // No time in the next two weeks: it can't be brought.
     return next ? { ...cost, next: { text: next.text, timezone: next.timezone, scheduled_for_at: next.scheduled_for_at, order_by: next.order_by } } : null;
   };
+  return Object.assign(say, { shop: line('Delivery', cost, [cost.free_from_text && `Free from ${cost.free_from_text}`, cost.min_order_text && `${cost.min_order_text} smallest order`]) });
 }
 
-module.exports = { forItems };
+/**
+ * Shipping under "How you can get it", by the same rule: only for an item the shop ships, and only while a bag could be ordered that way this minute.
+ * @returns {Promise<(item: object, soldAt: string[]|null) => object|null>} what it costs, and in `text` all the rest of it. No day of arrival: nobody has promised one.
+ */
+async function shippedItems({ businessUserId, read, rows }) {
+  const none = () => null;
+  const orderShipping = require('./orderShipping');
+  const ctx = { business: { id: businessUserId }, profile: read.profile, settings: read.settings, payoutReady: read.payoutReady };
+  const goes = (item) => item.is_orderable === true && (item.fulfillment_modes || []).includes(orderShipping.MODE) && !batches.batchOf(item);
+  const shipping = require('./shipping');
+  if (!rows.some(goes) || settingsOf.pausedUntil(read.settings) || !orderShipping.isOpen(ctx) || shipping.stillMissing().length) return none;
+  const state = await shipping.homeState(businessUserId);
+  // An order would be refused while the shop's own state isn't known.
+  if (!state) return none;
+  const way = orderShipping.wayOf(ctx);
+  const isFree = way.feeCents === 0;
+  const rest = [isFree || way.freeFromCents === null ? null : `Free from ${text(way.freeFromCents)}`, way.minOrderCents === null ? null : `${text(way.minOrderCents)} smallest order`];
+  const cost = { fee_text: isFree ? 'Free' : text(way.feeCents), is_free: isFree };
+  const leaves = `${orderShipping.leavesText(way.leavesWithinDays)}, only within ${state}`;
+  const say = (item, soldAt) => {
+    if (!goes(item) || soldAt?.length === 0) return null;
+    const big = item.big_item_cents > 0 ? `${text(item.big_item_cents)} more for each, as a big item` : null;
+    return { ...cost, text: [leaves, big, ...rest].filter(Boolean).join(' \u00b7 ') };
+  };
+  const bigOnes = rows.some((item) => goes(item) && item.big_item_cents > 0) && 'Big items cost more';
+  return Object.assign(say, { shop: line('Shipping', cost, [leaves, ...rest, bigOnes]) });
+}
+
+/**
+ * The ways beside pickup over the shop's list, a line each, and on each item in it how it can be had: its `ways_text`, only where the shop has more than one
+ * way. Nothing of a way that no item in the list goes by right now, and nothing on the items while a way couldn't be read.
+ * @returns {{ ways: { kind: string, text: string }[], items: object[] }}
+ */
+function waysOf(items, brought, shipped) {
+  const ways = [items.some((item) => item.delivery) && { kind: 'delivery', text: brought.shop }, items.some((item) => item.shipping) && { kind: 'shipping', text: shipped.shop }].filter(Boolean);
+  if (!ways.length || brought.unread || shipped.unread) return { ways, items };
+  const how = (item) => (item.delivery ? (item.shipping ? 'Pickup, delivery or shipping' : 'Pickup or delivery') : item.shipping ? 'Ships too' : 'Pickup only');
+  return { ways, items: items.map((item) => (item.is_orderable && item.in_stock && !item.batch ? { ...item, ways_text: how(item) } : item)) };
+}
+
+module.exports = { forItems, shippedItems, waysOf };

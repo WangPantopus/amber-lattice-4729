@@ -105,7 +105,7 @@ struct DeliverySettingsForm: View {
         labelled(.times, "Days") {
             let words = DeliverySettingsWords.days(model.draft.times)
             Button { model.showsDays.toggle() } label: {
-                chosen(words, or: "Choose days", icon: model.showsDays ? .chevronUp : .chevronDown)
+                DeliverySettingsChoice(words: words, nothing: "Choose days", icon: model.showsDays ? .chevronUp : .chevronDown)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Days: \(words ?? "none chosen")")
@@ -127,7 +127,7 @@ struct DeliverySettingsForm: View {
                     }
                 }
             } label: {
-                chosen(ScheduledPickupSection.length(model.draft.notice), or: "", icon: .chevronDown)
+                DeliverySettingsChoice(words: ScheduledPickupSection.length(model.draft.notice), icon: .chevronDown)
             }
             .disabled(!model.canEdit)
             .accessibilityLabel("Least notice: \(ScheduledPickupSection.length(model.draft.notice))")
@@ -137,11 +137,13 @@ struct DeliverySettingsForm: View {
 
     private var items: some View {
         labelled(.items, "Items you bring") {
-            Button { onChooseItems() } label: { chosen(broughtWords, or: noItems, icon: .chevronRight) }
-                .buttonStyle(.plain)
-                .disabled(model.saved?.canChooseItems != true)
-                .accessibilityLabel("Items you bring: \(broughtWords ?? noItems)")
-                .accessibilityIdentifier("deliverySettings.items")
+            Button { onChooseItems() } label: {
+                DeliverySettingsChoice(words: broughtWords, nothing: noItems, icon: .chevronRight)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.saved?.canChooseItems != true)
+            .accessibilityLabel("Items you bring: \(broughtWords ?? noItems)")
+            .accessibilityIdentifier("deliverySettings.items")
         }
     }
 
@@ -217,22 +219,6 @@ struct DeliverySettingsForm: View {
         .disabled(!model.mayChange(field))
     }
 
-    private func chosen(_ words: String?, or nothing: String, icon: PantopusIcon) -> some View {
-        HStack(spacing: Spacing.s1) {
-            Text(words ?? nothing)
-                .scaledFont(16)
-                .foregroundStyle(words == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s0)
-            Icon(icon, size: 14, color: Theme.Color.appTextMuted)
-                .accessibilityHidden(true)
-        }
-        .deliverySettingsBox()
-        .pointerCardHover()
-        .contentShape(Rectangle())
-    }
-
     @ViewBuilder private func problem(_ field: DeliverySettingsField) -> some View {
         if let words = model.said(field) {
             Text(words)
@@ -276,26 +262,10 @@ private extension DeliverySettingsForm {
     }
 
     func chip(_ line: DeliverySettingsDraft.Line, _ label: String) -> some View {
-        let isChosen = model.draft.line == line
-        return Button {
-            Keyboard.close()
+        FreeLineChip(label: label, isChosen: model.draft.line == line, isEnabled: model.canEditMoney) {
             model.change(.line) { $0.line = line }
-        } label: {
-            Text(label)
-                .scaledFont(14, weight: .bold)
-                .foregroundStyle(isChosen ? Theme.Color.appTextInverse : Theme.Color.appText)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(isChosen ? Theme.Color.businessSolid : Theme.Color.appSurface, in: Capsule())
-                .overlay(Capsule().stroke(isChosen ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
-                .pointerLift()
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .disabled(!model.canEditMoney)
-        .opacity(model.canEditMoney ? 1 : 0.6)
         .accessibilityLabel("Free delivery from: \(label)")
-        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("deliverySettings.line.\(label)")
     }
 
@@ -400,7 +370,61 @@ private struct DeliveryDaysEditor: View {
     }
 }
 
-private extension View {
+/// One of the amounts from which delivery, or shipping, is free.
+@MainActor
+struct FreeLineChip: View {
+    let label: String
+    let isChosen: Bool
+    let isEnabled: Bool
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        Button {
+            Keyboard.close()
+            action()
+        } label: {
+            Text(label)
+                .scaledFont(14, weight: .bold)
+                .foregroundStyle(isChosen ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(isChosen ? Theme.Color.businessSolid : Theme.Color.appSurface, in: Capsule())
+                .overlay(Capsule().stroke(isChosen ? Theme.Color.businessSolid : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift()
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.6)
+        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A box that opens something, with what is chosen in it.
+@MainActor
+struct DeliverySettingsChoice: View {
+    let words: String?
+    var nothing = ""
+    let icon: PantopusIcon
+
+    var body: some View {
+        HStack(spacing: Spacing.s1) {
+            Text(words ?? nothing)
+                .scaledFont(16)
+                .foregroundStyle(words == nil ? Theme.Color.appTextSecondary : Theme.Color.appText)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Spacing.s0)
+            Icon(icon, size: 14, color: Theme.Color.appTextMuted)
+                .accessibilityHidden(true)
+        }
+        .deliverySettingsBox()
+        .pointerCardHover()
+        .contentShape(Rectangle())
+    }
+}
+
+extension View {
     /// The box a field, or a button that opens something, is drawn in.
     func deliverySettingsBox(isWrong: Bool = false, isFocused: Bool = false) -> some View {
         padding(.horizontal, Spacing.s3)

@@ -59,6 +59,9 @@ object CommerceCode {
 
     /** It can't be brought; `details.reason` says why. */
     const val DELIVERY_UNAVAILABLE = "DELIVERY_UNAVAILABLE"
+
+    /** It can't be shipped; `details.reason` says why, as for a delivery. */
+    const val SHIPPING_UNAVAILABLE = "SHIPPING_UNAVAILABLE"
     const val REWARD_UNAVAILABLE = "LOYALTY_REWARD_UNAVAILABLE"
     const val GIFT_CARD_INVALID = "GIFT_CARD_INVALID"
     const val GIFT_CARD_CHANGED = "GIFT_CARD_BALANCE_CHANGED"
@@ -75,7 +78,7 @@ object CommerceCode {
     val WINDOW_GONE = setOf(SLOT_UNAVAILABLE, SLOT_FULL, PICKUP_TIME_NEEDED)
 
     /** Asked for, or said, where the delivery is chosen. */
-    val OF_DELIVERY = setOf(ADDRESS_NEEDED, DELIVERY_TIME_NEEDED, DELIVERY_UNAVAILABLE)
+    val OF_DELIVERY = setOf(ADDRESS_NEEDED, DELIVERY_TIME_NEEDED, DELIVERY_UNAVAILABLE, SHIPPING_UNAVAILABLE)
 
     /** Refusals of pay at pickup alone: a card still works. */
     val PICKUP_ONLY = setOf(GUEST_REFUSED, VERIFICATION_REQUIRED, PICKUP_RESTRICTED, CAP_EXCEEDED, LIMIT_REACHED)

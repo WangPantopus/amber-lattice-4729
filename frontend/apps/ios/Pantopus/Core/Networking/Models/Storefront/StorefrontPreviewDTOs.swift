@@ -64,6 +64,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public var toCar = false
     /// Brought to their home, and where that is once they chose it.
     public var delivers = false
+    /// Shipped there by a carrier instead of brought: then `delivers` is true too, and no time goes with it.
+    public var ships = false
     public var address: DeliveryAddressBody?
 
     public init(
@@ -117,7 +119,8 @@ public struct StorefrontOrderBody: Encodable, Sendable, Hashable {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(locationId, forKey: .locationId)
-        try c.encode(delivers ? "local_delivery" : toCar ? "curbside" : "pickup", forKey: .fulfillmentMode)
+        let sent = ships ? "shipping" : "local_delivery"
+        try c.encode(delivers ? sent : toCar ? "curbside" : "pickup", forKey: .fulfillmentMode)
         if delivers { try c.encodeIfPresent(address, forKey: .address) }
         try c.encode(paymentMode, forKey: .paymentMode)
         try c.encode(items, forKey: .items)

@@ -221,6 +221,8 @@ public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
     public let appliedText: String?
     public let refundedCents: Int
     public let refundedText: String?
+    /// Where it isn't the gift card first: how a refund goes back, in the server's words.
+    public let refundText: String?
 
     private enum CodingKeys: String, CodingKey {
         case last4
@@ -228,6 +230,7 @@ public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
         case appliedText = "applied_text"
         case refundedCents = "refunded_cents"
         case refundedText = "refunded_text"
+        case refundText = "refund_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -237,6 +240,7 @@ public struct OrderGiftCardDTO: Decodable, Sendable, Hashable {
         appliedText = c.lenient(String.self, forKey: .appliedText)
         refundedCents = c.lenient(Int.self, forKey: .refundedCents) ?? 0
         refundedText = c.lenient(String.self, forKey: .refundedText)
+        refundText = c.lenient(String.self, forKey: .refundText)
     }
 }
 
