@@ -135,7 +135,7 @@ async function otherWays({ slug, eventTypeSlug, viewerId = null }) {
     if (!chosen.length) return null;
     const [unpublished, blocked] = await Promise.all([
       isUnpublishedBusiness(businessId),
-      viewerId ? require('../blockService').isBlocked(viewerId, businessId) : false,
+      viewerId ? require('../blockService').isBlockedWithBusiness(viewerId, businessId) : false,
     ]);
     if (unpublished || blocked) return null;
     const [shown, { data: business, error: businessError }] = await Promise.all([

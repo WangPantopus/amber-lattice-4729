@@ -346,11 +346,15 @@ async function start(code, user, sent = {}) {
     throw new CrewDayError(409, 'CHANGED', 'This request was already sent. Open the link in your email.');
   }
   const contact = user ? null : guests.contactFrom(body);
+  const cannotBook = () => new CrewDayError(422, 'CANNOT_BOOK', "You can't book this Crew Day.");
+  let blocked = false;
   if (user) {
     if ((await require('./days').crewAccess(day.business_user_id, user.id)).hasAccess) {
       throw new CrewDayError(409, 'OWN_CREW', "This is your own Crew Day, so you can't book it.");
     }
-    if (await blockService.isBlocked(user.id, day.business_user_id)) throw new CrewDayError(422, 'CANNOT_BOOK', "You can't book this Crew Day.");
+    // A block with an owner of the crew stops a new visit. The one they have goes on.
+    blocked = await blockService.isBlockedWithBusiness(user.id, day.business_user_id);
+    if (blocked && (await blockService.isBlocked(user.id, day.business_user_id) || !(await liveOneOf(day.id, { userId: user.id })))) throw cannotBook();
   } else {
     await guests.checkStarts(contact.email);
   }
@@ -360,6 +364,7 @@ async function start(code, user, sent = {}) {
     // The same home once more, from an app that asks no questions: what it answered still holds.
     const more = live && sent.answers === undefined ? packages.chosen(day, sent, { before: packages.saidFor(live, details) }) : body;
     if (live) return { booking: await addTo(day, live, { userId: user.id }, more.option_id === body.option_id ? details : await detailsFrom(day, more, user.id, false, details), message) };
+    if (blocked) throw cannotBook();
   }
   const { data: booking, error } = await supabaseAdmin.from('CrewDayBooking').insert({
     crew_day_id: day.id,

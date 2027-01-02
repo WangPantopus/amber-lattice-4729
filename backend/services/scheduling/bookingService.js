@@ -119,7 +119,7 @@ async function sameProviderFor(userId, bookingId) {
     || b.policy_snapshot.price_cents !== 0 || et.deposit_cents || et.no_show_fee_cents
     || !isDeepStrictEqual(b.policy_snapshot, { ...buildPolicySnapshot(et), selected_host_only: true })) return null;
   if (await require('../../utils/visibilityPolicy').isUnpublishedBusiness(b.owner_id)) return null;
-  await assertNoBlock(et, userId, "We couldn't check this service.", b.host_user_id);
+  await assertNoBlock(et, userId, "We couldn't check this service.", b.host_user_id, { starting: true });
   const hosts = await require('./hostChoice').hostChoices(et);
   const host = hosts.find((h) => h.userId === b.host_user_id)?.view;
   if (!host) return null;
@@ -364,22 +364,43 @@ const CANT_MOVE = "You can't move this booking. You can still cancel it.";
  * @param {string|null} personId  the customer, when they are known
  * @param {string} words          what the one asking reads
  * @param {string|null} [actorId] the teammate asking, whose own blocks count too
+ * @param {{ starting?: boolean }} [options] starting: a new booking, which a block with an owner of the business stops too
+ *   (blockService.blockedBusinesses). One made before that block goes on.
  */
-async function assertNoBlock(owned, personId, words, actorId = null) {
+async function assertNoBlock(owned, personId, words, actorId = null, { starting = false } = {}) {
   if (owned.owner_type !== 'business' || !personId || !schedulingOn()) return;
-  const { isBlocked } = require('../blockService');
+  const { isBlocked, isBlockedWithBusiness } = require('../blockService');
   let blocks;
   try {
-    blocks = await Promise.all([isBlocked(personId, owned.owner_id), actorId ? isBlocked(personId, actorId) : false]);
+    blocks = await Promise.all([(starting ? isBlockedWithBusiness : isBlocked)(personId, owned.owner_id), actorId ? isBlocked(personId, actorId) : false]);
   } catch (_) {
     throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
   }
   if (blocks.some(Boolean)) throw new BookingError(words, 422, 'UNABLE_TO_BOOK');
 }
 
-/** The customer, signed in, may book this. */
-const assertMayBook = (eventType, user, chosenWorkerId = null) =>
-  assertNoBlock(eventType, user?.id, "You can't book with this business.", chosenWorkerId);
+const CANT_BOOK = "You can't book with this business.";
+
+/**
+ * The customer, signed in, may book this. `creditId`: a session of their package pays for it. One bought before a block with
+ * an owner of the business is still theirs to use, as anything paid for before it is.
+ */
+async function assertMayBook(eventType, user, chosenWorkerId = null, creditId = null) {
+  try {
+    await assertNoBlock(eventType, user?.id, CANT_BOOK, chosenWorkerId, { starting: true });
+  } catch (err) {
+    if (!creditId || err.code !== 'UNABLE_TO_BOOK') throw err;
+    let before;
+    try {
+      before = await packages.boughtBeforeBlock({ creditId, userId: user.id,
+        target: { owner_type: eventType.owner_type, owner_id: eventType.owner_id, event_type_id: eventType.id } });
+    } catch (_) {
+      throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
+    }
+    if (!before) throw err;
+    await assertNoBlock(eventType, user.id, CANT_BOOK, chosenWorkerId);
+  }
+}
 
 // How many of a business's earlier bookings under one email are read for the accounts that made them.
 const EARLIER_BOOKINGS = 50;
@@ -396,7 +417,7 @@ async function assertMayBookFor(eventType, email, actorId) {
     .not('invitee_user_id', 'is', null).is('cohost_of_booking_id', null).order('start_at', { ascending: false }).limit(EARLIER_BOOKINGS);
   if (error) throw new BookingError("We couldn't check this booking. Please try again in a moment.", 503, 'BOOKING_UNAVAILABLE');
   for (const accountId of new Set((data || []).map((b) => b.invitee_user_id))) {
-    await assertNoBlock(eventType, accountId, "You can't book this person.", actorId);
+    await assertNoBlock(eventType, accountId, "You can't book this person.", actorId, { starting: true });
   }
 }
 
@@ -441,7 +462,7 @@ async function rebookAccount(ownerId, { fromBookingId, email, name, phone, actor
   const earlier = await earlierBooking(ownerId, fromBookingId);
   if (!earlier?.invitee_user_id || !sameCustomer(earlier, { email, name, phone })) return none;
   try {
-    await assertNoBlock({ owner_type: 'business', owner_id: ownerId }, earlier.invitee_user_id, '', actorId);
+    await assertNoBlock({ owner_type: 'business', owner_id: ownerId }, earlier.invitee_user_id, '', actorId, { starting: true });
   } catch (err) {
     if (err.code === 'UNABLE_TO_BOOK') return none;
     throw err;
@@ -462,7 +483,7 @@ async function accountToRebook(eventType, { fromBookingId, email, name, phone = 
   const earlier = await earlierBooking(eventType.owner_id, fromBookingId);
   if (!earlier) throw new BookingError("The booking you're booking again isn't this business's.", 404, 'BOOKING_NOT_FOUND');
   if (!sameCustomer(earlier, { email, name, phone })) return null;
-  await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId);
+  await assertNoBlock(eventType, earlier.invitee_user_id, "You can't book this person.", actorId, { starting: true });
   return earlier.invitee_user_id;
 }
 
@@ -875,10 +896,13 @@ async function bookOnce(args, user) {
   const { eventType, invitee } = args;
   const startMs = Date.parse(args.startIso);
   if (eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
+    await assertMayBook(eventType, user, args.chosenHost?.userId, args.creditId);
     return createBooking(args);
   }
   const made = await alreadyBooked(eventType, startMs, user, () => args);
   if (made) return made;
+  // The one they had may be over (not paid for in time), and this is a new one.
+  await assertMayBook(eventType, user, args.chosenHost?.userId, args.creditId);
   try {
     return await createBooking({ ...args, id: await freeBookingId(eventType, startMs, user) });
   } catch (err) {
@@ -1206,7 +1230,7 @@ async function finishPaying(booking, user, guestToken = null) {
     throw new BookingError("There's nothing to pay for this booking.", 409, 'NOTHING_TO_PAY');
   }
   if (booking.status !== 'pending') return { booking, paid: true, clientSecret: null };
-  await assertMayBook(booking, user);
+  await assertNoBlock(booking, user?.id, CANT_BOOK); // booked already: only what stops a booking itself
   const pay = await payingFor(booking);
   if (pay.closed) throw letGo();
   if (pay.clientSecret && Date.now() >= bookingMoney.payUntilMs(pay.booking)) {
@@ -1279,18 +1303,21 @@ async function correctGuestPayment(paymentId, { email, name }) {
   }
 }
 
+/** This person's open booking of this service at this time, or null. */
+async function openBookingAt(eventType, startMs, user) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
+    .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
+}
+
 /**
  * This person's booking of this service at this time, as createBooking answers one, with the way to pay if it isn't paid
  * yet; null when there is none.
  * @param {() => Object} [details]  the details they sent this time, kept while it isn't paid (withDetails)
  */
 async function alreadyBooked(eventType, startMs, user, details = null, usedLink = null) {
-  const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
-      .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
-    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-    return data;
-  };
+  const read = () => openBookingAt(eventType, startMs, user);
   let booking = await read();
   for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -2375,6 +2402,7 @@ module.exports = {
   guestMayCancel,
   assertNoBlock,
   assertMayBook,
+  openBookingAt,
   assertMayBookFor,
   assertWaitlistInvitee,
   accountToRebook,

@@ -155,10 +155,11 @@ async function mayBeSentTo(businessId, senderId, recipient, options = {}) {
  * @returns {Promise<{ allowed: boolean, acrossBlock: boolean }>}
  */
 async function sendingRule(businessId, senderId, recipient, { agreed = false, asking = false, bookedAt = null } = {}) {
-  const { isBlocked } = require('../blockService');
+  const { isBlocked, isBlockedWithBusiness } = require('../blockService');
   const [known, blockedByCrew, blockedBySender, insider] = await Promise.all([
     agreed || knownInvoiceRecipients(businessId, senderId, recipient.id).then((people) => people.size > 0),
-    isBlocked(recipient.id, businessId),
+    // A block with an owner of the business stops a new price or bill. The bill of a job booked before goes as it always did.
+    (bookedAt ? isBlocked : isBlockedWithBusiness)(recipient.id, businessId),
     isBlocked(recipient.id, senderId),
     shared.isBusinessInsider(businessId, recipient.id),
   ]);
@@ -171,6 +172,15 @@ async function sendingRule(businessId, senderId, recipient, { agreed = false, as
     return { allowed: Boolean(since) && Date.parse(since) > Date.parse(bookedAt), acrossBlock: true };
   }
   return { allowed: Boolean(known || (asking && await wroteSinceHiding(businessId, recipient.id))), acrossBlock: false };
+}
+
+/** When this customer took the business on for this task; null when they didn't, or the bill names none. Throws when unread. */
+async function hiredAt(gigId, businessId, customerId) {
+  if (!gigId) return null;
+  const { data, error } = await supabaseAdmin.from('Gig').select('accepted_at')
+    .eq('id', gigId).eq('user_id', customerId).eq('accepted_by', businessId).maybeSingle();
+  if (error) throw error;
+  return data?.accepted_at || null;
 }
 
 /** When the first block, either way, between this person and any of these accounts was made; null with none. Throws when unread. */
@@ -298,7 +308,7 @@ async function sendInvoice({
   if (!recipient) throw fail(404, 'RECIPIENT_NOT_FOUND', 'Recipient not found');
   // 422 (not 403) so clients show this message, which doesn't say which; a failed check refuses too. `bookedAt`: when the
   // job this bills was booked or accepted, so that one from before a block can still be billed (sendingRule).
-  const { allowed, acrossBlock } = await sendingRule(businessId, userId, recipient, { agreed, bookedAt });
+  const { allowed, acrossBlock } = await sendingRule(businessId, userId, recipient, { agreed, bookedAt: bookedAt || await hiredAt(gig_id, businessId, recipient_user_id) });
   if (!allowed) throw fail(422, undefined, 'Unable to send an invoice to this person.');
 
   const subtotal_cents = subtotalOf(line_items);

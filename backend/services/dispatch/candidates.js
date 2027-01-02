@@ -20,7 +20,7 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
-const { blockedUserIds } = require('../blockService');
+const { blockedBusinesses } = require('../blockService');
 const { money } = require('../businessMoney/shared');
 const trades = require('./trades');
 const { unavailable, same } = require('./errors');
@@ -215,9 +215,8 @@ async function poolC({ userId, home, category, licenseRequired, rebookBusinessId
   if (!rows.length) return { candidates: [], rebook: null };
 
   const ids = rows.map((row) => row.business_user_id);
-  const [blocked, own, paid] = await Promise.all([blockedUserIds(userId), ownBusinesses(userId, ids), paidBefore(userId, ids)]);
-  const blockedIds = new Set([...blocked].map((id) => String(id).toLowerCase()));
-  rows = rows.filter((row) => !blockedIds.has(idOf(row)) && !own.has(idOf(row)));
+  const [blocked, own, paid] = await Promise.all([blockedBusinesses(userId, ids), ownBusinesses(userId, ids), paidBefore(userId, ids)]);
+  rows = rows.filter((row) => !blocked.has(idOf(row)) && !own.has(idOf(row)));
   const here = await workedHere(home.id, rows.filter((row) => paid.has(idOf(row))).map((row) => row.business_user_id), trade);
 
   // What a business says it does: its categories, its name and the start of its description.

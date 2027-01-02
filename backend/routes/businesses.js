@@ -3561,7 +3561,7 @@ router.post('/:businessId/catalog/:itemId/request', verifyToken, catalogRequestL
     // The same gates as POST /:businessId/inbox/start: this writes in that conversation.
     if (req.user.accountType === 'curator') return res.status(403).json({ error: 'This account cannot send messages' });
     if (await isUnpublishedBusiness(businessId)) return res.status(404).json({ error: 'Catalog item not found' });
-    if (await require('../services/blockService').isBlocked(actorUserId, businessId)) {
+    if (await require('../services/blockService').isBlockedWithBusiness(actorUserId, businessId)) {
       return res.status(403).json({ error: "You can't message this person." });
     }
     // The business's own team doesn't request its services: its page offers them no button (can_ask_quote), and the

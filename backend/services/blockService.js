@@ -135,6 +135,61 @@ function blockedIdsFromRows(userId, rows) {
 }
 
 /**
+ * Which of these businesses this person may start nothing new with: a Set of their ids in lower case. A block either way
+ * counts, with the business's own account or with one of its owners: a business has no Block button of its own, so its
+ * owner's is the business's. Other staff's blocks stay their own.
+ *
+ * Only for what starts new (an order, a booking, a request, a bid). What was ordered, booked or paid before the block goes
+ * on by isBlocked, as before. Whoever is refused reads what a block with the business itself answers, never who blocked whom
+ * nor who owns it. One read, remembered as recentBlockedUserIds does; the owners are read, once for all of them, only for
+ * somebody with a block. Same unavailable contract as isBlocked: a failed read throws.
+ */
+async function blockedBusinesses(personId, businessIds) {
+  const ids = [...new Set((businessIds || []).filter(Boolean).map((id) => String(id).toLowerCase()))];
+  if (!personId || !ids.length) return new Set();
+  const person = String(personId).toLowerCase();
+  const blocked = new Set([...await recentBlockedUserIds(person)].map((id) => String(id).toLowerCase()));
+  if (!blocked.size) return new Set();
+  const out = new Set(ids.filter((id) => blocked.has(id)));
+  const rest = ids.filter((id) => !out.has(id));
+  let owners;
+  try {
+    owners = await require('./businessMoney/shared').readByIds(rest, (some) => supabaseAdmin.from('BusinessTeam').select('business_user_id, user_id')
+      .in('business_user_id', some).eq('role_base', 'owner').eq('is_active', true));
+  } catch (err) {
+    logger.warn('blockService.blockedBusinesses unavailable', { error: err.message });
+    throw blockCheckUnavailable();
+  }
+  // Two owners of one business across a block: it is still the business of both.
+  const own = new Set(owners.filter((row) => String(row.user_id) === person).map((row) => row.business_user_id));
+  for (const row of owners) if (blocked.has(String(row.user_id)) && !own.has(row.business_user_id)) out.add(String(row.business_user_id));
+  return out;
+}
+
+/**
+ * When the first block standing between this person and the business, or an owner of it, was made; null with none. For what
+ * was paid for before it. Same unavailable contract as isBlocked.
+ */
+async function blockedWithBusinessSince(personId, businessId) {
+  const { data: owners, error } = await supabaseAdmin.from('BusinessTeam').select('user_id')
+    .eq('business_user_id', businessId).eq('role_base', 'owner').eq('is_active', true);
+  const ids = [businessId, ...(owners || []).map((row) => row.user_id)].join(',');
+  const { data, error: unread } = error ? { error } : await supabaseAdmin.from('UserBlock').select('created_at')
+    .or(`and(blocker_user_id.eq.${personId},blocked_user_id.in.(${ids})),and(blocked_user_id.eq.${personId},blocker_user_id.in.(${ids}))`)
+    .order('created_at', { ascending: true }).limit(1);
+  if (unread) {
+    logger.warn('blockService.blockedWithBusinessSince unavailable', { error: unread.message });
+    throw blockCheckUnavailable();
+  }
+  return data?.[0]?.created_at || null;
+}
+
+/** blockedBusinesses for one business. The id of a person in its place is asked as isBlocked asks: a task's poster may be either. */
+async function isBlockedWithBusiness(personId, businessId) {
+  return (await blockedBusinesses(personId, [businessId])).size > 0;
+}
+
+/**
  * Whether blockerId has a personal block (UserBlock) on viewerId, in that one direction. Profiles and search hide a
  * blocker from the person they blocked, while the blocker still sees them (routes/users.js personalBlockersOf). Same
  * unavailable contract as isBlocked: a failed read throws rather than reporting "not blocked".
@@ -255,7 +310,7 @@ async function unblockNoteSender(userId, blockId) {
 }
 
 module.exports = {
-  isBlocked, hasBlocked, blockedUserIds, recentBlockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
+  isBlocked, isBlockedWithBusiness, blockedBusinesses, blockedWithBusinessSince, hasBlocked, blockedUserIds, recentBlockedUserIds, blockedIdsFromRows, notificationBlockFilter, invalidateBlockCache,
   blockCheckUnavailable, removeFollowsBetween,
   NOTE_SENDER_BLOCK, noteSenderBlockers, blockNoteSender, noteSenderBlocksOf, unblockNoteSender,
 };

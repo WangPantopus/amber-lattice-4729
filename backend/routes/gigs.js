@@ -4196,8 +4196,9 @@ router.post('/:gigId/bids', verifyToken, samePress, forgetPresses, validate(crea
     }
 
     // A personal block in either direction refuses the bid, like follows and
-    // direct messages: blocked people can't bid on the blocker's tasks.
-    if (await blockService.isBlocked(gig.user_id, userId)) {
+    // direct messages: blocked people can't bid on the blocker's tasks, nor on
+    // those of a business the blocker owns.
+    if (await blockService.isBlockedWithBusiness(userId, gig.user_id)) {
       return res.status(403).json({ error: 'Cannot bid on this task' });
     }
 
@@ -4453,7 +4454,7 @@ router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bi
   if (error && error.code !== '22P02') throw new DealError(503, 'UNAVAILABLE', 'Task is temporarily unavailable. Please retry.');
   if (!gig) throw new DealError(404, 'GIG_NOT_FOUND', 'Gig not found');
   if (gigBiddingClosed(gig)) throw new DealError(409, 'GIG_BID_CLOSED', 'This gig is no longer accepting bids');
-  if (await blockService.isBlocked(gig.user_id, req.user.id)) throw new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
+  if (await blockService.isBlockedWithBusiness(req.user.id, gig.user_id)) throw new DealError(403, 'GIG_BID_BLOCKED', 'Cannot bid on this task');
   const prefs = await dealsOn(req.user) ? await dealStore.helperPrefs(req.user.id) : null;
   res.json(await takeHome.preview({ gig, userId: req.user.id, body: req.body, prefs }));
 }));
@@ -4628,7 +4629,9 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, samePress, async (req, re
       return res.status(400).json({ error: 'You cannot accept your own task' });
     }
     // One of the two may have blocked the other since the bid; which of them isn't said.
-    if (await blockService.isBlocked(gig.user_id, bid.user_id)) return await helperGone(req, res, gig, bid);
+    // With an owner of the business that posted it, only before they were picked: what is being paid for goes on.
+    const acrossBlock = bid.status === 'pending_payment' ? blockService.isBlocked : blockService.isBlockedWithBusiness;
+    if (await acrossBlock(bid.user_id, gig.user_id)) return await helperGone(req, res, gig, bid);
     // The task may have been edited, or the bidder's age or licence changed, since the bid.
     const refusal = await gigEligibility.takeRefusal(bid.user_id, gig);
     if (refusal) {
@@ -5215,7 +5218,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, samePress, forget
     if (alsoAsked.length && [...alsoAsked].sort().join() !== [...(req.body.include || [])].sort().join()) {
       return res.status(409).json({ code: 'COUNTER_HAS_MORE', error: 'This offer also asks for more work. Open it in the newest Pantopus to answer.' });
     }
-    if (await blockService.isBlocked(gig.user_id, userId)) return res.status(403).json({ error: 'Cannot respond to this task' });
+    if (await blockService.isBlockedWithBusiness(userId, gig.user_id)) return res.status(403).json({ error: 'Cannot respond to this task' });
     if (await onBusinessSide(gig.user_id, userId)) {
       return res.status(400).json({ error: 'You cannot bid on your own gig' });
     }

@@ -335,7 +335,6 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
   let receipt = null;
   if (user?.id) {
     if (await shared.isBusinessInsider(businessUserId, user.id)) throw fail(400, 'OWN_BUSINESS', "You can't buy a gift card from your own business.");
-    if (await require('../blockService').isBlocked(user.id, businessUserId)) throw fail(403, 'BLOCKED', "You can't buy from this business right now.");
   } else {
     try {
       guest = guestCheckout.guestFrom(body, { nameRequired: true });
@@ -380,6 +379,8 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
     if (!kept) throw fail(409, 'GIFT_CARD_REQUEST_REUSED', "This purchase can't be picked up again. Start again.");
   }
 
+  // Asked only for a new one: a repeat is answered above with the card it made.
+  if (!card && user?.id && await require('../blockService').isBlockedWithBusiness(user.id, businessUserId)) throw fail(403, 'BLOCKED', "You can't buy from this business right now.");
   // Before anything is kept: a guest over their limit leaves no card behind.
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: businessUserId });
   if (!card) {
