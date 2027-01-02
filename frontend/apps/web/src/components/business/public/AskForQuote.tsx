@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { InquirySource } from '@pantopus/api';
+import type { ServiceWay } from '@pantopus/types';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { authPageHref } from '@/lib/auth-utils';
@@ -32,7 +32,8 @@ export function AskForQuoteButton({ businessId, itemId, signedIn, className, con
   );
 }
 
-/** What "Ask for a quote" does, for a button drawn elsewhere (the business map's card): `ask(itemId?)`, and whether it is opening. */
+/** What "Ask for a quote" does, for a button drawn elsewhere (the business map's card, a service's ways): `ask(itemId?, back?)`, and whether it
+ * is opening. `back`: where signing in returns to, when that is more than this page. */
 export function useAskForQuote({ businessId, signedIn, confirm, getSource }: {
   businessId: string;
   signedIn: boolean;
@@ -43,8 +44,8 @@ export function useAskForQuote({ businessId, signedIn, confirm, getSource }: {
   const router = useRouter();
   const pathname = usePathname();
   const [busy, setBusy] = useState(false);
-  const ask = async (itemId?: string) => {
-    if (!signedIn) { router.push(authPageHref('/login', pathname)); return; }
+  const ask = async (itemId?: string, back?: string) => {
+    if (!signedIn) { router.push(authPageHref('/login', back ?? pathname)); return; }
     setBusy(true);
     if (confirm) {
       const may = await confirm().catch(() => null);
@@ -76,12 +77,13 @@ function ownPath(url: string | null | undefined): string | null {
   } catch { return null; }
 }
 
-interface ServiceItem {
+export interface ServiceItem {
   id: string;
   name: string;
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { pay_text?: string | null } | null;
+  ways?: ServiceWay[];
 }
 
 /**
@@ -104,31 +106,4 @@ export function businessBookPath(items: ServiceItem[] | null | undefined): strin
     if (page) return page;
   }
   return null;
-}
-
-/** A service's one button: Book where it can be booked online, otherwise Ask for a quote, as the server says. */
-export function ServiceAction({ item, businessId, signedIn, canAskQuote, confirm, getSource }: {
-  item: ServiceItem;
-  businessId: string;
-  signedIn: boolean;
-  /** The business's own answer: a service's button needs both. */
-  canAskQuote: boolean;
-  confirm?: () => Promise<boolean>;
-  getSource?: () => InquirySource | null;
-}) {
-  const book = bookPath(item);
-  if (book) {
-    return (
-      <div className="mt-3">
-        <Link href={book} className="flex h-10 items-center justify-center rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700"
-          data-testid={`book-${item.id}`} aria-label={`Book ${item.name}`}>Book</Link>
-        {item.booking?.pay_text && <p className="mt-1 text-center text-xs text-app-text-secondary">{item.booking.pay_text}</p>}
-      </div>
-    );
-  }
-  if (!item.can_ask_quote || !canAskQuote) return null;
-  return (
-    <AskForQuoteButton businessId={businessId} itemId={item.id} signedIn={signedIn} confirm={confirm} getSource={getSource}
-      className="mt-3 flex h-10 w-full items-center justify-center rounded-lg border border-violet-200 bg-violet-50 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-60" />
-  );
 }

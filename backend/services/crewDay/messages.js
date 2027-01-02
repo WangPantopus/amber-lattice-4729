@@ -37,34 +37,54 @@ async function fromHousehold(day, booking, who, value) {
   const text = words(value);
   if (booking.status === 'unverified') throw new CrewDayError(409, 'NOT_VERIFIED', 'Enter the code we emailed you first.');
   await checkPace(booking, 'household');
-  await store.addEvent({ day, booking, actorUserId: who.userId || null, actorRole: 'household', kind: 'message', data: { text }, visibleTo: 'both' });
+  await store.addEvent({ day, booking, actorUserId: who.userId || null, actorRole: 'household', kind: 'message', data: { text }, visibleTo: 'both', must: true });
   const updated = await touch(booking, { last_household_message_at: nowIso(), household_read_at: nowIso() });
   await notices.crewMessage(day, updated, text).catch(() => {});
   return updated;
 }
 
-async function fromCrew(day, booking, userId, value) {
+async function fromCrew(day, booking, userId, value, id = null) {
   const text = words(value);
   await checkPace(booking, 'crew');
-  await store.addEvent({ day, booking, actorUserId: userId, actorRole: 'crew', kind: 'message', data: { text }, visibleTo: 'both' });
+  const first = await store.addEvent({ id, day, booking, actorUserId: userId, actorRole: 'crew', kind: 'message', data: { text }, visibleTo: 'both', must: true });
+  if (!first) return booking;
   const updated = await touch(booking, { last_crew_message_at: nowIso(), crew_read_at: nowIso() });
   await notices.householdMessage(day, updated, text).catch(() => {});
   return updated;
 }
 
-/** POST /:id/message-all { text }: the same words to every reserved home, each in its own thread. */
+/**
+ * POST /:id/message-all { text, client_request_id? }: the same words to every reserved home, each in its own thread. Sent again with the same number and the same words, after a lost answer, it
+ * reaches only the homes that don't have it yet. After more than fifteen minutes it may be meant as a new one, from an app that kept the number: then the answer says so, in words (as in ./late.js, once).
+ */
 async function toEveryone(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await require('./days').requireCrew(day, userId, 'profile.edit');
   const text = words(body.text);
-  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !rules.asking(b)).filter((b) => ['booked', 'new_dates', 'on_the_way'].includes(b.status));
+  const press = store.pressOf(body);
+  const idFor = (home) => (press ? store.idOfPress('message_all', home.id, press, text) : null);
+  const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !rules.asking(b));
+  const had = new Set();
+  let first = null;
+  if (press && rows.length) {
+    const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, created_at').in('id', rows.map(idFor));
+    if (error) throw store.unavailable('message_before', error);
+    for (const one of data) { had.add(one.id); first = Math.min(first ?? Infinity, Date.parse(one.created_at)); }
+  }
+  const old = first !== null && Date.now() - first > require('./late').OLD_PRESS_MS;
+  const answer = (sent) => {
+    if (old) throw new CrewDayError(409, 'PRESS_OLD', `You already sent this at ${rules.formatTime(new Date(first).toISOString(), day.timezone)}, and the homes have it. To send it again, press once more.`);
+    return { sent };
+  };
+  const homes = rows.filter((b) => !had.has(idFor(b)) && (!old || Date.parse(b.created_at) <= first) && ['booked', 'new_dates', 'on_the_way'].includes(b.status));
+  if (!homes.length && had.size) return answer(had.size);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No home has reserved yet.');
-  let sent = 0;
+  let sent = had.size;
   for (const home of homes) {
-    await fromCrew(day, home, userId, text); // eslint-disable-line no-await-in-loop -- at most eight homes
+    await fromCrew(day, home, userId, text, idFor(home)); // eslint-disable-line no-await-in-loop -- at most eight homes
     sent += 1;
   }
-  return { sent };
+  return answer(sent);
 }
 
 /** Opening the thread marks it read for that side. Never fails the read. */
