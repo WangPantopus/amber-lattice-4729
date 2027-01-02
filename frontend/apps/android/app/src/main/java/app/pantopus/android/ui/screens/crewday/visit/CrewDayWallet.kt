@@ -101,12 +101,13 @@ private fun walletEnvironment(key: String): GooglePayEnvironment? =
  */
 internal suspend fun CrewDayCardAsk.Form.recheck(
     context: Context,
-    wallet: CrewDayWallet,
+    /** Null where no wallet is ever offered, as for an early reservation. */
+    wallet: CrewDayWallet?,
 ): Boolean {
     val offered = setup.payWith ?: return true
     if (offered.use != "now" || "google_pay" !in offered.wallets) return false
     if (ready?.matches(context, setup.publishableKey) != true) return false
-    return wallet.ready()?.matches(context, setup.publishableKey) == true
+    return wallet?.ready()?.matches(context, setup.publishableKey) == true
 }
 
 internal fun CrewDayCardAsk.Form.configuration(
@@ -138,3 +139,12 @@ internal fun CrewWalletNotice(
         dismissButton = { TextButton(onClick = onLeave) { Text("Cancel") } },
     )
 }
+
+/** What only a visit's page does around the form: its wallets, and a last look at whether the form may still open. */
+internal class CrewDayCardGuard(
+    val wallet: CrewDayWallet,
+    val asks: (CrewDayCardAsk) -> Boolean,
+    /** Claims the form right before it opens. */
+    val opens: (CrewDayCardAsk.Form) -> Boolean,
+    val leaves: (CrewDayCardAsk) -> Unit,
+)

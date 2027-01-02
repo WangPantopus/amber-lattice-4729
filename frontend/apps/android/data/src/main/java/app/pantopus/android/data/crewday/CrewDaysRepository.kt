@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
@@ -31,6 +32,11 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationHomeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewDto
 import app.pantopus.android.data.api.models.crewday.CrewDaySettleBody
 import app.pantopus.android.data.api.models.crewday.CrewDayShareAddressBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
@@ -144,6 +150,42 @@ open class CrewDaysRepository
             body: CrewDayWorksBody,
         ): NetworkResult<CrewDayRequestPageDto> = crewDayCall { api.sayWorks(offerId, body) }
 
+        // ── Reserving before a crew has said yes ──
+
+        open suspend fun reservation(
+            requestId: String,
+            homeId: String?,
+        ): NetworkResult<CrewDayReservationDto> = crewDayCall { api.reservation(requestId, homeId).reservation }
+
+        open suspend fun previewReservation(
+            requestId: String,
+            choice: CrewDayReserveChoiceBody,
+        ): NetworkResult<CrewDayReservePreviewDto> = crewDayCall { api.previewReservation(requestId, choice).preview }
+
+        open suspend fun reservationCardSetup(requestId: String): NetworkResult<CrewDayCardSetupDto> =
+            crewDayCall { api.reservationCardSetup(requestId) }
+
+        /** The yes to what was previewed; [change]: in place of an earlier one. */
+        open suspend fun reserve(
+            requestId: String,
+            choice: CrewDayReserveChoiceBody,
+            change: Boolean,
+        ): NetworkResult<CrewDayReservationResponse> =
+            crewDayCall { if (change) api.changeReservation(requestId, choice) else api.reserveFirst(requestId, choice) }
+
+        /** What became of the yes with this number. */
+        open suspend fun settleReservation(
+            requestId: String,
+            homeId: String?,
+            tryId: String,
+        ): NetworkResult<CrewDayReservationResponse> =
+            crewDayCall { api.settleReservation(requestId, tryId, CrewDayReservationHomeBody(homeId)) }
+
+        open suspend fun leaveReservation(
+            requestId: String,
+            homeId: String?,
+        ): NetworkResult<CrewDayReservationDto> = crewDayCall { api.leaveReservation(requestId, homeId).reservation }
+
         // ── One visit ──
 
         open suspend fun visit(id: String): NetworkResult<CrewDayVisitDto> = visitOf { api.visit(id) }
@@ -190,6 +232,16 @@ open class CrewDaysRepository
             id: String,
             body: CrewDayCardBody,
         ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.changeCard(id, body) }
+
+        open suspend fun moveVisit(
+            id: String,
+            yes: CrewDayInsteadBody,
+        ): NetworkResult<CrewDayVisitResponse> = crewDayCall { api.moveVisit(id, yes) }
+
+        open suspend fun hideInstead(
+            id: String,
+            code: String,
+        ): NetworkResult<CrewDayVisitDto> = visitOf { api.hideInstead(id, CrewDayInsteadBody(code)) }
 
         open suspend fun checkCard(
             id: String,
@@ -325,6 +377,14 @@ fun NetworkResult<CrewDayVisitResponse>.visitAlone(): NetworkResult<CrewDayVisit
             data.booking?.let { NetworkResult.Success(it) }
                 ?: NetworkResult.Failure(NetworkError.Decoding(IllegalArgumentException("no booking in the answer")))
     }
+
+/** The same for a reservation's yes, see [tried]. */
+val NetworkResult<CrewDayReservationResponse>.reservationTry: CrewDayTryDto?
+    get() =
+        when (this) {
+            is NetworkResult.Success -> data.tried
+            is NetworkResult.Failure -> error.crewDayTry
+        }
 
 /** What became of the tap with a number; null where the answer doesn't say, and without one. */
 val NetworkResult<CrewDayVisitResponse>.tried: CrewDayTryDto?

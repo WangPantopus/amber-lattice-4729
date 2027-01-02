@@ -24,9 +24,42 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
  */
 @Composable
 internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
-    val context = LocalContext.current
-    val ask = viewModel.cardAsk.collectAsStateWithLifecycle().value
+    val ask by viewModel.cardAsk.collectAsStateWithLifecycle()
     CheckCrewWallet(viewModel.wallet)
+    // An approval that comes while this page isn't in front waits: the visit is read anew before the bank is asked.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.pageInFront(true)
+        viewModel.openLateBankPage()
+        onPauseOrDispose { viewModel.pageInFront(false) }
+    }
+    val guard =
+        remember(viewModel) {
+            CrewDayCardGuard(
+                wallet = viewModel.wallet,
+                asks = { viewModel.cardAsk.value === it },
+                opens = viewModel::presentForm,
+                leaves = { if (viewModel.cardAsk.value === it) viewModel.leaveCard() },
+            )
+        }
+    CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded, viewModel::bankEnded, guard)
+}
+
+/** The form only ever saves a card here; nothing is paid with it yet. */
+private const val NOT_SAVED = "Your card couldn't be saved. Please try again."
+
+/**
+ * The same for a card that isn't a visit's yet; [ask] is what Stripe is asked for next. What the server says of the ways to pay counts here
+ * too: its explanation stands first, and without a [guard] no wallet it lists can be offered, so the form takes a typed card only.
+ */
+@Composable
+internal fun CrewDayCardHost(
+    ask: CrewDayCardAsk?,
+    onShown: () -> Unit,
+    onForm: (CrewDayCardResult) -> Unit,
+    onBank: (CrewDayCardResult) -> Unit = {},
+    guard: CrewDayCardGuard? = null,
+) {
+    val context = LocalContext.current
     val notice = (ask as? CrewDayCardAsk.Form)?.setup?.payWith?.text
     var continued by remember(ask) { mutableStateOf(false) }
     val review = !continued && !notice.isNullOrBlank()
@@ -34,47 +67,46 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
         CrewWalletNotice(
             notice.orEmpty(),
             onContinue = { continued = true },
-            onLeave = { if (viewModel.cardAsk.value === ask) viewModel.leaveCard() },
+            onLeave = {
+                if (guard != null) {
+                    ask?.let(guard.leaves)
+                } else {
+                    onShown()
+                    onForm(CrewDayCardResult.Left)
+                }
+            },
         )
     }
     val form =
         rememberPaymentSheet { result ->
-            viewModel.cardFormEnded(
+            onForm(
                 when (result) {
                     is PaymentSheetResult.Completed -> CrewDayCardResult.Done
                     is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error))
+                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error, NOT_SAVED))
                 },
             )
         }
     val approve = (ask as? CrewDayCardAsk.Bank)?.approve
-    val openBank = rememberBank(approve?.publishableKey, viewModel::bankEnded)
-    // An approval that comes while this page isn't in front waits: the visit is read anew before the bank is asked.
-    LifecycleResumeEffect(viewModel) {
-        viewModel.pageInFront(true)
-        viewModel.openLateBankPage()
-        onPauseOrDispose { viewModel.pageInFront(false) }
-    }
+    val openBank = rememberBank(approve?.publishableKey, onBank)
     LaunchedEffect(ask, review) {
-        if (review) return@LaunchedEffect
-        when (val now = ask) {
+        if (review || ask == null || guard?.asks?.invoke(ask) == false) return@LaunchedEffect
+        when (ask) {
             is CrewDayCardAsk.Form -> {
-                if (viewModel.cardAsk.value !== now) return@LaunchedEffect
-                val rechecked = now.recheck(context, viewModel.wallet)
-                if (!viewModel.presentForm(now)) return@LaunchedEffect
+                val rechecked = ask.recheck(context, guard?.wallet)
+                if (guard?.opens?.invoke(ask) == false) return@LaunchedEffect
+                if (guard == null) onShown()
                 // The person agrees to save a card "for this visit only": a card from another visit, or the one just
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
-                    setupIntentClientSecret = now.setup.clientSecret,
-                    configuration = now.configuration(context, rechecked),
+                    setupIntentClientSecret = ask.setup.clientSecret,
+                    configuration = ask.configuration(context, rechecked),
                 )
             }
             is CrewDayCardAsk.Bank -> {
-                if (viewModel.cardAsk.value !== now) return@LaunchedEffect
-                openBank(now.approve)
-                viewModel.cardAskShown()
+                openBank(ask.approve)
+                onShown()
             }
-            null -> Unit
         }
     }
 }

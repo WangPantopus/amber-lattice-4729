@@ -159,7 +159,7 @@ private fun finishTitle(
 private fun openWords(note: CrewDayPayNote?): String =
     when {
         note == null -> "We didn't hear what your bank said. Please don't pay again yet."
-        note.kind == CrewDayPayTap.AskAnswer.name || note.kind == CrewDayPayTap.NewDate.name ->
+        note.kind in setOf(CrewDayPayTap.AskAnswer.name, CrewDayPayTap.NewDate.name, CrewDayPayTap.Instead.name) ->
             "We can't say yet whether your visit has its new date. Please don't choose one again yet."
         note.waitsForWord -> "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment."
         else -> "We can't say yet whether this went through. Please don't pay again yet."

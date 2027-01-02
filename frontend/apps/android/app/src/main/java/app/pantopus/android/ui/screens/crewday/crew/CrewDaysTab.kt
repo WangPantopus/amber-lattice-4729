@@ -474,6 +474,31 @@ private fun AskingStreet(
     }
 }
 
+/** What homes say to the offer, and the way to its calendar. */
+@Composable
+private fun OfferAnswers(
+    offer: CrewDayMyOfferDto,
+    saidAbove: Boolean,
+    onCalendar: (String) -> Unit,
+) {
+    if (offer.group != null) return GroupWaits(offer) { onCalendar(offer.id) }
+    if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove) { onCalendar(offer.id) }
+    // Where homes answer for themselves it would be read as their yeses.
+    offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
+    if (offer.can.confirm) {
+        CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
+    }
+    // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
+    if (offer.waitsForPantopus && !offer.can.confirm) {
+        CrewDayButton(
+            "Check your calendar",
+            { onCalendar(offer.id) },
+            Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
+            CrewDayButtonStyle.Secondary,
+        )
+    }
+}
+
 /** This crew's own offer for the street and where it stands, or the way to make one. */
 @Composable
 private fun MyOffer(
@@ -499,21 +524,7 @@ private fun MyOffer(
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
         OfferTeam(offer, teamNames)
-        if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
-        // Where homes answer for themselves it would be read as their yeses.
-        offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
-        if (offer.can.confirm) {
-            CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
-        }
-        // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
-        if (offer.waitsForPantopus && !offer.can.confirm) {
-            CrewDayButton(
-                "Check your calendar",
-                { onCalendar(offer.id) },
-                Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
-                CrewDayButtonStyle.Secondary,
-            )
-        }
+        OfferAnswers(offer, news != null, onCalendar)
         if (offer.can.withdraw) {
             CrewDayButton(
                 "Take back my offer",
