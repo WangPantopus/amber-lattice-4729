@@ -59,6 +59,8 @@ data class BookingDetailData(
     /** Who to message, when they have an account and this person may write to them. */
     val requesterUserId: String? = null,
     val location: LocationInfo?,
+    /** "Room 2 and Chair 1": what a business's booking holds, for its own team. */
+    val reserved: LocationInfo? = null,
     val intakeAnswers: List<IntakeAnswer>,
     /** Who on a business's team goes to it. */
     val assignedUserId: String? = null,
@@ -210,6 +212,9 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterPhone = booking.inviteePhone?.trim()?.takeIf { it.isNotEmpty() },
         requesterDial = booking.inviteePhone?.let(::dialable),
         location = placeFor(pillar),
+        reserved =
+            reservedText?.takeIf { it.isNotBlank() && participant == null && pillar == SchedulingPillar.Business }
+                ?.let { LocationInfo(PantopusIcon.DoorOpen, it, "Held for this visit") },
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
         assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },

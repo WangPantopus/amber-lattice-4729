@@ -109,6 +109,8 @@ fun BusinessCatalogScreen(
     onBack: () -> Unit,
     /** Opens the business's screen that mends why a service can't be booked online: `hours`, `location` or `payouts`. */
     onFixBooking: (fix: String) -> Unit = {},
+    /** Opens a booking, or the business's rooms and equipment, over this page; what was open on it stays. */
+    onNavigate: (route: String) -> Unit = {},
     viewModel: BusinessCatalogViewModel = hiltViewModel(),
     serviceBooking: ServiceBookingViewModel = hiltViewModel(),
     importer: CatalogImportViewModel = hiltViewModel(),
@@ -158,7 +160,7 @@ fun BusinessCatalogScreen(
     var linkedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showsCategories by remember { mutableStateOf(false) }
     var restocking by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
-    var showsBooking by remember { mutableStateOf(false) }
+    val showsBooking by serviceBooking.isOpen.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<BusinessCatalogItemRow?>(null) }
     var droppingReview by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(BusinessCatalogFilter()) }
@@ -262,7 +264,6 @@ fun BusinessCatalogScreen(
                             ?.let { row ->
                                 {
                                     serviceBooking.open(row.id, row.name)
-                                    showsBooking = true
                                 }
                             },
                 )
@@ -386,9 +387,9 @@ fun BusinessCatalogScreen(
     if (showsBooking) {
         ServiceBookingSheet(
             viewModel = serviceBooking,
-            onDismiss = { showsBooking = false },
+            onDismiss = serviceBooking::close,
             onSaved = { booking ->
-                showsBooking = false
+                serviceBooking.close()
                 viewModel.showNotice(
                     booking.note?.takeIf { it.isNotBlank() }
                         ?: if (booking.on) "Customers can book this online." else "Online booking is off.",
@@ -398,9 +399,10 @@ fun BusinessCatalogScreen(
             onOpened = viewModel::refresh,
             onCopied = { viewModel.showNotice("Link copied.") },
             onFix = { fix ->
-                showsBooking = false
+                serviceBooking.close()
                 onFixBooking(fix)
             },
+            onNavigate = onNavigate,
         )
     }
 

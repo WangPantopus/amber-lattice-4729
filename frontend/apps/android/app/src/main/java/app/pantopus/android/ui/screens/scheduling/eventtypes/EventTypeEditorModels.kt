@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.eventtypes
 
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
+import app.pantopus.android.data.api.models.scheduling.ServiceNeedsDto
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 
@@ -112,6 +113,8 @@ sealed interface EventTypeEditorUiState {
         val stripeConnected: Boolean,
         val questionCount: Int?,
         val isSaving: Boolean,
+        /** A business's: what it needs of its rooms and equipment. Null for anyone else's, and from an older server. */
+        val needs: ServiceNeedsDto? = null,
     ) : EventTypeEditorUiState {
         val isDirty: Boolean get() = form != original
         val canSave: Boolean get() = form.isValid && (isCreate || isDirty) && !isSaving

@@ -1,5 +1,3 @@
-@file:Suppress("PackageNaming")
-
 package app.pantopus.android.data.api.models.scheduling
 
 import com.squareup.moshi.FromJson

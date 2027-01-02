@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.CreateEventTypeRequest
+import app.pantopus.android.data.api.models.scheduling.ServiceNeedsDto
 import app.pantopus.android.data.api.models.scheduling.UpdateEventTypeRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingError
@@ -63,6 +64,7 @@ class EventTypeEditorViewModel
         private var saving = false
         private var serverNameError: String? = null
         private var questionCount: Int? = null
+        private var needs: ServiceNeedsDto? = null
         private var stripeConnected = false
         private var started = false
         private var limitsOpened = false
@@ -85,18 +87,23 @@ class EventTypeEditorViewModel
 
         /**
          * Back from a page this one opened. What Booking limits saved stands in the form too, or this page's Save would put
-         * the old limits back; a business's payouts may be connected now.
+         * the old limits back; a business's payouts may be connected now, and its rooms and equipment may be others.
          */
         private fun comeBack() {
             if (_state.value !is EventTypeEditorUiState.Content) return
             maybeLoadStripe()
-            if (!limitsOpened) return
+            if (!limitsOpened && needs == null) return
+            val fromLimits = limitsOpened
             limitsOpened = false
             viewModelScope.launch {
-                val now = (repo.getEventType(owner, eventTypeId) as? NetworkResult.Success)?.data?.eventType?.toForm() ?: return@launch
-                val before = original
-                form = form.withLimitsOf(now, before)
-                original = before.withLimitsOf(now, before)
+                val read = (repo.getEventType(owner, eventTypeId) as? NetworkResult.Success)?.data ?: return@launch
+                if (fromLimits) {
+                    val now = read.eventType.toForm()
+                    val before = original
+                    form = form.withLimitsOf(now, before)
+                    original = before.withLimitsOf(now, before)
+                }
+                needs = read.needs ?: needs
                 render()
             }
         }
@@ -128,6 +135,7 @@ class EventTypeEditorViewModel
                         form = dto.toForm()
                         original = form
                         questionCount = r.data.questions.size
+                        needs = r.data.needs
                         maybeLoadStripe()
                         render()
                     }
@@ -292,6 +300,15 @@ class EventTypeEditorViewModel
             }
         }
 
+        /** The business whose service this is, and the service, for choosing [needs]; null for anyone else's. */
+        fun businessService(): Pair<String, String>? = (owner as? SchedulingOwner.Business)?.let { it.businessUserId to eventTypeId }
+
+        /** "What it needs" is saved on its own, and shown here. */
+        fun needsSaved(now: ServiceNeedsDto) {
+            needs = now
+            render()
+        }
+
         fun savedConsumed() {
             _saved.value = false
         }
@@ -338,6 +355,7 @@ class EventTypeEditorViewModel
                     stripeConnected = stripeConnected,
                     questionCount = questionCount,
                     isSaving = saving,
+                    needs = needs,
                 )
         }
 

@@ -101,6 +101,8 @@ data class EventTypeDetailResponse(
     val eventType: EventTypeDto,
     val assignees: List<EventTypeAssigneeDto> = emptyList(),
     val questions: List<EventTypeQuestionDto> = emptyList(),
+    /** A business's: what it needs of its rooms and equipment. Absent from an older server, and when it couldn't be read. */
+    val needs: ServiceNeedsDto? = null,
 )
 
 /**

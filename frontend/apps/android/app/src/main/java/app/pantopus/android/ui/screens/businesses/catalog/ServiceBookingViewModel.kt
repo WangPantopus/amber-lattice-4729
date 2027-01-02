@@ -8,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingDto
 import app.pantopus.android.data.api.models.scheduling.ServiceBookingRequest
 import app.pantopus.android.data.api.models.scheduling.ServiceChoiceDto
+import app.pantopus.android.data.api.models.scheduling.ServiceNeedDto
 import app.pantopus.android.data.api.models.scheduling.UpdateBookingPageRequest
+import app.pantopus.android.data.api.models.scheduling.VisitInTheWayDto
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.businesses.BusinessResourcesRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.businesses.ServiceBookingRepository
 import app.pantopus.android.data.businesses.moneyMessage
@@ -18,6 +21,7 @@ import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.businesses.money.MoneyText
+import app.pantopus.android.ui.screens.scheduling.business.NeedsChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +60,14 @@ data class ServiceBookingUi(
     val error: String? = null,
     /** Where [error] is mended, when that is somewhere else: "payouts" or "location". */
     val errorFix: String? = null,
+    /** The visits [error] is about: each opens that booking. */
+    val errorVisits: List<VisitInTheWayDto> = emptyList(),
+    /** What the person changed in what it needs; null while they changed nothing. */
+    val changedNeeds: List<ServiceNeedDto>? = null,
 ) {
+    /** What it needs of the business's rooms and equipment; null from a server that doesn't know them. */
+    val needs: NeedsChoice? get() = saved?.needs?.let { NeedsChoice(it, changedNeeds) }
+
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
 
@@ -84,9 +95,14 @@ class ServiceBookingViewModel
         private val team: BusinessTeamRepository,
         private val scheduling: SchedulingRepository,
         private val flags: SchedulingFeatureFlags,
+        private val resources: BusinessResourcesRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
-        private val businessId: String = savedStateHandle.get<String>(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
+        val businessId: String = savedStateHandle.get<String>(BUSINESS_CATALOG_BUSINESS_ID_KEY).orEmpty()
+
+        /** Kept here, so the sheet stands as it was after a page opened from it. */
+        private val _isOpen = MutableStateFlow(false)
+        val isOpen: StateFlow<Boolean> = _isOpen.asStateFlow()
 
         private val _ui = MutableStateFlow(ServiceBookingUi())
         val ui: StateFlow<ServiceBookingUi> = _ui.asStateFlow()
@@ -102,8 +118,26 @@ class ServiceBookingViewModel
         ) {
             changeJob?.cancel()
             _ui.value = ServiceBookingUi(itemId = itemId, serviceName = serviceName, team = _ui.value.team)
+            _isOpen.value = true
             load()
         }
+
+        fun close() {
+            _isOpen.value = false
+        }
+
+        /** Back from a page the sheet opened: the rooms and equipment may be others now. What was changed here stays. */
+        fun comeBack() {
+            val ui = _ui.value
+            if (ui.saved?.needs == null || ui.saving) return
+            viewModelScope.launch {
+                val now = (bookings.booking(businessId, ui.itemId) as? NetworkResult.Success)?.data?.needs ?: return@launch
+                _ui.update { if (it.itemId == ui.itemId) it.copy(saved = it.saved?.copy(needs = now)) else it }
+            }
+        }
+
+        fun setNeeds(choice: NeedsChoice) =
+            _ui.update { it.copy(changedNeeds = choice.changed, error = null, errorFix = null, errorVisits = emptyList()) }
 
         fun load() {
             val itemId = _ui.value.itemId
@@ -150,6 +184,8 @@ class ServiceBookingViewModel
                     saving = false,
                     error = null,
                     errorFix = null,
+                    errorVisits = emptyList(),
+                    changedNeeds = null,
                 )
             }
 
@@ -195,7 +231,7 @@ class ServiceBookingViewModel
             val ui = _ui.value
             val code = ui.saved?.blocked?.code
             if (ui.saving || code == null) return
-            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null, errorVisits = emptyList()) }
             changeJob =
                 viewModelScope.launch {
                     val opened =
@@ -220,7 +256,7 @@ class ServiceBookingViewModel
             if (ui.saving || ui.saved?.canChange != true) return
             val deposit = MoneyText.centsFromDollars(ui.deposit.trim())?.takeIf { it > 0 }
             if (ui.on && ui.pay == PAY_DEPOSIT && deposit == null) {
-                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.", errorFix = null) }
+                _ui.update { it.copy(error = "Enter the deposit in dollars, like 50.00.", errorFix = null, errorVisits = emptyList()) }
                 return
             }
             val request =
@@ -234,11 +270,12 @@ class ServiceBookingViewModel
                         staffUserIds = ui.staff.toList(),
                         where = ui.where,
                         cancel = ui.cancel.takeIf { ui.asksCancel },
+                        needs = ui.needs?.takeIf { it.isNew }?.value,
                     )
                 } else {
                     ServiceBookingRequest(on = false)
                 }
-            _ui.update { it.copy(saving = true, error = null, errorFix = null) }
+            _ui.update { it.copy(saving = true, error = null, errorFix = null, errorVisits = emptyList()) }
             changeJob =
                 viewModelScope.launch {
                     when (val result = bookings.change(businessId, ui.itemId, request)) {
@@ -252,6 +289,7 @@ class ServiceBookingViewModel
                                     saving = false,
                                     error = result.error.moneyMessage("Couldn't save. Try again."),
                                     errorFix = FIXES[result.error.serverCode],
+                                    errorVisits = resources.visitsIn(result.error),
                                 )
                             }
                     }
