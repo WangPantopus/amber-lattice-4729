@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPaymentsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessRefundRequest
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
 import app.pantopus.android.data.api.models.businesses.BusinessesThatKnowMeResponse
+import app.pantopus.android.data.api.models.businesses.ClosedMonthDto
 import app.pantopus.android.data.api.models.businesses.CounterQrDto
 import app.pantopus.android.data.api.models.businesses.CounterQrTipsDto
 import app.pantopus.android.data.api.models.businesses.CreatePayLinkRequest
@@ -87,6 +88,12 @@ open class BusinessMoneyRepository
             businessId: String,
             month: String?,
         ): NetworkResult<BusinessStatementDto> = safeApiCall { api.statement(businessId, month) }
+
+        /** `GET /{id}/statement/comparison?month=` — a month that is over, by product and location. */
+        open suspend fun closedMonth(
+            businessId: String,
+            month: String,
+        ): NetworkResult<ClosedMonthDto> = safeApiCall { api.closedMonth(businessId, month) }
 
         /** `GET /{id}/statement.csv?month=` — the spreadsheet's text, read off the main thread. */
         open suspend fun statementCsv(

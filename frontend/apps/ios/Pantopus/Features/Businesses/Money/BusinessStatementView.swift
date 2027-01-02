@@ -4,9 +4,10 @@
 //
 //  The statement on a phone (board M2): the month with ← →, who Pantopus
 //  brought and what it kept, four tiles, "What you sold" folded into cards,
-//  "How it adds up", the payouts, the month's mail campaigns, and "See the
-//  N new customers". The download button shares the month's CSV. Every amount is the server's
-//  cents, formatted.
+//  "How it adds up", the payouts, the sales the business recorded itself, the
+//  month by location, the comparison of a month that is over, the month's
+//  mail campaigns, and "See the N new customers". The download button shares
+//  the month's CSV. Every amount is the server's cents, formatted.
 //
 
 import SwiftUI
@@ -161,8 +162,8 @@ public struct BusinessStatementView: View {
         }
         let noSales = statement.totals.sales == 0 && statement.payouts.isEmpty
         let corrected = !statement.feeCorrections.isEmpty
-        let hasMore = !noSales || corrected || (statement.giftCardOrders?.orders ?? 0) > 0
-            || !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
+        let hasPayouts = !noSales || corrected || (statement.giftCardOrders?.orders ?? 0) > 0
+        let hasMore = !(statement.mailSpend?.campaigns.isEmpty ?? true) || !statement.newFromPantopus.isEmpty
         // On a wide window: who Pantopus brought, what was sold and how it adds up in one column; the four tiles, the
         // payouts and the rest beside them. Elsewhere one column, in this order, as on a phone.
         WideColumns {
@@ -173,14 +174,22 @@ public struct BusinessStatementView: View {
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if noSales {
-                    Text("No sales in \(BusinessMoneyFormat.monthTitle(statement.month)).")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Spacing.s4)
-                        .accessibilityIdentifier("statement.empty")
+                    Text(
+                        statement.recordedByYou == nil
+                            ? "No sales in \(BusinessMoneyFormat.monthTitle(statement.month))."
+                            : "No payments through Pantopus this month."
+                    )
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s4)
+                    .accessibilityIdentifier("statement.empty")
                 } else {
-                    StatementSoldSection(channels: statement.byChannel, refunded: statement.totals.refundedCents > 0)
+                    StatementSoldSection(
+                        channels: statement.byChannel,
+                        refunded: statement.totals.refundedCents > 0,
+                        hasRecorded: statement.recordedByYou != nil
+                    )
                 }
                 // A month with no sales can still have had a fee of an earlier sale corrected.
                 if !noSales || corrected {
@@ -189,19 +198,49 @@ public struct BusinessStatementView: View {
             }
             .padding(.top, Spacing.s4)
             .placeColumn(.leading, order: 2, trimsTop: Spacing.s4)
-            if hasMore {
+            if hasPayouts {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    more(statement, noSales: noSales)
+                    payouts(statement, noSales: noSales)
                 }
                 .padding(.top, Spacing.s4)
                 .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
             }
+            groups(statement)
+            if hasMore {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    more(statement)
+                }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 7, trimsTop: Spacing.s4)
+            }
         }
     }
 
-    /// The payouts, gift cards, the month's mail campaigns and its new customers.
+    /// What stands beside the totals: the sales the business recorded itself, the month by location, and the comparison
+    /// of a month that is over.
     @ViewBuilder
-    private func more(_ statement: BusinessStatementDTO, noSales: Bool) -> some View {
+    private func groups(_ statement: BusinessStatementDTO) -> some View {
+        if let recorded = statement.recordedByYou {
+            StatementRecordedSection(recorded: recorded)
+                .id("recorded-\(statement.month)")
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 4, trimsTop: Spacing.s4)
+        }
+        if !statement.byLocation.isEmpty {
+            StatementLocationsSection(rows: statement.byLocation)
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 5, trimsTop: Spacing.s4)
+        }
+        if statement.hasClosedMonthReport {
+            StatementClosedMonthSection(state: viewModel.closedMonth) { await viewModel.showComparison() }
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 6, trimsTop: Spacing.s4)
+        }
+    }
+
+    /// The fees corrected in the month, the payouts and what gift cards paid.
+    @ViewBuilder
+    private func payouts(_ statement: BusinessStatementDTO, noSales: Bool) -> some View {
         if !statement.feeCorrections.isEmpty {
             StatementFeeCorrectionsSection(corrections: statement.feeCorrections)
         }
@@ -218,6 +257,11 @@ public struct BusinessStatementView: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("statement.giftCards")
         }
+    }
+
+    /// The month's mail campaigns and its new customers.
+    @ViewBuilder
+    private func more(_ statement: BusinessStatementDTO) -> some View {
         // A month with no sales can still have had a campaign.
         if let spend = statement.mailSpend, !spend.campaigns.isEmpty {
             StatementMailSection(spend: spend, netAfterCents: statement.netAfterMailCents)

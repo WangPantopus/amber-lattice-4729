@@ -13,6 +13,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessPaymentsResponse
 import app.pantopus.android.data.api.models.businesses.BusinessRefundRequest
 import app.pantopus.android.data.api.models.businesses.BusinessStatementDto
 import app.pantopus.android.data.api.models.businesses.BusinessesThatKnowMeResponse
+import app.pantopus.android.data.api.models.businesses.ClosedMonthDto
 import app.pantopus.android.data.api.models.businesses.CounterQrDto
 import app.pantopus.android.data.api.models.businesses.CounterQrTipsDto
 import app.pantopus.android.data.api.models.businesses.CreatePayLinkRequest
@@ -108,6 +109,17 @@ interface BusinessMoneyApi {
         @Path("businessId") businessId: String,
         @Query("month") month: String?,
     ): BusinessStatementDto
+
+    /**
+     * `GET api/businesses/{businessId}/statement/comparison?month=YYYY-MM` — route `backend/routes/businessMoney.js:881`.
+     * finance.view; 404 while its switch is off. The first answer for a month is the only one it can have.
+     */
+    @Headers("Cache-Control: no-store")
+    @GET("api/businesses/{businessId}/statement/comparison")
+    suspend fun closedMonth(
+        @Path("businessId") businessId: String,
+        @Query("month") month: String,
+    ): ClosedMonthDto
 
     /** `GET api/businesses/{businessId}/statement.csv?month=YYYY-MM` — route `businessMoney.js:921`. A text/csv attachment. */
     @Headers("Cache-Control: no-store")

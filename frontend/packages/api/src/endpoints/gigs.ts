@@ -247,6 +247,8 @@ export interface GigOutreach {
   scopeVersion: number;
   updatedAt: string;
   service: string;
+  /** False once someone has offered: only the businesses already asked are listed. An older server doesn't say. */
+  asking?: boolean;
   businesses: GigBusinessChoice[];
 }
 

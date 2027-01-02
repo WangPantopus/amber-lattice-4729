@@ -5,9 +5,9 @@
  *
  * The database decides the rows, their state, what waits for the person and the order, and pages them
  * (customer_transactions_page, whose notes say what is listed and what is folded into another row). This file reads what
- * one page's rows say, a fixed number of reads however many rows there are, and puts it in words. Shop orders have their own
- * list (My orders), so they are here among the receipts only, and are read here (orderRows). Never a street address,
- * a staff member, the business's own label or note, a fee, or anyone else's payment.
+ * one page's rows say, a fixed number of reads however many rows there are, and puts it in words. Shop orders and Tasks have
+ * lists of their own (My orders, My tasks), so they are here among the receipts only, and are read here (orderRows, taskRows).
+ * Never a street address, a staff member, the business's own label or note, a fee, or anyone else's payment.
  */
 
 const { DateTime } = require('luxon');
@@ -17,12 +17,13 @@ const { FALLBACK_TIME_ZONE } = require('./mailDelivery');
 const { money, dayText, readByIds } = require('./businessMoney/shared');
 const moneyCards = require('./moneyCards');
 const returnedRefunds = require('./returnedRefunds');
+const { paymentRowAmounts } = require('../stripe/gigPaymentProof');
 const quoteCards = require('./quotes/quoteCards');
 const { SOURCES } = require('./businessReviews');
 const orderViews = require('./businessCommerce/orderViews');
 
 const FILTERS = ['all', 'action_needed', 'upcoming', 'past', 'receipts'];
-const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan', 'order'];
+const KINDS = ['invoice', 'booking', 'quote', 'package', 'plan', 'order', 'task'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHARGED = new Set(['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refund_pending', 'refunded_partial', 'refunded_full', 'disputed']);
 const REVIEW_FIELD = Object.fromEntries(Object.entries(SOURCES).map(([field, source]) => [source, field]));
@@ -59,7 +60,7 @@ function kindsFrom(value) {
   return kinds;
 }
 
-// ── Shop orders among the receipts ───────────────────────────
+// ── Shop orders and Tasks among the receipts ─────────────────
 
 // A cursor's time goes into this filter as text, so only in the form the database writes it.
 const DATABASE_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?\+00:00$/;
@@ -74,21 +75,38 @@ const newestFirst = (a, b) => {
   return x < y ? 1 : x > y ? -1 : 0;
 };
 
+/** What of one kind, listed by `column`, comes after the last row of the page before. */
+function afterRow(query, kind, column, after) {
+  if (!after) return query;
+  if (!timeKey(after.key)) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
+  const same = after.kind === kind ? `,and(${column}.eq."${after.key}",id.lt.${after.id})` : after.kind > kind ? `,${column}.eq."${after.key}"` : '';
+  return query.or(`${column}.lt."${after.key}"${same}`);
+}
+
+const receiptRow = (kind, id, at) => ({ kind, id, status: null, action: null, action_by: null, listed_at: at, sort_key: at, parent_kind: null, parent_id: null, can_review: false });
+
 /** The person's shop orders whose card was charged, or gift card used, when the shop accepted: one more than `size`, as rows of the page. */
 async function orderRows(userId, { after, size }) {
-  let query = supabaseAdmin.from('BusinessOrder').select('id, accepted_at').eq('customer_user_id', userId).eq('payment_mode', 'prepaid')
+  const query = supabaseAdmin.from('BusinessOrder').select('id, accepted_at').eq('customer_user_id', userId).eq('payment_mode', 'prepaid')
     .gt('total_cents', 0).not('accepted_at', 'is', null)
     // One ordered without an account: only when its email was proven before it was saved to this one, as for its receipt (receiptData.forOrder).
     .or('guest_token_hash.is.null,guest_proof->>proven_at.not.is.null');
-  if (after) {
-    if (!timeKey(after.key)) throw fail(400, 'INVALID_CURSOR', 'Start this list again.');
-    const same = after.kind === 'order' ? `,and(accepted_at.eq."${after.key}",id.lt.${after.id})` : after.kind > 'order' ? `,accepted_at.eq."${after.key}"` : '';
-    query = query.or(`accepted_at.lt."${after.key}"${same}`);
-  }
-  const { data, error } = await query.order('accepted_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  const { data, error } = await afterRow(query, 'order', 'accepted_at', after).order('accepted_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
   if (error) throw Object.assign(unavailable(), { cause: error });
-  return data.map((order) => ({ kind: 'order', id: order.id, status: null, action: null, action_by: null, listed_at: order.accepted_at, sort_key: order.accepted_at,
-    parent_kind: null, parent_id: null, can_review: false }));
+  return data.map((order) => receiptRow('order', order.id, order.accepted_at));
+}
+
+// A Task's card payment as its payer's payment history says it: held, charged, given back or in dispute. One that was never charged is no receipt.
+const TASK_STATES = { authorized: 'on_hold', capture_pending: 'on_hold', captured_hold: 'paid', transfer_scheduled: 'paid', transfer_pending: 'paid', transferred: 'paid',
+  refund_pending: 'refund_pending', refunded_partial: 'partly_refunded', refunded_full: 'refunded', disputed: 'disputed' };
+
+/** What the person pays, or paid, for their own Tasks: a row a payment, in the payment history's order. Tips stay in that history. */
+async function taskRows(userId, { after, size }) {
+  const query = supabaseAdmin.from('Payment').select('id, created_at').eq('payer_id', userId).eq('payment_type', 'gig_payment').not('gig_id', 'is', null)
+    .in('payment_status', Object.keys(TASK_STATES));
+  const { data, error } = await afterRow(query, 'task', 'created_at', after).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(size + 1);
+  if (error) throw Object.assign(unavailable(), { cause: error });
+  return data.map((payment) => receiptRow('task', payment.id, payment.created_at));
 }
 
 // ── What the page's rows say ─────────────────────────────────
@@ -97,12 +115,13 @@ const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, me
   + 'pay_link_token, plan_post_id, quote_id, quote_part, crew_day_link_id, payment_id';
 const ORDER_COLUMNS = 'id, order_number, business_user_id, status, payment_mode, payment_id, total_cents, accepted_at, gift_card_id, gift_card_applied_cents';
 const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, payment_status, captured_at, payer_id';
+const TASK_COLUMNS = `${PAYMENT_COLUMNS}, amount_to_payee, payee_id, description, metadata, gig:gig_id(id, title)`;
 
 /** Everything the page's rows need: each table once, by the page's ids. */
 async function loadPage(rows, userId) {
   const ids = (kind) => rows.filter((row) => row.kind === kind).map((row) => row.id);
   const quoteIds = ids('quote');
-  const [invoices, quoteInvoices, bookings, credits, requests, quotes, orders] = await Promise.all([
+  const [invoices, quoteInvoices, bookings, credits, requests, quotes, orders, tasks] = await Promise.all([
     readByIds(ids('invoice'), (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('id', some)),
     // A quote's paid deposit and final bill: its receipts.
     readByIds(quoteIds, (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('quote_id', some).eq('recipient_user_id', userId).not('paid_at', 'is', null)),
@@ -112,6 +131,7 @@ async function loadPage(rows, userId) {
     readByIds(ids('plan'), (some) => supabaseAdmin.from('PlanRequest').select('id, post_id, paid_cents, refunded_cents, payment_id, created_at').in('id', some)),
     quoteIds.length ? quoteCards.readRows(quoteIds, userId) : new Map(),
     readByIds(ids('order'), (some) => supabaseAdmin.from('BusinessOrder').select(ORDER_COLUMNS).in('id', some).eq('customer_user_id', userId)),
+    readByIds(ids('task'), (some) => supabaseAdmin.from('Payment').select(TASK_COLUMNS).in('id', some).eq('payer_id', userId)),
   ]);
   const [bills, services, plans, posts, payments, gifts] = await Promise.all([
     readByIds(bookings.map((b) => b.balance_invoice_id), (some) => supabaseAdmin.from('BusinessInvoice').select(INVOICE_COLUMNS).in('id', some)
@@ -125,12 +145,12 @@ async function loadPage(rows, userId) {
   const by = (list, key = 'id') => new Map(list.map((x) => [x[key], x]));
   // The refunds a bank sent back, where anything was refunded.
   const returned = await returnedRefunds.shownFor([...[...invoices, ...quoteInvoices, ...bills].filter((i) => i.refunded_cents > 0).map((i) => i.payment_id),
-    ...payments.filter((p) => p.refunded_amount > 0).map((p) => p.id)]);
+    ...[...payments, ...tasks].filter((p) => p.refunded_amount > 0).map((p) => p.id)]);
   return { returned, invoices: by(invoices), quoteInvoices, bookings: by(bookings), credits: by(credits), requests: by(requests), quotes, orders: by(orders), gifts, bills: by(bills),
-    services: by(services), plans: by(plans, 'post_id'), posts: by(posts), payments: by(payments) };
+    services: by(services), plans: by(plans, 'post_id'), posts: by(posts), payments: by(payments), tasks: by(tasks) };
 }
 
-/** Who each row is with: a business, or for a person's booking its host. */
+/** Who each row is with: a business, or for a person's booking its host and for a Task who does it. */
 function partyId(row, page) {
   if (row.kind === 'invoice') return page.invoices.get(row.id)?.business_user_id;
   if (row.kind === 'quote') return page.quotes.get(row.id)?.quote.business_user_id;
@@ -140,6 +160,7 @@ function partyId(row, page) {
     return plan?.business_user_id || plan?.host_user_id;
   }
   if (row.kind === 'order') return page.orders.get(row.id)?.business_user_id;
+  if (row.kind === 'task') return page.tasks.get(row.id)?.payee_id;
   const booking = page.bookings.get(row.id);
   return booking?.owner_type === 'business' ? booking.owner_id : booking?.host_user_id || booking?.owner_user_id;
 }
@@ -313,7 +334,24 @@ function orderParts(row, page) {
   };
 }
 
-const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts, package: packageParts, plan: planParts, order: orderParts };
+const TASK_WORDS = { on_hold: 'On hold', paid: 'Paid', refund_pending: 'Refund on the way', partly_refunded: 'Partly refunded', refunded: 'Refunded', disputed: 'In dispute' };
+
+/** A Task's card payment. Its sum is the payment history's: what a late fee took, where only that was charged. The Task's own page has the rest. */
+function taskParts(row, page) {
+  const payment = page.tasks.get(row.id);
+  const status = TASK_STATES[payment?.payment_status];
+  if (!status) return null;
+  const { payerCents } = paymentRowAmounts(payment);
+  const charged = status !== 'on_hold';
+  return {
+    kind_text: 'Task', way_in: null, title: payment.gig?.title || payment.description || 'Task', status, status_text: TASK_WORDS[status],
+    detail_text: charged ? null : 'Not charged yet',
+    amount: payerCents, paid: charged ? payerCents : 0, refunded: charged ? payment.refunded_amount || 0 : 0, due: 0,
+    receipts: [], pdf_url: null, deep_link: payment.gig ? `/gigs/${payment.gig.id}` : '/app/settings/payments?tab=history', related: {}, payments: [charged && payment.id],
+  };
+}
+
+const PARTS = { invoice: invoiceParts, booking: bookingParts, quote: quoteParts, package: packageParts, plan: planParts, order: orderParts, task: taskParts };
 
 /**
  * In 'receipts' a row is one payment, so a booking is there for what was paid when it was booked alone: a bill paid after
@@ -389,16 +427,17 @@ async function list(user, { filter, kind, limit, cursor } = {}, { orThrow = fals
     if (orThrow) throw Object.assign(unavailable(), { cause: err });
     return null;
   });
-  const [{ data, error }, orders] = await Promise.all([
+  const receiptsOf = (kind, read) => (wanted === 'receipts' && (!kinds || kinds.includes(kind)) ? read(user.id, { after, size }) : []);
+  const [{ data, error }, orders, tasks] = await Promise.all([
     supabaseAdmin.rpc('customer_transactions_page', {
       p_user_id: user.id, p_email: email, p_filter: wanted, p_kinds: kinds, p_limit: size,
       p_after_key: after?.key || null, p_after_kind: after?.kind || null, p_after_id: after?.id || null,
     }),
-    wanted === 'receipts' && (!kinds || kinds.includes('order')) ? orderRows(user.id, { after, size }) : [],
+    receiptsOf('order', orderRows), receiptsOf('task', taskRows),
   ]);
   if (error || !data) throw Object.assign(unavailable(), { cause: error });
-  // Each list is in order and holds one more than the page: the first of both together are the page.
-  if (orders.length) data.rows = [...data.rows, ...orders].sort(newestFirst).slice(0, size + 1);
+  // Each list is in order and holds one more than the page: the first of all together are the page.
+  if (orders.length || tasks.length) data.rows = [...data.rows, ...orders, ...tasks].sort(newestFirst).slice(0, size + 1);
   const rows = data.rows.slice(0, size);
   let items;
   try {

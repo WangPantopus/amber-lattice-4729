@@ -3797,6 +3797,10 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
     const { businessChoices } = require('../services/gig/outreach');
     const view = await businessChoices(req.params.id, req.user.id);
     if (!view) return res.status(404).json({ error: 'No business suggestions for this task.' });
+    // Still a 404: every app and older page shows no card for it. The reason is for a page that was open from before.
+    if (!view.asking && !view.businesses.length) {
+      return res.status(404).json({ error: 'Someone has offered to do this task, so you can’t ask businesses here.', code: 'TASK_NOT_ASKING' });
+    }
     const scope = getRequestSessionScope(req);
     return res.json({ ...view, gigId: req.params.id, actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch {

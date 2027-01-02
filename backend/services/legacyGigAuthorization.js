@@ -221,7 +221,7 @@ async function tellDeclined({ payment, gig, attemptId }) {
  * job when the payer was at the page), or 'needs_review'.
  * Throws `authorization_unknown` while Stripe's answer isn't known.
  */
-async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
+async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms, second = false }) {
   const args = { p_gig_id: gigId, p_actor_id: actorId || null, p_scheduler: scheduler };
   let data = await rpc('begin_legacy_gig_authorization', { ...args, p_replace: false });
   const checkExpected = () => {
@@ -342,10 +342,12 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       // Stripe made nothing. Looked up all the same: an earlier ask of this attempt may have arrived.
       try { intent = await discover(p, a); } catch { throw unknown(); }
       if (!intent) {
-        // At the page it goes on at once, without the saved card.
-        const again = !scheduler && Boolean(p.stripe_payment_method_id) && !data.refused_before;
+        const named = Boolean(p.stripe_payment_method_id) && !data.refused_before;
         await endAttempt({ tell: scheduler });
-        return again ? recover({ gigId, actorId, mode, expectedPaymentId, expectedTerms }) : publicResult();
+        // Stripe has deleted the customer: the payer gets a new one, and holds the amount again with that (begin_legacy_gig_authorization).
+        const next = ['customer', 'payment_method'].includes(error.param) ? await require('../stripe/stripeService').replaceGoneCustomer(p.stripe_customer_id, p.payer_id) : null;
+        // At the page it goes on at once, without the saved card.
+        return !scheduler && !second && (named || next) ? recover({ gigId, actorId, mode, expectedPaymentId, expectedTerms, second: true }) : publicResult();
       }
     }
   }
