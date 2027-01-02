@@ -2,30 +2,44 @@
 
 package app.pantopus.android.ui.screens.settings
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.components.DestructiveButton
 import app.pantopus.android.ui.components.GhostButton
 import app.pantopus.android.ui.components.PantopusTextField
@@ -88,6 +102,8 @@ fun AccountDeleteSheet(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     organizedLiveTrainCount: Int = 0,
+    /** "Open your wallet" under the refusal; null when it isn't about the wallet. */
+    onOpenWallet: (() -> Unit)? = null,
 ) {
     var confirmText by rememberSaveable { mutableStateOf("") }
     val isConfirmed = remember(confirmText) { confirmText.trim().uppercase() == ACCOUNT_DELETE_CONFIRM_WORD }
@@ -149,7 +165,7 @@ fun AccountDeleteSheet(
             modifier = Modifier.padding(top = Spacing.s3),
         )
         if (errorMessage != null) {
-            ErrorBanner(errorMessage)
+            ErrorBanner(errorMessage, onOpenWallet)
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = Spacing.s5),
@@ -217,16 +233,28 @@ private fun BulletRow(text: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ErrorBanner(message: String) {
+private fun ErrorBanner(
+    message: String,
+    onOpenWallet: (() -> Unit)?,
+) {
+    // The refusal can be longer than the room above the buttons: the sheet moves to it.
+    val place = remember { BringIntoViewRequester() }
+    LaunchedEffect(message, onOpenWallet != null) {
+        withFrameNanos { }
+        place.bringIntoView()
+    }
     Row(
         modifier =
             Modifier
+                .bringIntoViewRequester(place)
                 .fillMaxWidth()
                 .padding(top = Spacing.s3)
                 .clip(RoundedCornerShape(Radii.md))
                 .background(PantopusColors.errorBg)
                 .padding(Spacing.s3)
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .testTag("accountDeleteSheetError"),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
@@ -236,6 +264,26 @@ private fun ErrorBanner(message: String) {
             size = Spacing.s4,
             tint = PantopusColors.error,
         )
-        Text(text = message, style = PantopusTextStyle.small, color = PantopusColors.error)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = message, style = PantopusTextStyle.small, color = PantopusColors.error)
+            if (onOpenWallet != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = onOpenWallet)
+                            .testTag("accountDeleteOpenWallet"),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = "Open your wallet",
+                        style = PantopusTextStyle.small,
+                        fontWeight = FontWeight.SemiBold,
+                        textDecoration = TextDecoration.Underline,
+                        color = PantopusColors.error,
+                    )
+                }
+            }
+        }
     }
 }

@@ -87,7 +87,12 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// The DELETE is in flight (after a successful re-auth).
     public private(set) var isDeletingAccount = false
     /// Re-auth or DELETE failure, rendered inside the sheet.
-    public var deleteAccountError: String?
+    public var deleteAccountError: String? {
+        didSet { deletionWaitsForWallet = false }
+    }
+
+    /// The server refused because there is money in the wallet: the sheet offers the way there.
+    public private(set) var deletionWaitsForWallet = false
     /// Live Support Trains the person is the primary organizer of. The sheet says
     /// what happens to them (support train organizer migration 20260930134000).
     public private(set) var organizedLiveTrainCount = 0
@@ -115,6 +120,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case privacyPolicy
         /// "Businesses that know me" (board U1).
         case knownBusinesses
+        /// "Open your wallet", in the delete sheet while money is left there.
+        case wallet
     }
 
     /// `GET /api/users/me/businesses` answers (it's 404 while the feature is
@@ -406,6 +413,11 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         isDeleteSheetPresented = false
     }
 
+    /// The wallet, once the delete sheet is closed.
+    func openWallet() {
+        onOpen(.wallet)
+    }
+
     /// The sheet's "Delete My Account" CTA.
     ///
     /// Order matches RN `settings.tsx:103-119`: re-auth **first**, then
@@ -477,6 +489,7 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                     for: error,
                     fallback: "Failed to delete account. Please try again."
                 )
+                deletionWaitsForWallet = Self.isAboutWallet(error)
             }
             return
         }
@@ -533,6 +546,12 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         }
     }
 
+    /// The server refused because there is money in the wallet.
+    private static func isAboutWallet(_ error: any Error) -> Bool {
+        guard case let .clientError(_, body)? = error as? APIError else { return false }
+        return APIError.code(in: body) == "WALLET_NOT_EMPTY"
+    }
+
     /// Server-supplied copy when there is one (the 409 bodies carry the
     /// only actionable explanation), otherwise `fallback`.
     private static func message(for error: any Error, fallback: String) -> String {
@@ -540,6 +559,9 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         switch apiError {
         case let .clientError(_, message):
             return APIError.friendlyClientMessage(message) ?? fallback
+        case let .server(_, body) where APIError.code(in: body) == "ACCOUNT_DELETE_UNAVAILABLE":
+            // The server's own sentence: nothing went wrong, it can't be done right now.
+            return APIError.friendlyClientMessage(body) ?? fallback
         default:
             return apiError.errorDescription ?? fallback
         }

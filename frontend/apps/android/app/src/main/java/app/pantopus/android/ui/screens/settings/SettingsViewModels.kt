@@ -20,6 +20,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.SessionEndReason
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.guidance.GuidanceRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.storage.StorageUsage
@@ -559,6 +560,10 @@ class PrivacySettingsViewModel
         private val _deleteAccountError = MutableStateFlow<String?>(null)
         val deleteAccountError: StateFlow<String?> = _deleteAccountError.asStateFlow()
 
+        /** The server refused because there is money in the wallet: the sheet offers the way there. */
+        private val _deletionWaitsForWallet = MutableStateFlow(false)
+        val deletionWaitsForWallet: StateFlow<Boolean> = _deletionWaitsForWallet.asStateFlow()
+
         // Live Support Trains the person is the primary organizer of. The delete sheet
         // says what happens to them (support train organizer migration 20260930134000).
         private val _organizedLiveTrainCount = MutableStateFlow(0)
@@ -697,6 +702,7 @@ class PrivacySettingsViewModel
             // handled in the screen (they need Context or navigation).
             if (rowId == ROW_DELETE_ACCOUNT) {
                 _deleteAccountError.value = null
+                _deletionWaitsForWallet.value = false
                 _deleteSheetVisible.value = true
                 loadOrganizedLiveTrainCount()
             }
@@ -871,6 +877,7 @@ class PrivacySettingsViewModel
         fun confirmDeleteAccount(hostActivity: FragmentActivity?) {
             if (_deletingAccount.value) return
             _deleteAccountError.value = null
+            _deletionWaitsForWallet.value = false
             viewModelScope.launch {
                 _deletingAccount.value = true
                 val stepUpToken = obtainDeletionStepUp(hostActivity)
@@ -912,8 +919,9 @@ class PrivacySettingsViewModel
                         appLock.clearTransientState()
                     } else if (result is NetworkResult.Failure) {
                         _deletingAccount.value = false
+                        _deletionWaitsForWallet.value = result.error.serverCode == "WALLET_NOT_EMPTY"
                         _deleteAccountError.value =
-                            result.error.message.ifBlank {
+                            result.error.deletionRefusal().ifBlank {
                                 "Failed to delete account. Please try again."
                             }
                     }
@@ -1174,6 +1182,12 @@ internal const val PASSWORDLESS_DELETE_HELP =
 private const val ROW_FINDABLE_BY_NAME = "findableByName"
 private const val ROW_USAGE_ANALYTICS = "usageAnalytics"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
+
+/** The server's own sentence, also where it says with a 503 that it can't be done right now (nothing went wrong then). */
+private fun NetworkError.deletionRefusal(): String {
+    val unavailable = (this as? NetworkError.Server)?.takeIf { serverCode == "ACCOUNT_DELETE_UNAVAILABLE" }
+    return NetworkError.ClientError.friendlyClientMessage(unavailable?.body) ?: message
+}
 
 /** Privacy's last group, Delete account: Settings' own "Delete account" row opens Privacy there. */
 internal const val PRIVACY_DELETE_GROUP = "delete"

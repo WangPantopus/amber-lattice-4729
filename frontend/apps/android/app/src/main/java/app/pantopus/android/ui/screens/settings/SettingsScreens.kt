@@ -203,17 +203,28 @@ fun NotificationSettingsScreen(
 /** Mirrors iOS `notificationSettingsToast`. */
 const val NOTIFICATION_SETTINGS_TOAST_TAG = "notificationSettingsToast"
 
+/** Where the Privacy screen leads, as on iPhone. */
+enum class PrivacyLink {
+    DataExport,
+    PrivacyPolicy,
+
+    /** "How neighbors see you": the name and photo neighbors see are edited in Edit profile (PRF: one editor). */
+    EditProfile,
+
+    /** "Businesses that know me" (Wave A, board U1); the row shows only while the server offers the list. */
+    BusinessesThatKnowMe,
+
+    /** "Open your wallet", in the delete sheet while money is left there. */
+    Wallet,
+}
+
 /** A14.7 Privacy preferences (biometric security, search privacy, data rows, delete). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivacySettingsScreen(
     onBack: () -> Unit = {},
-    onOpenDataExport: () -> Unit = {},
-    onOpenPrivacyPolicy: () -> Unit = {},
-    /** "How neighbors see you": the name and photo neighbors see are edited in Edit profile (PRF: one editor). */
-    onOpenEditProfile: () -> Unit = {},
-    /** "Businesses that know me" (Wave A, board U1); the row shows only while the server offers the list. */
-    onOpenBusinessesThatKnowMe: () -> Unit = {},
+    /** The screens this one leads to; the host opens them. */
+    onOpen: (PrivacyLink) -> Unit = {},
     /** Opened from Settings' "Delete account": the page starts at its Delete part. */
     atDelete: Boolean = false,
     viewModel: PrivacySettingsViewModel = hiltViewModel(),
@@ -226,6 +237,7 @@ fun PrivacySettingsScreen(
     val deleteSheetVisible by viewModel.deleteSheetVisible.collectAsStateWithLifecycle()
     val deletingAccount by viewModel.deletingAccount.collectAsStateWithLifecycle()
     val deleteAccountError by viewModel.deleteAccountError.collectAsStateWithLifecycle()
+    val deletionWaitsForWallet by viewModel.deletionWaitsForWallet.collectAsStateWithLifecycle()
     val organizedLiveTrainCount by viewModel.organizedLiveTrainCount.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context.findFragmentActivity()
@@ -257,6 +269,11 @@ fun PrivacySettingsScreen(
                 onCancel = { viewModel.dismissDeleteSheet() },
                 onConfirm = { viewModel.confirmDeleteAccount(activity) },
                 organizedLiveTrainCount = organizedLiveTrainCount,
+                onOpenWallet =
+                    {
+                        viewModel.dismissDeleteSheet()
+                        onOpen(PrivacyLink.Wallet)
+                    }.takeIf { deletionWaitsForWallet },
             )
         }
     }
@@ -269,7 +286,7 @@ fun PrivacySettingsScreen(
             refreshNotice = refreshNotice,
             onRefresh = viewModel::refresh,
             banner = banner,
-            header = { PrivacyHeader(onOpenEditProfile) },
+            header = { PrivacyHeader { onOpen(PrivacyLink.EditProfile) } },
             startAtGroup = PRIVACY_DELETE_GROUP.takeIf { atDelete },
             callbacks =
                 GroupedListCallbacks(
@@ -279,9 +296,9 @@ fun PrivacySettingsScreen(
                     onTapRow = { rowId ->
                         when (rowId) {
                             "appLockOpenSettings" -> context.openAppDetailsSettings()
-                            "downloadData" -> onOpenDataExport()
-                            "whatWeCollect" -> onOpenPrivacyPolicy()
-                            ROW_BUSINESSES_THAT_KNOW_ME -> onOpenBusinessesThatKnowMe()
+                            "downloadData" -> onOpen(PrivacyLink.DataExport)
+                            "whatWeCollect" -> onOpen(PrivacyLink.PrivacyPolicy)
+                            ROW_BUSINESSES_THAT_KNOW_ME -> onOpen(PrivacyLink.BusinessesThatKnowMe)
                             else -> viewModel.onTapRow(rowId)
                         }
                     },

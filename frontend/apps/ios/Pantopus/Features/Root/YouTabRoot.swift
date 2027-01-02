@@ -1324,6 +1324,7 @@ public struct YouTabRoot: View {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
                 case .knownBusinesses: path.append(.knownBusinesses)
+                case .wallet: openWallet()
                 }
             }) { Task { @MainActor in pop() } }
         case .knownBusinesses:
