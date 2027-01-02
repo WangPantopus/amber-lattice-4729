@@ -46,20 +46,21 @@ export async function connectStripeAccount(): Promise<{
 }
 
 /**
- * Get Stripe account status
+ * Get Stripe account status. `payout_setup`: how one that can't be paid stands, in the words of the wallet.
  */
 export async function getStripeAccount(): Promise<{ 
   account: StripeAccount;
+  payout_setup?: PayoutSetup | null;
 }> {
-  return get<{ account: StripeAccount }>('/api/payments/connect/account');
+  return get<{ account: StripeAccount; payout_setup?: PayoutSetup | null }>('/api/payments/connect/account');
 }
 
 /**
  * Where somebody's bank account stands, for what they earn with tasks: the sentence, the line under it and the button, as every app
- * shows them. `action`: `setup` opens Stripe's page (openPayoutSetup), `support` is a refusal by Stripe. Null once they can be paid.
+ * shows them. `action`: `setup` opens Stripe's page (openPayoutSetup), `support` is a refusal by Stripe, or an account that was disconnected. Null once they can be paid.
  */
 export interface PayoutSetup {
-  state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused';
+  state: 'start' | 'unfinished' | 'more_needed' | 'checking' | 'refused' | 'disconnected';
   title: string;
   line: string;
   button: string | null;

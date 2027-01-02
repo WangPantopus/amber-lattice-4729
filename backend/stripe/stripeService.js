@@ -561,6 +561,22 @@ class StripeService {
     }
   }
 
+  /** Whether Stripe refused to let us reach a connected account, as opposed to not answering. */
+  refusedAccount(err) {
+    return err?.code === 'account_invalid' || err?.type === 'StripePermissionError';
+  }
+
+  /** Whether Stripe still lets us reach a connected account: false once they disconnected from us or closed it. Throws when Stripe can't say. It only reads. */
+  async reachesAccount(stripeAccountId) {
+    try {
+      await stripe.accounts.retrieve(stripeAccountId);
+      return true;
+    } catch (err) {
+      if (this.refusedAccount(err)) return false;
+      throw err;
+    }
+  }
+
   /**
    * Get Connect account details
    */
@@ -582,7 +598,7 @@ class StripeService {
 
       const stripeAccount = await stripe.accounts.retrieve(account.stripe_account_id);
 
-      await supabaseAdmin
+      const row = supabaseAdmin
         .from('StripeAccount')
         .update({
           charges_enabled: stripeAccount.charges_enabled,
@@ -594,6 +610,13 @@ class StripeService {
           last_synced_at: new Date().toISOString()
         })
         .eq('user_id', userId);
+      // Only on the record as it was read: Stripe's own message, a disconnect above all, may have been written while Stripe was asked.
+      const { data: written, error: writeError } = await (account.last_synced_at ? row.eq('last_synced_at', account.last_synced_at) : row.is('last_synced_at', null)).select('id');
+      if (!writeError && !written.length) {
+        const { data: now, error: nowError } = await supabaseAdmin.from('StripeAccount').select('*').eq('user_id', userId).maybeSingle();
+        if (nowError) throw new Error('Stripe account lookup failed');
+        return now ? { success: true, account: now } : { success: false, error: 'No Stripe account found' };
+      }
 
       return {
         success: true,
@@ -735,11 +758,13 @@ class StripeService {
   }
 
   async recoverGigPayment(attempt) {
+    // `unsure`: nothing was learned about the payment. Every other conflict here is about one that Stripe has (reconcileGigAcceptance.js).
+    const unsure = (message) => Object.assign(conflict(message), { unsure: true });
     // Provider recovery is scoped to the payer's durable customer, never a
     // global search or a caller-supplied intent. Absence is not creation proof.
     const { data: payer, error } = await supabaseAdmin.from('User').select('stripe_customer_id')
       .eq('id', attempt.payer_id).single();
-    if (error || !payer) throw conflict('The payment customer could not be verified');
+    if (error || !payer) throw unsure('The payment customer could not be verified');
     if (!payer.stripe_customer_id) return null;
     const createdAt = Date.parse(attempt.created_at);
     if (!Number.isFinite(createdAt)) throw conflict('The payment operation time could not be verified');
@@ -751,14 +776,14 @@ class StripeService {
         created: { gte: Math.max(0, Math.floor(createdAt / 1000) - 300) },
         ...(after ? { starting_after: after } : {}),
       });
-      if (!Array.isArray(batch?.data)) throw conflict('Provider reconciliation is incomplete');
+      if (!Array.isArray(batch?.data)) throw unsure('Provider reconciliation is incomplete');
       for (const candidate of batch.data) {
         if (candidate.metadata?.acceptance_attempt_id === attempt.id) matches.push(candidate);
       }
-      if (matches.length > 1) throw conflict('Multiple provider intents need reconciliation for this operation');
+      if (matches.length > 1) throw Object.assign(conflict('Multiple provider intents need reconciliation for this operation'), { several: true });
       if (!batch.has_more) break;
       after = batch.data.at(-1)?.id;
-      if (!after || page === 9) throw conflict('Provider reconciliation is incomplete');
+      if (!after || page === 9) throw unsure('Provider reconciliation is incomplete');
     }
     if (matches.length === 0) return null;
     // Retrieve again: list contents are candidates, not current provider proof.
@@ -797,7 +822,8 @@ class StripeService {
       if (insertError.code !== '23505') throw Object.assign(new Error('Could not save recovered payment. Please retry.'), { statusCode: 503 });
       const { data: winner, error: winnerError } = await supabaseAdmin.from('Payment').select('*')
         .eq('stripe_payment_intent_id', intent.id).single();
-      if (winnerError || !winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
+      if (winnerError) throw unsure('Recovered payment could not be read');
+      if (!winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
       assertPaymentTerms(winner, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
       assertIntentBinding(winner, intent);
       if (winner.amount_platform_fee !== platformFee || winner.amount_to_payee !== attempt.amount - platformFee) {
@@ -1926,10 +1952,20 @@ class StripeService {
     }
     if (payment.payment_status !== PAYMENT_STATES.CAPTURED_HOLD) {
       const now = new Date();
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.CAPTURED_HOLD, {
+      // Only a payment that still waits for its charge becomes "paid, waiting". A capture that comes second may find that the first
+      // one was recorded, and that the card's bank disputes it since: it changes nothing, and the dispute keeps the payment.
+      const { data: recorded, error } = await supabaseAdmin.from('Payment').update({
+        payment_status: PAYMENT_STATES.CAPTURED_HOLD, updated_at: now.toISOString(),
         captured_at: now.toISOString(), cooling_off_ends_at: new Date(now.getTime() + COOLING_OFF_MS).toISOString(),
         stripe_charge_id: chargeId, payment_succeeded_at: now.toISOString(),
-      });
+      }).eq('id', payment.id).in('payment_status', [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING]).select('id').maybeSingle();
+      if (error) throw Object.assign(new Error('Capture is awaiting local confirmation. Please retry.'), { statusCode: 503 });
+      if (!recorded) {
+        const standing = await this._readPayment(payment.id);
+        if (!standing.captured_at) throw conflict(`Captured charge needs reconciliation: payment is in ${standing.payment_status} state`);
+        return { success: true, alreadyCaptured: true, chargeId };
+      }
+      logger.info('Payment status transitioned', { paymentId: payment.id, from: payment.payment_status, to: PAYMENT_STATES.CAPTURED_HOLD });
     }
     return { success: true, chargeId };
   }

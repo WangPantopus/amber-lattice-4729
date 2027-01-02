@@ -32,6 +32,7 @@ const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
 const shared = require('./shared');
 const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
+const { asSold } = require('./feeCorrection');
 
 const stripeService = () => require('../../stripe/stripeService');
 
@@ -236,9 +237,10 @@ async function businessNameOf(businessUserId) {
 /**
  * Whose account receives the payment: the business's own payout account once Stripe has enabled its charges and
  * payouts. A named invoice sent before Wave A (no way_in) keeps its old fallback, the primary owner's wallet, until
- * then (W4). Null: nobody can receive it.
+ * then (W4), but not once the business's own account was disconnected: then the money is the business's, and waits for
+ * it. Null: nobody can receive it. `begun`: whose a payment is that was begun before the disconnect; it keeps its payee.
  */
-async function payeeFor(invoice) {
+async function payeeFor(invoice, { begun = false } = {}) {
   if (await shared.payoutAccountReady(invoice.business_user_id)) return invoice.business_user_id;
   // A person is paid only once Stripe has enabled their charges and payouts: never into a wallet they can't empty.
   if (isPersonWay(invoice)) return null;
@@ -246,6 +248,8 @@ async function payeeFor(invoice) {
     const { getBusinessPayoutAccount, getBusinessPrimaryOwnerId } = require('../../utils/businessPermissions');
     const account = await getBusinessPayoutAccount(invoice.business_user_id);
     if (account?.payouts_enabled) return invoice.business_user_id;
+    const { accountOf, isDisconnected } = require('../payoutSetup');
+    if (account && !begun && isDisconnected(await accountOf(invoice.business_user_id))) return null;
     return getBusinessPrimaryOwnerId(invoice.business_user_id);
   }
   return null;
@@ -342,7 +346,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   // one. An uncertain price never authorizes cancelling or recapturing a hold.
   const way = wayOf(invoice);
   const booked = ['invoice', 'pay_link'].includes(way) && !invoice.quote_id
-    ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id) : null;
+    ? await require('../scheduling/bookingMoney').saleOfBill(invoice.id, invoice.fee_basis) : null;
   const depositBasis = shared.bookingBasis(booked?.soldType, booked?.basis);
   // One live payment per invoice.
   if (invoice.payment_id) {
@@ -350,7 +354,7 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
     if (existing && !guestCheckout.isPayerOf(existing, viewer)) {
       throw fail(409, 'checkout_in_progress', 'Someone else is completing this payment right now. Try again in a few minutes.');
     }
-    if (depositBasis && (!existing || existing.sold_type !== 'booking' || existing.fee_basis !== depositBasis)) {
+    if (depositBasis && (!existing || existing.sold_type !== 'booking' || asSold(existing).fee_basis !== depositBasis)) {
       throw shared.paymentCheckFailed();
     }
     if (existing) {
@@ -406,13 +410,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   if (!payeeId) throw fail(shared.CANNOT_RECEIVE.status, shared.CANNOT_RECEIVE.code, shared.CANNOT_RECEIVE.error);
   // Who brought the customer (W1): a named invoice tied to a Pantopus lead, or a customer Pantopus brought making their
   // first purchase, is Pantopus's; a pay-link or the counter is the business's own. A quote's final bill is charged as
-  // its deposit was: one sale, so a small deposit never buys the rest a lower rate. A quote's invoice without that (its
-  // deposit, or the bill of a quote with no deposit) is charged at the basis it was made with (quotes.quoteFeeBasis, as
+  // its deposit was when the bill was made: one sale, so a small deposit never buys the rest a lower rate. A quote's
+  // invoice without that (its deposit, or the bill of a quote with no deposit) has its own basis too (quotes.quoteFeeBasis, as
   // its preview showed): it never changes between the quote and the payment. Any other invoice sent at the business's own
   // rate keeps it too: its form showed that rate, and a customer marked since as one Pantopus brought (crewDayHouseholds)
   // never makes it dearer. A house on a Crew Day's link is one Pantopus brought, unless it had bought from the crew before.
   const quoteBasis = invoice.quote_id
-    ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
+    ? invoice.fee_basis || (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || null
     : null;
   // A home on a street day is priced at the basis its invoice was made with (crewDay/money.basisFor).
   const visitBasis = isCrewDayVisit(invoice) ? invoice.fee_basis : null;

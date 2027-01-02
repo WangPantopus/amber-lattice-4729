@@ -346,7 +346,10 @@ async function settle(held, who = {}) {
   }
   if (became.later) throw LATER();
   if (became.gone) throw UNSURE();
-  if (!became.before) await tell(became.day, became.booking, who);
+  if (!became.before) {
+    await tell(became.day, became.booking, who);
+    await require('./orBusiness').reserved(became.booking, became.day);
+  }
   return became.booking;
 }
 

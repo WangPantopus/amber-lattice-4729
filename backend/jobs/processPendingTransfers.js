@@ -104,11 +104,13 @@ async function notifyBusinessPayout(payment, { amountFormatted, sent }) {
   const { data: business } = await supabaseAdmin.from('User').select('name').eq('id', businessId).maybeSingle();
   const name = business?.name || 'your business';
   const what = saleWords(payment);
+  const { accountOf, isDisconnected } = require('../services/payoutSetup');
+  const gone = !sent && isDisconnected(await accountOf(businessId));
   await createNotification({
     userId: ownerId,
     type: 'payout_sent',
-    title: sent ? `${amountFormatted} sent to ${name}'s payout account` : `${amountFormatted} on its way to ${name}`,
-    body: sent
+    title: sent ? `${amountFormatted} sent to ${name}'s payout account` : gone ? `${amountFormatted} waits in ${name}'s wallet` : `${amountFormatted} on its way to ${name}`,
+    body: gone ? `${what} cleared. The business's account at Stripe was disconnected, so the money waits safely in its wallet and nothing is on its way to its bank. Write to us, and we’ll look at it with you.` : sent
       ? `${what} reached the business's Stripe account. Its balance and payouts are in the Stripe dashboard.`
       : `${what} cleared. It goes to the business's Stripe account shortly.`,
     icon: '💰',
@@ -372,6 +374,12 @@ async function confirmInvoiceForRelease(payment) {
     return false;
   }
   if (payee?.account_type === 'business' && !businessAccount?.payouts_enabled) {
+    const { accountOf, isDisconnected } = require('../services/payoutSetup');
+    // The business had its own account, and it was disconnected: the money is the business's and waits for it, like a newer invoice's.
+    if (isDisconnected(await accountOf(payment.payee_id))) {
+      logger.warn('processPendingTransfers: business payout account disconnected; invoice payment waits', { paymentId: payment.id });
+      return false;
+    }
     const ownerId = await getBusinessPrimaryOwnerId(payment.payee_id);
     const { data: moved, error: moveError } = ownerId ? await supabaseAdmin.from('Payment')
       .update({ payee_id: ownerId, updated_at: new Date().toISOString() })
@@ -578,7 +586,7 @@ async function processPendingTransfers() {
         // Safety: double-check state hasn't changed (race condition guard)
         const { data: fresh } = await supabaseAdmin
           .from('Payment')
-          .select('payment_status, dispute_id, dispute_status')
+          .select('payment_status, dispute_id, dispute_status, updated_at')
           .eq('id', payment.id)
           .single();
 
@@ -702,7 +710,10 @@ async function processPendingTransfers() {
           }
           // ─── Transition to transfer_scheduled (concurrency guard) ───
           try {
-            await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED);
+            // A request's: a refund asked for and refused since it was read above leaves it as it was, and it may not go out.
+            const scheduled = await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED, {}, null, dispatchPayment ? { unchangedSince: fresh.updated_at } : {});
+            // The share as it stands now that nothing else can change it: its fee may have been corrected since this run read it (businessMoney/feeCases.js).
+            if (scheduled?.amount_to_payee > 0) transferAmount = scheduled.amount_to_payee;
           } catch (transErr) {
             // If transition fails, another process probably got here first
             logger.warn('processPendingTransfers: transition to transfer_scheduled failed (likely race)', {
