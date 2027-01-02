@@ -94,7 +94,10 @@ function routeTime(date, rows, day, { taking, none = false, places, joining = nu
   const now = date === local.toISODate() ? local.hour * 60 + local.minute : null;
   const busy = (own ? day.busy || [] : []).map((job) => ({ from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) })).sort((a, b) => a.from - b.from);
   const stops = layout(rows, day, busy, now);
-  const spans = stretches([...stops.map((s, i) => ({ kind: 'stop', home_id: s.b.id, label: `Stop ${i + 1}`, from: s.from, to: s.to })), ...busy.map((job) => ({ kind: 'busy', label: 'Other job', ...job }))], opens, closes);
+  // Somebody is busy outside Pantopus then. It takes from what is free, and moves no stop: whoever only works the route would read other times.
+  const outside = (own ? day.outside || [] : []).map((job) => ({ kind: 'busy', label: 'Other job', from: minutesOf(rules.hhmm(job.start)), to: minutesOf(rules.hhmm(job.end)) }));
+  const spans = stretches([...stops.map((s, i) => ({ kind: 'stop', home_id: s.b.id, label: `Stop ${i + 1}`, from: s.from, to: s.to })), ...busy.map((job) => ({ kind: 'busy', label: 'Other job', ...job }))], opens, closes)
+    .flatMap((s) => (s.kind === 'free' && outside.length ? stretches(outside.filter((one) => one.from < s.to && one.to > s.from), s.from, s.to) : [s]));
   // Time that has passed is nobody's to book any more.
   const over = date < local.toISODate();
   const ahead = over ? [] : spans.filter((s) => s.kind === 'free').map((s) => s.to - Math.max(s.from, now ?? 0)).filter((n) => n > 0);
