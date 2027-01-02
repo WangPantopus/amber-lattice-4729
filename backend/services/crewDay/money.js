@@ -340,6 +340,8 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
   // The one door to every new hold of a visit: never while an earlier one may still stand, whatever the reason. Extra work is held apart.
   if (!part && !(await noneStands(whole))) throw unsure();
   const booking = part ? whole : rules.basePart(whole);
+  // No card is saved by now: its customer at Stripe is gone, and the card with it (./guests.js, customerAfter). Its home gives another one.
+  if (!booking.payment_method_id && !onSession) return { failure: 'card_removed' };
   const invoice = await makeInvoice(day, booking, { part });
   try {
     // Before its bank is asked: this bill is what the tap that is running did (./tries.js).
@@ -363,7 +365,11 @@ async function authorize(day, whole, { onSession = false, part = false } = {}) {
       await closeInvoice(invoice.id);
     };
     // Left open when this can't be done now: the sweep does both again.
-    await close().catch((again) => logger.warn('crewDay.invoice_left_open', { invoiceId: invoice.id, error: again.message }));
+    await close().catch((again) => {
+      logger.warn('crewDay.invoice_left_open', { invoiceId: invoice.id, error: again.message });
+      // Whoever waits for the answer may not say that nothing is held: this very bill may be (placeHold).
+      if (!failure) Object.assign(err, { left_open: invoice });
+    });
     if (failure) return { failure };
     logger.error('crewDay.hold_not_asked', { bookingId: booking.id, error: err.message, code: err.code });
     throw err;
@@ -473,6 +479,7 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   try {
     asked = await authorize(day, booking);
   } catch (err) {
+    if (err.left_open && booking.hold_state === 'failed' && !first) return afterSilentCard(booking, err.left_open, { aloud });
     const after = await unclaim(booking);
     // Nobody knows yet whether an earlier hold is gone. Only the home that waits for an answer reads that; the clock comes back to the visit.
     if (err.code === 'HOLD_UNSURE' && !aloud) return after || readBooking(booking.id);
@@ -543,6 +550,20 @@ async function cameTooLate(booking, invoice) {
   }
   await finishLost(kept);
   return readBooking(booking.id);
+}
+
+/**
+ * Its earlier card was refused, the home gave another one, and the bank's answer to that got lost. The refusal still stands on the visit, and with it "nothing is held", which nobody knows any more.
+ * So the visit remembers this bill like any hold that is being let go: its page says so from this moment, no other card is asked, and the clock goes on asking. Gone at once: the home may try again.
+ */
+async function afterSilentCard(booking, invoice, { aloud = false } = {}) {
+  const kept = await remember(booking.id, [invoice], { hold_claimed_at: booking.hold_claimed_at });
+  // It can't be written: the claim stays, and with it nobody asks a second card (as in cameTooLate).
+  if (!kept) throw store.unavailable('hold_silent', new Error('its visit kept changing'));
+  const over = await finishLost(kept, { quiet: true, told: true });
+  const now = await readBooking(booking.id);
+  if (!aloud) return now;
+  throw over?.gone ? new CrewDayError(409, 'HOLD_NOT_ASKED', 'Your bank didn\'t answer, and nothing is held on your card. Please try again.') : asksBank(now);
 }
 
 /** What a visit's card was asked for before this one was refused, an approval as a rule: remembered first, then let go, like any other. */
