@@ -60,7 +60,7 @@ const KINDS = {
     const note = 'If you resolve this without a refund, write in the note how the customer got their money back.';
     const how = what.at_stripe ? 'give it back at Stripe, because no refund of ours goes out after a lost dispute' : null;
     if (what.paid_out) return `We won a dispute that we had lost, so the bank gave us ${sum(what.owed_cents)} back. It is the customer’s, and they have nothing of it: refund exactly that. ${what.keeps_cents > 0 ? `The owner has their ${sum(what.keeps_cents)} already and gets nothing more.` : 'Nothing of it is the payee’s.'} ${note}`;
-    if (what.keeps_cents > 0 && what.ended) return `${sum(what.owed_cents)} still has to go back: ${how || 'refund exactly that'}. The other ${sum(what.keeps_cents)} isn’t the customer’s. The request has ended and never pays out by itself, so once the rest went back this list says what its payee is owed. ${note}`;
+    if (what.keeps_cents > 0 && what.ended) return `${sum(what.owed_cents)} still has to go back: ${how || 'refund exactly that'}. The other ${sum(what.keeps_cents)} isn’t the customer’s. ${what.hand_cents ? `Its payee has the ${sum(what.hand_cents)} that was paid to them by hand.` : 'The request has ended and never pays out by itself, so once the rest went back this list says what its payee is owed.'} ${note}`;
     if (what.keeps_cents > 0) return `${sum(what.owed_cents)} still has to go back: ${how || 'refund exactly that'}. ${sum(what.keeps_cents)} of the deposit is the owner’s, and they get it two days after the rest went back. Until then all of it is held. Did the customer get the ${sum(what.owed_cents)} another way? Then resolve this, and write in the note how they got it: the owner is paid their ${sum(what.keeps_cents)} after two days, the other ${sum(what.owed_cents)} isn’t given to anybody, and no refund of ours can go out for this payment any more.`;
     return `${sum(what.owed_cents)} still has to go back: ${how || 'refund it'}. ${what.closed ? 'The request was called off or given back, so nobody is paid.' : 'Nothing of it is the owner’s, so nobody is paid.'} It is held until then. ${note}`;
   } },
@@ -297,7 +297,7 @@ async function written(list) {
     if (note.kind === 'refund_refused') {
       const request = ofRequests.get(row.subject);
       if (request) out.set(row.subject, { ...ofPayment('refund_refused', request.payment, { since: note.since, cents: request.cents }), subject: row.subject, refund_id: request.provider_refund_id, written: true,
-        owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed, ended: request.ended, paid_out: request.paid_out, at_stripe: request.at_stripe });
+        owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed, ended: request.ended, paid_out: request.paid_out, at_stripe: request.at_stripe, hand_cents: request.payment.metadata?.paid_by_hand?.cents || null });
     } else if (key.table === 'intent') {
       if (!known.has(key.id)) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, currency: note.currency, since: note.since, sold: null, payer_id: note.payer_id, payee_id: note.payee_id, gig_id: note.gig_id, intent_id: key.id });
     } else if (ofItsMoney.includes(note.kind)) {
@@ -385,7 +385,7 @@ async function snapshot(subject) {
   const problem = found.get(subject) || (row ? (await written([row])).get(subject) : null);
   if (!problem) return null;
   const { reported, reported_since } = parsed(row?.description);
-  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed', 'paid_out', 'at_stripe', 'ended', 'twice', 'gone'].includes(key) && value != null)));
+  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed', 'paid_out', 'at_stripe', 'ended', 'hand_cents', 'twice', 'gone'].includes(key) && value != null)));
 }
 /** The row that keeps who has it. Made when somebody first does something with it; the same press twice makes one. */
 async function ensure(subject, description) {
@@ -407,6 +407,8 @@ async function change(row, values) {
   return data;
 }
 const step = (row, did, adminId, note = null, paidCents = 0) => JSON.stringify({ log: [...logOf(row), { did, by: adminId, at: new Date().toISOString(), ...(note ? { note } : {}), ...(paidCents ? { paid_cents: paidCents } : {}) }] });
+/** When what stands on it came up: what staff wrote on its payment after that belongs to this case. */
+const openedAt = (row) => parsed(row.description).reported_since;
 const nowWith = async (row) => fail('CHANGED', row?.owner_user_id ? `${(await staff()).find((one) => same(one.id, row.owner_user_id))?.name || 'Somebody else'} has this one.` : 'This has changed. Look at it again.');
 
 /** Nobody has it, or `from` does and hands it over by word of mouth: what the page showed. Two who press at once: one has it, the other reads who. */
@@ -460,17 +462,29 @@ async function resolve({ subject, adminId, note, kind, paidCents = null }) {
   if (item.state !== 'open') { if (again(before)) return ended(before); throw fail('CLOSED', 'This is resolved already.'); }
   if (item.kind !== kind) throw fail('CHANGED', 'This has changed. Look at it again.');
   const description = await snapshot(subject);
-  const row = before || await ensure(subject, description);
+  let row = before || await ensure(subject, description);
   if (row.status === 'open' && row.owner_user_id && !same(row.owner_user_id, adminId)) throw await nowWith(row);
   const paid = item.pay_cents ? paidCents : 0;
   if (item.pay_cents && !Number.isSafeInteger(paid)) throw fail('PAID_OR_NOT', 'Say whether the payee was sent their money.', 400);
-  // First: that they have it must not be lost, whatever becomes of the rest of this press.
-  if (paid && !(await require('./dispatch/payments').writePaidByHand(keyOf(subject).id, { adminId, cents: paid }))) throw fail('CHANGED', 'This has changed. Look at it again.');
-  const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'resolved', adminId, say, paid) });
-  if (done) return ended(done);
-  const now = await rowOf(subject);
-  if (again(now)) return ended(now);
-  throw await nowWith(now);
+  const payments = require('./dispatch/payments');
+  const key = keyOf(subject);
+  if (paid) {
+    // Two who press at once: one has it and goes on, the other reads who. Then first that they have the money: it must not be lost, whatever becomes of the rest.
+    row = await change(row, { owner_user_id: adminId });
+    if (!row) throw await nowWith(await rowOf(subject));
+    if (!(await payments.writePaidByHand(key.id, { adminId, cents: paid }))) throw fail('CHANGED', 'This has changed. Look at it again.');
+  }
+  // (Nothing is owed any more as somebody wrote that down, and was cut off before this row said so.)
+  const sent = paid || (!item.pay_cents && key.table === 'payment' ? await payments.paidByHandSince(key.id, openedAt(row)) : 0);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'resolved', adminId, say, sent) });
+    if (done) return ended(done);
+    row = await rowOf(subject);
+    if (again(row)) return ended(row);
+    // Somebody took it over meanwhile: what the payment says by now has to stand here all the same.
+    if (!paid) break;
+  }
+  throw await nowWith(row);
 }
 
 /** It wasn't over after all: whoever says so has it. */
@@ -483,8 +497,8 @@ async function reopen({ subject, adminId }) {
     const payment = await paymentBehind(subject);
     if (payment && !(await require('./dispatch/payments').takeBackOutside(payment.id))) throw fail('CLOSED', 'The owner was paid their part after this was resolved, so it can’t be opened again. Look at it with the person who resolved it.');
   }
-  // They weren't paid by hand after all. (What the log says stays.)
-  if (logOf(row).pop()?.paid_cents && ['payee_owed', 'paid_twice'].includes(parsed(row.description).reported)) await require('./dispatch/payments').takeBackPaidByHand(keyOf(subject).id);
+  // They weren't paid by hand after all. The payment says whether that was written down, whatever the last line here says. (What the log says stays.)
+  if (keyOf(subject).table === 'payment') await require('./dispatch/payments').takeBackPaidByHand(keyOf(subject).id, openedAt(row));
   const done = await change(row, { owner_user_id: adminId, status: 'open', resolved_at: null, resolved_by: null, resolution: step(row, 'reopened', adminId) });
   if (done) return done;
   const now = await rowOf(subject);
@@ -597,7 +611,7 @@ async function bank(subject) {
 /**
  * Something that our records can't show by themselves. What was reported is kept in fields of its own (`reported`, `reported_since`), as the list may know the
  * same payment by another trouble: said again it changes nothing, and one that was resolved comes back only when something new is reported, its payee has to be paid
- * another sum by hand, or the money left once more after that (`turned`: when the bank last took it; or more of it is gone than they wrote about). Never throws:
+ * another sum by hand or any sum after staff paid one, or the bank decided once more after that (`turned`: when it last took the money, or gave back what its payee is owed), or more of it is gone than they wrote about. Never throws:
  * whoever finds it has sent its own alarm, and goes on. Answers whether it is news: false when it was said before.
  */
 async function report(subject, { turned, ...problem }) {
@@ -608,9 +622,12 @@ async function report(subject, { turned, ...problem }) {
     const row = await ensure(subject, JSON.stringify(said));
     const was = parsed(row.description);
     // (A row made just now has this very moment on it.)
-    const afresh = row.status === 'resolved' && ((problem.pay_cents > 0 && was.pay_cents !== problem.pay_cents)
-      || (['paid_twice', 'hand_paid_gone'].includes(problem.kind) && (Date.parse(turned) > Date.parse(row.resolved_at) || problem.cents > was.cents)));
+    const paid = row.status === 'resolved' && problem.pay_cents > 0 && logOf(row).pop()?.paid_cents;
+    const afresh = row.status === 'resolved' && (paid || (problem.pay_cents > 0 && was.pay_cents !== problem.pay_cents) || Date.parse(turned) > Date.parse(row.resolved_at)
+      || (['paid_twice', 'hand_paid_gone'].includes(problem.kind) && problem.cents > was.cents));
     if (was.reported === problem.kind && !afresh) return was.reported_since === since;
+    // (Whoever reports it may have read the payment just before staff wrote that they paid it.)
+    if (paid && !(await requestMoneyStill([{ subject, key: keyOf(subject), kind: problem.kind }])).get(subject)?.pay_cents) return false;
     const description = JSON.stringify({ ...was, ...said });
     await change(row, row.status === 'open' ? { description } : { description, status: 'open', owner_user_id: null, resolved_at: null, resolved_by: null });
     return true;

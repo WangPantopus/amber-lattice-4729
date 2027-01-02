@@ -761,7 +761,7 @@ const DONE = ['confirmed', 'recorded'];
 /** What staff wrote down once the payer got what was owed to them another way than by a refund of this payment (settleOutside), or null. */
 const paidOutside = (payment) => payment?.metadata?.paid_outside || null;
 
-/** What staff wrote down once they had paid the payee's share themselves, outside the payout job (writePaidByHand), or null. Nothing of this payment is paid out or given back by us after that. */
+/** What staff wrote down once they had paid the payee's share themselves, outside the payout job (writePaidByHand), or null. Nothing of this payment is paid out by us after that, and only what is still its payer's is given back. */
 const paidByHand = (payment) => payment?.metadata?.paid_by_hand || null;
 
 const isDepositOf = (payment, dispatch) => dispatch?.dispatch_kind === 'item' && (payment.metadata?.role === 'deposit' || same(dispatch.deposit_payment_id, payment.id));
@@ -870,6 +870,8 @@ function openRefund(payment, refunds, dispatch) {
 }
 
 const wonLate = (payment) => require('../disputeDesk').wonLate(payment.dispute);
+/** When the bank last gave us back what it had taken in a dispute. */
+const wonAt = (payment) => require('../disputeDesk').entriesOf(payment.dispute).filter((one) => one.lost_cents && one.status !== 'lost' && one.closed_at).map((one) => one.closed_at).sort().pop();
 /** Whether a paid-out payment owes its payer something again: a dispute that we had lost was won, so they have nothing of what the bank had given them. */
 const backAfterWin = (payment, dispatch, refunds) => wonLate(payment) && payment.payment_status !== 'disputed' && sumsOf(payment, dispatch, refunds).owed_cents > 0;
 
@@ -930,8 +932,8 @@ async function takeBackOutside(paymentId) {
 }
 
 /**
- * Staff paid the payee's share of a request that has ended themselves: how much, when and who, on the payment itself. From here on it isn't paid out (keptBack), and no
- * refund of ours goes out for it (paymentRefundService.create). `cents`: what their page showed. Any number of times. Answers false when that isn't what is owed any more.
+ * Staff paid the payee's share of a request that has ended themselves: how much, when and who, on the payment itself. From here on it isn't paid out (keptBack), and a
+ * new refund of ours gives back only what is still the payer's (reserve_payment_refund_before_stop_fence in the database, with the payment locked). `cents`: what their page showed. Any number of times. Answers false when that isn't what is owed any more.
  */
 async function writePaidByHand(paymentId, { adminId, cents }) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -952,12 +954,20 @@ async function writePaidByHand(paymentId, { adminId, cents }) {
   throw unavailable();
 }
 
-/** Opened again: they weren't paid after all, and it is owed as before. */
-async function takeBackPaidByHand(paymentId) {
+/** What staff wrote last about paying the payee by hand, if that was after `since`. Null when there is none. Pure. */
+const handSince = (payment, since) => { const mark = paidByHand(payment); return mark && Date.parse(mark.at) > Date.parse(since) ? mark : null; };
+/** How much staff paid the payee by hand since then, in cents. */
+async function paidByHandSince(paymentId, since) {
+  const mark = handSince(await readPayment(paymentId), since);
+  return mark ? mark.cents - (mark.before?.cents || 0) : 0;
+}
+
+/** Opened again: they weren't paid after all, and it is owed as before. Only what was written since this case came up (`since`): what they were paid before that stays. */
+async function takeBackPaidByHand(paymentId, since) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
     const payment = await readPayment(paymentId);
-    const mark = paidByHand(payment);
+    const mark = handSince(payment, since);
     if (!mark) return;
     const { paid_by_hand: _gone, ...metadata } = payment.metadata;
     // eslint-disable-next-line no-await-in-loop
@@ -1018,14 +1028,14 @@ async function onRefundRecorded(payment) {
   if (owedToPayee) await holdBack(payment);
   // The payer got it another way, and now from this payment too. (What its payee still has to get stands there as well.)
   const twice = paidTwice(payment);
-  if (twice) await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'paid_twice', cents: twice.cents, pay_cents: owedToPayee || null, turned: twice.turned, intent_id: payment.stripe_payment_intent_id });
+  if (twice) await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'paid_twice', cents: twice.cents, pay_cents: owedToPayee || null, turned: [twice.turned, owedToPayee ? wonAt(payment) : null].filter(Boolean).sort().pop(), intent_id: payment.stripe_payment_intent_id });
   // Staff paid the payee by hand, and the money left us since.
   const gone = twice ? null : goneSinceByHand(payment);
   if (gone) await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'hand_paid_gone', cents: gone.cents, turned: gone.turned, intent_id: payment.stripe_payment_intent_id });
   // (While something still has to go back, that stands there first.)
   const first = owedToPayee ? openRefund(payment, refunds, dispatch) : null;
   if (owedToPayee && !twice && (!first || await require('../moneyCases').isLetGo(first.subject))) {
-    await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'payee_owed', cents: owedToPayee, pay_cents: owedToPayee, intent_id: payment.stripe_payment_intent_id });
+    await require('../moneyCases').report(`payment:${payment.id}`, { kind: 'payee_owed', cents: owedToPayee, pay_cents: owedToPayee, turned: wonAt(payment), intent_id: payment.stripe_payment_intent_id });
   }
   // (Of a paused one that support gave back, goods/money.js tells staff itself.)
   if (open?.news || (refused && paidOut && !waiting)) {
@@ -1345,7 +1355,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, refundsOfMany, openRefund, backAfterWin, payeeOwed, paidTwice, goneSinceByHand, settleOutside, takeBackOutside, writePaidByHand, takeBackPaidByHand, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, refundsOfMany, openRefund, backAfterWin, payeeOwed, paidTwice, goneSinceByHand, settleOutside, takeBackOutside, writePaidByHand, paidByHandSince, takeBackPaidByHand, onRefundRecorded, finishRefunds, waitsForRefund, REFUSED, BY_PAYEE, PENDING_WORDS,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };
