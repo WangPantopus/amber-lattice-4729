@@ -420,10 +420,14 @@ describe('POST /api/personas/:id/follow — handshake (tier_rank > 1)', () => {
       tier_id: TIER_2_ID,
       fan_handle: 'old_paid_fan',
       fan_handle_normalized: 'old_paid_fan',
-      status: 'canceled', // on Stripe's word; any other ended row is ended there first
+      status: 'expired',
       relationship_type: 'subscriber',
       stripe_subscription_id: 'sub_old_paid',
     }]);
+    // It may still run at Stripe, so Stripe is asked to end it, and says that it is over.
+    seedTable('StripeAccount', [{ user_id: OWNER_ID, stripe_account_id: 'acct_owner' }]);
+    const { subscriptions } = require('stripe');
+    subscriptions.cancel.mockRejectedValueOnce(Object.assign(new Error('No such subscription: sub_old_paid'), { code: 'resource_missing', statusCode: 404 }));
 
     const res = await asUser(
       request(buildApp()).post(`/api/personas/${PERSONA_ID}/follow`),

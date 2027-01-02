@@ -2099,7 +2099,7 @@ async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
 // (the first hour after a renewal), a checkout opened before it. One paid
 // earlier, or just then, is left: that was decided when the membership ended.
 // A failure throws, so the event comes again; staff hear of a refusal once.
-// NaN: nothing here says when it was over. No day is guessed: the payment stays
+// NaN: nothing here says whether it was over then. No day is guessed: the payment stays
 // for the moment, and staff hear once for a subscription, with all they need to
 // decide.
 // `userId`, `personaId`: who paid, and for whose membership. They hear once.
@@ -2109,8 +2109,8 @@ async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscri
   if (stripeAccountId && paidAt && invoice.amount_paid > 0 && Number.isNaN(sinceMs)) {
     const day = new Date(paidAt * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
     await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, 'end_unknown',
-      Object.assign(new Error('Nothing says when the membership was over'), {
-        why: `Somebody was charged $${(invoice.amount_paid / 100).toFixed(2)} on ${day} for a membership that is over now. Nothing says when it ended, so you decide whether this payment goes back.`,
+      Object.assign(new Error('Nothing says whether the membership was over then'), {
+        why: `Somebody was charged $${(invoice.amount_paid / 100).toFixed(2)} on ${day} for a membership that is over now. We can't tell whether they still had it on that day, so you decide whether this payment goes back.`,
       }), { orThrow: true });
     return;
   }
@@ -2554,7 +2554,13 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
       'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
     return;
   }
-  if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) return;
+  if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) {
+    // Blocked while Stripe refused to end it: ended before it charges again.
+    if (!PERSONA_SUBSCRIPTION_OVER.includes(subscription.status) && await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
+      await cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id);
+    }
+    return;
+  }
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -2617,17 +2623,18 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   });
 }
 
-// Is the row that has this subscription's id still its paid membership? Who left and follows for free since (rank 1) keeps the old id. What
+// Is the row that has this subscription's id still its paid membership? Who left and follows for free since (rank 1), or was let go while
+// Stripe refused to end it (rank 1, or removed or blocked at an older level), keeps the old id. What
 // still comes of that subscription, late, again or because it ran on, must neither give, take nor change that follow. Answers that row, or
 // null. A paid membership after a free follow never looks like this: created writes its level and its own id in one step.
 async function freeFollowOf(subscriptionId, operation) {
   const { data } = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, canceled_at, tier:PersonaTier!tier_id(rank)')
+    .select('id, status, canceled_at, tier:PersonaTier!tier_id(rank)')
     .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle(),
   `${operation}.free_follow_lookup_error`, { subscriptionId });
-  if (data?.tier?.rank !== 1) return null;
+  if (!data || (data.tier?.rank !== 1 && !['removed', 'blocked'].includes(data.status))) return null;
   logger.info(`${operation}.follows_for_free`, { subscriptionId, membershipId: data.id });
   return data;
 }
@@ -2732,9 +2739,17 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   const free = await freeFollowOf(subscriptionId, 'persona.invoice_paid');
   if (free) {
     if (!stripeAccountId) return;
-    const since = await endSubscriptionOfNobody({ id: subscriptionId, metadata: { persona_id: membership.persona_id } }, stripeAccountId, 'persona.invoice_paid');
-    // It ran until now, or Stripe gives no day: they had left on the day the row says. A row without one gives NaN.
-    await givePaidAfterEndBack(invoice, stripeAccountId, since || Date.parse(free.canceled_at), paidFor);
+    const ended = await endSubscriptionOfNobody({ id: subscriptionId, metadata: { persona_id: membership.persona_id } }, stripeAccountId, 'persona.invoice_paid');
+    // The day they left, as the row says it: NaN without one.
+    const left = Date.parse(free.canceled_at);
+    const paidAt = (invoice.status_transitions?.paid_at || 0) * 1000;
+    // 0: it ran until now, and that day counts. Else Stripe's end does. What was paid between the two may be for a month they still had
+    // (the day can be the one they asked to end on), so staff decide.
+    let since = NaN;
+    if (ended === 0) since = left;
+    else if (paidAt > ended) since = ended;
+    else if (paidAt <= left) since = left;
+    await givePaidAfterEndBack(invoice, stripeAccountId, since, paidFor);
     return;
   }
   // Over here: active again only if the subscription still runs at Stripe.

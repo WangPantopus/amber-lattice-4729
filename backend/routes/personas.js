@@ -735,7 +735,11 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
 
     const action = req.body.action;
     // Refused for good: they are let go all the same, and the row stays with its id.
-    if (['remove', 'decline'].includes(action) && !await endEarlierSubscription(res, membership, userId, 'their')) return null;
+    let earlier = null;
+    if (['remove', 'decline'].includes(action)) {
+      earlier = await endEarlierSubscription(res, membership, userId, 'their');
+      if (!earlier) return null;
+    }
 
     const now = new Date().toISOString();
     let updates = { updated_at: now };
@@ -780,7 +784,7 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
 
     const { error: updErr } = await supabaseAdmin
       .from('PersonaMembership')
-      .update(updates)
+      .update({ ...updates, ...await letGoLevel(earlier, persona.id) })
       .eq('id', membership.id);
     if (updErr) {
       logger.error('personas.me.audience.update_error', { error: updErr.message, userId });
@@ -947,10 +951,13 @@ router.patch('/:id/followers/:followId', verifyToken, validate(ownerFollowerUpda
     if (req.body.status && req.body.status !== existing.status && isPaidPersonaMembership(existing)) {
       return paidMembershipConflict(res);
     }
-    if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status
-      && !await endEarlierSubscription(res, existing, req.user.id, 'their')) return null;
+    let earlier = null;
+    if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status) {
+      earlier = await endEarlierSubscription(res, existing, req.user.id, 'their');
+      if (!earlier) return null;
+    }
 
-    const updates = { ...req.body, updated_at: new Date().toISOString() };
+    const updates = { ...req.body, updated_at: new Date().toISOString(), ...await letGoLevel(earlier, persona.id) };
     if (updates.status === 'active' && existing.status !== 'active') {
       updates.approved_by_user_id = req.user.id;
       updates.approved_at = new Date().toISOString();
@@ -1205,6 +1212,12 @@ async function endEarlierSubscription(res, membership, creatorId, words = 'your'
     res.status(503).json({ code: 'membership_not_ended', error: `We couldn't end ${words} earlier membership yet. Please try again.` });
     return null;
   }
+}
+
+// Stripe refused to end it, so it may charge once more. They are let go without the paid level, or that charge would bring it back.
+async function letGoLevel(earlier, personaId) {
+  const freeId = earlier === 'refused' ? await getRank1TierId(personaId) : null;
+  return freeId ? { tier_id: freeId } : {};
 }
 
 async function getAudienceIdentityForHandshake(req, res, {
@@ -1742,7 +1755,7 @@ router.delete('/:id/follow', verifyToken, personaFollowLimiter, async (req, res)
     const existing = projectMembershipAsLegacyFollow(existingMembership);
     const rows = supabaseAdmin.from('PersonaMembership');
     const { error: deleteError } = await (earlier === 'refused'
-      ? rows.update({ status: 'removed', updated_at: new Date().toISOString() })
+      ? rows.update({ status: 'removed', updated_at: new Date().toISOString(), ...await letGoLevel(earlier, persona.id) })
       : rows.delete()).eq('id', existingMembership.id);
 
     if (deleteError) {

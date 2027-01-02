@@ -340,10 +340,14 @@ describe('P0.1 — DELETE /api/personas/:id/follow removes the PersonaMembership
       tier_id: 'paid-tier-id',
       fan_handle: 'fan_expired1',
       fan_handle_normalized: 'fan_expired1',
-      status: 'canceled', // on Stripe's word; any other ended row is ended there first
+      status: 'expired',
       relationship_type: 'subscriber',
       stripe_subscription_id: 'sub_old_123',
     }]);
+    // It may still run at Stripe, so Stripe is asked to end it, and says that it is over.
+    seedTable('StripeAccount', [{ user_id: OWNER_ID, stripe_account_id: 'acct_owner' }]);
+    const { subscriptions } = require('stripe');
+    subscriptions.cancel.mockRejectedValueOnce(Object.assign(new Error('No such subscription: sub_old_123'), { code: 'resource_missing', statusCode: 404 }));
 
     const app = buildApp();
     const res = await asFan(request(app).delete(`/api/personas/${PERSONA_ID}/follow`));
