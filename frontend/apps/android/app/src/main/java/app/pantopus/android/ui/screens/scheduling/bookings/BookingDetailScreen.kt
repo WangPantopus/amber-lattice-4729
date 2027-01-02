@@ -277,6 +277,7 @@ fun BookingDetailScreen(
                     is BookingDetailUiState.Loaded -> {
                         val collecting by viewModel.collecting.collectAsStateWithLifecycle()
                         val retrying by viewModel.retryingRefund.collectAsStateWithLifecycle()
+                        val markingDone by viewModel.markingDone.collectAsStateWithLifecycle()
                         DetailContent(s.data, rsvp, viewModel::respond, viewModel::messageCustomer) {
                             BookingMoneyCard(
                                 s.data,
@@ -285,6 +286,7 @@ fun BookingDetailScreen(
                                 onPayLink = { payLink = it },
                                 retrying = retrying,
                                 onRetryRefund = viewModel::retryRefund,
+                                done = BookingDone(markingDone, viewModel::markDone).takeIf { s.data.canMarkDone },
                             )
                         }
                     }
@@ -763,8 +765,12 @@ private fun BookingMoneyCard(
     onPayLink: (BookingPayLink) -> Unit,
     retrying: Boolean = false,
     onRetryRefund: () -> Unit = {},
+    done: BookingDone? = null,
 ) {
-    if (listOfNotNull(data.moneyText, data.collectText, data.payLink, data.refund).isEmpty()) return
+    if (listOfNotNull(data.moneyText, data.collectText, data.payLink, data.refund).isEmpty()) {
+        done?.let { DoneButton(it, Modifier.padding(horizontal = Spacing.s4).padding(bottom = Spacing.s3)) }
+        return
+    }
     DetailCard {
         CardOverline(icon = PantopusIcon.ReceiptText, text = "Payment", accent = data.pillar.accent)
         data.moneyText?.let { Text(text = it, fontSize = 14.sp, color = PantopusColors.appText) }
@@ -786,6 +792,10 @@ private fun BookingMoneyCard(
                     modifier = Modifier.testTag("bookingDetail.retryRefund"),
                 )
             }
+        }
+        done?.let {
+            Spacer(Modifier.height(Spacing.s3))
+            DoneButton(it)
         }
         data.collectText?.let {
             Spacer(Modifier.height(Spacing.s3))

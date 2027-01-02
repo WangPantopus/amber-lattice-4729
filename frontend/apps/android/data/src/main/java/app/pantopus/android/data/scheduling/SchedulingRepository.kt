@@ -439,6 +439,11 @@ open class SchedulingRepository
             body: HostRescheduleRequest,
         ): NetworkResult<BookingResponse> = safeApiCall { api.rescheduleBooking(owner.basePath, bookingId, body) }
 
+        open suspend fun completeBooking(
+            owner: SchedulingOwner,
+            bookingId: String,
+        ): NetworkResult<BookingResponse> = safeApiCall { api.completeBooking(owner.basePath, bookingId, owner.ownerType, owner.ownerId) }
+
         open suspend fun markNoShow(
             owner: SchedulingOwner,
             bookingId: String,

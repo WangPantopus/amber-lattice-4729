@@ -83,6 +83,8 @@ data class BookingDetailData(
     val canReassign: Boolean,
     val canCancel: Boolean,
     val canMarkNoShow: Boolean = false,
+    /** It has started, and the server lets this person mark it done. */
+    val canMarkDone: Boolean = false,
     /** The service has several seats: who has one, how many are left, and who waits. */
     val hasSeats: Boolean = false,
     val participant: BookingParticipantDto? = null,
@@ -236,6 +238,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         // A request is declined; one that only waits to be paid for is cancelled.
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
         canMarkNoShow = participant == null && actions?.noShow == true,
+        canMarkDone = mayMarkDone(),
         hasSeats = hasSeats(),
         participant = participant,
         moneyText = moneyText(),
@@ -265,6 +268,8 @@ private fun BookingDetailResponse.refundShown(): RefundShown? {
     val text = money.businessMessage?.takeIf { it.isNotBlank() } ?: return null
     return RefundShown(text = text, canRetry = money.canRetry == true, supportUrl = money.supportUrl?.takeIf { it.isNotBlank() })
 }
+
+private fun BookingDetailResponse.mayMarkDone(): Boolean = participant == null && actions?.complete == true
 
 /** Whether this person may do it: as the server says for a business's booking, and anyone who runs it for the others. */
 private fun BookingDetailResponse.allows(action: BookingActionsDto.() -> Boolean?): Boolean =
