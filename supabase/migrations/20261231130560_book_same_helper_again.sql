@@ -252,7 +252,8 @@ CREATE TRIGGER end_gig_requests_on_block AFTER INSERT ON public."UserBlock" FOR 
 -- agreed task of the one who was asked. An agreed one whose helper leaves, or whom the poster lets go, would open for offers
 -- again as an ordinary task does; it is over instead. That it was private is never taken off.
 CREATE FUNCTION public.keep_private_visit_private() RETURNS trigger
-LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE stop public."GigStopRequest"%ROWTYPE;
 BEGIN
  IF OLD.direct_invite_status IS NOT NULL AND NEW.direct_invite_status IS NULL THEN
   RAISE EXCEPTION 'A private request stays private' USING ERRCODE = '23514';
@@ -266,7 +267,11 @@ BEGIN
  ELSIF OLD.status IN ('assigned', 'in_progress') AND NEW.status = 'open' AND (NEW.direct_invite_status IS NOT NULL OR NEW.series_occurrence_index IS NOT NULL) THEN
   NEW.status := 'cancelled';
   NEW.cancelled_at := coalesce(NEW.cancelled_at, clock_timestamp());
-  NEW.cancelled_by := coalesce(NEW.cancelled_by, OLD.accepted_by);
+  -- Who ended it, and why, as the stop itself says: the helper who left, or the poster who let them go. A task has one
+  -- unfinished stop at most (gig_stop_request_active). Without one nobody is named.
+  SELECT * INTO stop FROM public."GigStopRequest" WHERE gig_id = OLD.id AND state <> 'completed' AND action IN ('worker_release', 'reopen_bidding');
+  NEW.cancelled_by := coalesce(NEW.cancelled_by, stop.actor_id);
+  NEW.cancellation_reason := coalesce(NEW.cancellation_reason, CASE WHEN stop.reason LIKE 'other: %' THEN 'other' ELSE stop.reason END);
  END IF;
  RETURN NEW;
 END $$;
