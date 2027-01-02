@@ -142,7 +142,7 @@ function grossSalesCsv(report) {
     ...report.by_place.map((one) => [...place(one), ...sums(one)]), ['All', '', '', '', '', ...sums(t)], [],
     ['Pantopus fee of these sales, after refunds', money(report.fees.commission_cents)], ['Card fee you paid of them', money(report.fees.card_cents)], [],
     ...(b.gift_cards_sold_cents ? [['Gift cards sold (in the sums above)', money(b.gift_cards_sold_cents)]] : []),
-    ...(b.gift_card_orders ? [['Orders paid with gift cards (not in the sums above)', money(b.gift_card_orders.paid_cents)], ['Sales tax in those orders', money(b.gift_card_orders.tax_cents)]] : []),
+    ...(b.gift_card_orders ? [['Orders paid with gift cards, less what has gone back by today (not in the sums above)', money(b.gift_card_orders.paid_cents)], ['Sales tax in those orders', money(b.gift_card_orders.tax_cents)]] : []),
     ...(b.recorded_by_you ? [['Paid to you directly and recorded by you (not in the sums above)', money(b.recorded_by_you.paid_cents)], ['Sales tax in it', money(b.recorded_by_you.tax_cents)]] : []), ...(Object.keys(b).length ? [[]] : []),
     ['Date', 'What', 'Sold on', 'Payment', 'Place code', 'Place', 'Rate %', 'Tax', 'Tax collected by', 'Gross with tax', 'Work and goods', 'Delivery', 'Tips', 'Sales tax', 'Note'],
     ...report.lines.map((one) => [day(one.at), one.kind === 'sale' ? one.what : one.kind === 'dispute' ? 'Taken by a bank' : 'Refund', day(one.sold_at || one.at), one.payment_id, ...place(one), money(one.gross_cents), money(one.work_cents), money(one.other_cents), money(one.tip_cents), money(one.tax_cents), one.tax_not_split ? 'The sales tax in this refund wasn\'t worked out' : '']),
