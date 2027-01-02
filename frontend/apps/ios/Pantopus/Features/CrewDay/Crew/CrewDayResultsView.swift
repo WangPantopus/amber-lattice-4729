@@ -80,6 +80,7 @@ struct CrewDayResultsView: View {
     private func made(of day: CrewDayResultDTO) -> some View {
         CrewDayPanel(title: "What it is made of", identifier: "crewDay.results.made") {
             CrewDayRows(rows: Self.rows(day))
+            if let tax = day.taxNote, !tax.isEmpty { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.ownCosts.note, !note.isEmpty { CrewDayWords(text: "\u{201C}\(note)\u{201D}") }
             ForEach(day.notes, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
             CrewDayProblemNote(text: model.problem)

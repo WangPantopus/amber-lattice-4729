@@ -254,7 +254,7 @@ private struct CrewDayFormPrices: View {
                     label: "Sales tax inside these prices, %",
                     text: $model.draft.tax,
                     placeholder: "0",
-                    hint: "It's part of the total homes pay.",
+                    hint: list.taxNote ?? "It's part of the total homes pay.",
                     limit: 6,
                     keyboard: .decimalPad,
                     identifier: "crewDay.form.tax"
