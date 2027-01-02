@@ -225,8 +225,13 @@ async function discover(payment, requests) {
 // refunded. An invoice nobody paid (voided, then a payment that landed late was returned) is left as it is; one whose
 // payment was taken and never saved as paid (the process stopped in between) is saved as paid first, which settles it.
 // The refund itself is already done at the provider, so a failure here is logged, not raised, and the next call
-// finishes it: every step can be done again.
-async function settleInvoiceAfterRefund(payment) {
+// finishes it: every step can be done again. `strict`: for a dispute no next call comes but Stripe's message again, so what the database
+// didn't take is raised.
+async function settleInvoiceAfterRefund(payment, { strict = false } = {}) {
+  const notSaved = (message, error) => {
+    logger.warn(message, { paymentId: payment.id, invoiceId: payment.metadata.invoice_id, error: error.message });
+    if (strict && !(error.statusCode < 500)) throw fail('The invoice of a dispute could not be saved.', 503);
+  };
   const invoiceId = payment?.metadata?.invoice_id;
   if (payment?.metadata?.type !== 'invoice_payment' || !invoiceId) return;
   const full = payment.payment_status === 'refunded_full';
@@ -234,13 +239,13 @@ async function settleInvoiceAfterRefund(payment) {
   const { data: invoice, error } = await db.from('BusinessInvoice')
     .select('id, status, paid_at, refunded_cents, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name, crew_day_link_id, customer_label')
     .eq('id', invoiceId).eq('payment_id', payment.id).maybeSingle();
-  if (error) logger.warn('Refunded invoice could not be read', { paymentId: payment.id, invoiceId, error: error.message });
+  if (error) notSaved('Refunded invoice could not be read', error);
   if (!invoice) return;
   if (['sent', 'viewed', 'overdue'].includes(invoice.status) && !invoice.paid_at) {
     // Its follow-ups run the steps after a refund again (invoicePayments.afterPaid).
     // eslint-disable-next-line global-require
     await require('./businessMoney/invoicePayments').finalize(invoiceId, { paymentId: payment.id, source: 'refund' })
-      .catch((err) => logger.warn('Refunded invoice could not be saved as paid', { paymentId: payment.id, invoiceId, error: err.message }));
+      .catch((err) => notSaved('Refunded invoice could not be saved as paid', err));
     return;
   }
   if (invoice.status !== 'paid' && !invoice.paid_at) return;
@@ -251,7 +256,7 @@ async function settleInvoiceAfterRefund(payment) {
     save = full ? save.in('status', ['paid', 'void']) : save.lt('refunded_cents', back);
     const { data: saved, error: saveError } = await save.select('id');
     if (saveError) {
-      logger.warn('Refunded invoice could not be saved', { paymentId: payment.id, invoiceId, error: saveError.message });
+      notSaved('Refunded invoice could not be saved', saveError);
       return;
     }
     // A quote's deposit or final bill (Wave C): its card says so.
@@ -272,6 +277,20 @@ async function settleInvoiceAfterRefund(payment) {
   await notifyInvoiceRefunded(invoice, payment).catch((err) => {
     logger.warn('Invoice refund notice skipped', { invoiceId, error: err.message });
   });
+}
+// A dispute that was lost voided the invoice, or counted what the bank took. Won later: it is paid again, less what was refunded.
+async function reopenInvoiceAfterLateWin(payment) {
+  const invoiceId = payment.metadata?.type === 'invoice_payment' && payment.metadata.invoice_id;
+  if (!invoiceId || payment.payment_status === 'refunded_full') return;
+  const back = payment.refunded_amount || 0;
+  const { data: saved, error } = await db.from('BusinessInvoice').update({ refunded_cents: back, status: 'paid' })
+    .eq('id', invoiceId).eq('payment_id', payment.id).not('paid_at', 'is', null).in('status', ['paid', 'void']).gt('refunded_cents', back)
+    .select('id, business_user_id, recipient_user_id, quote_id');
+  if (error) throw fail('The invoice of a dispute could not be saved.', 503);
+  if (!saved?.length) return;
+  await require('./businessCustomers').recountBusinessCustomer(saved[0].business_user_id, saved[0].recipient_user_id);
+  await require('./invoiceBills').onInvoiceRefunded(invoiceId);
+  require('./quotes/quoteCards').wakeCard(saved[0].quote_id);
 }
 // A mail coupon the payment was made with (an invoice, a pay-link, the counter, a booking) comes back with all of the
 // money, while it is still good (coupons/offerRedemptions giveBackFor). Run wherever a refund is recorded, the webhook
@@ -658,7 +677,12 @@ const SAME_PRESS_MS = 60 * 1000;
 // After the number comes when it ended, and "unsure" once any try of this request was unknown: a refusal since doesn't undo that.
 // "person" at the end, or alone: nothing more is sent by itself, the admins were told, and everyone who asks reads that Pantopus is
 // looking at it. It goes again when a next try may be sent after all.
-const TRY_ENDED = /^(refused|unknown):(\d+)( unsure)? (\S+)( person)?$/;
+const TRY_ENDED = /^(refused|unknown):(\d+)( unsure)? (\S+)( the bank took a part in a dispute,)?( person)?$/;
+// The database leaves these two when a dispute is lost while a refund is open (settle_payment_dispute). The bank gave the customer as much as the
+// refund was for: it is over. Or a part: the mark stands at the end, and it is never sent by itself again. Staff give the rest back at Stripe.
+const BANK_TOOK_IT = 'the bank took the money in a dispute';
+const BANK_TOOK_PART = 'the bank took a part in a dispute, person';
+const tookPart = request => request?.status === 'pending' && (request.provider_status || '').endsWith(BANK_TOOK_PART);
 function waitsForPerson(request) { return request?.status === 'pending' && /(^| )person$/.test(request.provider_status || ''); }
 const UNKNOWN_PAUSE_MS = 2 * 60 * 1000;
 // After so many tries the admins are told, and by itself (the recovery job, a flow that goes on with its refund) it goes out once a day.
@@ -684,6 +708,7 @@ const madeSince = (found, request) => found.some(r => r.requestId !== request.id
 // The request stays open and is tried again, so this is no final answer: whoever asked keeps their request (a 4xx would end it).
 const refusedForNow = message => fail(message, 503, 'refund_refused');
 const MADE_SINCE = 'Pantopus is looking at this refund: another one of the same payment was made at Stripe after this one was asked for, so nothing more was sent.';
+const BY_THE_BANK = "Pantopus is looking at this refund: the customer's bank gave them a part of it after a dispute, so nothing more is sent by itself.";
 const isAllThatIsLeft = (found, request, intent) => cents(found.filter(r => !unpaid(r.status))) + request.amount_cents === intent.amount_received;
 // Whether it is the refund of a task being called off (the two requests have the same id). Such a task ends only with our own refund of
 // it (finish_gig_stop), so one that staff makes in Stripe's pages instead would leave it open for good.
@@ -825,6 +850,11 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       records = await localRecords(recovered.payment);
       request = records.requests.find(r => r.id === request.id);
       if (request.provider_refund_id || request.status !== 'pending') return response(paymentId, request.id, { id: actorId, mode: actorMode });
+      if (tookPart(request)) {
+        // To the end of the recovery job's queue.
+        await db.from('PaymentRefundRequest').update({ updated_at: new Date().toISOString() }).eq('id', request.id).eq('status', 'pending');
+        throw forAPerson(BY_THE_BANK);
+      }
     }
     const { intent } = await verifyProvider(payment, release);
     if (release && intent.status === 'canceled') {
@@ -999,9 +1029,57 @@ const requestById = async (id) => {
   if (!data) throw fail('This refund could not be found.', 404, 'NOT_FOUND');
   return data;
 };
+/** What the bank took of a payment in disputes that stand as lost, in cents: since this request was made, and in all. */
+function tookOf(payment, request) {
+  const lost = require('./disputeDesk').entriesOf(payment.dispute).filter(one => one.status === 'lost');
+  // Stripe's times are whole seconds.
+  const from = Math.floor(Date.parse(request.created_at) / 1000) * 1000;
+  const sum = list => list.reduce((all, one) => all + (one.amount_cents || 0), 0);
+  return { since: sum(lost.filter(one => !one.closed_at || Date.parse(one.closed_at) >= from)), all: sum(lost) };
+}
+/**
+ * What has to be given back for a request by hand (`needCents`), and what of it is missing. What the bank gave the customer since it was asked for
+ * counts, and it is never more than what was left of the charge. `live`: all refunds of the payment, `given`: those made for this one.
+ */
+function missingOf(payment, request, { charged, live, given }) {
+  const took = tookOf(payment, request);
+  const needCents = Math.max(0, Math.min(request.amount_cents - took.since, charged - took.all - (live - given)));
+  return { tookCents: took.since, needCents, missingCents: Math.max(0, needCents - given) };
+}
+/** The same for the staff's list, from our own receipts: by request id, only for those of which the bank took a part. */
+async function missingByRequest(list) {
+  const parts = list.filter(one => one.payment && tookPart(one));
+  const out = new Map();
+  for (let i = 0; i < parts.length; i += 100) {
+    const some = parts.slice(i, i + 100);
+    const { data, error } = await db.from('PaymentRefundReceipt').select('payment_id, request_id, amount_cents, provider_created_at').eq('status', 'succeeded').in('payment_id', some.map(one => one.payment.id));
+    if (error) throw fail('Refund recovery is unavailable.', 503);
+    for (const one of some) {
+      const receipts = data.filter(row => row.payment_id === one.payment.id);
+      const given = givenSince(receipts, one);
+      const live = Math.max(given, receipts.reduce((sum, row) => sum + row.amount_cents, 0), one.payment.dispute?.refunded_before || 0);
+      out.set(one.id, missingOf(one.payment, one, { charged: capturedFeeCents(one.payment) ?? one.payment.amount_total, live, given }));
+    }
+  }
+  return out;
+}
+/** What was given back in Stripe's own pages since a request was made, by our receipts. */
+const givenSince = (receipts, request) => receipts.filter(row => !row.request_id && Date.parse(row.provider_created_at) >= Math.floor(Date.parse(request.created_at) / 1000) * 1000)
+  .reduce((sum, row) => sum + row.amount_cents, 0);
+/**
+ * A dispute that we had lost was won: the refunds that the loss had ended, had made smaller, or that wait because of it, where the customer doesn't
+ * have all of it now. [{ id, amountCents, hasCents, open }]
+ */
+async function missingAfterWin(payment) {
+  const { requests, receipts } = await localRecords(payment);
+  return requests.filter(one => one.operation === 'refund' && ((one.status === 'canceled' && one.provider_status === BANK_TOOK_IT) || settledBy(one) || tookPart(one))).map((one) => {
+    const given = Math.max(settledBy(one)?.givenCents || 0, givenSince(receipts.filter(row => row.status === 'succeeded'), one));
+    return { id: one.id, amountCents: one.amount_cents, hasCents: Math.min(one.amount_cents, given + tookOf(payment, one).since), open: one.status === 'pending' };
+  }).filter(one => one.hasCents < one.amountCents);
+}
 /**
  * What Stripe shows for one request, asked at this moment: `own`: its refund is there. `givenCents`: what was given back in Stripe's own
- * pages since it was asked for. `onTheirWay`: one of those isn't through yet. `sureAt`: from when on nothing of this request can come any
+ * pages since it was asked for. `tookCents`, `needCents`, `missingCents`: missingOf. `onTheirWay`: one of those isn't through yet. `sureAt`: from when on nothing of this request can come any
  * more, null when that is so already. A try that Stripe never answered, or answered with its own error, may still be finished by Stripe,
  * which keeps each try for a day; after that day, or once too little is left to refund, it can't be.
  */
@@ -1013,15 +1091,17 @@ async function atStripe(request, payment) {
   const open = [request.provider_started_at && Date.parse(request.provider_started_at) + TEN_MINUTES, isUnsure(request) && lastTryAt(request)].filter(Boolean);
   const canCome = open.length > 0 && intent.amount_received - cents(live) >= request.amount_cents;
   const sureAt = canCome ? Math.max(...open) + A_DAY_MS : 0;
-  return { own: found.some(r => r.requestId === request.id), givenCents: cents(since), onTheirWay: since.some(r => r.status !== 'succeeded'), sureAt: sureAt > Date.now() ? new Date(sureAt).toISOString() : null };
+  return { own: found.some(r => r.requestId === request.id), givenCents: cents(since),
+    ...missingOf(payment, request, { charged: intent.amount_received, live: cents(live), given: cents(since) }), onTheirWay: since.some(r => r.status !== 'succeeded'), sureAt: sureAt > Date.now() ? new Date(sureAt).toISOString() : null };
 }
 /** What staff reads of it before they close it. Null for a request that isn't open, or that lets a hold go. */
 async function openAtStripe(requestId) {
   const request = await requestById(requestId);
   return request.status === 'pending' && request.operation === 'refund' ? { ...await atStripe(request, await paymentById(request.payment_id)), amountCents: request.amount_cents } : null;
 }
-// A dispute that was won keeps its number, and took nothing (stripeWebhooks also saves an inquiry that ended as won).
-const inDispute = payment => payment.payment_status === 'disputed' || Boolean(payment.dispute_id && payment.dispute_status !== 'won');
+// One that is over keeps its number. Won, or an inquiry that ended, took nothing; what a lost one took is counted beside the refunds (apply_payment_dispute).
+// (Lost before disputes had a note: what the bank took isn't known here.)
+const inDispute = payment => payment.payment_status === 'disputed' || Boolean(payment.dispute_id && !(payment.dispute_status === 'won' || (payment.dispute_status === 'lost' && payment.dispute)));
 /** Records what stands at Stripe now that the request is closed: what is left is paid out again. Done again by the recovery job. */
 const finishClosing = request => reconcile(request.payment_id);
 /**
@@ -1046,9 +1126,12 @@ async function closeByHand(requestId, adminId) {
   const stands = await atStripe(request, payment);
   if (stands.own) throw fail('Stripe has this refund itself. It ends here by itself.', 409, 'CHANGED');
   if (stands.onTheirWay) throw fail('The refund made at Stripe isn’t through yet. Close this one once it is.', 409, 'NOT_THROUGH');
-  if (stands.givenCents < request.amount_cents) {
-    throw fail(stands.givenCents ? `Stripe shows ${money(stands.givenCents)} given back since this was asked for, and it is for ${money(request.amount_cents)}. Give the other ${money(request.amount_cents - stands.givenCents)} back there first. If the ${money(stands.givenCents)} was for something else, give back all ${money(request.amount_cents)}.`
-      : `Stripe shows nothing given back since this was asked for. Give the ${money(request.amount_cents)} back there first.`, 409, 'NOT_GIVEN_BACK');
+  if (stands.missingCents) {
+    const [given, asked, need, missing] = [stands.givenCents, request.amount_cents, stands.needCents, stands.missingCents].map(cents => money(cents));
+    const isFor = need === asked ? `it is for ${asked}` : stands.tookCents ? `it is for ${asked}, of which the bank gave the customer ${money(stands.tookCents)} after a dispute` : `it is for ${asked}, of which ${need} could still go back`;
+    throw fail(stands.givenCents ? `Stripe shows ${given} given back since this was asked for, and ${isFor}. Give the other ${missing} back there first. If the ${given} was for something else, give back all ${need}.`
+      : need === asked ? `Stripe shows nothing given back since this was asked for. Give the ${asked} back there first.`
+        : `Stripe shows nothing given back since this was asked for, and ${isFor}. Give the other ${missing} back there first.`, 409, 'NOT_GIVEN_BACK');
   }
   if (stands.sureAt) {
     const at = new Date(stands.sureAt).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -1082,6 +1165,6 @@ async function halfClosed(limit = 50) {
   if (error) throw new Error(`Closed refunds read failed: ${error.message}`);
   return data || [];
 }
-module.exports = { ADMINS_TOLD, inDispute, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { ADMINS_TOLD, inDispute, tookPart, tookOf, missingByRequest, missingAfterWin, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };
