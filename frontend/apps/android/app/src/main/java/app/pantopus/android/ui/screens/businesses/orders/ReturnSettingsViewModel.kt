@@ -38,6 +38,9 @@ data class ReturnSettingsForm(
     val inPerson: Boolean = false,
     val locationId: String? = null,
 ) {
+    /** The server's name for how customers read this choice. */
+    val readsAs: String get() = days?.takeIf { it > 0 }?.let { "$it.${if (byMail) postage else "none"}" } ?: days?.toString().orEmpty()
+
     companion object {
         /** Where there is one place with an address, it is chosen. */
         fun of(saved: ReturnSettingsDto) =
@@ -180,7 +183,7 @@ class ReturnSettingsViewModel
             }
         }
 
-        /** The answer to a change leaves returns out: what is saved, and what customers read now, is read. */
+        /** The answer to a change leaves returns out: what is saved is read. */
         private suspend fun readAgain() {
             val now = (orders.settings(businessId) as? NetworkResult.Success)?.data?.takeIf { it.returns != null }
             _ui.update {
@@ -194,7 +197,6 @@ class ReturnSettingsViewModel
                             byMail = it.form.byMail,
                             inPerson = it.form.inPerson,
                             locationId = it.form.locationId,
-                            customersRead = null,
                         )
                     it.copy(saved = it.saved?.copy(returns = sent), saving = false, done = "Saved.")
                 } else {

@@ -80,7 +80,7 @@ internal fun ReturnSettingsSheet(
     ) {
         val returns = ui.returns ?: return@SettingPage
         ReturnDays(ui, viewModel)
-        returns.customersRead?.let { read ->
+        returns.customersReadIf?.get(ui.form.readsAs)?.let { read ->
             CommerceCard(modifier = Modifier.testTag("returnSettings.customersRead")) {
                 SettingSmall("Customers read")
                 read.title?.let { Text(it, color = commercePalette.text, fontSize = 14.sp) }

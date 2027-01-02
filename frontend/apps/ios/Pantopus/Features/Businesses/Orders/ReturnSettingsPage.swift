@@ -159,8 +159,8 @@ struct ReturnSettingsPage: View {
                 .padding(.top, Spacing.s4)
                 .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 VStack {
-                    if let rule = model.saved?.customersRead {
-                        ReturnRuleCard(rule: rule, identifier: "returnSettings.customersRead")
+                    if let rule = model.customersRead {
+                        ReturnRuleCard(heading: "Customers read", rule: rule, identifier: "returnSettings.customersRead")
                     }
                 }
                 .padding(.top, Spacing.s4)

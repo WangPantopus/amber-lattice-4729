@@ -103,6 +103,9 @@ async function itemsOf(businessUserId) {
   return data.map((item) => ({ id: item.id, name: item.name, returnable: returnable(item), can_change: !batches.batchOf(item) }));
 }
 
+/** How customers read every choice, by its days and who pays the postage ("none" without mail): the settings show the one being picked. */
+const READS = { 0: words({ days: 0 }), ...Object.fromEntries([14, 30].flatMap((days) => ['customer', 'shop', 'none'].map((who) => [`${days}.${who}`, words({ days, by_mail: who !== 'none', postage: who })]))) };
+
 /** The team's view: what the shop set, whether it chose at all, its places, its items, and how customers read it. */
 async function teamView(businessUserId, stored) {
   const now = resolve(stored);
@@ -112,7 +115,7 @@ async function teamView(businessUserId, stored) {
   const open = places.filter((one) => one.address);
   return { ...now, chosen: now.days !== null, location_id: open.some((one) => one.id === now.location_id) ? now.location_id : null,
     places: open.map((one) => ({ id: one.id, name: one.label || null, address: [one.address, one.city, [one.state, one.zipcode].filter(Boolean).join(' ')].filter(Boolean).join(', ') })),
-    items, customers_read: words(now) };
+    items, customers_read: words(now), customers_read_if: READS };
 }
 
 /** The shop says of these items whether they can be returned. Each is written only as it was read. Answers how many changed. */

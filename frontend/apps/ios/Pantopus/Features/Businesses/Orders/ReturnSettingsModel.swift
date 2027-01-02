@@ -132,6 +132,12 @@ final class ReturnSettingsModel {
         saved = returns
     }
 
+    /// How customers read what is being picked, in the server's words.
+    var customersRead: ReturnRuleDTO? {
+        guard let days = draft.days else { return nil }
+        return saved?.customersReadIf[days == 0 ? "0" : "\(days).\(draft.byMail ? draft.postage : "none")"]
+    }
+
     // MARK: - What may be done
 
     var canEdit: Bool {

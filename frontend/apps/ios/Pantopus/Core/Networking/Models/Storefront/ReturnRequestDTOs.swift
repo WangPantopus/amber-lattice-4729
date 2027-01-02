@@ -89,14 +89,15 @@ public struct ReturnSettingsDTO: Decodable, Sendable, Hashable {
     public let locationId: String?
     public let places: [Place]
     public let items: [Item]
-    public let customersRead: ReturnRuleDTO?
+    /// How customers read each choice: "0", "14.customer", "30.shop", "30.none" (no mail).
+    public let customersReadIf: [String: ReturnRuleDTO]
 
     private enum CodingKeys: String, CodingKey {
         case days, postage, places, items
         case byMail = "by_mail"
         case inPerson = "in_person"
         case locationId = "location_id"
-        case customersRead = "customers_read"
+        case customersReadIf = "customers_read_if"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -108,7 +109,7 @@ public struct ReturnSettingsDTO: Decodable, Sendable, Hashable {
         locationId = c.lenient(String.self, forKey: .locationId)
         places = c.lossyList(Place.self, forKey: .places)
         items = c.lossyList(Item.self, forKey: .items)
-        customersRead = c.lenient(ReturnRuleDTO.self, forKey: .customersRead)
+        customersReadIf = c.lenient([String: ReturnRuleDTO].self, forKey: .customersReadIf) ?? [:]
     }
 }
 

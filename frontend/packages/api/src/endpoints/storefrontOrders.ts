@@ -222,6 +222,8 @@ export interface ReturnSettings {
   /** What people can order. `can_change` false: a batch, which never goes back. */
   items: { id: string; name: string; returnable: boolean; can_change: boolean }[];
   customers_read: { title: string; line: string } | null;
+  /** The same for each choice, by its days and who pays the postage: "0", "14.customer", "30.shop", "30.none" (no mail). */
+  customers_read_if: Record<string, { title: string; line: string }>;
 }
 export type ReturnSettingsPatch = { days: 0 } | (Pick<ReturnSettings, 'postage' | 'by_mail' | 'in_person' | 'location_id'> & { days: 14 | 30 });
 

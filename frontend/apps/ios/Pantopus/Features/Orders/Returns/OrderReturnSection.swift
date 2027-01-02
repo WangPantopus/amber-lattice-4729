@@ -10,6 +10,7 @@ import SwiftUI
 
 /// "Returns", the rule in bold and what goes with it: on an item's page and on an order.
 struct ReturnRuleCard: View {
+    var heading = "Returns"
     let rule: ReturnRuleDTO?
     /// What this order says besides.
     var line: String?
@@ -17,7 +18,7 @@ struct ReturnRuleCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
-            Text("Returns")
+            Text(verbatim: heading)
                 .scaledFont(15, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)

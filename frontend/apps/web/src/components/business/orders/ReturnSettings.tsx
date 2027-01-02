@@ -89,6 +89,7 @@ function Form({ businessId, settings, returns }: { businessId: string; settings:
   };
   const wrong = (...fields: string[]) => (problem && fields.includes(problem.field) ? <p role="alert" className="mt-2 text-sm text-red-600 dark:text-red-400">{problem.text}</p> : null);
   const cant = items.filter((item) => !item.returnable);
+  const reads = draft.days === null ? null : before.customers_read_if[draft.days ? `${draft.days}.${draft.by_mail ? draft.postage : 'none'}` : '0'];
   const heading = 'mb-3 font-bold text-app-text';
   return (
     <div ref={root}>
@@ -101,11 +102,11 @@ function Form({ businessId, settings, returns }: { businessId: string; settings:
             <div className="clear-both space-y-2">{DAYS.map(({ days, label, line }) => <Pick key={days} name={`${id}-days`} label={label} line={line} disabled={!may} checked={draft.days === days} onChange={() => set({ days })} testId={`returns-${days}`} />)}</div>
             {wrong('days')}
           </fieldset>
-          {before.customers_read && (
+          {reads && (
             <section aria-labelledby={`${id}-read`} className={CARD} data-testid="customers-read">
               <h3 id={`${id}-read`} className="text-sm font-semibold text-app-text-secondary">Customers read</h3>
-              <p className="mt-1 font-semibold text-app-text">{before.customers_read.title}</p>
-              <p className="text-sm text-app-text-secondary">{before.customers_read.line}</p>
+              <p className="mt-1 font-semibold text-app-text">{reads.title}</p>
+              <p className="text-sm text-app-text-secondary">{reads.line}</p>
             </section>
           )}
         </div>

@@ -224,7 +224,8 @@ data class ReturnSettingsDto(
     @Json(name = "location_id") val locationId: String? = null,
     val places: List<ReturnPlaceDto>? = null,
     val items: List<ReturnableItemDto>? = null,
-    @Json(name = "customers_read") val customersRead: ReturnRuleDto? = null,
+    /** How customers read each choice: "0", "14.customer", "30.shop", "30.none" (no mail). */
+    @Json(name = "customers_read_if") val customersReadIf: Map<String, ReturnRuleDto>? = null,
 )
 
 // ---- what is sent ----
