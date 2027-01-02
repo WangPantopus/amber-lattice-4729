@@ -367,9 +367,15 @@ async function requireCrew(day, userId, permission = null) {
   return access;
 }
 
+const onItsRoute = (day, userId) => (day.assigned_user_ids || []).map(String).includes(String(userId));
 /** Of somebody who is in the business already (requireCrew): on the day's route, or may edit. */
 async function opensHomes(day, userId) {
-  return (day.assigned_user_ids || []).map(String).includes(String(userId)) || (await crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
+  return onItsRoute(day, userId) || (await crewAccess(day.business_user_id, userId, 'profile.edit')).hasAccess;
+}
+/** The same for many days of one business, asked once: a function that says it of each. */
+async function homesOpener(businessUserId, userId) {
+  const { hasAccess } = await crewAccess(businessUserId, userId, 'profile.edit');
+  return (day) => hasAccess || onItsRoute(day, userId);
 }
 
 /**
@@ -939,6 +945,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };

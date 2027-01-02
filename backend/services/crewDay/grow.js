@@ -59,6 +59,12 @@ async function learned(businessId, service) {
   return over.length >= LEARN.least ? learnedFrom(over) : null;
 }
 
+/**
+ * The same for somebody who sees the money and may not edit the days: without how long visits took and how many came to nothing. Three days of one
+ * home each, two of them on this person's own route, would tell the third (./results.js keeps that back too). `failed` is null then, never 0.
+ */
+const withoutVisits = (knows) => knows && { ...knows, minutes_at: null, minutes_between: null, least_minutes_at: null, failed: null };
+
 // ── One more home ──────────────────────────────────────────────
 
 /** The price most homes of this day pay, or its lowest fixed one: { price_cents, tax_cents, usual, minutes } or null when it has none. `minutes`: what homes of that price take. */
@@ -96,6 +102,7 @@ async function oneMore(day, rows, knows) {
       price.usual ? `Assumes ${m(price.price_cents)}, what most homes on this day pay, and a home that is new to you.` : `Assumes ${m(price.price_cents)}, this day's lowest price, and a home that is new to you.`,
       whole ? null : minutes ? `Goes by the ${price.minutes} minutes you set for ${price.minutes === day.minutes_per_home ? 'one home' : 'such a home'}. Driving to it isn't in this, unless you counted it there.` : 'You didn\'t say how long a home takes, so there is no amount for an hour.',
       knows ? null : `Homes where you couldn't work and money you give back aren't in this. We know that after ${LEARN.least} finished days of this work.`,
+      knows && knows.failed === null ? 'Homes where you couldn\'t work aren\'t in this.' : null,
       knows && knows.back === null ? 'Money you give back isn\'t in this: none of those days is paid yet.' : null,
     ].filter(Boolean),
   };
@@ -144,7 +151,7 @@ async function dayOf(day, rows, reader, learnedOf) {
     places_left: places, places_text: places ? `${places} ${places === 1 ? 'place' : 'places'} left` : 'Full', free_minutes: time ? free : null, free_text: time ? `${free} minutes free` : null,
     fits, fits_text: !places ? 'This day is full.' : enough === false ? 'No more homes fit in the time that is free.' : enough ? 'One more home fits.' : null,
     waiting, interest_text: wanted.text ? `${wanted.text} nearby want this work and fit this day` : null,
-    one_more: reader.seesMoney && fits ? await oneMore(day, rows, knows) : null,
+    one_more: reader.seesMoney && fits ? await oneMore(day, rows, reader.canEdit ? knows : withoutVisits(knows)) : null,
     // What helps most comes first. Past customers are invited only while a home still fits.
     actions: [
       canAdd ? { key: 'add_place', label: 'Add a place', text: `${homesText(waiting)} ${waiting === 1 ? 'waits' : 'wait'}. Add a place, and the first is asked by itself.`, waiting } : null,
@@ -187,4 +194,4 @@ async function page(businessId, userId) {
   return { days, paid_routes: paid, more_text: all.length > DAYS_SHOWN ? `These are your next ${DAYS_SHOWN} days.` : null, empty_text: days.length ? null : 'None of your coming days takes more homes right now. When you open one, what you can still do for it shows here.' };
 }
 
-module.exports = { page, forDay, learned, learnedFrom };
+module.exports = { page, forDay, learned, learnedFrom, withoutVisits };

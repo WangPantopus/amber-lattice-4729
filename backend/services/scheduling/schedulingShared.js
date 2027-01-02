@@ -175,7 +175,17 @@ function requireSchedulingOn(req, res, next) {
   return res.status(403).json({ error: 'SCHEDULING_UNAVAILABLE', message: "Scheduling isn't available yet." });
 }
 
+/**
+ * The clock the customer of a booking reads it in, as it was booked. A quote's visit takes its business's, and one booked
+ * while that business hadn't said where it is may hold 'UTC', which nobody chose: it is read as its quote's card is.
+ */
+async function customerZone(booking) {
+  if (booking.invitee_timezone !== 'UTC' || !booking.policy_snapshot?.quote_id) return booking.invitee_timezone;
+  return require('../businessMoney/shared').businessClock(booking.owner_id);
+}
+
 module.exports = {
+  customerZone,
   schedulingOn,
   requireSchedulingOn,
   waitlistLengths,
