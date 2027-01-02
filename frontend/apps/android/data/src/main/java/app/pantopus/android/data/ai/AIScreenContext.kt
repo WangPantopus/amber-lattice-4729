@@ -22,6 +22,12 @@ data class AIScreenContext(
     val label: String,
     val starters: List<String> = emptyList(),
 ) {
+    /**
+     * Asked inside this business (Business Mode): a conversation of its own, only about that business. The message then
+     * names the business in place of a `context`.
+     */
+    val businessId: String? get() = id.takeIf { surface == BUSINESS }
+
     /** The `context` object of `POST /api/ai/chat`. */
     fun toRequestJson(): JSONObject =
         JSONObject().put("surface", surface).apply {
@@ -35,6 +41,21 @@ data class AIScreenContext(
     fun encode(): String = toRequestJson().put("label", label).put("starters", JSONArray(starters)).toString()
 
     companion object {
+        private const val BUSINESS = "business"
+
+        /** Business Mode's Home, for one business: the server answers by the person's role there. */
+        fun business(
+            id: String,
+            name: String,
+        ): AIScreenContext =
+            AIScreenContext(
+                surface = BUSINESS,
+                id = id.lowercase(),
+                label = name,
+                starters =
+                    listOf("What needs me today?", "Who is coming this week?", "What do our newest reviews say?", "What are our hours?"),
+            )
+
         /** A route argument written by [encode]; null when it is empty or unreadable. */
         fun decode(raw: String?): AIScreenContext? {
             if (raw.isNullOrBlank()) return null

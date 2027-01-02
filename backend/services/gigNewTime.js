@@ -119,7 +119,7 @@ async function viewFor(gig, { worker }) {
     line: !answered ? null : `${await helperName(gig)} ${answered === 'no' ? `can’t on ${timeWords(order.proposed_start)}` : 'didn’t answer your suggestion'}. ${stays(old)}` };
 }
 
-const quietly = (gigId, work) => work.catch((err) => logger.warn('Somebody was not told about a new time', { gigId, error: err.message }));
+const quietly = (gigId, work) => work.catch((err) => logger.warn('Something after a new time was not done', { gigId, error: err.message }));
 /** One side hears it: the helper, or the poster and for a business its team. */
 async function tell(gig, order, side, key, { title, body }) {
   const notice = { type: 'gig_new_time', icon: '🗓️', link: `/gigs/${gig.id}`, title, body,
@@ -153,6 +153,8 @@ async function answer({ gigId, orderId, actor, answer: what }) {
   const old = before ? await agreedStartOf(before) : null;
   if (what === 'yes') await notCalledOff(before, actor);
   const { gig, order, first } = await rpc('answer_gig_new_time', { p_gig_id: gigId, p_order_id: orderId, p_actor_id: actor.id, p_answer: what });
+  // A private visit that was too far ahead for a hold, and is within a day now.
+  if (first && what === 'yes') await quietly(gigId, require('./gig/bookAgain').holdMoved(gig));
   if (first) {
     const start = timeWords(order.proposed_start);
     if (what === 'withdraw') {

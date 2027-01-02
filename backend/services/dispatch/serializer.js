@@ -304,6 +304,9 @@ const crewDayOf = (dispatch) => require('./crewDays').viewFor(dispatch);
 
 const NO_ACTIONS = { route: false, approve: false, cancel: false, confirm: false, attention: false, mark_in_motion: false, report_done: false, quote: false, accept: false, decline: false, pay: false, refund: false };
 
+// As they said it (store.CANCEL_REASONS); "other" says nothing more.
+const CANCELLED_BECAUSE = { changed_plans: ': your plans changed', found_someone_else: ': you found someone else', too_expensive: ': too expensive' };
+
 function requesterText(dispatch, quotes, approved) {
   const when = dispatch.scheduled_start_at ? ` for ${scope.dayLabel(dispatch.scheduled_start_at, zoneFor(dispatch))}` : '';
   switch (dispatch.status) {
@@ -320,7 +323,8 @@ function requesterText(dispatch, quotes, approved) {
     case 'recorded': return 'Done';
     case 'needs_attention': return 'Paused: the Pantopus team has been told';
     case 'unfilled': return ['favor', 'individual_paid'].includes(dispatch.route_mode) ? 'Nobody could take this one' : 'No quotes came in';
-    case 'cancelled': return 'Cancelled';
+    // Why is the requester's own: whoever was asked or does it reads the plain word.
+    case 'cancelled': return `Cancelled${CANCELLED_BECAUSE[dispatch.cancellation_reason] || ''}`;
     case 'refunded': return 'Refunded';
     default: return '';
   }

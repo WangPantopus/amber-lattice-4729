@@ -959,7 +959,19 @@ async function bankWaits(day, booking, debit, { canSwitch }) {
   if (canSwitch) await household(day, booking, { type: visit('card_problem'), title: 'Your bank account can\'t pay this visit', body: `Nothing was charged. Go back to your card on your visit's page, and it pays the ${sum} for ${day.title}.`, button: 'Go back to your card', key: `bank-waits:${debit.id}` })
     .catch((err) => logger.warn('crewDay.bank_waits_home', { bookingId: booking.id, error: err.message }));
 }
-Object.assign(module.exports, { bankWithoutVisit, bankTookBack, bankWaits });
+/** To whoever connected a calendar, once: it isn't counted any more. */
+async function calendarOver(businessUserId, userId, { id, mark, label }) {
+  await people([userId], { type: visit('problem'), title: `Your ${label} calendar isn't connected any more`, link: links.crewList({ business_user_id: businessUserId }), button: 'Open your Crew Days', mail: true,
+    body: `${label} doesn't let Pantopus read it now. We deleted its busy times, so new visits can land on them. Open Calendars under your Crew Days to connect it again.`,
+    key: `crew-day-calendar-over:${id}:${mark}`, why: 'You got this because you connected a calendar to Pantopus.' });
+}
+/** To staff, once a day: a calendar can't be read because of something of ours. */
+async function calendarKeys(provider, label) {
+  const { data } = await supabaseAdmin.from('User').select('id').eq('role', 'admin');
+  await notify((data || []).map((u) => String(u.id)), { type: visit('problem_opened'), title: `${label} calendars can't be read`, link: '/app/admin/crew-days', key: `crew-day-calendar-keys:${provider}:${new Date().toISOString().slice(0, 10)}`,
+    body: `The reason is on our side: the client id, its secret, or the key that seals people's access. Nobody has to connect again and nothing was deleted. Look at docs/product/crew-day/calendars-setup.md.` });
+}
+Object.assign(module.exports, { calendarOver, calendarKeys, bankWithoutVisit, bankTookBack, bankWaits });
 /** Staff: a credit that stays kept. Its home's bank didn't take it, and then takes no later one either (./creditBank.js), or no payment has enough left for it. */
 const creditNotTaken = (day, credit, { noRoom = false } = {}) => team('A Crew Day credit couldn\'t go back', day, { type: visit('problem_opened'), body: `${noRoom ? `Money of a visit on ${day.title} went back already, so no payment has enough left for its ${rules.formatReceipt(credit.home_cents)} credit. It stays kept.` : `The bank of a home on ${day.title} didn't take ${rules.formatReceipt(credit.home_cents)} back, and it isn't sent again.`} Ask the home how it wants the money.` });
 Object.assign(module.exports, { creditNotTaken });
