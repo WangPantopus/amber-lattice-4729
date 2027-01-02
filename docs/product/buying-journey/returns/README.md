@@ -6,7 +6,7 @@ wrong orders keep their own way, "Something was wrong". This is the one list for
 ## The shop's choice
 
 1. A shop chooses **No returns, 14 days or 30 days**, who pays the postage (the customer, or the shop), whether things come back by mail, to the
-   shop, or both, and to which of its own places. Until it has chosen, nothing about returns is said anywhere.
+   shop, or both, and to which of its own places; by mail, that place needs a ZIP code. Until it has chosen, nothing about returns is said anywhere.
 2. Food can't be returned unless the shop says so on that item; everything else can, unless it says no. An item of a batch can't.
 3. **An order keeps the rules it was sold under.** A later change is for later orders. Orders from before this have no such rules.
 4. The item's page and the bag say it before anyone buys. "No returns" is said too, with "Broken or wrong? The shop makes it right."
@@ -30,7 +30,8 @@ wrong orders keep their own way, "Something was wrong". This is the one list for
 12. Two presses, a lost answer or two people give one refund, and put things back in stock once. A refund that failed leaves the return open.
 13. Ten days after "I sent it" without a word from the shop, the customer is shown the way to Pantopus. The shop can still refund.
 14. A refund asked for under "Something was wrong" is answered first.
-15. Who may refund may answer a return. Notices to both name no person, item or amount.
+15. While a return is open, the order's own refund button rests: the return is the way to give money back.
+16. Who may refund may answer a return. Notices to both name no person, item or amount.
 
 ## Left for later
 
