@@ -194,6 +194,21 @@ async function open({ gigId, actor, message, leg = null, photos = [], requestId 
   return { row, gig, first: true };
 }
 
+/**
+ * "Report a problem" with finished work (POST /api/gigs/:gigId/problem, in every app): the message is the poster's case.
+ * @returns {Promise<{ case: object | null, holds: boolean }>}  `holds`: this message is in the case. It isn't when the case couldn't be written, or was open already with other words
+ */
+async function openForProblem({ gig, actor, message, photos }) {
+  try {
+    const { row } = await open({ gigId: gig.id, actor, message, photos });
+    return { case: viewFor(row, gig.user_id), holds: row.description === String(message).trim() };
+  } catch (err) {
+    if (err.code === 'PHOTOS') throw err;
+    logger.error('A reported problem has no case', { gigId: gig.id, code: err.code, error: err.message });
+    return { case: null, holds: false };
+  }
+}
+
 // ── For staff ──────────────────────────────────────────────────
 
 /** Everybody who may open these pages: [{ id, name }]. */
@@ -420,4 +435,4 @@ async function sweep(now = Date.now()) {
   return { stopped, late: late?.length || 0 };
 }
 
-module.exports = { LEGS, numberOf, viewFor, forReader, view, open, list, take, handOver, setDeadline, resolve, staffView, sweep };
+module.exports = { LEGS, numberOf, viewFor, forReader, view, open, openForProblem, list, take, handOver, setDeadline, resolve, staffView, sweep };

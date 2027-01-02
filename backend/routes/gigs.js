@@ -6152,12 +6152,13 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
 /**
  * POST /api/gigs/:gigId/problem
  * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
- * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * nothing is confirmed or charged by itself, the message opens their support case (services/gigCases.js), and the helper is told.
  * The clock stops before anything else can hold the report back; only further messages have a limit (taskProblemLimiter).
- * Body: { message: string }
+ * Body: { message: string, evidence_urls?: string[] }. Answers { gig, case }; `case` is null when it couldn't be written and support got the message by email.
  * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
  */
-const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
+const caseFields = { message: Joi.string().trim().min(5).max(4000).required(), evidence_urls: Joi.array().items(Joi.string().max(2000)).max(6) };
+const problemSchema = Joi.object(caseFields);
 const problemStep = (act) => async (req, res, next) => {
   try {
     return await act(req, res, next);
@@ -6173,8 +6174,11 @@ const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
 });
 const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true, req.user.id) });
 router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
-  await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
-  return answerProblem(req, res);
+  const { gig } = req.taskProblem;
+  const written = await require('../services/gigCases').openForProblem({ gig, actor: req.user, message: req.body.message, photos: req.body.evidence_urls });
+  // What isn't in a case reaches support by email, as before there were cases.
+  if (!written.holds) await require('../services/gigConfirm').sendProblem({ gig, actor: req.user, message: req.body.message });
+  return res.json({ gig: savedGigReply(gig, true, req.user.id), case: written.case });
 }));
 router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheClock(true), answerProblem);
 /**
@@ -6182,8 +6186,7 @@ router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheCloc
  * GET /api/gigs/:gigId/problem/case answers { cases: { items, can_open } } as the reader may read them;
  * POST /api/gigs/:gigId/problem/case { message, leg?, evidence_urls?, request_id? } opens one: { case, first, cases }.
  */
-const caseSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required(), leg: Joi.string().valid('pickup', 'dropoff').allow(null),
-  evidence_urls: Joi.array().items(Joi.string().max(2000)).max(6), request_id: Joi.string().uuid() });
+const caseSchema = Joi.object({ ...caseFields, leg: Joi.string().valid('pickup', 'dropoff').allow(null), request_id: Joi.string().uuid() });
 router.get('/:gigId/problem/case', verifyToken, problemStep(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   return res.json({ cases: await require('../services/gigCases').view({ gigId: req.params.gigId, userId: req.user.id }) });

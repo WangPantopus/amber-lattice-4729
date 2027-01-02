@@ -490,9 +490,9 @@ export async function confirmGigCompletion(
   return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/confirm-completion`, data || {});
 }
 
-/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and support gets the message. */
-export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema }> {
-  return post<{ gig: GigSchema }>(`/api/gigs/${gigId}/problem`, { message });
+/** Something is wrong with work marked done: nothing is confirmed or charged by itself any more, and the message opens a support case. `case` is missing from an older server. */
+export async function reportProblem(gigId: string, message: string): Promise<{ gig: GigSchema; case?: TaskCase | null }> {
+  return post<{ gig: GigSchema; case?: TaskCase | null }>(`/api/gigs/${gigId}/problem`, { message });
 }
 
 /** A support case for a task, as one of its two people reads it: their own, or one of the other side that is closed and that support wrote to them about (`mine` false, without what was said). */

@@ -475,7 +475,9 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* While one waits for its answer it stands at the top of the page. */}
       {(isOwner || isWorker) && gig?.new_time && gig.new_time.state !== 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={onStatusChange} />}
       {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
-      {(isOwner || isWorker) && gig?.support_cases && <TaskCases items={gig.support_cases.items} />}
+      {/* Finished work that waits for its poster has "Report a problem" below: it opens the same case. */}
+      {(isOwner || isWorker) && gig?.support_cases && <TaskCases gigId={gigId} cases={gig.support_cases} delivery={isDelivery} onChanged={onStatusChange}
+        canOpen={!(isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !gig?.owner_confirmed_at)} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
