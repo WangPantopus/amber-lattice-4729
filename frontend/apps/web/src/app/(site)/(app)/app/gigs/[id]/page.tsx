@@ -964,7 +964,7 @@ function GigDetails({ gigId }: { gigId: string }) {
               <PosterCard onAsked={setAskedBid} gigId={gigId} setPrice={setPrice} category={gig.category} rows={gig.requirements} open={gigStatus === 'open'} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
-              <OfferPicks asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
+              <OfferPicks actorId={currentUserId} asked={asked} gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} compare={scope} />
             </ErrorBoundary>}
             {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel

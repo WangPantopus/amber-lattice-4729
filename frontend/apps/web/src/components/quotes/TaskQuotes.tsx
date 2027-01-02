@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
+import { useLocalRequestsOn } from '@/lib/localRequests';
 import { visitTerms } from './repeatOffer';
 
 const PAGES = 4;
@@ -56,6 +57,12 @@ function useTaskQuotes({ actorId, gigId, asked, seen = false }: Props) {
     refetchOnWindowFocus: 'always',
     retry: false,
   });
+}
+
+/** Whether a business the Task was shown to has an open quote for it. `actorId`: whose Task it is, when it is their own page. */
+export function useSeenQuotes(actorId: string | null, gigId: string): boolean {
+  const seen = useLocalRequestsOn(Boolean(actorId));
+  return Boolean(useTaskQuotes({ actorId: actorId || '', gigId, asked: NOBODY, seen }).data?.length);
 }
 
 const count = (quotes: unknown[]) => (quotes.length === 1 ? '1 quote' : `${quotes.length} quotes`);
