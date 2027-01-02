@@ -637,6 +637,35 @@ const staffPartId = (paymentId, before, requests) => staffId(n => legacyRequestI
 const staffRestId = (paymentId, first, requests) => staffId(n => (n ? legacyRequestId(paymentId, null, `staff-rest:${first}:${n}`, null, 'admin') : first), requests);
 // How long the same part, from somebody who doesn't say what went before, can be the first press arriving again.
 const SAME_PRESS_MS = 5 * 60 * 1000;
+// Stripe keeps its answer to an idempotency key for a day, a refusal and its own 500 included, so a request that got one
+// would hear it again on every press. A try that ended for certain without a refund is counted on the request (in
+// provider_status, which is otherwise empty until there is a refund), and the next one has the next key:
+//   refused:N  Stripe refused try N, and its list showed no refund for this request.
+//   unknown:N  Stripe answered try N with its own error. The refund may exist all the same, so the next key is used only
+//              after a pause and after Stripe's list, read again under the lease, still shows none.
+// Anything else (no answer, a timeout, too many requests, a conflict) keeps its key: sent again with it, the same try is
+// done once.
+const TRY_ENDED = /^(refused|unknown):(\d+)$/;
+const UNKNOWN_PAUSE_MS = 2 * 60 * 1000;
+const tryNumber = (request) => { const ended = TRY_ENDED.exec(request.provider_status || ''); return ended ? Number(ended[2]) + 1 : 0; };
+const tryKey = (name, request) => `${name}:${request.id}${tryNumber(request) ? `:${tryNumber(request)}` : ''}`;
+function howItEnded(error) {
+  if ([400, 402, 404].includes(error.statusCode) && ['StripeInvalidRequestError', 'StripeCardError'].includes(error.type)) return 'refused';
+  // A gateway's 502, 503 or 504 can leave the try running; it has ended once Stripe repeats it as the kept answer.
+  const kept = error.statusCode > 500 && error.headers?.['idempotent-replayed'] === 'true';
+  return error.type?.startsWith('Stripe') && (error.statusCode === 500 || kept) ? 'unknown' : null;
+}
+async function countTry(payment, request, lease, error) {
+  const ended = howItEnded(error);
+  if (!ended) return;
+  if (ended === 'refused' && request.operation === 'refund'
+    && (await discover(payment, (await localRecords(payment)).requests)).some(r => r.requestId === request.id)) return; // the next look records it
+  // Only while this try still holds the lease: a later one counts for itself.
+  const { error: notSaved } = await db.from('PaymentRefundRequest').update({ provider_status: `${ended}:${tryNumber(request)}`, provider_started_at: null,
+    lease_token: null, lease_until: ended === 'unknown' ? new Date(Date.now() + UNKNOWN_PAUSE_MS).toISOString() : null, updated_at: new Date().toISOString() })
+    .eq('id', request.id).eq('status', 'pending').eq('lease_token', lease);
+  if (notSaved) throw notSaved;
+}
 const ALREADY_BACK = new Set(['REFUNDED_SINCE', 'REQUEST_CONFLICT', 'REFUND_ACTIVE']);
 async function alreadyBack(paymentId, amount) {
   const { money } = require('./businessMoney/shared');
@@ -727,22 +756,31 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     // A lease protects simultaneous HTTP/job retries. Discovery above always
     // runs, including after the conservative provider idempotency window.
+    const lease = randomUUID();
     const claim = await rpc('claim_payment_refund', { p_request_id: request.id, p_actor_id: actorId,
-      p_actor_mode: actorMode, p_lease_token: randomUUID() });
+      p_actor_mode: actorMode, p_lease_token: lease });
     request = claim.request;
     if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
       throw fail('The previous provider outcome is unknown. The same request is retained for reconciliation.', 409, 'refund_reconciliation_required');
     }
+    if (!release && request.provider_status?.startsWith('unknown:')) {
+      const recovered = await reconcile(paymentId);
+      if ((await localRecords(recovered.payment)).requests.find(r => r.id === request.id)?.provider_refund_id) return response(paymentId, request.id, { id: actorId, mode: actorMode });
+    }
+    const sent = (promise) => promise.catch(async (error) => {
+      await countTry(payment, request, lease, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message }));
+      throw error;
+    });
     if (release) {
-      const canceled = assertIntent(payment, await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `refund-release:${request.id}` }));
+      const canceled = assertIntent(payment, await sent(stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: tryKey('refund-release', request) })));
       if (canceled.status !== 'canceled' || (canceled.amount_received || 0) !== 0) throw fail('Hold release is awaiting provider confirmation.', 503);
       await rpc('record_payment_refund_release', { p_request_id: request.id, p_expected: snapshot(payment),
         p_intent_id: canceled.id, p_provider_status: canceled.status });
     } else {
-      const refund = await stripe.refunds.create({ payment_intent: payment.stripe_payment_intent_id, amount: request.amount_cents,
+      const refund = await sent(stripe.refunds.create({ payment_intent: payment.stripe_payment_intent_id, amount: request.amount_cents,
         reason: ['duplicate', 'fraudulent'].includes(reason) ? reason : 'requested_by_customer',
-        metadata: { payment_id: payment.id, refund_request_id: request.id } }, { idempotencyKey: `pantopus-refund:${request.id}` });
+        metadata: { payment_id: payment.id, refund_request_id: request.id } }, { idempotencyKey: tryKey('pantopus-refund', request) }));
       const receipt = verifiedReceipt(payment, refund, [request]);
       const recorded = await rpc('record_payment_refund_receipts', { p_payment_id: payment.id, p_expected: snapshot(payment), p_receipts: [receipt] });
       await afterRecorded(recorded.payment);
