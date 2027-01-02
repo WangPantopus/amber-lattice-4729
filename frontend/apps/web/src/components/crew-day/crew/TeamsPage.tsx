@@ -42,7 +42,7 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
       const { code, status, message } = apiError(failure);
       setProblem(message);
       if (code === 'IN_USE') setUsed((failure as { data?: { days?: crewDays.CrewTeamDay[] } }).data?.days ?? []);
-      if (code === 'CHANGED' || status === 403 || status === 404) { setSelected(null); refresh(); }
+      if (code === 'CHANGED' || [401, 403, 404, 410].includes(status ?? 0)) { setSelected(null); refresh(); }
       // The same editor keeps its creation ID. A retry cannot create another item.
     } finally { setBusy(false); }
   };
@@ -95,8 +95,8 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
         {add('barriers')}
       </Card>
     </>}
-    <BottomSheet open={Boolean(selected?.remove)} onClose={() => choose(null)} title={'Remove ' + (selected?.name ?? 'this item') + '?'}>
-      {selected?.remove && <div className="space-y-3 pb-4">
+    <BottomSheet open={Boolean(page && selected?.remove)} onClose={() => choose(null)} title={'Remove ' + (selected?.name ?? 'this item') + '?'}>
+      {page && selected?.remove && <div className="space-y-3 pb-4">
         <Problem>{problem}</Problem>{links(used)}
         <button className={secondaryButton} disabled={busy} onClick={() => choose(null)}>Keep it</button>
         <button className={secondaryButton + ' !text-app-error'} disabled={busy} onClick={() => void submit(() => crewDays.removeTeamResource(businessId, selected.kind, selected.id))}><Busy on={busy}>Remove</Busy></button>

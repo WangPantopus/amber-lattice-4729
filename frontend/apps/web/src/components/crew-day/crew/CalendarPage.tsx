@@ -1,17 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
+import { isServerBehind } from '@/lib/optionalRead';
+import { NotMine } from '../lostTap';
 import { Card, Fact, Field, Problem, TextInput, crewButton, quietButton, secondaryButton } from '../parts';
 import { dayFromNow } from './DayForm';
 import { clock } from './OfferPreview';
 import DayStrip from './DayStrip';
 import ConnectedCalendars from './ConnectedCalendars';
 import { useCrewTeams } from './RouteTeam';
+import { useCrewAccess } from './useCrewAccess';
 
 const move = (iso: string, days: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -73,12 +76,16 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
   const [date, setDate] = useState(() => dayFromNow(0));
   const [found, setFound] = useState<Awaited<ReturnType<typeof crewDays.crewJobs>> | null>(null);
   const [problem, setProblem] = useState('');
+  // Refused, or somebody else signed in: the jobs go and stay away. The server tells a member who edits no days the same, and that member's own calendars below stand.
+  const [closed, setClosed] = useState(false);
+  const denied = useCallback(() => { setClosed(true); setFound(null); setProblem('You no longer have access to this page. Load it again to check.'); }, []);
+  const { ask } = useCrewAccess(denied);
   useEffect(() => {
     let live = true;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
-    crewDays.crewJobs(businessId, date).then((r) => { if (live) { setFound({ ...r, date }); setProblem(''); } }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    ask(() => crewDays.crewJobs(businessId, date), isServerBehind).then((r) => { if (live) { setFound({ ...r, date }); setProblem(''); } }).catch((error) => { if (live && !(error instanceof NotMine)) setProblem(apiError(error).message); });
     return () => { live = false; };
-  }, [businessId, date, revision]);
+  }, [businessId, date, revision, ask]);
   const past = date < dayFromNow(0);
   const free = found?.date === date && !past ? longest(found.jobs) : null;
   return (
@@ -97,7 +104,7 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
         <div className="space-y-2.5"><p className="text-sm leading-5 text-app-text-strong">Longest free stretch: {clock(free[0])} to {clock(free[1])}.</p>
           <Link href={`/app/businesses/${businessId}/crew-days/new?fill=1&date=${date}&from=${free[0]}&to=${free[1]}`} className={crewButton}>Fill this gap</Link></div>
       ) : <p className="text-sm leading-5 text-app-text-strong">No free hour is left between 8 AM and 5 PM.</p>)}
-      <ConnectedCalendars key={businessId} businessId={businessId} updated={() => { setFound(null); setRevision((n) => n + 1); }} />
+      <ConnectedCalendars key={`${businessId}:${closed}`} businessId={businessId} updated={() => { setFound(null); setRevision((n) => n + 1); }} />
       <ul className="space-y-2.5"><Fact icon={Info}>Only work booked through Pantopus is here. Phone jobs aren&apos;t.</Fact><Fact icon={Info}>A home fits only in one unbroken stretch. Two short gaps don&apos;t add up.</Fact></ul>
     </div>
   );
