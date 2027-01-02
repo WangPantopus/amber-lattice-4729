@@ -150,6 +150,7 @@ private struct QuestionEditor: View {
     @Bindable var model: GigTaskInquiryModel
     let business: GigBusinessChoice
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var checking: Bool {
         model.drafts[business.id]?.attempt != nil
@@ -204,9 +205,12 @@ private struct QuestionEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
                 .accessibilityLabel("What to clean")
         }
-        HStack {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout())
+        layout {
             Text("How often").scaledFont(16, weight: .semibold)
-            Spacer(minLength: Spacing.s2)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
             Picker("How often", selection: $model.scope.often) {
                 Text("Not decided").tag(QuoteVisitTerms.Cadence?.none)
                 ForEach(QuoteVisitTerms.Cadence.allCases, id: \.self) { choice in
