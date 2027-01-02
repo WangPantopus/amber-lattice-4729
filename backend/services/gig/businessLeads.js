@@ -53,7 +53,7 @@ async function matchTask(gigId, posterId) {
     p_gig_id: gigId, p_scope_version: task.scopeVersion, p_updated_at: task.updatedAt,
     p_businesses: chosen.map((one) => one.business_user_id), p_revs: chosen.map((one) => one.rev),
     // Kept together on the line: the location the distance was measured from, and the distance as it is said. A database
-    // that doesn't name the location yet (before 20261231130730) doesn't take them either.
+    // that doesn't name the location yet (before 20261231130736) doesn't take them either.
     ...(chosen.every((one) => one.location_id) && {
       p_locations: chosen.map((one) => one.location_id), p_miles: chosen.map((one) => distanceOf(one.distance_m).miles),
     }),
