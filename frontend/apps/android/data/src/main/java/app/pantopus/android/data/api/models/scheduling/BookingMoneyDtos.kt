@@ -36,6 +36,8 @@ data class BookingActionsDto(
     val reschedule: Boolean? = null,
     val reassign: Boolean? = null,
     val cancel: Boolean? = null,
+    /** Mark it done, once it has started. */
+    val complete: Boolean? = null,
     /** Once it has started, the job that marks visits done having done so or not. */
     @Json(name = "no_show") val noShow: Boolean? = null,
     @Json(name = "collect_balance") val collectBalance: Boolean? = null,

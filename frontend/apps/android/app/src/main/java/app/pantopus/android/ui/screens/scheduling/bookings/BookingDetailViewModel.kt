@@ -395,6 +395,28 @@ class BookingDetailViewModel
             }
         }
 
+        private val _markingDone = MutableStateFlow(false)
+        val markingDone: StateFlow<Boolean> = _markingDone.asStateFlow()
+
+        /** "Mark as done": the visit is over. */
+        fun markDone() {
+            if (_markingDone.value || loaded()?.canMarkDone != true) return
+            _markingDone.value = true
+            viewModelScope.launch {
+                when (val result = repo.completeBooking(owner, bookingId)) {
+                    is NetworkResult.Success -> {
+                        _toast.value = "Marked as done."
+                        refresh()
+                    }
+                    is NetworkResult.Failure -> {
+                        val said = (errors.decode(result.error) as? SchedulingError.Generic)?.message
+                        _toast.value = said ?: "Couldn't mark it. Try again."
+                    }
+                }
+                _markingDone.value = false
+            }
+        }
+
         /** One per bill, so a lost reply and a second tap never send two; a new one once it's sent. */
         private var collectRequestId = UUID.randomUUID().toString()
 
