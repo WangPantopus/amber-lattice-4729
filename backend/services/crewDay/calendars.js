@@ -372,7 +372,8 @@ const isOpen = (key) => providers.open(key) && tokenCrypto.isConfigured();
 /** What keeps calendars from being connected, whatever the switch says, for staff (./switchNeeds.js). */
 function lacks() {
   const closed = providers.KEYS.filter((key) => !providers.open(key)).map(providers.label);
-  const text = `${closed.join(' and ')} can't be connected yet.`;
+  const names = [...new Set(providers.KEYS.flatMap(providers.lacking))];
+  const text = `${closed.join(' and ')} can't be connected yet: ${names.join(', ')} ${names.length === 1 ? 'isn\'t' : 'aren\'t'} set.`;
   const none = closed.length === providers.KEYS.length;
   return { missing: [...(none ? [text] : []), ...(tokenCrypto.isConfigured() ? [] : ['The key that seals a calendar\'s access is missing (POS_TOKEN_ENCRYPTION_KEY).'])], partly: [...(closed.length && !none ? [text] : []), ...(none ? [] : providers.onlyForTests())] };
 }
@@ -397,14 +398,16 @@ async function page(businessUserId, userId) {
   return {
     on: true, can_edit: edits, business_id: String(businessUserId),
     providers: providers.KEYS.map((key) => ({ key, label: providers.label(key), open: isOpen(key), text: isOpen(key) ? `Connect ${providers.label(key)}` : `${providers.label(key)} can't be connected yet.` })),
-    calendars: rows.map(told), may_connect: { myself: true, teams: edits ? [...live].map(([id, name]) => ({ id, name })) : [] }, privacy_text: PRIVACY,
+    calendars: rows.map(told), may_connect: { myself: true, teams: edits ? [...live].map(([id, name]) => ({ id, name })) : [] },
+    privacy_text: [PRIVACY, ...providers.KEYS.filter((key) => !providers.endsThere(key) && (isOpen(key) || rows.some((row) => row.link.provider === key)))
+      .map((key) => `${providers.label(key)} keeps Pantopus on its list after you disconnect it here. Take it off in your account there.`)].join(' '),
   };
 }
 
 // ── Connecting ─────────────────────────────────────────────────
 
 const STATE = 'crew-day-calendar:state';
-const back = () => rules.webUrl('/app/calendars/connected');
+const back = () => (providers.standIn() ? rules.webUrl('/app/calendars/connected') : providers.returnAddress());
 async function mayConnect(businessUserId, userId, whom) {
   const edits = await reader(businessUserId, userId);
   if (whom?.kind === 'person') {
@@ -470,6 +473,7 @@ async function finish(userId, body = {}) {
       if (asked.calendar) return waitFor(id, asked, answer);
       throw TOO_LATE();
     }
+    if (err.kind === 'not_ticked') throw refuse('NOT_ALLOWED_THERE', `${providers.label(asked.provider)} says that you didn't allow the busy times. Nothing was connected. Begin again and allow them.`);
     if (err.kind === 'failed') throw new CrewDayError(503, 'UNAVAILABLE', `${providers.label(asked.provider)} didn't answer. Nothing was connected. Begin again in a moment.`);
     throw err;
   }
@@ -513,20 +517,35 @@ async function theirs(businessUserId, userId, id) {
   return (UUID.test(String(id || '')) ? await rowsOf(businessUserId, { id }) : []).filter((row) => edits || String(row.link.user_id) === String(userId));
 }
 
-/** Everything of it goes at once. The other side is told where it has a way; when it doesn't answer, our own keys are gone all the same. */
+/** The lasting key of a connection, or null when it opens nothing any more. */
+function lasting(row) {
+  try { return row.link.refresh_token_enc ? openKey(row, 'refresh') : null; } catch { return null; }
+}
+/** Tells the other side that the permission is over, where it has a way. It never throws: our own keys are gone all the same. */
+const giveBack = (provider, key) => providers.revoke(provider, key).catch((err) => logger.warn('crewDay.calendar_not_given_back', { provider, error: err.message }));
+/** Everything of it goes at once, and the other side is told. */
 async function drop(row) {
-  let key = null;
-  try { key = row.link.refresh_token_enc && openKey(row, 'refresh'); } catch { /* it opens nothing any more */ }
+  const key = lasting(row);
   const { error } = await supabaseAdmin.from(LINKS).delete().eq('id', row.calendar_id);
   if (error) throw store.unavailable('calendar_disconnect', error);
-  if (key) await providers.revoke(row.link.provider, key).catch((err) => logger.warn('crewDay.calendar_not_given_back', { provider: row.link.provider, error: err.message }));
+  if (key) await giveBack(row.link.provider, key);
 }
-/** DELETE /business/:id/calendars/:calendarId */
+/** DELETE /business/:id/calendars/:calendarId. Also while calendars are switched off: whoever gave access can always take it back. */
 async function disconnect(businessUserId, userId, id) {
-  mustBeOn();
   const [row] = await theirs(businessUserId, userId, id);
-  if (row) { await drop(row); await settled(businessUserId); }
+  if (!row) mustBeOn();
+  if (row) { await drop(row); if (on()) await settled(businessUserId); }
   return page(businessUserId, userId);
 }
+/**
+ * An account is being deleted (routes/users.js). Its calendars, their keys and busy times go with it in the database. This is asked before, while the keys are still there, and answers
+ * what to call once the account is gone: that tells the other side. Neither of the two ever stops a deletion.
+ */
+async function goodbye(userId) {
+  const { data, error } = await supabaseAdmin.from(TABLE).select(SELECT).eq('link.user_id', userId).limit(1000);
+  if (error) logger.warn('crewDay.calendar_not_given_back', { error: error.message });
+  const keys = (data || []).map((row) => [row.link.provider, lasting(row)]).filter(([, key]) => key);
+  return () => Promise.all(keys.map(([provider, key]) => giveBack(provider, key)));
+}
 
-module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, rowsOf, spansOf };
+module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, goodbye, rowsOf, spansOf };

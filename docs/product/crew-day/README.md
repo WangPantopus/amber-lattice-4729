@@ -175,8 +175,10 @@ There is no switch: once merged and released it is available, and it does nothin
     hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
     about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
     any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
-    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. There is no account and no
-    key at Google or Microsoft: it speaks to a stand-in on the same machine alone (`calendars.js`, `calendarProviders.js`).
+    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. Google and
+    Outlook are each closed until the founder has registered Pantopus there and set its keys
+    ([what to register](calendars-setup.md)). For tests it speaks to a stand-in on the same machine alone
+    (`calendars.js`, `calendarProviders.js`).
 
 ## Packages
 
