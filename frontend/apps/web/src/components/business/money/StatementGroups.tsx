@@ -61,6 +61,7 @@ export function SalesByLocation({ rows }: { rows: businessMoney.StatementLocatio
                 row.refunded_cents > 0 && ['Refunded', `− ${formatCents(row.refunded_cents)}`],
                 ['Pantopus kept', `− ${formatCents(row.pantopus_fee_cents)}`],
                 ['Card fees', `− ${formatCents(row.card_fee_cents)}`],
+                (row.tax_held_cents ?? 0) > 0 && ['Sales tax Pantopus sends in', `− ${formatCents(row.tax_held_cents ?? 0)}`],
                 ['Yours', formatCents(row.yours_cents), true],
                 ['Paid out', formatCents(row.paid_out_cents)],
                 ['On its way', formatCents(row.waiting_cents)],
