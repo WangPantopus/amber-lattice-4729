@@ -25,19 +25,19 @@ const PARTS = {
   offer_reasons: { setting: 'CREW_DAY_OFFER_REASONS', name: 'Why an offer fits, and orders to choose', pilot: true, text: 'Words and orders for a home that compares. It changes no offer.' },
   match_watch: { setting: 'CREW_DAY_MATCH_WATCH', name: 'The matcher watching', pilot: true, text: 'Made-up or approved past examples only. It changes nothing, and never runs in production.' },
   another_day: { setting: 'CREW_DAY_ANOTHER_DAY', name: 'Another open day of the same crew', pilot: false, text: 'Only with the home\'s own yes, and at the same total.' },
-  reserve_first: { setting: 'CREW_DAY_RESERVE_FIRST', name: 'Reserving before the crew\'s yes', pilot: false },
-  match_me: { setting: 'CREW_DAY_MATCH_ME', name: '"Let Pantopus match me"', pilot: false },
-  groups: { setting: 'CREW_DAY_GROUPS', name: 'Several days from one street', pilot: false },
-  replacements: { setting: 'CREW_DAY_REPLACEMENTS', name: 'Another home in the place of one that left', pilot: false },
+  reserve_first: { setting: 'CREW_DAY_RESERVE_FIRST', name: 'Reserving before the crew\'s yes', pilot: false, along: ['pool'] },
+  match_me: { setting: 'CREW_DAY_MATCH_ME', name: '"Let Pantopus match me"', pilot: false, along: ['reserve_first'] },
+  groups: { setting: 'CREW_DAY_GROUPS', name: 'Several days from one street', pilot: false, along: ['reserve_first'] },
+  replacements: { setting: 'CREW_DAY_REPLACEMENTS', name: 'Another home in the place of one that left', pilot: false, along: ['reserve_first'] },
   mixed_lengths: { setting: 'CREW_DAY_MIXED_LENGTHS', name: 'Short and long homes on one day', pilot: false, text: 'Takes effect once the database counts homes by their length.' },
   packages: { setting: 'CREW_DAY_PACKAGES', name: 'Packages, for gutters', pilot: false, text: 'Each other kind of work has a switch of its own on top.' },
   package_driveways: { setting: 'CREW_DAY_PACKAGE_DRIVEWAYS', name: 'Packages for driveways', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   package_windows: { setting: 'CREW_DAY_PACKAGE_WINDOWS', name: 'Packages for windows', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   package_yards: { setting: 'CREW_DAY_PACKAGE_YARDS', name: 'Packages for yard work', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
-  least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false },
-  accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false },
-  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false },
-  instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'] },
+  least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false, built: false },
+  accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false, built: false },
+  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, along: ['routes_at_once'] },
+  instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'], built: false },
   season_plan: { setting: 'CREW_DAY_SEASON_PLAN', name: 'A crew\'s plan for the season', pilot: false, text: 'Its months, statements and credits for homes. To end credits, stop their budget: with this off, promised ones wait too.' },
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, text: 'To end one, stop its budget: with this off, promised credits wait too.' },
   pay_wallets: { setting: 'CREW_DAY_PAY_WALLETS', name: 'Apple Pay and Google Pay', pilot: false, text: 'Only those that were seen working, by a setting of their own. Off, the card form is as it always was.' },
@@ -47,18 +47,35 @@ const PARTS = {
   routes_at_once: { setting: 'CREW_DAY_ROUTES_AT_ONCE', name: 'More than one route at the same time', pilot: false, text: 'Only once the database has 20261231130320 and 20261231130330, and the server reads them.' },
 };
 
+// `needs`: the part is off without these. `along`: it does nothing without these, and what is under way still goes on. Its own code asks for both switches.
+// `built: false`: nothing on the server asks for this switch yet. It stays off whatever its setting says, so whoever connects it takes this away.
+
 /** Whether a part is on: set, allowed here, and with everything it needs. A key that isn't in the list is off. */
 function on(key) {
+  if (Object.hasOwn(PARTS, key) && PARTS[key].built === false) return false;
   const part = Object.hasOwn(PARTS, key) ? PARTS[key] : null;
   return Boolean(part) && isOn(part.setting) && (part.pilot || !RULES.in_pilot) && (part.needs || []).every(on);
 }
+/**
+ * Whether each part could do anything once its switch is on, and what it lacks: key → { can_work, missing, partly, with_parts }. `missing` and `partly` come from the parts themselves
+ * (./switchNeeds.js); `with_parts` are the other switches it has to be set together with.
+ */
+async function standing() {
+  const own = new Map(await Promise.all(Object.keys(PARTS).map(async (key) => [key, await require('./switchNeeds').of(key)])));
+  const others = (key) => [...(PARTS[key].needs || []), ...(PARTS[key].along || [])];
+  const lacks = (key) => [...(PARTS[key].built === false ? ['Nothing on the server asks for this switch yet.'] : []), ...own.get(key).missing,
+    ...others(key).filter((one) => lacks(one).length).map((one) => `It works only together with "${PARTS[one].name.replaceAll('"', '')}", and that can't work yet.`)];
+  return new Map(Object.keys(PARTS).map((key) => [key, { can_work: !lacks(key).length, missing: lacks(key), partly: own.get(key).partly, with_parts: others(key).map((one) => ({ key: one, name: PARTS[one].name, on: on(one) })) }]));
+}
+
 /** GET /api/admin/street-days/switches: { parts, pilot }. Names of settings and whether they are on, never a value. */
-function page() {
+async function page() {
+  const stands = await standing();
   const parts = Object.entries(PARTS).map(([key, part]) => {
     const [set, works] = [isOn(part.setting), on(key)];
-    const without = (part.needs || []).filter((one) => !on(one)).map((one) => PARTS[one].name);
+    const without = [...(part.needs || []).filter((one) => !on(one)).map((one) => PARTS[one].name), ...(part.built === false ? ['its own code on the server'] : [])];
     const why = works || !set ? null : !part.pilot && RULES.in_pilot ? 'It is set, but the pilot doesn\'t have it.' : `It is set, but needs: ${without.join(', ')}.`;
-    return { key, name: part.name, setting: part.setting, set, on: works, in_pilot: part.pilot, text: part.text || null, why };
+    return { key, name: part.name, setting: part.setting, set, on: works, in_pilot: part.pilot, text: part.text || null, why, ...stands.get(key) };
   });
   return { parts, pilot: pilot.configured() };
 }

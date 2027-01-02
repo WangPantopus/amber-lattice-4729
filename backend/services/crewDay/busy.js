@@ -103,4 +103,7 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
   }
 }
 
-module.exports = { crewDayBusyIntervals, spansOf, spanOf, inside };
+/** Whether the database can say it at all: asked for a business that is none. */
+const inDatabase = () => crewDayBusyIntervals('00000000-0000-4000-8000-000000000000', Date.now(), Date.now() + 60000).then(() => true, () => false);
+
+module.exports = { inDatabase, crewDayBusyIntervals, spansOf, spanOf, inside };

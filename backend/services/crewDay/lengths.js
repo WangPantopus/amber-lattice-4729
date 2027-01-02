@@ -26,8 +26,8 @@ const on = () => require('./switches').on('mixed_lengths');
 // A day is only sold by kind once the database counts by kind: before that it would take as many homes as the shortest kind allows.
 let known = false;
 let askedAt = 0;
-async function ready() {
-  if (!on()) return false;
+const ready = async () => on() && inDatabase();
+async function inDatabase() {
   if (known || Date.now() - askedAt < 60000) return known;
   askedAt = Date.now();
   const { data, error } = await supabaseAdmin.rpc('crew_day_kind', { p_mixes: { kinds: [{ options: ['a'], minutes: 10 }, { options: ['b'], minutes: 20 }] }, p_option: 'a', p_lines: [] });
@@ -232,4 +232,4 @@ function minutesFor(raw, day, booking) {
 /** What a home pays for, without what only its crew said. */
 const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
 
-module.exports = { on, ready, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
+module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, askedFromLine, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };
