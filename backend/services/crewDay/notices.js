@@ -80,6 +80,11 @@ async function email(to, { subject, lead, facts = [], rows = [], button, link, f
 
 /** The morning of the decision: a card that still can't. To this home alone. */
 async function cardStill(day, booking) {
+  const anew = require('./taxAdded').newTotalText(booking);
+  if (anew) {
+    await household(day, booking, { type: visit('card_problem'), title: 'Your new total still needs your yes', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. ${anew.body} Please agree before then to keep your spot.`, button: 'See the new total' });
+    return;
+  }
   await household(day, booking, { type: visit('card_problem'), title: 'Your card still needs attention', body: `${day.title} is decided ${by(booking.hold_fix_by, day)}. We couldn't hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)}. Update your card before then to keep your spot. Nothing was charged.`, button: 'Update your card' });
 }
 
@@ -266,6 +271,11 @@ async function dayConfirmed(day, booking) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. We couldn't confirm your card in time, and nothing was charged. You can still join: confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''}.`, button: 'See your visit' });
     return;
   }
+  const anew = require('./taxAdded').newTotalText(booking);
+  if (anew) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. ${anew.title}. ${anew.body} Please agree ${before(booking.hold_fix_by, day)} to keep your spot.`, button: 'See the new total' });
+    return;
+  }
   // It goes ahead, but not yet for a home whose card was refused.
   if (rules.cardRefused(booking)) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day, but the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} isn't in place yet. Update or confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''} to keep your spot. Nothing was charged.`, button: 'See your visit' });
@@ -274,6 +284,11 @@ async function dayConfirmed(day, booking) {
   await household(day, booking, { type: visit('confirmed'), title: `It's happening: ${day.title}`, body: `${await crewName(day)} confirmed the day at your ${m(booking.price_cents)} price. It stays the same if anyone else cancels.`, button: 'See your visit' });
 }
 async function holdFailed(day, booking) {
+  const anew = require('./taxAdded').newTotalText(booking);
+  if (anew) {
+    await household(day, booking, { type: visit('card_problem'), title: anew.title, button: 'See the new total', body: `${anew.body} Please agree ${before(booking.hold_fix_by, day)} to keep your spot, or cancel free.` });
+    return;
+  }
   if (booking.hold_failure === again.CONFIRM) {
     await household(day, booking, { type: visit('card_problem'), title: 'Please confirm your new card', button: 'Confirm your card',
       body: `The earlier hold is gone, and nothing was charged. Confirm ${before(booking.hold_fix_by, day)} that we hold ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} to keep your spot.` });
@@ -923,6 +938,14 @@ async function team(subject, day, { type, body }) {
   await notify(ids, { type, title: subject, body, link: links.admin(day), metadata: { crew_day_id: day.id }, push: false });
   staffEmail(subject, day, body, ids);
 }
+/** Staff: the sales tax of a visit that is booked is another one by now (./money.js, newTotal). */
+async function totalChanged(day, booking) {
+  await team('A home has to agree to a new total', day, { type: visit('problem_opened'), body: `${day.title}. The sales tax of one home changed: its total was ${m(booking.line_items[0].again.was_cents)} and is now ${m(booking.price_cents)}. Its card isn't asked until it agrees, ${before(booking.hold_fix_by, day)}. Then its spot is released.` });
+}
+/** Staff: the lookup took back what it had said of a visit that is booked (./money.js, taxUnsure). */
+async function taxUnsure(day, booking, code) {
+  await team('The sales tax of a booked visit isn\'t sure any more', day, { type: visit('problem_opened'), body: `${day.title}, ${words.visitText(booking)}. The lookup answers ${code}. No card is asked for this home until that is settled, and the home wasn't told. Nothing was charged. Settle it before the visit, or write to the home.` });
+}
 /** Who is on duty on the pilot's days (./duty.js). */
 const onDate = (date) => rules.formatDay(date, { long: true });
 async function dutyWanted(day, date, until) {
@@ -992,7 +1015,7 @@ async function problemOpened(day, booking) {
   await team('Crew Day problem to answer', day, { type: visit('problem_opened'), body: `${require('./problems').KINDS[booking.problem_kind]} on ${day.title}. Payment is paused for that home. Answer by ${by(booking.problem_due_at, day)}.` });
 }
 
-module.exports = {
+module.exports = { totalChanged, taxUnsure,
   reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
   extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyShort, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,

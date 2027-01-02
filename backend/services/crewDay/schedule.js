@@ -123,13 +123,15 @@ async function runDeadlines({ now = new Date() } = {}) {
     await notices.replyLate(day, late).catch(() => {});
     return true;
   });
-  // Prices before tax whose sales tax nobody could look up (./taxAdded.js): asked again every five minutes where the lookup didn't answer, and over when their time is.
+  // Prices before tax whose sales tax nobody could look up (./taxAdded.js): asked again every five minutes where the lookup didn't answer, once a day where its date has no rate yet, and over when their time is. Whatever else is missing is asked when its home taps.
   const untaxed = (q) => q.eq('status', 'price_pending').eq('line_items->0->>price_convention', 'tax_added');
   await step('totals_again', await read(untaxed(homes()).gt('quote_expires_at', at).lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString())
-    .or('line_items->0->tax_state.is.null,line_items->0->tax_state->>code.in.(UNAVAILABLE,CHANGED)'), 'totals_again'), async (b, day) => {
-    const priced = await require('./taxAdded').price(day, b);
-    if (priced.status !== 'price_offered') return false;
-    await store.addEvent({ day, booking: priced, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: priced.quote_no, total_cents: priced.price_cents, tax_cents: priced.tax_cents, items: priced.line_items, scope: null, expires_at: priced.quote_expires_at, listed: true } });
+    .or(`line_items->0->tax_state.is.null,line_items->0->tax_state->>code.in.(UNAVAILABLE,CHANGED),and(line_items->0->tax_state->>code.eq.DATE_NOT_COVERED,line_items->0->tax_state->>at.lte.${new Date(now.getTime() - 24 * HOUR).toISOString()})`), 'totals_again'), async (b, day) => {
+    const mine = {};
+    const priced = await require('./taxAdded').price(day, b, mine);
+    // Its home tapped this very moment, and that tap told it.
+    if (!mine.offered) return false;
+    await store.addEvent({ day, booking: priced, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: priced.quote_no, total_cents: priced.price_cents, tax_cents: priced.tax_cents, items: require('./lengths').forHome(priced.line_items), scope: null, expires_at: priced.quote_expires_at, listed: true } });
     await notices.priceReady(day, priced, { own: true }).catch(() => {});
     return true;
   });
@@ -147,7 +149,7 @@ async function runDeadlines({ now = new Date() } = {}) {
       const after = await money.checkCard(b.id);
       if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
       // Not where another card is asked at this moment, or its time was set anew.
-      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at))(after, day);
+      await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null).is('hold_claimed_at', null).lte('hold_fix_by', at), require('./taxAdded').newTotalText(after) ? 'Your total had changed, and you didn\'t agree to the new one in time. Nothing was charged.' : null)(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
       return true;
     });

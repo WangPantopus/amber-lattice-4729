@@ -251,6 +251,8 @@ function lostHold(b, day, state) {
   if (b.hold_state === 'failed' && b.proposal?.letting_go) {
     return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, rules.bankUntil(b, day), WAITS);
   }
+  const anew = require('./taxAdded').newTotalText(b);
+  if (anew) return state('card_problem', 'warn', anew.title, anew.body, 'you', b.hold_fix_by, 'Agree by');
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'failed' && b.hold_failure === again.LOST) return state('card_problem', 'warn', 'Please confirm your card again', `We couldn't keep the hold of ${sum} on ${cards.label(b)}. Nothing was charged. Confirm your card to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');
   if (b.hold_state === 'placed' && again.lookedInto(b) && b.proposal.letting_go.lost) return lookingInto(b, state);
@@ -330,6 +332,8 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   if (b.status === 'price_pending') {
     const why = require('./taxAdded').stateOf(b);
     if (why?.action === 'price_again') out.push(act('price_again', 'Try again', 'primary'));
+    // Nobody asks by itself whether that is known by now.
+    if (why?.action === 'message_crew') out.push(act('price_again', 'Check again'));
     if (why?.key === 'address_corrected' && taking) out.push(act('use_address', 'Use this address', 'primary'));
     const edit = { address_corrected: ['Fix it myself'], address_unclear: ['Fix my address', 'primary'] }[why?.key] || ['Change my details'];
     out.push(...(taking ? [act('edit_details', ...edit)] : []), ...(b.reply_late_at ? [act('ask_another_day', 'Ask about another day')] : []), act('leave', 'Withdraw request', 'quiet'));
@@ -339,7 +343,7 @@ function householdActions(b, day, { near = false, taking = false, reserving = tr
   // At the truck, while its card is asked: nothing of a visit, for there is none.
   if (rules.asking(b)) return [...(b.hold_state === 'failed' ? [act('fix_card', 'Try another card', 'primary')] : []), leave];
   if (rules.ON_ROUTE.includes(b.status)) {
-    if (b.hold_state === 'failed' && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
+    if (b.hold_state === 'failed' && !again.asking(b) && !rules.waitsForBank(b)) out.push(act('fix_card', b.hold_failure === again.TOTAL ? 'See the new total' : [again.LOST, again.CONFIRM].includes(b.hold_failure) ? 'Confirm my card' : 'Update my card', 'primary'));
     if (rules.extraOpen(b)) out.push(act('approve_extra', `Approve new total of ${m(b.extra.total_cents)}`, 'primary'), act('decline_extra', 'Keep the original'), ...(b.hold_state !== 'failed' && b.status === 'booked' && !b.started_at && !b.proposal?.letting_go && !rules.betweenCards(b) && !again.asking(b) ? [act('fix_card', 'Use another card', 'quiet')] : []));
     if (near && !b.started_at && !b.missed_at && !b.gate_ready_at) out.push(act('gate_ready', 'Gate is ready', b.cant_get_in_at ? 'primary' : 'secondary'));
     if (!b.started_at && !b.missed_at && !rules.extraOpen(b)) out.push(act('access', b.access_note ? 'Edit access instructions' : 'Add access instructions', b.access_note || out.some((a) => a.style === 'primary') ? 'secondary' : 'primary'));
@@ -644,7 +648,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'problem_help': return `${them} asked Pantopus support for help.`;
     case 'problem_appealed': return `${event.actor_role === side ? 'You' : side === 'household' ? 'The crew' : 'The household'} appealed the decision.`;
     case 'problem_resolved': return `Pantopus support closed the case.${d.note ? ` ${side === 'crew' ? 'To the household: ' : ''}${d.note}` : ''}`;
-    case 'hold_failed': return you ? 'Your card needs attention.' : null;
+    case 'hold_failed': return !you ? null : d.total_cents ? `Your total changed from ${m(d.was_cents)} to ${m(d.total_cents)}.` : 'Your card needs attention.';
     default: return null;
   }
 }

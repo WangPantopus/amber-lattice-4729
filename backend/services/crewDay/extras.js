@@ -182,7 +182,7 @@ async function propose(bookingId, userId, body = {}) {
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "Extra work can be proposed until the home's work is reported done.");
   if (rules.stopped(booking)) throw new CrewDayError(409, 'STOPPED', 'Work is stopped at this home. Go on first, or agree with the household on what was done.');
   if (rules.extraOpen(booking)) throw new CrewDayError(409, 'EXTRA_OPEN', 'The household is still deciding on the last one.');
-  if (require('./taxAdded').itemOf(booking)) throw new CrewDayError(409, 'EXTRA_CLOSED', 'Extra work can\'t be added to a visit with a price before tax yet.');
+  if (require('./taxAdded').itemOf(booking) || booking.line_items?.[0]?.tax_basis?.tax) throw new CrewDayError(409, 'EXTRA_CLOSED', 'Extra work can\'t be added to this visit yet, because its sales tax was confirmed for the agreed price.');
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');

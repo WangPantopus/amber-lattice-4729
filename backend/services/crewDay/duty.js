@@ -242,7 +242,9 @@ async function callOff(dayId, date, { userId = null, note = null } = {}) {
   for (const home of theirs) {
     // Another day it may still pick stays open to it.
     const left = home.status === 'new_dates' ? home.proposal.dates.filter((d) => d.date !== date) : [];
-    if (await changes.offerHome(saved, home, left.length ? { ...home.proposal, id: crypto.randomUUID(), dates: left } : proposal)) homes += 1; // eslint-disable-line no-await-in-loop -- eight at most
+    // One whose sales tax was confirmed for its date can't pick another one yet (./workTax.js).
+    const own = require('./workTax').staysOnDate(home) ? { ...proposal, dates: [], deadline_at: DateTime.now().plus({ hours: ANSWER_HOURS }).toUTC().toISO() } : proposal;
+    if (await changes.offerHome(saved, home, left.length ? { ...home.proposal, id: crypto.randomUUID(), dates: left } : own)) homes += 1; // eslint-disable-line no-await-in-loop -- eight at most
   }
   let returns = 0;
   for (const home of back) if (await returnOff(saved, home, date)) returns += 1; // eslint-disable-line no-await-in-loop -- few

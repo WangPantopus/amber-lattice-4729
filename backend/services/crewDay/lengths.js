@@ -245,6 +245,6 @@ function minutesFor(raw, day, booking) {
   return minutes === (day.price_options || []).find((o) => o.id === booking.option_id)?.minutes ? null : minutes;
 }
 /** What a home pays for, without what only its crew said. */
-const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, ...item }) => item);
+const forHome = (items) => (items || []).map(({ minutes: _minutes, scope: _scope, tax_basis: _basis, tax_ref: _ref, again: _again, ...item }) => item);
 
 module.exports = { on, ready, inDatabase, saidFor, kindsOf, changed, kindOf, kept, here, workedOut, asTheyAre, noMoreThan, askedFromLine, beside, fitting, leftOn, takes, haveRoom, hasRoom, mustFitNow, mustStillFit, openWith, openFor, waitingText, view, minutesFor, forHome };

@@ -140,9 +140,20 @@ const LATER = { key: 'tax_try_later', title: 'We couldn\'t check your total', bo
 const STATES = { DATE_NOT_COVERED: { ...NOT_NOW, key: 'tax_date', body: 'We can\'t work out the sales tax for this day yet. Nothing was charged.' }, ADDRESS_INEXACT: CHECK, ADDRESS_CORRECTED: CHECK, UNAVAILABLE: LATER, CHANGED: LATER };
 /** Why a home has no total, in words for it: { key, title, body, action }, or null. */
 const stateFor = (code) => (code ? STATES[code] || NOT_NOW : LATER);
-/** The same with what only its own page knows (`look`), and for a total that changed at the yes. */
+/** A total that changed after its home had reserved (./money.js, newTotal): { title, body }, or null. By when is `hold_fix_by`. */
+function newTotalText(booking) {
+  const was = booking.line_items?.[0]?.again?.was_cents;
+  if (!rules.cardRefused(booking) || booking.hold_failure !== require('./again').TOTAL || was === undefined) return null;
+  const [before, now] = [was, booking.price_cents].map((cents) => rules.formatReceipt(cents));
+  const agree = ' Nothing is held or charged until you agree.';
+  if (was === booking.price_cents) return { title: 'Your sales tax changed', body: `Your total is still ${now}, but its sales tax is made up differently now.${agree}` };
+  return { title: was > booking.price_cents ? 'Your total went down' : 'Your total changed before your visit', body: `It was ${before} and is now ${now}.${agree}` };
+}
+/** The same with what only its own page knows (`look`), and for a total that changed at the yes or after it. */
 function stateOf(booking) {
   const item = itemOf(booking);
+  const anew = newTotalText(booking);
+  if (anew) return { key: 'total_changed', ...anew, action: 'fix_card', answer_by: booking.hold_fix_by };
   if (booking.status === 'price_offered' && item?.again) {
     const [was, now] = [item.again.was_cents, booking.price_cents].map((cents) => rules.formatReceipt(cents));
     return { key: 'agree_again', title: 'Your total changed', body: `${was === now ? `It is still ${now}, but its sales tax is made up differently now.` : `It was ${was} and is now ${now}.`} Nothing was charged. Please look at it and agree again.`, action: 'reserve' };
@@ -173,9 +184,9 @@ const priced = (item, said) => ({ ...item, price_cents: said.terms.total_cents, 
 const newPrice = (day, booking) => require('./workTax').forHome(day, booking, { pretaxCents: itemOf(booking).pretax_cents });
 /**
  * Looks up a waiting home's tax and offers its exact total, or writes down why there is none. Answers the visit as it is then. Somebody else who did it meanwhile is right too, and
- * what fails leaves it waiting: the clock asks again (./schedule.js).
+ * what fails leaves it waiting: the clock asks again (./schedule.js). `mine.offered` is set where this very call offered the total: whoever did tells the home.
  */
-async function price(day, booking) {
+async function price(day, booking, mine = {}) {
   const until = Date.parse(booking.quote_expires_at);
   if (!waits(booking) || !(until > Date.now())) return booking;
   const bookings = require('./bookings');
@@ -186,7 +197,9 @@ async function price(day, booking) {
     const written = said.code === 'ADDRESS_CORRECTED' && Boolean(remember(booking, said).fields);
     const fields = said.ok ? { status: 'price_offered', price_cents: said.terms.total_cents, tax_cents: said.terms.tax_cents, quote_no: said.binding.quote_no, line_items: [priced(item, said)] }
       : { line_items: [{ ...item, tax_state: { code: said.code, at: new Date().toISOString(), ...(written ? { written } : {}) } }] };
-    return await bookings.transition(booking, ['price_pending'], fields, (q) => q.eq('updated_at', booking.updated_at));
+    const now = await bookings.transition(booking, ['price_pending'], fields, (q) => q.eq('updated_at', booking.updated_at));
+    Object.assign(mine, { offered: Boolean(said.ok) });
+    return now;
   } catch (err) {
     if (err.code !== 'CHANGED') logger.warn('crewDay.home_price_later', { bookingId: booking.id, error: err.message });
     return await bookings.loadBooking(booking.id) || booking;
@@ -202,16 +215,16 @@ const mayAsk = (booking) => waits(booking) && !(Date.now() - Date.parse(itemOf(b
 async function mustStillBe(day, booking) {
   const item = itemOf(booking);
   const said = await require('./workTax').forHome(day, booking);
-  const changed = (more = {}) => new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', ...more });
-  if (!said.ok) throw said.code === 'CHANGED' ? changed() : notKnown(said.code);
+  const changed = (more) => new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', ...more });
+  if (!said.ok) throw said.code === 'CHANGED' ? new CrewDayError(409, 'CHANGED', 'This visit just changed. Nothing was charged. Refresh and try again.') : notKnown(said.code);
   if (said.terms_ref === item.tax_ref) return said;
   const { total_cents: total, tax_cents: tax } = said.terms;
   const { tax_basis: _old, ...kept } = item;
   const now = await require('./bookings').transition(booking, ['price_offered'], { price_cents: total, tax_cents: tax, quote_no: booking.quote_no + 1,
     line_items: [{ ...priced(kept, said), again: { was_cents: booking.price_cents } }] }, (q) => q.eq('updated_at', booking.updated_at)).catch((err) => { if (err.code !== 'CHANGED') throw err; return null; });
-  if (now) await require('./store').addEvent({ day, booking: now, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: now.quote_no, total_cents: now.price_cents, tax_cents: now.tax_cents, items: now.line_items, scope: null, expires_at: now.quote_expires_at, listed: true } })
+  if (now) await require('./store').addEvent({ day, booking: now, actorRole: 'system', kind: 'quote_sent', visibleTo: 'both', data: { quote_no: now.quote_no, total_cents: now.price_cents, tax_cents: now.tax_cents, items: require('./lengths').forHome(now.line_items), scope: null, expires_at: now.quote_expires_at, listed: true } })
     .catch((err) => logger.warn('crewDay.new_total_unkept', { bookingId: booking.id, error: err.message }));
   throw changed({ was_cents: booking.price_cents, total_cents: total });
 }
 
-module.exports = { look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };
+module.exports = { newTotalText, look, mayOpenCard, rateOf, lineOf, itemOf, waits, stateOf, notKnown, partsOf, price, mayAsk, mustStillBe, KIND, isAdded, has, on, totalOf, parse, mustStandAlone, estimated, shown, mustNameIt };

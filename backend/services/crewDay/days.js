@@ -480,6 +480,8 @@ const week = () => require('./pilotWeek');
 /** A day with prices before tax, with the estimates of now: a rate can have changed since its form was saved. Every other day as it is. */
 async function withEstimates(day) {
   const now = await taxAdded.estimated(day);
+  // The lookup says nothing this moment: the estimates stay on the draft, and the day stays closed.
+  if (taxAdded.has(day.price_options) && now.price_options.some((option) => option.price_cents === null)) throw require('./workTax').notKnownFor(day);
   const moved = now !== day && (now.tax_rate_bp !== day.tax_rate_bp || now.price_options.some((option, i) => option.price_cents !== day.price_options[i].price_cents));
   return moved ? update(day, { tax_rate_bp: now.tax_rate_bp, price_options: now.price_options }) : day;
 }
@@ -624,28 +626,32 @@ async function edit(dayId, userId, body = {}) {
 
 const listOf = (day) => [...(day.price_options || []), ...(day.add_ons || [])];
 /**
- * What a list of prices may not lose: { asked, given }, whether a home still asks for something that it drops, and whether one has something at a price that it drops or makes another kind of
- * (a price to be looked at, another package). A given price stands only while its option is on the list (./rules.js, priceStands): without it the home could not be charged. And its time on
+ * What a list of prices may not lose, each the first one of it or null: { asked, given, turned }. `asked`: a home still asks for something that it drops. `given`: one has something at a price that it
+ * drops or makes another kind of (a price to be looked at, another package, tax inside or before tax). `turned`: one asks for something whose price turns from tax inside to before tax, or back. A given price stands only while its option is on the list (./rules.js, priceStands): without it the home could not be charged. And its time on
  * the route goes by it (./dayTime.js, ownMinutes). What it costs others and how long it takes stay free.
  */
 function usedIn(before, after, rows) {
-  const { gone, other } = lostFrom(before, after);
-  const has = (b, ids) => [b.option_id, ...(b.add_on_ids || [])].some((id) => ids.has(id));
-  return { given: rows.some((b) => (rules.COMMITTED.includes(b.status) || rules.priceStands(b)) && has(b, other)), asked: rows.some((b) => ['waitlisted', ...rules.ASKING].includes(b.status) && has(b, gone)) };
+  const { gone, other, turned } = lostFrom(before, after);
+  const firstOf = (homes, ids) => listOf(before).find((o) => ids.has(o.id) && homes.some((b) => [b.option_id, ...(b.add_on_ids || [])].includes(o.id))) || null;
+  const asking = rows.filter((b) => ['waitlisted', ...rules.ASKING].includes(b.status));
+  return { given: firstOf(rows.filter((b) => rules.COMMITTED.includes(b.status) || rules.priceStands(b)), other), asked: firstOf(asking, gone), turned: firstOf(asking, turned) };
 }
-/** The ids that a new list drops (`gone`), and with those the ones it makes another kind of (`other`). */
+/** The ids that a new list drops (`gone`), with those the ones it makes another kind of (`other`), and those whose price turns from tax inside to before tax or back (`turned`). */
 function lostFrom(before, after) {
   const now = new Map(listOf(after).map((o) => [o.id, o]));
-  const kindOf = (o) => JSON.stringify([Boolean(o.needs_look), o.package || null]);
+  const added = (o) => taxAdded.isAdded(o);
+  const kindOf = (o) => JSON.stringify([Boolean(o.needs_look), o.package || null, added(o)]);
   const gone = listOf(before).filter((o) => !now.has(o.id));
-  return { gone: new Set(gone.map((o) => o.id)), other: new Set([...gone, ...listOf(before).filter((o) => now.has(o.id) && kindOf(o) !== kindOf(now.get(o.id)))].map((o) => o.id)) };
+  return { gone: new Set(gone.map((o) => o.id)), turned: new Set(listOf(before).filter((o) => now.has(o.id) && added(o) !== added(now.get(o.id))).map((o) => o.id)), other: new Set([...gone, ...listOf(before).filter((o) => now.has(o.id) && kindOf(o) !== kindOf(now.get(o.id)))].map((o) => o.id)) };
 }
 /** A day that waits for Pantopus has no visits yet, but homes that agreed to its offer's prices (./offers.js, homesKept). */
 const withKept = async (rows, day) => (['open', 'in_progress'].includes(day.status) ? rows : [...rows, ...await require('./offers').agreedOn(day)]);
 function mustKeepUsed(before, after, rows) {
-  const { asked, given } = usedIn(before, after, rows);
-  if (given) throw new CrewDayError(409, 'OPTION_IN_USE', 'A home has this at the price it was given. Keep it, and change its price for others if you need to.');
-  if (asked) throw new CrewDayError(409, 'OPTION_IN_USE', 'A home is asking about that option. Change its price instead of removing it.');
+  const { asked, given, turned } = usedIn(before, after, rows);
+  const inUse = (option, text) => new CrewDayError(409, 'OPTION_IN_USE', text, { field: 'price_options', option_id: option.id });
+  if (given) throw inUse(given, `A home has “${given.label}” at the price it was given. Keep it, and change its price for others if you need to.`);
+  if (asked) throw inUse(asked, `A home is asking about “${asked.label}”. Change its price instead of removing it.`);
+  if (turned) throw inUse(turned, `A home is asking about “${turned.label}”. Whether its price has the sales tax inside can change once no home is asking.`);
 }
 /**
  * The same once more when the new list stands: a home can have got its price since it was asked. Whoever says yes looks at the list after its claim (./bookings.js, place), and here the
