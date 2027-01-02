@@ -199,7 +199,8 @@ async function tellRefused(now = Date.now()) {
   const each = async (rows, tell) => {
     for (const row of new Map(rows.map(one => [one.payment.id, one])).values()) {
       const { payment } = row;
-      const { data: gig, error } = await db.from('Gig').select('id, title, scheduled_start').eq('id', payment.gig_id).eq('payment_id', payment.id).eq('status', 'assigned').maybeSingle();
+      const { data: gig, error } = await db.from('Gig').select('id, title, scheduled_start').eq('id', payment.gig_id).eq('payment_id', payment.id).eq('status', 'assigned')
+        .eq('payment_status', 'authorization_failed').maybeSingle(); // (read again: somebody may hold it at this moment)
       if (error) throw new Error(`The task of a hold that failed could not be read: ${error.message}`);
       if (gig) await tell({ payment, gig, attemptId: row.id });
     }
@@ -366,4 +367,4 @@ async function turnedUp(intent) {
   }
 }
 
-module.exports = { turnedUp, tellRefused, tellDeclined, declinedKey, recover, discover, proof, response };
+module.exports = { turnedUp, tellRefused, tellDeclined, tellHelperNotHeld, declinedKey, recover, discover, proof, response };

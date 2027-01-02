@@ -27,7 +27,7 @@ const gigEligibility = require('../services/gigEligibility');
 const { REFUSED } = require('../services/payoutSetup');
 const gigPriceRules = require('../services/gigPriceRules');
 const taskFee = require('../services/taskFee');
-const { recover, declinedKey } = require('../services/legacyGigAuthorization');
+const { recover, declinedKey, tellHelperNotHeld } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -215,6 +215,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           ...(declined ? { idempotencyKey: declinedKey(declined) } : {}),
         }, { ringsAll: true });
       }
+      // They are about to set off. (After a card that was refused, recover() has told them.)
+      if (declined) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });
     }
