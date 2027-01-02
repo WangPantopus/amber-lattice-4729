@@ -88,6 +88,8 @@ import app.pantopus.android.data.api.models.scheduling.PublicWaitlistJoinRespons
 import app.pantopus.android.data.api.models.scheduling.QuestionsRequest
 import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
+import app.pantopus.android.data.api.models.scheduling.RebookAccountRequest
+import app.pantopus.android.data.api.models.scheduling.RebookAccountResponse
 import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
 import app.pantopus.android.data.api.models.scheduling.ResourceResponse
 import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
@@ -390,6 +392,12 @@ open class SchedulingRepository
             body: CreateBookingRequest,
         ): NetworkResult<CreateBookingResponse> =
             safeApiCall { api.createBooking(owner.basePath, body.copy(ownerType = owner.ownerType, ownerId = owner.ownerId)) }
+
+        open suspend fun rebookAccount(
+            owner: SchedulingOwner,
+            body: RebookAccountRequest,
+        ): NetworkResult<RebookAccountResponse> =
+            safeApiCall { api.rebookAccount(owner.basePath, body.copy(ownerType = owner.ownerType, ownerId = owner.ownerId)) }
 
         open suspend fun collectBalance(
             owner: SchedulingOwner,

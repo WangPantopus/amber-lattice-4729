@@ -24,6 +24,9 @@ object SchedulingRoutes {
     const val ARG_ONEOFF_TOKEN = "token"
     const val ARG_MANAGE_TOKEN = "manageToken"
     const val ARG_BOOKING_ID = "bookingId"
+
+    /** The booking whose customer is booked in again. */
+    const val ARG_FROM_BOOKING = "from"
     const val ARG_POLL_ID = "pollId"
     const val ARG_RESOURCE_ID = "resourceId"
     const val ARG_VISIT_ID = "visitId"
@@ -262,7 +265,7 @@ object SchedulingRoutes {
     // ── A9 Bookings extras ────────────────────────────────────────────────────
     const val BOOKING_SEARCH = "scheduling/bookings/search"
     const val GROUP_ROSTER = "scheduling/bookings/{$ARG_BOOKING_ID}/roster"
-    const val MANUAL_BOOKING = "scheduling/bookings/manual?$OWNER_ARGS"
+    const val MANUAL_BOOKING = "scheduling/bookings/manual?$OWNER_ARGS&$ARG_FROM_BOOKING={$ARG_FROM_BOOKING}"
     const val WAITLIST = "scheduling/waitlist?$OWNER_ARGS&$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}"
     const val POST_MEETING_FOLLOWUP = "scheduling/bookings/{$ARG_BOOKING_ID}/followup"
 
@@ -289,6 +292,12 @@ object SchedulingRoutes {
         ownerKind: String?,
         ownerId: String?,
     ) = "scheduling/bookings/manual" + ownerQuery(ownerKind, ownerId)
+
+    /** Books a business's customer in again, the form filled in from this booking. */
+    fun bookAgain(
+        businessId: String,
+        bookingId: String,
+    ) = manualBooking(OWNER_KIND_BUSINESS, businessId) + "&$ARG_FROM_BOOKING=$bookingId"
 
     fun postMeetingFollowup(bookingId: String) = "scheduling/bookings/$bookingId/followup"
 
