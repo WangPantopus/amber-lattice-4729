@@ -15,7 +15,7 @@ const logger = require('../../../../utils/logger');
 const stripeService = require('../../../../stripe/stripeService');
 const pauses = require('../../../ai/pauses');
 const standing = require('../../../ai/rules');
-const { DealError } = require('../../switches');
+const { DEAL_LEARNING, DealError, onNow } = require('../../switches');
 const dealStore = require('../../store');
 const words = require('../../words');
 const handoff = require('../handoff');
@@ -26,6 +26,7 @@ const packet = require('./packet');
 const engine = require('./engine');
 const store = require('./store');
 const talks = require('./talks');
+const { NEGOTIATION } = require('../../talk/talks');
 const view = require('./view');
 const tell = require('./tell');
 
@@ -179,10 +180,11 @@ async function act(rule, ctx, decision, { now, opening = null }) {
     throw err;
   }
 }
-/** The owner still wants this, right now. The database asks again when it writes. */
-async function stillOn(rule) {
+/** The owner still wants this, right now, which the database asks again when it writes; and the switches are still on, which only this asks. */
+async function stillOn(rule, owner) {
   const row = await dealStore.find(rule.user_id, rule.id);
-  return Boolean(row && row.enabled && row.revision === rule.revision && negotiates(row) && !dealStore.isOver(row) && !(await pauses.isPaused(rule.user_id)));
+  return Boolean(row && row.enabled && row.revision === rule.revision && negotiates(row) && !dealStore.isOver(row) && !(await pauses.isPaused(rule.user_id))
+    && (await onNow(owner, [NEGOTIATION, ...(rule.config.repeat_id ? [DEAL_LEARNING] : [])], { item: true })));
 }
 /** The last check before anything goes out: an offer the owner's own limit doesn't allow is never sent. */
 async function allowed(rule, terms) {
@@ -217,7 +219,7 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   if (await stopIfChanged(rule, ctx.listing)) return null;
   let decision = spent ? { do: 'owner', why: 'busy' } : await decide(rule, ctx, now);
   if (decision.do === 'offer' && !(await allowed(rule, decision.terms))) decision = { do: 'owner', why: 'no_basis' };
-  if (!(await stillOn(rule))) return null;
+  if (!(await stillOn(rule, owner))) return null;
   const offer = view.lastOffer(ctx.steps).terms;
   const name = await tell.firstOf(ctx.counterparty);
   let made = ctx;
@@ -282,7 +284,7 @@ async function beginBuyer(rule, owner, now, room) {
     if (!full) continue;
     const { decision } = full;
     if (decision.do !== 'offer' || !(await allowed(rule, decision.terms))) continue;
-    if ((await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id)) || !(await stillOn(rule))) continue;
+    if ((await store.ofPair(listing.id, rule.user_id)) || (await everOffered(listing.id, rule.user_id)) || !(await talks.reachable(listing, rule.user_id)) || !(await stillOn(rule, owner))) continue;
     const ctx = { listing, role: 'buyer', sender: rule.user_id, user: owner, counterparty: listing.user_id, thread: null, steps: [] };
     const done = await act(rule, ctx, decision, { now });
     if (!done.ctx || done.ctx.reused) continue;
@@ -320,7 +322,7 @@ async function beginSeller(rule, owner, now, room) {
     const steps = [{ side: 'buyer', intent: 'proposal', terms }];
     const decision = engine.forSeller({ steps, strategy: sellerStrategy(rule.config), allows: sellerAllows(rule.config, rate), room: roomIn(listing, { by: rule.config.by, now }), beaten: await beatenAt(listing, rule.config, offer.buyer_id, rate) });
     // An offer that is good as it is waits for the seller's own yes: there is nothing to discuss.
-    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms)) || !(await stillOn(rule))) continue;
+    if (decision.do !== 'offer' || !(await allowed(rule, decision.terms)) || !(await stillOn(rule, owner))) continue;
     const done = await act(rule, { listing, role: 'seller', sender: rule.user_id, user: owner, counterparty: offer.buyer_id, thread: null, steps }, decision, { now, opening });
     if (!done.ctx || done.ctx.reused) continue;
     const name = await tell.firstOf(offer.buyer_id);

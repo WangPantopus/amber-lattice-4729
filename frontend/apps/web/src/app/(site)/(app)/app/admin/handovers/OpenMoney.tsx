@@ -97,7 +97,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
           <div>
             <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">{settles ? 'How was it settled?' : 'How did it end?'}</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" data-testid="admin-money-note" />
-            <p className="mt-1 text-xs text-app-text-secondary">{settles ? 'Only admins read this. Our refund isn’t sent any more, and the return is over for the customer and the shop. This can’t be undone.' : 'Only admins read this. No money moves and nobody is told.'}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{settles ? 'Only admins read this. Our refund isn’t sent any more, and the return is over for the customer and the shop. This can’t be undone.' : row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={busy || note.trim().length < 5} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : settles ? 'It’s settled' : 'It’s resolved'}</button>

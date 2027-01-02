@@ -581,7 +581,7 @@ async function processPendingTransfers() {
         // Safety: double-check state hasn't changed (race condition guard)
         const { data: fresh } = await supabaseAdmin
           .from('Payment')
-          .select('payment_status, dispute_id, dispute_status')
+          .select('payment_status, dispute_id, dispute_status, updated_at')
           .eq('id', payment.id)
           .single();
 
@@ -705,7 +705,8 @@ async function processPendingTransfers() {
           }
           // ─── Transition to transfer_scheduled (concurrency guard) ───
           try {
-            await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED);
+            // A request's: a refund asked for and refused since it was read above leaves it as it was, and it may not go out.
+            await transitionPaymentStatus(payment.id, PAYMENT_STATES.TRANSFER_SCHEDULED, {}, null, dispatchPayment ? { unchangedSince: fresh.updated_at } : {});
           } catch (transErr) {
             // If transition fails, another process probably got here first
             logger.warn('processPendingTransfers: transition to transfer_scheduled failed (likely race)', {
