@@ -49,7 +49,7 @@ async function movedIn(businessId, range) {
 const orderTerms = (terms) => (terms ? { jurisdiction_code: terms.jurisdiction_code, jurisdiction_name: null, tax_rate_bp: null, treatment: terms.zero_tax_confirmed ? 'none_confirmed' : 'taxable', tax_collected_by: terms.tax_collected_by } : null);
 
 /** Pure: the report from the rows read. `positions`: chargePosition.ofPayments. `placeOf`: the accepted terms of a payment, or null. `seesPlace`: whether the reader may read where that one sale was. */
-function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale', beside = {}, seesPlace = () => false }) {
+function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale', beside = {}, corrected = 0, seesPlace = () => false }) {
   const groups = new Map();
   const totals = zero();
   const lines = [];
@@ -107,19 +107,20 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
   return {
     v: 1, month: range.month, time_zone: range.time_zone, totals: left(totals),
     by_place: [...groups.values()].map(left).sort((a, b) => Number(!a.place_code) - Number(!b.place_code) || String(a.place_code).localeCompare(String(b.place_code)) || b.gross_cents - a.gross_cents),
-    // What the sales and refunds of this month brought or took back of it, beside the gross and never off it.
-    fees, beside, lines: lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), unclear,
+    // What the sales and refunds of this month brought or took back of it, beside the gross and never off it. At the fee each was sold at: what Pantopus corrected
+    // in this month, of a sale of any month, is `corrected_cents`, the statement's sum.
+    fees: { ...fees, ...(corrected ? { corrected_cents: corrected } : {}) }, beside, lines: lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)), unclear,
   };
 }
 
 /** The month of a business, or null for a month that isn't YYYY-MM. Throws when any of it can't be read. `homes`, `orders`: whether the reader may open those. */
 async function grossSales(businessId, month, { homes = false, orders = false } = {}) {
-  const { monthRange, featureOf, FEATURE_LABELS, recordedSales } = require('../businessStatement');
+  const { monthRange, featureOf, FEATURE_LABELS, recordedSales, corrections } = require('../businessStatement');
   const range = monthRange(month, await require('../businessInsights').timezoneOf(businessId));
   if (!range) return null;
   const ids = await movedIn(businessId, range);
-  const [rows, positions, giftCardOrders, recorded] = await Promise.all([shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some), 50), chargePosition.ofPayments(ids),
-    require('../businessCommerce/orderTender').statementPart(businessId, range), recordedSales(businessId, range)]);
+  const [rows, positions, giftCardOrders, recorded, fixed] = await Promise.all([shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some), 50), chargePosition.ofPayments(ids),
+    require('../businessCommerce/orderTender').statementPart(businessId, range), recordedSales(businessId, range), corrections(businessId, range)]);
   const visits = rows.filter((one) => one.metadata?.crew_day_booking_id && one.sold_type === 'invoice');
   const sales = rows.filter((one) => one.sold_type === 'catalog_order' && one.sold_id);
   const [bills, placed] = await Promise.all([shared.readByIds(visits.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_visit_terms').in('id', some)),
@@ -129,7 +130,7 @@ async function grossSales(businessId, month, { homes = false, orders = false } =
   // Sales that are no payment of this month, as on the statement, and gift cards sold, which are one and will be a sale again.
   const beside = { ...(giftCards.length ? { gift_cards_sold_cents: giftCards.reduce((sum, one) => sum + one.amount_total, 0) } : {}), ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
     ...(recorded.length ? { recorded_by_you: { sales: recorded.length, paid_cents: recorded.reduce((sum, one) => sum + one.total_cents, 0), tax_cents: recorded.reduce((sum, one) => sum + (one.tax_cents || 0), 0) } } : {}) };
-  return reportOf({ beside, payments: rows.filter((one) => one.captured_at), positions, range, placeOf: (one) => termsOf.get(one.sold_id) || null, seesPlace: (one) => (one.sold_type === 'catalog_order' ? orders : homes),
+  return reportOf({ beside, corrected: fixed.reduce((sum, one) => sum + require('./feeCorrection').correctedCents(one), 0), payments: rows.filter((one) => one.captured_at), positions, range, placeOf: (one) => termsOf.get(one.sold_id) || null, seesPlace: (one) => (one.sold_type === 'catalog_order' ? orders : homes),
     whatOf: (one) => (one.metadata?.way_in === 'crew_day' ? 'Crew Day visit' : FEATURE_LABELS[featureOf(one)] || 'Other sale') });
 }
 
@@ -148,7 +149,8 @@ function grossSalesCsv(report) {
     ['Place code', 'Place', 'Rate %', 'Tax', 'Tax collected by', 'Sales', 'Gross with tax', 'Work and goods', 'Delivery', 'Tips', 'Sales tax Pantopus holds', 'Sales tax you collected', 'Refunds', 'Refunded', 'Taken by a bank (times)',
       'Taken by a bank', 'Gone back of work and goods', 'Gone back of delivery', 'Gone back of tips', 'Gone back of sales tax', 'Work and goods left', 'Sales tax left at Pantopus', 'Sales tax left with you'],
     ...report.by_place.map((one) => [...place(one), ...sums(one)]), ['All', '', '', '', '', ...sums(t)], [],
-    ['Pantopus fee of these sales, after refunds', money(report.fees.commission_cents)], ['Card fee you paid of them', money(report.fees.card_cents)], [],
+    ['Pantopus fee of these sales, after refunds', money(report.fees.commission_cents)], ['Card fee you paid of them', money(report.fees.card_cents)],
+    ...(report.fees.corrected_cents ? [['Fees corrected this month, given back to you', money(report.fees.corrected_cents)]] : []), [],
     ...(b.gift_cards_sold_cents ? [['Gift cards sold (in the sums above)', money(b.gift_cards_sold_cents)]] : []),
     ...(b.gift_card_orders ? [['Orders paid with gift cards, less what has gone back by today (not in the sums above)', money(b.gift_card_orders.paid_cents)], ['Sales tax in those orders', money(b.gift_card_orders.tax_cents)]] : []),
     ...(b.recorded_by_you ? [['Paid to you directly and recorded by you (not in the sums above)', money(b.recorded_by_you.paid_cents)], ['Sales tax in it', money(b.recorded_by_you.tax_cents)]] : []), ...(Object.keys(b).length ? [[]] : []),
