@@ -360,8 +360,17 @@ private fun OtherWork(
     when {
         form.serviceDate.isEmpty() -> CrewDayQuiet("Pick the date to see your other jobs.")
         jobs == null -> Unit
+        jobs.isEmpty() && ui.calendarTimes.isNotEmpty() -> Unit
         jobs.isEmpty() -> CrewDayQuiet("Nothing is on your Pantopus calendar that day. Add the hours you're busy.")
         else -> CrewDayQuiet("On your calendar: ${jobs.map { "${it.what}, ${it.timeText}" }.distinct().joinToString("; ")}.")
+    }
+    if (ui.calendarTimes.isNotEmpty()) {
+        val each = ui.calendarTimes.map { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }
+        CrewDayIconLine(
+            PantopusIcon.Calendar,
+            "${each.distinct().joinToString("; ")}. That time is left out already, so you don't have to add it.",
+            Modifier.testTag("crewDay.form.calendarTimes"),
+        )
     }
     if (others.isNotEmpty()) {
         val each = others.joinToString("; ") { job -> "${job.what}, ${job.timeText}" + job.teamName?.let { " ($it)" }.orEmpty() }

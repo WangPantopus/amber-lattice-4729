@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +28,7 @@ import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
 /** "On our way" outside the hours a home agreed to, too early or too late: it was asked whether that is fine, or it can't be. */
 internal const val HOME_ASKED = "HOME_ASKED"
@@ -34,6 +36,7 @@ private const val OUTSIDE_WINDOW = "OUTSIDE_WINDOW"
 internal const val NEW_TIME = "new_time"
 private const val RELEASE = "release"
 private const val CANNOT = "cannot"
+private const val SAME_PRESS_CHECK_MS = 15_000L
 
 /** The group of a home that has dates to pick from. */
 private const val PICKING = "waiting"
@@ -79,7 +82,10 @@ internal fun LateSheet(
     }
 }
 
-/** Nobody knows whether every home was told, and nobody else finishes it: that stays on the page, with the same press. */
+/**
+ * Nobody knows whether every home was told, and nobody else finishes it: that stays on the page. The same press goes with it only for a
+ * while, and only where the server does one press once; else the homes would be moved twice, or a new delay would reach nobody.
+ */
 @Composable
 private fun LateUnheard(
     day: CrewDayDetailDto,
@@ -88,20 +94,32 @@ private fun LateUnheard(
     val unheard by viewModel.lateUnheard.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val late = unheard?.takeIf { said -> day.routes.any { it.date == said.date && it.done < it.total } } ?: return
+    val same by produceState(late.isSamePress(), late) {
+        // Another late one than the last: it starts anew.
+        value = late.isSamePress()
+        while (value) {
+            delay(SAME_PRESS_CHECK_MS)
+            value = late.isSamePress()
+        }
+    }
+    val again = same && day.onceNumbers
+    val look = if (again) "" else " Look at the homes' times before you say it again."
     CrewDayStateCard(
         "warn",
         "No answer yet",
-        "You said that you're ${late.minutes} minutes late, and we didn't hear back. Some homes may not know yet.",
+        "You said that you're ${late.minutes} minutes late, and we didn't hear back. Some homes may not know yet.$look",
         Modifier.testTag("crewDay.late.unheard"),
     ) {
-        CrewDayButton(
-            "Say ${late.minutes} minutes again",
-            { viewModel.runningLate(late.minutes, late.date) },
-            Modifier.testTag("crewDay.late.again"),
-            CrewDayButtonStyle.Secondary,
-            busy = busy == "${CrewDayBoardViewModel.LATE}${late.minutes}",
-            enabled = busy == null,
-        )
+        if (again) {
+            CrewDayButton(
+                "Say ${late.minutes} minutes again",
+                viewModel::lateAgain,
+                Modifier.testTag("crewDay.late.again"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == "${CrewDayBoardViewModel.LATE}${late.minutes}",
+                enabled = busy == null,
+            )
+        }
     }
 }
 

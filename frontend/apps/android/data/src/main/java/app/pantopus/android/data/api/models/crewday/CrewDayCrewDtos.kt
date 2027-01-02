@@ -255,6 +255,11 @@ data class CrewDayJobDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayJobsResponse(
     val jobs: List<CrewDayJobDto> = emptyList(),
+    /**
+     * When somebody is busy in a calendar outside Pantopus. Only shown and counted, never kept as the day's own other work: there it would
+     * outlast the calendar. Null while those calendars are off, and from an older server.
+     */
+    @Json(name = "calendar_times") val calendarTimes: List<CrewDayJobDto>? = null,
     /** Null for a crew outside the pilot, and from an older server. */
     @Json(name = "pilot_day") val pilotDay: CrewDayPilotDayDto? = null,
     /** Whether the asked hours are in daylight, and whether the saved day's people are free then; null: nothing to say. */
@@ -729,6 +734,8 @@ data class CrewDayDetailDto(
     @Json(name = "editable_fields") val editableFields: List<String> = emptyList(),
     /** The form as it was read, for whoever may edit: it goes back with a change. Null from an older server. */
     @Json(name = "form_version") val formVersion: String? = null,
+    /** The server does a "Running late" and a message to every home once for each press: only then may the same one be sent again. */
+    @Json(name = "once_numbers") val onceNumbers: Boolean = false,
     @Json(name = "assigned_user_ids") val assignedUserIds: List<String>? = null,
     val money: CrewDayMoneyDto? = null,
     val groups: List<CrewDayGroupDto> = emptyList(),

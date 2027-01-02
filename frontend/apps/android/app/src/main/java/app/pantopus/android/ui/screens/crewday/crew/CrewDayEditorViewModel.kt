@@ -155,6 +155,8 @@ data class CrewDayEditorUi(
     val otherWork: Boolean,
     /** The crew's own work on the date; null until read. */
     val jobs: List<CrewDayJobDto>? = null,
+    /** Busy times of calendars outside Pantopus, for this team: they take time too, and are never saved with the day. */
+    val calendarTimes: List<CrewDayJobDto> = emptyList(),
     /** What the server says about the date, and about the rain date, that were picked; null until it was asked. */
     val pilotDay: CrewDayPickedDay? = null,
     val rainDay: CrewDayPickedDay? = null,
@@ -231,13 +233,8 @@ data class CrewDayEditorUi(
             val minutes = form.minutesPerHome?.takeIf { packs == null && (otherWork || asksMinutes) && it > 0 } ?: return null
             val from = form.windowStart.minutes() ?: return null
             val to = form.windowEnd.minutes() ?: return null
-            val taken =
-                form.busy.sumOf { job ->
-                    val start = job.start.minutes() ?: return@sumOf 0
-                    val end = job.end.minutes() ?: return@sumOf 0
-                    (minOf(to, end) - maxOf(from, start)).coerceAtLeast(0)
-                }
-            return ((to - from - taken) / minutes).coerceAtLeast(0)
+            val calendars = calendarTimes.map { CrewDayBusyDto(it.start, it.end) }
+            return freeStretches(from, to, form.busy + calendars).sumOf { it / minutes }
         }
 }
 
@@ -285,6 +282,26 @@ private fun CrewDayEditorUi.typed(
             replacingTeam = typed.optBoolean("replacing_team"),
         )
     }.getOrNull()
+
+/** The free stretches of the window, in minutes, as the server counts them: two short gaps never make one visit, and hours that meet count once. */
+private fun freeStretches(
+    from: Int,
+    to: Int,
+    busy: List<CrewDayBusyDto>,
+): List<Int> {
+    val spans =
+        busy.mapNotNull { job ->
+            val start = job.start.minutes() ?: return@mapNotNull null
+            job.end.minutes()?.let { start to it }
+        }
+    var at = from
+    val out = mutableListOf<Int>()
+    (spans.sortedBy { it.first } + (to to to)).forEach { (start, end) ->
+        out += minOf(to, start) - at
+        at = maxOf(at, end)
+    }
+    return out.filter { it > 0 }
+}
 
 private fun String.minutes(): Int? =
     runCatching { ChronoUnit.MINUTES.between(LocalTime.MIDNIGHT, LocalTime.parse(this)).toInt() }.getOrNull()
@@ -886,16 +903,21 @@ class CrewDayEditorViewModel
         private fun readJobs() {
             reading?.cancel()
             val now = _state.value.loaded ?: return
-            if (!now.otherWork || now.form.serviceDate.isEmpty() || now.editable != null) return ui { it.copy(jobs = null) }
+            if (!now.otherWork || now.form.serviceDate.isEmpty() || now.editable != null) {
+                return ui { it.copy(jobs = null, calendarTimes = emptyList()) }
+            }
             reading =
                 viewModelScope.launch {
                     val read = repository.jobs(businessId, now.form.serviceDate, now.teamQuery)
-                    val jobs = (read as? NetworkResult.Success)?.data.orEmpty()
+                    val answer = (read as? NetworkResult.Success)?.data
+                    val jobs = answer?.jobs.orEmpty()
+                    val outside = answer?.calendarTimes.orEmpty().filterNot { job -> job.otherTeam }
                     ui {
                         val form = it.form
                         val own = jobs.filterNot { job -> job.otherTeam }
                         val hours = form.busy.ifEmpty { own.map { job -> CrewDayBusyDto(job.start, job.end) } }
-                        it.copy(jobs = jobs, form = form.copy(busy = hours, minutesPerHome = form.minutesPerHome ?: USUAL_MINUTES))
+                        val filled = form.copy(busy = hours, minutesPerHome = form.minutesPerHome ?: USUAL_MINUTES)
+                        it.copy(jobs = jobs, calendarTimes = outside, form = filled)
                     }
                 }
         }

@@ -6,7 +6,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCanDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
-import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayLateHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPastCustomersDto
 import app.pantopus.android.data.api.models.crewday.CrewDayReachDto
@@ -14,6 +13,7 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
+import app.pantopus.android.data.crewday.CrewDayLateUnheard
 import app.pantopus.android.data.crewday.CrewDayReadTicket
 import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.CrewDayStep
@@ -21,6 +21,7 @@ import app.pantopus.android.data.crewday.CrewTeamsRepository
 import app.pantopus.android.data.crewday.NOT_ON_ROUTE_TEAM
 import app.pantopus.android.data.crewday.crewDayCode
 import app.pantopus.android.data.crewday.crewDayMessage
+import app.pantopus.android.data.crewday.isSilent
 import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
@@ -342,7 +343,25 @@ class CrewDayBoardViewModel
                 calendarReview.submit { repository.move(dayId, dates.copy(calendarChecked = it)) }
             }
 
-        fun messageAll(text: String) = act(MESSAGE, { "Sent to ${homes(it.sent)}." }) { repository.messageAll(dayId, text.trim()) }
+        /** What the refusal about to be said says instead, where a step that writes to every home got no answer. */
+        private var unheardWords: String? = null
+
+        override suspend fun refused(error: NetworkError) {
+            val words = unheardWords
+            unheardWords = null
+            super.refused(error)
+            words?.let(::say)
+        }
+
+        fun messageAll(text: String) =
+            act(MESSAGE, { "Sent to ${homes(it.sent)}." }, MESSAGE_ONCE to MESSAGE_UNSURE) { repository.messageAll(dayId, text.trim()) }
+
+        /** The press that got no answer, once more. Too late for that, it would be a new delay, and nobody is moved by it. */
+        fun lateAgain() {
+            val late = _lateUnheard.value ?: return
+            val same = late.isSamePress() && state.value.loaded?.onceNumbers == true
+            if (same) runningLate(late.minutes, late.date) else say(LATE_UNSURE)
+        }
 
         fun runningLate(
             minutes: Int,
@@ -352,12 +371,14 @@ class CrewDayBoardViewModel
             _outOfReach.value = missed.takeIf { it.isNotEmpty() }?.let { CrewDayOutOfReach(late.text, it) }
             // With homes out of reach the page says it, and there it stays.
             if (missed.isEmpty()) late.text ?: "${homes(late.moved)} told." else null
-        }) { repository.runningLate(dayId, minutes, date).also { _lateUnheard.value = repository.lateUnheard(dayId) } }
+        }, LATE_ONCE to LATE_UNSURE) {
+            repository.runningLate(dayId, minutes, date).also { _lateUnheard.value = repository.lateUnheard(dayId) }
+        }
 
         private val _lateUnheard = MutableStateFlow(repository.lateUnheard(dayId))
 
-        /** A "Running late" that got no answer: the same press can go out again. */
-        val lateUnheard: StateFlow<CrewDayLateBody?> = _lateUnheard.asStateFlow()
+        /** A "Running late" that got no answer: for a while the same press can go out again, where the server knows it. */
+        val lateUnheard: StateFlow<CrewDayLateUnheard?> = _lateUnheard.asStateFlow()
 
         private val _outOfReach = MutableStateFlow<CrewDayOutOfReach?>(null)
 
@@ -493,6 +514,8 @@ class CrewDayBoardViewModel
         private fun act(
             key: String,
             notice: (CrewDayReachDto) -> String?,
+            /** Said without an answer, for a step every home hears of: where the server does one press once, and where it doesn't. */
+            unheard: Pair<String, String>? = null,
             call: suspend () -> NetworkResult<CrewDayStep>,
         ) = stepSaying(key, { notice(reach) }) {
             val asked = reports.beforeReading()
@@ -503,7 +526,13 @@ class CrewDayBoardViewModel
                     if (!accessLost) reach = result.data.reach.let { if (moneyAlone) it.copy(homes = emptyList()) else it }
                     day.asOf(asked)
                 }
-                is NetworkResult.Failure -> result.also { refusedStep(it.error, asked) }
+                is NetworkResult.Failure -> {
+                    refusedStep(result.error, asked)
+                    val silent = result.error.isSilent && result.error.code != TOO_MANY
+                    val once = state.value.loaded?.onceNumbers == true
+                    unheardWords = unheard?.takeIf { silent }?.let { (sure, unsure) -> if (once) sure else unsure }
+                    result
+                }
             }
         }
 
@@ -525,6 +554,15 @@ class CrewDayBoardViewModel
             const val ORDER = "order"
             const val TEAM = "team"
             const val ARRIVING = "on_the_way"
+
+            /** Refused before it came to any home. */
+            private const val TOO_MANY = 429
+            private const val LATE_ONCE = "We didn't hear back. You can say the same again now: no home is moved twice."
+            private const val LATE_UNSURE =
+                "We didn't hear back, so some homes may know already. Look at the homes' times before you say it again."
+            private const val MESSAGE_ONCE = "We didn't hear back. You can send the same words again now: no home gets them twice."
+            private const val MESSAGE_UNSURE =
+                "We didn't hear back, so some homes may have your message already. Look at their messages before you send it again."
             const val START = "start"
         }
     }

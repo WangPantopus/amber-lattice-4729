@@ -154,6 +154,7 @@ internal class CrewDayFormRead(
             proposed.copy(
                 packNames = mine.packNames,
                 jobs = mine.jobs,
+                calendarTimes = mine.calendarTimes,
                 pilotDay = mine.pilotDay,
                 rainDay = mine.rainDay,
                 look = mine.look,
