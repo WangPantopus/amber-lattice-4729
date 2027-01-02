@@ -24,7 +24,7 @@ import java.net.SocketTimeoutException
  * have arrived, and for anything but GET and HEAD it becomes a
  * [WriteMayHaveArrivedException], which OkHttp doesn't recover from and the app
  * shows with words of its own ([NetworkError.Transport]). OkHttp also re-sends after the answers 408 and 503 when they name
-no wait; [withAWait] ends that for a write. Turning `retryOnConnectionFailure` off
+ * no wait; [withAWait] ends that for a write. Turning `retryOnConnectionFailure` off
  * would also end the safe retries: a connection that never stood, the server's
  * other addresses, the HTTP/2 refusals in [provenUnprocessed], and a kept
  * connection the server has closed since ([closedByServer]).

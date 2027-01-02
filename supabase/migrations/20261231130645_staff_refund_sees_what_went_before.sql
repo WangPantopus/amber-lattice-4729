@@ -17,6 +17,8 @@ CREATE OR REPLACE FUNCTION public.reserve_business_payment_refund(p_payment_id u
 AS $function$
 DECLARE p public."Payment";
 BEGIN
+ -- The task first, as everything that stops a task or records its refund does.
+ PERFORM 1 FROM public."Gig" WHERE id = (SELECT gig_id FROM public."Payment" WHERE id = p_payment_id) FOR UPDATE;
  SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
  IF NOT EXISTS (SELECT FROM public."PaymentRefundRequest" WHERE request_key = p_request_key) THEN

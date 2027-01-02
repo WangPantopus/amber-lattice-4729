@@ -636,7 +636,7 @@ function staffId(base, requests) {
 const staffPartId = (paymentId, before, requests) => staffId(n => legacyRequestId(paymentId, before, `staff-part:${n}`, null, 'admin'), requests);
 const staffRestId = (paymentId, first, requests) => staffId(n => (n ? legacyRequestId(paymentId, null, `staff-rest:${first}:${n}`, null, 'admin') : first), requests);
 // How long the same part, from somebody who doesn't say what went before, can be the first press arriving again.
-const SAME_PRESS_MS = 5 * 60 * 1000;
+const SAME_PRESS_MS = 60 * 1000;
 const ALREADY_BACK = new Set(['REFUNDED_SINCE', 'REQUEST_CONFLICT', 'REFUND_ACTIVE']);
 async function alreadyBack(paymentId, amount) {
   const { money } = require('./businessMoney/shared');

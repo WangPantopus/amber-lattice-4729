@@ -7112,10 +7112,9 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
       id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
       asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
     `;
-    // Sent twice, it is one question. Once it was answered, asking the same again is new.
+    // Sent twice, it is one question, also when it was answered in between.
     const { data: q, error: insertErr, repeated = false } = await addOnce(['gig-question', gigId, userId, question, normalizedAttachments], {
       read: (ids) => supabaseAdmin.from('GigQuestion').select(asked).in('id', ids),
-      same: (row) => row.status === 'open',
       add: async (id) => {
         // Friendly preflight; the database also serializes admission with task changes.
         // Rate limit: max 5 questions per user per gig
