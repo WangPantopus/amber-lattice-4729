@@ -417,6 +417,9 @@ async function removeMember({ businessUserId, userId, reason }) {
     if (bindErr) return failed(bindErr);
   }
 
+  // ── 5. What they connected for it: calendars, their keys and busy times. It never fails the removal. ──
+  await require('./crewDay/calendars').left(businessUserId, { userId });
+
   return { removed: true, error: null };
 }
 

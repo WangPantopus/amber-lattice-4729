@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,
@@ -540,6 +541,7 @@ export type {
   Invitee,
   BookingAnswer,
   Booking,
+  AskedNewTime,
   BookingAttendee,
   BookingDetail,
   BookingMoney,
@@ -559,6 +561,8 @@ export type {
   PublicBookingPage,
   PublicPackage,
   PublicSlotsResponse,
+  ServiceWay,
+  OtherServiceWays,
   PublicOneOff,
   PublicBookingHost,
   PublicBookingInput,
@@ -619,6 +623,8 @@ export type {
   BusinessResourceInput,
   ServiceNeeds,
   VisitInTheWay,
+  WalkInLine,
+  WalkInPerson,
 } from './scheduling';
 
 export type {
@@ -1387,6 +1393,8 @@ export interface Payment {
   release_note?: string | null;
   /** Until when the money of a task under way is held, or that it ended, in the reader's own words. */
   hold_note?: string | null;
+  /** Of a Need now task whose money couldn't be held: until when it can be, before the task is called off. */
+  hold_ends_at?: string | null;
   /** What the payer can do about a hold that ends soon ("renew") or is gone ("again"). */
   hold_again?: 'renew' | 'again' | null;
   /** Support is the way to get this money back: the payer's screen can write to it. */

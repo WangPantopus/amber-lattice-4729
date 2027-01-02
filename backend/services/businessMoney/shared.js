@@ -92,6 +92,17 @@ function heldOrderParts(payment) {
 }
 
 /**
+ * A payment as its sale stands now, for a statement, Insights and the payment's page. Its share was worked out again for what a bank had taken
+ * (refunds.repriceAfterPartialRefund), and that came back since: the sale has its first fees and share again. The row itself keeps those of its
+ * payout: what is owed is worked out by them (settle_payment_refund_wallet). Every other payment is answered as it is. Pure.
+ */
+function feesNow(payment) {
+  const { repriced_refunded_amount: then, original_platform_fee_cents: fee, original_to_payee_cents: share, business_card_fee_cents: card, ...rest } = payment.metadata || {};
+  if (!Number.isInteger(then) || !Number.isInteger(fee) || (payment.refunded_amount || 0) >= then) return payment;
+  return { ...payment, amount_platform_fee: fee, ...(Number.isInteger(share) ? { amount_to_payee: share } : {}), metadata: rest };
+}
+
+/**
  * The sales tax Pantopus holds of any payment, in cents: what it collects and sends in, and so in nobody's share. One rule for every reader (the
  * payment page, the statement and its file, and Insights, by payment_held_tax in the database). Only where the sale's own stored terms say that Pantopus
  * collects: a shop order (heldOrderTax) or a Crew Day visit, whose tax is what its price that is left holds (refunds.visitShare). Zero for every other
@@ -317,6 +328,20 @@ function withHouse(invoice, name) {
 }
 
 /**
+ * The same row for somebody of the business who opens no homes: with its street the house is the address, so the name alone stays. The house also
+ * stands first in the row's memo (crewDayLinks.start). A link belongs to a street and to no day, so who may edit the days may read it (opensHouses).
+ */
+function withoutHouse(invoice) {
+  const house = invoice?.crew_day_link_id ? invoice.customer_label : null;
+  if (!house) return invoice;
+  const memo = invoice.memo === house ? null : invoice.memo;
+  return { ...invoice, customer_label: null, ...(memo === undefined ? {} : { memo: memo?.startsWith(`${house} · `) ? memo.slice(house.length + 3) : memo }) };
+}
+
+/** Whether this person may read which house paid. Not when it can't be read. */
+const opensHouses = (businessId, userId) => require('../../utils/businessPermissions').hasPermission(businessId, userId, 'profile.edit').catch(() => false);
+
+/**
  * Every row of a read. The database's API answers at most its row cap at a time (1,000 here), whatever `limit` asks
  * for, so a read that may be longer is taken in ranges until the count it reports is reached. `page(from, to)` builds
  * the query for one range: ordered by a unique key, selected with `{ count: 'exact' }`. Throws on a read error, and
@@ -402,7 +427,8 @@ function orderTaxTerms(order, decision) {
 }
 
 module.exports = {
+  feesNow,
   orderTaxTerms,
   money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
+  personNames, withHouse, withoutHouse, opensHouses, readAllRows, readByIds, isStripeFault, orderFulfillment, heldOrderTax, heldOrderParts, taxHeld, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

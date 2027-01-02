@@ -99,7 +99,7 @@ async function fund({ campaign, businessId, clientRequestId }) {
   await checkFloor(campaign);
 
   // eslint-disable-next-line global-require
-  const customerId = await require('../../stripe/stripeService').getOrCreateCustomer(businessId);
+  const people = require('../../stripe/stripeService');
 
   if (campaign.stripe_payment_intent_id) {
     const existing = await stripe().paymentIntents.retrieve(campaign.stripe_payment_intent_id);
@@ -110,7 +110,7 @@ async function fund({ campaign, businessId, clientRequestId }) {
     if (OPEN_INTENT.has(existing.status) && existing.amount === Number(campaign.budget_total_cents)) {
       const row = campaign.status === 'draft'
         ? (await shared.moveCampaign(campaign.id, 'draft', 'funding_pending')) || campaign : campaign;
-      return sheetFor(row, existing, customerId);
+      return sheetFor(row, existing, await people.getOrCreateCustomer(businessId));
     }
     if (OPEN_INTENT.has(existing.status)) {
       await stripe().paymentIntents.cancel(existing.id).catch((err) => {
@@ -122,16 +122,17 @@ async function fund({ campaign, businessId, clientRequestId }) {
   }
 
   const prevIntentId = campaign.stripe_payment_intent_id || null;
-  const intent = await stripe().paymentIntents.create({
+  const intent = await people.withCustomer(businessId, (customer, again) => stripe().paymentIntents.create({
     amount: Number(campaign.budget_total_cents),
     currency: 'usd',
-    customer: customerId,
+    customer,
     capture_method: 'automatic',
     automatic_payment_methods: { enabled: true },
     description: `Pantopus local mail campaign: ${String(campaign.name || '').slice(0, 120)}`,
     statement_descriptor_suffix: 'MAIL AD',
     metadata: { type: shared.FUNDING_TYPE, campaign_id: campaign.id, business_user_id: businessId },
-  }, { idempotencyKey: `campaign_fund:${campaign.id}:${clientRequestId}` });
+  }, { idempotencyKey: `campaign_fund:${campaign.id}:${clientRequestId}${again ? `:${customer}` : ''}` }));
+  const customerId = typeof intent.customer === 'string' ? intent.customer : intent.customer?.id;
 
   // Atomic compare-and-swap on stripe_payment_intent_id so two concurrent /fund calls with different clientRequestIds
   // cannot overwrite each other's PaymentIntent and orphan or double-charge the business.

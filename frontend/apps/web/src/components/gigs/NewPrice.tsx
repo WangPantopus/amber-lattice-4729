@@ -28,6 +28,8 @@ interface NewPriceProps {
   assigned: boolean;
   isPoster: boolean;
   isWorker: boolean;
+  /** Agreed between two people (`private_visit`): it keeps its price. */
+  keepsPrice?: boolean;
   currentUserId?: string;
   onChanged: () => void;
   refreshKey?: number;
@@ -35,7 +37,7 @@ interface NewPriceProps {
 
 const sleep = (ms: number) => new Promise((done) => { setTimeout(done, ms); });
 
-export default function NewPrice({ gigId, price, assigned, isPoster, isWorker, currentUserId, onChanged, refreshKey }: NewPriceProps) {
+export default function NewPrice({ gigId, price, assigned, isPoster, isWorker, keepsPrice = false, currentUserId, onChanged, refreshKey }: NewPriceProps) {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [asking, setAsking] = useState(false);
@@ -103,9 +105,10 @@ export default function NewPrice({ gigId, price, assigned, isPoster, isWorker, c
       <>
         <p className="font-semibold text-app-text">{ask.requester?.displayName || ask.requester?.handle || 'Your helper'} asks for {money(asked)}</p>
         <p className="text-sm text-app-text-strong">{ask.description}</p>
+        {keepsPrice && <p className="text-sm text-app-text-secondary">Price changes aren’t available for this task. It keeps its agreed price.</p>}
         <div className="flex gap-2">
           <button type="button" disabled={busy} className={plain} onClick={() => void keep(ask.id)}>Keep {money(price)}</button>
-          <button type="button" disabled={busy} className={button} onClick={() => void agree(ask)}>{busy ? 'One moment…' : `Agree to ${money(asked)}`}</button>
+          {!keepsPrice && <button type="button" disabled={busy} className={button} onClick={() => void agree(ask)}>{busy ? 'One moment…' : `Agree to ${money(asked)}`}</button>}
         </div>
       </>
     );
@@ -123,7 +126,7 @@ export default function NewPrice({ gigId, price, assigned, isPoster, isWorker, c
         <button type="button" className={link} onClick={() => setLeaving(true)}>Leave this task</button>
       </>
     );
-  } else if (isWorker && !mine.length && asking) {
+  } else if (isWorker && !keepsPrice && !mine.length && asking) {
     body = (
       <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void send(); }}>
         <p className="font-semibold text-app-text">Bigger than described?</p>
@@ -142,7 +145,7 @@ export default function NewPrice({ gigId, price, assigned, isPoster, isWorker, c
         </div>
       </form>
     );
-  } else if (isWorker && !mine.length) {
+  } else if (isWorker && !keepsPrice && !mine.length) {
     body = <button type="button" className={link} onClick={() => setAsking(true)}>Bigger than described?</button>;
   }
   if (!body && !leaving) return null;

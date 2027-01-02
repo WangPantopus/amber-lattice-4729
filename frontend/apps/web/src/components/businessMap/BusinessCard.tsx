@@ -427,6 +427,8 @@ export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
   const serviceTap = (i: PublicCatalogItem): (() => void) | null => {
     if (team) return null;
     if (ordering && i.is_orderable) return i.in_stock === false ? null : () => router.push(itemHref(marker.username, { ...i, is_orderable: true, in_stock: true, bookable: false }, 'business_map'));
+    // More than booking was chosen for it: its page shows all of them.
+    if (i.ways?.length) return () => router.push(itemHref(marker.username, { ...i, is_orderable: false, in_stock: true, bookable: false }, 'business_map'));
     const book = bookPath(i);
     if (book) return () => { tap('cta_book')(); router.push(book); };
     if (canAsk && i.can_ask_quote) return () => { tap('cta_quote')(); void quote.ask(i.id); };
@@ -558,7 +560,7 @@ export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
                     type="button"
                     className="bm-price-tap"
                     onClick={tap}
-                    aria-label={`${ordering && i.is_orderable ? 'Order' : bookPath(i) ? 'Book' : 'Ask for a quote for'} ${i.name}`}
+                    aria-label={`${ordering && i.is_orderable ? 'Order' : i.ways?.length ? 'See' : bookPath(i) ? 'Book' : 'Ask for a quote for'} ${i.name}`}
                     data-testid={`business-map-service-${i.id}`}
                   >
                     {words}

@@ -740,6 +740,8 @@ extension AuthManager {
         // What it had in its bags at businesses, and a coupon riding along with a booking.
         StorefrontBags.shared.signedOut()
         BookingCoupon.shared.signedOut()
+        // And a payment a link named in a business's Money that hadn't opened yet.
+        BusinessPaymentWanted.shared.payment = nil
     }
 
     // MARK: - Helpers

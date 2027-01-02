@@ -44,7 +44,7 @@ struct CrewDayPastSheet: View {
                 .accessibilityIdentifier("crewDay.past.send")
             }
         )
-        .task { await load() }
+        .readsAgain(every: .seconds(30)) { if model.busy == nil { await load() } }
     }
 
     @ViewBuilder private var list: some View {

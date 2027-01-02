@@ -237,7 +237,12 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
   const capacity = integer(pick('capacity'), { field: 'capacity', label: 'How many homes you can take', ...rules.CAPACITY });
   const busy = parseBusy(pick('busy'), windowStart, windowEnd);
   const saidMinutes = pick('minutes_per_home') == null ? null : integer(pick('minutes_per_home'), { field: 'minutes_per_home', label: 'The minutes a home takes', ...MINUTES });
-  const listed = parseOptions(pick('price_options'), base.price_options || [], pick('service'));
+  // That the insurance covers it was said of one kind of work: another kind is asked anew.
+  const stood = (base.price_options || []).map(({ covered, ...option }) => (covered === undefined || base.service !== service ? option : { ...option, covered }));
+  // Nor does it come along on the same option, as the website sent it when somebody only picked another kind.
+  const yes = base.service && base.service !== service ? (base.price_options || []).find((option) => option.covered !== undefined)?.id : null;
+  const sentOptions = yes && Array.isArray(input.price_options) ? input.price_options.map((raw) => (raw?.id === yes ? { ...raw, covered: undefined } : raw)) : input.price_options;
+  const listed = parseOptions(sentOptions !== undefined ? sentOptions : stood, stood, service);
   const { options: priceOptions, minutes: minutesPerHome } = kindMinutes(listed,
     { raw: packages.rawMinutes(listed, input.price_options), sent: input.minutes_per_home === undefined ? undefined : saidMinutes, before: { options: base.price_options || [], minutes: base.minutes_per_home ?? null } });
   if (minutesPerHome) {
@@ -327,7 +332,7 @@ function parseForm(input, base = {}, { now = new Date(), checkTiming = true } = 
 
 /** Whether the crew said how its work is taxed: a rate inside its prices, or its own word that there is none. Pantopus never decides it. */
 const taxSaid = (day) => day.tax_rate_bp > 0 || day.pilot?.not_taxed === true;
-const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed. You report and pay it.';
+const TAX_NEEDED = 'Say how much sales tax is inside your prices, or that this work isn\'t taxed.';
 // What to do in an app made before the choice: it shows these words as they are.
 const ELSEWHERE = {
   day: 'save the day as a draft here, then open it on pantopus.com, in your business under Crew Days',
@@ -340,9 +345,9 @@ function mustSayTax(day, what) {
 }
 /** The same in words, for the crew. */
 function taxText(day) {
-  if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. You report and pay it.`;
+  if (day.tax_rate_bp > 0) return `Sales tax of ${day.tax_rate_bp / 100}% is inside your prices. ${require('./workTax').NOTES.open}`;
   if (day.pilot?.not_taxed) return 'You said that this work isn\'t taxed.';
-  return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set. You report and pay it.';
+  return ['draft', 'declined', 'awaiting_crew'].includes(day.status) ? TAX_NEEDED : 'No sales tax is set.';
 }
 
 // ── Access ─────────────────────────────────────────────────────
@@ -396,6 +401,31 @@ const FORM_FIELDS = ['service', 'title', 'street_label', 'city', 'state', 'cente
 const OPEN_STATES = { draft: 1, declined: 1, pending_review: 1, awaiting_crew: 1, open: 1, in_progress: 1 };
 const OPEN_EDITABLE = ['capacity', 'show_count', 'discoverable', 'reply_hours', 'included', 'excluded', 'outside_only', 'prep_note', 'price_options', 'add_ons'];
 
+const TEAM_FIELDS = ['team_id', 'equipment_ids', 'assigned_user_ids'];
+const FORMED = {
+  center: (day) => [day.center_latitude, day.center_longitude],
+  // On an open day nobody sets it, and it moves by itself: when duty goes, and when other dates are offered.
+  booking_closes_at: (day) => (['open', 'in_progress'].includes(day.status) ? null : day.booking_closes_at),
+  // The number the crew set: how many fit right now moves with its calendar (./places.js).
+  capacity: (day) => day.pilot?.places?.wanted || day.capacity,
+  not_taxed: (day) => day.pilot?.not_taxed === true,
+  rain_date: ({ pilot: { rain_date: rain } = {} }) => (rain ? [rain.date, rain.window_start, rain.window_end] : null),
+  equipment_ids: (day) => (day.equipment_ids || []).map(String).sort(),
+  assigned_user_ids: (day) => (day.assigned_user_ids || []).map(String).sort(),
+};
+const VERSIONED = [...FORM_FIELDS, ...TEAM_FIELDS];
+const MARK = 4;
+/** What a form was opened with, as `form_version`: a few characters for each field somebody can set. Places, bookings, duty and the time of the last write aren't in it: those move by themselves. */
+const formVersion = (day) => `1.${VERSIONED.map((field) => crypto.createHash('sha256').update(JSON.stringify([field, (FORMED[field] ? FORMED[field](day) : day[field]) ?? null])).digest('base64url').slice(0, MARK)).join('')}`;
+/** Before a form is saved: somebody else may have saved this day since it was opened. An app that doesn't send the version saves as before. */
+function mustBeSameForm(day, said) {
+  const now = formVersion(day);
+  if (said == null || said === now) return;
+  const at = (version, i) => version.slice(2 + i * MARK, 2 + (i + 1) * MARK);
+  const fields = String(said).length === now.length ? VERSIONED.filter((_, i) => at(String(said), i) !== at(now, i)) : [];
+  throw new CrewDayError(409, 'CHANGED', 'Somebody changed this day meanwhile. Look at it again before you save.', { fields });
+}
+
 function editableFields(day) {
   if (['draft', 'declined', 'pending_review', 'awaiting_crew'].includes(day.status)) return FORM_FIELDS;
   if (['open', 'in_progress'].includes(day.status)) return OPEN_EDITABLE;
@@ -421,10 +451,10 @@ async function insertWithCode(row) {
   throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't save your Crew Day. Please try again.");
 }
 
-async function update(day, fields, statuses = [day.status]) {
+async function update(day, fields, statuses = [day.status], { asRead = Boolean(fields.pilot) } = {}) {
   const query = supabaseAdmin.from('CrewDay').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', day.id).in('status', statuses);
   // `pilot` is written whole, and who is on duty stands in it too (./duty.js): only over what was read.
-  const { data, error } = await (fields.pilot ? query.eq('updated_at', day.updated_at) : query).select('*').maybeSingle();
+  const { data, error } = await (asRead ? query.eq('updated_at', day.updated_at) : query).select('*').maybeSingle();
   // Somebody took this team, or something it brings, in the same moment: the calendar it shares with appointments said no, and nothing was changed.
   if (error?.code === '23P01') throw new CrewDayError(409, 'TEAM_TAKEN', 'This team, or something it brings, was just taken for these hours. Refresh and look again.', { field: 'team_id' });
   if (error) {
@@ -441,7 +471,9 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   await paidRoutes.mustBeOpen('crew', { about: { day } });
-  // Before anybody is looked for to be on duty.
+  // Before anybody is looked for to be on duty. Without the pilot's limits that includes whether this kind of work may open at all.
+  const free = pilot.setting.ended();
+  if (free) await packages.mayBeSeen(day);
   if (pilot.takesPart(day.business_user_id)) await require('./insured').must(day.business_user_id, day.service_date, reviewed ? 'staff' : asSent ? 'offer' : 'open');
   if (pilot.takesPart(day.business_user_id)) await require('./duty').must(day, day.service_date, 'crew', 'open');
   pilot.mustTake('crew', day);
@@ -452,11 +484,11 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   parseForm(day.commitment === 'conditional' ? { decide_by: start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() } : {}, day);
   if (!reviewed && !asSent) mustSayTax(day, 'draft');
   await teams.mustFit(day);
-  await packages.mayBeSeen(day);
+  if (!free) await packages.mayBeSeen(day);
   await require('./oneRoute').mustBeFree(day);
   // Staff who only looked at the documents say nothing about anybody's calendar: the crew did when it sent the day.
   if (!reviewed) await calendars.mustRead(day, { checked, userId });
-  const calendar = await places.atOpening(day, { asSent });
+  const calendar = await places.atOpening(day, { asSent, reviewed });
   const now = new Date().toISOString();
   if (!reviewed && !ready.documents_verified && !day.prepared_by) {
     const waiting = await update(day, { status: 'pending_review', submitted_at: now });
@@ -478,7 +510,7 @@ async function open(day, userId, { reviewed = false, asSent = false, checked = f
   if (newest?.service_date !== day.service_date) { await giveBack(); throw new CrewDayError(409, 'CHANGED', 'This Crew Day just changed. Refresh and try again.'); }
   if (!pilot.dutyStands(newest, day.service_date)) { await giveBack(); throw new CrewDayError(409, 'NEEDS_DUTY', pilot.dutyText('open', day.service_date)); }
   const barriers = await teams.mark(newest).catch(async (err) => { await giveBack(); throw err; });
-  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
+  const opened = await require('./oneRoute').taking(newest, newest.assigned_user_ids, () => update({ ...newest, status: day.status }, { status: 'open', pilot: { ...require('./payouts').opened(newest), ...pilot.mark(), ...route.pilot, ...rules.holdRule(day.commitment), ...calendar, ...barriers }, submitted_at: day.submitted_at || now,
     ...(guaranteed ? {} : { decide_by: start.minus({ hours: rules.DECIDE_HELD_HOURS }).toUTC().toISO() }), ...(guaranteed ? { confirmed_at: now, confirmed_by: 'guaranteed', confirm_notified_at: now } : {}) })).catch(async (err) => { await giveBack(); throw err; });
   await store.addEvent({ day: opened, actorUserId: userId, actorRole: reviewed ? 'operator' : 'crew', kind: 'day_opened', data: day.tax_rate_bp > 0 ? {} : { not_taxed: day.pilot?.not_taxed === true }, visibleTo: 'both' });
   // Before anybody can be given a home's address.
@@ -520,11 +552,13 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   // Nobody can be on duty yet for a day that isn't there: it is saved as a draft, and Pantopus hears that somebody is wanted.
   const waits = wants && pilot.onlyDuty({ ...form, business_user_id: businessUserId });
   const opens = wants && !waits;
+  const free = pilot.setting.ended();
+  if (wants && free) await packages.mayBeSeen(form);
   if (opens) {
     await require('./alarms').mustBeTested();
     pilot.mustTake('crew', { ...form, business_user_id: businessUserId });
     mustSayTax(form, 'day');
-    await packages.mayBeSeen(form);
+    if (!free) await packages.mayBeSeen(form);
   }
   // Null for a business without teams, and while that part is off.
   const its = await teams.pick(businessUserId, body.team_id === undefined ? { ...body, team_id: itsTeam } : body);
@@ -559,12 +593,21 @@ async function teamOnly(businessUserId, ids) {
   return unique;
 }
 
+/** PATCH /:id { …fields, form_version? }. With the version it is saved only over the day that was read. When that moved in between and nobody touched the form, it is tried once more. */
 async function edit(dayId, userId, body = {}) {
+  return saveForm(dayId, userId, body).catch((err) => {
+    if (body.form_version == null || err.code !== 'CHANGED' || err.extra?.fields) throw err;
+    return saveForm(dayId, userId, body);
+  });
+}
+
+async function saveForm(dayId, userId, body) {
   const day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
+  mustBeSameForm(day, body.form_version);
   const asked = FORM_FIELDS.filter((field) => body[field] !== undefined);
   // Its team, its people or what it brings: they go together.
-  const its = ['team_id', 'equipment_ids', 'assigned_user_ids'].some((key) => body[key] !== undefined) && (day.team_id || body.team_id) ? await teams.pick(day.business_user_id, body, day) : null;
+  const its = TEAM_FIELDS.some((key) => body[key] !== undefined) && (day.team_id || body.team_id) ? await teams.pick(day.business_user_id, body, day) : null;
   if (its && !Object.keys(OPEN_STATES).includes(day.status)) throw new CrewDayError(409, 'NOT_EDITABLE', "This Crew Day can't be changed any more.", { fields: ['team_id'] });
   const stays = its && day.team_id === its.team_id ? teams.idsOf(day.assigned_user_ids) : [];
   if (its) await teamOnly(day.business_user_id, its.assigned_user_ids.filter((id) => !stays.includes(id)));
@@ -610,12 +653,17 @@ async function edit(dayId, userId, body = {}) {
   }
   // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
   const relength = Boolean(lengths.kept(day)) && lengths.changed(day, { ...day, ...changes });
+  // The apps send the whole form with any change: the number that stands says nothing among other fields.
+  const said = changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1);
   if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0) || relength) && ['open', 'in_progress'].includes(day.status)) {
-    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options);
+    // A number goes by the crew's calendars as they are now.
+    if (changes.capacity !== undefined) await calendars.look(day);
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said });
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
   // Its kinds or their minutes changed: which mixes fit is worked out anew, in the same save.
-  if ((changes.price_options || changes.minutes_per_home) && ['open', 'in_progress'].includes(day.status) && (lengths.kept(day) || await lengths.ready())) {
+  const freed = places.isHeld(day) && said && Boolean(lengths.kept(day));
+  if ((changes.price_options || changes.minutes_per_home || freed) && ['open', 'in_progress'].includes(day.status) && (lengths.kept(day) || await lengths.ready())) {
     changes.pilot = await places.recount(day, { ...day, ...changes }, (await store.bookingsByDay([day.id])).get(String(day.id)));
   }
   // On a day that is open whoever comes on has to be free then. A draft asks when it opens.
@@ -635,10 +683,10 @@ async function edit(dayId, userId, body = {}) {
   }
   const marked = its && live && its.team_id !== day.team_id ? await teams.mark(after) : null;
   if (marked?.barriers) changes = { ...changes, pilot: { ...(changes.pilot || day.pilot || {}), ...marked } };
-  const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }), things);
+  const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }, [day.status], body.form_version == null ? {} : { asRead: true }), things);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
-  if (changes.capacity > day.capacity || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
+  if (changes.capacity > day.capacity || freed || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
   return updated;
 }
 
@@ -680,6 +728,11 @@ async function confirmEarly(dayId, userId, body = {}) {
 async function decide(day) {
   // A home that completed the minimum a moment ago: the others' cards are asked before anything is decided.
   await require('./money').holdDay(day);
+  // One that is giving another card has let its first hold go for a moment: neither counted nor missing, it is waited for, as long as the database waits for a card that is being asked.
+  // After that it isn't counted, whatever our own record says of the hold that its bank was asked to end, and its place waits for the bank (rules.bankUntil).
+  const changing = ((await store.bookingsByDay([day.id])).get(String(day.id)) || []).filter((b) => b.status === 'booked' && (rules.betweenCards(b) || rules.changingCard(b)));
+  if (changing.length && Date.now() < Date.parse(day.decide_by) + 30 * 60 * 1000) return false;
+  for (const home of changing.filter(rules.changingCard)) if (!await require('./money').notCounted(home, day)) return false; // eslint-disable-line no-await-in-loop -- one, as a rule
   const { data: outcome, error } = await supabaseAdmin.rpc('crew_day_decide_held', { p_day_id: day.id, p_review_hours: rules.CHARGE_DELAY_HOURS });
   // One of its homes is being changed this very moment: nothing was decided, and the next run asks again.
   if (error?.code === '55P03') {
@@ -809,6 +862,8 @@ async function removeTemplate(businessUserId, userId, service) {
 /**
  * GET /business/:id/jobs?date=: what the crew already has on a date, as hours, to work out the time left. Its own
  * calendar only: no customer's name or address is in the answer, and none of it is ever shown on an invitation.
+ * `calendar_times`, only while calendars outside Pantopus are on: when somebody is busy in one, as { what, start, end, time_text, team_name?, other_team? }. A form shows them and keeps none:
+ * whatever stands in `jobs` a form may save as the day's own other work, and there it would outlast the calendar. They are counted live instead (./places.js).
  * With `start`, `end` and `team` as the form has them, `daylight` and `team` say what else speaks for or against that date (./dateCheck.js).
  */
 async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_for: rainFor = null, start, end, team, ...form } = {}) {
@@ -822,7 +877,9 @@ async function jobsOn(businessUserId, userId, date, { day: dayId = null, rain_fo
   // Without its date: a busy time of exactly these hours is theirs too.
   const mine = its && new Set((await teams.only({ ...asDay, service_date: null }, jobs)).map((job) => job.id));
   const { daylight, team: people } = await require('./dateCheck').look({ businessUserId, date, day: own, zone: rest.timezone, asked: { start, end, team }, ofTeam: its && asDay });
-  return { ...rest, jobs: jobs.map((job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) })), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
+  const shown = (job) => ({ ...toShow(job), ...(names ? { team_name: names.get(job.team_id) || null, other_team: mine ? !mine.has(job.id) : false } : {}) });
+  const outside = jobs.filter((job) => job.calendar).map(shown).map(({ id: _id, calendar: _calendar, ...time }) => time);
+  return { ...rest, jobs: jobs.filter((job) => !job.calendar).map(shown), ...(calendars.on() ? { calendar_times: outside } : {}), daylight, team: people, pilot_day: pilot.takesPart(businessUserId) ? await week().forDate(date, { day: own, rainFor, zone: rest.timezone }) : null };
 }
 
 /** A job without what only the server counts with. */
@@ -867,9 +924,9 @@ async function homeZone(businessUserId) {
  * `before` is on a job only where the two clocks differ: the hours it was counted with until this went by the street's clock, or null when it wasn't seen at all
  * (./places.js keeps the places of a day that opened then).
  *
- * `also`: visits on their way to a time, counted as if they stood there (./sameTime.js).
+ * `also`: visits on their way to a time, counted as if they stood there (./sameTime.js). `asKept`: calendars outside Pantopus also while they are switched off.
  */
-async function jobsFor(businessUserId, date, street = null, also = []) {
+async function jobsFor(businessUserId, date, street = null, also = [], { asKept = false } = {}) {
   const main = await homeZone(businessUserId);
   const zone = street && DateTime.now().setZone(street).isValid ? street : main;
   const from = DateTime.fromISO(date, { zone });
@@ -880,7 +937,7 @@ async function jobsFor(businessUserId, date, street = null, also = []) {
   const withTeams = teams.on();
   const more = withTeams ? ', team_id, equipment_ids' : '';
   // When somebody is busy in a calendar of their own, outside Pantopus: the hours alone.
-  const outside = await calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis());
+  const outside = await calendars.jobs(businessUserId, from.minus({ days: 1 }).toMillis(), from.plus({ days: 2 }).toMillis(), { asKept });
   const whose = (row) => (withTeams ? { team_id: row.team_id, equipment: row.equipment_ids || [] } : {});
   // Each list to its end, and none of it if a part can't be read: a job that is left out is a place that isn't there.
   const every = (what, query) => require('./clock').everyRow(query, `jobs_${what}`);
@@ -945,6 +1002,6 @@ async function usualPrices(businessUserId) {
 }
 
 module.exports = {
-  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
+  parseForm, taxSaid, mustSayTax, taxText, crewAccess, requireCrew, requireRoute, opensHomes, homesOpener, FORM_FIELDS, editableFields, formVersion, freeMinutes, create, edit, openDay, announceConfirmed, confirmEarly, closeShort, decide, review, jobsOn,
   usualPrices, update, rainClashes, jobsFor, toShow, homeZone, onDate, editorOf, withUsualPrices: compare.withUsualPrices, homesThatFit, stretchesOf, templatesOf, saveTemplate, removeTemplate, rainDays,
 };

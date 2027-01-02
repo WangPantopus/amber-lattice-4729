@@ -381,9 +381,12 @@ export const saveToHome = (dispatchId: string, review: string) =>
 export const attention = (dispatchId: string, businessId?: string | null) =>
   post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/attention`, asBusiness(businessId));
 
+/** Why somebody called off their own request, if they said: only they read it again, in `status_text`. */
+export type DispatchCancelReason = 'changed_plans' | 'found_someone_else' | 'too_expensive' | 'other';
+
 /** 409 DEPOSIT_PAID (with `room_id`): the business refunds a paid deposit; message it, or use attention. */
-export const cancel = (dispatchId: string, businessId?: string | null) =>
-  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/cancel`, asBusiness(businessId));
+export const cancel = (dispatchId: string, businessId?: string | null, reason?: DispatchCancelReason | null) =>
+  post<{ dispatch: DispatchDTO }>(`${one(dispatchId)}/cancel`, { ...asBusiness(businessId), ...(reason ? { reason } : {}) });
 
 // ---- 2B: the dispatch payment rail (sold_type 'dispatch') ----
 
