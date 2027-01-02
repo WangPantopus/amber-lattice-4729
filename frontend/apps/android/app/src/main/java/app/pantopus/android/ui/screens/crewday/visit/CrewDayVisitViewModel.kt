@@ -168,6 +168,8 @@ class CrewDayVisitViewModel
             unsureLeft = false
             leaveCard()
             discardChange()
+            // The page went, not a card change. One that is really open has its note, and that says so.
+            cardTerms.clearStatus()
         }
 
         override suspend fun read(): NetworkResult<CrewDayVisitDto> {
@@ -828,14 +830,14 @@ class CrewDayVisitViewModel
             val extra = visit?.extra ?: return
             val body = CrewDayExtraAnswerBody(extra.id, approve, extra.totalCents)
             if (approve) return approveExtra(body)
-            sayNo(DECLINE_EXTRA) { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
+            sayFree(DECLINE_EXTRA) { repository.answerExtra(id, body).also(::extraAnswered).visitAlone() }
         }
 
         /**
-         * A no that asks no card. Where the bank is still to answer the yes to the same thing it can't be given: the server's sentence says so once,
+         * An answer that asks no card. Where the bank is still to answer the yes to the same thing it can't be given: the server's sentence says so once,
          * and the visit read anew shows what can.
          */
-        private fun sayNo(
+        private fun sayFree(
             key: String,
             call: suspend () -> NetworkResult<CrewDayVisitDto>,
         ) {
@@ -1082,11 +1084,13 @@ class CrewDayVisitViewModel
             val offer = visit?.problem?.offer
             if (offer == null && answer != HELP) return
             val body = CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
-            if (answer == ACCEPT) {
+            // A yes to coming back asks no card: a payment nobody knows the end of doesn't keep it waiting.
+            val free = offer?.isOpen == true && offer.kind == COME_BACK && (_payNote.value != null || bank.approved.value != null)
+            if (answer == ACCEPT && !free) {
                 // A yes to a lower price or to the work put right lets the payment go on.
                 paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer?.id) { repository.settleProblem(id, body.copy(tryId = it)) }
             } else {
-                sayNo("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
+                sayFree("$SETTLE$answer") { repository.settleProblem(id, body).visitAlone() }
             }
         }
 

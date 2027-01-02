@@ -8,10 +8,9 @@ import java.util.concurrent.ConcurrentHashMap
 private const val REQUEST_TIMEOUT = 408
 private const val RATE_LIMITED = 429
 private const val SERVER_FAULT = 500
-private const val NANOS_IN_MS = 1_000_000L
 
 /** A 409 with this code: something else was written in between. The page reads again, and the same press may go out once more. */
-private const val CHANGED = "CHANGED"
+internal const val CHANGED = "CHANGED"
 
 /** So long after the last press without an answer, the same words of a message are meant to go out once more. */
 internal const val WORDS_AGAIN_MS = 30 * 60 * 1000L
@@ -29,7 +28,7 @@ internal class CrewDayPresses {
     private data class Press(
         val said: UUID,
         val id: String,
-        /** When it was last sent. */
+        /** When it was last sent, by the clock: a phone that sleeps counts too. */
         val at: Long,
     )
 
@@ -44,8 +43,8 @@ internal class CrewDayPresses {
         call: suspend (clientRequestId: String) -> NetworkResult<T>,
     ): NetworkResult<T> {
         val print = UUID.nameUUIDFromBytes(said.toByteArray())
-        val now = System.nanoTime() / NANOS_IN_MS
-        val before = open[of]?.takeIf { it.said == print && (lasts == null || now - it.at < lasts) }
+        val now = System.currentTimeMillis()
+        val before = open[of]?.takeIf { it.said == print && (lasts == null || now - it.at in 0 until lasts) }
         val press = Press(print, before?.id ?: UUID.randomUUID().toString(), now)
         open[of] = press
         val answer = call(press.id)

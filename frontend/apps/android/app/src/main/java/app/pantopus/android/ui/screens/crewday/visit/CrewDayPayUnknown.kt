@@ -51,6 +51,9 @@ internal fun CrewDayVisitDto.pageWhile(
     return page.copy(actions = if (extra?.canDecline == false) steps.filterNot { it.key == DECLINE_EXTRA } else steps)
 }
 
+/** An offer to come back and put it right. */
+internal const val COME_BACK = "finish"
+
 /** What may be said now to the crew's offer, or to what it says it has put right. */
 internal data class CrewDayAnswers(
     val yes: Boolean,
@@ -66,7 +69,10 @@ internal fun CrewDayVisitDto.answers(
     val offer = problem?.offer
     val open = offer?.takeIf { it.isOpen }
     val ours = silent && asked?.mayBeYesTo(CrewDayPayTap.Settle, offer?.id) != false
-    return CrewDayAnswers(yes = may && !silent && open?.canAccept != false, no = may && !ours && open?.canDecline != false)
+    // Coming back asks no card, so that yes stands beside a silent payment where the server says that it can be given.
+    val free = open?.kind == COME_BACK && open.canAccept == true
+    val yes = may && (if (silent) free else open?.canAccept != false)
+    return CrewDayAnswers(yes, no = may && !ours && open?.canDecline != false)
 }
 
 /** Its yes moves the visit, and the hold with it. The same question from a crew that is late names no card, and takes none. */

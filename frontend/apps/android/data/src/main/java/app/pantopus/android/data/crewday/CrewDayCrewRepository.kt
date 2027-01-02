@@ -350,8 +350,14 @@ open class CrewDayCrewRepository
             date: String,
         ): NetworkResult<CrewDayStep> =
             presses.once("late $dayId", "$minutes $date") { stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date, it)) } }.also {
-                val silent = (it as? NetworkResult.Failure)?.error?.isSilent == true
-                if (silent) lateUnheard[dayId] = CrewDayLateBody(minutes, date) else lateUnheard.remove(dayId)
+                val said = CrewDayLateBody(minutes, date)
+                val error = (it as? NetworkResult.Failure)?.error
+                // After a 409 CHANGED the number stays, and so does what an earlier press with it left open.
+                val stays = error?.crewDayCode == CHANGED && lateUnheard[dayId] == said
+                when {
+                    error?.isSilent == true -> lateUnheard[dayId] = said
+                    !stays -> lateUnheard.remove(dayId)
+                }
             }
 
         // ── One home ──
