@@ -178,7 +178,8 @@ function cardPartOf(order, payment, giftBack, giftLeft, cents) {
   };
   add(share.saleCents, meta.taxed_goods_cents, meta.goods_tax_cents);
   add(share.feeCents + share.chargesCents, meta.taxed_fulfillment_cents, meta.fulfillment_tax_cents);
-  parts.push([0, share.tipCents]);
+  // The tip the gift card paid isn't the one the card paid, which stays with the shop until all of it goes back.
+  parts.push([(order.tip_cents || 0) - share.tipCents, 0], [0, share.tipCents]);
   const before = payment.refunded_amount || 0;
   let gone = before + giftBack + cents;
   let onCard = 0;
