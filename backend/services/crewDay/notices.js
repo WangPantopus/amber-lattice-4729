@@ -626,6 +626,13 @@ async function dateWaits(day, booking, text) {
   await household(day, booking, { type: visit('date_waits'), title: `Your visit moves to ${text}`, body: `${await crewName(day)} agreed. Your bank hasn't confirmed yet that the first hold is gone, so your visit stays on ${rules.formatDay(booking.service_date)} until it does. We tell you when it has moved. You don't have to do anything.` });
 }
 async function visitMoved(day, booking) {
+  const { NO_TOTAL, hasNoTotal, newTotalText } = require('./taxAdded');
+  const anew = hasNoTotal(booking) ? NO_TOTAL : newTotalText(booking);
+  // Another sales tax on that date: what it has to do is in the notice of its new total (holdFailed), and here only that it moved.
+  if (anew) {
+    await household(day, booking, { type: visit('visit_moved'), title: `Your visit moved to ${rules.formatDay(booking.service_date)}`, body: `${await crewName(day)} agreed. Same work. ${anew.body}`, button: 'See your visit' });
+    return;
+  }
   await household(day, booking, { type: visit('visit_moved'), title: `Your visit moved to ${rules.formatDay(booking.service_date)}`,
     body: `${await crewName(day)} agreed.${booking.proposal?.date_ask?.crew_note ? ` ${again.theirs(booking.proposal.date_ask.crew_note)}` : ''} Same work, same ${m(booking.price_cents)}. ${booking.hold_state === 'placed' ? `${m(booking.price_cents)} is held on ${cards.label(booking)}, not charged.` : booking.hold_state === 'failed' ? `${cards.label(booking)} couldn't be held. Give us another card to keep the visit.` : `We'll hold it on ${cards.label(booking)} before the new date.`}` });
 }
