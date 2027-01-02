@@ -110,7 +110,7 @@ struct MoveDayView: View {
         case .loaded:
             if !model.waiting.isEmpty { waitingPanel.schedulingSection(.trailing, order: 1) }
             if model.visits.isEmpty {
-                note("No visits on \(VisitTime.day(model.day)).")
+                note("No visits on \(MoveDayTime.day(model.day)).")
                     .schedulingSection(.leading, order: 3)
             } else {
                 if model.visits.contains(where: \.canAsk) {
@@ -159,7 +159,7 @@ struct MoveDayView: View {
     private var dayList: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             HStack(spacing: Spacing.s2) {
-                Text(model.hasAnswers ? VisitTime.day(model.day) : "Which visits can\u{2019}t happen?")
+                Text(model.hasAnswers ? MoveDayTime.day(model.day) : "Which visits can\u{2019}t happen?")
                     .scaledFont(16, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
