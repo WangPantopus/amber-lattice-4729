@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.crewday.CrewCalendarLinkDto
+import app.pantopus.android.data.api.models.crewday.CrewCalendarsDto
 import app.pantopus.android.data.api.models.crewday.CrewScheduleDto
 import app.pantopus.android.data.api.models.crewday.CrewTeamsDto
 import okhttp3.RequestBody
@@ -17,6 +19,29 @@ interface CrewTeamsApi {
     suspend fun teams(
         @Path("businessId") businessId: String,
     ): CrewTeamsDto
+
+    @GET("api/crew-days/business/{businessId}/calendars")
+    suspend fun calendars(
+        @Path("businessId") businessId: String,
+    ): CrewCalendarsDto
+
+    @POST("api/crew-days/business/{businessId}/calendars")
+    suspend fun connectCalendar(
+        @Path("businessId") businessId: String,
+        @Body body: RequestBody,
+    ): CrewCalendarLinkDto
+
+    @POST("api/crew-days/business/{businessId}/calendars/{id}/refresh")
+    suspend fun refreshCalendar(
+        @Path("businessId") businessId: String,
+        @Path("id") id: String,
+    ): CrewCalendarsDto
+
+    @DELETE("api/crew-days/business/{businessId}/calendars/{id}")
+    suspend fun disconnectCalendar(
+        @Path("businessId") businessId: String,
+        @Path("id") id: String,
+    ): CrewCalendarsDto
 
     @GET("api/crew-days/business/{businessId}/schedule")
     suspend fun schedule(

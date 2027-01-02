@@ -65,6 +65,14 @@ function opensAt(gig, now = Date.now()) {
   return at > now ? at : null;
 }
 
+/** From when a hold that ends before the planned start can be placed again, or renewed; null when it lasts, or when that is now. */
+function againFrom(gig, payment, now = Date.now()) {
+  const ends = holdEnds(payment);
+  if (!ends || ends <= now || !isTaken(gig) || !(start(gig) > ends)) return null;
+  const at = Math.max(start(gig) - AGAIN_AHEAD_MS, ends - RENEW_BEFORE_MS);
+  return at > now ? at : null;
+}
+
 const dollars = (cents) => (cents % 100 ? `$${(cents / 100).toFixed(2)}` : `$${cents / 100}`);
 
 /**
@@ -104,8 +112,14 @@ function holdNote(gig, payment, { worker, other }, now = Date.now()) {
     return `The hold on your card lasts until ${day}. ${canRenew(gig, payment, now) ? 'If the work takes longer, renew it.' : `Once ${other} marks the work done, confirm it by then.`}`;
   }
   // Before the start there is only something to say when the hold won't last.
-  if (gig?.status !== 'assigned' || worker || !canRenew(gig, payment, now) || ends - start(gig) >= DAY_MS) return null;
+  if (gig?.status !== 'assigned') return null;
+  const again = againFrom(gig, payment, now);
+  if (worker) {
+    return start(gig) > ends ? `The hold on ${other}’s card lasts until ${day}, before the work starts. We ask ${other} to hold the money again${again ? ` from ${dayOf(again)}` : ''}, and we tell you if it isn’t held.` : null;
+  }
+  if (again) return `The hold on your card lasts until ${day}, and the work is planned for ${dayOf(start(gig))}. You can hold ${dollars(payment.amount_total)} again from ${dayOf(again)}.`;
+  if (!canRenew(gig, payment, now) || ends - start(gig) >= DAY_MS) return null;
   return `The hold on your card lasts until ${day}, and the work hasn’t started. Renew it, so ${other} can be paid.`;
 }
 
-module.exports = { DAY_MS, RENEW_BEFORE_MS, AGAIN_AHEAD_MS, NOT_HELD, dayOf, dollars, holdEnds, lastDay, start, canRenew, holdGone, holdAgain, opensAt, holdNote };
+module.exports = { DAY_MS, RENEW_BEFORE_MS, AGAIN_AHEAD_MS, NOT_HELD, dayOf, dollars, holdEnds, lastDay, start, canRenew, holdGone, holdAgain, opensAt, againFrom, holdNote };
