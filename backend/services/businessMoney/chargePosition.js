@@ -197,16 +197,18 @@ function ofQuote(quote) {
 
 /**
  * What the customer gets back, with its tax, when `workCents` less work is owed: { ok: true, refund_cents, after } or { ok: false, code }. It
- * moves nothing. The rest of the work has its own tax, to the nearest cent, so reductions one after the other end at nothing left.
+ * moves nothing. Give it the payment's PaymentRefundRequests and PaymentRefundReceipts: after a payout its status doesn't say that a refund is open.
+ * The rest of the work has its own tax, to the nearest cent, so reductions one after the other end at nothing left.
  */
-function afterReduction(payment, workCents) {
+function afterReduction(payment, workCents, { requests = [], receipts = [] } = {}) {
   const no = (code) => ({ ok: false, code });
   const meta = payment.metadata || {};
   if (!refunds.hasVisitTerms(meta)) return no('NO_TERMS');
   if (!cents(workCents) || !workCents) return no('INVALID');
   if (payment.payment_status === 'refund_pending') return no('REFUND_OPEN');
   if (!['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'].includes(payment.payment_status)) return no(payment.payment_status === 'disputed' ? 'DISPUTED' : 'NOT_TAKEN');
-  const now = positionOf({ payment });
+  const now = positionOf({ payment, requests, receipts });
+  if (now.refund.open_cents) return no('REFUND_OPEN');
   if (now.dispute.state === 'open') return no('DISPUTED');
   if (!now.remaining) return no(UNKNOWN.settle);
   const work = now.remaining.work_cents - workCents;

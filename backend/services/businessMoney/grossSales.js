@@ -12,7 +12,8 @@
  *  - What a bank took stands apart from refunds, in the month it took it. The day of a take that it gave back later is no longer on record, so that
  *    month names it in `unclear` instead of adding it up.
  *  - Tax that Pantopus holds and tax the business collects itself are sums of their own. Tax that Pantopus collected reads "collected". That it was sent to the state is said nowhere here: nothing on record shows it.
- *  - What doesn't add up, or has no history, is named in `unclear` and is in no sum.
+ *  - A sale is counted in its month whenever what was agreed adds up. What went back of it without a day on record is in no sum: `unclear` names it, with
+ *    its amount, in each month it can have happened in. A sale that doesn't add up is named there with what was charged.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -24,6 +25,7 @@ const SUMS = ['sales', 'gross_cents', 'work_cents', 'other_cents', 'tip_cents', 
 const PARTS = ['work', 'other', 'tip', 'tax'];
 const zero = () => Object.fromEntries(SUMS.map((key) => [key, 0]));
 const add = (to, from) => { for (const key of SUMS) to[key] += from[key] || 0; return to; };
+const WHY = { refund_day: 'Refunded, and the day isn\'t on record', sums: 'What was agreed doesn\'t add up', sums_back: 'Went back this month, and what is left doesn\'t add up', bank_gave_back: 'A bank gave this back after it had taken it' };
 const inside = (at, range) => Date.parse(at) >= Date.parse(range.from) && Date.parse(at) < Date.parse(range.to);
 
 /** The ids of its payments with money that moved in the month: taken, given back, or taken by a bank. */
@@ -60,8 +62,12 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
   };
   for (const payment of payments) {
     const position = positions.get(payment.id);
-    if (!position?.original || (payment.refunded_amount > 0 && !position.steps)) { unclear.push({ payment_id: payment.id, what: whatOf(payment), why: position?.original ? 'history' : 'sums' }); continue; }
-    if (inside(payment.captured_at, range)) {
+    const sold = inside(payment.captured_at, range);
+    const doubt = (why, cents) => unclear.push({ payment_id: payment.id, what: whatOf(payment), sold_at: payment.captured_at, why, cents });
+    // Without its receipts: after the sale, and before the payment was last written.
+    if (payment.refunded_amount > 0 && !position?.steps && !(Date.parse(payment.updated_at) < Date.parse(range.from))) doubt('refund_day', payment.refunded_amount);
+    if (!position?.original) { if (sold) doubt('sums', payment.amount_total); continue; }
+    if (sold) {
       const was = position.original;
       put(payment, position, { sales: 1, ...Object.fromEntries(['gross', ...PARTS].map((part) => [`${part}_cents`, was[`${part}_cents`]])), tax_held_cents: was.tax_withheld_cents },
         { kind: 'sale', at: payment.captured_at, gross_cents: was.gross_cents, work_cents: was.work_cents, other_cents: was.other_cents, tip_cents: was.tip_cents, tax_cents: was.tax_cents });
@@ -70,7 +76,7 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
     }
     let before = position.original;
     for (const step of position.steps || []) {
-      if (!step.remaining) { if (inside(step.at, range)) unclear.push({ payment_id: payment.id, what: whatOf(payment), why: 'sums' }); before = null; break; }
+      if (!step.remaining) { if (inside(step.at, range)) doubt('sums_back', step.returned_cents); before = null; break; }
       if (inside(step.at, range)) {
         const back = Object.fromEntries(PARTS.map((part) => [part, before[`${part}_cents`] - step.remaining[`${part}_cents`]]));
         const bank = step.kind === 'dispute';
@@ -82,7 +88,7 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
       }
       before = step.remaining;
     }
-    for (const one of position.dispute.returns) if (!one.at || inside(one.at, range)) unclear.push({ payment_id: payment.id, what: whatOf(payment), why: 'bank_gave_back', cents: one.cents });
+    for (const one of position.dispute.returns) if (!one.at || inside(one.at, range)) doubt('bank_gave_back', one.cents);
   }
   const left = (one) => ({ ...one, ...Object.fromEntries(['gross', ...PARTS].map((part) => [`${part}_left_cents`, one[`${part}_cents`] - (part === 'gross' ? one.returned_cents + one.bank_taken_cents : one[`${part}_back_cents`])])), tax_held_left_cents: one.tax_held_cents - one.tax_held_back_cents });
   return {
@@ -124,7 +130,7 @@ function grossSalesCsv(report) {
     ['Pantopus fee of these sales, after refunds', money(report.fees.commission_cents)], ['Card fee you paid of them', money(report.fees.card_cents)], [],
     ['Date', 'What', 'Sold on', 'Payment', 'Place code', 'Place', 'Rate %', 'Tax', 'Tax collected by', 'Gross with tax', 'Work and goods', 'Delivery', 'Tips', 'Sales tax'],
     ...report.lines.map((one) => [day(one.at), one.kind === 'sale' ? one.what : one.kind === 'dispute' ? 'Taken by a bank' : 'Refund', day(one.sold_at || one.at), one.payment_id, ...place(one), money(one.gross_cents), money(one.work_cents), money(one.other_cents), money(one.tip_cents), money(one.tax_cents)]),
-    ...(report.unclear.length ? [[], ['Not in the sums above. Pantopus looks at these:'], ...report.unclear.map((one) => [one.what, one.payment_id, one.why === 'bank_gave_back' ? 'A bank gave this back' : '', one.cents ? money(one.cents) : ''])] : [])];
+    ...(report.unclear.length ? [[], ['Not in the sums above. Ask us about these.'], ['Sold on', 'What', 'Payment', 'Amount', 'Why'], ...report.unclear.map((one) => [day(one.sold_at), one.what, one.payment_id, money(one.cents), WHY[one.why]])] : [])];
   return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
