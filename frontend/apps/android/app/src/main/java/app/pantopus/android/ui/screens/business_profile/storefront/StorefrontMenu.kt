@@ -288,7 +288,13 @@ private fun StorefrontRow(
                 )
             }
             item.waysText?.let {
-                Text(it, color = palette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.testTag("storefront.ways.${item.id}"))
+                Text(
+                    it,
+                    color = palette.textSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.testTag("storefront.ways.${item.id}"),
+                )
             }
             val line =
                 listOfNotNull(item.priceLabel, "Few left".takeIf { item.canAdd && item.fewLeft }, "$inBag in your bag".takeIf { inBag > 0 })
