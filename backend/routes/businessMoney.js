@@ -937,7 +937,11 @@ async function sendGrossSales(req, res, asFile) {
     if (!(await isFeatureEnabled('business_statement', String(businessId)))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     if (!(await actingFor(req, res, 'finance.view'))) return undefined;
     const { grossSales, grossSalesCsv } = require('../services/businessMoney/grossSales');
-    const report = typeof req.query.month === 'string' && req.query.month ? await grossSales(businessId, req.query.month) : null;
+    // Where a single customer lives is for who may open homes (Crew Days) or orders, not for everybody who sees the money.
+    const { checkBusinessPermission } = require('../utils/businessPermissions');
+    const may = async (permission) => (await checkBusinessPermission(businessId, req.user.id, permission, { throwOnError: true })).hasAccess === true;
+    const [homes, orders] = await Promise.all([may('profile.edit'), may('orders.manage')]);
+    const report = typeof req.query.month === 'string' && req.query.month ? await grossSales(businessId, req.query.month, { homes, orders }) : null;
     if (!report) return res.status(422).json({ error: 'Choose a month as YYYY-MM.', code: 'VALIDATION', field: 'month' });
     res.set('Cache-Control', 'no-store');
     if (!asFile) return res.json(report);

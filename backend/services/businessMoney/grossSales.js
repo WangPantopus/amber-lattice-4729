@@ -7,8 +7,10 @@
  * It isn't the statement (../businessStatement.js). That one shows each sale as it stands today, so a refund changes the month of its sale. Here
  * each thing stands in the month it happened in: a February refund of a January visit is February's, and January stays as it was filed.
  *
- *  - A place is known only where it was determined for the sale (BusinessInvoice.crew_visit_terms). Any other sale says that it has none on record:
- *    never the day's rate, a city or a guess.
+ *  - A place is known only where it was determined for the sale: a visit's accepted terms (BusinessInvoice.crew_visit_terms), or those of a shop
+ *    order (BusinessOrder.tax_terms), which keep the code and no name or rate. Any other sale says that it has none on record: never the day's
+ *    rate, a city or a guess.
+ *  - Beside a single payment a place says in which town a customer lives. Who may not open homes, or orders, gets the sums by place without it.
  *  - What a bank took stands apart from refunds, in the month it took it. The day of a take that it gave back later is no longer on record, so that
  *    month names it in `unclear` instead of adding it up.
  *  - Tax that Pantopus holds and tax the business collects itself are sums of their own. Tax that Pantopus collected reads "collected". That it was sent to the state is said nowhere here: nothing on record shows it.
@@ -22,6 +24,7 @@ const chargePosition = require('./chargePosition');
 
 const COLLECTORS = { pantopus: 'Pantopus', crew: 'You', shop: 'You' };
 const SUMS = ['sales', 'gross_cents', 'work_cents', 'other_cents', 'tip_cents', 'tax_cents', 'tax_held_cents', 'adjustments', 'returned_cents', 'bank_takes', 'bank_taken_cents', 'work_back_cents', 'other_back_cents', 'tip_back_cents', 'tax_back_cents', 'tax_held_back_cents'];
+const TREATED = { taxable: 'Taxable', exempt: 'Exempt', none_confirmed: 'None, confirmed' };
 const PARTS = ['work', 'other', 'tip', 'tax'];
 const zero = () => Object.fromEntries(SUMS.map((key) => [key, 0]));
 const add = (to, from) => { for (const key of SUMS) to[key] += from[key] || 0; return to; };
@@ -42,8 +45,11 @@ async function movedIn(businessId, range) {
   return [...new Set([...taken, ...refunded, ...disputed].map((one) => one.id))];
 }
 
-/** Pure: the report from the rows read. `positions`: chargePosition.ofPayments. `placeOf`: the accepted terms of a payment, or null. */
-function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale', beside = {} }) {
+/** What an order's own tax terms say, in the words of a visit's: no name and no rate is kept there. */
+const orderTerms = (terms) => (terms ? { jurisdiction_code: terms.jurisdiction_code, jurisdiction_name: null, tax_rate_bp: null, treatment: terms.zero_tax_confirmed ? 'none_confirmed' : 'taxable', tax_collected_by: terms.tax_collected_by } : null);
+
+/** Pure: the report from the rows read. `positions`: chargePosition.ofPayments. `placeOf`: the accepted terms of a payment, or null. `seesPlace`: whether the reader may read where that one sale was. */
+function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale', beside = {}, seesPlace = () => false }) {
   const groups = new Map();
   const totals = zero();
   const lines = [];
@@ -51,14 +57,14 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
   const fees = { commission_cents: 0, card_cents: 0 };
   const put = (payment, position, sums, line) => {
     const terms = placeOf(payment);
-    const collector = position.tax_collected_by || 'crew';
-    const place = { place_code: terms?.jurisdiction_code || null, place: terms?.jurisdiction_name || null, tax_rate_bp: terms ? terms.tax_rate_bp : null,
+    const collector = terms?.tax_collected_by || position.tax_collected_by || 'crew';
+    const place = { place_code: terms?.jurisdiction_code || null, place: terms?.jurisdiction_name || null, tax_rate_bp: terms?.tax_rate_bp ?? null,
       treatment: terms?.treatment || (position.original.tax_cents ? 'taxable' : 'not_said'), collected_by: terms || position.original.tax_cents ? COLLECTORS[collector] || 'You' : null };
     const key = JSON.stringify(Object.values(place));
     const group = groups.get(key) || { ...place, ...zero() };
     groups.set(key, add(group, sums));
     add(totals, sums);
-    lines.push({ payment_id: payment.id, what: whatOf(payment), ...place, ...line });
+    lines.push({ payment_id: payment.id, what: whatOf(payment), ...place, ...(terms && !seesPlace(payment) ? { place_code: null, place: null, tax_rate_bp: null, place_hidden: true } : {}), ...line });
   };
   for (const payment of payments) {
     const position = positions.get(payment.id);
@@ -106,8 +112,8 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
   };
 }
 
-/** The month of a business, or null for a month that isn't YYYY-MM. Throws when any of it can't be read. */
-async function grossSales(businessId, month) {
+/** The month of a business, or null for a month that isn't YYYY-MM. Throws when any of it can't be read. `homes`, `orders`: whether the reader may open those. */
+async function grossSales(businessId, month, { homes = false, orders = false } = {}) {
   const { monthRange, featureOf, FEATURE_LABELS, recordedSales } = require('../businessStatement');
   const range = monthRange(month, await require('../businessInsights').timezoneOf(businessId));
   if (!range) return null;
@@ -115,13 +121,15 @@ async function grossSales(businessId, month) {
   const [rows, positions, giftCardOrders, recorded] = await Promise.all([shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some), 50), chargePosition.ofPayments(ids),
     require('../businessCommerce/orderTender').statementPart(businessId, range), recordedSales(businessId, range)]);
   const visits = rows.filter((one) => one.metadata?.crew_day_booking_id && one.sold_type === 'invoice');
-  const bills = await shared.readByIds(visits.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_visit_terms').in('id', some));
-  const termsOf = new Map(bills.map((one) => [one.id, one.crew_visit_terms?.tax || null]));
+  const sales = rows.filter((one) => one.sold_type === 'catalog_order' && one.sold_id);
+  const [bills, placed] = await Promise.all([shared.readByIds(visits.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_visit_terms').in('id', some)),
+    shared.readByIds(sales.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessOrder').select('id, tax_terms').in('id', some))]);
+  const termsOf = new Map([...bills.map((one) => [one.id, one.crew_visit_terms?.tax || null]), ...placed.map((one) => [one.id, orderTerms(one.tax_terms)])]);
   const giftCards = rows.filter((one) => featureOf(one) === 'gift_card' && inside(one.captured_at, range));
   // Sales that are no payment of this month, as on the statement, and gift cards sold, which are one and will be a sale again.
   const beside = { ...(giftCards.length ? { gift_cards_sold_cents: giftCards.reduce((sum, one) => sum + one.amount_total, 0) } : {}), ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
     ...(recorded.length ? { recorded_by_you: { sales: recorded.length, paid_cents: recorded.reduce((sum, one) => sum + one.total_cents, 0), tax_cents: recorded.reduce((sum, one) => sum + (one.tax_cents || 0), 0) } } : {}) };
-  return reportOf({ beside, payments: rows.filter((one) => one.captured_at), positions, range, placeOf: (one) => termsOf.get(one.sold_id) || null,
+  return reportOf({ beside, payments: rows.filter((one) => one.captured_at), positions, range, placeOf: (one) => termsOf.get(one.sold_id) || null, seesPlace: (one) => (one.sold_type === 'catalog_order' ? orders : homes),
     whatOf: (one) => (one.metadata?.way_in === 'crew_day' ? 'Crew Day visit' : FEATURE_LABELS[featureOf(one)] || 'Other sale') });
 }
 
@@ -129,7 +137,7 @@ async function grossSales(businessId, month) {
 function grossSalesCsv(report) {
   const { csvCell } = require('../businessStatement');
   const money = (cents) => (cents / 100).toFixed(2);
-  const place = (one) => [one.place_code ?? '', one.place ?? 'No place on record', one.tax_rate_bp === null ? '' : (one.tax_rate_bp / 100).toFixed(2), one.treatment === 'taxable' ? 'Taxable' : one.treatment === 'exempt' ? 'Exempt' : 'Not said', one.collected_by ?? ''];
+  const place = (one) => [one.place_code ?? '', one.place ?? (one.place_hidden ? 'Not shown to you' : one.place_code ? '' : 'No place on record'), one.tax_rate_bp === null ? '' : (one.tax_rate_bp / 100).toFixed(2), TREATED[one.treatment] || 'Not said', one.collected_by ?? ''];
   const { DateTime } = require('luxon');
   const day = (at) => (at ? DateTime.fromISO(String(at).replace(' ', 'T'), { zone: report.time_zone }).toISODate() : '');
   const t = report.totals;
