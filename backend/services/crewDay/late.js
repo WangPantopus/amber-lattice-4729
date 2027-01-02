@@ -34,6 +34,8 @@ const SAME_TAP_MS = 2 * 60 * 1000;
 // Without an answer after this long, the server that told the homes has stopped: the same press goes on where it was.
 const STOPPED_MS = 60 * 1000;
 const RECORD = 'running_late';
+/** A number that comes again after this long may be a new delay, from an app that kept it: it is answered in words, and never with the first answer. */
+const OLD_PRESS_MS = 15 * 60 * 1000;
 
 const bookings = () => require('./bookings');
 const notices = () => require('./notices');
@@ -148,16 +150,35 @@ const KIND_TEXT = { told: 'Heard it', asked: 'Asked whether later is fine', cann
 
 /**
  * The same tap by somebody within two minutes, with no other in between: written once, and whoever comes second reads its answer. `press`, the app's own number, says so at any time later too.
- * `near: false`: only the number counts. `run(mark)` passes the homes that this press changed already: a press whose server stopped halfway is finished by its repeat, each home once.
+ * `near: false`: only the number counts. `run(mark, since)` passes the homes that this press changed already: a press whose server stopped halfway is finished by its repeat, each home once.
+ * `since`: when an old press that never finished was first made; only homes that were there by then belong to it.
  */
 async function once(day, date, minutes, userId, run, { press = null, near = true } = {}) {
   const said = { date, minutes, ...(press ? { press } : {}) };
-  const { data: pressed = [], error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', { press }).limit(10) : {};
+  const { data: pressed = [], error: unread } = press ? await supabaseAdmin.from('CrewDayEvent').select('id, data, created_at').eq('crew_day_id', day.id).eq('kind', RECORD).contains('data', { press }).limit(10) : {};
   if (unread) throw store.unavailable('late_press', unread);
-  const same = pressed.find(({ data }) => data.date === date && data.minutes === minutes) || null;
+  let same = pressed.find(({ data }) => data.date === date && data.minutes === minutes) || null;
+  // Somebody else had said the same a moment before: this number stands for that one (joined).
+  if (same?.data.of) {
+    const { data: first, error: gone } = await supabaseAdmin.from('CrewDayEvent').select('id, data, created_at').eq('id', same.data.of).maybeSingle();
+    if (gone || !first) throw store.unavailable('late_press', gone || new Error('the first press is missing'));
+    same = first;
+  }
   // A number is for one press: with another length, or for another date, it isn't that press again, and nobody is moved without knowing it.
   if (!same && pressed.length) throw new CrewDayError(409, 'PRESS_CHANGED', `This was sent before for ${pressed[0].data.minutes} minutes, so nothing was done now. Look at the homes' times, then choose again how late you are.`);
-  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  // From the first press on (`created_at`): `at` moves with each try.
+  const old = same && Date.now() - Date.parse(same.created_at) > OLD_PRESS_MS ? rules.formatTime(same.created_at, day.timezone) : null;
+  const answer = (result) => {
+    if (old) throw new CrewDayError(409, 'PRESS_OLD', `You already said this at ${old}, and the homes were told. If you're running late again, press once more.`);
+    return result;
+  };
+  if (same && !same.data.result) {
+    // It stopped halfway, and another delay was said since: that one's mark stands on the homes now, so nobody can tell any more whom this one moved.
+    const { data: after, error: unseen } = await supabaseAdmin.from('CrewDayEvent').select('id').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).is('data->>of', null).gt('created_at', same.created_at).limit(1);
+    if (unseen) throw store.unavailable('late_after', unseen);
+    if (after.length) throw new CrewDayError(409, 'PRESS_OLD', `You said this at ${rules.formatTime(same.created_at, day.timezone)}, and maybe not every home heard it. Nothing was done now. Look at the homes' times. If you're running late again, press once more.`);
+  }
+  const { data: newest, error } = await supabaseAdmin.from('CrewDayEvent').select('id, data').eq('crew_day_id', day.id).eq('kind', RECORD).eq('data->>date', date).is('data->>of', null).gte('created_at', new Date(Date.now() - SAME_TAP_MS).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw store.unavailable('late_before', error);
   // 60, then 90, then 60 again is a new 60: what the first one asked is over.
   const last = same || (near && newest?.data?.minutes === minutes ? newest : null);
@@ -166,14 +187,21 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
   const began = nowIso();
   const go = async () => {
     // It fails only before it comes to the homes, and what was told stays marked: the same press may go on at once.
-    const result = await run(id).catch(async (err) => {
+    const result = await run(id, old ? Date.parse(same.created_at) : null).catch(async (err) => {
       await supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: null } }).eq('id', id);
       throw err;
     });
     const { error: lost } = await supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: began, result } }).eq('id', id);
     if (lost) logger.warn('crewDay.late_answer_unsaved', { crewDayId: day.id, error: lost.message });
-    return result;
+    return answer(result);
   };
+  // A second person's number, for a tap that counts as the first one's: written down too, so it is still the same press when it's sent again later.
+  const joined = async (to) => {
+    if (!press || same || to?.press === press) return;
+    const { error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id: store.idOfPress(RECORD, 'joined', id, press), crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { ...said, of: id } }, { onConflict: 'id', ignoreDuplicates: true });
+    if (unsaved) throw store.unavailable('late_joined', unsaved);
+  };
+  if (last) await joined(last.data);
   if (last && !last.data.result && !(Date.parse(last.data.at) > Date.now() - STOPPED_MS)) {
     const { data: mine, error: taken } = await (last.data.at ? (q) => q.eq('data->>at', last.data.at) : (q) => q.is('data->>at', null))(supabaseAdmin.from('CrewDayEvent').update({ data: { ...about, at: began } }).eq('id', id).is('data->result', null)).select('id');
     if (taken) throw store.unavailable('late_go_on', taken);
@@ -183,11 +211,14 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
     const { data: mine, error: unsaved } = await supabaseAdmin.from('CrewDayEvent').upsert({ id, crew_day_id: day.id, actor_user_id: userId, actor_role: 'crew', kind: RECORD, visible_to: 'operator', data: { ...said, at: began } }, { onConflict: 'id', ignoreDuplicates: true }).select('id');
     if (unsaved) throw store.unavailable('late_once', unsaved);
     if (mine.length) return go();
+    const { data: first, error: unseen } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
+    if (unseen) throw store.unavailable('late_joined', unseen);
+    await joined(first?.data);
   }
   for (let i = 0; i < 20; i += 1) {
     /* eslint-disable no-await-in-loop -- the first tap is still telling the homes */
     const { data: now } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('id', id).maybeSingle();
-    if (now?.data?.result) return now.data.result;
+    if (now?.data?.result) return answer(now.data.result);
     await new Promise((resolve) => { setTimeout(resolve, 300); });
     /* eslint-enable no-await-in-loop */
   }
@@ -198,11 +229,11 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
 const NOT_ALL = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t reach every home just now. Please try again. Homes that were told don\'t hear it twice.');
 /** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
 async function runningLate(day, rows, { userId, minutes, date, press = null }) {
-  return once(day, date, minutes, userId, async (mark) => {
+  return once(day, date, minutes, userId, async (mark, since) => {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
     let missed = 0;
-    for (const row of rows) {
+    for (const row of rows.filter((b) => !since || Date.parse(b.created_at) <= since)) {
       for (let left = 4; left > 0; left -= 1) {
         /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
         const b = left === 4 ? row : await bookings().loadBooking(row.id);
@@ -320,4 +351,4 @@ function view(b, day, side, { crewName = 'The crew' } = {}) {
   return { ...base, title: home ? `Your crew asked to come ${laterOr(asked)}` : `You asked to come ${laterOr(asked)}`, answer_text: answers[state] };
 }
 
-module.exports = { NOT_ALL, once, earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };
+module.exports = { OLD_PRESS_MS, NOT_ALL, once, earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };
