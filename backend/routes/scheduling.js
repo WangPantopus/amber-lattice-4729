@@ -38,6 +38,7 @@ const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
 const businessResources = require('../services/scheduling/businessResources');
+const walkInLine = require('../services/scheduling/walkInLine');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
 const { readAllRows, readByIds } = require('../services/businessMoney/shared');
@@ -96,12 +97,13 @@ const ownPage = (req) => ensurePage(req.scheduling, req.user.id, { zone: req.sch
 
 async function ensureDefaultSchedule(req) {
   const userId = req.user.id;
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: unread } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .select('id, timezone, starter, created_at, updated_at, rules:AvailabilityRule(weekday, start_time, end_time, created_at), overrides:AvailabilityOverride(date)')
     .eq('user_id', userId)
     .eq('is_default', true)
     .maybeSingle();
+  if (unread) throw unread;
   if (existing) {
     // Until December 2026 everybody's started Eastern: nine to five there is six in the morning on the Pacific coast.
     // One its person never saved moves to the zone of their own home, and only that: where they are looking or traveling
@@ -119,15 +121,43 @@ async function ensureDefaultSchedule(req) {
     }
     return existing.id;
   }
-  const { data: sched } = await supabaseAdmin
+  const { data: sched, error } = await supabaseAdmin
     .from('AvailabilitySchedule')
     .insert({ user_id: userId, name: 'Working hours', timezone: await startingZone(req), is_default: true, starter: true })
     .select('id')
     .single();
-  await supabaseAdmin
+  // Two first visits at the same moment: the other one made it.
+  if (error?.code === '23505') return otherVisitsSchedule(userId, error);
+  if (error) throw error;
+  const { error: noHours } = await supabaseAdmin
     .from('AvailabilityRule')
     .insert([1, 2, 3, 4, 5].map((wd) => ({ schedule_id: sched.id, weekday: wd, start_time: '09:00:00', end_time: '17:00:00' })));
+  if (noHours) {
+    await takeBackSchedule(sched.id);
+    throw noHours;
+  }
   return sched.id;
+}
+
+/** One just made whose hours couldn't be saved: left behind, it would be an empty week for good. Gone, the next visit starts anew. */
+async function takeBackSchedule(id) {
+  const { data: rules, error } = await supabaseAdmin.from('AvailabilityRule').select('id').eq('schedule_id', id).limit(1);
+  if (!error && rules.length) return;
+  // Not one its person has saved something in since (`chosen`).
+  const { error: kept } = error ? { error } : await supabaseAdmin.from('AvailabilitySchedule').delete().eq('id', id).eq('starter', true);
+  if (kept) logger.error('A schedule without hours could not be taken back', { scheduleId: id, error: kept.message });
+}
+
+/** The schedule another visit just made, once its hours are in (they are saved right after it), so nobody reads it empty. */
+async function otherVisitsSchedule(userId, refused) {
+  for (let look = 1; ; look += 1) {
+    const { data, error } = await supabaseAdmin.from('AvailabilitySchedule').select('id, rules:AvailabilityRule(id)')
+      .eq('user_id', userId).eq('is_default', true).maybeSingle();
+    if (error) throw error;
+    if (!data) throw refused;
+    if (data.rules.length || look === 10) return data.id;
+    await new Promise((done) => { setTimeout(done, 50); });
+  }
 }
 
 // ============================================================
@@ -899,7 +929,38 @@ router.get('/bookings', withOwner('view'), asyncHandler(async (req, res) => {
     moneyShown(bookings, 'business'), describeBookings(bookings, { viewer: 'business' }), status === 'pending' ? waitingToBePaid(bookings) : new Set(),
   ]);
   await assertCanManageOwner(ownerType, ownerId, req.user.id, 'edit');
-  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id) })) });
+  const { stateOf } = require('../services/scheduling/newTimes'); // the last new time they were asked about, and what became of it
+  res.json({ bookings: bookings.filter((b) => !waiting.has(b.id)).map((b) => ({ ...b, money: money.get(b.id) || null, ...described.get(b.id), asked: stateOf(b) })) });
+}));
+
+// A day whose visits can't happen (services/scheduling/newTimes): its visits, and who was asked about another time and what
+// they said; then the nearest free time for each. Both only read. Asking is /bookings/:id/propose-reschedule, one by one.
+// Registered BEFORE /bookings/:id too.
+const dayAsked = (date, tz) => /^\d{4}-\d\d-\d\d$/.test(String(date)) && IANAZone.isValidZone(String(tz)) && Number.isFinite(Date.parse(date));
+const ofBusiness = (req, res, next) => (req.scheduling.ownerType === 'business' ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
+const BAD_DAY = { error: 'BAD_DAY', message: 'Pick a day.' };
+router.get('/bookings/day', requireSchedulingOn, withOwner('edit'), ofBusiness, asyncHandler(async (req, res) => {
+  const { date, tz } = req.query;
+  if (!dayAsked(date, tz)) return res.status(400).json(BAD_DAY);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ visits: await require('../services/scheduling/newTimes').day({ ownerId: req.scheduling.ownerId, date, tz }) });
+}));
+const newTimesSchema = Joi.object({
+  owner_type: Joi.string().valid('business').required(),
+  owner_id: Joi.string().uuid().required(),
+  date: Joi.string().required(),
+  tz: Joi.string().max(64).required(),
+  visits: Joi.array().min(1).max(30).unique('id').required().items(Joi.object({
+    id: Joi.string().uuid().required(),
+    start_at: Joi.string().isoDate().required(),
+    host_user_id: Joi.string().uuid().allow(null).required(),
+  })),
+});
+router.post('/bookings/new-times', requireSchedulingOn, withOwner('edit'), validate(newTimesSchema), asyncHandler(async (req, res) => {
+  const { date, tz, visits } = req.body;
+  if (!dayAsked(date, tz)) return res.status(400).json(BAD_DAY);
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ visits: await require('../services/scheduling/newTimes').suggest({ ownerId: req.scheduling.ownerId, actorUserId: req.user.id, visits, date, tz }) });
 }));
 
 // Stats card for the Scheduling Hub / Summary Card. Registered BEFORE /bookings/:id so 'summary'
@@ -2344,11 +2405,43 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
     : summary;
   const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
     .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
+    .is('line_at', null) // who waits at the shop's door stands in the walk-in line instead
     .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
   await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, manages ? 'edit' : 'view');
   res.set('Cache-Control', 'private, no-store');
   res.json({ waitlist });
 }));
+
+// ---------- The walk-in line of a shop (services/scheduling/walkInLine.js) ----------
+// For the team members who manage bookings, reading too: it names who is waiting.
+const lineOn = (req, res, next) => (walkInLine.walkInLineOn() && schedulingOn() && resolveOwner(req).ownerType === 'business' ? next()
+  : res.status(404).json({ error: 'LINE_OFF', message: 'The walk-in line isn’t available yet.' }));
+const lineOwner = { owner_type: Joi.string().valid('business').required(), owner_id: Joi.string().uuid().required() };
+const linePlace = { ...lineOwner, location_id: Joi.string().uuid().allow(null) };
+const lineAnswer = (change, status = 200) => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const businessId = req.scheduling.ownerId;
+  try {
+    const locationId = change ? await change(businessId, req) : req.query.location_id || null;
+    res.status(status).json(await walkInLine.readLine(businessId, { locationId }));
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+});
+const lineChange = [lineOn, withOwner('edit'), samePress];
+router.get('/walk-in-line', lineOn, withOwner('edit'), lineAnswer(null));
+router.put('/walk-in-line/settings', ...lineChange, validate(Joi.object({
+  ...linePlace, open: Joi.boolean(), wait_min: Joi.number().integer().min(0).max(240).allow(null),
+}).or('open', 'wait_min')), lineAnswer((id, { body }) => walkInLine.setLine(id, { locationId: body.location_id, open: body.open, waitMin: body.wait_min })));
+router.post('/walk-in-line', ...lineChange, validate(Joi.object({
+  ...linePlace, event_type_id: Joi.string().uuid().required(), name: Joi.string().trim().min(1).max(60).required(),
+}), { hide: ['name'] }), lineAnswer((id, { body }) => walkInLine.addAtTheDoor(id, { locationId: body.location_id, eventTypeId: body.event_type_id, name: body.name }), 201));
+router.post('/walk-in-line/:id/call', ...lineChange, validate(Joi.object(lineOwner)),
+  lineAnswer((id, req) => walkInLine.callPerson(id, req.params.id, { actorUserId: req.user.id, book: bookedByHand })));
+router.post('/walk-in-line/:id/skip', ...lineChange, validate(Joi.object({ ...lineOwner, seen: Joi.string().isoDate().required() })),
+  lineAnswer((id, req) => walkInLine.skipPerson(id, req.params.id, { seen: req.body.seen })));
+router.post('/walk-in-line/:id/remove', ...lineChange, validate(Joi.object(lineOwner)), lineAnswer((id, req) => walkInLine.removePerson(id, req.params.id)));
 
 // Review and send use the same live calendar. An invitation is never a reservation.
 const openingTimes = {
@@ -2390,7 +2483,7 @@ async function checkWaitlistOpening(req, res, next) {
     if (entry.owner_type !== ownerType || entry.owner_id !== ownerId) return unavailable();
   }
   const now = Date.now();
-  if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+  if (entry.line_at || entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
   // A lookup failure must stop the queue. Only a confirmed no-fit may skip a customer.
   const { data: et, error: serviceError } = await readEventType(entry.event_type_id);
