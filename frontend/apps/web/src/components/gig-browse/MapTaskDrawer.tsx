@@ -24,6 +24,8 @@ interface MapTaskDrawerProps {
   loading: boolean;
   /** The map's last tasks read failed, so `tasks` is unknown rather than empty. */
   error?: boolean;
+  /** There may be more tasks here than these. */
+  partial?: boolean;
   tasks: MapTaskListItem[];
   selectedGigId?: string | null;
   onClose: () => void;
@@ -35,6 +37,7 @@ export default function MapTaskDrawer({
   open,
   loading,
   error = false,
+  partial = false,
   tasks,
   selectedGigId,
   onClose,
@@ -115,7 +118,7 @@ export default function MapTaskDrawer({
                 ? 'Updating tasks…'
                 : error && tasks.length === 0
                   ? 'Unavailable'
-                  : `${tasks.length} task${tasks.length === 1 ? '' : 's'} visible`}
+                  : `${tasks.length}${partial ? '+' : ''} task${tasks.length === 1 && !partial ? '' : 's'} visible`}
             </div>
           </div>
 

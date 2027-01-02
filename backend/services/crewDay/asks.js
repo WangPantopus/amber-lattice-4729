@@ -53,7 +53,7 @@ const withPhotos = (b, paths) => (open(b, 'photo') && paths.some((path) => !(b.r
 // ── Asking, answering, taking back ─────────────────────────────
 
 /** Writes to a home that may be written to at the same time: read again and tried again, a few times. */
-async function change(booking, fieldsOf) {
+async function change(booking, fieldsOf, { once = false } = {}) {
   const bookings = require('./bookings');
   let now = booking;
   for (let attempt = 0; ; attempt += 1) {
@@ -62,7 +62,7 @@ async function change(booking, fieldsOf) {
     try {
       return await bookings.transition(now, [now.status], fields, (q) => q.eq('updated_at', now.updated_at));
     } catch (err) {
-      if (err.code !== 'CHANGED' || attempt >= 3) throw err;
+      if (err.code !== 'CHANGED' || once || attempt >= 3) throw err;
       now = await bookings.loadBooking(booking.id);
     }
     /* eslint-enable no-await-in-loop */
@@ -161,4 +161,4 @@ function view(b, day, side, { crewName = 'The crew', canEdit = false } = {}) {
   }).sort((x, y) => (y.state === 'open') - (x.state === 'open'));
 }
 
-module.exports = { may, sharing, carried, ended, withPhotos, ask, answer, takeBack, view };
+module.exports = { change, may, sharing, carried, ended, withPhotos, ask, answer, takeBack, view };

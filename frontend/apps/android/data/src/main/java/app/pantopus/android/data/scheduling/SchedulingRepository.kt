@@ -90,6 +90,7 @@ import app.pantopus.android.data.api.models.scheduling.QuestionsResponse
 import app.pantopus.android.data.api.models.scheduling.ReassignRequest
 import app.pantopus.android.data.api.models.scheduling.RecurringBookingsResponse
 import app.pantopus.android.data.api.models.scheduling.ResourceResponse
+import app.pantopus.android.data.api.models.scheduling.ReviewedBooking
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
 import app.pantopus.android.data.api.models.scheduling.RulesRequest
 import app.pantopus.android.data.api.models.scheduling.RulesResponse
@@ -402,13 +403,25 @@ open class SchedulingRepository
         open suspend fun approveBooking(
             owner: SchedulingOwner,
             bookingId: String,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.approveBooking(owner.basePath, bookingId, owner.ownerType, owner.ownerId) }
+            reviewed: ReviewedBooking? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall {
+                api.approveBooking(
+                    owner.basePath,
+                    bookingId,
+                    BookingReasonRequest(reviewed = reviewed),
+                    owner.ownerType,
+                    owner.ownerId,
+                )
+            }
 
         open suspend fun declineBooking(
             owner: SchedulingOwner,
             bookingId: String,
             reason: String? = null,
-        ): NetworkResult<BookingResponse> = safeApiCall { api.declineBooking(owner.basePath, bookingId, BookingReasonRequest(reason)) }
+            reviewed: ReviewedBooking? = null,
+        ): NetworkResult<BookingResponse> =
+            safeApiCall { api.declineBooking(owner.basePath, bookingId, BookingReasonRequest(reason, reviewed = reviewed)) }
 
         open suspend fun cancelBooking(
             owner: SchedulingOwner,
@@ -416,8 +429,9 @@ open class SchedulingRepository
             reason: String? = null,
             /** On a quote's visit: `unschedule` or `cancel_job`. */
             intent: String? = null,
+            reviewed: ReviewedBooking? = null,
         ): NetworkResult<BookingResponse> =
-            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent)) }
+            safeApiCall { api.cancelBooking(owner.basePath, bookingId, BookingReasonRequest(reason, intent, reviewed)) }
 
         open suspend fun rescheduleBooking(
             owner: SchedulingOwner,

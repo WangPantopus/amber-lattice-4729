@@ -27,7 +27,11 @@ const mockStripe = {
   invoices: {
     retrieve: jest.fn(),
   },
+  invoicePayments: {
+    list: jest.fn(),
+  },
   refunds: {
+    list: jest.fn(),
     create: jest.fn(),
   },
 };
@@ -150,11 +154,13 @@ beforeEach(() => {
   // Re-prime the Stripe stubs each test.
   mockStripe.subscriptions.retrieve.mockResolvedValue({
     id: 'sub_fan',
-    items: { data: [{ id: 'si_fan', price: { id: 'price_insider' } }] },
+    items: { data: [{
+      id: 'si_fan', price: { id: 'price_insider' },
+      current_period_end: Math.floor(new Date('2099-06-15T00:00:00.000Z').getTime() / 1000),
+      current_period_start: Math.floor(new Date('2026-05-15T00:00:00.000Z').getTime() / 1000),
+    }] },
     schedule: null,
     latest_invoice: 'in_fan',
-    current_period_end: Math.floor(new Date('2099-06-15T00:00:00.000Z').getTime() / 1000),
-    current_period_start: Math.floor(new Date('2026-05-15T00:00:00.000Z').getTime() / 1000),
   });
   mockStripe.subscriptions.update.mockResolvedValue({ id: 'sub_fan' });
   mockStripe.subscriptionSchedules.create.mockResolvedValue({
@@ -170,8 +176,10 @@ beforeEach(() => {
   });
   mockStripe.subscriptionSchedules.update.mockResolvedValue({ id: 'sub_sched_1' });
   mockStripe.invoices.retrieve.mockResolvedValue({
-    id: 'in_fan', subscription: 'sub_fan', charge: 'ch_fan',
+    id: 'in_fan', parent: { subscription_details: { subscription: 'sub_fan' } },
   });
+  mockStripe.invoicePayments.list.mockResolvedValue({ data: [{ invoice: 'in_fan', payment: { type: 'payment_intent', payment_intent: 'pi_fan' } }] });
+  mockStripe.refunds.list.mockResolvedValue({ data: [] });
   mockStripe.refunds.create.mockResolvedValue({
     id: 're_mock_1', amount: 250, status: 'succeeded',
   });
@@ -225,7 +233,6 @@ describe('POST /membership/upgrade', () => {
       items: { data: [{ id: 'si_fan', price: { id: 'price_member' } }] },
       schedule: null,
       latest_invoice: 'in_fan',
-      current_period_end: Math.floor(Date.now() / 1000) + 30 * 24 * 3600,
     });
 
     const res = await asUser(
@@ -285,12 +292,13 @@ describe('POST /membership/downgrade', () => {
       expect.objectContaining({ from_subscription: 'sub_fan' }),
       expect.objectContaining({ stripeAccount: STRIPE_ACCOUNT }),
     );
-    // Phases pushed: original phase (clipped to current_period_end)
+    // Phases pushed: original phase (clipped to the period's end)
     // + new tier phase. Verify the update call carries a 2-phase
     // payload and the new phase points at the Member price.
     expect(mockStripe.subscriptionSchedules.update).toHaveBeenCalledTimes(1);
     const [, payload] = mockStripe.subscriptionSchedules.update.mock.calls[0];
     expect(payload.phases).toHaveLength(2);
+    expect(payload.phases[0].end_date).toBe(Math.floor(new Date('2099-06-15T00:00:00.000Z').getTime() / 1000));
     expect(payload.phases[1]).toMatchObject({
       items: [{ price: 'price_member', quantity: 1 }],
       proration_behavior: 'none',
@@ -369,18 +377,18 @@ describe('POST /membership/refund-request', () => {
     ).send({ reason: 'sla_missed' });
     expect(res.status).toBe(200);
 
-    // Stripe refunds.create was called with charge id from the
+    // Stripe refunds.create was called with the payment of the
     // latest_invoice and the requested-by-customer reason.
     expect(mockStripe.refunds.create).toHaveBeenCalledTimes(1);
     const [refundPayload, refundOpts] = mockStripe.refunds.create.mock.calls[0];
     expect(refundPayload).toMatchObject({
-      charge: 'ch_fan',
+      payment_intent: 'pi_fan',
       reason: 'requested_by_customer',
     });
     // The key makes a repeated request return the first refund instead of sending the money back twice.
     expect(refundOpts).toEqual({
       stripeAccount: STRIPE_ACCOUNT,
-      idempotencyKey: 'persona-sub-refund:mem-fan:ch_fan:sla_missed_reply_policy',
+      idempotencyKey: 'persona-sub-refund:mem-fan:pi_fan:sla_missed_reply_policy',
     });
 
     // Cancel at period end was triggered.
@@ -488,6 +496,14 @@ describe('POST /membership/refund-request — invalid reason / no qualifying thr
   test('sla_missed with no remaining period value does NOT issue a full refund', async () => {
     const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     seedPaidMembership({ tierId: TIER_2_ID, periodEnd: yesterday });
+    mockStripe.subscriptions.retrieve.mockResolvedValue({
+      id: 'sub_fan', schedule: null, latest_invoice: 'in_fan',
+      items: { data: [{
+        id: 'si_fan', price: { id: 'price_member' },
+        current_period_start: Math.floor(new Date('2026-05-15T00:00:00.000Z').getTime() / 1000),
+        current_period_end: Math.floor(new Date(yesterday).getTime() / 1000),
+      }] },
+    });
     const aged = new Date(Date.now() - 5 * 24 * 3600 * 1000).toISOString();
     seedTable('PersonaDmThread', [{
       id: 'thread-aged-zero', persona_id: PERSONA_ID, membership_id: 'mem-fan',

@@ -6,8 +6,8 @@
  * the organic order. Nothing a business pays for changes that order.
  *
  * Who is found: find_businesses_nearby, or with words typed find_businesses_by_text (textSearch.js). Both read only
- * published business accounts with an active primary location, measure a business that keeps its address private to the
- * point it shows (to the nearest 100 m) and return no street address for it.
+ * published business accounts, one row each, and measure a business that keeps its address private to the point it shows
+ * (to the nearest 100 m), with no street address for it. Of a business with several places the row is the nearest one's.
  *
  * Two steps, so a caller can fit its own filters between them: findCandidates (who is near and matches what was
  * typed) and rankRows (score and order what is left). searchBusinesses is both, for a caller with no filters of its
@@ -174,7 +174,9 @@ async function findCandidates({
       && (!box || r.shown_lat === null
         || (r.shown_lat >= box.south && r.shown_lat <= box.north && r.shown_lng >= box.west && r.shown_lng <= box.east));
     const inside = (await businessesByText({ ...where, radiusMeters: reach, loose: false })).filter(isInside);
-    const outside = (all) => all.filter((r) => !isInside(r));
+    // One found by another of its places is here, however far its main one is.
+    const here = new Set(inside.map((r) => r.business_user_id));
+    const outside = (all) => all.filter((r) => !isInside(r) && !here.has(r.business_user_id));
     if (inside.length) return { inside, further: async () => outside(await businessesByText(where)) };
     const anywhere = await businessesByText(where);
     return { inside: anywhere.filter(isInside), further: async () => outside(anywhere) };
@@ -190,7 +192,12 @@ async function findCandidates({
   let rows = nearby;
   if (byText) {
     const near = new Map(nearby.map((r) => [r.business_user_id, r]));
-    rows = byText.inside.map((r) => ({ neighbor_count: 0, ...r, ...near.get(r.business_user_id) }))
+    rows = byText.inside.map((r) => {
+      const nearest = near.get(r.business_user_id);
+      if (!nearest || nearest.location_id === r.location_id) return { neighbor_count: 0, ...r, ...nearest };
+      // By the words it is its main place, and another is nearer: that one, without the main one's point. On a map it is the place in view.
+      return box ? { ...nearest, ...r } : { ...r, ...nearest, shown_lat: null, shown_lng: null };
+    })
       .sort((a, b) => (a.distance_meters || 0) - (b.distance_meters || 0));
   }
 

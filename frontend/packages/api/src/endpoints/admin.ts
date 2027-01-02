@@ -1001,6 +1001,76 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
+/**
+ * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
+ * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
+ * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read. `owed_cents`: won after
+ * it was lost, and a person still has to give this much back to the payee (or, of a mail campaign, to the business). `given_back`: what they
+ * got so far, and how. `on_way_cents`: a campaign's refund that Stripe has sent and that hasn't arrived. `stuck`: the amounts on our side don't
+ * fit what the bank said. `others`: the other disputes of the same payment.
+ */
+export interface BankDisputeRow {
+  id: string;
+  dispute_id: string | null;
+  kind: string;
+  campaign: boolean;
+  inquiry: boolean;
+  amount_cents: number | null;
+  paid_cents: number | null;
+  reason: string | null;
+  reason_text: string | null;
+  opened_at: string | null;
+  deadline: string | null;
+  closed_at: string | null;
+  owed_cents: number | null;
+  on_way_cents: number | null;
+  stuck: boolean;
+  others: { dispute_id: string; amount_cents: number; state: BankDisputeRow['state']; deadline: string | null }[];
+  given_back: { cents: number; how: 'wallet' | 'outside'; reference: string; at: string; by: string | null }[];
+  state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
+  sent_at: string | null;
+  stop: string | null;
+  missing: string[] | null;
+}
+/** Money that somebody at Pantopus put into the payee's wallet since the win: one of these may be what was owed. */
+export interface BankDisputeCredit { id: string; cents: number; about: string | null; at: string }
+/**
+ * What would be sent to the bank, word for word, and its version: the press carries it. `extra`: what people wrote (messages, notes). It is for
+ * staff, and only what is in `picked` is in `evidence`.
+ */
+export interface BankDisputePreview {
+  version: string;
+  extra: { id: string; about: string; text: string }[];
+  picked: string[];
+  evidence: {
+    product_description?: string;
+    service_date?: string;
+    customer_name?: string;
+    customer_email_address?: string;
+    cancellation_policy_disclosure?: string;
+    uncategorized_text?: string;
+  };
+}
+/** Open ones first, the nearest deadline first. */
+export async function getBankDisputes(): Promise<{ disputes: BankDisputeRow[] }> {
+  return get('/api/admin/payment-ops/disputes');
+}
+export async function getBankDispute(id: string): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return get(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}`);
+}
+/** The same with the messages and notes that the admin picked (`extra` ids). */
+export async function previewBankDispute(id: string, include: string[]): Promise<{ dispute: BankDisputeRow; preview: BankDisputePreview | null; credits?: BankDisputeCredit[] | null }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/preview`, { include });
+}
+/** Writes down how a payee got their money back. Moves no money; the same line again counts once. */
+export async function giveBackBankDispute(id: string, body: { how: 'wallet' | 'outside'; reference: string; cents?: number; left_cents: number }): Promise<{ already: boolean; left_cents: number }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/given-back`, body);
+}
+/** Sends the answer that was read to the bank. The same press again sends nothing twice; 409 CHANGED when something is different by now. */
+export async function sendBankDispute(id: string, version: string, include: string[]): Promise<{ sent: boolean; already: boolean; dispute: BankDisputeRow }> {
+  return post(`/api/admin/payment-ops/disputes/${encodeURIComponent(id)}/send`, { version, include });
+}
+
 /** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */
 export interface HandoverProblemRow {
   offer_id: string;
@@ -1070,7 +1140,8 @@ export interface TaskEndingRow {
   /** Nobody has confirmed it, and its hold ends too soon for it to count by itself. */
   last_day?: boolean;
   suggested_by: 'owner' | 'worker' | null;
-  why: 'declined' | 'no_answer' | 'again' | 'last_day' | null;
+  /** The last two: of a helper that Pantopus booked by itself, whose poster never opened that, or whose hold ends too soon for silence to count. */
+  why: 'declined' | 'no_answer' | 'again' | 'last_day' | 'not_opened' | 'no_time' | null;
   said: string | null;
   poster: { id: string; name: string };
   helper: { id: string; name: string };
@@ -1081,6 +1152,86 @@ export async function getTaskEndings(taskId?: string | null): Promise<{ tasks: T
 /** `note`: the sentence both sides read. `over`: it has ended, or the work was charged and confirmed. */
 export async function decideTaskEnding(id: string, what: 'end' | 'confirm' | 'go_on', note: string): Promise<{ id: string; over: boolean }> {
   return post(`/api/admin/payment-ops/task-endings/${encodeURIComponent(id)}`, { what, note });
+}
+/** A support case for a task (backend/services/gigCases.js), for staff. Closing one moves no money: `money` says where that is decided. */
+export interface TaskCaseRow {
+  id: string;
+  case_no: string;
+  gig_id: string;
+  title: string;
+  leg_text: string | null;
+  state: 'open' | 'closed';
+  opened_at: string;
+  due_at: string | null;
+  late: boolean;
+  said: string | null;
+  photos: string[];
+  reporter: TaskCasePerson;
+  other: TaskCasePerson;
+  money: { text: string; steps: { text: string; label: string | null; href: string | null }[] };
+  owner: { id: string; name: string; you: boolean } | null;
+  /** `other_words` null: the other side wasn't told of the case. */
+  outcome: { what: string; text: string; words: string; other_words: string | null } | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  can: ('take' | 'hand_over' | 'deadline' | 'resolve')[];
+  /** `not_yet`: why it can't be closed so right now. */
+  outcomes: { key: string; label: string; not_yet: string | null }[];
+}
+export interface TaskCasePerson { id: string | null; side: 'owner' | 'worker'; name: string; email: string | null }
+/** The open ones first, the nearest deadline before the others, then those closed in the last two weeks. `find`: one of them, by its id or its number. */
+export async function getTaskCases(find?: string | null): Promise<{ cases: TaskCaseRow[]; staff: { id: string; name: string }[] }> {
+  return get('/api/admin/task-cases', find ? { case: find } : undefined);
+}
+export async function actOnTaskCase(id: string, step: { action: 'take' } | { action: 'hand_over'; to: string } | { action: 'deadline'; due_at: string } | { action: 'resolve'; outcome: string; words: string; other_words?: string }): Promise<{ case: TaskCaseRow }> {
+  return post(`/api/admin/task-cases/${encodeURIComponent(id)}`, step);
+}
+/** A helper that Pantopus booked and nobody had allowed, on work that has begun (docs/product/deal-agent/21-hiring-hold-contract.md, section 11). */
+export interface TaskBookingRow { id: string; gig_id: string; title: string; poster: string; helper: string; amount_cents: number; payment_status: string | null; task_status: string | null; hold_ends_at: string | null; /** What wasn't as it was allowed. */ why: string[]; found_at: string }
+export async function getTaskBookings(): Promise<{ bookings: TaskBookingRow[] }> {
+  return get('/api/admin/payment-ops/task-bookings');
+}
+/** Looked at, with a sentence for our record. */
+export async function lookAtTaskBooking(id: string, note: string): Promise<{ bookings: TaskBookingRow[] }> {
+  return post(`/api/admin/payment-ops/task-bookings/${encodeURIComponent(id)}`, { note });
+}
+/** Money whose owner or outcome nobody knows (backend/services/moneyCases.js). `cleared`: open, and nothing is wrong any more. `still`: resolved, and our records still say the same. */
+export interface OpenMoneyRow {
+  /** What it is about: 'payment:<id>', 'withdrawal:<id>', 'refund:<id>', 'event:<id>' or 'intent:<Stripe's id>'. */
+  subject: string;
+  kind: string;
+  state: 'open' | 'resolved';
+  title: string;
+  /** What it means, and what to look at. */
+  next: string | null;
+  cleared: boolean;
+  still: boolean;
+  /** What was sold: "An invoice". */
+  sold: string | null;
+  amount_cents: number | null;
+  currency: string;
+  since: string | null;
+  payer: string | null;
+  payee: string | null;
+  gig_id: string | null;
+  payment_id: string | null;
+  intent_id: string | null;
+  event: string | null;
+  owner: { id: string; name: string; you: boolean } | null;
+  log: { did: 'taken' | 'resolved' | 'reopened' | 'closed'; by: string; at: string; note: string | null }[];
+  can: ('take' | 'close' | 'resolve' | 'reopen')[];
+}
+/** The open ones, the oldest first, then the resolved ones of the last two weeks and those that are still the same for us. `more`: there are more than fit. */
+export async function getOpenMoney(subject?: string | null): Promise<{ open: OpenMoneyRow[]; resolved: OpenMoneyRow[]; more: boolean }> {
+  return get('/api/admin/payment-ops/open-money', subject ? { subject } : undefined);
+}
+/** Stripe's own answer about one, asked at this moment. */
+export async function askBankAboutMoney(subject: string): Promise<{ text: string; known: boolean; until: string | null; asked_at: string }> {
+  return get('/api/admin/payment-ops/open-money/bank', { subject });
+}
+/** `from`: who had it on the page. `kind`: what was wrong on the page. No money moves. `close`: staff gave it back at Stripe, so our own refund isn't sent any more; Stripe's own list decides. */
+export async function actOnOpenMoney(subject: string, step: { action: 'take'; from: string | null } | { action: 'resolve'; note: string; kind: string } | { action: 'close' } | { action: 'reopen' }): Promise<{ item: OpenMoneyRow }> {
+  return post('/api/admin/payment-ops/open-money', { subject, ...step });
 }
 /** A request that waits for a decision: one of the two said that something is wrong. `stop`: why nothing can be decided right now. */
 export interface RequestProblemRow {
@@ -1113,4 +1264,72 @@ export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: s
 /** `to_both`: the note goes to the buyer and the seller (only "settle" once the hold has ended). */
 export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
+}
+
+/** What we keep of an order's address, without the address (services/businessCommerce/addressRequests.js). */
+export interface KeptAddressOrder {
+  id: string;
+  number: string;
+  shop: string;
+  placed_at: string;
+  status: string;
+  /** A parcel, not brought by the shop. */
+  sent: boolean;
+  kept: boolean;
+  removed_at: string | null;
+  /** When it goes by itself. Null while something keeps it. */
+  goes_at: string | null;
+  why_kept: string[];
+  /** Other admins who asked to open it in the last day and wait for a second admin's yes. */
+  asks: { id: string; who: string; why: string; reference: string; at: string }[];
+  /** This admin asked, and nobody has said yes yet. */
+  waits: boolean;
+  /** For the reason and number it was looked up with. */
+  can: { show: boolean; ask: boolean; remove: boolean; keep: boolean; let_go: boolean; let_go_legal: boolean };
+}
+export interface KeptAddress { recipient: string; street: string; unit?: string; city: string; state: string; zip: string; phone?: string; way_in?: string }
+/** Why somebody looks, chosen, with the number of the email or case. Both stay on record. */
+export interface AddressRequestAbout { why: 'asked_what_we_keep' | 'asked_to_remove' | 'delivery_dispute' | 'legal'; reference: string }
+/** Paid for, and nobody touched it for 90 days: somebody has to bring it or give the money back. */
+export interface WaitingAddressOrder { id: string; number: string; shop: string; since: string }
+export async function getKeptAddresses(): Promise<{ kept: number; held: number; late: number; long: number; removed: number; notes: number; notes_late: number; can_keep: boolean; waiting_count: number; waiting: WaitingAddressOrder[] }> {
+  return get('/api/admin/addresses');
+}
+export interface SealedKind { kind: string; name: string; key: { name: string; now: 'set' | 'none' | 'not_a_key'; older: 'set' | 'none' | 'not_a_key' }; current: number; older: number; unopened: number; old_key_may_go: boolean }
+export async function getAddressKeys(): Promise<{ kinds: SealedKind[] }> {
+  return get('/api/admin/addresses/keys');
+}
+/** By an order's number or an email. Each order found is written down as looked up. */
+export async function findKeptAddresses(find: string, about: AddressRequestAbout): Promise<{ orders: KeptAddressOrder[]; notes: number; more: boolean }> {
+  return post('/api/admin/addresses/find', { find, ...about });
+}
+export async function actOnKeptAddress(id: string, action: 'show' | 'ask' | 'allow' | 'remove' | 'keep' | 'let_go' | 'let_go_legal', about: AddressRequestAbout, ask?: string): Promise<{ order: KeptAddressOrder; address?: KeptAddress }> {
+  return post(`/api/admin/addresses/${encodeURIComponent(id)}`, { action, ...about, ...(ask ? { ask } : {}) });
+}
+
+/** How Pantopus AI does, by product and finished week (backend/services/ai/scorecard.js). `few`: fewer people than may be shown. `unread`: that week couldn't be counted. */
+export interface AssistantCounts {
+  few?: undefined;
+  unread?: undefined;
+  /** Null in a total over weeks: different people can't be added up. */
+  people: number | null; uses: number; input_tokens: number; output_tokens: number; unpriced_tokens: number; dollars: number;
+  proposals: number; approved: number; actions: number; replaced: number; refused: number; unanswered: number; by_itself: number; undone: number;
+  failed: number; timed_out: number; unreadable: number; not_done: number;
+  model_declined: number; paused: number; limit: number; halted: number; fewer: number; cases: number;
+  tokens_per_action: number | null; dollars_per_action: number | null;
+}
+export type AssistantCell = AssistantCounts | { few: true; unread?: undefined } | { unread: true; few?: undefined };
+export interface AssistantScorecard {
+  min_distinct_people: number;
+  time_zone: string;
+  /** The Monday each week begins on, the newest first. Every `weeks` below is in this order. */
+  weeks: string[];
+  /** `total_of`: how many of the weeks are in the total. A week that isn't shown isn't in it. */
+  all: { total: AssistantCell; total_of: number; weeks: AssistantCell[] };
+  products: { key: string; label: string; total: AssistantCell; total_of: number; weeks: AssistantCell[] }[];
+  prices_from: string;
+  not_measured: { what: string; why: string }[];
+}
+export async function getAssistantScorecard(): Promise<AssistantScorecard> {
+  return get('/api/admin/assistant/scorecard');
 }

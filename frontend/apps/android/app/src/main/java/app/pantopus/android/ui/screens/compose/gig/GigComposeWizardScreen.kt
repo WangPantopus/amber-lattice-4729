@@ -104,6 +104,8 @@ private const val REVIEW_DESCRIPTION_MAX_LENGTH = 140
 fun GigComposeWizardScreen(
     onDismiss: () -> Unit,
     onOpenGigDetail: (String) -> Unit,
+    /** What Pantopus may book by itself for the task that was just posted. */
+    onPermission: (dealId: String, gigId: String) -> Unit = { _, _ -> },
     preselectedCategoryKey: String? = null,
     viewModel: GigComposeViewModel = hiltViewModel(),
 ) {
@@ -236,7 +238,7 @@ fun GigComposeWizardScreen(
             GigComposeStep.Review -> if (state.includes != null) ReviewTaskStep(state, viewModel) else ReviewStep(state, viewModel)
             GigComposeStep.Success -> {
                 SuccessStep(state, viewModel)
-                PostedInstructionsNote(state, viewModel)
+                PostedInstructionsNote(state, viewModel, onPermission)
             }
         }
         state.errorMessage?.let { ErrorBanner(it) }

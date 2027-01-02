@@ -45,7 +45,7 @@ extension ListingComposeWizardViewModel {
             ListingComposePhoto(token: url)
         }
         let initialStep = jumpToStep ?? .review
-        return ListingComposeFormState(
+        var form = ListingComposeFormState(
             step: initialStep.rawValue,
             entryMode: .manual,
             photos: photos,
@@ -65,6 +65,9 @@ extension ListingComposeWizardViewModel {
             ingredients: (listing.ingredients ?? []).joined(separator: ", "),
             bestByDay: listing.bestByDate
         )
+        form.openToTrades = listing.openToTrades == true
+        form.tradePreferences = listing.tradePreferences ?? ""
+        return form
     }
 
     private static func mapCategory(listing: ListingDTO) -> ListingComposeCategory? {

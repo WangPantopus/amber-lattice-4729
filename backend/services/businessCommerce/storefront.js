@@ -16,6 +16,8 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 const { soldAtOf, pickupAt } = require('./soldAt');
 const batches = require('./batch');
+const itemDelivery = require('./itemDelivery');
+const stockSplit = require('./stockSplit');
 const { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, publicModes } = require('./orderableItems');
 
 const MAX_PAGE_ITEMS = 300;
@@ -39,7 +41,7 @@ const nothingToChoose = (modifiers) => (Array.isArray(modifiers) ? modifiers : [
  * Whether it can be had: also not where its batch is over (batch.js), for whoever reads the item's `details`. (Where an item was read without its
  * options, only its own stock is asked.)
  */
-const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(item.modifiers)
+const inStock = (item) => item.in_stock !== false && (!tracked(item) || item.stock_quantity > 0) && !nothingToChoose(stockSplit.optionsNow(item))
   && !batches.isOver(item) && !batches.isUncounted(item);
 const lowStock = (item) => inStock(item) && tracked(item) && item.stock_quantity <= 3;
 const fromRegister = (item) => COUNTING_REGISTERS.has(item.external_provider);
@@ -109,7 +111,8 @@ function keepSoldOut(next, before) {
  * and `total` says how many there are. `ids`: only these items. Never throws: when the items, or what of them can be ordered,
  * couldn't be read, `unread` is true and `commerce` says so (`catalog_unread`), so a page never passes that off as a shop
  * with nothing to sell.
- * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean }>}
+ * `ways`: the services whose business chose more than booking, by item id, for serviceBooking.attachWays. Never part of an answer.
+ * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean, ways?: Map }>}
  */
 async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0, ids = null }) {
   let total = 0;
@@ -131,18 +134,24 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
   try {
     read = await settingsOf.read(businessUserId);
     if (!read.profile) return plain();
+    const { chosenOf } = require('../scheduling/serviceWays');
     const [rows, { data: categories }] = await Promise.all([
       readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? most : limit),
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
-    const soldAt = await soldAtOf(businessUserId, rows);
+    const [soldAt, brought] = await Promise.all([
+      soldAtOf(businessUserId, rows),
+      // The page loads without it.
+      itemDelivery.forItems({ businessUserId, read, rows, asksFirst: looksFirst }).catch((err) => { logger.warn('businessCommerce.item_delivery_unread', { businessUserId, error: err.message }); return () => null; }),
+    ]);
     const decorated = rows.map((item) => {
       // How many are left stays here: the page gets in stock and running low.
       const { category_id: _c, is_orderable: _o, fulfillment_modes: _f, modifiers: _m, track_inventory: _t, stock_quantity: _q, in_stock: _s,
         prep_minutes: _p, available_at_location_ids: _l, external_provider: _e, updated_at: _u, last_synced_at: _y, details: _d, ...row } = item;
       const at = soldAt(item);
       const batch = batches.publicView(item);
+      const delivery = inStock(item) ? brought(item, at) : null;
       return {
         ...row,
         category_id: item.category_id || null,
@@ -160,13 +169,16 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
         // A shop that accepts by itself doesn't here: said with how it can be had.
         ...(looksFirst(item) ? { looks_first: true } : {}),
         prep_minutes: Number.isSafeInteger(item.prep_minutes) ? item.prep_minutes : null,
-        modifiers: publicModifiers(item.modifiers),
+        // A size of which none is left is sold out, as one that the shop marked. Never how many there are.
+        modifiers: publicModifiers(stockSplit.optionsNow(item)),
         ...(batch ? { batch } : {}),
+        ...(delivery ? { delivery } : {}),
       };
     });
     // Open or closed is said of the place an order without a place of its own goes to.
     const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
-    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
+    const ways = new Map(rows.map((item) => [item.id, { ways: chosenOf(item), available_at_location_ids: item.available_at_location_ids }]).filter(([, one]) => one.ways.length));
+    return { items: decorated, total, ways, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.
@@ -202,6 +214,15 @@ const itemKeys = {
   stock_quantity: Joi.number().integer().min(0).max(100000).optional().allow(null),
   prep_minutes: Joi.number().integer().min(1).max(240).optional().allow(null),
   modifiers: modifiersSchema.optional(),
+  // A count for each size (stockSplit.js); null goes back to one count. Not a column.
+  option_counts: Joi.object({
+    group_id: ID.required(),
+    counts: Joi.array().max(20).unique('option_id').items(Joi.object({
+      option_id: ID.required(),
+      left: Joi.number().integer().min(0).max(stockSplit.MOST).required(),
+      seen: Joi.number().integer().optional().allow(null),
+    })).required(),
+  }).optional().allow(null),
 };
 
 /**
@@ -224,7 +245,8 @@ function checkItem(body, current = {}) {
       return refuse('is_orderable', 'Give it one fixed price of at least $0.50 before people can order it.');
     }
   }
-  if (next.track_inventory === true && !Number.isSafeInteger(next.stock_quantity)) return refuse('stock_quantity', 'Enter how many you have.');
+  // Counted by size, the total is worked out as it is saved (stockSplit.forSave).
+  if (!body.option_counts && next.track_inventory === true && !Number.isSafeInteger(next.stock_quantity)) return refuse('stock_quantity', 'Enter how many you have.');
   return null;
 }
 
@@ -244,10 +266,13 @@ function itemWrites(body, current = {}) {
 function teamItem(item) {
   if (!item) return item;
   const { search_tsv: _search, ...rest } = item;
+  // Which ways a service has is read and changed in its own sheet alone.
+  if (rest.details?.service_ways) rest.details = Object.fromEntries(Object.entries(rest.details).filter(([key]) => key !== 'service_ways'));
   const batch = batches.teamView(rest);
   const old = oldCountNote(rest);
+  const counts = stockSplit.teamView(rest);
   // `by_hand`: the shop can say itself that it is still right; a register's count is the register's.
-  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}),
+  return { ...rest, low_stock: lowStock(rest), ...(batch ? { batch } : {}), ...(counts ? { option_counts: counts } : {}), ...(old ? { old_count: { note: old, by_hand: !fromRegister(rest) } } : {}),
     ...(countIsUndated(rest) && inStock(rest) ? { count_undated: true } : {}) };
 }
 

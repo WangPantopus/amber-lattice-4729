@@ -107,6 +107,8 @@ data class ContentDetailDock(
     val quiet: ContentDetailDockButton? = null,
     /** What [quiet] is about, small, under it. */
     val note: String? = null,
+    /** The primary button stands before the other one, as under a standing trade. */
+    val primaryFirst: Boolean = false,
 )
 
 // MARK: - Modules
@@ -321,7 +323,7 @@ data class ContentDetailBidRow(
     val id: String,
     val initials: String,
     val displayName: String,
-    /** Trust line under the name ("4.8 · 12 jobs"); null shows none. */
+    /** Formatted average only. Reviews and paid work are independent. */
     val ratingLine: String?,
     val amount: String,
     val verified: Boolean,
@@ -333,6 +335,9 @@ data class ContentDetailBidRow(
     val dimmed: Boolean = false,
     /** The person whose profile the row opens; null opens nothing. */
     val userId: String? = null,
+    /** Only the server's paid_task_count. A missing count cannot identify a new helper. */
+    val paidTaskCount: Int? = null,
+    val reviewCount: Int? = null,
 )
 
 @Immutable

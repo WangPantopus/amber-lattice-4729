@@ -22,7 +22,7 @@ test('unchanged booking policy preserves pending-slot sweep and ignores already 
  db.setRpcMock(async () => ({ data: [] }));
  await expect(bookingJob()).resolves.toEqual({ sweptBookings: true });
  expect(booking.cancelBooking.mock.calls).toEqual([
-  ['b1', null, 'Payment was not completed in time.', 'system'], ['b2', null, 'Payment was not completed in time.', 'system'],
+  ['b1', null, 'Payment was not completed in time.', 'system'], ['b2', null, 'The host didn’t answer in time.', 'system'],
  ]);
  expect(expiry.recover).not.toHaveBeenCalled();
 });

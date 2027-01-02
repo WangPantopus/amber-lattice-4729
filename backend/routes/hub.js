@@ -141,7 +141,7 @@ router.get('/', verifyToken, async (req, res) => {
     const walletHoldsRead = wallet?.balance
       ? Promise.all([
         walletService.getDisputeHold(userId).then((hold) => hold.cents).catch(() => 0),
-        walletService.getOpenDebt(userId).catch(() => 0),
+        Promise.all([walletService.getOpenDebt(userId).catch(() => 0), require('../services/campaignMoney/earn').rewardHold(userId).catch(() => ({ cents: 0 }))]).then(([owed, rewards]) => owed + rewards.cents),
       ])
       : Promise.resolve([0, 0]);
     const lifetimeReceived = wallet?.lifetime_received ?? 0;
@@ -366,9 +366,9 @@ router.get('/', verifyToken, async (req, res) => {
           .limit(8)
       ).catch(() => ({ data: null })),
       recentGigs: Promise.resolve(
-        supabaseAdmin
+        require('../services/gigSides').withoutRequests(supabaseAdmin
           .from('Gig')
-          .select('id, title, status, created_at')
+          .select('id, title, status, created_at'))
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(10)

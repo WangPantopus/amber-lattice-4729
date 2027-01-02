@@ -61,6 +61,9 @@ export default function EditListingPage() {
   // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
   const [isWanted, setIsWanted] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);
+  // "Open to trades" and what the seller would like.
+  const [openToTrades, setOpenToTrades] = useState(false);
+  const [tradePreferences, setTradePreferences] = useState('');
   /** What they would pay at most, for something wanted: it has no price. */
   const [budgetMax, setBudgetMax] = useState('');
   const [ingredients, setIngredients] = useState('');
@@ -120,6 +123,8 @@ export default function EditListingPage() {
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
         setIsWanted(!!listing.is_wanted);
         setIsNegotiable(!!listing.is_negotiable);
+        setOpenToTrades(!!listing.open_to_trades);
+        setTradePreferences(listing.trade_preferences || '');
         setBudgetMax(Number(listing.budget_max) > 0 ? String(listing.budget_max) : '');
         setIngredients((listing.ingredients || []).join(', '));
         setBestByDate(listing.best_by_date || '');
@@ -185,6 +190,12 @@ export default function EditListingPage() {
       } else {
         // Without a price it says none: an emptied one doesn't stay behind either.
         data.price = isFree ? 0 : parseFloat(price) || null;
+      }
+
+      // Offers that were made already stay when trades are switched off.
+      if (!isWanted && !isFree) {
+        data.openToTrades = openToTrades;
+        data.tradePreferences = tradePreferences.trim();
       }
 
       if (needsFoodDetails) {
@@ -440,6 +451,24 @@ export default function EditListingPage() {
                 </label>
               )}
             </div>}
+
+            {isWanted || isFree ? null : (
+              <div className="rounded-xl border border-app-border p-3">
+                <label className="flex items-start gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-app-text-strong">Open to trades</span>
+                    <span className="block text-sm text-app-text-secondary">People can offer you something of theirs instead of money. You always choose.</span>
+                  </span>
+                  <input type="checkbox" role="switch" checked={openToTrades} onChange={(e) => setOpenToTrades(e.target.checked)} className="mt-1 h-5 w-5 rounded text-primary-600" data-testid="edit.openToTrades" />
+                </label>
+                {openToTrades ? (
+                  <label className="mt-3 block text-sm font-medium text-app-text-strong">What would you like? (optional)
+                    <textarea value={tradePreferences} onChange={(e) => setTradePreferences(e.target.value)} maxLength={500} rows={2} placeholder="A sturdy stool, plants, kitchen things"
+                      className="mt-1 w-full resize-none rounded-lg border border-app-border px-3 py-2.5 text-sm font-normal focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500" data-testid="edit.tradePreferences" />
+                  </label>
+                ) : null}
+              </div>
+            )}
 
             {/* Condition chips */}
             <div>

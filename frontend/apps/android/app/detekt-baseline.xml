@@ -7,7 +7,7 @@
     <ID>CyclomaticComplexMethod:ChatConversationViewModel.kt$ChatConversationViewModel$private fun parseMessages(array: JSONArray?): List&lt;ChatMessageDto&gt;</ID>
     <ID>CyclomaticComplexMethod:ChatConversationViewModel.kt$ChatConversationViewModel$private fun rebuild()</ID>
     <ID>CyclomaticComplexMethod:ChatListViewModel.kt$ChatListViewModel$private fun project( dto: UnifiedConversationDto, mutedKeys: Set&lt;String&gt;, ): ConversationRowContent</ID>
-    <ID>CyclomaticComplexMethod:GigComposeWizardScreen.kt$@Composable fun GigComposeWizardScreen( onDismiss: () -&gt; Unit, onOpenGigDetail: (String) -&gt; Unit, preselectedCategoryKey: String? = null, viewModel: GigComposeViewModel = hiltViewModel(), )</ID>
+    <ID>CyclomaticComplexMethod:GigComposeWizardScreen.kt$@Composable fun GigComposeWizardScreen( onDismiss: () -&gt; Unit, onOpenGigDetail: (String) -&gt; Unit, /** What Pantopus may book by itself for the task that was just posted. */ onPermission: (dealId: String, gigId: String) -&gt; Unit = { _, _ -&gt; }, preselectedCategoryKey: String? = null, viewModel: GigComposeViewModel = hiltViewModel(), )</ID>
     <ID>CyclomaticComplexMethod:MarketplaceViewModel.kt$MarketplaceViewModel$private fun placeholderIcon( category: String?, layer: String?, ): PantopusIcon</ID>
     <ID>CyclomaticComplexMethod:PlaceComponents.kt$@Composable fun PlaceChip(model: PlaceChipModel)</ID>
     <ID>CyclomaticComplexMethod:PlacePresentation.kt$PlacePresentation$fun config(id: PlaceSectionId): PlaceSectionDisplayConfig</ID>

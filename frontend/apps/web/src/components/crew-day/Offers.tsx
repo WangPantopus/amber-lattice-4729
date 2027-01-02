@@ -7,10 +7,11 @@ import { Busy, Card, Chip, CrewLine, Rows, StateCard, When, dollars, primaryButt
 type Offered = crewDays.CrewDayOffered;
 
 /** A crew's terms, the same rows in every offer so two can be set beside each other. */
-export function OfferTerms({ offer }: { offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
+/** `noPrices`: this home has its visit on it, with a total of its own there. The list beside it would only name other sums. */
+export function OfferTerms({ offer, noPrices = false }: { noPrices?: boolean; offer: Pick<crewDays.CrewDayOfferTerms, 'price_options' | 'add_ons' | 'needs_text' | 'included' | 'excluded' | 'outside_only' | 'prep_note' | 'rain_date'> }) {
   const line = (list: string[]) => list.join(', ');
   return (
-    <Rows rows={[...offer.price_options.map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...offer.add_ons.map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
+    <Rows rows={[...(noPrices ? [] : offer.price_options).map((o) => ({ label: o.label, value: o.price_cents === null ? 'Private quote' : dollars(o.price_cents) })), ...(noPrices ? [] : offer.add_ons).map((o) => ({ label: `Extra: ${o.label}`, value: o.price_cents === null ? 'Private quote' : `+${dollars(o.price_cents)}` })),
       { label: 'Trip', value: offer.needs_text }, { label: 'Included', value: line(offer.included) || 'Not said' }, ...(offer.excluded.length ? [{ label: 'Not included', value: line(offer.excluded) }] : []),
       ...(offer.outside_only ? [{ label: 'At home', value: "You don't need to be there" }] : []), ...(offer.prep_note ? [{ label: 'Before the visit', value: offer.prep_note }] : []), ...(offer.rain_date ? [{ label: 'Rain date', value: `${offer.rain_date.date_text}, ${offer.rain_date.window_text}` }] : [])]} />
   );
@@ -20,13 +21,14 @@ export function OfferTerms({ offer }: { offer: Pick<crewDays.CrewDayOfferTerms, 
  * The offers to one request, to compare. Asking a crew to confirm opens nothing and books nobody: that crew checks its
  * calendar first. The other offers stay until they run out on their own.
  */
-export default function Offers({ offers, waiting = false, closed = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
-  offers: Offered[]; /** Paid routes are closed: no crew can be asked to confirm. */ closed?: boolean; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
+export default function Offers({ offers, reasons, waiting = false, closed = false, busy, onChoose, onChangeMind, onRecommend, onAskAgain }: {
+  offers: Offered[]; reasons?: crewDays.CrewDayFitOrder['reasons']; /** Paid routes are closed: no crew can be asked to confirm. */ closed?: boolean; /** One crew is checking its calendar, so nobody else can be asked yet. */ waiting?: boolean; busy: string; onChoose: (offer: Offered) => void; onChangeMind: (offer: Offered) => void; onRecommend: (offer: Offered) => void; onAskAgain: (offer: Offered) => void;
 }) {
   const lowest = (offer: Offered) => { const prices = offer.price_options.flatMap((o) => (o.price_cents === null ? [] : [o.price_cents])); return prices.length ? Math.min(...prices) : null; };
   return (
     <ul className="grid gap-4 md:grid-cols-2">
       {offers.map((offer) => {
+        const reason = reasons?.find((one) => one.offer_id === offer.id)?.text;
         const name = offer.crew?.name ?? 'This crew';
         const from = lowest(offer);
         const ended = offer.status === 'expired';
@@ -40,6 +42,7 @@ export default function Offers({ offers, waiting = false, closed = false, busy, 
               <p className="text-xl font-bold leading-7 tabular-nums text-app-text">{/* The server's words for this home, the same as in the comparison. An older server sends none. */}{offer.price_text ? offer.price_text : from === null ? 'Private quote' : <>{offer.price_options.length > 1 ? 'From ' : ''}{dollars(from)}{offer.tax_included && <span className="ml-2 text-sm font-normal text-app-text-secondary">including tax</span>}</>}</p>
               <When>{offer.date_text}, {offer.window_text}</When>
             </div>
+            {reason && <p className="break-words text-sm leading-5 text-app-text">{reason}</p>}
             <OfferTerms offer={offer} />
             {offer.note && <p className="whitespace-pre-wrap break-words text-sm leading-5 text-app-text-strong">“{offer.note}”</p>}
             {!offer.fits_my_home && <StateCard tone="neutral" title="Your home is outside this day" body="Its area or day doesn't fit what you said about your home." />}

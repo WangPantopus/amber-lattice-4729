@@ -101,6 +101,10 @@ fun BusinessMoneyScreen(
             viewModel.refresh()
         }
     }
+    // A link named a payment here: it opens once the server has let this person see the money.
+    val wanted by BusinessPaymentWanted.wanted.collectAsStateWithLifecycle()
+    val loaded = state is BusinessMoneyUiState.Loaded
+    LaunchedEffect(wanted, loaded) { if (loaded) paymentViewModel.openWanted() }
     val openSend = { tab: SendTab ->
         sendViewModel.open(tab)
         showSend = true

@@ -35,6 +35,8 @@ const stripeService = () => require('../../stripe/stripeService');
 const coupons = () => require('../coupons/offerRedemptions');
 const orders = () => require('./orders');
 const slots = () => require('./pickupSlots');
+const msOf = (at) => slots().msOf(at);
+const delivery = () => require('./deliverySteps');
 const tender = () => require('./orderTender');
 
 const PRE_CAPTURE = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.AUTHORIZED]);
@@ -76,6 +78,19 @@ async function sheet(payment, clientSecret) {
 }
 
 /**
+ * What the payment keeps of the order's tax where Pantopus collects it, as the order's stored terms say: the goods and what it cost to bring or
+ * send them, each with its tax, so that a part given back takes its own tax along (shared.heldOrderTax). Null where the shop collects it, where
+ * there is no decision, and where the card pays no tax.
+ */
+function heldTaxOf(order, share) {
+  const terms = order.tax_terms;
+  if (terms?.tax_collected_by !== 'pantopus' || !(share.taxCents > 0)) return null;
+  return { taxed_goods_cents: order.subtotal_cents - (order.discount_cents || 0), goods_tax_cents: terms.goods_tax_cents,
+    taxed_fulfillment_cents: (order.fulfillment_fee_cents || 0) + (order.item_charges_cents || 0),
+    fulfillment_tax_cents: terms.fulfillment_fee_tax_cents + terms.item_charges_tax_cents };
+}
+
+/**
  * Makes the order's PaymentIntent and Payment row. `order` is the row just placed (pending_payment); `priced` is
  * pricing.price's answer; `basis` who brought the customer. Answers { payment, clientSecret }.
  */
@@ -84,8 +99,11 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
   if (guest) await guestCheckout.checkLimits({ email: guest.email, businessId: order.business_user_id });
   const coupon = priced.coupon?.applied ? priced.coupon : null;
   // What the card pays, and how it divides: all of it without a gift card; with one, the gift card paid the sale
-  // first, then the tax, then the tip (orderTender.cardShare).
+  // first, then what bringing or sending it costs, the tax and the tip (orderTender.cardShare).
   const share = tender().cardShare(order);
+  // What the card pays for bringing or sending it: the shop's own money, and nothing Pantopus takes a percentage of.
+  const sent = share.feeCents + share.chargesCents;
+  const taxHeld = heldTaxOf(order, share);
   const made = await stripeService().createPaymentIntentForGig({
     payerId: viewer.id,
     guest: guestCheckout.paymentGuest(viewer),
@@ -96,18 +114,31 @@ async function start({ order, businessName, viewer, priced, basis, stockCheck = 
     amount: tender().dueOf(order),
     metadata: {
       type: 'catalog_order', order_id: order.id, business_user_id: order.business_user_id, order_number: order.order_number, way_in: priced.wayIn,
-      ...(stockCheck ? { stock_check: stockCheck } : {}),
       ...(coupon ? { offer_redemption_id: coupon.redemption.id, coupon_discount_cents: coupon.discountCents, coupon_campaign_id: coupon.campaignId } : {}),
+      ...(sent > 0 ? { fulfillment_mode: order.fulfillment_mode, ...(share.chargesCents > 0 ? { item_charges_cents: share.chargesCents } : {}) } : {}),
     },
+    ...(stockCheck ? { rowMetadata: { stock_check: stockCheck } } : {}),
     description: `${businessName} order ${order.order_number} via Pantopus`.slice(0, 200),
     statementDescriptorSuffix: invoicePayments.statementSuffix(businessName),
     idempotencyKey: `order-pay:${order.id}`,
-    sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents,
+    sale: { soldType: 'catalog_order', soldId: order.id, basis: basis || 'own', tipCents: share.tipCents, taxCents: share.taxCents, ...(sent > 0 ? { fulfillmentCents: sent } : {}),
+      ...(taxHeld ? { taxHeld } : {}),
       // An order for a later pickup time: not paid out before 48 hours after its window (null for an order for now).
-      payoutAfter: slots().payoutAfter(order) },
+      // One that is brought or sent waits until it was delivered.
+      payoutAfter: payoutTime(order) },
   });
   if (!made?.success) throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
   const payment = made.payment || await readPayment(made.paymentId);
+  // A share with the tax in it would pay the shop what isn't its own.
+  if (taxHeld && payment?.metadata?.tax_collected_by !== 'pantopus') {
+    await stripeService().cancelAuthorization(made.paymentId).catch(() => null);
+    throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
+  }
+  // Priced as if it were goods, Pantopus would take its percentage of it: such a payment is never asked for.
+  if (sent > 0 && Number(payment?.metadata?.fulfillment_cents) !== sent) {
+    await stripeService().cancelAuthorization(made.paymentId).catch(() => null);
+    throw fail(500, 'PAYMENT_FAILED', 'The payment could not be started.');
+  }
   return { payment, clientSecret: made.clientSecret };
 }
 
@@ -134,6 +165,8 @@ async function holdCoupon(payment, minutes = CHECKOUT_COUPON_MINUTES) {
     if (row === undefined) return { ok: false, reason: 'unavailable' };
     if (row?.payment_id === payment.id) return { ok: true };
   }
+  // An earlier try found that the offer had ended, and wrote it on the coupon.
+  if (kept.error === 'not_valid' && (await coupons().readRedemption(couponOf(payment)).catch(() => null))?.status === 'expired') return { ok: false, reason: 'expired' };
   return { ok: false, reason: { redeemed: 'already_redeemed', in_use: 'in_use', expired: 'expired', unavailable: 'unavailable' }[kept.error] || 'not_applicable' };
 }
 
@@ -149,7 +182,9 @@ async function releaseCoupon(payment) {
  */
 async function authorization(order) {
   if (!order.payment_id) return null;
-  const synced = await stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  const read = () => stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  // A phone can send one tap twice: what the other one noted a moment ago is read again, and is no failure.
+  const synced = await read().catch(() => read());
   return synced?.payment_status || null;
 }
 
@@ -174,10 +209,11 @@ async function capture(order, { stillPlaced }) {
 }
 
 const wasTaken = (status) => TAKEN.has(status);
-/** Whether the order's card is being charged at this moment, or was. */
-async function isCharging(order) {
-  const status = (await readPayment(order.payment_id))?.payment_status;
-  return status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(status);
+/** Whether the order's card is being charged at this moment, or was. `sinceSent`: a charge from before the shop had the order doesn't count. */
+async function isCharging(order, { sinceSent = false } = {}) {
+  const payment = await readPayment(order.payment_id);
+  if (sinceSent && Date.parse(payment?.captured_at) < Date.parse(order.placed_at)) return false;
+  return payment?.payment_status === PAYMENT_STATES.CAPTURE_PENDING || wasTaken(payment?.payment_status);
 }
 /** Charged, and none of it gone back or in dispute: the only money that makes a checkout an order. */
 const isKept = (status) => KEPT.has(status);
@@ -207,18 +243,71 @@ async function afterCaptured(order) {
   }
 }
 
+// A moment more than the 48 hours: the database counts in microseconds, which a time here loses, and it is never paid out sooner.
+const PAYOUT_AFTER_MS = 48 * 60 * 60 * 1000 + 1;
+/**
+ * The earliest an order's money may be paid out: an ISO time, null for an order for now, or "infinity" while an order that is brought or sent
+ * hasn't been delivered: 48 hours after that. One that never arrives isn't paid out by itself.
+ */
+function payoutTime(order, capturedAt = null) {
+  if (!delivery().isSent(order)) return slots().payoutAfter(order, capturedAt);
+  if (order.status !== 'completed' || !order.completed_at) return 'infinity';
+  return new Date(Math.max(msOf(order.completed_at), msOf(capturedAt) || 0) + PAYOUT_AFTER_MS).toISOString();
+}
+
+/**
+ * It was delivered: its payout waits 48 hours from then, and for a request about its money that is still open: the customer was told until when the
+ * shop can answer. Once that is over, no longer. Never throws; what fails here the sweeper does again.
+ */
+async function letPayoutRun(order) {
+  if (!delivery().isSent(order) || order.status !== 'completed' || !order.payment_id) return false;
+  try {
+    const [payment, until] = await Promise.all([readPayment(order.payment_id), require('./orderHelp').waitingUntil(order)]);
+    if (!payment?.payout_after || payment.transfer_completed_at) return false;
+    const at = new Date(Math.max(msOf(payoutTime(order, payment.captured_at)), until || 0));
+    if (msOf(payment.payout_after) === at.getTime()) return false;
+    const { data, error } = await supabaseAdmin.from('Payment').update({ payout_after: at.toISOString() }).eq('id', payment.id).eq('payout_after', payment.payout_after)
+      .is('transfer_completed_at', null).select('id');
+    if (error) throw new Error(error.message);
+    return data.length > 0;
+  } catch (err) {
+    logger.warn('orderPayments.payout_not_let_run', { orderId: order.id, error: err.message });
+    return false;
+  }
+}
+
+/** Delivered orders of the last two weeks whose payout waits longer than 48 hours after it. Answers how many were put right. */
+async function sweepDeliveredPayouts({ now = Date.now(), size = 500 } = {}) {
+  let done = 0;
+  for (let after = null; ;) {
+    let page = supabaseAdmin.from('BusinessOrder').select('*, payment:payment_id!inner(payout_after)').in('fulfillment_mode', ['local_delivery', 'shipping'])
+      .not('fulfillment_terms', 'is', null).eq('status', 'completed').gte('completed_at', new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString())
+      .gt('payment.payout_after', new Date(now).toISOString()).order('id').limit(size);
+    if (after) page = page.gt('id', after);
+    const { data, error } = await page; // eslint-disable-line no-await-in-loop -- page by page
+    if (error) throw new Error(error.message);
+    for (const order of data) {
+      const waits = msOf(order.payment.payout_after);
+      // eslint-disable-next-line no-await-in-loop -- few
+      if (!(waits <= msOf(order.completed_at) + PAYOUT_AFTER_MS + 60 * 1000) && await letPayoutRun(order)) done += 1;
+    }
+    if (data.length < size) return done;
+    after = data[data.length - 1].id;
+  }
+}
+
 /**
  * Keeps a scheduled order's payout waiting for its pickup: "Payment".payout_after = the later of 48 hours after the
  * charge and 48 hours after the pickup window (PC-INV-1). Only ever moves it later, and never on a payment already paid
  * out. Answers the time it waits for (ISO), or null for an order for now. Never throws.
  */
 async function holdPayout(order, payment) {
-  const due = slots().payoutAfter(order, payment.captured_at);
+  const due = payoutTime(order, payment.captured_at);
   if (!due) return null;
   try {
-    const kept = payment.payout_after ? Date.parse(payment.payout_after) : NaN;
+    const kept = msOf(payment.payout_after);
     // Already as late (a held "infinity" reads as no number, and is never brought forward either).
-    if (payment.payout_after && (Number.isNaN(kept) || kept >= Date.parse(due))) return due;
+    if (payment.payout_after && (Number.isNaN(kept) || (due !== 'infinity' && kept >= msOf(due)))) return due;
     const { error } = await supabaseAdmin.from('Payment').update({ payout_after: due }).eq('id', payment.id).is('transfer_completed_at', null);
     if (error) throw new Error(error.message);
   } catch (err) {
@@ -402,6 +491,8 @@ async function onCanceled(payment) {
   const order = await orderOf(payment);
   if (!order) return null;
   await releaseCoupon(payment);
+  // Two presses at once can have a payment each: the one that isn't the order's is let go, and says nothing about the order.
+  if (order.payment_id && order.payment_id !== payment.id) return null;
   if (['pending_payment', 'placed'].includes(order.status)) await orders().expire(order, { source: 'webhook' });
   return 'canceled';
 }
@@ -448,9 +539,9 @@ async function releasable(payment, nowMs = Date.now()) {
     return false;
   }
   if (['accepted', 'preparing', 'ready', 'completed'].includes(order.status)) {
-    if (payment.payout_after && !(Date.parse(payment.payout_after) <= nowMs)) return false;
-    const due = slots().payoutAfter(order, payment.captured_at);
-    if (due && nowMs < Date.parse(due)) {
+    if (payment.payout_after && !(msOf(payment.payout_after) <= nowMs)) return false;
+    const due = payoutTime(order, payment.captured_at);
+    if (due && (due === 'infinity' || nowMs < msOf(due))) {
       // The order waits though its payment row no longer says so: the row is put right, and nothing is paid out.
       logger.warn('orderPayments.payout_hold_restored', { paymentId: payment.id, orderId: order.id });
       await holdPayout(order, payment);
@@ -471,6 +562,7 @@ async function rewardBackWords(payment) {
 
 module.exports = {
   rewardBackWords,
-  isOrderPayment, readPayment, couponOf, stockCheckOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept, afterCaptured,
-  settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, PRE_CAPTURE, money: shared.money,
+  isOrderPayment, readPayment, couponOf, sheet, start, resume, holdCoupon, releaseCoupon, authorization, capture, wasTaken, isCharging, isKept,
+  afterCaptured, settleClosed, settleEnded, onAuthorized, onCaptured, onCanceled, onRefundRecorded, releasable, holdPayout, payoutTime, letPayoutRun,
+  sweepDeliveredPayouts, PRE_CAPTURE, money: shared.money, stockCheckOf,
 };

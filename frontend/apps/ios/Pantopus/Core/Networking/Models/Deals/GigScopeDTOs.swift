@@ -281,9 +281,15 @@ public struct GigCompareResponse: Decodable, Sendable, Hashable {
     public let endedReservation: GigEndedReservation?
     /// Somebody is booked: that stands where the recommendation stood.
     public let booked: Booked?
+    /// Pantopus booked them by itself: this stands in the place of `booked`.
+    public let automaticBooking: AutomaticBooking?
+    /// While nobody is: when it books by itself, and what that waits for.
+    public let beforeBooking: BeforeBooking?
 
     private enum CodingKeys: String, CodingKey {
         case title, bids, recommendation, empty, deal, talks, reservation, booked
+        case automaticBooking = "automatic_booking"
+        case beforeBooking = "before_booking"
         case gigId = "gig_id"
         case countLine = "count_line"
         case subjectLine = "subject_line"
@@ -415,6 +421,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// What came of one: "Alex said no to $80."
     public let counterLine: String?
     public let status: String?
+    public let beingBooked: Bool?
     /// Where it stands, in the server's one word.
     public let badge: DealBadge?
     public let propose: Propose?
@@ -424,9 +431,9 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
     /// When, and in one line whether everything asked for is part of it.
     public let card: ItemCard?
 
-    /// Its payment was begun and not finished: "Finish $85 booking".
+    /// Its payment was begun and not finished: "Finish $85 booking", or Pantopus is booking it (`isAsked`).
     public var isBeingPaid: Bool {
-        status == "pending_payment"
+        status == "pending_payment" || beingBooked == true
     }
 
     /// Everything the helper was asked for is part of it.
@@ -449,6 +456,7 @@ public struct GigCompareBid: Decodable, Sendable, Hashable, Identifiable {
         case takeBack = "take_back"
         case counterLine = "counter_line"
         case byLine = "by_line"
+        case beingBooked = "being_booked"
     }
 }
 
@@ -489,9 +497,4 @@ public struct GigCounterDraftResponse: Decodable, Sendable, Hashable {
         case amountNote = "amount_note"
         case expiresLine = "expires_line"
     }
-}
-
-/// A yes to a counter-offer that also asks for more work names that work.
-public struct AcceptCounterBody: Encodable, Sendable {
-    public let include: [String]
 }

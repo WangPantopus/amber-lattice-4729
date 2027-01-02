@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.orders
 
+import app.pantopus.android.data.api.models.businesses.CatalogOptionCountsDto
 import app.pantopus.android.data.api.models.notifications.LiveCardDto
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
 import app.pantopus.android.data.api.models.rewards.PaidByGiftCardDto
@@ -145,6 +146,11 @@ data class BuyerOrderDto(
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** The four digits to say at the counter, once it is ready. Only on the order's own read: never kept, logged or put in a notice. */
     @Json(name = "pickup_code") val pickupCode: String? = null,
+    /** The shop brings it out to the car, and whether they said they are there. Only on the order's own read, while it is open. */
+    @Json(name = "car_side") val carSide: BuyerCarSideDto? = null,
+    /** The shop brings it, and where it is; null for one that is picked up. */
+    val delivery: OrderDeliveryDto? = null,
+    val fulfillment: OrderFulfillmentDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -264,6 +270,11 @@ data class BusinessOrderDto(
     @Json(name = "pickup_proof") val pickupProof: String? = null,
     /** After five wrong codes: until when it can't be handed over. */
     @Json(name = "pickup_code_locked_until") val pickupCodeLockedUntil: String? = null,
+    /** It goes out to a car; null for one picked up inside. */
+    @Json(name = "car_side") val carSide: TicketCarSideDto? = null,
+    /** The shop brings it, and where it is; null for one that is picked up. */
+    val delivery: OrderDeliveryDto? = null,
+    val fulfillment: OrderFulfillmentDto? = null,
 ) {
     val isUnconfirmed: Boolean get() = pickupProof == PICKUP_UNCONFIRMED
 
@@ -395,6 +406,8 @@ data class ItemStockDto(
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
     /** Its choices, as they are marked now; null from an older server. */
     val modifiers: List<CatalogModifierGroupDto>? = null,
+    /** Only when each size is counted. */
+    @Json(name = "option_counts") val optionCounts: CatalogOptionCountsDto? = null,
 )
 
 /** `POST …/catalog/items/orderable`: let people order these items, at most 500 at once. */
@@ -461,6 +474,11 @@ data class CommerceSettingsDto(
     @Json(name = "items_needing_choices") val itemsNeedingChoices: Int? = null,
     /** The address of its public page, which an item's own link starts from; null while it isn't published. */
     @Json(name = "page_url") val pageUrl: String? = null,
+    /** Orders are brought out to the car, and where to park; null from a server without it. */
+    @Json(name = "car_side_enabled") val carSideEnabled: Boolean? = null,
+    @Json(name = "car_side_instructions") val carSideInstructions: String? = null,
+    /** Each location's own words, for a shop with several; null for every other, and from an older server. */
+    @Json(name = "location_words") val locationWords: List<LocationWordsDto>? = null,
 ) {
     override fun toString(): String = "CommerceSettingsDto(orderingEnabled=$orderingEnabled)"
 }

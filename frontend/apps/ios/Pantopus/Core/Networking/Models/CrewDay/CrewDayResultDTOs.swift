@@ -160,6 +160,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
         @Kept var id: String
         @Kept var label: String
         @KeptPart var state: String?
+        @KeptPart var movedText: String?
         /// Which rate it was, and why.
         @KeptPart var basisText: String?
         @KeptPart var paidCents: Int?
@@ -175,6 +176,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
 
         private enum CodingKeys: String, CodingKey {
             case id, label, state, final, counted, payout
+            case movedText = "moved_text"
             case basisText = "basis_text"
             case paidCents = "paid_cents"
             case refundedCents = "refunded_cents"
@@ -192,12 +194,15 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var delayed: Delayed?
     @KeptPart var open: Words?
     @KeptList var homes: [Home]
+    /// False for whoever sees the money only: no home opens from here. Missing means yes, as before.
+    @KeptPart var homesOpen: Bool?
     /// Why the crew's money takes longer than usual.
     @KeptPart var payoutNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case title, state, lines, tax, delayed, open, homes
         case visitText = "visit_text"
+        case homesOpen = "homes_open"
         case payoutNote = "payout_note"
     }
 }

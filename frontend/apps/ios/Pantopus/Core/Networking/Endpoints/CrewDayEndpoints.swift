@@ -144,8 +144,8 @@ enum CrewDayEndpoints {
     }
 
     /// `GET /visits/:id`. Route `backend/routes/crewDays.js:81`.
-    static func read(visit id: String) -> Endpoint {
-        Endpoint(method: .get, path: visit(id))
+    static func read(visit id: String, fresh: Bool = false) -> Endpoint {
+        Endpoint(method: .get, path: visit(id), cachePolicy: fresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy)
     }
 
     /// `POST /visits/:id/details`: which home, what fits it and its note. Route `backend/routes/crewDays.js:86`.
@@ -159,8 +159,25 @@ enum CrewDayEndpoints {
     }
 
     /// `POST /visits/:id/card-setup`: what Stripe's card sheet opens with. Route `backend/routes/crewDays.js:91`.
-    static func cardSetup(visit id: String) -> Endpoint {
-        Endpoint(method: .post, path: "\(visit(id))/card-setup", body: [String: String]())
+    static func cardSetup(visit id: String, applePayNow: Bool) -> Endpoint {
+        let body = applePayNow ? ["device": ["apple_pay": "now"]] : [:]
+        return Endpoint(method: .post, path: "\(visit(id))/card-setup", body: body, retries: false)
+    }
+
+    static func bankSetup(visit id: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank-setup", body: [String: String](), retries: false)
+    }
+
+    static func bank(visit id: String, permission: CrewDayDebitSetup.Permission) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank", body: permission, retries: false)
+    }
+
+    static func bankOff(
+        visit id: String,
+        withdrawal: CrewDayDebitWithdrawal,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
+    ) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/bank-off", body: withdrawal, retries: false, dispatchGuard: dispatchGuard)
     }
 
     /// `POST /visits/:id/reserve`: accepts one quote, for the total it showed. Route `backend/routes/crewDays.js:92`.
@@ -214,6 +231,16 @@ enum CrewDayEndpoints {
     /// `POST /visits/:id/ask-answer`: yes or no to another time. A yes that moves the hold may take the bank a while.
     static func answerAsk(visit id: String, _ body: CrewDayAskAnswerBody) -> Endpoint {
         Endpoint(method: .post, path: "\(visit(id))/ask-answer", body: body, timeout: 45)
+    }
+
+    /// `POST /visits/:id/instead`: the household's yes to another open day. The old hold goes before a new one is asked for.
+    static func move(visit id: String, to day: CrewDayInsteadDTO) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/instead", body: CrewDayInsteadBody(day), timeout: 60)
+    }
+
+    /// `POST /visits/:id/instead-no`: that day isn't shown again. It answers nothing else.
+    static func notInstead(visit id: String, code: String) -> Endpoint {
+        Endpoint(method: .post, path: "\(visit(id))/instead-no", body: ["code": code])
     }
 
     /// `POST /visits/:id/ask-end`: the household takes its question back.

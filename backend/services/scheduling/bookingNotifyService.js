@@ -6,13 +6,14 @@
 // with an .ics attachment, since user-keyed channels cannot reach them.
 // ============================================================
 
+const { createHash } = require('crypto');
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
 const emailService = require('../emailService');
 const { buildIcs } = require('./icsService');
-const { isEmailSuppressed, schedulingOn } = require('./schedulingShared');
+const { customerZone, isEmailSuppressed, schedulingOn } = require('./schedulingShared');
 const notifyPrefs = require('./schedulingNotifyPrefs');
 const { placeForGuest, placeForHost, serviceNameOf } = require('./bookingPlace');
 const { BUSINESS_ROLE_RANK, getBusinessMemberIdsByRole } = require('../../utils/businessPermissions');
@@ -38,12 +39,14 @@ function formatWhen(startIso, endIso, tz) {
   return `${s.toFormat('cccc, LLL d, yyyy')} · ${s.toFormat('h:mm a')} – ${e.toFormat('h:mm a')} (${s.toFormat('ZZZZ')})`;
 }
 
-/** The clock of whoever hosts, their booking page's; the guest's only when that isn't known. The guest reads their own. */
+/** The clock of whoever hosts, their booking page's; the guest's only when that isn't known. The guest reads their own.
+ * Of a quote's visit, its quote's: the business picked the time on that card, and its page may never have been set up. */
 async function hostZone(booking, page) {
+  if (booking.policy_snapshot?.quote_id) return await customerZone(booking) || 'UTC';
   if (page && page.timezone) return page.timezone;
   const { data } = booking.page_id
     ? await supabaseAdmin.from('BookingPage').select('timezone').eq('id', booking.page_id).maybeSingle() : { data: null };
-  return (data && data.timezone) || booking.invitee_timezone || 'UTC';
+  return (data && data.timezone) || await customerZone(booking) || 'UTC';
 }
 
 // The address our own emails come from (SMTP_FROM, "Name <address>").
@@ -170,6 +173,9 @@ async function bookerEmail(booking) {
   return user.data?.email || null;
 }
 
+/** The email a booking with no account is written to by itself; not once whoever confirmed it deleted their account (leavingCustomer.js). */
+const guestEmail = (booking) => (booking.invitee_user_id || booking.policy_snapshot?.customer_left ? null : booking.invitee_email);
+
 /** True for a session of a series after its first: its booker is emailed about the series once, not a session at a time. */
 async function laterInSeries(booking, kind) {
   if (!booking.recurrence_group_id || !['request', 'confirmed'].includes(kind)) return false;
@@ -290,11 +296,15 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing,
  * @param {'business'|'customer'} [args.by]  who did it, for a business's customer
  * @param {string|null} [args.back]  what comes back to their card, in words (schedulingPaymentsService.backText)
  * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
+ * @param {string} [args.calledBy]  who called them from the shop's walk-in line: whoever serves them hears (the owners when nobody in
+ *   particular does), and never who called
+ * @returns {Promise<boolean>}  whether the customer was written to, in the app or by email (an email may still come back later)
  */
-async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null }) {
+async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null, calledBy = null }) {
+  let told = false;
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
-    const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
+    const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
     const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
     const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
     const eventName = serviceNameOf(booking, eventType) || 'Appointment';
@@ -379,7 +389,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     }[kind];
     const customerOnly = kind === 'no_show' || kind === 'place_changed';
 
-    if (!copy) return;
+    if (!copy) return told;
 
     // A business's customer reads who it is from; everyone else, and the business's own people, as before.
     const businessName = await businessNameOf(booking);
@@ -394,8 +404,9 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // --- Host, then owner when distinct — respect each person's notification prefs.
     // A business host or owner resolves to the business's owners (appRecipients).
     const hostIds = await appRecipients(booking.host_user_id);
-    const ownerIds = (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
-    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds]) {
+    const ownerIds = calledBy && hostIds.length ? [] : (await appRecipients(booking.owner_user_id)).filter((id) => !hostIds.includes(id));
+    if (calledBy) copy.hostBody = `Walk-in, ${eventName}, ${DateTime.fromISO(booking.start_at, { zone: await hostZone(booking, page) }).toFormat('h:mm a')}`;
+    for (const userId of customerOnly ? [] : [...hostIds, ...ownerIds].filter((id) => id !== calledBy)) {
       if (!(await notifyPrefs.hostWants(userId, kind))) continue;
       await notifyAppUser(userId, {
         type: copy.invType === 'booking_request' ? 'booking_request' : copy.invType,
@@ -408,7 +419,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
 
     // --- Invitee ---
     if (booking.invitee_user_id) {
-      await notifyAppUser(booking.invitee_user_id, {
+      told = Boolean(await notifyAppUser(booking.invitee_user_id, {
         type: copy.invType,
         title: words ? words.title : copy.invSubject,
         body: words ? words.body : whenInvitee,
@@ -416,10 +427,10 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         // My bookings (same rule as the reminder below).
         link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
         metadata: { booking_id: booking.id, kind },
-      });
+      }));
     }
     const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
-    const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+    const emailTo = accountEmail || guestEmail(booking);
     if (emailTo && schedulingOn()) {
       // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
       // with it off nobody is written to about a booking).
@@ -438,15 +449,16 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.'
           : "If you didn't make this booking, you can ignore this email.",
       });
-      await emailService.sendEmail({
+      const sent = await emailService.sendEmail({
         to: emailTo,
         subject: words ? words.title : copy.invSubject,
         html,
         attachments,
       });
+      told = told || Boolean(sent?.success);
     }
 
-    if (customerOnly) return;
+    if (customerOnly) return told;
     // --- Required attendees (collective/group members still on the team) — notify those not already notified ---
     const alreadyNotified = new Set([...hostIds, ...ownerIds, booking.host_user_id, booking.owner_user_id, booking.invitee_user_id].filter(Boolean).map(String));
     const { data: attendees } = await supabaseAdmin
@@ -469,6 +481,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // Notifications are best-effort; never fail the booking transition because of them.
     logger.error('[bookingNotifyService] notifyBookingEvent failed', { error: err.message, kind, bookingId: given && given.id });
   }
+  return told;
 }
 
 /**
@@ -567,6 +580,61 @@ async function notifyBookingReassigned({ booking, eventType, page, actorUserId, 
   }
 }
 
+const NOTE_TEXT = 'A reminder about your upcoming booking.';
+
+/** The one who booked reads a note in the app; somebody known only by an email address gets fixed wording. */
+async function sendNote(booking, message, key) {
+  if (booking.invitee_user_id) {
+    const from = await businessNameOf(booking);
+    await notificationService.createNotification({
+      userId: booking.invitee_user_id,
+      type: 'booking_nudge',
+      title: from ? `A note from ${from} about your booking` : 'A note about your booking',
+      body: message || NOTE_TEXT,
+      icon: '📅',
+      // The host detail is owner-only; the invitee's destination is My bookings.
+      link: booking.invitee_user_id === booking.host_user_id ? hostBookingLink(booking) : '/app/scheduling/my-bookings',
+      metadata: { booking_id: booking.id },
+      context: 'personal',
+      ...(key ? { idempotencyKey: `booking-note:${booking.id}:${key}`, orThrow: true } : {}),
+    });
+  } else if (booking.invitee_email) {
+    const sent = await emailService.sendEmail({ to: booking.invitee_email, subject: 'A note about your booking', html: `<p>${NOTE_TEXT}</p>` });
+    if (key && sent?.success === false) throw new Error(sent.error || 'EMAIL_SEND_FAILED');
+  }
+}
+
+const NOTE_LEASE_MS = 60 * 1000;
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * One note for one request key, kept as a BookingReminderLog row: unique for the booking and the key, its id made from
+ * the text, its time in the future while the note is on its way. Answers { claimed } for whoever sends it, { sent } once
+ * it was sent, { different } for another text under the same key, { busy } when the first is still on its way.
+ */
+async function claimNote(booking, key, message) {
+  const kind = `note:${key.toLowerCase()}`;
+  const hex = createHash('sha256').update(JSON.stringify([booking.id, kind, message || ''])).digest('hex');
+  const id = hex.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  for (let tries = 0; tries < 20; tries += 1) {
+    const { error } = await supabaseAdmin.from('BookingReminderLog')
+      .insert({ id, booking_id: booking.id, kind, sent_at: new Date(Date.now() + NOTE_LEASE_MS).toISOString() });
+    if (!error) return { claimed: id };
+    if (error.code !== '23505') throw new Error(error.message);
+    const { data: first, error: readError } = await supabaseAdmin.from('BookingReminderLog')
+      .select('id, sent_at').eq('booking_id', booking.id).eq('kind', kind).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (first && first.id !== id) return { different: true };
+    if (first && Date.parse(first.sent_at) <= Date.now()) return { sent: true };
+    // On its way, or just let go because it couldn't be sent.
+    await pause(250);
+  }
+  return { busy: true };
+}
+
+const noteSent = (id) => supabaseAdmin.from('BookingReminderLog').update({ sent_at: new Date().toISOString() }).eq('id', id);
+const letNoteGo = (id) => supabaseAdmin.from('BookingReminderLog').delete().eq('id', id);
+
 const HOST_LEFT = 'Its host is no longer on your team.';
 
 async function notifyReminderUser(userId, booking, kind, notice) {
@@ -592,7 +660,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
   // Nothing is sent yet, so a team that can't be read is a reminder for the worker's next run.
   const { booking } = await withCurrentTeam(given);
   const eventName = serviceNameOf(booking, eventType) || 'Appointment';
-  const inviteeTz = booking.invitee_timezone || (page && page.timezone) || 'UTC';
+  const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
   const whenInvitee = formatWhen(booking.start_at, booking.end_at, inviteeTz);
   const whenHost = formatWhen(booking.start_at, booking.end_at, await hostZone(booking, page));
   const label = Number.isFinite(offsetMinutes) ? formatLead(offsetMinutes) : (kind === 'reminder_1h' ? 'in about an hour' : 'tomorrow');
@@ -655,7 +723,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     });
   }
   const accountEmail = await bookerEmail(booking);
-  const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+  const emailTo = accountEmail || guestEmail(booking);
   if (emailTo && schedulingOn()) {
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);
@@ -680,8 +748,14 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
 }
 
 /** Link to the ordinary public service only. A waitlist notice carries no hold or guest management token. */
-function waitlistNotice(pageSlug, eventSlug) {
-  const link = `/book/${encodeURIComponent(pageSlug)}/${encodeURIComponent(eventSlug)}`;
+function waitlistNotice(pageSlug, eventSlug, opening) {
+  let link = `/book/${encodeURIComponent(pageSlug)}/${encodeURIComponent(eventSlug)}`;
+  // Only a public time and duration travel with the link. The customer
+  // checks live availability and terms before choosing whether to book.
+  if (opening) {
+    const minutes = (Date.parse(opening.end_at) - Date.parse(opening.start_at)) / 60000;
+    link += '?' + new URLSearchParams({ opening: opening.start_at, minutes: String(minutes) });
+  }
   const target = new URL(link, process.env.PUBLIC_WEB_URL || APP_URL);
   const title = 'A time opened up';
   const body = 'Check the available times. You still need to book your visit.';
@@ -689,4 +763,4 @@ function waitlistNotice(pageSlug, eventSlug) {
   return { title, body, link, html };
 }
 
-module.exports = { waitlistNotice, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };
+module.exports = { waitlistNotice, sendNote, claimNote, noteSent, letNoteGo, notifyBookingEvent, notifyNewTimeAnswer, notifyBookingReassigned, sendBookingReminder, businessNameOf, formatWhen, hostBookingLink, _internal: { bookingEmailHtml, buildBookingIcs } };

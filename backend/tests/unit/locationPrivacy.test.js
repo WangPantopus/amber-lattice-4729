@@ -126,6 +126,7 @@ describe('resolveGigPrecision', () => {
     status: 'assigned',
     location_precision: 'approx_area',
     reveal_policy: 'after_assignment',
+    engagement_mode: 'curated_offers',
     ...overrides,
   });
 
@@ -148,6 +149,10 @@ describe('resolveGigPrecision', () => {
     expect(result.precision).toBe('exact_place');
     expect(result.isOwner).toBe(false);
     expect(result.locationUnlocked).toBe(true);
+  });
+
+  it('keeps the address closed while the kind of task was not read', () => {
+    expect(resolveGigPrecision(makeGig({ engagement_mode: undefined }), WORKER).precision).toBe('approx_area');
   });
 
   it('returns exact + locationUnlocked for worker (status=active)', () => {

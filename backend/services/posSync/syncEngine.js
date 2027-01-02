@@ -35,9 +35,9 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { clip } = require('./shared');
 const { keepSoldOut } = require('../businessCommerce/storefront');
-const { saveRegisterOptions } = require('../businessCommerce/itemSaves');
+const { saveRegisterOptions, saveUnchanged } = require('../businessCommerce/itemSaves');
 const { syncServiceBookings } = require('../scheduling/serviceBooking');
-const { batchOf } = require('../businessCommerce/batch');
+const { batchOf, ownDetails } = require('../businessCommerce/batch');
 
 const KINDS = new Set(['service', 'product', 'menu_item', 'class', 'rental', 'membership', 'event', 'other']);
 const ORDERABLE_KINDS = new Set(['product', 'menu_item']);
@@ -182,15 +182,19 @@ async function heldPieces(itemIds) {
   return held;
 }
 
+/** What writeCount answers for a count that was taken no later than the item's last reading. */
+const LATE = 'late';
+
 /**
  * Writes the register's count of one item, less what is held for customers here. An order placed or cancelled in the same moment changes the item: then it
  * is worked out again, so that no piece is sold twice. Answers whether anything changed.
  */
-async function writeCount(itemId, { counted, inStock, now, extra = {} }) {
+async function writeCount(itemId, { counted, inStock, now, extra = {}, countedAt }) {
   for (let attempt = 0; attempt < COUNT_TRIES; attempt += 1) {
-    const { data: row, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, track_inventory, stock_quantity, in_stock, updated_at').eq('id', itemId).maybeSingle();
+    const { data: row, error } = await supabaseAdmin.from('BusinessCatalogItem').select('id, track_inventory, stock_quantity, in_stock, updated_at, last_synced_at').eq('id', itemId).maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) return false;
+    if (countedAt !== undefined && row.last_synced_at && !(Date.parse(countedAt) > Date.parse(row.last_synced_at))) return LATE;
     const left = Math.max(0, counted - ((await heldPieces([itemId])).get(itemId) || 0));
     const next = { track_inventory: true, stock_quantity: left, in_stock: inStock && left > 0 };
     if (Object.keys(next).every((key) => row[key] === next[key])) {
@@ -330,12 +334,15 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
       byName.set(key, null);
       adopted.add(row.id);
       updated += 1;
+      // The register counts it from here on: what each size had by hand goes, or it would be back, long out of date, once the register is disconnected.
+      const { stock_split: bySize, ...rest } = row.details || {};
+      const kept = bySize && knows.stock ? { details: rest } : {};
       const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({
-        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, updated_at: now,
+        external_provider: provider, external_id: item.external_id, external_variation_id: item.external_variation_id, ...soldAt, ...kept, updated_at: now,
       }).eq('id', row.id).is('external_provider', null);
       if (error) throw new Error(error.message);
       // From here it is an item this provider owns: the pass below brings its price, stock and the rest in line.
-      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, external_id: item.external_id, external_variation_id: item.external_variation_id });
+      have.set(keyOf(item.external_id, item.external_variation_id), { ...row, ...kept, external_id: item.external_id, external_variation_id: item.external_variation_id });
       fresh.splice(fresh.indexOf(item), 1);
     }
   }
@@ -445,7 +452,10 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
     if (detailsChanged) change.details = details;
     const changes = Object.keys(change).length > 0;
     if (changes) {
-      const { error } = await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
+      // The row was read before the photos were copied. What an order took of a size since then is in `details`, and stays as it is by now.
+      const { error } = change.details ? await saveUnchanged({ businessUserId, itemId: row.id, columns: 'details', select: 'id',
+        write: (latest) => ({ ...change, details: ownDetails(details, latest.details) }) })
+        : await supabaseAdmin.from('BusinessCatalogItem').update({ ...change, updated_at: now }).eq('id', row.id);
       if (error) throw new Error(error.message);
     }
     const moved = count ? await writeCount(row.id, count) : false;
@@ -502,9 +512,12 @@ async function applySnapshot({ businessUserId, provider, snapshot, settings = {}
 /**
  * Stock alone, from a provider's stock notice: [{ external_id?, external_variation_id?, in_stock, stock_quantity? }].
  * A change names the item by either id (Square's notice knows only the variation). Answers how many items moved.
+ * `askNow`: for a provider whose notice carries the count itself. Notices come twice and out of order: one that isn't surely newer
+ * (`counted_at`) than the item's last reading is not believed, and askNow(those changes) says what the provider has now.
  */
-async function applyStock({ businessUserId, provider, changes }) {
+async function applyStock({ businessUserId, provider, changes, askNow = null }) {
   let moved = 0;
+  const late = new Set();
   const now = new Date().toISOString();
   for (const change of changes || []) {
     if (!change || (!change.external_id && !change.external_variation_id)) continue;
@@ -519,7 +532,9 @@ async function applyStock({ businessUserId, provider, changes }) {
       const tracked = Number.isFinite(quantity);
       if (tracked) {
         const inStock = change.in_stock !== false && row.status !== 'archived';
-        if (await writeCount(row.id, { counted: quantity, inStock, now, extra: { last_synced_at: now } })) moved += 1;
+        const wrote = await writeCount(row.id, { counted: quantity, inStock, now, extra: { last_synced_at: now }, ...(askNow ? { countedAt: change.counted_at || null } : {}) });
+        if (wrote === LATE) late.add(change);
+        else if (wrote) moved += 1;
         continue;
       }
       const inStock = change.in_stock !== false && row.status !== 'archived';
@@ -529,6 +544,7 @@ async function applyStock({ businessUserId, provider, changes }) {
       moved += 1;
     }
   }
+  if (late.size) moved += await applyStock({ businessUserId, provider, changes: await askNow([...late]) });
   return moved;
 }
 

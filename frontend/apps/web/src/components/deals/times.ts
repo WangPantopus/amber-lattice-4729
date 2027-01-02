@@ -33,7 +33,7 @@ export function fromField(value: string, zone?: Zone): Date | null {
 export const timeField = (at: Date | string | null | undefined, zone?: Zone): string => toField(at, zone).slice(11);
 
 const inZone = (zone: Zone) => (zone ? { timeZone: zone } : {});
-const hourText = (date: Date, zone?: Zone) => {
+export const hourText = (date: Date, zone?: Zone) => {
   const time = timeField(date, zone);
   if (time === '12:00') return 'noon';
   if (time === '00:00') return 'midnight';
@@ -93,4 +93,9 @@ export function lengthText(hours: number | null | undefined): string | null {
   if (minutes === 240) return 'about half a day';
   const whole = Math.floor(minutes / 60);
   return `about ${whole} ${whole === 1 ? 'hour' : 'hours'}${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+/** From when the helper of an automatic booking reads the address: "The address comes at 4:32 PM.", with the day when that isn't today there. */
+export function addressComes(at: string, zone?: Zone): string {
+  const [then, now] = [new Date(at), new Date()];
+  return `The address comes ${toField(then, zone).slice(0, 10) === toField(now, zone).slice(0, 10) ? `at ${hourText(then, zone)}` : `on ${momentText(then, zone).replace(' · ', ' at ')}`}.`;
 }

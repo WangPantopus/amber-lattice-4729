@@ -15,6 +15,7 @@ import type {
   CreateBusinessLocationRequest,
   BusinessLocationEnhanced,
   BusinessMailingAddress,
+  ServiceWay,
 } from '@pantopus/types';
 
 // ---- Types ----
@@ -148,6 +149,24 @@ export interface CatalogCategory {
   is_active: boolean;
 }
 
+/** A count for each size, or flavor, or color (docs/product/stock-by-size/api.md): only on an item counted one by one. */
+export interface OptionCounts {
+  group_id: string;
+  /** The shop's own word: "Size", "Flavor". */
+  group_name: string;
+  total: number;
+  /** `sold_out`: none is left, or the shop marked it. */
+  options: { option_id: string; name: string; left: number; sold_out: boolean }[];
+  /** An older version of Pantopus wrote another total beside the sizes: each one is counted again. */
+  doubtful?: boolean;
+}
+
+/** What the item's form sends. `seen`: the number it opened with; `left` equal to it means "not touched". */
+export interface OptionCountsInput {
+  group_id: string;
+  counts: { option_id: string; left: number; seen?: number }[];
+}
+
 export interface CatalogItem {
   id: string;
   business_user_id: string;
@@ -173,10 +192,14 @@ export interface CatalogItem {
   // ── Ordering (Wave D): absent from an older server. ──
   is_orderable?: boolean;
   fulfillment_modes?: FulfillmentMode[];
+  /** What it costs more to ship. */
+  big_item_cents?: number | null;
   modifiers?: ModifierGroup[] | null;
   track_inventory?: boolean;
   /** The business's own reads only: a public page says `in_stock` and `low_stock`. */
   stock_quantity?: number | null;
+  /** The business's own reads only, and only when each size is counted. */
+  option_counts?: OptionCounts | null;
   in_stock?: boolean;
   prep_minutes?: number | null;
   /** The register it is kept in step with. */
@@ -405,6 +428,36 @@ export async function getBusiness(businessId: string): Promise<{
  */
 export async function getBusinessDashboard(businessId: string): Promise<BusinessDashboardResponse> {
   return get(`/api/businesses/${businessId}/dashboard`);
+}
+
+/** One thing that waits at a business, in the server's words. */
+export interface BusinessNeed {
+  id: string;
+  /** "order", "pickups", "refund_ask", "table", "crew_day_request", "quote_request", "booking_request", "visit_without_worker", "payout_failed", "dispute", "refund_returned"; more may come. */
+  type: string;
+  title: string;
+  line: string | null;
+  /** "you", or "pantopus" for what the business only has to know. */
+  turn: string;
+  turn_text: string;
+  deadline: string | null;
+  late: boolean;
+  /** A page of the web app. */
+  link: string;
+}
+
+export interface BusinessNeedsYou {
+  as_of: string;
+  time_zone: string;
+  /** The nearest deadline first. Only what this member may act on. */
+  items: BusinessNeed[];
+  /** What couldn't be read, a line each: never the same as nothing. */
+  unread: { key: string; line: string }[];
+}
+
+/** What needs this member at this business. A server from before it answers "Route not found". */
+export async function getBusinessNeedsYou(businessId: string): Promise<BusinessNeedsYou> {
+  return get<BusinessNeedsYou>(`/api/businesses/${businessId}/needs-you`);
 }
 
 /**
@@ -657,6 +710,7 @@ export async function createCatalogItem(businessId: string, data: {
   in_stock?: boolean;
   track_inventory?: boolean;
   stock_quantity?: number | null;
+  option_counts?: OptionCountsInput | null;
   prep_minutes?: number | null;
   modifiers?: ModifierGroup[];
   /** One id per intended item, reused on a retry, so a lost reply can't add it twice. */
@@ -731,6 +785,8 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   in_stock: boolean;
   track_inventory: boolean;
   stock_quantity: number | null;
+  /** null goes back to one count for the item. */
+  option_counts: OptionCountsInput | null;
   prep_minutes: number | null;
   modifiers: ModifierGroup[];
 }>): Promise<{ item: CatalogItem }> {
@@ -835,6 +891,8 @@ export interface PublicCatalogItem extends CatalogItem {
   can_ask_quote?: boolean;
   book_url?: string | null;
   booking?: { page_slug: string; event_type_slug: string; duration_min?: number | null; pay_now_cents?: number | null; pay_text?: string | null } | null;
+  /** Only where the business chose more than booking: these are shown in place of Book and Ask for a quote. */
+  ways?: ServiceWay[];
   category_name?: string | null;
   /** Three or fewer are left. */
   low_stock?: boolean;
@@ -1903,6 +1961,17 @@ export async function getOwnerLetter(businessId: string): Promise<OwnerLetterSet
 
 export async function setOwnerLetter(businessId: string, choice: OwnerLetterChoice): Promise<OwnerLetterSetting> {
   return patch<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`, { owner_letter: choice });
+}
+
+/** The business's own pause of what Pantopus does for it, for its whole team (profile.edit). Every sentence is the server's. */
+export interface AssistantPause { paused: { since: string; line: string } | null; line: string; question: { title: string; text: string } }
+
+export async function getAssistantPause(businessId: string): Promise<AssistantPause> {
+  return get<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`);
+}
+
+export async function setAssistantPause(businessId: string, paused: boolean): Promise<AssistantPause> {
+  return patch<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`, { paused });
 }
 
 /** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */

@@ -44,14 +44,14 @@ const standingOf = (status) => (status === 'paid' ? 'paid' : ['failed', 'cancele
 /** Where a dispute stands: open, won or lost. */
 const outcome = (status) => (status === 'lost' ? 'lost' : WON.includes(status) ? 'won' : 'open');
 
-/** The price before tax and the tax inside `left`, exactly as the tax was worked out at the agreed rate. Null where no price gives that sum. */
+/** The price before tax and the tax inside `left`, in the same step as the payout's (businessMoney/refunds.js visitShare): the tax is the rest. Null without the rate. */
 function splitTax(left, { base, tax, rate_bp: rate }) {
   if (!tax || !left) return { base: left, tax: 0 };
   // Nothing went back: as it was agreed.
   if (left === base + tax) return { base, tax };
-  const near = Math.round((left * base) / (base + tax));
-  const exact = rate ? [near, near - 1, near + 1].find((one) => one + Math.floor((one * rate + 5000) / 10000) === left) : undefined;
-  return exact === undefined ? null : { base: exact, tax: left - exact };
+  if (!rate) return null;
+  const sale = Math.round((left * 10000) / (10000 + rate));
+  return { base: sale, tax: left - sale };
 }
 
 /**

@@ -74,6 +74,8 @@ const v1 = {
   setAccess: (input) => after(lifecycle().setAccess(input), input),
   /** POST /:id/status: { dispatch } (the business's view). */
   status: (input) => after(lifecycle().status(input), input),
+  /** GET or POST /:id/home-save. Only an explicit POST can save. */
+  homeRecord: (input) => require('./writeBack').homeRecord(input),
   /** POST /:id/confirm: { dispatch }. */
   complete: (input) => after(lifecycle().complete(input), input),
   /** POST /:id/attention: { dispatch } (the caller's view). */

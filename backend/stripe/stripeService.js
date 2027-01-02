@@ -5,6 +5,7 @@
 // ============================================================
 
 const { getStripeClient } = require('./getStripeClient');
+const { isNoAnswer } = require('./noAnswer');
 const stripe = getStripeClient();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -18,11 +19,20 @@ const { isDeepStrictEqual } = require('node:util');
 const { createHash } = require('node:crypto');
 const { REDUCED_FEE_BELOW_PCT, FOUNDING_FEE_CAP_PCT } = require('../utils/businessConstants');
 const { hasFoundingCap, reducedFeeVerified } = require('../services/businessEntityService');
+const taskFee = require('../services/taskFee');
 
 // Default platform fee: 15%
 const { isInternalBusinessEmail, businessContactEmail } = require('../services/businessClaim/internalEmail');
 
 const DEFAULT_PLATFORM_FEE_PCT = 15;
+const acceptedVisit = Symbol('acceptedVisit');
+// Stripe read the request and refused it because of the customer or the card it names. Never a lost answer, a busy Stripe, or keys that it doesn't take (401, 403).
+const refusedForCustomer = (err) => err?.type === 'StripeInvalidRequestError' && [400, 404].includes(err.statusCode) && ['customer', 'payment_method'].includes(err.param);
+// How long a key that was used with the customer before this one may still be known at Stripe (a day at least).
+const KEYS_KNOWN_MS = 48 * 60 * 60 * 1000;
+/** The saved card that was named is gone: refused as a declined card is, and never another one in its place. */
+const savedCardGone = () => Object.assign(new Error('This saved card can’t be used any more. Nothing was charged. Please pay with another card.'),
+  { statusCode: 402, status: 402, code: 'SAVED_CARD_GONE', param: 'payment_method' });
 // When a person sells a thing, to anybody or privately (the founder, December 25, 2026): 5% of what is paid by card and $2.50, once for each sale. Not for tasks,
 // for renting something out or for a business, which keep their own rate.
 const PERSON_ITEM_RATE = Object.freeze({ pct: 5, fixed_cents: 250 });
@@ -98,6 +108,57 @@ function checkUnpaidIntent(payment, intent) {
       || meta.offer_redemption_id !== payment.metadata.offer_redemption_id
       || meta.coupon_discount_cents !== String(payment.metadata.coupon_discount_cents)) {
     throw conflict('Unpaid booking intent not confirmed');
+  }
+}
+
+// The scheduling writer uses the same snapshot when it creates a checkout.
+// Keep the customer and policy on the server. The intent carries only the digest.
+function bookingCheckoutTerms(booking) {
+  const { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
+    event_type_id, start_at, end_at, location_mode, policy_snapshot } = booking;
+  const expected = { created_at, updated_at, owner_type, owner_id, host_user_id, invitee_user_id,
+    event_type_id, start_at, end_at, location_mode, policy_snapshot };
+  return { expected, attempt: createHash('sha256').update(JSON.stringify(expected)).digest('hex') };
+}
+
+// A checkout refused before its sheet opened has neither a booking link nor
+// a coupon reservation to release. Only its original, still-unused intent may end.
+async function checkRefusedBooking(payment, expected) {
+  const { bookingId, paymentIntentId, attempt, refused } = expected || {};
+  const meta = payment.metadata;
+  if (!bookingId || !paymentIntentId || !payment.stripe_customer_id || !payment.payee_id
+      || typeof attempt !== 'string' || !/^[a-f0-9]{64}$/.test(attempt)
+      || !['ALREADY_REDEEMED', 'COUPON_IN_USE', 'BOOKING_EXPIRED'].includes(refused)
+      || payment.payment_type !== 'booking_payment' || payment.gig_id || payment.booking_id
+      || payment.sold_type !== 'booking' || payment.sold_id !== bookingId
+      || payment.stripe_payment_intent_id !== paymentIntentId || meta?.kind !== 'booking'
+      || meta.booking_id !== bookingId || meta.booking_attempt !== attempt || meta.booking_link_refused !== refused
+      || 'booking_linked' in meta || 'booking_cancellation' in meta || payment.funded_from_wallet
+      || payment.dispute_id || payment.payment_succeeded_at || payment.captured_at || payment.held_at
+      || payment.stripe_charge_id || payment.stripe_transfer_id || payment.refunded_amount
+      || ![PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.CANCELED].includes(payment.payment_status)) {
+    throw conflict('Booking refusal changed');
+  }
+
+  const { data: booking, error } = await supabaseAdmin.from('Booking')
+    .select('created_at, updated_at, owner_type, owner_id, owner_user_id, host_user_id, invitee_user_id, event_type_id, start_at, end_at, location_mode, policy_snapshot, guest_checkout_token_hash')
+    .eq('id', bookingId).eq('status', 'pending').is('payment_id', null).is('package_credit_id', null).is('cohost_of_booking_id', null).maybeSingle();
+  if (error || !booking || bookingCheckoutTerms(booking).attempt !== attempt
+      || (booking.owner_user_id || booking.host_user_id) !== payment.payee_id
+      || booking.event_type_id !== meta.event_type_id || booking.invitee_user_id !== payment.payer_id
+      || payment.is_guest !== (booking.invitee_user_id === null)
+      || (payment.is_guest && (!meta.guest_ref || booking.guest_checkout_token_hash?.slice(0, 32) !== meta.guest_ref))
+      || (booking.owner_type === 'business' && (booking.owner_id !== payment.payee_id || meta.business_user_id !== booking.owner_id))) {
+    throw conflict('Booking checkout changed');
+  }
+}
+
+function checkRefusedIntent(payment, intent) {
+  const fields = ['kind', 'booking_id', 'booking_attempt', 'event_type_id', 'business_user_id', 'offer_redemption_id', 'coupon_discount_cents'];
+  if (!['requires_payment_method', 'canceled'].includes(intent.status) || intent.amount_received !== 0 || intent.amount_capturable !== 0
+      || (payment.payment_status === PAYMENT_STATES.CANCELED && intent.status !== 'canceled')
+      || fields.some(key => intent.metadata?.[key] !== (payment.metadata[key] == null ? undefined : String(payment.metadata[key])))) {
+    throw conflict('Unused booking intent not confirmed');
   }
 }
 
@@ -305,8 +366,9 @@ class StripeService {
     try {
       return await create({ ...base, individual: known });
     } catch (err) {
-      // Only an answer that something in the request isn't taken is worth another try with less in it.
-      if (err?.type !== 'StripeInvalidRequestError') throw err;
+      // Only an answer that something in the request isn't taken is worth another try with less in it: while the first try is still being
+      // worked on, which has the same type, that would make a second account.
+      if (err?.type !== 'StripeInvalidRequestError' || isNoAnswer(err)) throw err;
       logger.warn('Account not taken with what we know', { userId, param: err.param || null, error: err.message });
       return create(base);
     }
@@ -335,7 +397,10 @@ class StripeService {
         };
       }
 
-      const account = userData.person ? await this._createPersonAccount(userId, userData) : await stripe.accounts.create({
+      // Asked twice at once, Stripe answers with the same account, as for a person's.
+      const once = (params) => stripe.accounts.create(params, {
+        idempotencyKey: `connect-account:${userId}:${createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24)}` });
+      const account = userData.person ? await this._createPersonAccount(userId, userData) : await once({
         type: 'express',
         country: userData.country || 'US',
         email: userData.email,
@@ -576,18 +641,22 @@ class StripeService {
   /**
    * Cancels a customer's uncaptured payments made for one invoice that have no Payment row: Stripe placed the hold and the
    * server stopped, or failed, before writing it down (a street day's home, services/crewDay). Throws when Stripe can't say.
+   * `taken(id)`: what the bank has taken of such a payment and not given back, in cents. Nothing left of it is as good as gone; else the error carries `taken_cents`.
    * @returns {Promise<number>} how many were cancelled
    */
-  async cancelUnrecordedIntents({ customerId, invoiceId, since }) {
+  async cancelUnrecordedIntents({ customerId, invoiceId, since, taken = null, newer = [] }) {
     const created = Math.floor(Date.parse(since) / 1000) - 60;
     const unknown = (why) => new Error(`Unrecorded payments are not known: ${why}`);
     if (!customerId || !invoiceId || !Number.isFinite(created)) throw unknown('nothing to look for');
     let cancelled = 0;
+    // Asked with the customer that this one has replaced since: looked up there as well.
+    const before = await this._replacedBy(customerId, created * 1000);
+    if (before) cancelled += await this.cancelUnrecordedIntents({ customerId: before, invoiceId, since, taken, newer: [...newer, customerId] });
     let after;
     const cursors = new Set();
     // Every page, and only an answer that is whole and certain: a payment left out would be a hold nobody asked about.
     for (let page = 0; page < 50; page += 1) {
-      const batch = await stripe.paymentIntents.list({ customer: customerId, created: { gte: created }, limit: 100, ...(after ? { starting_after: after } : {}) });
+      const batch = await this._intentsOf(customerId, { created: { gte: created }, limit: 100, ...(after ? { starting_after: after } : {}) });
       if (!Array.isArray(batch?.data) || typeof batch.has_more !== 'boolean') throw unknown('no list');
       for (const intent of batch.data) {
         if (typeof intent?.id !== 'string' || !intent.id || typeof intent.status !== 'string' || typeof intent.metadata !== 'object' || !intent.metadata) throw unknown('an entry that is no payment');
@@ -595,8 +664,17 @@ class StripeService {
         const { data: known, error } = await supabaseAdmin.from('Payment').select('id').eq('stripe_payment_intent_id', intent.id).maybeSingle();
         if (error) throw new Error('Could not look for the payment');
         if (known) continue;
-        if ((intent.customer?.id || intent.customer) !== customerId) throw unknown('another customer');
+        // Let go of already, whoever's it was: nothing of it stands.
         if (intent.status === 'canceled') continue;
+        const whose = intent.customer?.id || intent.customer;
+        // Stripe lists everybody's for a deleted customer (_intentsOf): one of the customer after it is looked at there.
+        if (newer.includes(whose)) continue;
+        if (whose !== customerId) throw unknown('another customer');
+        if (intent.status === 'succeeded' && taken) {
+          const left = await taken(intent.id);
+          if (left === 0) continue;
+          throw Object.assign(unknown('one is succeeded'), left ? { taken_cents: left } : {});
+        }
         // Under way, taken, or a state we don't know, and nowhere written down: that isn't gone.
         if (!['requires_payment_method', 'requires_confirmation', 'requires_action', 'requires_capture'].includes(intent.status)) throw unknown(`one is ${intent.status}`);
         const gone = await stripe.paymentIntents.cancel(intent.id);
@@ -611,8 +689,8 @@ class StripeService {
     throw unknown('too many pages');
   }
 
-  async retrievePaymentIntent(paymentIntentId) {
-    return stripe.paymentIntents.retrieve(paymentIntentId);
+  async retrievePaymentIntent(paymentIntentId, options = null) {
+    return options ? stripe.paymentIntents.retrieve(paymentIntentId, {}, options) : stripe.paymentIntents.retrieve(paymentIntentId);
   }
 
   /**
@@ -668,8 +746,8 @@ class StripeService {
     const matches = [];
     let after;
     for (let page = 0; page < 10; page += 1) {
-      const batch = await stripe.paymentIntents.list({
-        customer: payer.stripe_customer_id, limit: 100,
+      const batch = await this._intentsOf(payer.stripe_customer_id, {
+        limit: 100,
         created: { gte: Math.max(0, Math.floor(createdAt / 1000) - 300) },
         ...(after ? { starting_after: after } : {}),
       });
@@ -689,11 +767,13 @@ class StripeService {
     if (!/^\d+$/.test(platformFeeText || '')) throw conflict('Provider fee terms could not be verified');
     const platformFee = Number(platformFeeText);
     if (!Number.isSafeInteger(platformFee) || platformFee > attempt.amount) throw conflict('Provider fee terms do not match the operation');
+    // Why it is that much, as the acceptance kept it when the two agreed.
+    const kept = attempt.fee_terms?.platformFee === platformFee ? taskFee.keptOn(attempt.fee_terms) : { columns: {}, metadata: {} };
     const expected = {
       gig_id: attempt.gig_id, payer_id: attempt.payer_id, payee_id: attempt.payee_id,
       amount_total: attempt.amount, currency: attempt.currency.toUpperCase(), payment_type: 'gig_payment',
       stripe_customer_id: payer.stripe_customer_id, stripe_payment_intent_id: intent.id,
-      metadata: { acceptance_attempt_id: attempt.id },
+      metadata: { acceptance_attempt_id: attempt.id, ...kept.metadata }, ...kept.columns,
     };
     assertPaymentTerms(expected, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
     assertIntentBinding(expected, intent);
@@ -834,9 +914,7 @@ class StripeService {
       // key would conflict with later parameters. The CAS below always returns
       // the durable winner; a lost provider response may leave an unused
       // Customer object, but never an intent bound to an uncommitted customer.
-      const customer = await stripe.customers.create({
-        email: await stripeContactEmail(userId, user.email), name: user.name || user.username, metadata: { user_id: userId },
-      });
+      const customer = await stripe.customers.create(await this._customerDetails(userId, user));
       candidate = customer?.id;
     }
     if (!candidate) throw new Error('Could not create payment customer');
@@ -849,12 +927,97 @@ class StripeService {
     return result.customer_id;
   }
 
+  async _customerDetails(userId, user) {
+    return { email: await stripeContactEmail(userId, user.email), name: user.name || user.username, metadata: { user_id: userId } };
+  }
+
+  /**
+   * The customer to go on with after Stripe has deleted this one, or null when that isn't certain. Certain is only Stripe's own `deleted: true` for this very
+   * number: one that it "can't find" may belong to another account or mode whose keys are used here by mistake, and no answer says nothing. Then nothing changes.
+   * Asked only after a refusal. Of two requests at once both get the same new customer (the same key at Stripe, then the database's word), and so does a repeat
+   * after a stop in between. The cards of the old one are removed in the same step. `userId` may be left out: a guest's customer then finds nobody, and stays.
+   */
+  async replaceGoneCustomer(customerId, userId = null) {
+    try {
+      const gone = await stripe.customers.retrieve(customerId);
+      if (gone?.id !== customerId || gone.deleted !== true) return null;
+      const people = supabaseAdmin.from('User').select('id, stripe_customer_id, email, name, username');
+      const { data: user, error } = await (userId ? people.eq('id', userId) : people.eq('stripe_customer_id', customerId)).maybeSingle();
+      if (error) throw new Error('Could not load payment customer');
+      if (!user) return null;
+      if (user.stripe_customer_id !== customerId) return user.stripe_customer_id || null; // somebody was faster
+      const details = await this._customerDetails(user.id, user);
+      const said = createHash('sha256').update(JSON.stringify([details.email, details.name])).digest('hex').slice(0, 16);
+      const made = await stripe.customers.create({ ...details, metadata: { ...details.metadata, replaces: customerId } }, { idempotencyKey: `customer-after:${customerId}:${said}` });
+      const result = await this._paymentMethodRpc('replace_payment_customer', { p_user_id: user.id, p_gone_customer_id: customerId, p_customer_id: made.id });
+      if (result.replaced) logger.warn('A payment customer that Stripe had deleted was replaced', { userId: user.id, cardsRemoved: result.cards_removed });
+      return result.customer_id || null;
+    } catch (err) {
+      logger.warn('A payment customer could not be checked or replaced; nothing changed', { userId, error: err.message });
+      return null;
+    }
+  }
+
+  /**
+   * Asks Stripe for something with this person's customer. Refused because Stripe has deleted that one: once more, with a new one. `use` gets the customer, and
+   * whether it is the second time (then a key needs another end). For what names no saved card.
+   */
+  async withCustomer(userId, use) {
+    const customerId = await this.getOrCreateCustomer(userId);
+    try {
+      return await use(customerId, false);
+    } catch (err) {
+      const next = refusedForCustomer(err) ? await this.replaceGoneCustomer(customerId, userId) : null;
+      if (!next || next === customerId) throw err;
+      return use(next, true);
+    }
+  }
+
+  /** A customer's payments. Stripe lists none for one it has deleted: then everybody's since then, to look through. Throws when that isn't certain, as an empty list would say "never asked". */
+  async _intentsOf(customerId, query) {
+    try {
+      return await stripe.paymentIntents.list({ customer: customerId, ...query });
+    } catch (err) {
+      if (!refusedForCustomer(err)) throw err;
+      const gone = await stripe.customers.retrieve(customerId).catch(() => null);
+      if (gone?.id !== customerId || gone.deleted !== true) throw err;
+      return stripe.paymentIntents.list(query);
+    }
+  }
+
+  /** The deleted customer that this one took the place of, or null. `since`: only if that was later than this, in ms. Throws when Stripe can't say. */
+  async _replacedBy(customerId, since = 0) {
+    const customer = await stripe.customers.retrieve(customerId);
+    return (customer?.id === customerId && customer.created * 1000 >= since && customer.metadata?.replaces) || null;
+  }
+
   /** A guest's own Stripe customer, the same one for the same purchase. A card is saved to it only for a Crew Day visit (crewDay/cards). */
   async _guestCustomer({ ref, email, name }) {
     const customer = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref } },
       { idempotencyKey: `guest-customer:${ref}:${require('node:crypto').createHash('sha256').update(`${email}|${name || ''}`).digest('hex').slice(0, 16)}` });
     if (!customer?.id) throw new Error('Could not create payment customer');
     return customer.id;
+  }
+
+  /**
+   * The customer to go on with after Stripe has deleted a guest's, or null when that isn't certain (as in replaceGoneCustomer: only Stripe's own `deleted: true`
+   * for this very number). Two at once, and a repeat, get the same new one. It is kept nowhere here: whoever keeps a guest's customer puts it in the place of
+   * this one, and the card that was saved to the old one is gone.
+   */
+  async replaceGoneGuestCustomer(customerId, { ref, email, name }) {
+    try {
+      const gone = await stripe.customers.retrieve(customerId);
+      if (gone?.id !== customerId || gone.deleted !== true) return null;
+      const said = createHash('sha256').update(JSON.stringify([ref, email, name || ''])).digest('hex').slice(0, 16);
+      const made = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref, replaces: customerId } },
+        { idempotencyKey: `guest-customer-after:${customerId}:${said}` });
+      if (!made?.id || made.id === customerId) return null;
+      logger.warn("A guest's customer that Stripe had deleted was replaced", { customerId });
+      return made.id;
+    } catch (err) {
+      logger.warn("A guest's customer could not be checked or replaced; nothing changed", { customerId, type: err.type, code: err.code, status: err.statusCode });
+      return null;
+    }
   }
 
   /** The email a guest paid with, as their own Stripe customer has it (it is kept nowhere else); null when there is none. */
@@ -896,10 +1059,18 @@ class StripeService {
    * every invoice and payment is priced, so businesses that picked such a type earlier are covered too.
    *
    * @param {string} businessUserId - The business user ID (payee)
+   * @param {boolean} [requireProfile] - Refuse an unresolved visit quote and honor any founding cap.
    * @returns {Promise<number>} - Fee percentage (0-100)
    */
-  async getEffectiveFeeRate(businessUserId) {
-    if (!businessUserId) return DEFAULT_PLATFORM_FEE_PCT;
+  async getEffectiveFeeRate(businessUserId, requireProfile = false) {
+    return (await this._businessFeeTerms(businessUserId, requireProfile)).rate;
+  }
+
+  // A visit's founding benefit and approved override must come from the same
+  // profile read. Other payment paths keep their existing fallback.
+  async _businessFeeTerms(businessUserId, requireProfile) {
+    if (!businessUserId && requireProfile) throw new Error('Missing business fee terms');
+    if (!businessUserId) return { rate: DEFAULT_PLATFORM_FEE_PCT };
     try {
       const { data: profile, error } = await supabaseAdmin
         .from('BusinessProfile')
@@ -907,17 +1078,25 @@ class StripeService {
         .eq('business_user_id', businessUserId)
         .maybeSingle();
       if (error) throw error;
+      if (requireProfile && !profile) throw new Error('Missing business fee terms');
+      const founding = hasFoundingCap(profile);
+      const ceiling = requireProfile && founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
       if (profile && profile.fee_override_pct !== null && profile.fee_override_pct !== undefined) {
         const rate = Number(profile.fee_override_pct);
-        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) return rate;
-        return hasFoundingCap(profile) ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT;
+        if (requireProfile && (!Number.isFinite(rate) || rate < 0 || rate > 100)) throw new Error('Invalid business fee terms');
+        if (rate >= REDUCED_FEE_BELOW_PCT || await reducedFeeVerified(businessUserId, profile)) {
+          return { founding, rate: requireProfile ? Math.min(rate, ceiling) : rate };
+        }
+        return { founding, rate: founding ? FOUNDING_FEE_CAP_PCT : DEFAULT_PLATFORM_FEE_PCT };
       }
+      return { founding, rate: ceiling };
     } catch (err) {
+      if (requireProfile) throw err;
       logger.warn('getEffectiveFeeRate: failed to fetch override, using default', {
         businessUserId, error: err.message,
       });
     }
-    return DEFAULT_PLATFORM_FEE_PCT;
+    return { rate: DEFAULT_PLATFORM_FEE_PCT };
   }
 
   /** What a thing that this person or business sells costs them: { pct, fixed_cents }. Throws when nobody can say: a fee is never guessed. */
@@ -994,20 +1173,33 @@ class StripeService {
    * card fee, the business pays only that tip share; where the business pays the card fee, it pays the whole fee.
    * `amountToPayeeCents` uses the 2.9% + 30¢ estimate until the charge's real fee is known (contract K9).
    *
-   *   charge          = sale + tax + tip
+   * `fulfillmentCents` is what the buyer pays to have an order brought or sent (a storefront order's delivery or shipping fee and its big
+   * items' charges): like the tax, it only enters the charge. It is the business's, and Pantopus's percent is never on it.
+   *
+   *   charge          = sale + tax + tip, and what bringing or sending it costs
    *   platform fee    = floor(sale × rate ÷ 100)
    *   tip card fee    = round(whole card fee × tip ÷ charge)        (0 without a tip)
    *   business's fee  = whole card fee (business pays) or tip card fee (Pantopus pays the sale's)
-   *   to the business = charge − platform fee − business's fee
+   *   to the business = charge − platform fee − business's fee − tax withheld for remittance
    *
    * @returns {Promise<{ feePct: number, feeBasis: 'pantopus'|'own', platformFeeCents: number,
    *   cardFeeBorneBy: 'pantopus'|'business', amountToPayeeCents: number, cardFeeEstimateCents: number|null,
-   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number }>}
+   *   chargeCents: number, businessCardFeeCents: number, tipCardFeeCents: number,
+   *   taxCollectedBy?: string, withheldTaxCents?: number, wholeCardFeeCents?: number }>}
    */
-  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, itemRate = null }) {
+  async priceSale({ businessUserId, soldType, amountCents, basis = 'pantopus', tipCents = 0, taxCents = 0, fulfillmentCents = 0, itemRate = null, taxCollectedBy, orderTaxHeld = false }) {
+    // Only a resolved, single-service visit quote supplies a collector. Existing
+    // sales retain their original shape and pass-through treatment.
+    const visit = taxCollectedBy !== undefined;
+    if (visit && (!['crew', 'pantopus'].includes(taxCollectedBy) || soldType !== 'invoice' || !businessUserId
+      || itemRate || tipCents || !['own', 'pantopus'].includes(basis))) throw new Error('priceSale: invalid visit terms');
     if (!Number.isSafeInteger(amountCents) || amountCents < 0) throw new Error('priceSale: amountCents must be whole cents');
     if (!Number.isSafeInteger(tipCents) || tipCents < 0) throw new Error('priceSale: tipCents must be whole cents');
     if (!Number.isSafeInteger(taxCents) || taxCents < 0) throw new Error('priceSale: taxCents must be whole cents');
+    if (!Number.isSafeInteger(fulfillmentCents) || fulfillmentCents < 0) throw new Error('priceSale: fulfillmentCents must be whole cents');
+    // Pantopus collects this order's tax and sends it in, by the order's own stored terms: never the shop's.
+    if (orderTaxHeld && (soldType !== 'catalog_order' || itemRate || visit)) throw new Error('priceSale: only a shop order has its tax held');
+    if (fulfillmentCents && (soldType !== 'catalog_order' || itemRate)) throw new Error('priceSale: only a shop order has fulfillment charges');
     const feeBasis = basis === 'own' ? 'own' : 'pantopus';
     const tipKind = ['plan_tip', 'invoice_tip', 'booking_tip'].includes(soldType);
     const priced = ['plan_spot', 'plan_bill', 'invoice', 'pay_link', 'booking', 'package', 'catalog_order', 'gift_card'].includes(soldType);
@@ -1022,19 +1214,24 @@ class StripeService {
     } else if (tipKind) {
       feePct = 0;
     } else {
-      const businessRate = await this.getEffectiveFeeRate(businessUserId);
-      const founding = feeBasis === 'own' && priced && await this._inFoundingYear(businessUserId);
+      const terms = visit ? await this._businessFeeTerms(businessUserId, true) : null;
+      const businessRate = terms ? terms.rate : await this.getEffectiveFeeRate(businessUserId);
+      const founding = feeBasis === 'own' && priced && (terms ? terms.founding : await this._inFoundingYear(businessUserId));
       ({ feePct, cardFeeBorneBy } = this.saleRate({ soldType, basis: feeBasis, businessRate, founding }));
     }
 
-    const chargeCents = amountCents + taxCents + tipCents;
+    const chargeCents = amountCents + taxCents + tipCents + fulfillmentCents;
+    if (!Number.isSafeInteger(chargeCents)) throw new Error('priceSale: charge must be whole cents');
     const platformFeeCents = itemRate ? this.itemFee(amountCents, itemRate).fee_cents : percentOfCents(amountCents, feePct);
     const wholeCardFeeCents = this.estimateCardFeeCents(chargeCents);
     const tipCardFeeCents = tipCents > 0 && chargeCents > 0 ? Math.round((wholeCardFeeCents * tipCents) / chargeCents) : 0;
-    const businessCardFeeCents = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const withheldTaxCents = taxCollectedBy === 'pantopus' || orderTaxHeld ? taxCents : 0;
+    const cardFeeShare = cardFeeBorneBy === 'business' ? wholeCardFeeCents : tipCardFeeCents;
+    const businessCardFeeCents = orderTaxHeld ? Math.min(cardFeeShare, chargeCents - platformFeeCents - withheldTaxCents) : cardFeeShare;
     return {
       feePct, feeBasis, platformFeeCents, cardFeeBorneBy, chargeCents, businessCardFeeCents, tipCardFeeCents,
-      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents,
+      ...(visit ? { taxCollectedBy, withheldTaxCents, wholeCardFeeCents } : orderTaxHeld ? { withheldTaxCents } : {}),
+      amountToPayeeCents: chargeCents - platformFeeCents - businessCardFeeCents - withheldTaxCents,
       // The estimate stands in until the charge reports its fee, wherever the business pays any of it.
       cardFeeEstimateCents: businessCardFeeCents > 0 ? wholeCardFeeCents : null,
     };
@@ -1049,6 +1246,9 @@ class StripeService {
    */
   async settleCardFeeShare(paymentId) {
     const payment = await this._readPayment(paymentId);
+    if (require('../services/businessMoney/refunds').hasVisitTerms(payment.metadata)) {
+      return require('../services/businessMoney/visitTax').settleVisit(payment, stripe.charges);
+    }
     const whole = payment.metadata?.card_fee_by === 'business';
     const tipShare = !whole && payment.metadata?.tip_card_fee_by === 'business' && (payment.tip_cents || 0) > 0;
     if ((!whole && !tipShare) || payment.metadata?.card_fee_reported_at) return payment;
@@ -1063,8 +1263,11 @@ class StripeService {
     const source = reported > 0 ? 'reported' : 'standard_rate';
     const tip = payment.tip_cents || 0;
     const tipFee = tip > 0 && payment.amount_total > 0 ? Math.round((fee * tip) / payment.amount_total) : 0;
-    const businessFee = whole ? fee : tipFee;
-    const toPayee = payment.amount_total - payment.amount_platform_fee - businessFee;
+    // Tax that Pantopus holds is nobody's share, and pays no card fee.
+    const held = require('../services/businessMoney/shared').heldOrderTax(payment, 0);
+    const most = payment.amount_total - payment.amount_platform_fee - (held ? held.heldCents : 0);
+    const businessFee = held ? Math.min(whole ? fee : tipFee, most) : whole ? fee : tipFee;
+    const toPayee = most - businessFee;
     if (toPayee < 0) throw new Error('Card fee exceeds the business share');
     const { data, error } = await supabaseAdmin.from('Payment').update({
       amount_processing_fee: fee,
@@ -1132,9 +1335,9 @@ class StripeService {
   async createSetupIntent({ payerId, payeeId, gigId, amount, homeId, metadata = {} }) {
     try {
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
-      const customerId = await this.getOrCreateCustomer(payerId);
-      const feeRate = await this.getEffectiveFeeRate(payeeId);
-      const fees = this.calculateFees(amount, feeRate);
+      const fees = await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
+      const kept = taskFee.keptOn(fees);
+      metadata = { ...metadata, ...kept.metadata };
 
       const siMetadata = {
         payer_id: payerId,
@@ -1148,12 +1351,12 @@ class StripeService {
         siMetadata.payee_stripe_account = payeeAccount.stripe_account_id;
       }
 
-      const setupIntent = await stripe.setupIntents.create({
-        customer: customerId,
+      const { setupIntent, customerId } = await this.withCustomer(payerId, async (customer) => ({ customerId: customer, setupIntent: await stripe.setupIntents.create({
+        customer,
         payment_method_types: ['card'],
         metadata: siMetadata,
         usage: 'off_session',
-      });
+      }) }));
 
       // Insert Payment record
       const { data: payment, error: dbError } = await supabaseAdmin
@@ -1174,6 +1377,7 @@ class StripeService {
           payment_type: 'gig_payment',
           is_escrowed: true,
           metadata: metadata,
+          ...kept.columns,
         })
         .select()
         .single();
@@ -1246,6 +1450,14 @@ class StripeService {
     }
   }
 
+  // A distinct entry point prevents an older payment writer from ignoring
+  // new sale fields and paying out the tax with the crew's share.
+  async createVisitPaymentIntent(input) {
+    const terms = await require('../services/businessMoney/visitTax').paymentTerms(input);
+    if (!terms) throw conflict('Visit terms changed');
+    return this.createPaymentIntentForGig({ ...input, sale: { ...input.sale, [acceptedVisit]: terms } });
+  }
+
   /**
    * Create a PaymentIntent with manual capture for gig payment.
    * Uses Separate Charges and Transfers — NO transfer_data on the PI.
@@ -1277,14 +1489,16 @@ class StripeService {
     existingPaymentId,
     homeId,
     metadata = {},
+    // Noted on our own row only. Stripe refuses other content under one key, and two tries of one request can know different things of these.
+    rowMetadata = {},
     description,
     idempotencyKey,
     // Whose platform fee rate prices this payment, when that is not the payee (an invoice is priced for its business
     // but paid to the business's owner).
     feeRateSubjectId,
     // What was sold, for a payment that records it (shared piece 4): { soldType, soldId, basis, tipCents, taxCents,
-    // payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
-    // `amount` is the whole charge: the sale plus its tax plus its tip.
+    // fulfillmentCents, payoutAfter }. The payment is then priced by priceSale for feeRateSubjectId (or the payee); without it, as before.
+    // `amount` is the whole charge: the sale plus its tax plus its tip, and what bringing or sending an order costs.
     sale,
     // A thing that somebody sells: itemRate's answer. Its payment is priced by it, and says so (metadata.fee_rate).
     itemRate = null,
@@ -1296,6 +1510,8 @@ class StripeService {
     // payerId. They get a Stripe customer of their own (`customerId` when they already have one,
     // with the card they saved), so a guest's payment is proven and refunded like any other.
     guest = null,
+    // A task's fee as it was decided for this agreement already (services/taskFee): it isn't worked out again.
+    fee = null,
   }) {
     try {
       // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
@@ -1316,27 +1532,49 @@ class StripeService {
       }
       const payeeAccount = await this._getPayeeAccountOptional(payeeId);
       if (!payerId && !guest) throw conflict('A payment needs its payer');
+      // Only the server's priced sale can set the part excluded from commission.
+      if (sale?.fulfillmentCents !== undefined || metadata?.item_charges_cents !== undefined || metadata?.fulfillment_cents !== undefined) {
+        if (sale?.soldType !== 'catalog_order' || itemRate || metadata?.fulfillment_cents !== undefined) {
+          throw new Error('Unexpected fulfillment charge');
+        }
+        require('../services/businessMoney/shared').orderFulfillment({
+          sold_type: sale.soldType, amount_total: amount, tip_cents: sale.tipCents,
+          metadata: { ...metadata, tax_cents: sale.taxCents, fulfillment_cents: sale.fulfillmentCents },
+        });
+      }
       if (guest) metadata = { ...metadata, guest_ref: guest.ref };
-      const customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
+      let customerId = guest ? guest.customerId || await this._guestCustomer(guest) : await this.getOrCreateCustomer(payerId);
       let fees;
       let saleColumns = {};
+      let visitAmounts;
       if (sale) {
         const tipCents = sale.tipCents || 0;
         const taxCents = sale.taxCents || 0;
+        const fulfillmentCents = sale.fulfillmentCents ?? 0;
         const priced = await this.priceSale({ businessUserId: feeRateSubjectId || payeeId, soldType: sale.soldType,
-          amountCents: amount - tipCents - taxCents, basis: sale.basis, tipCents, taxCents, itemRate });
+          amountCents: amount - tipCents - taxCents - fulfillmentCents, basis: sale.basis, tipCents, taxCents, fulfillmentCents, itemRate,
+          ...(sale.taxHeld ? { orderTaxHeld: true } : {}),
+          ...(sale[acceptedVisit] ? { taxCollectedBy: sale[acceptedVisit].tax.tax_collected_by } : {}) });
+        if (sale[acceptedVisit]) {
+          visitAmounts = require('../services/businessMoney/visitTax').paymentMetadata(sale[acceptedVisit], priced);
+          if (!visitAmounts || !metadata.crew_day_booking_id) throw conflict('Visit quote changed before payment');
+        }
         fees = {
           platformFee: priced.platformFeeCents,
           amountToPayee: priced.amountToPayeeCents,
-          // Where Pantopus pays the card fee the estimate is today's; where the business does, the rounded one until
-          // the charge reports its real fee.
-          estimatedStripeFee: priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
+          // For a visit use the same whole-cent estimate for either fee bearer.
+          // Reconcile the actual charge before transfer.
+          estimatedStripeFee: visitAmounts?.card_fee_cents ?? priced.cardFeeEstimateCents ?? this.calculateFees(amount).estimatedStripeFee,
         };
         // Where the business pays the card fee (all of it, or a tip's share), its share is fixed once the charge
         // reports that fee (contract K9).
-        if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
+        if (visitAmounts) metadata = { ...metadata, card_fee_by: visitAmounts.card_fee_by };
+        else if (priced.cardFeeBorneBy === 'business') metadata = { ...metadata, card_fee_by: 'business' };
         else if (priced.tipCardFeeCents > 0) metadata = { ...metadata, card_fee_by: 'pantopus', tip_card_fee_by: 'business' };
         if (taxCents > 0) metadata = { ...metadata, tax_cents: taxCents };
+        if (sale.taxHeld) metadata = { ...metadata, tax_collected_by: 'pantopus', ...sale.taxHeld };
+        // Kept at 0 as well: the big-item charges beside it are only readable with it.
+        if (sale.fulfillmentCents !== undefined) metadata = { ...metadata, fulfillment_cents: fulfillmentCents };
         saleColumns = {
           sold_type: sale.soldType,
           sold_id: sale.soldId || null,
@@ -1345,6 +1583,12 @@ class StripeService {
           tip_cents: tipCents || null,
           payout_after: sale.payoutAfter || null,
         };
+      } else if (gigId && !itemRate && !feeRateSubjectId && paymentType === 'gig_payment') {
+        // A task: what it costs is decided in one place, and its payment keeps what was decided.
+        fees = fee || await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
+        const kept = taskFee.keptOn(fees);
+        metadata = { ...metadata, ...kept.metadata };
+        saleColumns = kept.columns;
       } else {
         fees = this.calculateFees(amount, itemRate ? 0 : await this.getEffectiveFeeRate(feeRateSubjectId || payeeId));
         if (itemRate) {
@@ -1393,20 +1637,39 @@ class StripeService {
         piParams.metadata.off_session = 'true';
       }
 
+      // Customer lookup can outlive the original quote. Re-read the accepted
+      // invoice and its current payer and fee basis just before either attempt.
+      const checkVisit = async () => {
+        const terms = await require('../services/businessMoney/visitTax').paymentTerms({
+          sale, metadata, feeRateSubjectId, amount, paymentMethodId, payerId, guest,
+        }, sale[acceptedVisit]);
+        if (!terms) throw conflict('Visit terms changed before authorization');
+      };
+      if (visitAmounts) await checkVisit();
+      const create = async (key) => {
+        try {
+          return key ? await stripe.paymentIntents.create(piParams, { idempotencyKey: key }) : await stripe.paymentIntents.create(piParams);
+        } catch (err) {
+          // The statement line is a nicety: Stripe refuses a suffix that makes the account's descriptor too long or
+          // otherwise invalid, and a payment must never fail for it. Retried once without it, under its own key.
+          if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
+          logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
+          delete piParams.statement_descriptor_suffix;
+          if (visitAmounts) await checkVisit();
+          return key ? stripe.paymentIntents.create(piParams, { idempotencyKey: `${key}:nodesc` }) : stripe.paymentIntents.create(piParams);
+        }
+      };
       let paymentIntent;
       try {
-        paymentIntent = idempotencyKey
-          ? await stripe.paymentIntents.create(piParams, { idempotencyKey })
-          : await stripe.paymentIntents.create(piParams);
+        paymentIntent = await create(idempotencyKey);
       } catch (err) {
-        // The statement line is a nicety: Stripe refuses a suffix that makes the account's descriptor too long or
-        // otherwise invalid, and a payment must never fail for it. Retried once without it, under its own key.
-        if (!piParams.statement_descriptor_suffix || !/statement_descriptor/i.test(`${err?.param || ''} ${err?.message || ''}`)) throw err;
-        logger.warn('PaymentIntent statement suffix refused; creating without it', { error: err.message });
-        delete piParams.statement_descriptor_suffix;
-        paymentIntent = idempotencyKey
-          ? await stripe.paymentIntents.create(piParams, { idempotencyKey: `${idempotencyKey}:nodesc` })
-          : await stripe.paymentIntents.create(piParams);
+        const next = await this._customerAfter(err, customerId, payerId, { named: Boolean(paymentMethodId || offSession), guest });
+        // A card that was named is never changed for another: the person chooses.
+        if (paymentMethodId && refusedForCustomer(err) && (next || err.param === 'payment_method')) throw savedCardGone();
+        if (!next || offSession) throw err;
+        customerId = next;
+        piParams.customer = next;
+        paymentIntent = await create(idempotencyKey && `${idempotencyKey}:${next}`);
       }
 
       // Determine initial status based on Stripe response
@@ -1451,7 +1714,8 @@ class StripeService {
             payment_succeeded_at: initialStatus === PAYMENT_STATES.AUTHORIZED ? now : null,
             description: description || null,
             // The guest's name, as the business sees who paid, and what counts their payments: kept here, never at Stripe.
-            metadata: guest ? { ...metadata, guest_name: guest.name || null, guest_email_hash: guest.emailHash } : metadata,
+            metadata: { ...rowMetadata, ...metadata, ...visitAmounts,
+              ...(guest ? { guest_name: guest.name || null, guest_email_hash: guest.emailHash } : {}) },
             ...saleColumns,
           })
           .select()
@@ -1466,6 +1730,14 @@ class StripeService {
               .single();
 
             if (existingPayment) {
+              if (visitAmounts && (existingPayment.sold_type !== 'invoice' || existingPayment.sold_id !== sale.soldId
+                || existingPayment.payer_id !== (payerId || null) || existingPayment.payee_id !== payeeId
+                || existingPayment.stripe_customer_id !== customerId || existingPayment.amount_total !== amount
+                || existingPayment.fee_pct !== saleColumns.fee_pct || existingPayment.fee_basis !== saleColumns.fee_basis
+                || existingPayment.metadata?.crew_day_booking_id !== metadata.crew_day_booking_id
+                || Object.entries(visitAmounts).some(([k, v]) => existingPayment.metadata[k] !== v))) {
+                throw conflict('The original visit payment needs review');
+              }
               return {
                 success: true,
                 clientSecret: paymentIntent.client_secret,
@@ -1505,11 +1777,27 @@ class StripeService {
   }
 
   /**
+   * The customer to ask once more with after a refused payment, or null. Also where the key was used with the customer before (a stop between its refusal and
+   * here): Stripe refuses a key with another customer in it. Nothing can be held under it then, as a request that names no card never holds anything by itself.
+   */
+  async _customerAfter(err, customerId, userId, { named, guest = null }) {
+    if (refusedForCustomer(err)) {
+      // A guest's saved card is asked only where their customer is kept with what they bought (a Crew Day visit). Until the new one is put there, no other card
+      // can be saved to it, so nobody is told to: the refusal stays the one that staff hear of.
+      if (guest && named) return null;
+      const next = guest ? await this.replaceGoneGuestCustomer(customerId, guest) : await this.replaceGoneCustomer(customerId, userId);
+      return next === customerId ? null : next;
+    }
+    if (named || err?.type !== 'StripeIdempotencyError' || err.code === 'idempotency_key_in_use') return null;
+    return await this._replacedBy(customerId, Date.now() - KEYS_KNOWN_MS).catch(() => null) ? customerId : null;
+  }
+
+  /**
    * Capture a previously authorized PaymentIntent.
    * Called when the requester confirms completion.
    * Transitions to captured_hold and starts the cooling-off timer.
    */
-  async capturePayment(paymentId, expectedTerms) {
+  async capturePayment(paymentId, expectedTerms, { recordOnly = false } = {}) {
     let payment = await this._readPayment(paymentId);
     const isGig = payment.payment_type === 'gig_payment' && Boolean(payment.gig_id);
     if (expectedTerms || isGig) assertPaymentTerms(payment, expectedTerms || {
@@ -1545,11 +1833,19 @@ class StripeService {
       return { success: false, canceled: true };
     }
     if (intent.status !== 'succeeded') {
+      if (recordOnly) throw Object.assign(new Error('Capture is awaiting provider confirmation'), { statusCode: 503 });
       if (payment.payment_status === PAYMENT_STATES.CAPTURED_HOLD) throw conflict('Local capture requires provider reconciliation');
       assertAuthorizedIntent(payment, intent);
+      // Check again after the provider read, including a stalled attempt
+      // recovered without the original checkout's beforeCapture callback.
+      if ((payment.metadata?.crew_day_booking_id || (payment.metadata?.tax_collected_by && payment.metadata?.way_in === 'crew_day'))
+        && !await require('../services/businessMoney/visitTax').mayCapturePayment(payment)) {
+        throw conflict('Visit terms need review before capture');
+      }
       // A card that Pantopus held by itself is charged by its buyer's own yes alone, whoever calls this (docs/product/deal-agent/13-spending-rules.md, section 8).
       // And so is every card held for something on the Marketplace. (One whose charge had begun before that was written down is only finished.)
-      if (!payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
+      // A task's has a better proof than that note: its prepared approval, which the poster's yes, their silence once they had opened the booking, or support's decision writes (21-hiring-hold-contract.md, 7.4).
+      if (isGig ? payment.metadata?.agent_attempt_id && payment.gig_completion_original?.state !== 'pending' : !payment.metadata?.buyer_confirmed_at && (payment.metadata?.agent_attempt_id || (payment.metadata?.type === 'listing_offer_checkout' && payment.payment_status === PAYMENT_STATES.AUTHORIZED))) throw conflict('Its buyer has not confirmed this');
       if (isGig) {
         const { data, error } = await supabaseAdmin.rpc('prepare_paid_gig_capture', { p_payment_id: payment.id });
         if (error || !data?.payment || data.error) throw conflict('Capture could not be prepared. Please retry.');
@@ -1658,7 +1954,8 @@ class StripeService {
       }
     };
     if (intent.status === 'succeeded') {
-      await unlessMovedOn(() => this.capturePayment(paymentId));
+      // A conflicting second reading must never turn reconciliation into a fresh charge.
+      await unlessMovedOn(() => this.capturePayment(paymentId, undefined, { recordOnly: true }));
     } else if (intent.status === 'canceled') {
       await unlessMovedOn(() => transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED));
     } else if (intent.status === 'requires_capture') {
@@ -1690,16 +1987,32 @@ class StripeService {
     throw conflict('Direct Connect transfers require a durable settlement workflow.');
   }
 
+  bookingCheckoutTerms(booking) {
+    return bookingCheckoutTerms(booking);
+  }
+
+  // Call by name so an older service cannot silently ignore a new guard option.
+  cancelRefusedBooking(paymentId, expectedRefusedBooking) {
+    return this.cancelAuthorization(paymentId, { askStripe: true, expectedRefusedBooking });
+  }
+
   /**
    * Cancel a PaymentIntent authorization (release the hold).
    * Used when a gig is cancelled before capture.
    * @param {{ askStripe?: boolean, expectedUnpaidBooking?: {
    *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
-   * } }} [options]  An unpaid booking always requires provider confirmation, even after a local cancellation.
+   * }, expectedRefusedBooking?: { bookingId: string, paymentIntentId: string, attempt: string, refused: string } }} [options]
+   * An unpaid booking always requires provider confirmation, even after a local cancellation.
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
-    const unpaidOnly = Object.hasOwn(options, 'expectedUnpaidBooking');
+    const taskOnly = Object.hasOwn(options, 'expectedTaskAttempt');
+    const refused = Object.hasOwn(options, 'expectedRefusedBooking');
+    const linked = Object.hasOwn(options, 'expectedUnpaidBooking');
+    const unpaidOnly = linked || refused;
+    const checkBooking = refused ? checkRefusedBooking : checkUnpaidBooking;
+    const checkIntent = refused ? checkRefusedIntent : checkUnpaidIntent;
+    const expected = refused ? options.expectedRefusedBooking : expectedUnpaidBooking;
     try {
       const { data: payment } = await supabaseAdmin
         .from('Payment')
@@ -1717,9 +2030,15 @@ class StripeService {
         PAYMENT_STATES.READY_TO_AUTHORIZE,
       ];
 
+      if ((refused && linked) || (!refused && Object.hasOwn(payment.metadata || {}, 'booking_link_refused'))) {
+        throw conflict('Explicit booking refusal required');
+      }
       if (unpaidOnly) {
         if (askStripe !== true) throw conflict('Provider confirmation required');
-        await checkUnpaidBooking(payment, expectedUnpaidBooking);
+        await checkBooking(payment, expected);
+      }
+      if (taskOnly && (!options.expectedTaskAttempt || !payment.stripe_payment_intent_id || unpaidOnly || !askStripe)) {
+        throw conflict('Original Task hold required');
       }
       const cancelledHere = payment.payment_status === PAYMENT_STATES.CANCELED;
       if (cancelledHere && !askStripe) return { success: true, reused: true };
@@ -1732,16 +2051,20 @@ class StripeService {
       if (payment.stripe_payment_intent_id) {
         let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
         assertIntentBinding(payment, intent);
-        if (unpaidOnly) checkUnpaidIntent(payment, intent);
+        if (unpaidOnly) checkIntent(payment, intent);
         if (unpaidOnly && intent.status !== 'canceled') {
           // The lookup can outlive a booking confirmation or replacement card.
           const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
           if (error || !current) throw conflict('Booking payment changed');
-          await checkUnpaidBooking(current, expectedUnpaidBooking);
+          await checkBooking(current, expected);
           // The card may have been authorized while we were checking the booking.
           intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
           assertIntentBinding(current, intent);
-          checkUnpaidIntent(current, intent);
+          checkIntent(current, intent);
+        }
+        if (taskOnly) {
+          // Recheck the booking and any transfer to a manual renewal after the provider read.
+          await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
         }
         if (intent.status !== 'canceled') {
           try {
@@ -1752,8 +2075,9 @@ class StripeService {
           }
         }
         assertIntentBinding(payment, intent);
-        if (unpaidOnly) checkUnpaidIntent(payment, intent);
+        if (unpaidOnly) checkIntent(payment, intent);
         if (intent.status !== 'canceled') throw conflict('Provider cancellation has not been confirmed');
+        if (taskOnly) await require('../services/deals/spend/taskWatchman').assertUnbooked(options.expectedTaskAttempt, payment, intent);
       } else if (payment.stripe_setup_intent_id) {
         let intent = await stripe.setupIntents.retrieve(payment.stripe_setup_intent_id);
         if (providerId(intent.customer) !== payment.stripe_customer_id) throw conflict();
@@ -1764,7 +2088,7 @@ class StripeService {
       }
 
       if (cancelledHere) return { success: true, reused: true };
-      if (unpaidOnly) {
+      if (unpaidOnly || taskOnly) {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED, {}, payment);
       } else {
         await transitionPaymentStatus(paymentId, PAYMENT_STATES.CANCELED);
@@ -1927,8 +2251,19 @@ class StripeService {
       if (!legacy && !intentId && mode === 'resume') {
         // Reuse the existing durable customer CAS. No PaymentIntent exists
         // before Payment reservation and provider preparation commit.
-        const customer = data.payment.stripe_customer_id || await this.getOrCreateCustomer(payerId);
-        await verifyTipCustomer(stripe, payerId, customer, live);
+        let customer = data.payment.stripe_customer_id || await this.getOrCreateCustomer(payerId);
+        try { await verifyTipCustomer(stripe, payerId, customer, live); }
+        catch (error) {
+          // Stripe has deleted the customer and was never asked for this tip: it goes on with the new one. One with a named saved card ends, as that card is gone.
+          const next = error.code === 'TIP_PROVIDER_REVIEW' && !data.original.provider_started_at ? await this.replaceGoneCustomer(customer, payerId) : null;
+          if (!next || next === customer) throw error;
+          if (paymentMethodId) {
+            data = await this._tipRpc('cancel_unstarted_gig_tip', leased);
+            return projectTipOriginal(data);
+          }
+          customer = next;
+          await verifyTipCustomer(stripe, payerId, customer, live);
+        }
         if (paymentMethodId) {
           const method = await stripe.paymentMethods.retrieve(paymentMethodId);
           if (method?.id !== paymentMethodId || providerId(method.customer) !== customer || method.livemode !== live) {
@@ -2048,7 +2383,10 @@ class StripeService {
    * Attach payment method to customer
    */
   async attachPaymentMethod(userId, paymentMethodId) {
-    const customerId = await this.getOrCreateCustomer(userId);
+    return this.withCustomer(userId, (customerId) => this._attachTo(customerId, userId, paymentMethodId));
+  }
+
+  async _attachTo(customerId, userId, paymentMethodId) {
     // A DB failure after attachment is retried without another attachment. A
     // method attached to a different customer can never be claimed by this API.
     const current = await stripe.paymentMethods.retrieve(paymentMethodId);
@@ -2270,6 +2608,8 @@ class StripeService {
       return ephemeralKey;
     } catch (err) {
       logger.error('Error creating ephemeral key', { error: err.message, customerId });
+      // The sheet of a payment that stands works without saved cards. The next payment gets the person's new customer.
+      if (refusedForCustomer(err)) await this.replaceGoneCustomer(customerId);
       throw err;
     }
   }
@@ -2299,8 +2639,7 @@ class StripeService {
 
       if (!payment) throw new Error('No payment found for this gig');
 
-      const customerId = await this.getOrCreateCustomer(userId);
-      const ephemeralKey = await this.createEphemeralKey(customerId);
+      const { customerId, ephemeralKey } = await this.withCustomer(userId, async (customer) => ({ customerId: customer, ephemeralKey: await this.createEphemeralKey(customer) }));
 
       // Determine client secret
       let clientSecret = null;
@@ -2343,15 +2682,17 @@ class StripeService {
       customerId = owned.customerId;
       setupIntent = owned.setup;
     } else {
-      customerId = await this.getOrCreateCustomer(userId);
-      // Mint the key before creating the first setup, so a key outage cannot
-      // leave an unreturned new setup behind. Resumes mint only when needed.
-      ephemeralKey = await this.createEphemeralKey(customerId);
-      setupIntent = await stripe.setupIntents.create({
-        customer: customerId,
-        payment_method_types: ['card'],
-        usage: 'off_session',
-        metadata: { source: 'mobile_add_card', user_id: userId },
+      await this.withCustomer(userId, async (customer) => {
+        customerId = customer;
+        // Mint the key before creating the first setup, so a key outage cannot
+        // leave an unreturned new setup behind. Resumes mint only when needed.
+        ephemeralKey = await this.createEphemeralKey(customer);
+        setupIntent = await stripe.setupIntents.create({
+          customer,
+          payment_method_types: ['card'],
+          usage: 'off_session',
+          metadata: { source: 'mobile_add_card', user_id: userId },
+        });
       });
     }
     const resumable = ['requires_payment_method', 'requires_confirmation', 'requires_action'];

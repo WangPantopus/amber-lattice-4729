@@ -44,7 +44,7 @@ let origin = 'https://app.test';
 const listeners = new Set<() => void>();
 jest.mock('@pantopus/api', () => ({
   payments: { createTip: jest.fn(), getTipPreview: jest.fn(), getTipRequest: jest.fn() },
-  gigs: { markGigCompleted: jest.fn(), confirmGigCompletion: jest.fn(), checkNoShow: jest.fn() },
+  gigs: { markGigCompleted: jest.fn(), confirmGigCompletion: jest.fn(), checkNoShow: jest.fn(), getGigHomeSave: () => Promise.reject(new Error('Not here')) },
   upload: { uploadGigCompletionMedia: jest.fn() },
   getAuthToken: () => token, getApiBaseUrl: () => origin, AUTH_SESSION_CHANGE_KEY: 'session-change',
   onTokenChange: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },

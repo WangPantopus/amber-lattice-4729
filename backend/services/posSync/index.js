@@ -590,7 +590,8 @@ async function handleWebhook(providerKey, event, headers) {
         await engine.applySnapshot({ businessUserId: row.business_user_id, provider: providerKey, snapshot: { full: false, items: [], categories: [], removed: asked.removed }, settings: row });
       } else if (asked.kind === 'stock' && row.sync_inventory !== false) {
         const here = asked.stock.filter((change) => !change.location_id || change.location_id === row.external_location_id);
-        if (here.length) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: here });
+        const askNow = async (late) => api.stockNow(await tokenFor(row), row, late.map((change) => change.external_variation_id));
+        if (here.length) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: here, askNow });
       } else if (asked.kind === 'stock_item' && row.sync_inventory !== false) {
         const change = await shopify.stockOfInventoryItem(await tokenFor(row), row, asked.inventoryItemId);
         if (change) await engine.applyStock({ businessUserId: row.business_user_id, provider: providerKey, changes: [change] });

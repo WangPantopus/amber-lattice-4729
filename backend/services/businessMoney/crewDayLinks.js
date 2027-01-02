@@ -40,7 +40,8 @@ const WORDS_MAX = 120;
 const MAX_DAYS = 366;
 const MAX_LISTED = 20;
 // Money the crew was paid and still holds some of, as recount_business_customer counts it.
-const HELD = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'];
+// With a refund on its way it was still paid; a hold being let go has the same status, and was never charged.
+const HELD = 'payment_status.in.(captured_hold,transfer_scheduled,transfer_pending,transferred,refunded_partial),and(payment_status.eq.refund_pending,captured_at.not.is.null)';
 
 const { fail } = guestCheckout;
 const invalid = (message, field) => fail(422, 'VALIDATION', message, { field });
@@ -197,9 +198,15 @@ async function basisFor(row, viewer) {
 /** The question itself. Throws when it can't be read. */
 async function paidBefore(row, viewer) {
   const crewId = row.business_user_id;
-  const before = (payer) => payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
-    .in('payment_status', HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
-    .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
+  const before = (payer) => {
+    const query = payer(supabaseAdmin.from('Payment').select('id', { count: 'exact', head: true }))
+      .or(HELD).or(`payee_id.eq.${crewId},metadata->>business_user_id.eq.${crewId}`)
+      .or(`metadata->>crew_day_link_id.is.null,metadata->>crew_day_link_id.neq.${row.crew_day_link_id}`);
+    // A second part of this visit cannot turn the first into prior business.
+    return row.crew_day_booking_id
+      ? query.or(`metadata->>crew_day_booking_id.is.null,metadata->>crew_day_booking_id.neq.${row.crew_day_booking_id}`)
+      : query;
+  };
   const accounts = viewer.id ? [viewer.id] : (await findAccounts(viewer.guest.email)).map((account) => account.id);
   const counts = await Promise.all([
     ...(accounts.length ? [before((query) => query.in('payer_id', accounts))] : []),
@@ -207,6 +214,9 @@ async function paidBefore(row, viewer) {
   ]);
   const failed = counts.find((answer) => answer.error);
   if (failed) throw new Error(failed.error.message);
+  if (row.crew_day_booking_id && (!counts.length || counts.some(answer => !Number.isSafeInteger(answer.count)))) {
+    throw new Error('Could not confirm prior business');
+  }
   return counts.some((answer) => answer.count > 0);
 }
 

@@ -60,14 +60,14 @@ async function itemFor(businessUserId, itemId) {
   return item && String(item.business_user_id) === String(businessUserId) ? shown(item) : null;
 }
 
-/** The lines sold of these items in [from, to), each with its order. */
+/** The lines sold of these items in orders begun in [from, to), each with its order: a shop may accept one after the offer's last moment. */
 async function linesOf(businessUserId, itemIds, from, to) {
   if (!itemIds.length) return [];
   return money.readAllRows((start, end) => supabaseAdmin.from('BusinessOrderItem')
-    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, accepted_at, subtotal_cents, discount_cents, total_cents, '
-      + 'payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id)')
+    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, '
+      + 'accepted_at, completed_at, pickup_window_end_at, pickup_proof, handed_over_by_user_id, payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id, lines:BusinessOrderItem(id, line_total_cents))')
     .in('catalog_item_id', itemIds).eq('order.business_user_id', businessUserId).in('order.status', SOLD)
-    .gte('order.accepted_at', from.toISOString()).lt('order.accepted_at', to.toISOString()).order('id').range(start, end));
+    .gte('order.created_at', from.toISOString()).lt('order.created_at', to.toISOString()).order('id').range(start, end));
 }
 
 // ─── The composer's list ───────────────────────────────────────
@@ -156,23 +156,47 @@ function checksFor(item, pauses) {
 
 // ─── What it did ───────────────────────────────────────────────
 
-/** Units and money of the item in these lines. A line's part of its order's discount and refunds is its part of the order. */
+/**
+ * Units and money of the item in these lines. The discount and what went back are shared out once over all lines of an order (orderTender.shareOut). Money is what
+ * stayed of the orders that were picked up: what is still to be (`open`), what only the clock closed (`unsaid`) and what isn't settled are units alone.
+ */
 async function addUp(rows, redemptionIds) {
   const orders = [...new Map(rows.map((row) => [row.order.id, row.order])).values()];
+  const tender = require('../businessCommerce/orderTender');
+  const views = require('../businessCommerce/orderViews');
   const [payments, gifts] = await Promise.all([
-    money.readByIds(orders.map((o) => o.payment_id), (some) => supabaseAdmin.from('Payment').select('id, refunded_amount').in('id', some)),
-    require('../businessCommerce/orderTender').refundedOf(orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0)),
+    money.readByIds(orders.map((o) => o.payment_id), (some) => supabaseAdmin.from('Payment').select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, transfer_completed_at, metadata').in('id', some)),
+    tender.refundedOf(orders.filter((o) => o.gift_card_id && o.gift_card_applied_cents > 0)),
   ]);
-  const back = new Map(payments.map((p) => [p.id, p.refunded_amount || 0]));
-  const sum = { units: 0, coupon: 0, full: 0, discount: 0 };
-  for (const { quantity, line_total_cents: full, order } of rows) {
-    const refunded = (back.get(order.payment_id) || 0) + (gifts.get(order.id) || 0);
-    const kept = order.total_cents > 0 ? Math.max(0, 1 - refunded / order.total_cents) : 1;
-    if (kept === 0) continue; // All of it went back: nothing was sold.
+  const paymentOf = new Map(payments.map((p) => [p.id, p]));
+  const sum = { units: 0, coupon: 0, open: 0, unsaid: 0, unsettled: 0, full: 0, discount: 0 };
+  /** What stayed of an order: line id → { paid, left } in cents, together the order's own; null when all of it went back. */
+  const stayed = new Map();
+  const leftOf = (order, payment) => {
+    if (stayed.has(order.id)) return stayed.get(order.id);
+    const lines = [...order.lines].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const goods = order.subtotal_cents - (order.discount_cents || 0);
+    const { card, gift } = tender.goodsOf(order, payment, gifts.get(order.id) || 0);
+    const back = card.paid + gift.paid - card.left - gift.left;
+    const paid = tender.shareOut(goods, lines.map((l) => l.line_total_cents));
+    const given = tender.shareOut(back, paid);
+    stayed.set(order.id, goods > 0 && back >= goods ? null : new Map(lines.map((l, i) => [l.id, { paid: paid[i], left: paid[i] - given[i] }])));
+    return stayed.get(order.id);
+  };
+  for (const { id, quantity, line_total_cents: price, order } of rows) {
+    const payment = paymentOf.get(order.payment_id) || null;
+    const mine = leftOf(order, payment)?.get(id);
+    if (!mine) continue; // All of it went back: nothing was sold.
     sum.units += quantity;
+    // In dispute or on its way back, still to be picked up, or closed by the clock alone: nothing to add up.
+    const unsure = tender.isUnsettled(payment) ? 'unsettled' : order.status !== 'completed' ? 'open' : order.pickup_proof && views.unconfirmed(order) ? 'unsaid' : null;
+    if (unsure) sum[unsure] += quantity;
     if (order.coupon_redemption_id && redemptionIds.has(order.coupon_redemption_id)) sum.coupon += quantity;
-    sum.full += Math.round(full * kept);
-    sum.discount += order.subtotal_cents > 0 ? Math.round((order.discount_cents || 0) * (full / order.subtotal_cents) * kept) : 0;
+    if (unsure) continue;
+    // At full price, the part of it that stayed; less its discount that is what stayed.
+    const full = mine.paid > 0 ? Math.round((price * mine.left) / mine.paid) : price;
+    sum.full += full;
+    sum.discount += full - mine.left;
   }
   return sum;
 }
@@ -215,14 +239,18 @@ function sectionOf({ campaign, item, sold, base, weeks, spent, margin, early }) 
   const sales = (x) => x.full - x.discount;
   const rows = [
     line('Sold since it arrived', num(sold.units), { strong: true, sub: campaign.format === 'coupon' ? `${num(sold.coupon)} with this coupon` : null }),
+    ...(sold.open ? [line('Of these, still to be picked up', num(sold.open))] : []),
+    ...(sold.unsaid ? [line('Of these, nobody marked as picked up', num(sold.unsaid))] : []),
+    ...(sold.unsettled ? [line('Of these, not settled', num(sold.unsettled), { sub: 'In dispute, or a refund on its way' })] : []),
     ...(base ? [line(`Same days, ${weeks === 1 ? 'a week' : `${weeks} weeks`} earlier`, num(base.units))] : []),
     ...(item.left === null ? [] : [line('Left now', item.left > 0 ? num(item.left) : 'Sold out')]),
-    RULE, line('Sales of it', cash(sales(sold)), { sub: 'After discounts and refunds' }), ...(base ? [line('Sales in those earlier days', cash(sales(base)))] : []),
+    RULE, line('Sales of it', cash(sales(sold)), { sub: sold.open || sold.unsaid || sold.unsettled ? 'Once picked up, after discounts and refunds' : 'After discounts and refunds' }), ...(base ? [line('Sales in those earlier days', cash(sales(base)))] : []),
   ];
   // Goods cost their share of the full price whatever the discount was, as in the profit estimate.
   const left = (x) => Math.round((x.full * margin) / 100) - x.discount;
   let callout = null;
-  if (base && margin && !early) {
+  // Only once every order of these days and of the earlier ones is over and settled, with somebody's word where that is written down.
+  if (base && margin && !early && !sold.open && !sold.unsettled && !sold.unsaid && !base.open && !base.unsaid && !base.unsettled) {
     const more = left(sold) - left(base) - spent;
     rows.push(line('More than in those days, after costs', more < 0 ? `− ${cash(-more)}` : cash(more),
       { strong: true, tone: more < 0 ? 'error' : 'success', sub: 'After discounts, goods and labor, and this mail' }));

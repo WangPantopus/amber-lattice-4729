@@ -15,9 +15,20 @@ final class StorefrontStockModel {
     struct Item: Identifiable, Equatable {
         let id: String
         let name: String
-        let detail: String
+        var detail: String
         var inStock: Bool
         var groups: [StorefrontModifierGroupDTO] = []
+        /// Where each size is counted: what is left of each.
+        var counts: CatalogOptionCounts?
+        /// What `detail` is made of beside the count, which moves.
+        var price: String?
+        var source: String?
+        var left: Int?
+
+        /// Counted by size with none left: its own switch can't say how many, so the sizes are asked.
+        var asksBySize: Bool {
+            counts != nil && left == 0
+        }
     }
 
     enum State: Equatable {
@@ -43,7 +54,7 @@ final class StorefrontStockModel {
             let answer: BusinessCatalogManagedItemsResponse = try await api.request(BusinessCatalogEndpoints.items(businessId: businessId))
             items = answer.items
                 .filter { $0.isOrderable == true && $0.status != BusinessCatalogStatus.archived.rawValue }
-                .map { Item(id: $0.id, name: $0.name, detail: Self.detail($0), inStock: $0.inStock ?? true, groups: $0.modifiers ?? []) }
+                .map { Self.item($0) }
             state = .loaded
         } catch {
             guard state != .loaded else { return }
@@ -51,14 +62,45 @@ final class StorefrontStockModel {
         }
     }
 
-    private static func detail(_ item: BusinessCatalogManagedItemDTO) -> String {
-        let price = item.priceCents.map(BusinessMoneyFormat.money)
-        let left = item.trackInventory == true ? item.stockQuantity.map { "\($0) left" } : nil
-        return [price, left, CatalogSource.words(item.externalProvider)].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    private static func item(_ read: BusinessCatalogManagedItemDTO) -> Item {
+        let price = read.priceCents.map(BusinessMoneyFormat.money)
+        let source = CatalogSource.words(read.externalProvider)
+        let left = read.trackInventory == true ? read.stockQuantity : nil
+        return Item(
+            id: read.id,
+            name: read.name,
+            detail: detail(price: price, left: left, source: source),
+            inStock: read.inStock ?? true,
+            groups: read.modifiers ?? [],
+            counts: read.optionCounts,
+            price: price,
+            source: source,
+            left: left
+        )
     }
 
-    /// With `option`, only that size or extra.
-    func set(_ id: String, inStock: Bool, option: CatalogItemStockBody.Option? = nil) async {
+    private static func detail(price: String?, left: Int?, source: String?) -> String {
+        [price, left.map { "\($0) left" }, source].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// The counts by size, asked in place of the item's switch. Nil once saved, else the server's words.
+    func restock(_ id: String, groupId: String, counts: [CatalogSizeCount]) async -> String? {
+        do {
+            let _: BusinessCatalogItemEnvelope = try await StorefrontAPI.send(
+                BusinessCatalogEndpoints.setSizeCounts(businessId: businessId, itemId: id, groupId: groupId, counts: counts),
+                api: api
+            )
+            await load()
+            return nil
+        } catch {
+            await load()
+            return (error as? StorefrontFailure)?.message(or: "Couldn't change that. Try again.") ?? "Couldn't change that. Try again."
+        }
+    }
+
+    /// With `option`, only that size or extra, and with `count` how many of that size there are now (`seen`: how many it
+    /// showed).
+    func set(_ id: String, inStock: Bool, option: CatalogItemStockBody.Option? = nil, count: Int? = nil, seen: Int? = nil) async {
         guard let index = items.firstIndex(where: { $0.id == id }), !busy.contains(id) else { return }
         busy.insert(id)
         defer { busy.remove(id) }
@@ -67,16 +109,26 @@ final class StorefrontStockModel {
         if option == nil { items[index].inStock = inStock }
         do {
             let answer: CatalogItemStockResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.setInStock(businessId: businessId, itemId: id, inStock: inStock, option: option), api: api
+                StorefrontEndpoints.setInStock(
+                    businessId: businessId, itemId: id, inStock: inStock, option: option, count: count, seen: seen
+                ),
+                api: api
             )
             if let now = items.firstIndex(where: { $0.id == id }) {
                 items[now].inStock = answer.item.inStock
                 items[now].groups = answer.item.modifiers ?? items[now].groups
+                items[now].counts = answer.item.optionCounts
+                if let tracked = answer.item.trackInventory {
+                    items[now].left = tracked ? answer.item.stockQuantity : nil
+                    items[now].detail = Self.detail(price: items[now].price, left: items[now].left, source: items[now].source)
+                }
             }
         } catch {
             if let now = items.firstIndex(where: { $0.id == id }) { items[now].inStock = before }
             let fallback = "Couldn't change that. Try again."
             self.error = (error as? StorefrontFailure)?.message(or: fallback) ?? fallback
+            // It moved meanwhile: the list is read again.
+            if count != nil { await load() }
         }
     }
 }
@@ -97,12 +149,20 @@ enum CatalogSource {
 struct StorefrontStockSheet: View {
     @State private var model: StorefrontStockModel
     @State private var words = ""
+    /// The item whose sizes are asked for, in place of its switch.
+    @State private var restocking: StorefrontStockModel.Item?
+    /// May change items (`catalog.edit`): only then can a count be given for every size at once.
+    @State private var editsItems = false
+    /// Else the sizes are asked one by one: how often, for each item.
+    @State private var askSizes: [String: Int] = [:]
+    private let businessId: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width: on a wide sheet the items sit side by side.
     @State private var width: CGFloat = 0
 
     init(businessId: String) {
+        self.businessId = businessId
         _model = State(initialValue: StorefrontStockModel(businessId: businessId))
     }
 
@@ -125,11 +185,19 @@ struct StorefrontStockSheet: View {
                 }
         }
         .task { await model.load() }
+        .task { editsItems = await BusinessCatalogRights.mayEditItems(of: businessId) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.stockSheet")
         .closesOnEscape("Done") { dismiss() }
         .presentationSizingPageOnIPad()
+        .sheet(item: $restocking) { item in
+            if let counts = item.counts {
+                CatalogSizeRestockSheet(name: item.name, counts: counts) { entered in
+                    await model.restock(item.id, groupId: counts.groupId, counts: entered)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -216,10 +284,16 @@ struct StorefrontStockSheet: View {
                 itemId: item.id,
                 name: item.name,
                 groups: item.groups,
-                isBusy: model.busy.contains(item.id)
-            ) { inStock, option in
-                Task { await model.set(item.id, inStock: inStock, option: option) }
-            }
+                counts: item.counts,
+                isBusy: model.busy.contains(item.id),
+                askFirstOut: askSizes[item.id] ?? 0,
+                onCount: { count, seen, option in
+                    Task { await model.set(item.id, inStock: true, option: option, count: count, seen: seen) }
+                },
+                onStock: { inStock, option in
+                    Task { await model.set(item.id, inStock: inStock, option: option) }
+                }
+            )
             .padding(.horizontal, 14)
         }
     }
@@ -227,7 +301,15 @@ struct StorefrontStockSheet: View {
     private func whole(_ item: StorefrontStockModel.Item) -> some View {
         Toggle(isOn: Binding(
             get: { item.inStock },
-            set: { new in Task { await model.set(item.id, inStock: new) } }
+            set: { new in
+                if new, item.asksBySize, editsItems {
+                    restocking = item
+                } else if new, item.asksBySize {
+                    askSizes[item.id, default: 0] += 1
+                } else {
+                    Task { await model.set(item.id, inStock: new) }
+                }
+            }
         )) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name)

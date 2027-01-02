@@ -38,8 +38,8 @@ const hours = (n) => (n === 1 ? '1 hour' : `${n} hours`);
 const isOpen = (b) => b.problem_status === 'open';
 /** Something is held and still has to be paid from it. A visit that hasn't come yet gets its hold by the clock (money.runHolds). */
 const counts = (b, day, now) => Boolean(again.endsAt(b)) && !b.missed_at && (b.status === 'done' || (ON_ROUTE.includes(b.status) && (moved(b) || b.service_date <= rules.todayIn(day.timezone, new Date(now)))));
-/** It got another date and kept its hold: whether that lasts is looked at on the same day, not only when the visit comes (D14). */
-const moved = (b) => WATCHES_MOVED && b.status === 'booked' && (require('./askDate').movedByItself(b) || b.new_date_choice?.date === b.service_date);
+/** It got another date, or its home took another open day (./anotherDay.js), and it kept its hold: whether that lasts is looked at on the same day, not only when the visit comes (D14). */
+const moved = (b) => WATCHES_MOVED && b.status === 'booked' && (require('./askDate').movedByItself(b) || b.new_date_choice?.date === b.service_date || require('./anotherDay').movedHere(b));
 
 /** What still has to pass before this visit's money can be taken: [{ key, hours, text }], each with its hours, rounded. */
 function toCome(b, day, now) {
@@ -122,8 +122,8 @@ async function queue(now = Date.now()) {
   const [held, movedOnes, untold] = await Promise.all([
     // The first to end come first, so the ones that are short are always among them.
     read(all().in('status', [...ON_ROUTE, 'done']).eq('hold_state', 'placed').lte('service_date', new Date(now + 24 * HOUR).toISOString().slice(0, 10)).order('hold_expires_at').limit(300), 'proof_held'),
-    // Moved to a later date with the hold it had.
-    read(all().eq('status', 'booked').eq('hold_state', 'placed').gt('service_date', new Date(now + 24 * HOUR).toISOString().slice(0, 10)).or('proposal->date_ask->>state.eq.answered,new_date_choice.not.is.null').order('hold_expires_at').limit(300), 'proof_moved'),
+    // Moved to a later date, or to another open day, with the hold it had.
+    read(all().eq('status', 'booked').eq('hold_state', 'placed').gt('service_date', new Date(now + 24 * HOUR).toISOString().slice(0, 10)).or('proposal->date_ask->>state.eq.answered,new_date_choice.not.is.null,proposal->other_day->>date.not.is.null').order('hold_expires_at').limit(300), 'proof_moved'),
     read(all().eq('status', 'done').is('charge_due_at', null).is('household_confirmed_at', null).order('done_at').limit(200), 'proof_untold'),
   ]);
   const rows = [...new Map([...held, ...movedOnes, ...untold].map((b) => [String(b.id), b])).values()];
@@ -157,7 +157,7 @@ async function tell(bookingId, userId) {
   if (!told && after.proposal?.telling_at) throw new CrewDayError(409, 'CHANGED', 'The notice is being sent right now. Look again in a moment.');
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert(record(day, b, userId, 'review_sent_again', { arrived: told }));
   if (error) throw store.unavailable('proof_tell_record', error);
-  return { told, text: told ? 'It arrived. The home has 24 hours to look.' : 'It didn\'t arrive this time either. Reach the home another way. Nothing is charged meanwhile.', proof: await page(b.id) };
+  return { told, text: told ? 'It arrived. The home has 24 hours to look.' : require('./again').truly(after, 'It didn\'t arrive this time either. Reach the home another way. Nothing is charged meanwhile.', 'crew'), proof: await page(b.id) };
 }
 
 /** POST /visits/:id/proof/reached { note }: staff told the home another way. Written down once, and nothing begins by it. */

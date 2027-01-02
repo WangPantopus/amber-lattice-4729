@@ -444,6 +444,8 @@ async function pausedSince(row) {
 
 /** A held push goes only if the nudge is still current and wanted when quiet hours end. */
 async function heldPushDropped(row) {
+  // About money the bank was asked for: it goes as soon as it may while it is true, whatever became of the deal behind it.
+  if (row.metadata?.task_hold_id) return require('../../deals/spend/taskHold').unknownPushDropped(row);
   if (!(Date.parse(row.metadata?.expires_at) > Date.now())) return true;
   if (await pausedSince(row)) return true;
   // About the person's own data, a rule they turned on, or asked for by them (a follow-up): neither Suggestions
@@ -457,7 +459,8 @@ async function heldPushDropped(row) {
 /**
  * Resuming after a pause (pauses.js): what still waited for quiet hours to end, of the things the pause stopped, is dropped.
  * It came before the pause and would arrive after the person was told that nothing comes late. The rows stay in the
- * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for.
+ * inbox. A pickup reminder is found by its rule's owner: it waits on the phone of the member it is for. That the bank hasn't
+ * answered about their card stays: it goes now, if that is still so (heldPushDropped).
  */
 async function dropHeldAfterPause(userId) {
   const { data: rules, error: rulesError } = await supabaseAdmin.from('AgentRule').select('id, config').eq('user_id', userId).neq('kind', 'deal_home').limit(50);
@@ -472,7 +475,7 @@ async function dropHeldAfterPause(userId) {
   ]);
   const failed = reads.find((read) => read.error);
   if (failed) throw new Error(`Held notices read failed: ${failed.error.message}`);
-  for (const row of reads.flatMap((read) => read.data || [])) {
+  for (const row of reads.flatMap((read) => read.data || []).filter((one) => !one.metadata?.task_hold_id)) {
     if (await heldPushes.claim(row, { push_sent_at: new Date().toISOString(), push_skipped: true })) await recordReleased(row, { dropped: true });
   }
 }

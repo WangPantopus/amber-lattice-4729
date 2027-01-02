@@ -15,10 +15,12 @@ const clock = (minutes) => rules.formatTime(DateTime.utc(2000, 1, 1).plus({ minu
 /** Extra work the household agreed to is part of what this home takes. */
 const agreedMinutes = (b) => (b.extra?.status === 'approved' && Number.isInteger(b.extra.minutes) ? b.extra.minutes : 0);
 /**
- * What this home's own kind takes, where the crew said it for each kind; else the day's number, also when its kind isn't there any more. Only for what describes a home that
+ * What this home takes: what its crew said with a private price, or what its own kind takes, where the crew said it for each kind; else the day's number, also when its kind isn't there any more. Only for what describes a home that
  * is there already: whatever gives out a place counts with the day's number, the longest (./places.js).
  */
-const ownMinutes = (b, day) => (day.price_options || []).find((option) => option.id === b.option_id)?.minutes || day.minutes_per_home;
+const ownMinutes = (b, day) => require('./lengths').saidFor(b) || (day.price_options || []).find((option) => option.id === b.option_id)?.minutes || day.minutes_per_home;
+/** What the shortest home takes that this day may still let in: the day's number, but where lengths are mixed (./lengths.js). */
+const shortest = (day) => require('./lengths').kept(day)?.kinds[0].minutes || day.minutes_per_home;
 const planned = (b, day) => ownMinutes(b, day) + agreedMinutes(b);
 const said = (n) => `${n} ${n === 1 ? 'minute' : 'minutes'}`;
 
@@ -73,7 +75,7 @@ function newHomes(day, { taking, none, places, longest, joining = null }) {
   if (!taking) return { new_homes_text: 'Booking is closed', note: null };
   if (none) return { new_homes_text: 'Takes no new homes', note: null };
   if (!places) return { new_homes_text: 'Offered the waitlist', note: 'This day is full.' };
-  const note = longest >= day.minutes_per_home ? null
+  const note = longest >= shortest(day) ? null
     : `No visit fits in ${longest ? said(longest) : 'the time left'}, but ${places} more ${places === 1 ? 'home' : 'homes'} can still book. Lower the number of homes to stop that.`;
   return { new_homes_text: `${places} more can book`, note };
 }
@@ -105,7 +107,7 @@ function routeTime(date, rows, day, { taking, none = false, places, joining = nu
       spans: spans.map((s) => ({ kind: s.kind, home_id: s.home_id || null, label: s.label || null, minutes: s.to - s.from, from_text: clock(s.from) })),
       free_minutes: free, free_text: said(free), short_text: short,
       // Also of a home that is off the route until its card is repaired: it has its place, and its card doesn't hold.
-      cards_text: `${cardsOf.filter((b) => b.hold_state === 'placed' || rules.workDone(b)).length} of ${cardsOf.length}`,
+      cards_text: `${cardsOf.filter((b) => (b.hold_state === 'placed' && !rules.changingCard(b)) || rules.workDone(b)).length} of ${cardsOf.length}`,
       ...(own ? newHomes(day, { joining: over ? null : joining, taking: taking && !over, none, places, longest: short ? 0 : Math.max(0, ...ahead) }) : { new_homes_text: null, note: null }),
     },
     // The longest stretch in one piece, for ./grow.js: a home has to fit into it whole.
@@ -135,4 +137,4 @@ function stretchesAfter(date, rows, day, nowMs = Date.now()) {
   return out.filter((one) => one.minutes > 0).map((one) => ({ from: midnight.set({ hour: Math.floor(one.at / 60), minute: one.at % 60 }).toMillis(), minutes: one.minutes }));
 }
 
-module.exports = { stretchesAfter, routeTime, ownMinutes, agreedMinutes, toldAt };
+module.exports = { stretchesAfter, routeTime, ownMinutes, shortest, agreedMinutes, toldAt };

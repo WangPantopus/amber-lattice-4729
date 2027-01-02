@@ -14,6 +14,7 @@ extension BusinessOrdersViewModel {
             switch $0 {
             case .scheduled: takesSchedule
             case .refundAsks: refundAsksCount > 0 || tab == .refundAsks
+            case .onTheWay: tab == .onTheWay || !orders(.onTheWay).isEmpty
             default: true
             }
         }
@@ -25,7 +26,8 @@ extension BusinessOrdersViewModel {
         case .placed: open.filter { $0.status == .placed }
         case .scheduled: open.filter { isToCome($0) }.sorted { ($0.scheduledForAt ?? "") < ($1.scheduledForAt ?? "") }
         case .inProgress: open.filter { ($0.status == .accepted || $0.status == .preparing) && !isApart($0) }
-        case .ready: open.filter { $0.status == .ready }
+        case .ready: Self.carsFirst(open.filter { $0.status == .ready && !$0.hasLeft })
+        case .onTheWay: Self.decisionsFirst(open.filter(\.hasLeft))
         case .completed: finished
         case .refundAsks: refundAsks ?? []
         }
@@ -48,7 +50,9 @@ extension BusinessOrdersViewModel {
         case .placed: counts?.placed ?? orders(tab).count
         // The server counts what is held for later among these; it stands under Scheduled.
         case .inProgress: counts.map { max($0.inProgress - open.filter(\.isHeldForLater).count, 0) } ?? orders(tab).count
-        case .ready: counts?.ready ?? orders(tab).count
+        // One that is on its way is among the server's ready ones.
+        case .ready: counts.map { max($0.ready - open.filter(\.hasLeft).count, 0) } ?? orders(tab).count
+        case .onTheWay: orders(tab).count
         case .scheduled: counts?.scheduled ?? orders(tab).count
         case .completed: nil
         case .refundAsks: refundAsksCount

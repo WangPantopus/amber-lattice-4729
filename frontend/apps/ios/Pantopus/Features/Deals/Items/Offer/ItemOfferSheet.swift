@@ -10,6 +10,10 @@ import SwiftUI
 
 struct ItemOfferSheet: View {
     @State private var model: ItemOfferModel
+    /// What of mine could be given instead of money.
+    @State private var trade: TradeOfferModel?
+    @State private var way = TradeWay.money
+    private let onTraded: (String) -> Void
     /// It is with the seller, in words for the listing's own page.
     private let onSent: (String) -> Void
     /// The page behind it has moved on: it closes, and the words are said there.
@@ -22,9 +26,13 @@ struct ItemOfferSheet: View {
         onSent: @escaping (String) -> Void,
         onOver: @escaping (String) -> Void,
         onAddHome: @escaping () -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        tradeFor: ListingDTO? = nil,
+        onTraded: @escaping (String) -> Void = { _ in }
     ) {
         _model = State(initialValue: model)
+        _trade = State(initialValue: tradeFor.map { TradeOfferModel(target: $0) })
+        self.onTraded = onTraded
         self.onSent = onSent
         self.onOver = onOver
         self.onAddHome = onAddHome
@@ -43,22 +51,37 @@ struct ItemOfferSheet: View {
         }
         .task { await model.open() }
         .onChange(of: model.over) { _, words in if let words { onOver(words) } }
-        .keepsTypedWords(model.isTouched, isBusy: model.isSending)
-        .closesOnEscape(enabled: !model.isTouched && !model.isSending, perform: close)
+        .keepsTypedWords(isTouched, isBusy: isSending)
+        .closesOnEscape(enabled: !isTouched && !isSending, perform: close)
         .cardIdealHeight(760)
-        .presentationDetentsFittingContentOnIPad([.large])
+        .modifier(OfferSheetSize(hasTrade: trade != nil))
         .accessibilityIdentifier("itemOffer.sheet")
     }
 
+    private var isTouched: Bool {
+        model.isTouched || trade?.isTouched == true
+    }
+
+    private var isSending: Bool {
+        model.isSending || trade?.isSending == true
+    }
+
     private func close() {
-        guard !model.isSending else { return }
+        guard !isSending else { return }
         Keyboard.close()
         onClose()
     }
 
     @ViewBuilder private var root: some View {
-        if let form = model.form {
-            ItemOfferFormPage(model: model, form: form, onAddHome: onAddHome, onClose: close)
+        if let trade, way == .trade {
+            VStack(spacing: Spacing.s0) {
+                DealSheetBar(title: "Make an offer", isBusy: trade.isSending, onClose: close)
+                TradeOfferForm(model: trade, onSent: onTraded) { TradeWaySwitch(way: $way) }
+            }
+            .background(Theme.Color.appBg)
+        } else if let form = model.form {
+            ItemOfferFormPage(model: model, form: form, way: trade == nil ? nil : $way, onAddHome: onAddHome, onClose: close)
+                .background(Theme.Color.appBg)
         } else {
             VStack(spacing: Spacing.s0) {
                 DealSheetBar(title: "Your offer", onClose: close)
@@ -79,17 +102,24 @@ struct ItemOfferSheet: View {
 private struct ItemOfferFormPage: View {
     @Bindable var model: ItemOfferModel
     let form: ItemTermsModel
+    /// Money or a trade, where the item is open to both.
+    var way: Binding<TradeWay>?
     let onAddHome: () -> Void
     let onClose: () -> Void
 
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            DealSheetBar(title: "Your offer", isBusy: model.isLooking, onClose: onClose)
+            DealSheetBar(title: way == nil ? "Your offer" : "Make an offer", isBusy: model.isLooking, onClose: onClose)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                MoneyOfferFields(hinge: hinge, spacing: Spacing.s3) {
                     DealHeading(text: model.title)
+                    if let way { TradeWaySwitch(way: way) }
                     if let changed = model.changed { ItemChangedCards(changed: changed) }
                     ItemTermsFields(model: form, onAddHome: onAddHome, identifier: "itemOffer")
+                } note: {
                     openUntil
                     note
                     if let refusal = model.refusal {
@@ -104,7 +134,9 @@ private struct ItemOfferFormPage: View {
             .bringsRefusalIntoSight(model.path.isEmpty ? model.refusal : nil)
             .bringsProblemIntoSight(model.changed.map { .changed($0.words, after: nil) })
             buttons
+                .padding(.leading, typeSize.isAccessibilitySize ? 0 : hinge?.maxX ?? 0)
         }
+        .modifier(MoneyOfferColumn(maxWidth: way == nil ? .infinity : 640, hinge: $hinge))
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("itemOffer.form")
@@ -186,6 +218,19 @@ private struct ItemOfferFormPage: View {
             why: isOnline ? missing : DealWords.offline,
             isNextStep: isOnline
         )
+    }
+}
+
+/// Where a trade can be offered too, the sheet is page-wide on an iPad, for the trade's two columns.
+private struct OfferSheetSize: ViewModifier {
+    let hasTrade: Bool
+
+    func body(content: Content) -> some View {
+        if hasTrade {
+            content.presentationSizingPageFittedOnIPad([.large])
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.large])
+        }
     }
 }
 

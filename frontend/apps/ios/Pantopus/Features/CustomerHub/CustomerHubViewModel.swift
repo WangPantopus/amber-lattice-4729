@@ -286,7 +286,10 @@ extension CustomerHubViewModel {
         let later = comingUp.filter { !waiting.contains($0.key) && ($0.kind != "quote" || !compared.contains($0.itemId)) }
         let sections = [
             pickups.isEmpty ? nil : RowSection(
-                id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow), style: rowStyle
+                id: "pickups",
+                header: pickups.contains { $0.delivery != nil } ? "Orders" : "Pickup orders",
+                rows: pickups.map(pickupRow),
+                style: rowStyle
             ),
             mine,
             waits.isEmpty ? nil : RowSection(
@@ -310,13 +313,13 @@ extension CustomerHubViewModel {
         RowModel(
             id: "customerHub.pickup.\(order.id)",
             title: order.business.name,
-            subtitle: "Pickup order \(order.orderNumber)",
+            subtitle: "\(order.delivery == nil ? "Pickup order" : "Delivery") \(order.orderNumber)",
             template: .fileChevron,
             leading: .typeIcon(.shoppingBag, background: Theme.Color.businessBg, foreground: Theme.Color.business),
             trailing: .amountWithChip(
                 amount: order.totalText,
                 chipText: MyOrdersView.words(order),
-                chipVariant: MyOrdersView.variant(order.status)
+                chipVariant: MyOrdersView.variant(order)
             )
         ) { [weak self] in Task { @MainActor in self?.onOpenOrder(order.id) } }
     }

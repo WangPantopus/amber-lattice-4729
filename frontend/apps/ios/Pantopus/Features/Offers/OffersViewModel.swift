@@ -625,7 +625,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
 
     /// In-card action footer. Mirrors RN `offers.tsx`: the Received tab
     /// exposes Accept + Reject on a still-pending bid, the Sent tab
-    /// exposes Withdraw while the bid is `pending` or `countered`. Every
+    /// exposes Withdraw while the bid is `pending` or `countered`, or while
+    /// Pantopus asks the poster's bank for it. Every
     /// other lifecycle state renders footer-less (managed from detail).
     public static func footer(
         dto: BidDTO,
@@ -671,7 +672,7 @@ public final class OffersViewModel: ListOfRowsDataSource {
                 ) { if !isBusy { onAccept() } }
             ])
         case .sent:
-            guard status == "pending" || status == "countered" else { return nil }
+            guard status == "pending" || status == "countered" || dto.canWithdrawWhilePaidFor else { return nil }
             return RowFooter(actions: [
                 RowFooterAction(
                     // The deal agent's one word, also on a set price.

@@ -68,8 +68,8 @@ export function EndedOffer({ offer, forSale, takenDown, sellerId }: { offer: dea
   );
 }
 
-export default function MyOffer({ listingId, title, offer, zone, sellerId, open, onClose, onChanged }: {
-  listingId: string; title: string; offer: dealItems.SeenOffer; zone: string | null; /** To write to them. */ sellerId: string | null; open: boolean; onClose: () => void;
+export default function MyOffer({ listingId, title, offer, zone, sellerId, onSale, open, onClose, onChanged }: {
+  listingId: string; title: string; offer: dealItems.SeenOffer; zone: string | null; /** To write to them. */ sellerId: string | null; /** Not while it is kept for somebody else. */ onSale: boolean; open: boolean; onClose: () => void;
   /** Read again: what it says now decides. */
   onChanged: () => Promise<void>;
 }) {
@@ -198,6 +198,7 @@ export default function MyOffer({ listingId, title, offer, zone, sellerId, open,
             {problem ? <InfoCard tone="warn" title={problem} status testId="myOffer.problem" /> : null}
             {offline ? <InfoCard tone="warn" title={OFFLINE_NOT_SENT} status /> : null}
             {outdated ? <button type="button" onClick={() => { void keep(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.keep">{busy === 'keep' ? 'Saving…' : 'Keep my offer'}</button>
+              : countered && !onSale ? <Note testId="myOffer.notNow">It isn’t on sale now. If it goes back on sale, you can still agree.</Note>
               : countered ? <button type="button" onClick={() => { void agree(); }} disabled={off} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="myOffer.agree">{busy === 'agree' ? 'Saving…' : `Agree to ${counter}`}</button>
                 : accepted && !pay ? (
                   <>

@@ -8,18 +8,13 @@
 import SwiftUI
 
 struct CrewDayStatementView: View {
-    private struct File: Equatable {
-        let url: URL
-    }
-
     let businessId: String
     let dayId: String
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayStatementDTO>.loading
-    @State private var isExporting = false
-    @State private var file: File?
-    @State private var problem: String?
+    /// Counts the reads: only the last one's answer stands, so an older one never brings back what was refused since.
+    @State private var turn = 0
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -36,12 +31,16 @@ struct CrewDayStatementView: View {
     }
 
     private func load() async {
+        turn += 1
+        let mine = turn
         do {
             let answer: CrewDayStatementAnswer = try await APIClient.shared.request(CrewDayCrewEndpoints.statement(day: dayId))
+            guard mine == turn else { return }
             phase = .loaded(answer.statement)
         } catch is CancellationError {
             return
         } catch {
+            guard mine == turn || CrewDayErrors.deniesAccess(error) else { return }
             phase = .after(error, showing: phase)
         }
     }
@@ -73,7 +72,7 @@ struct CrewDayStatementView: View {
             CrewDayPanel(title: "By home", identifier: "crewDay.statement.homes") {
                 ForEach(statement.homes) { home in
                     if home.id != statement.homes.first?.id { Divider().overlay(Theme.Color.appBorder) }
-                    one(home)
+                    one(home, opens: statement.homesOpen != false)
                 }
             }
             .crewDaySection(.trailing, 4)
@@ -99,20 +98,29 @@ struct CrewDayStatementView: View {
 
     private func waiting(_ delayed: CrewDayStatementDTO.Delayed, _ statement: CrewDayStatementDTO) -> some View {
         CrewDayStateCard(tone: "warn", title: delayed.text, words: nil) {
-            ForEach(statement.homes.filter { delayed.homes.contains($0.id) }) { home in
+            ForEach(statement.homes.filter { statement.homesOpen != false && delayed.homes.contains($0.id) }) { home in
                 CrewDayIconButton(title: "Open \(home.label)", icon: .home) { openHome(home) }
             }
         }
     }
 
-    private func one(_ home: CrewDayStatementDTO.Home) -> some View {
+    private func one(_ home: CrewDayStatementDTO.Home, opens: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayBeside {
-                CrewDayQuietButton(title: home.label, fills: false) { openHome(home) }
-                    .accessibilityHint("Opens this home")
+                if opens {
+                    CrewDayQuietButton(title: home.label, fills: false) { openHome(home) }
+                        .accessibilityHint("Opens this home")
+                } else {
+                    Text(home.label)
+                        .scaledFont(14.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                }
                 if let state = home.state {
                     CrewDayWords(text: state, isQuiet: true).frame(maxWidth: .infinity, alignment: .trailing)
                 }
+            }
+            if let moved = home.movedText, !moved.isEmpty, moved != home.state {
+                CrewDayWords(text: moved).accessibilityIdentifier("crewDay.statement.moved")
             }
             if let rows = Self.rows(home) { CrewDayRows(rows: rows) }
             CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true)
@@ -144,15 +152,7 @@ struct CrewDayStatementView: View {
 
     private var more: some View {
         VStack(spacing: Spacing.s2) {
-            CrewDayProblemNote(text: problem)
-            CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
-                .disabled(isExporting)
-                .accessibilityIdentifier("crewDay.statement.csv")
-                .systemShareSheet(
-                    isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
-                    onCompleted: { [file] in if let file { Self.discard(file.url) } },
-                    items: { [file?.url].compactMap { $0 } }
-                )
+            CrewDayStatementCSV(endpoint: CrewDayCrewEndpoints.statementFile(day: dayId), onDenied: denied)
             CrewDayIconButton(title: "What's left after your costs", icon: .barChart3) {
                 open(.crewDay(.results(businessId: businessId, dayId: dayId)))
             }
@@ -160,25 +160,90 @@ struct CrewDayStatementView: View {
         }
     }
 
-    /// The file is this phone's own while it is shared, and goes after.
+    private func denied() {
+        // A read under way is older than this.
+        turn += 1
+        phase = .gone
+    }
+}
+
+/// The same protected file and share sheet for a day or a month.
+struct CrewDayStatementCSV: View {
+    private struct File: Equatable {
+        let url: URL
+    }
+
+    let endpoint: Endpoint
+    let onDenied: @MainActor () -> Void
+    var authorize: @MainActor () async throws -> Void = {}
+    var check: @MainActor () throws -> Void = {}
+    @State private var reader = CrewDayReports.shared.asked
+    @State private var turn = 0
+    @State private var visible = false
+    @State private var isExporting = false
+    @State private var isSharing = false
+    /// The copy there is, also after its share sheet was closed without sharing it: until it is shared, replaced or left.
+    @State private var file: File?
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
+            CrewDayProblemNote(text: problem)
+            CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
+                .disabled(isExporting)
+                .accessibilityIdentifier("crewDay.statement.csv")
+                .systemShareSheet(isPresented: $isSharing, onCompleted: discard) { [file?.url].compactMap { $0 } }
+        }
+        .onAppear { visible = true }
+        .onDisappear(perform: clear)
+        .onChange(of: reader.isCurrentReader) { _, current in if !current { clear() } }
+    }
+
+    private func clear() {
+        visible = false
+        turn += 1
+        isExporting = false
+        isSharing = false
+        discard()
+    }
+
+    /// The file is this phone's own while it is shared, and goes after. Whatever is left of it goes with the session or at the next
+    /// launch, with the app's other private copies.
     private func export() async {
-        guard !isExporting else { return }
+        guard !isExporting, visible, reader.isCurrentReader else { return }
+        turn += 1
+        let asked = turn
         isExporting = true
         problem = nil
-        defer { isExporting = false }
+        defer { if turn == asked { isExporting = false } }
         do {
-            let data = try await APIClient.shared.requestData(CrewDayCrewEndpoints.statementFile(day: dayId))
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("statements-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent("crew-day-statement.csv")
+            try check()
+            try await authorize()
+            guard turn == asked, visible, reader.isCurrentReader, !Task.isCancelled else { return }
+            try check()
+            let answer = try await APIClient.shared.requestDataResponse(endpoint)
+            guard turn == asked, visible, reader.isCurrentReader, !Task.isCancelled else { return }
+            try check()
+            guard answer.response.mimeType == "text/csv", !answer.data.isEmpty else {
+                problem = "Couldn't download the statement."
+                return
+            }
+            let data = answer.data
+            discard()
+            let url = try HomeDocumentTemporaryFiles.makeDirectory().appendingPathComponent("crew-day-statement.csv")
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             file = File(url: url)
+            isSharing = true
         } catch {
+            guard turn == asked, visible, reader.isCurrentReader else { return }
+            if CrewDayErrors.deniesAccess(error) { return onDenied() }
+            if error is CancellationError { return }
             problem = MoneyErrorBody.message(for: error, fallback: "Couldn't download the statement.")
         }
     }
 
-    private static func discard(_ url: URL) {
-        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    private func discard() {
+        if let file { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+        file = nil
     }
 }

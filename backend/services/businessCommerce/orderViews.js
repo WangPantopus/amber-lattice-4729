@@ -23,6 +23,7 @@ const { pickupNames } = require('./soldAt');
 const returnedRefunds = require('../returnedRefunds');
 const shared = require('../businessMoney/shared');
 const { endedText } = require('./endedWords');
+const carSide = require('./carSide');
 
 const OPEN = ['placed', 'accepted', 'preparing', 'ready'];
 const CLOSED = ['completed', 'declined', 'cancelled', 'expired', 'no_show'];
@@ -39,8 +40,10 @@ const iso = (at) => {
   return t && !Number.isNaN(t.getTime()) ? t.toISOString() : null;
 };
 const discountText = (cents) => (cents > 0 ? `-${money(cents)}` : money(0));
-const ms = (at) => (at ? Date.parse(at) : NaN);
+const ms = (at) => pickupSlots().msOf(at);
 const pickupSlots = () => require('./pickupSlots');
+const tender = () => require('./orderTender');
+const delivery = () => require('./deliverySteps');
 // The zone a location's pickup times are worked out in, so its words are always in that same one.
 const locationZone = (location) => require('../scheduling/businessHours').locationZone(location);
 
@@ -78,6 +81,8 @@ const dueOf = (order) => order.total_cents - (order.gift_card_applied_cents || 0
  */
 function unconfirmed(order) {
   if (order.pickup_proof === 'unconfirmed') return true;
+  // Said by its own step, also when whoever said it has left Pantopus since.
+  if (order.delivery?.state === 'done') return false;
   if (order.status !== 'completed' || order.pickup_proof === 'code' || order.handed_over_by_user_id || !order.completed_at) return false;
   // A minute less than the day: the clock that looks and the one that writes the time are two.
   return !(ms(order.completed_at) < Math.max(...[order.accepted_at, order.pickup_window_end_at].filter(Boolean).map(ms)) + DAY_MS - 60 * 1000);
@@ -125,6 +130,8 @@ const NO_CARD_WORDS = { authorized: 'Nothing charged yet', released: 'Not charge
 function buyerStatusText(order, businessName, pickupText = null) {
   const name = businessName || 'the business';
   if (unconfirmed(order)) return 'Closed';
+  const brought = delivery().statusText(order);
+  if (brought) return brought;
   switch (order.status) {
     case 'pending_payment': return 'Finish paying to send your order';
     case 'placed': return `Waiting for ${name} to accept`;
@@ -163,6 +170,16 @@ const CARD_WORDS = {
   no_show: ['ended', 'Not picked up'],
 };
 
+/** The card's words for an order the shop brings, where a pickup's would be untrue: never where it goes, and never that it stands at the door. */
+function deliveryCard(order) {
+  if (!delivery().isSent(order)) return null;
+  if (order.status === 'completed') return ['picked_up', delivery().statusText(order)];
+  if (delivery().isCalledOff(order) && OPEN.includes(order.status)) return ['preparing', 'Being cancelled'];
+  if (order.status !== 'ready') return null;
+  if (!delivery().isBrought(order)) return delivery().stateOf(order) === 'out' ? ['on_its_way', 'Shipped'] : ['preparing', delivery().statusText(order)];
+  return { out: ['on_its_way', 'On its way'], back: ['preparing', 'Not delivered yet'] }[delivery().stateOf(order)] || ['preparing', 'Packed'];
+}
+
 /**
  * What the live card on the buyer's phone says (services/liveCards.js; the apps draw these words as they are). The Lock
  * Screen shows it to anyone near the phone, so it has the step and the time, and never what was ordered, what it cost
@@ -170,7 +187,7 @@ const CARD_WORDS = {
  * Null for an order that was never sent.
  */
 function liveCard(order, timeZone) {
-  const words = !order.placed_at ? null : unconfirmed(order) ? ['ended', 'Order closed'] : CARD_WORDS[order.status];
+  const words = !order.placed_at ? null : unconfirmed(order) ? ['ended', 'Order closed'] : deliveryCard(order) || CARD_WORDS[order.status];
   if (!words) return null;
   const [step, title, said = null] = words;
   const coming = step === 'accepted' || step === 'preparing';
@@ -180,6 +197,8 @@ function liveCard(order, timeZone) {
     sent: ms(order.accept_deadline_at) + HOUR_MS / 12,
     accepted: ms(order.pickup_window_end_at || at || order.accepted_at) + HOUR_MS,
     ready: ms(order.ready_at) + 4 * HOUR_MS,
+    // A parcel is days on its way.
+    on_its_way: ms(order.delivery?.left_at) + (delivery().isBrought(order) ? 4 * HOUR_MS : 7 * DAY_MS),
   }[coming ? 'accepted' : step];
   return {
     over: step === 'picked_up' || step === 'ended',
@@ -187,8 +206,8 @@ function liveCard(order, timeZone) {
     state: {
       step,
       title,
-      line: pickup ? `Pickup ${pickup}` : at ? `Ready around ${clock(at, timeZone)}` : said,
-      time: at ? clock(at, timeZone) : null,
+      line: pickup ? `${delivery().isSent(order) ? 'Delivery' : 'Pickup'} ${pickup}` : delivery().isSent(order) ? said : at ? `Ready around ${clock(at, timeZone)}` : said,
+      time: at && !delivery().isSent(order) ? clock(at, timeZone) : null,
     },
   };
 }
@@ -217,6 +236,42 @@ function itemView(item) {
   };
 }
 
+/** What each way of bringing an order to its buyer is called on a receipt. */
+const WAY_WORDS = { local_delivery: 'Delivery', shipping: 'Shipping' };
+
+/**
+ * What it cost to bring or send an order, line by line, as a receipt names it: the shop's fee ("Free" where the shop asked none), then
+ * each big item's own charge. Read from the order as it was placed, never from the shop's settings of today. Empty for a pickup, and for
+ * a delivery from before orders carried what it costs.
+ * @returns {Array<{ key: 'fulfillment_fee'|'big_item:<line id>', label: string, cents: number, text: string, item?: object }>}
+ */
+function fulfillmentLines(order, items) {
+  const label = WAY_WORDS[order.fulfillment_mode];
+  if (!label || !order.fulfillment_terms) return [];
+  const fee = order.fulfillment_fee_cents || 0;
+  return [{ key: 'fulfillment_fee', label, cents: fee, text: fee > 0 ? money(fee) : 'Free' },
+    ...(items || []).filter((item) => item.fulfillment_charge_cents > 0).map((item) => ({ key: `big_item:${item.id}`, label: `Big item: ${item.name_snapshot}`,
+      cents: item.fulfillment_charge_cents, text: money(item.fulfillment_charge_cents), item }))];
+}
+
+/**
+ * The `fulfillment` key of an order's view, or nothing (as fulfillmentLines). `back`: orderTender.backOf's answer, for whoever may see
+ * what was refunded: how much of it was goods, how much the fee and the charges, and how much tax and tip, which together are all of it.
+ */
+function fulfillmentKeys(order, items, back = null) {
+  const [fee, ...big] = fulfillmentLines(order, items);
+  if (!fee) return {};
+  const seen = (key) => (Number.isSafeInteger(order.fulfillment_terms[key]) ? order.fulfillment_terms[key] : null);
+  const part = (key, cents) => ({ [`${key}_cents`]: cents, [`${key}_text`]: cents > 0 ? money(cents) : null });
+  return { fulfillment: {
+    mode: order.fulfillment_mode, label: fee.label,
+    fee_cents: fee.cents, fee_text: fee.text, is_free: fee.cents === 0,
+    free_from_cents: seen('free_from_cents'), eligible_cents: seen('eligible_cents'),
+    big_items: big.map((line) => ({ catalog_item_id: line.item.catalog_item_id || null, name: line.item.name_snapshot, label: line.label, charge_cents: line.cents, charge_text: line.text })),
+    ...(back ? { ...part('goods_refunded', back.sale), ...part('refunded', back.fee + back.charges), ...part('tax_refunded', back.tax), ...part('tip_refunded', back.tip) } : {}),
+  } };
+}
+
 /**
  * The keys both views share. `timeZone`: the pickup location's, for an order placed for a later time; `gift`: giftOf()'s
  * answer for this order, or null; `giftCards`: whether the reader may see it.
@@ -224,25 +279,30 @@ function itemView(item) {
 function core(order, items, payment, { timeZone = null, gift = null, giftCards = false } = {}) {
   const closed = unconfirmed(order);
   const said = paymentState(order, payment, gift);
+  const app = appMoney(order);
   // Without a code "Picked up" says that the money was taken too. The clock says neither.
-  const state = closed && said === 'collected_at_pickup' && !order.counter_paid_at ? 'not_collected' : said;
+  const state = app?.state || (closed && said === 'collected_at_pickup' && !order.counter_paid_at ? 'not_collected' : said);
   const due = dueOf(order);
   return {
     id: order.id,
     order_number: order.order_number,
     status: order.status,
     payment_mode: order.payment_mode,
-    fulfillment_mode: order.fulfillment_mode,
+    // An order brought out to the car is a pickup to an app that doesn't know better; `car_side` says the rest.
+    fulfillment_mode: carSide.isPickup(order) ? 'pickup' : order.fulfillment_mode,
     items: (items || []).map(itemView),
     subtotal_cents: order.subtotal_cents, subtotal_text: money(order.subtotal_cents),
     discount_cents: order.discount_cents || 0, discount_text: discountText(order.discount_cents || 0),
+    ...fulfillmentKeys(order, items),
     tax_cents: order.tax_cents || 0, tax_text: money(order.tax_cents || 0),
     tip_cents: order.tip_cents || 0, tip_text: money(order.tip_cents || 0),
     total_cents: order.total_cents, total_text: money(order.total_cents),
     loyalty_reward_applied: order.loyalty_reward_applied === true,
     amount_due_cents: due, amount_due_text: money(due),
     ...(giftCards && gift ? { gift_card: { last4: gift.last4, applied_cents: gift.paidCents, applied_text: money(gift.paidCents),
-      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null } } : {}),
+      refunded_cents: gift.backCents, refunded_text: gift.backCents > 0 ? money(gift.backCents) : null,
+      // Said only where it isn't the gift card first, as everywhere else.
+      ...(tender().holdsTaxBesideGift(order, payment) ? { refund_text: 'What is refunded goes to the card first, then to the gift card. The sales tax always goes to the card.' } : {}) } } : {}),
     prep_minutes: order.prep_minutes || null,
     ready_by_at: iso(order.ready_by_at),
     accept_deadline_at: iso(order.accept_deadline_at),
@@ -257,13 +317,39 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
     ...scheduleKeys(order, timeZone),
     payment_state: state,
     // An order no card was asked for has no card hold to speak of.
-    payment_state_text: (order.payment_mode === 'prepaid' && !payment && due === 0 && (order.total_cents === 0 && state === 'paid' ? 'Nothing to pay' : NO_CARD_WORDS[state]))
+    payment_state_text: app?.text || (order.payment_mode === 'prepaid' && !payment && due === 0 && (order.total_cents === 0 && state === 'paid' ? 'Nothing to pay' : NO_CARD_WORDS[state]))
       || (closed && state === 'not_collected' ? 'Payment not recorded' : PAYMENT_WORDS[state]),
     // Handed over with the customer's four digits (pickupCode.js), and how it was in the end: code, none, unconfirmed.
     pickup_code_required: order.pickup_code_required === true,
     pickup_proof: closed ? 'unconfirmed' : order.pickup_proof || null,
+    ...(app ? { app_payment: app.view } : {}),
   };
 }
+
+// Of a refund that Stripe doesn't have (orderPayment.withPayments).
+const REFUND_WORDS = { support: 'Refund not sent. Pantopus support has to finish it', again: 'Refund not through yet. It is tried again by itself' };
+/**
+ * An order that is paid at pickup, paid by card at the counter's QR code or by a payment link opened from it (businessMoney/orderPayment.js withPayments):
+ * { state, text, view }, or null. Its `payment_state` is the one that every app reads as paid at pickup; the words say how, and `app_payment` which payment.
+ */
+function appMoney(order) {
+  const one = order.app_payment;
+  if (!one) return null;
+  const view = { payment_id: one.payment_id, state: one.state, amount_cents: one.amount_cents, amount_text: money(one.amount_cents), paid_at: iso(one.paid_at) };
+  if (one.state === 'paid') return { state: 'collected_at_pickup', text: one.refunded_cents > 0 ? 'Paid by card, partly refunded' : 'Paid by card', view };
+  if (one.state === 'moving') return { state: 'due_at_pickup', text: 'Card payment going through', view };
+  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: REFUND_WORDS[one.refund_unsent] || 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
+  // All of it went back: an open order is to be paid again, and money the shop took after that is its own.
+  const took = order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null);
+  if (OPEN.includes(order.status) && !took) return null;
+  return took && ms(took) > ms(one.back_at) ? null : { state: 'refunded', text: 'Refunded', view };
+}
+
+/** How its card payment stands while that isn't over: paid, moving or going_back; else null. A hold that is being let go is never charged: the first step ends it. */
+const standing = ({ app_payment: one }) => (one && one.state !== 'back' && !(one.state === 'going_back' && !one.paid_at) ? one.state : null);
+
+/** What `refundedOf` reads of an order: its own card payment, or the one it was paid by at the counter or by its link. */
+const cardOf = (order, payment) => payment || (appMoney(order) ? { refunded_amount: order.app_payment.refunded_cents } : null);
 
 function refundedOf(payment, gift = null) {
   // What went back to the buyer: to their card, and onto the gift card that paid part of it.
@@ -311,7 +397,7 @@ function returnedKeys(order, payment, refunded) {
 function buyerView({ order, items, payment: paid, business, review = null, gift = null, giftCards = false, withCode = false }) {
   const payment = returnedRefunds.asReached(paid, paid?.returned);
   const shared = core(order, items, payment, { timeZone: business?.timezone, gift, giftCards });
-  const back = refundedOf(payment, gift);
+  const back = refundedOf(cardOf(order, payment), gift);
   return {
     ...shared,
     status_text: buyerStatusText(order, business?.name, shared.scheduled_pickup_text),
@@ -323,14 +409,17 @@ function buyerView({ order, items, payment: paid, business, review = null, gift 
       location_address: business?.location_address || null,
       latitude: business?.latitude ?? null,
       longitude: business?.longitude ?? null,
-      pickup_instructions: business?.pickup_instructions || null,
+      pickup_instructions: delivery().isSent(order) ? null : carSide.whereToCome(order, business),
     },
+    ...delivery().buyerKeys(order, items, business?.name, { timeZone: business?.timezone }),
     ...back,
+    ...fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)),
     amount_text: rowAmount(order, shared.payment_state, back),
     ...returnedKeys(order, payment, back.refunded_cents),
     is_guest: !order.customer_user_id,
     // Only on the order's own page, for its proven buyer, once it is ready: never in a list, a notice or an answer about something else.
     ...(withCode && require('./pickupCode').codeFor(order) ? { pickup_code: require('./pickupCode').codeFor(order) } : {}),
+    ...(withCode ? carSide.buyerKeys(order, business) : {}),
     ...(order.customer_user_id ? { card: liveCard(order, business?.timezone) } : {}),
     can_cancel: ['pending_payment', 'placed'].includes(order.status),
     can_review: Boolean(review),
@@ -354,28 +443,34 @@ function guestOutline(order, business) {
     placed_at: iso(order.placed_at),
     accept_deadline_at: order.status === 'placed' ? iso(order.accept_deadline_at) : null,
     business: { id: order.business_user_id, name: business?.name || 'A business', username: business?.username || null, logo_url: business?.logo_url || null },
+    // One the shop brings goes another way than one that is picked up: only how far it is, never where to.
+    ...(delivery().isSent(order) ? { [delivery().isBrought(order) ? 'delivery' : 'shipping']: { state: delivery().stateOf(order), is_called_off: OPEN.includes(order.status) && delivery().isCalledOff(order), collected: order.delivery?.how === 'collected' } } : {}),
     is_guest: !order.customer_user_id,
   };
 }
 
 /** A buyer's view without where to pick up: for a guest's page before their email is proven. */
-const withoutPickup = (view) => ({ ...view, business: { ...view.business, location_address: null, latitude: null, longitude: null, pickup_instructions: null } });
+const withoutPickup = (view) => ({ ...view, ...(view.shipping ? { shipping: { ...view.shipping, tracking_number: null, tracking_url: null } } : {}), business: { ...view.business, location_address: null, latitude: null, longitude: null, pickup_instructions: null } });
 
 /** What a member of the team may do with the order now. `perms`: { manage (orders.manage), refund (finance.manage) }. */
 function allowedActions(order, payment, perms, nowMs = Date.now(), gift = null) {
   const out = [];
   if (!perms.manage) return out;
+  // One the shop brings or ships has its own steps (deliverySteps.js, shippingSteps.js); before it is accepted it is answered like any other.
+  if (delivery().isSent(order) && order.status !== 'placed') return [...delivery().actions(order, perms), ...(canRefund(order, payment, perms, gift) && !delivery().isCalledOff(order) ? ['refund'] : [])];
   const prepaid = order.payment_mode === 'prepaid';
   const coded = order.pickup_code_required === true;
+  const byCard = standing(order);
   if (order.status === 'placed') out.push('accept', 'decline');
   if (order.status === 'accepted') out.push('preparing', 'ready', ...(coded ? [] : ['completed']));
   if (order.status === 'preparing') out.push('ready', ...(coded ? [] : ['completed']));
-  if (coded && !prepaid && ['accepted', 'preparing', 'ready'].includes(order.status)) out.push(order.counter_paid_at ? 'remove_payment' : 'record_payment');
-  if (coded && order.status === 'ready' && (prepaid || order.counter_paid_at)) out.push('hand_over');
+  // Paid by card, its money isn't taken again; what was recorded on top of it before can still be taken off.
+  if (coded && !prepaid && ['accepted', 'preparing', 'ready'].includes(order.status) && (order.counter_paid_at || !byCard)) out.push(order.counter_paid_at ? 'remove_payment' : 'record_payment');
+  if (coded && order.status === 'ready' && (prepaid || order.counter_paid_at || byCard === 'paid')) out.push('hand_over');
   if (order.status === 'ready') {
     // For an order with a code this only reaches an app from before codes, whose button then says what is needed.
     out.push('completed');
-    if (!prepaid && !order.counter_paid_at && noShowFromMs(order) !== null && nowMs >= noShowFromMs(order)) out.push('no_show');
+    if (!prepaid && !order.counter_paid_at && !byCard && noShowFromMs(order) !== null && nowMs >= noShowFromMs(order)) out.push('no_show');
   }
   if (['accepted', 'preparing', 'ready'].includes(order.status) && (!prepaid || perms.refund) && !order.counter_paid_at) out.push('cancel');
   if (canRefund(order, payment, perms, gift)) out.push('refund');
@@ -428,15 +523,17 @@ function registerLine(order) {
  *   `pickupPlace`: which location it is picked up at, for a business with several;
  *   `customer`: customerCard()'s answer; `perms`: { manage, refund, finance (finance.view), payouts (sets up the payout account) }; `timeZone`: the pickup location's
  */
-function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null }) {
+function businessView({ order, items, payment, customer, perms = {}, payoutReady = true, nowMs = Date.now(), timeZone = null, gift = null, giftCards = false, pickupPlace = null, reward = null, carriers = new Map(), seals = false }) {
   const prepStart = pickupSlots().prepStartMs(order);
   const out = {
     ...core(order, items, payment, { timeZone, gift, giftCards }),
     pickup_place: pickupPlace,
+    ...carSide.shopKeys(order, perms),
     // When preparing must start, and whether there is nothing to do yet (more than the reminder's 30 minutes before it).
     start_prep_at: prepStart === null ? null : new Date(prepStart).toISOString(),
     scheduled_hold: prepStart !== null && order.status === 'accepted' && nowMs < prepStart - pickupSlots().PREP_ALERT_MINUTES * 60 * 1000,
-    status_text: unconfirmed(order) ? 'Closed' : BUSINESS_STATUS_WORDS[order.status] || order.status,
+    status_text: unconfirmed(order) ? 'Closed' : delivery().statusText(order) || BUSINESS_STATUS_WORDS[order.status] || order.status,
+    ...delivery().shopKeys(order, items, { people: carriers, now: nowMs, seals, timeZone }),
     customer: {
       first_name: customer?.first_name || (order.customer_user_id ? 'Customer' : 'Guest'),
       is_guest: !order.customer_user_id,
@@ -449,7 +546,7 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
       ? Math.max(0, Math.round((Date.parse(order.accept_deadline_at) - nowMs) / 1000)) : null,
     pickup_code_locked_until: order.status === 'ready' && ms(order.pickup_code_locked_until) > nowMs ? iso(order.pickup_code_locked_until) : null,
     counter_paid_at: iso(order.counter_paid_at),
-    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && noShowFromMs(order) !== null
+    no_show_available_at: order.payment_mode === 'pay_at_pickup' && order.status === 'ready' && !order.counter_paid_at && !standing(order) && noShowFromMs(order) !== null
       ? new Date(noShowFromMs(order)).toISOString() : null,
     external_sync: registerLine(order),
     // Setting up payouts is suggested only to whoever can do it.
@@ -457,8 +554,11 @@ function businessView({ order, items, payment, customer, perms = {}, payoutReady
   };
   const seesRefunds = perms.finance || perms.refund;
   if (seesRefunds && payment?.returned) out.returned_note = returnedRefunds.shopNote(payment.returned, out.customer.first_name);
-  if (seesRefunds) Object.assign(out, givenBack(payment, gift));
-  else if (out.gift_card) {
+  if (seesRefunds) {
+    Object.assign(out, givenBack(cardOf(order, payment), gift));
+    // Not told apart while some of it was sent back by the bank: the words beside the whole amount say how that stands.
+    if (!payment?.returned) Object.assign(out, fulfillmentKeys(order, items, tender().backOf(order, payment, gift?.backCents || 0)));
+  } else if (out.gift_card) {
     // What went back isn't for everyone who runs the queue, to a gift card as to a card.
     const { refunded_cents: _cents, refunded_text: _text, ...paid } = out.gift_card;
     out.gift_card = paid;
@@ -501,7 +601,7 @@ async function itemsOf(orderIds) {
 async function paymentsOf(orders) {
   const ids = orders.map((o) => o.payment_id).filter(Boolean);
   const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('Payment')
-    .select('id, payer_id, payment_status, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
+    .select('id, payer_id, payment_status, sold_type, amount_total, refunded_amount, tip_cents, captured_at, transfer_completed_at, dispute_id, stripe_payment_intent_id, stripe_customer_id, is_guest, metadata')
     .in('id', some));
   const returned = await returnedRefunds.ofPayments(rows);
   return new Map(rows.map((row) => [row.id, { ...row, returned: returned.get(row.id) || null }]));
@@ -616,7 +716,8 @@ async function businessCards(orders) {
       location_address: place && !hidden ? [[place.address, place.address2].filter(Boolean).join(' '), place.city, place.state].filter(Boolean).join(', ') || null : null,
       latitude: place && !hidden ? place.location?.latitude ?? null : null,
       longitude: place && !hidden ? place.location?.longitude ?? null : null,
-      pickup_instructions: settings.resolve(profile?.commerce_settings).pickup_instructions,
+      // Those of the location it was placed for, else the shop's. Where to park also once the shop turned it off.
+      ...require('./placeWords').at(settings.resolve(profile?.commerce_settings), raw?.id),
     });
   }
   return out;
@@ -652,6 +753,8 @@ const CARD_ENDS = { released: 'released', releasing: 'pending', authorized: 'pen
  */
 async function endedTexts(orders, payments, gifts) {
   const out = new Map();
+  // Paid by card at the counter or by its link, and given back before it was called off.
+  for (const order of orders) if (RELEASED.includes(order.status) && order.app_payment?.state === 'back') out.set(order.id, endedText({ card: 'refunded' }));
   const ended = orders.filter((order) => order.payment_mode === 'prepaid' && RELEASED.includes(order.status) && !payments.get(order.payment_id)?.returned);
   if (!ended.length) return out;
   try {
@@ -678,6 +781,7 @@ async function endedTexts(orders, payments, gifts) {
 
 async function buyerViews(orders, { withReview = false, giftCards = false, viewerId = null, withCode = false } = {}) {
   if (!orders.length) return [];
+  orders = await require('../businessMoney/orderPayment').withPayments(orders);
   const [items, payments, businesses, gifts] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders), businessCards(orders), giftOf(orders)]);
   const asked = new Map();
   const [helped, ended] = await Promise.all([require('./orderHelp').forBuyer(orders, businesses, viewerId), endedTexts(orders, payments, gifts)]);
@@ -704,20 +808,22 @@ async function pickupZones(orders) {
 /** Business views of these orders (all one business's), in order. */
 async function businessViews(businessUserId, orders, { perms = {}, payoutReady = true, giftCards = false } = {}) {
   if (!orders.length) return [];
-  const [items, payments, customers, zones, gifts, places] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
-    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId)]);
+  orders = await require('../businessMoney/orderPayment').withPayments(orders);
+  const [items, payments, customers, zones, gifts, places, carriers, seals] = await Promise.all([itemsOf(orders.map((o) => o.id)), paymentsOf(orders),
+    customerCards(businessUserId, orders), pickupZones(orders), giftOf(orders), pickupNames(businessUserId), delivery().carriersOf(orders),
+    orders.some((o) => delivery().isBrought(o)) ? require('./deliverySeal').isOn(businessUserId).catch(() => false) : false]);
   const asked = perms.refund ? await require('./orderHelp').forShop(orders, customers) : new Map();
   const usedOne = perms.refund ? orders.filter(require('./orderTender').rewardMayComeBack) : [];
   const rewards = await require('./loyalty').usedRewards(businessUserId, usedOne);
   return orders.map((order) => ({ ...businessView({
     order, items: items.get(order.id) || [], payment: payments.get(order.payment_id) || null, customer: customers.get(order.id), perms, payoutReady,
     timeZone: zones.get(order.location_id) || null, pickupPlace: places.get(order.location_id) || null,
-    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null,
+    gift: gifts.get(order.id) || null, giftCards, reward: rewards.get(order.id) || null, carriers, seals,
   }), ...(asked.has(order.id) ? { refund_ask: asked.get(order.id) } : {}) }));
 }
 
 module.exports = {
   OPEN, CLOSED, RELEASED, NO_SHOW_GRACE_MS, iso, paymentState, buyerView, guestOutline, withoutPickup, businessView, buyerViews, businessViews, allowedActions, canRefund,
   noShowFromMs, scheduleKeys, pickupZones, clock, liveCard, unconfirmed,
-  itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
+  fulfillmentLines, itemsOf, paymentsOf, customerCards, businessCards, reviewFor, guestFirstName, verifiedHomes, byIds, itemView, giftOf, dueOf,
 };

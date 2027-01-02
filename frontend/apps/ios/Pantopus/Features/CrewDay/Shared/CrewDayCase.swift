@@ -88,6 +88,8 @@ struct CrewDayCaseOffer: View {
     let isHousehold: Bool
     /// The visit is paid, so what an open offer takes off would come back.
     let isPaid: Bool
+    /// The crew's side only: photos of its return visit that can be taken out.
+    var takeOut: CrewDayPhotoTakeOut?
 
     private var isOpen: Bool {
         offer.status == "open"
@@ -153,7 +155,7 @@ struct CrewDayCaseOffer: View {
             if let unsure = problem.returning?.unsureText, !unsure.isEmpty { CrewDayQuietLine(icon: .info, text: unsure) }
             if let returning = problem.returning, returning.status == "reported" {
                 CrewDayHeading(text: isHousehold ? "They came back" : "You went back")
-                CrewDayPhotoGrid(photos: returning.photos, label: "Photo of the return visit", leads: true)
+                CrewDayPhotoGrid(photos: returning.photos, label: "Photo of the return visit", leads: true, takeOut: takeOut)
                 if let note = returning.note, !note.isEmpty { CrewDayWords(text: note) }
             }
         }
@@ -178,7 +180,7 @@ struct CrewDayCaseAnswer: View {
         if isBack { return "It's right now" }
         if let pay { return pay.button }
         guard offer.kind == "lower_price", let total = offer.totalCents else { return "Yes, come back" }
-        return total == 0 ? "Agree, I pay nothing" : "Agree to \(CrewDayMoney.text(total)) in all"
+        return "Agree to \(CrewDayMoney.text(total)) in all"
     }
 
     var body: some View {

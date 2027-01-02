@@ -21,7 +21,7 @@ struct CrewDayVisitRow: View {
                 .scaledFont(14, weight: .semibold)
                 .foregroundStyle(visit.state.tone == "warn" ? Theme.Color.warning : Theme.Color.appTextStrong)
                 .padding(.top, 2)
-            if visit.state.who == "you", let line = visit.state.deadlineLine, !line.isEmpty {
+            if visit.state.key != "bank_pays", visit.state.who == "you", let line = visit.state.deadlineLine, !line.isEmpty {
                 Text(line).scaledFont(13.5, weight: .medium).foregroundStyle(Theme.Color.appTextSecondary)
             }
         }

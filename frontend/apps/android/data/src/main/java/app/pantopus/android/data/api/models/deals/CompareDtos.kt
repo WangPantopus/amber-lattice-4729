@@ -30,6 +30,10 @@ data class CompareBidsResponse(
     val reservation: ReservationDto? = null,
     /** One that is over: somebody who missed the notice still reads it here. */
     @Json(name = "ended_reservation") val endedReservation: EndedReservationDto? = null,
+    /** Pantopus booked somebody by itself; it stands in the place of [booked]. */
+    @Json(name = "automatic_booking") val automaticBooking: AutomaticBookingDto? = null,
+    /** What a permission that stands is waiting for. */
+    @Json(name = "before_booking") val beforeBooking: BeforeBookingDto? = null,
     /** Somebody is booked: it stands where the recommendation stood. */
     val booked: BookedBidDto? = null,
     /** Nobody has bid yet. */

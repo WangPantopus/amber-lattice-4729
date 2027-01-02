@@ -39,6 +39,8 @@ internal class ListingComposeFormPersistence(
         handle[KEY_BACKEND_CATEGORY] = form.backendCategory
         handle[KEY_INGREDIENTS] = form.ingredients
         handle[KEY_BEST_BY_DAY] = form.bestByDay
+        handle[KEY_OPEN_TO_TRADES] = form.openToTrades
+        handle[KEY_TRADE_WISH] = form.tradeWish
         handle[KEY_ITEM] = form.item.takeIf { it != ItemDraft() }?.toJson()
         handle[KEY_ITEM_READ] = form.itemRead?.draft?.toJson()
         handle[KEY_ITEM_VERSION] = form.itemRead?.version
@@ -108,6 +110,8 @@ internal class ListingComposeFormPersistence(
             item = restoreItem(),
             itemRead = restoreItemRead(),
             priceSuggestion = restorePriceSuggestion(),
+            openToTrades = handle.get<Boolean>(KEY_OPEN_TO_TRADES) == true,
+            tradeWish = handle.get<String>(KEY_TRADE_WISH).orEmpty(),
         )
     }
 
@@ -163,6 +167,8 @@ internal class ListingComposeFormPersistence(
         const val KEY_BACKEND_CATEGORY = "listingCompose.backendCategory"
         const val KEY_INGREDIENTS = "listingCompose.ingredients"
         const val KEY_BEST_BY_DAY = "listingCompose.bestByDay"
+        const val KEY_OPEN_TO_TRADES = "listingCompose.openToTrades"
+        const val KEY_TRADE_WISH = "listingCompose.tradeWish"
         const val KEY_ITEM = "listingCompose.item"
         const val KEY_ITEM_READ = "listingCompose.itemRead"
         const val KEY_ITEM_VERSION = "listingCompose.itemVersion"

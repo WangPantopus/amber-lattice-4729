@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
+import app.pantopus.android.data.api.models.deals.BeforeBookingDto
 import app.pantopus.android.data.api.models.deals.CompareBidsResponse
 import app.pantopus.android.data.api.models.deals.DealCardDto
 import app.pantopus.android.data.api.models.deals.EndedReservationDto
@@ -56,6 +57,21 @@ internal fun CompareBidsResponse.nameFor(
     bids.firstOrNull { it.id == bidId }?.person?.firstName
         ?: Regex("^I reserved (.+?) until ").find(title)?.groupValues?.get(1)
         ?: "Your helper"
+
+/** What a permission to book waits for; nobody is booked, so it is never green. "Change hours" only while it waits for those. */
+@Composable
+internal fun BeforeBooking(
+    before: BeforeBookingDto,
+    onHours: (dealId: String) -> Unit,
+) {
+    if (before.line.isBlank()) return
+    DealGroup {
+        DealCard(before.line, null, Modifier.testTag("booking.before"), tone = DealTone.Info, live = true)
+        before.changeHours?.let { change ->
+            change.dealId?.let { id -> CareTextAction(change.label, { onHours(id) }, Modifier.testTag("booking.hours")) }
+        }
+    }
+}
 
 /** What Pantopus reserved (81A): paying books it, releasing it is free, and it says what happens when the time is up. */
 @Composable

@@ -24,11 +24,16 @@ final class OrderTrackerModel {
     private(set) var isCancelling = false
     private(set) var isOpeningChat = false
     private(set) var isRenewingCode = false
+    /// "I'm here" is on its way, and why it wasn't taken (`OrderCarSide`).
+    private(set) var isSayingHere = false
+    var hereProblem: String?
     var toast: ToastMessage?
     var chat: BookingChat?
     var review: BusinessReviewModel?
     /// "Something was wrong".
     let help: OrderHelpModel
+    /// Where it goes, for one the shop brings.
+    let address: OrderAddressModel
     /// It was reviewed here: the question isn't asked again.
     private(set) var reviewed = false
     /// Open beside My orders while another segment shows: the server's word still comes in, the asking rests.
@@ -40,6 +45,7 @@ final class OrderTrackerModel {
         self.orderId = orderId
         self.api = api
         help = OrderHelpModel(api: api)
+        address = OrderAddressModel(orderId: orderId, api: api)
         state = seed.map(State.loaded) ?? .loading
         help.onOrder = { [weak self] in self?.answered($0) }
         help.onRead = { [weak self] in await self?.readForTap() }
@@ -84,6 +90,16 @@ final class OrderTrackerModel {
 
     func read() async {
         _ = await readNow()
+    }
+
+    /// What was packed, and its seal: a new link each time.
+    func deliverySeal() async throws -> OrderSealPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.ownDeliverySeal(orderId: orderId), api: api)
+    }
+
+    /// The photo it was left at the door with: a new link each time.
+    func deliveryPhoto() async throws -> OrderDeliveryPhotoDTO {
+        try await StorefrontAPI.send(StorefrontEndpoints.ownDeliveryPhoto(orderId: orderId), api: api)
     }
 
     /// A read that began before a tap was answered is out of date: it must not take the answer back.
@@ -174,6 +190,28 @@ final class OrderTrackerModel {
         } catch {}
     }
 
+    /// "I'm here", at the car, with what they should look for; nil: not there yet. True once the shop has it.
+    @discardableResult
+    func sayHere(_ word: String?) async -> Bool {
+        guard !isSayingHere else { return false }
+        isSayingHere = true
+        hereProblem = nil
+        defer { isSayingHere = false }
+        do {
+            let endpoint = word.map { StorefrontEndpoints.sayHere(orderId: orderId, word: $0) } ?? StorefrontEndpoints
+                .takeBackHere(orderId: orderId)
+            let answer: StorefrontOrderResponse = try await StorefrontAPI.send(endpoint, api: api)
+            answered(answer.order)
+            return true
+        } catch let failure as StorefrontFailure {
+            await read()
+            // Only the answer may have been lost: then the order says that they have it.
+            if let side = order?.carSide, side.says(word) { return true }
+            hereProblem = failure.message(or: "Couldn't tell them. Try again.")
+        } catch {}
+        return false
+    }
+
     /// The business's own chat, over the order.
     func message() async {
         guard let order, !isOpeningChat else { return }
@@ -192,6 +230,11 @@ final class OrderTrackerModel {
         } catch {
             toast = ToastMessage(text: MoneyErrorBody.message(for: error, fallback: "Couldn't open the chat. Try again."), kind: .error)
         }
+    }
+
+    func addressSaved() {
+        toast = ToastMessage(text: "Your new address is saved.", kind: .success)
+        Task { await read() }
     }
 
     func writeReview() {

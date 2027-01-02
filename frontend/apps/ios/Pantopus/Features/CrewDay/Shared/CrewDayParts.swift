@@ -77,6 +77,14 @@ enum CrewDayErrors {
         }
     }
 
+    /// Private pages lose their contents on a definitive refusal, even when the next read fails offline.
+    static func deniesAccess(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden, .notFound, .clientError(status: 410, _): true
+        default: false
+        }
+    }
+
     static func isGone(_ error: any Error) -> Bool {
         if case .notFound = error as? APIError { return true }
         return false
@@ -439,6 +447,27 @@ struct CrewDayProblemNote: View {
             // It comes up away from what VoiceOver is reading: the button that was pressed.
             .onAppear { AccessibilityNotification.Announcement(text).post() }
             .onChange(of: text) { _, now in AccessibilityNotification.Announcement(now).post() }
+        }
+    }
+}
+
+struct CrewDayCreditNotice: View {
+    let credit: CrewDayCreditDTO
+    var showsBonus = false
+
+    var body: some View {
+        if !credit.text.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                CrewDayWords(text: credit.text)
+                if let payer = credit.payerName, !payer.isEmpty, !credit.text.contains(payer) {
+                    CrewDayWords(text: "Sponsored by \(payer)", isQuiet: true)
+                }
+                if let note = credit.note, !note.isEmpty, credit.crewCents == nil || showsBonus {
+                    CrewDayWords(text: note, isQuiet: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("crewDay.credit")
         }
     }
 }

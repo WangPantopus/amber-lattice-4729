@@ -8,43 +8,147 @@
 
 import SwiftUI
 
+@Observable
+@MainActor
+final class CrewDayTeamRead {
+    private let session = AuthManager.shared.requestSessionGeneration
+    var replacing = false
+    var loading = false
+    var failure: String?
+    var denied = false
+
+    var current: Bool {
+        !denied && session == AuthManager.shared.requestSessionGeneration
+    }
+
+    func read(_ businessId: String) async throws -> CrewDayTeamsDTO {
+        guard current else { throw CancellationError() }
+        return try await APIClient.shared.request(
+            CrewDayTeamEndpoints.teams(businessId: businessId), expectedSessionGeneration: session
+        )
+    }
+}
+
 extension CrewDayFormModel {
     /// Read with the form, and only where the business may run several routes. A saved day keeps its own.
     func readTeams(_ list: CrewDayListDTO) async {
         guard list.canEdit else { return }
-        let page: CrewDayTeamsDTO? = try? await APIClient.shared.request(CrewDayTeamEndpoints.teams(businessId: businessId))
-        guard let page, page.on, !page.teams.isEmpty else { return }
-        teams = page
-        guard let team = saved?.team else { return }
-        draft.teamId = team.id
-        draft.equipment = team.equipment.map(\.id).sorted()
+        do {
+            let page = try await teamRead.read(businessId)
+            guard teamRead.current, !Task.isCancelled else { return }
+            teams = usable(page)
+            guard let team = saved?.team else { return }
+            guard teams?.teams.contains(where: { $0.id == team.id }) == true else {
+                clearTeam()
+                return
+            }
+            draft.teamId = team.id
+            draft.equipment = team.equipment.map(\.id).sorted()
+        } catch {
+            // A server without teams has no route yet. A refusal after a team was required is different.
+            if case .notFound = error as? APIError, saved?.team == nil { return }
+            if lostTeamAccess(error) { return }
+            if saved?.team != nil { clearTeam() }
+        }
     }
 
-    /// The teams' answer was lost when the form opened, and the server wants to know which goes: they are read now and
-    /// the form goes back to that question, with everything typed still there.
+    private func usable(_ page: CrewDayTeamsDTO) -> CrewDayTeamsDTO? {
+        let ids = page.teams.map(\.id)
+        guard page.on, !ids.isEmpty, Set(ids).count == ids.count, !ids.contains(""),
+              page.teams.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+        return page
+    }
+
+    private func lostTeamAccess(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden, .notFound:
+            teams = nil
+            teamRead.denied = true
+            denyTeamAccess()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The crew's usual terms were refused. An older server has none of them, so "not found" closes nothing.
+    func closes(after error: any Error) -> Bool {
+        switch error as? APIError {
+        case .unauthorized, .forbidden: lostTeamAccess(error)
+        default: false
+        }
+    }
+
+    /// Asked again while the form is open: whoever may not plan days here any more loses it. Nothing of the answer goes into
+    /// the form, so what is typed stays, also where no answer came.
+    func askAccess() async {
+        guard let list, busy == nil, teamRead.current else { return }
+        do {
+            let now: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
+            if let editing { let _: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(editing)) }
+            guard teamRead.current, list.canEdit, !now.canEdit else { return }
+            (teams, teamRead.denied) = (nil, true)
+            denyTeamAccess()
+        } catch {
+            if teamRead.current, CrewDayErrors.deniesAccess(error) {
+                (teams, teamRead.denied) = (nil, true)
+                denyTeamAccess()
+            }
+        }
+    }
+
+    private func clearTeam() {
+        clearTeamHours()
+        teamRead.replacing = true
+        draft.teamId = nil
+        draft.equipment = nil
+    }
+
+    /// A refusal invalidates the entire choice, even if the old list was successfully read.
     func askTeamAgain(after error: any Error) async {
-        guard CrewDayErrors.code(error) == "TEAM_NEEDED", teams == nil, let list else { return }
-        await readTeams(list)
-        guard asksTeam else { return }
+        guard !lostTeamAccess(error), CrewDayErrors.code(error) == "TEAM_NEEDED" else { return }
+        teams = nil
+        clearTeam()
         back(to: .work)
-        problem = missingTeam
+        await reloadTeams()
+    }
+
+    func reloadTeams() async {
+        guard teamRead.replacing, teamRead.current, !teamRead.loading, list?.canEdit == true, teams == nil else { return }
+        teamRead.loading = true
+        teamRead.failure = nil
+        defer { teamRead.loading = false }
+        do {
+            let page = try await teamRead.read(businessId)
+            guard !Task.isCancelled, teamRead.current else { return }
+            teams = usable(page)
+            if teams == nil { teamRead.failure = "No teams are available. Your changes are still here." }
+            problem = missingTeam
+        } catch {
+            guard !lostTeamAccess(error), teamRead.current else { return }
+            teamRead.failure = "We couldn't reload the teams. Your changes are still here."
+        }
     }
 
     /// The picked team, or the only one there is.
     var team: CrewDayTeamsDTO.Team? {
         guard let all = teams?.teams else { return nil }
-        guard let picked = draft.teamId else { return all.count == 1 && editing == nil ? all.first : nil }
+        guard let picked = draft.teamId else { return all.count == 1 && editing == nil && !teamRead.replacing ? all.first : nil }
         return all.first { $0.id == picked }
     }
 
     /// Worth a question: there is more than one team, or the one has things that may stay behind. A day that is over has none.
     var asksTeam: Bool {
+        if teamRead.replacing { return true }
         let open = ["draft", "declined", "pending_review", "awaiting_crew", "open", "in_progress"]
         guard let all = teams?.teams, saved.map({ open.contains($0.status) }) ?? true else { return false }
         return all.count > 1 || team?.equipmentIds.isEmpty == false
     }
 
     var missingTeam: String? {
+        if teamRead.replacing, team == nil {
+            return teams == nil ? "Reload the teams to continue." : "Pick which team goes."
+        }
         let mustSay = editing == nil || ["draft", "declined"].contains(saved?.status ?? "")
         return mustSay && (teams?.teams.count ?? 0) > 1 && team == nil ? "Pick which team goes." : nil
     }
@@ -74,7 +178,7 @@ extension CrewDayFormModel {
     /// What goes with the form: for a saved day only a change, so nothing is taken back by saving.
     var teamToSend: (id: String, equipment: [String]?)? {
         guard let team else { return nil }
-        if saved != nil, draft.teamId == original.teamId, draft.equipment == original.equipment { return nil }
+        if !teamRead.replacing, saved != nil, draft.teamId == original.teamId, draft.equipment == original.equipment { return nil }
         return (team.id, draft.equipment)
     }
 
@@ -86,13 +190,19 @@ extension CrewDayFormModel {
         return "Other teams then: \(each.joined(separator: "; ")). That time stays open for this one."
     }
 
-    func pick(team id: String) {
-        guard id != team?.id else { return }
+    private func clearTeamHours() {
         // Busy hours filled from the other team's jobs go with it; ones typed by hand stay.
         let filled = (jobs ?? []).map { [$0.start, $0.end] }
         if draft.busy.map({ [CrewDayClock.hour($0.from), CrewDayClock.hour($0.until)] }) == filled { draft.busy = [] }
+        (onDate, onRainDate, check, rainCheck) = (nil, nil, nil, nil)
+    }
+
+    func pick(team id: String) {
+        guard teamRead.current, teams?.teams.contains(where: { $0.id == id }) == true, id != team?.id else { return }
+        clearTeamHours()
         draft.teamId = id
         draft.equipment = nil
+        problem = nil
     }
 
     func brings(_ id: String) -> Bool {
@@ -101,7 +211,7 @@ extension CrewDayFormModel {
 
     /// Ticked and unticked among what the team has; with everything ticked nothing is said.
     func toggle(equipment id: String) {
-        guard let all = team?.equipmentIds else { return }
+        guard let all = team?.equipmentIds, all.contains(id) else { return }
         var picked = Set(draft.equipment ?? all)
         if picked.remove(id) == nil { picked.insert(id) }
         draft.equipment = picked == Set(all) ? nil : picked.sorted()
@@ -114,7 +224,7 @@ struct CrewDayFormTeam: View {
     var body: some View {
         FormFieldGroup("Who goes") {
             if let page = model.teams {
-                if page.teams.count > 1 {
+                if model.teamRead.replacing || page.teams.count > 1 {
                     VStack(spacing: Spacing.s2) {
                         ForEach(page.teams) { team in
                             CrewDayChoice(title: team.name, detail: people(team), isOn: model.team?.id == team.id) {
@@ -126,8 +236,15 @@ struct CrewDayFormTeam: View {
                     .accessibilityIdentifier("crewDay.form.team")
                 }
                 brought(page)
+            } else {
+                CrewDayProblemNote(text: model.teamRead.failure)
+                GhostButton(title: "Reload teams", isLoading: model.teamRead.loading) {
+                    await model.reloadTeams()
+                }
+                .accessibilityIdentifier("crewDay.form.team.retry")
             }
         }
+        .id("crewDay.form.team")
     }
 
     @ViewBuilder

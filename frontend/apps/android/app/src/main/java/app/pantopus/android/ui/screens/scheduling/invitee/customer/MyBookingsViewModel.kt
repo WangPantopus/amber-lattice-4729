@@ -128,6 +128,7 @@ class MyBookingsViewModel
         private fun stillCurrent(version: Int): Boolean = version == accountVersion && customer == customerId()
 
         private var waitlistRead: Job? = null
+        private var refreshAfterLeave = false
         private val _waitlist = MutableStateFlow(customer?.let { MyWaitlistState() })
         internal val waitlist = _waitlist.asStateFlow()
 
@@ -150,6 +151,7 @@ class MyBookingsViewModel
             bookedAgain = false
             opensToPay = false
             customer = next
+            refreshAfterLeave = false
             waitlistRead?.cancel()
             _waitlist.value = next?.let { MyWaitlistState() }
             reviewsJob?.cancel()
@@ -188,7 +190,12 @@ class MyBookingsViewModel
 
         internal fun refreshWaitlist() {
             val owner = customer ?: return
-            if (owner != customerId() || _waitlist.value?.leaving == true || _tab.value != MyBookingsTab.Waiting) return
+            if (owner != customerId() || _tab.value != MyBookingsTab.Waiting) return
+            // A resume or a pull during Leave may follow a join on another screen.
+            if (_waitlist.value?.leaving == true) {
+                refreshAfterLeave = true
+                return
+            }
             waitlistRead?.cancel()
             if (!online.value) {
                 _waitlist.value = MyWaitlistState(needsRefresh = true)
@@ -225,11 +232,29 @@ class MyBookingsViewModel
             val shown = _waitlist.value ?: return
             if (shown.selected !== row || shown.leaving || !online.value) return
             if (owner != customerId() || _tab.value != MyBookingsTab.Waiting) return
+            if (row.desiredTo != null && parseInstant(row.desiredTo)?.isAfter(Instant.now()) != true) {
+                _waitlist.value = MyWaitlistState(message = "This time window may have ended. Check again.", needsRefresh = true)
+            } else {
+                sendLeave(owner, shown, row)
+            }
+        }
+
+        private fun sendLeave(
+            owner: String,
+            shown: MyWaitlistState,
+            row: MyWaitlistEntryDto,
+        ) {
             val sending = shown.copy(leaving = true)
             _waitlist.value = sending
             viewModelScope.launch {
                 val result = repo.leaveMyWaitlist(row.id)
                 if (owner != customerId() || _waitlist.value !== sending) return@launch
+                if (refreshAfterLeave) {
+                    refreshAfterLeave = false
+                    _waitlist.value = MyWaitlistState()
+                    refreshWaitlist()
+                    return@launch
+                }
                 val receipt = (result as? NetworkResult.Success)?.data?.waitlist
                 if (receipt?.id == row.id && receipt.status == "cancelled") {
                     _waitlist.value = MyWaitlistState(rows = shown.rows.filterNot { it.id == row.id }, message = "You left the waitlist.")

@@ -225,7 +225,7 @@ function BuyerPart({ listingId, title, offer, now, act, busy, off, onRead }: { t
     <>
       {offer.view?.outdated ? <InfoCard tone="warn" title="Look at your offer again" line={offer.view.outdated.line} {...(launchFeatures.marketplace ? { href: listingPath(listingId) } : { onPress: () => setAgainOpen(true) })} testId="handover.outdated" /> : null}
       {/* While the Marketplace is hidden the listing's page isn't there to do it on. */}
-      {launchFeatures.marketplace ? null : <MyOffer listingId={listingId} title={title} offer={offer} zone={offer.view?.terms?.window?.zone ?? null} sellerId={offer.seller_id ?? null} open={againOpen && !!offer.view?.outdated} onClose={() => setAgainOpen(false)} onChanged={async () => { await onRead(); }} />}
+      {launchFeatures.marketplace ? null : <MyOffer listingId={listingId} title={title} offer={offer} zone={offer.view?.terms?.window?.zone ?? null} sellerId={offer.seller_id ?? null} onSale open={againOpen && !!offer.view?.outdated} onClose={() => setAgainOpen(false)} onChanged={async () => { await onRead(); }} />}
       {confirm ? <ConfirmPart key={confirm.terms_key} confirm={confirm} why={early} off={off} busy={busy === 'yes'} onYes={() => { void pay(); }} /> : null}
       <div className="space-y-2.5">
         {now.code ? <Quiet label={now.code.label} enabled={now.code.enabled || (!!mine && Date.now() >= Date.parse(mine.show_from))} why={confirm && !now.code.enabled && early === now.code.why ? null : now.code.why} off={busy !== null} onPress={openCode} testId="handover.code" /> : null}
