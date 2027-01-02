@@ -948,7 +948,20 @@ async function tooLateToSend(order, settings, byItself = false) {
 const asksAboutStock = async (order, settings, counted) => settings.auto_accept_prepaid
   && await stockCheck.waits(order, counted || await payments.stockCheckOf(order));
 
-const endTooLate = (order) => endUnsent(order, 'It was too late for that delivery time', 'time');
+const endTooLate = (order) => endUnsent(order, `It was too late for that ${order.fulfillment_mode === delivery.MODE ? 'delivery' : 'pickup'} time`, 'time');
+
+/**
+ * Until when the shop answers an order for a later time (ISO). The database keeps a coupon for five days by its own clock, which is as long as
+ * any order waits: one with a coupon stays a minute inside that, so that two clocks that differ a little never end it.
+ */
+async function laterDeadline(order, settings) {
+  const deadline = await slots.acceptDeadline(order, settings);
+  if (!order.coupon_redemption_id) return deadline;
+  return new Date(Math.min(Date.parse(deadline), Date.now() + slots.ACCEPT_WITHIN_MS - 60 * 1000)).toISOString();
+}
+
+/** Whether preparing this order would have to start before the shop could answer it. */
+const pastItsTime = (order) => Boolean(order.scheduled_for_at) && Date.parse(order.scheduled_for_at) - (order.prep_minutes || 0) * 60 * 1000 <= Date.now() + 60 * 1000;
 
 // ── The card is authorized ───────────────────────────────────
 
@@ -996,13 +1009,14 @@ async function markAuthorized(order, { source = 'confirm', counted = null } = {}
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
     // One that is shipped has two days, whatever the shop's hours.
-    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings) : order.fulfillment_mode === shipping.MODE ? shipping.acceptDeadline()
+    accept_deadline_at: order.scheduled_for_at ? await laterDeadline(order, ctx.settings) : order.fulfillment_mode === shipping.MODE ? shipping.acceptDeadline()
       : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
   if (!moved.ok && moved.error === 'COUPON_INVALID') {
     // Its coupon could not be kept until the answer: nothing is sent at that total. Unless another try had sent it by then.
     const now = await readOrder(order.id);
-    return now?.status === 'pending_payment' ? endForCoupon(now, 'Your coupon went to another purchase') : now || order;
+    if (now?.status !== 'pending_payment') return now || order;
+    return pastItsTime(now) ? endTooLate(now) : endForCoupon(now, 'Your coupon went to another purchase');
   }
   if (!moved.ok) {
     if (views.RELEASED.includes(moved.current_status) && moved.order) await payments.settleClosed(moved.order);
