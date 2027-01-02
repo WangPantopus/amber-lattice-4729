@@ -226,6 +226,8 @@ async function answerDate(bookingId, who, body = {}) {
 
 /** For a home whose hold was lost before its day was decided: why it wasn't counted. Never that it didn't answer, or that its card was refused. Only the home reads it. */
 function notCounted(home) {
+  // Its bank has taken the money: the page says that itself (again.tookText).
+  if (require('./again').bankTook(home)) return null;
   if (rules.holdLost(home)) return 'We couldn\'t confirm your card in time. Your bank may still show a hold, but it will never be charged.';
   return home.status === 'booked' && home.hold_state === 'failed' && home.hold_failure === require('./again').LOST && !home.proposal?.letting_go ? 'We couldn\'t confirm your card in time. Nothing was charged.' : null;
 }

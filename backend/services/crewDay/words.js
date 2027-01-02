@@ -113,11 +113,13 @@ const ENDED_WORDS = {
   price_dropped: 'The crew took the whole price off.',
 };
 
+/** Reasons whose note only Pantopus's clock writes: about a hold, and so again.truly looks at it like at any sentence of ours. */
+const OUR_NOTES = ['minimum_not_met', 'card_not_fixed'];
 /** Why a home's visit ended, for its household. */
 /** `mark`: what stands around a reason that a person wrote, for a text that passes again.truly. */
 function endedText(b, mark = (said) => said) {
   const [reason, ...rest] = String(b.cancel_reason || '').split('|');
-  return [ENDED_WORDS[reason] || 'This visit was cancelled.', mark(rest.join('|'))].filter(Boolean).join(' ');
+  return [ENDED_WORDS[reason] || 'This visit was cancelled.', OUR_NOTES.includes(reason) ? rest.join('|') : mark(rest.join('|'))].filter(Boolean).join(' ');
 }
 
 /** Where a household stands on its own page. */
