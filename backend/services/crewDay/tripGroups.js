@@ -57,6 +57,8 @@ const needsOf = (offer) => (offer.commitment === 'conditional' ? offer.min_homes
 const membersOf = async (offer) => (await reservations().waitingFor(offer.id)).filter(({ reservation }) => reservation.status === 'assigned');
 /** What the homes of this group come to, at their own prices: { cents, charges }, as the group was asked for (send). */
 const sumOf = async (offer) => { const members = await membersOf(offer); return { cents: sum(members, ({ option }) => option.price_cents), charges: members.length }; };
+/** The time that runs on from `now`: a long run of the clock doesn't stay at the minute it began. */
+const runningFrom = (now) => { const from = Date.now(); return () => new Date(now.getTime() + Date.now() - from); };
 const isStaffed = (now, timezone) => { const { hour } = DateTime.fromJSDate(now).setZone(timezone); return hour >= ASKED.from && hour < ASKED.to; };
 
 /** What the crew read, in a few letters: another home, another work or another sum is another group. */
@@ -102,6 +104,7 @@ async function form(request, now = new Date()) {
   const alone = !switches.on('routes_at_once');
   if (alone && all.some(({ offer }) => isGroup(offer))) return 0;
   if (!all.some(({ offer }) => offers().standing(offer) === 'pending')) return 0;
+  const at = runningFrom(now);
   const quiet = await quietCrews(street.map((one) => one.id));
   const could = [];
   for (const one of all) if (await canBeAsked(one.offer, one.asked, quiet, now)) could.push(one); // eslint-disable-line no-await-in-loop -- three offers for a request at most
@@ -125,7 +128,7 @@ async function form(request, now = new Date()) {
   for (const trip of [...trips].sort((a, b) => b.homes.length - a.homes.length)) {
     const { offer, asked } = could.find((one) => String(one.offer.id) === String(trip.offer));
     const members = trip.homes.map((key) => ({ reservation: homes.get(key).reservation, option: homes.get(key).accepts.find((yes) => String(yes.offer) === String(offer.id)).option }));
-    if (await send(offer, asked, members, now)) sent += 1; // eslint-disable-line no-await-in-loop -- one crew after the other
+    if (await send(offer, asked, members, at())) sent += 1; // eslint-disable-line no-await-in-loop -- one crew after the other
     if (sent && alone) break;
   }
   return sent;
@@ -159,10 +162,22 @@ async function send(offer, asked, members, now) {
     await offers().move(chosen, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
     return false;
   }
-  await store.addEvent({ day: asked, actorRole: 'system', kind: KINDS.sent, data: { offer_id: offer.id, business_user_id: offer.business_user_id, homes: inIt.length }, visibleTo: 'operator' });
-  await notices().groupForCrew(asked, chosen, 'ready', { homes: inIt.length }).catch(() => {});
+  // A yes that the crew gave beforehand opens the day now, and the homes hear what they hear after its tap. Else it is asked.
+  let [stands, there] = [chosen, inIt];
+  if (chosen.worth?.yes_ahead) {
+    if (await require('./yesAhead').press(chosen, asked, now)) return true;
+    // That took its time. Only what stands now is told, and only to who is still in it: a home may have left, and somebody of the crew may have answered.
+    stands = await offers().load(offer.id);
+    if (!stands || !isGroup(stands)) return stands?.status === 'opened';
+    there = (await membersOf(stands)).map(({ reservation }) => reservation);
+    if (!there.length) return false;
+  }
+  await store.addEvent({ day: asked, actorRole: 'system', kind: KINDS.sent, data: { offer_id: offer.id, business_user_id: offer.business_user_id, homes: there.length }, visibleTo: 'operator' });
+  // Too few by now: the crew has heard that already (homeLeft).
+  if (there.length >= needsOf(stands)) await notices().groupForCrew(asked, stands, 'ready', { homes: there.length }).catch(() => {});
   const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew';
-  for (const one of inIt) await notices().reservationAssigned(asked, one, chosen, name).catch(() => {}); // eslint-disable-line no-await-in-loop
+  const knows = new Set(inIt.map((one) => String(one.id)));
+  for (const one of there.filter(({ id }) => knows.has(String(id)))) await notices().reservationAssigned(asked, one, stands, name).catch(() => {}); // eslint-disable-line no-await-in-loop
   return true;
 }
 
@@ -345,6 +360,7 @@ async function run(now = new Date()) {
   const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('status', 'chosen').eq('pooled', true).gt('confirm_by', nowIso()).lt('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()).limit(200);
   if (error) throw store.unavailable('groups_checking', error);
   for (const offer of data) await settle(offer).catch((err) => logger.warn('crewDay.group_later', { offerId: offer.id, error: err.message })); // eslint-disable-line no-await-in-loop -- few are with a crew at a time
+  const at = runningFrom(now);
   const waiting = await require('./clock').everyRow(() => supabaseAdmin.from('CrewDayReservation').select('id, request_id').eq('status', 'open'), 'groups_run');
   const requests = await store.daysById([...new Set(waiting.map((one) => one.request_id).filter(Boolean))]);
   const seen = new Set();
@@ -352,9 +368,9 @@ async function run(now = new Date()) {
     const key = `${request.service}|${request.city}|${String(request.street_label).toLowerCase()}`;
     if (seen.has(key)) continue; // eslint-disable-line no-continue -- its street was looked at
     seen.add(key);
-    result.groups_sent += await form(request, now).catch((err) => { logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }); return 0; }); // eslint-disable-line no-await-in-loop
+    result.groups_sent += await form(request, at()).catch((err) => { logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }); return 0; }); // eslint-disable-line no-await-in-loop
   }
   return result;
 }
 
-module.exports = { stillTogether, isOn, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
