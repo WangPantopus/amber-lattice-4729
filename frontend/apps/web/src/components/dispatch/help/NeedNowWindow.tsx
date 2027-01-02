@@ -117,7 +117,7 @@ function Window({ accountId, options, usual }: { accountId: string; options: Opt
   } else if (now.paused) {
     body = <p className="mt-3 text-sm text-app-secondary">“Pause everything” is on. Turn it off first.</p>;
   } else if (!now.configured) {
-    body = <p className="mt-3 text-sm text-app-secondary">Save one of your choices on this page first.</p>;
+    body = <p className="mt-3 text-sm text-app-secondary">Turn on free favors or paid help above first.</p>;
   } else if (homes.isSuccess && mine.length === 0) {
     body = <p className="mt-3 text-sm text-app-secondary">Verify your home first: you’re asked only about tasks near it.</p>;
   } else {

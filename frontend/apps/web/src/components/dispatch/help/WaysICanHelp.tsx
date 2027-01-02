@@ -67,6 +67,8 @@ export default function WaysICanHelp() {
     try {
       const answer = await api.dispatch.putHelperPreferences(patch);
       queryClient.setQueryData(KEY, answer);
+      // The card below asks for a first choice, and a pause stops it.
+      void queryClient.invalidateQueries({ queryKey: ['dispatch', 'urgent-window'] });
       if (done) toast.success(done);
     } catch (error) {
       const e = apiError(error);
