@@ -70,6 +70,9 @@ private const val EMAIL_LIMIT = 320
 private const val NAME_LIMIT = 200
 private const val HTTP_UNPROCESSABLE_ENTITY = 422
 private const val HTTP_TOO_MANY_REQUESTS = 429
+
+/** Other times wouldn't help: the person has every booking the service allows, or can't book there. The server says it. */
+private val TOLD_BY_SERVER = setOf("PER_BOOKER_CAP_REACHED", "UNABLE_TO_BOOK")
 private const val ACCOUNT_CHANGED = "Check your sign-in and use the email on your account."
 private const val UNCONFIRMED = "We couldn't confirm your request. It may have gone through. Please don't send it again."
 
@@ -275,7 +278,8 @@ class WaitlistJoinViewModel
             copy(unconfirmed = true, consent = false, name = "", email = "", error = message)
 
         private fun WaitlistJoinUiState.failure(reason: NetworkError): WaitlistJoinUiState {
-            val code = (errors.decode(reason) as? SchedulingError.Generic)?.code
+            val refusal = errors.decode(reason) as? SchedulingError.Generic
+            val code = refusal?.code
             return when {
                 reason.code == HTTP_UNAVAILABLE && code == "AUTH_UNAVAILABLE" ->
                     copy(error = "We couldn't check your sign-in. Your request wasn't saved. Please try again in a moment.")
@@ -297,6 +301,7 @@ class WaitlistJoinViewModel
                     )
                 reason.code == HTTP_BAD_REQUEST -> copy(error = "Check your email and times before trying again.")
                 reason.code == HTTP_FORBIDDEN || reason.code == HTTP_NOT_FOUND -> copy(error = "This waitlist is unavailable.")
+                reason.code == HTTP_UNPROCESSABLE_ENTITY && refusal != null && code in TOLD_BY_SERVER -> copy(error = refusal.message)
                 reason.code == HTTP_UNPROCESSABLE_ENTITY -> copy(error = "Check your times. The waitlist may be paused.")
                 reason.code == HTTP_TOO_MANY_REQUESTS -> copy(error = "Too many requests. Please try later.")
                 else -> uncertain()
