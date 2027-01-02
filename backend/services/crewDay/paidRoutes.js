@@ -343,7 +343,10 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
       const room = roomFor(now, key, cents, 1, about.day?.business_user_id);
       // Only for want of room is it worth another try: somebody else who is being asked this very moment may go and give theirs back. Whatever else closes it stays closed.
       const rival = now.counted.some((one) => one.claim && one.key !== key);
-      if (!['room', 'business'].includes(err.reason) || !(room || rival) || left <= 1) {
+      // Used up to the last cent, the money's gate is closed by that alone, and the check says `standing`.
+      const full = now.outstanding_cents >= now.ceiling_cents && !moneyShut(now) && now.gates.every((gate) => gate.open || gate.key === 'money');
+      const wantsRoom = ['room', 'business'].includes(err.reason) || (err.reason === 'standing' && full);
+      if (!wantsRoom || !(room || rival) || left <= 1) {
         checks.refused({ ...about, gate: gateOf(now, room) });
         throw refusal(now.state, reader);
       }
