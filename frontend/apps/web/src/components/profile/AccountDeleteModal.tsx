@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import * as api from '@pantopus/api';
@@ -52,12 +52,13 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
       });
     return () => {
       cancelled = true;
+      // However it closed, the next time DELETE is typed anew.
+      setConfirmText('');
     };
   }, [open]);
 
   const handleClose = useCallback(() => {
     if (deleting) return;
-    setConfirmText('');
     onClose();
   }, [deleting, onClose]);
 
@@ -73,6 +74,12 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
   // backdrop could not cover the header and sidebar, which stayed clickable behind the dialog.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  // Back after a refusal: the reason is read first.
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open && problem) problemRef.current?.focus();
+  }, [open, problem]);
 
   if (!open || !mounted) return null;
 
@@ -117,7 +124,7 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
             <h2 id={titleId} className="text-xl font-bold text-app mb-2">Delete your account?</h2>
 
             {problem && (
-              <div role="alert" className="mb-4 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-left text-sm text-red-700 dark:text-red-300">
+              <div ref={problemRef} role="alert" tabIndex={-1} className="focus:outline-none mb-4 rounded-lg border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-left text-sm text-red-700 dark:text-red-300">
                 <p>{problem.text}</p>
                 {problem.code === 'WALLET_NOT_EMPTY' && (
                   <Link href="/app/wallet" className="mt-1.5 inline-block font-medium underline underline-offset-2">Open your wallet</Link>
