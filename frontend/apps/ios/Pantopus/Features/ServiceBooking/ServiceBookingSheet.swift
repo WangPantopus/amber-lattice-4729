@@ -338,11 +338,12 @@ struct ServiceBookingSheet: View {
                     isSending: model.isSaving,
                     isEnabled: true,
                     identifier: "serviceBookingSheet",
-                    onVisit: { path.append(.bookingDetail(owner: .business(id: model.businessId), bookingId: $0)) }
-                ) {
-                    Keyboard.close()
-                    if await model.save(), model.note == nil { onClose() }
-                }
+                    onVisit: { path.append(.bookingDetail(owner: .business(id: model.businessId), bookingId: $0)) },
+                    action: {
+                        Keyboard.close()
+                        if await model.save(), model.note == nil { onClose() }
+                    }
+                )
             }
         }
     }
