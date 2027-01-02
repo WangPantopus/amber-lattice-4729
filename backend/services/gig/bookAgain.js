@@ -57,6 +57,7 @@ const SAID = {
   CARD_REQUIRED: [400, 'Choose the card to hold the money on.'],
   CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
   HOLD_TOO_FAR: [400, 'The bank can’t hold the money that long with this card. Choose an earlier day, or another card.'],
+  CARD_CHANGED: [409, 'That card has changed since you chose it. Choose the card to hold the money on.'],
   HOLDING: [409, 'The money is being held right now. Look again in a moment.'],
   SAME: [400, 'Change the time, the length or the price first.'],
   ONCE: [409, 'A change can be suggested only once. You can still say yes or no.'],
@@ -330,7 +331,11 @@ async function hold(gig) {
   if (bid) {
     try {
       const card = (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
+      // Nothing is asked of the bank but what the poster allowed: this card, this sum, for the request as it stands.
+      const may = card && await rpc('gig_request_permitted', { p_permission: gig.direct_invite_details?.permission || null, p_poster_id: gig.user_id,
+        p_card_id: card.id, p_price: gig.price, p_version: gig.direct_invite_version });
       if (!card) why = 'CARD_REQUIRED';
+      else if (!may || expired(card)) why = may ? 'CARD_EXPIRED' : 'CARD_CHANGED';
       else {
         const said = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
         if (said.authorizationReady) {

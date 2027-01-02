@@ -4,7 +4,9 @@
 --   holding   both said yes, and the bank is being asked. For that moment the task is `open` and private, with one offer: the
 --             helper's. gigRequests' clock finishes what a stopped server left.
 --   unpaid    both said yes, and nothing is held: the card was declined, has expired or is gone. The poster has a day to pay.
--- direct_invite_details also keeps fee (the rate the helper was shown, services/taskFee.js) and unpaid (what was wrong).
+-- direct_invite_details also keeps fee (the rate the helper was shown, services/taskFee.js), unpaid (what was wrong) and permission:
+-- what the poster said yes to, exactly this card and this sum, with the version of the request that it is for. Nothing is asked of
+-- the bank without it. A price that the helper changed has none until the poster says yes to it.
 -- No function of anybody else is replaced, and no stored row is changed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -25,6 +27,19 @@ RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg
    WHEN c.card_exp_year IS NOT NULL AND c.card_exp_month IS NOT NULL AND make_date(c.card_exp_year, c.card_exp_month, 1) + interval '1 month' <= clock_timestamp() THEN 'CARD_EXPIRED'
    WHEN p_ends + interval '48 hours' > clock_timestamp() + public.item_hold_length(c.card_brand) THEN 'HOLD_TOO_FAR' ELSE '' END
   FROM public."PaymentMethod" c WHERE c.id = p_card_id AND c.user_id = p_poster_id AND c.payment_method_type = 'card'), 'CARD_REQUIRED'), '')
+$$;
+
+-- What the poster allowed, as it is kept with the request: this card as it is now, and this sum, for this version of it.
+CREATE FUNCTION public.gig_request_permission(p_poster_id uuid, p_card_id uuid, p_price numeric, p_version integer, p_at timestamptz)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT jsonb_build_object('card_id', c.id, 'stripe_id', c.stripe_payment_method_id, 'brand', c.card_brand, 'last4', c.card_last4,
+  'cents', round(p_price * 100)::integer, 'version', p_version, 'at', p_at)
+ FROM public."PaymentMethod" c WHERE c.id = p_card_id AND c.user_id = p_poster_id AND c.payment_method_type = 'card'
+$$;
+-- Whether that permission is for this version and this sum, and its card is still the one they meant.
+CREATE FUNCTION public.gig_request_permitted(p_permission jsonb, p_poster_id uuid, p_card_id uuid, p_price numeric, p_version integer)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT coalesce(p_permission - 'at' = public.gig_request_permission(p_poster_id, p_card_id, p_price, p_version, NULL) - 'at', false)
 $$;
 
 -- As before, and a visit whose money is being held at this moment counts as taken: two yeses can't be for the same hours.
@@ -113,7 +128,8 @@ BEGIN
   source.location_precision, source.reveal_policy, source.visibility_scope, source.radius_miles,
   source.geocode_provider, source.geocode_mode, source.geocode_accuracy, source.geocode_place_id, source.geocode_source_flow, source.geocode_created_at,
   at_time, at_time, 'pending', least(at_time + interval '24 hours', begins), 1, source.id,
-  jsonb_strip_nulls(jsonb_build_object('note', nullif(btrim(left(p_terms->>'note', 500)), ''), 'fee', nullif(p_terms->'fee', 'null'::jsonb))),
+  jsonb_strip_nulls(jsonb_build_object('note', nullif(btrim(left(p_terms->>'note', 500)), ''), 'fee', nullif(p_terms->'fee', 'null'::jsonb),
+   'permission', CASE WHEN cost > 0 THEN public.gig_request_permission(p_poster_id, (p_terms->>'card_id')::uuid, cost, 1, at_time) END)),
   CASE WHEN cost > 0 THEN (p_terms->>'card_id')::uuid END
  ) RETURNING * INTO r;
  RETURN jsonb_build_object('request', to_jsonb(r), 'first', true);
@@ -179,12 +195,16 @@ BEGIN
   -- Nobody is booked before the money is held. The card is looked at once more: days may have passed.
   wrong := public.gig_request_card_error(people.poster, card, begins + make_interval(mins => minutes));
   IF wrong IS NOT NULL AND NOT helper THEN RETURN jsonb_build_object('error', wrong, 'request', to_jsonb(r)); END IF;
+  -- The helper says yes to what the poster allowed, or nothing is asked of the bank: a card that is another one now is the poster's to choose.
+  IF wrong IS NULL AND helper AND NOT public.gig_request_permitted(r.direct_invite_details->'permission', people.poster, card, cost, p_version) THEN wrong := 'CARD_CHANGED'; END IF;
   UPDATE public."Gig" SET scheduled_start = begins, estimated_duration = minutes / 60.0, price = cost, hold_payment_method_id = card, updated_at = at_time,
    status = CASE WHEN wrong IS NULL THEN 'open' ELSE 'draft' END, direct_invite_status = CASE WHEN wrong IS NULL THEN 'holding' ELSE 'unpaid' END,
    direct_invite_expires_at = least(at_time + interval '24 hours', begins), direct_invite_version = direct_invite_version + 1,
    direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step)
     || CASE WHEN helper OR unpaid THEN '{}'::jsonb ELSE jsonb_build_object('asked', jsonb_build_object('start', r.scheduled_start, 'minutes', round(r.estimated_duration * 60)::integer, 'price', r.price)) END
-    || CASE WHEN wrong IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('unpaid', wrong) END
+    || CASE WHEN wrong IS NOT NULL THEN jsonb_build_object('unpaid', wrong)
+     WHEN helper THEN jsonb_build_object('permission', jsonb_set(r.direct_invite_details->'permission', '{version}', to_jsonb(r.direct_invite_version + 1)))
+     ELSE jsonb_build_object('permission', public.gig_request_permission(people.poster, card, cost, r.direct_invite_version + 1, at_time)) END
    WHERE id = r.id RETURNING * INTO r;
   -- The offer that today's hold is asked for (begin_paid_gig_acceptance), with the rate that its helper was shown.
   IF wrong IS NULL THEN
@@ -211,7 +231,9 @@ BEGIN
   -- What the poster asked still waits for them, for as long as it did. Their one change is used.
   UPDATE public."Gig" SET direct_invite_status = 'pending', direct_invite_expires_at = (change->>'asked_until')::timestamptz,
    direct_invite_counter = change || '{"taken_back": true}'::jsonb, direct_invite_version = direct_invite_version + 1, updated_at = at_time,
-   direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step) WHERE id = r.id RETURNING * INTO r;
+   -- Nothing of what the poster asked and allowed has changed.
+   direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step) || CASE WHEN direct_invite_details ? 'permission'
+    THEN jsonb_build_object('permission', jsonb_set(direct_invite_details->'permission', '{version}', to_jsonb(direct_invite_version + 1))) ELSE '{}'::jsonb END WHERE id = r.id RETURNING * INTO r;
  ELSE
   state := CASE WHEN p_answer = 'no' THEN 'declined' ELSE 'withdrawn' END;
   UPDATE public."Gig" SET direct_invite_status = state, direct_invite_expires_at = at_time, direct_invite_version = direct_invite_version + 1, updated_at = at_time,
@@ -307,6 +329,6 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
-REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_not_held(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
 COMMIT;
