@@ -72,6 +72,7 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStatusPill
+import app.pantopus.android.ui.screens.scheduling.bookings.line.WalkInLineLink
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -107,6 +108,7 @@ fun BookingsInboxScreen(
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val decline by viewModel.decline.collectAsStateWithLifecycle()
     val mayShare by viewModel.mayShare.collectAsStateWithLifecycle()
+    val lineBusiness by viewModel.lineBusiness.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var toastText by remember { mutableStateOf<String?>(null) }
@@ -162,6 +164,7 @@ fun BookingsInboxScreen(
                 onSelect = viewModel::selectSegment,
             )
             HorizontalDivider(thickness = 1.dp, color = PantopusColors.appBorder)
+            lineBusiness?.let { WalkInLineLink(it, onOpen = onNavigate) }
             // While typing in the search box, the first tap on the bookings only puts the keyboard away.
             Box(modifier = Modifier.weight(1f).fillMaxWidth().firstTapClosesKeyboard()) {
                 when (val s = state) {

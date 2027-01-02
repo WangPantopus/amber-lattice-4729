@@ -86,6 +86,7 @@ fun SendMoneySheet(
     val tab by viewModel.tab.collectAsStateWithLifecycle()
     val madeLink by viewModel.madeLink.collectAsStateWithLifecycle()
     val bookingId by viewModel.bookingId.collectAsStateWithLifecycle()
+    val atShop by viewModel.atShop.collectAsStateWithLifecycle()
 
     Column(
         modifier =
@@ -137,6 +138,7 @@ fun SendMoneySheet(
                     shown == SendTab.PayLink && made != null ->
                         MadeLinkPanel(
                             link = made,
+                            atShop = atShop,
                             onCopied = onCopied,
                             onAnother = viewModel::startAnotherLink.takeIf { bookingId == null },
                             onDone = onDismiss,
@@ -241,6 +243,7 @@ private fun BillForm(
     val recipientEmail by viewModel.recipientEmail.collectAsStateWithLifecycle()
     val isSending by viewModel.isSending.collectAsStateWithLifecycle()
     val sendError by viewModel.sendError.collectAsStateWithLifecycle()
+    val atShop by viewModel.atShop.collectAsStateWithLifecycle()
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
         if (tab == SendTab.Named) {
@@ -265,7 +268,12 @@ private fun BillForm(
                 )
             }
             Text(
-                text = "A single-use link anyone can pay by card. Share it, or email it once.",
+                text =
+                    if (atShop) {
+                        "They scan the code at your shop and pay once, by card."
+                    } else {
+                        "A single-use link anyone can pay by card. Share it, or email it once."
+                    },
                 color = PantopusColors.appTextSecondary,
                 fontSize = 13.sp,
             )
@@ -276,14 +284,16 @@ private fun BillForm(
                 placeholder = "e.g. Maya, front porch",
                 fieldTestTag = "sendMoney.customerLabel",
             )
-            PantopusTextField(
-                label = "Email it (optional)",
-                value = recipientEmail,
-                onValueChange = viewModel::setRecipientEmail,
-                placeholder = "name@example.com",
-                keyboardType = KeyboardType.Email,
-                fieldTestTag = "sendMoney.email",
-            )
+            if (!atShop) {
+                PantopusTextField(
+                    label = "Email it (optional)",
+                    value = recipientEmail,
+                    onValueChange = viewModel::setRecipientEmail,
+                    placeholder = "name@example.com",
+                    keyboardType = KeyboardType.Email,
+                    fieldTestTag = "sendMoney.email",
+                )
+            }
         }
 
         LineItemsEditor(
@@ -336,7 +346,12 @@ private fun BillForm(
         }
 
         PrimaryButton(
-            title = if (tab == SendTab.Named) "Send invoice" else "Make pay-link",
+            title =
+                when {
+                    tab == SendTab.Named -> "Send invoice"
+                    atShop -> "Show the code"
+                    else -> "Make pay-link"
+                },
             onClick = { viewModel.send(onSent = onDismiss) },
             isLoading = isSending,
             modifier = Modifier.fillMaxWidth().testTag("createInvoice.submit"),
@@ -498,6 +513,7 @@ internal fun DueDateRow(
 @Composable
 private fun MadeLinkPanel(
     link: MadePayLink,
+    atShop: Boolean,
     onCopied: () -> Unit,
     onAnother: (() -> Unit)?,
     onDone: () -> Unit,
@@ -506,30 +522,32 @@ private fun MadeLinkPanel(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3), modifier = Modifier.testTag("sendMoney.madeLink")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
             PantopusIconImage(icon = PantopusIcon.CheckCircle, contentDescription = null, size = 20.dp, tint = PantopusColors.success)
-            Text("Pay-link ready · ${link.totalText}", color = PantopusColors.appText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("${if (atShop) "Scan to pay" else "Pay-link ready"} · ${link.totalText}", color = PantopusColors.appText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        Text(
-            link.url,
-            color = PantopusColors.appTextSecondary,
-            fontSize = 13.sp,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(PantopusColors.appSurfaceSunken)
-                    .padding(Spacing.s3)
-                    .testTag("sendMoney.madeLink.url"),
-        )
-        LinkActions(url = link.url, onCopied = onCopied, onShowQr = { showQr = !showQr }, testTagPrefix = "sendMoney.madeLink")
-        link.emailLine?.let {
+        if (!atShop) {
             Text(
-                it,
-                color = if (link.emailSent) PantopusColors.success else PantopusColors.warning,
+                link.url,
+                color = PantopusColors.appTextSecondary,
                 fontSize = 13.sp,
-                modifier = Modifier.testTag("sendMoney.madeLink.email"),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(PantopusColors.appSurfaceSunken)
+                        .padding(Spacing.s3)
+                        .testTag("sendMoney.madeLink.url"),
             )
+            LinkActions(url = link.url, onCopied = onCopied, onShowQr = { showQr = !showQr }, testTagPrefix = "sendMoney.madeLink")
+            link.emailLine?.let {
+                Text(
+                    it,
+                    color = if (link.emailSent) PantopusColors.success else PantopusColors.warning,
+                    fontSize = 13.sp,
+                    modifier = Modifier.testTag("sendMoney.madeLink.email"),
+                )
+            }
         }
-        if (showQr) {
+        if (showQr || atShop) {
             QrPlate(url = link.url, modifier = Modifier.align(Alignment.CenterHorizontally))
         }
         PrimaryButton(title = "Done", onClick = onDone, modifier = Modifier.fillMaxWidth().testTag("sendMoney.madeLink.done"))

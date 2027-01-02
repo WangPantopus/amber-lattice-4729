@@ -651,6 +651,7 @@ import app.pantopus.android.ui.screens.scheduling.bookingpage.OneOffLinkGenerato
 import app.pantopus.android.ui.screens.scheduling.bookingpage.PublicPagePreviewScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.BookingDetailScreen
 import app.pantopus.android.ui.screens.scheduling.bookings.BookingsInboxScreen
+import app.pantopus.android.ui.screens.scheduling.bookings.line.walkInLineRoute
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.BookingSearchFilterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.GroupRosterScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.ManualBookingScreen
@@ -6772,6 +6773,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
+                // Launch cut #5 (Public scheduling): hidden for the first launch.
+                if (LaunchFeatures.publicScheduling) walkInLineRoute(navController, schedulingOwnerNavArgs())
                 composable(
                     route = SchedulingRoutes.BOOKING_DETAIL,
                     arguments =
