@@ -39,6 +39,13 @@ import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
+import app.pantopus.android.data.api.models.orders.ReturnAnswerRequest
+import app.pantopus.android.data.api.models.orders.ReturnCameBackRequest
+import app.pantopus.android.data.api.models.orders.ReturnPhotoDto
+import app.pantopus.android.data.api.models.orders.ReturnSentRequest
+import app.pantopus.android.data.api.models.orders.ReturnStartRequest
+import app.pantopus.android.data.api.models.orders.ReturnableItemsRequest
+import app.pantopus.android.data.api.models.orders.ReturnableItemsResponse
 import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.models.orders.ShippedItemsResponse
 import app.pantopus.android.data.api.models.orders.ShippingSettingsOwnerDto
@@ -62,6 +69,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -184,6 +192,58 @@ open class StorefrontOrdersRepository
                     OrderAnswer(order.getOrNull(), error)
                 }
             }
+
+        // ---- returns ----
+
+        open suspend fun startReturn(
+            orderId: String,
+            request: ReturnStartRequest,
+        ): OrderAnswer<BuyerOrderDto> = buyers({ listOf(it) }) { api.startReturn(orderId, request).order }.answer(buyerAdapter)
+
+        open suspend fun returnSent(
+            orderId: String,
+            request: ReturnSentRequest,
+        ): OrderAnswer<BuyerOrderDto> = buyers({ listOf(it) }) { api.returnSent(orderId, request).order }.answer(buyerAdapter)
+
+        open suspend fun keepReturn(orderId: String): OrderAnswer<BuyerOrderDto> =
+            buyers({ listOf(it) }) { api.keepReturn(orderId).order }.answer(buyerAdapter)
+
+        open suspend fun returnPhoto(orderId: String): NetworkResult<ReturnPhotoDto> = safeApiCall { api.returnPhoto(orderId) }
+
+        open suspend fun answerReturn(
+            businessId: String,
+            orderId: String,
+            request: ReturnAnswerRequest,
+        ): OrderAnswer<BusinessOrderDto> = safeApiCall { api.answerReturn(businessId, orderId, request).order }.answer(businessAdapter)
+
+        open suspend fun returnCameBack(
+            businessId: String,
+            orderId: String,
+            request: ReturnCameBackRequest,
+        ): OrderAnswer<BusinessOrderDto> = safeApiCall { api.returnCameBack(businessId, orderId, request).order }.answer(businessAdapter)
+
+        /** The photo of what came back, before the refund. */
+        open suspend fun sendReturnPhoto(
+            businessId: String,
+            orderId: String,
+            returnId: String,
+            jpeg: ByteArray,
+        ): OrderAnswer<BusinessOrderDto> =
+            safeApiCall {
+                val photo = MultipartBody.Part.createFormData("photo", "photo.jpg", jpeg.toRequestBody("image/jpeg".toMediaType()))
+                api.sendReturnPhoto(businessId, orderId, MultipartBody.Part.createFormData("id", returnId), photo).order
+            }.answer(businessAdapter)
+
+        open suspend fun shopReturnPhoto(
+            businessId: String,
+            orderId: String,
+        ): NetworkResult<ReturnPhotoDto> = safeApiCall { api.shopReturnPhoto(businessId, orderId) }
+
+        open suspend fun chooseReturnable(
+            businessId: String,
+            add: List<String>,
+            remove: List<String>,
+        ): NetworkResult<ReturnableItemsResponse> = safeApiCall { api.chooseReturnable(businessId, ReturnableItemsRequest(add, remove)) }
 
         /** "Remind me to order this again" (docs/product/order-again-reminder/api.md): each answer is the whole state. */
         open suspend fun reorderReminder(orderId: String): NetworkResult<OrderReminderAnswerDto> =

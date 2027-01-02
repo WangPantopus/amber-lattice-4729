@@ -35,16 +35,26 @@ import app.pantopus.android.data.api.models.orders.OrderStatusRequest
 import app.pantopus.android.data.api.models.orders.PickupDayCountDto
 import app.pantopus.android.data.api.models.orders.PickupSlotsResponse
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
+import app.pantopus.android.data.api.models.orders.ReturnAnswerRequest
+import app.pantopus.android.data.api.models.orders.ReturnCameBackRequest
+import app.pantopus.android.data.api.models.orders.ReturnPhotoDto
+import app.pantopus.android.data.api.models.orders.ReturnSentRequest
+import app.pantopus.android.data.api.models.orders.ReturnStartRequest
+import app.pantopus.android.data.api.models.orders.ReturnableItemsRequest
+import app.pantopus.android.data.api.models.orders.ReturnableItemsResponse
 import app.pantopus.android.data.api.models.orders.SavedCouponsResponse
 import app.pantopus.android.data.api.models.orders.ShippedItemsResponse
 import app.pantopus.android.data.api.models.orders.ShippingSettingsResponse
+import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -375,4 +385,68 @@ interface StorefrontOrdersApi {
         @Path("businessId") businessId: String,
         @Body body: BroughtItemsRequest,
     ): ShippedItemsResponse
+
+    // ---- returns (`backend/routes/businessOrders.js`) ----
+
+    /** What the customer wants to send back; every change here answers the whole order, and a refusal carries it too. */
+    @POST("api/orders/{orderId}/return")
+    suspend fun startReturn(
+        @Path("orderId") orderId: String,
+        @Body body: ReturnStartRequest,
+    ): BuyerOrderResponse
+
+    @POST("api/orders/{orderId}/return/sent")
+    suspend fun returnSent(
+        @Path("orderId") orderId: String,
+        @Body body: ReturnSentRequest,
+    ): BuyerOrderResponse
+
+    /** "I'm keeping it". */
+    @DELETE("api/orders/{orderId}/return")
+    suspend fun keepReturn(
+        @Path("orderId") orderId: String,
+    ): BuyerOrderResponse
+
+    @GET("api/orders/{orderId}/return/photo")
+    suspend fun returnPhoto(
+        @Path("orderId") orderId: String,
+    ): ReturnPhotoDto
+
+    /** `finance.manage`, as the three below. */
+    @POST("api/businesses/{businessId}/orders/{orderId}/return/answer")
+    suspend fun answerReturn(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: ReturnAnswerRequest,
+    ): BusinessOrderResponse
+
+    @POST("api/businesses/{businessId}/orders/{orderId}/return/came-back")
+    suspend fun returnCameBack(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Body body: ReturnCameBackRequest,
+    ): BusinessOrderResponse
+
+    /** Fields `photo` and `id`, before [returnCameBack]. */
+    @Multipart
+    @POST("api/businesses/{businessId}/orders/{orderId}/return/photo")
+    suspend fun sendReturnPhoto(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+        @Part id: MultipartBody.Part,
+        @Part photo: MultipartBody.Part,
+    ): BusinessOrderResponse
+
+    @GET("api/businesses/{businessId}/orders/{orderId}/return/photo")
+    suspend fun shopReturnPhoto(
+        @Path("businessId") businessId: String,
+        @Path("orderId") orderId: String,
+    ): ReturnPhotoDto
+
+    /** Which items can be sent back; answers the settings as they are then. */
+    @POST("api/businesses/{businessId}/catalog/items/returnable")
+    suspend fun chooseReturnable(
+        @Path("businessId") businessId: String,
+        @Body body: ReturnableItemsRequest,
+    ): ReturnableItemsResponse
 }

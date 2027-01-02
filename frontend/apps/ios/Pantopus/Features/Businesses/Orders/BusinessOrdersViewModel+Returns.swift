@@ -97,22 +97,28 @@ extension BusinessOrdersViewModel {
     func returnCameBack(_ order: BusinessOrderDTO, body: ReturnCameBackBody) async -> String? {
         guard begins(order.id) else { return "This order is being changed. Try again in a moment." }
         defer { ends(order.id) }
+        let stands: ShopOrderReturnDTO?
         do {
             let answer: BusinessOrderResponse = try await StorefrontAPI.send(
                 StorefrontEndpoints.returnCameBack(businessId: businessId, orderId: order.id, body: body), api: api
             )
             put(answer.order)
+            stands = answer.order.orderReturn
         } catch {
             let failure = error as? StorefrontFailure
             let now = await read(order.id)
             if let now { put(now) }
+            stands = now?.orderReturn
             let went = ["refunding", "refunded"].contains(now?.orderReturn?.state)
             if failure?.isPlainNo == true || !went {
                 if let message = failure?.refusal?.message { return message }
                 return now == nil ? OrderHelpWords.unsure : OrderHelpWords.didNotSend
             }
         }
-        toast = ToastMessage(text: "Refund sent. The customer's bank can take a few days.", kind: .success)
+        // It can wait for the shop's balance: then nothing went out yet, and the server says why.
+        toast = stands?.state == "refunded"
+            ? ToastMessage(text: "Refund sent. Their bank can take a few days.", kind: .success)
+            : ToastMessage(text: stands?.line ?? "Saved. The refund goes out as soon as it can.", kind: .neutral)
         return nil
     }
 }

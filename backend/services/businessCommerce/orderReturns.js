@@ -281,7 +281,7 @@ function shopView(order, { request, items, left, first, zone, stock, finance, no
   const row = ({ name, quantity, goods }) => ({ name, quantity, goods_cents: goods, goods_text: money(goods) });
   const goods = worth.rows.reduce((sum, one) => sum + one.goods, 0);
   const byMail = outcome.way === 'mail';
-  const out = { id: askIdOf(request), state, title: null, line: null, items: worth.rows.map(row), words: outcome.words, facts: [], tax_cents: worth.cents - goods, tax_text: money(worth.cents - goods),
+  const out = { id: askIdOf(request), state, title: null, line: null, items: worth.rows.map(row), words: outcome.words, facts: [], tax_cents: worth.cents - goods, tax_text: worth.cents > goods ? money(worth.cents - goods) : null,
     refund_cents: outcome.cents, refund_text: money(outcome.cents), sent: sentView(outcome.sent), has_photo: Boolean(outcome.photo), conditions: [], can_restock: false, restock_text: null, actions: [] };
   const back = () => {
     const most = payable(order, left, outcome.cents);

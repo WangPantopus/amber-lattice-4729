@@ -821,7 +821,8 @@ export interface QueueReturn {
   facts: string[];
   items: { name: string; quantity: number; goods_cents: number; goods_text: string }[];
   tax_cents: number;
-  tax_text: string;
+  /** Null where there is none. */
+  tax_text: string | null;
   refund_cents: number;
   refund_text: string;
   /** The shop's own reason, as the customer reads it. */

@@ -110,7 +110,7 @@ function CameBackSheet({ businessId, order, back, name, onAnswered, onStale, onC
         </fieldset>
         <dl className="space-y-1.5 border-t border-app-border-subtle pt-4">
           {back.items.map((item, index) => <Amount key={index} label={item.quantity > 1 ? `${item.quantity} × ${item.name}` : item.name} value={item.goods_text} />)}
-          {back.tax_cents > 0 ? <Amount label="Its tax" value={back.tax_text} /> : null}
+          {back.tax_text ? <Amount label="Its tax" value={back.tax_text} /> : null}
           <Amount strong label={`${name} gets`} value={cents !== null && !tooMuch ? formatCents(cents) : '–'} />
           {back.refund_note ? <p className="text-sm text-app-text-secondary">{back.refund_note}</p> : null}
         </dl>
