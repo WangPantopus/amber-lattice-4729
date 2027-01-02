@@ -6,6 +6,8 @@ struct GigStopView: View {
     var hasPostersPrice = false
     /// Pantopus made this booking by itself: its own words, and no reason has to be given for what costs nothing.
     var booking: AutomaticBooking?
+    /// Two people agreed on it in private: nobody else is asked when one of them leaves.
+    var isPrivateVisit = false
     /// As it stood when the sheet opened: once it is canceled the page behind has none any more.
     @State private var opened: AutomaticBooking?
     @State private var confirming = false
@@ -59,6 +61,11 @@ struct GigStopView: View {
 
     /// Before it is sent, what leaving such a booking does. What came of it is said as for every task.
     private var consequence: String {
+        if isPrivateVisit, model.mayChoose, model.preview?.eligible == true, model.displayedAction.resultingStatus == "open" {
+            let told = model.displayedAction == .workerRelease ? "They\u{2019}re" : "Your helper is"
+            let hold = model.preview?.financialAction == .release ? " " + model.consequence : ""
+            return told + " told, and this visit ends. Nobody else is asked." + hold
+        }
         guard leavesBooking, model.mayChoose else { return model.consequence }
         return model.displayedAction == .workerRelease
             ? "They\u{2019}re told, and the task opens for others again. The hold on their card is let go."

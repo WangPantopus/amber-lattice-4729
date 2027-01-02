@@ -139,7 +139,9 @@ object GigStopValidation {
             } else {
                 mapOf("none" to "none", "release" to "released", "refund" to "refunded")[saved.financialAction]
             }
-        val status = if (saved.action in setOf("reopen_bidding", "worker_release")) "open" else "cancelled"
+        // A visit that two people agreed on in private has nobody else to go to: without its helper it is cancelled, never open.
+        val reopens = saved.action in setOf("reopen_bidding", "worker_release") && value.receipt?.gigStatus != "cancelled"
+        val status = if (reopens) "open" else "cancelled"
         val receipt =
             GigStopReceipt(
                 requestId, gigId, saved.terms.paymentId, saved.terms.ownerId, saved.terms.workerId,

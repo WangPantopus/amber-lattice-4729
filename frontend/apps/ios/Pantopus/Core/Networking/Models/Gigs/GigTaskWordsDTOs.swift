@@ -27,6 +27,8 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
     public let newTime: GigNewTimeDTO?
     /// The picked helper alone, on a paid task: they can't be paid out yet.
     public let payoutSetup: PayoutSetupDTO?
+    /// Two people agreed on it in private: it never opens for offers. Missing on every other task.
+    public let privateVisit: Bool?
 
     enum CodingKeys: String, CodingKey {
         case confirmNote = "confirm_note"
@@ -35,6 +37,7 @@ public struct GigTaskWords: Decodable, Sendable, Hashable {
         case answersNote = "answers_note"
         case newTime = "new_time"
         case payoutSetup = "payout_setup"
+        case privateVisit = "private_visit"
         case photoRequired = "delivery_proof_required"
     }
 }
