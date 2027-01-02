@@ -175,8 +175,9 @@ function questionOf(mine, begins, open, now) {
   const before = begins === null ? [] : all.filter((p) => paidAt(p) < begins);
   const early = new Set(before.map((p) => p.id));
   const wanted = (p) => {
-    if (early.has(p.id)) return false;
+    // First of all: also one from before that day, which the bank named for a dispute.
     if (begins === null || stillOpen.has(String(p.id))) return true;
+    if (early.has(p.id)) return false;
     // A card that was asked and never paid: as long as it isn't over with us, or not long ago.
     if (!p.captured_at && !TAKEN.includes(p.payment_status)) return !ENDED.includes(p.payment_status) || now - paidAt(p) <= ASKED_MS;
     const id = String(p.id);
@@ -193,7 +194,7 @@ function questionOf(mine, begins, open, now) {
   // One that the bank has and we don't is only found by looking, so that is done from its day on while it is open.
   const nobodys = dates(open.filter((one) => one.what === 'bank_charge_unknown').map((one) => one.since));
   const since = begins === null ? (Number.isFinite(first) ? first : null) : Math.max(begins, Math.min(now - ASKED_MS, ...nobodys));
-  return { asked, ids, before, sends, others: new Map(all.filter((p) => !ids.has(String(p.id)) && p.stripe_payment_intent_id).map((p) => [p.stripe_payment_intent_id, !early.has(p.id)])), since, sent_since: begins === null ? since : begins };
+  return { asked, ids, before: before.filter((p) => !ids.has(String(p.id))), sends, others: new Map(all.filter((p) => !ids.has(String(p.id)) && p.stripe_payment_intent_id).map((p) => [p.stripe_payment_intent_id, !early.has(p.id)])), since, sent_since: begins === null ? since : begins };
 }
 
 /** Pure: everything compared. `bank`: what the reader answered, or null. `from`: see `taxFrom`. */
