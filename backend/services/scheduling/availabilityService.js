@@ -696,7 +696,46 @@ function taskTime(task, bid) {
   return { start, end: start + hours * 60 * MIN_MS };
 }
 
+// A mutually agreed visit takes the helper's time even before it becomes a
+// Task. Once materialized, the Task alone decides when (or whether) it blocks.
+// Keeping only the visit number here also keeps private terms out of the grid.
+async function plannedTaskIntervals(memberIds, fromMs, toMs) {
+  const series = await calendarRows(() => supabaseAdmin.from('GigSeries')
+    .select('id, helper_id, first_date, local_start, timezone, duration_minutes, cadence, max_occurrences, ' +
+      'end_date, skipped_dates, visits:Gig!Gig_series_id_fkey(series_occurrence_index)', { count: 'exact' })
+    .in('helper_id', memberIds).eq('state', 'active')
+    .lte('first_date', new Date(toMs + DAY_MS).toISOString().slice(0, 10)));
+  const intervals = [];
+  for (const row of series) {
+    const memberId = row.helper_id;
+    const zone = row.timezone;
+    const first = DateTime.fromISO(row.first_date, { zone: 'utc' });
+    if (!first.isValid || !IANAZone.isValidZone(zone) || !Array.isArray(row.visits)
+      || !Array.isArray(row.skipped_dates) || !Number.isSafeInteger(row.duration_minutes)
+      || row.duration_minutes < 1 || row.duration_minutes > 240 * 60) throw scheduleUnavailable();
+    const created = new Set(row.visits.map(visit => visit.series_occurrence_index));
+    const duration = row.duration_minutes * MIN_MS;
+    for (let i = 0; i < row.max_occurrences; i++) {
+      const date = first.plus(row.cadence === 'monthly'
+        ? { months: i } : { weeks: i * (row.cadence === 'biweekly' ? 2 : 1) }).toISODate();
+      if (row.end_date && date > row.end_date) break;
+      if (created.has(i + 1) || row.skipped_dates.includes(date)) continue;
+      const local = DateTime.fromISO(date + 'T' + row.local_start, { zone });
+      if (!local.isValid) throw scheduleUnavailable();
+      const start = local.toMillis();
+      if (start - DAY_MS >= toMs || start + duration + DAY_MS <= fromMs) continue;
+      // An unresolved clock change cannot certify an opening.
+      if (local.toFormat('yyyy-MM-dd HH:mm:ss') !== date + ' ' + row.local_start
+        || local.getPossibleOffsets().length !== 1) throw scheduleUnavailable();
+      if (start < toMs && start + duration > fromMs) intervals.push({ memberId, start, end: start + duration });
+    }
+  }
+  return intervals;
+}
+
 async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
+  // Read plans before Tasks so concurrent generation cannot lose both.
+  const intervals = await plannedTaskIntervals(memberIds, fromMs, toMs);
   // Read unresolved payments first. If one becomes an assignment between
   // reads we can see it twice, but cannot lose it between those two states.
   // Expiry alone does not settle a payment, including while canceling.
@@ -711,7 +750,6 @@ async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
     .select(`id, accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('accepted_by', memberIds).in('status', ['assigned', 'in_progress'])
     .in('bids.user_id', memberIds).in('bids.status', ['accepted', 'assigned']));
-  const intervals = [];
   const remember = (memberId, task, bid) => {
     const time = taskTime(task, bid);
     if (!time && requireComplete) throw scheduleUnavailable();
