@@ -3,8 +3,8 @@
 // E13 — Waitlist Join (invitee). The bottom sheet a visitor opens from "Get
 // notified when times open" on a public booking page. Self-contained +
 // reusable: the public event-type page mounts it with a real `onJoin`
-// (POST /api/public/book/:slug/:eventTypeSlug/waitlist, email required, name
-// optional); the host waitlist page mounts it in `preview` mode so the host
+// (email for general requests, account-only for a chosen provider).
+// The host waitlist page mounts it in `preview` mode so the host
 // can see exactly what visitors get. The public join returns a receipt.
 // A host can send an invitation later and the customer can leave elsewhere.
 
@@ -91,6 +91,7 @@ export default function WaitlistJoinSheet({
   hostName,
   eventTypeName,
   service,
+  provider,
   day = "",
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pillar = "personal",
@@ -105,6 +106,7 @@ export default function WaitlistJoinSheet({
   hostName?: string;
   eventTypeName?: string;
   service?: WaitlistService;
+  provider?: { name: string; minutes: number; finishBy: string | null; signedIn: boolean; ready: boolean };
   day?: string;
   timezone?: string;
   pillar?: Pillar;
@@ -129,7 +131,7 @@ export default function WaitlistJoinSheet({
   const name = draftName ?? defaultName ?? "";
   const [date, setDate] = useState(day);
   const [from, setFrom] = useState("");
-  const [by, setBy] = useState("");
+  const [by, setBy] = useState(provider?.finishBy ?? "");
   const [anyTime, setAnyTime] = useState(false);
   const [consent, setConsent] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -147,19 +149,21 @@ export default function WaitlistJoinSheet({
   if (!open) return null;
 
   const host = hostName || "the host";
+  // Pay-at-visit services show their price in price_text and charge zero today.
   const price = service?.price_text || (service && service.price_cents > 0 && service.currency
     ? formatCents(service.price_cents, service.currency) : null);
-  const disabled = preview || submitting || uncertain;
-  const canSubmit = !disabled && consent && (anyTime || (date && by)) && EMAIL_SHAPE.test(email.trim()) && !!onJoin;
+  const disabled = preview || submitting || uncertain || (!!provider && !provider.ready);
+  const canSubmit = !disabled && consent && (anyTime || (date && by)) && (!!provider || EMAIL_SHAPE.test(email.trim())) && !!onJoin;
 
   const submit = async () => {
     if (!onJoin || !canSubmit || !service || inFlight.current) return;
-    const range = anyTime ? null : requestWindow(date, from, by, timezone, service);
+    const range = anyTime ? null : requestWindow(date, from, by, timezone,
+      provider ? { ...service, durations: [provider.minutes] } : service);
     if (!anyTime && !range) {
       setError("Choose a future window long enough for the visit. Avoid times the clock skips or repeats.");
       return;
     }
-    const input = { email: email.trim(), name: name.trim(), ...range };
+    const input = { email: provider ? "" : email.trim(), name: provider ? "" : name.trim(), ...range };
     const draft = JSON.stringify(input);
     if (attempt.current?.draft !== draft) {
       if (!globalThis.crypto?.randomUUID) {
@@ -184,14 +188,19 @@ export default function WaitlistJoinSheet({
             tzChipLabel(timezone, range.desired_to),
           ].filter(Boolean).join(" · ")
         : "Any date and time";
-      setReceipt({ service: `${eventTypeName || "Service"} · ${host}`, windowLabel });
+      setReceipt({ service: `${eventTypeName || "Service"} · ${host}${provider ? ` · Only ${provider.name} · ${provider.minutes} min · ${price}` : ""}`, windowLabel });
     } catch (err) {
       const { statusCode, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
       if (statusCode === 422 && data?.error === "PER_BOOKER_CAP_REACHED") {
         setHasAll(true);
         return;
       }
-      const message = retryMessage(statusCode, data?.error);
+      const message = provider && data?.error === "HOST_NOT_OFFERED"
+        ? "This person is no longer available for this service. Go back and check other times."
+        : provider && (data?.error === "WAITLIST_ACCOUNT_CHANGED" || statusCode === 401)
+          ? "Check your sign-in and reopen the booking page."
+          : provider && statusCode === 400 ? "Check the service and time window."
+            : retryMessage(statusCode, data?.error);
       // Older servers ignore the request ID. Never resend after an uncertain reply.
       setUncertain(!message);
       if (statusCode === 409 && data?.error === "WAITLIST_SERVICE_CHANGED") {
@@ -237,6 +246,7 @@ export default function WaitlistJoinSheet({
               <span className="block">{receipt.service}</span>
               <span className="mb-1 block">{receipt.windowLabel}</span>
               You asked for a notice if a time opens. This request didn’t book or hold a time.
+              {provider && <span className="mt-2 block">Keep other plans open. You can leave the list in My bookings.</span>}
             </p>
           </div>
         </div>
@@ -300,8 +310,24 @@ export default function WaitlistJoinSheet({
         </h3>
         <p className="mt-1.5 text-sm leading-relaxed text-app-text-secondary">
           {host} · {price ? `Listed price ${price}` : "Price not listed"}
-          <span className="block">Check the latest price before booking.</span>
+          {provider ? (
+            <span className="block font-semibold text-app-text">Only {provider.name} · {provider.minutes} min</span>
+          ) : <span className="block">Check the latest price before booking.</span>}
         </p>
+
+        {provider && (
+          <>
+            <button type="button" onClick={onClose} disabled={submitting} className={`min-h-11 text-sm font-semibold ${tk.text}`}>
+              Back to provider choices
+            </button>
+            {!provider.ready && (
+              <p role="status" className="mb-2 text-sm text-app-text-secondary">
+                {provider.signedIn ? "We need to confirm your account. If this takes too long, reopen the booking page."
+                  : "Sign in, then reopen this page to join this person’s waitlist."}
+              </p>
+            )}
+          </>
+        )}
 
         {preview && (
           <p className="mt-3 rounded-lg bg-app-surface-sunken px-3 py-2 text-xs font-medium text-app-text-muted">
@@ -332,51 +358,56 @@ export default function WaitlistJoinSheet({
               </div>
             </>
           )}
-          <label className="flex min-h-11 items-center gap-3 text-sm text-app-text">
-            <input type="checkbox" checked={anyTime} onChange={(e) => setAnyTime(e.target.checked)} className="h-5 w-5" />
-            Any date and time
-          </label>
-          <Field label="Email">
-            <TextInput
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-              inputMode="email"
-              required
-              className="min-h-11"
-              disabled={disabled}
-            />
-          </Field>
-          {accountOnly && (
-            <p className="text-xs text-app-text-secondary">
-              {pillar === "business"
-                ? "Use your account email so you can manage this request in My bookings."
-                : "Use the email on your account."}
-            </p>
+          {!provider && (
+            <>
+              <label className="flex min-h-11 items-center gap-3 text-sm text-app-text">
+                <input type="checkbox" checked={anyTime} onChange={(e) => setAnyTime(e.target.checked)} className="h-5 w-5" />
+                Any date and time
+              </label>
+              <Field label="Email">
+                <TextInput
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  required
+                  className="min-h-11"
+                  disabled={disabled}
+                />
+              </Field>
+              {accountOnly && (
+                <p className="text-xs text-app-text-secondary">
+                  {pillar === "business"
+                    ? "Use your account email so you can manage this request in My bookings."
+                    : "Use the email on your account."}
+                </p>
+              )}
+              <Field label="Your name">
+                <TextInput
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Optional"
+                  autoComplete="name"
+                  className="min-h-11"
+                  disabled={disabled}
+                />
+              </Field>
+            </>
           )}
-          <Field label="Your name">
-            <TextInput
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Optional"
-              autoComplete="name"
-              className="min-h-11"
-              disabled={disabled}
-            />
-          </Field>
         </fieldset>
 
         <div className="mt-4 rounded-xl border border-app-border bg-app-surface p-3 text-sm">
           <p className="font-semibold text-app-text">If a time opens</p>
           <p className="mt-1 text-app-text-secondary">
-            Any available provider. Others may hear too. Joining is free. Nothing is booked or held.
+            {provider ? `Only ${provider.name}, at the full price of ${price}.` : "Any available provider."} Others may hear too. Joining is free. Nothing is booked or held.
+            {provider && " Your request ends at the finish time you choose. Leave any time in My bookings."}
           </p>
           <label className="mt-1 flex min-h-11 items-center gap-3 font-semibold text-app-text">
             <input type="checkbox" className="h-5 w-5 shrink-0" checked={consent} disabled={disabled}
               onChange={(e) => setConsent(e.target.checked)} />
-            Notify me in Pantopus or by email if a time fits.
+            {provider ? "Notify me in Pantopus if a time fits." : "Notify me in Pantopus or by email if a time fits."}
           </label>
         </div>
 

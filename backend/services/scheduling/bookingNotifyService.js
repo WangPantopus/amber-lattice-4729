@@ -750,11 +750,13 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
 /** Link to the ordinary public service only. A waitlist notice carries no hold or guest management token. */
 function waitlistNotice(pageSlug, eventSlug, opening) {
   let link = `/book/${encodeURIComponent(pageSlug)}/${encodeURIComponent(eventSlug)}`;
-  // Only a public time and duration travel with the link. The customer
+  // Only the public time, duration and chosen provider travel with the link. The customer
   // checks live availability and terms before choosing whether to book.
   if (opening) {
     const minutes = (Date.parse(opening.end_at) - Date.parse(opening.start_at)) / 60000;
-    link += '?' + new URLSearchParams({ opening: opening.start_at, minutes: String(minutes) });
+    const params = new URLSearchParams({ opening: opening.start_at, minutes: String(minutes) });
+    if (opening.requested_host_id) params.set('host', opening.requested_host_id);
+    link += '?' + params;
   }
   const target = new URL(link, process.env.PUBLIC_WEB_URL || APP_URL);
   const title = 'A time opened up';

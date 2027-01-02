@@ -87,6 +87,7 @@ interface SlotPickerProps {
    * "Get notified when times open" in an empty month or on a day with no times. The button renders only
    * when a handler is passed, so it never shows without doing anything.
    */
+  waitlistProvider?: string;
   onNotifyMe?: (day?: string) => void;
   /** Said above the calendar in place of "Try a later month", when no month would have a time. */
   noTimes?: ReactNode;
@@ -413,6 +414,7 @@ function BookingCalendar({
   finishBy = null,
   onFinishByChange,
   onNavigate,
+  waitlistProvider,
   onNotifyMe: notify,
   noTimes,
   onAskDay,
@@ -432,7 +434,7 @@ function BookingCalendar({
   const showFinishBy = Boolean(onFinishByChange);
   const limited = showFinishBy && finishBy !== null;
   // The general waitlist does not promise to respect a private calendar filter.
-  const onNotifyMe = limited ? undefined : notify;
+  const onNotifyMe = limited && !waitlistProvider ? undefined : notify;
 
   const [cursor, setCursor] = useState(() => {
     const day = initialDay || todayKeyInTz(tz);
@@ -868,7 +870,7 @@ function BookingCalendar({
                   className="inline-flex min-h-11 w-full items-center justify-center gap-[7px] rounded-[11px] border border-app-border bg-app-surface text-[12.5px] font-bold tracking-tight text-app-text"
                 >
                   <Bell className="h-[14px] w-[14px]" aria-hidden />
-                  Get notified when times open
+                  {waitlistProvider ? `Join the waitlist with ${waitlistProvider}` : "Get notified when times open"}
                 </button>
               )}
             </div>
@@ -953,6 +955,12 @@ function BookingCalendar({
             {!selectedDay || uniqueWallTime(selectedDay, finishBy, tz) === null
               ? "Choose a finish time that the clock doesn’t skip or repeat."
               : "No times finish by then on this day. Try a different day or a later finish."}
+            {waitlistProvider && onNotifyMe && selectedDay && uniqueWallTime(selectedDay, finishBy, tz) !== null && (
+              <button type="button" disabled={disabled} onClick={() => onNotifyMe(selectedDay)}
+                className="mt-3 min-h-11 w-full break-words rounded-xl border border-app-border px-3 font-semibold">
+                Join the waitlist with {waitlistProvider}
+              </button>
+            )}
             <button type="button" className={clsx("mx-auto mt-2 block min-h-11 font-semibold hover:underline", tk.text)}
               onClick={() => changeFinish(null)}>Show all times for this day</button>
           </div>
@@ -979,7 +987,7 @@ function BookingCalendar({
                 className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-app-border bg-app-surface text-sm font-semibold text-app-text"
               >
                 <Bell className="h-4 w-4" aria-hidden />
-                Join the waitlist for this day
+                {waitlistProvider ? `Join the waitlist with ${waitlistProvider}` : "Join the waitlist for this day"}
               </button>
             )}
           </div>

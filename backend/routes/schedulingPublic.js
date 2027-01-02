@@ -14,7 +14,7 @@
 // guest-reserve precedent: dedicated write limiter, optionalAuth, and email-match identity binding.
 // ============================================================
 
-const { createHash } = require('node:crypto');
+const { publicEventType, publicEventTypeViews } = require('../services/scheduling/bookingPages');
 const express = require('express');
 const Joi = require('joi');
 
@@ -39,9 +39,8 @@ const newTime = require('../services/scheduling/newTime');
 const { noteNoTimes } = require('../services/scheduling/noTimes');
 const { businessNameOf } = require('../services/scheduling/bookingNotifyService');
 const { isBlocked } = require('../services/blockService');
-const { bookingWhere, customerAddress, eventTypeWhere, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
-const { money: moneyText } = require('../services/businessMoney/shared');
-const { customerZone, hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
+const { bookingWhere, customerAddress, placeForGuest, placesFor, serviceNameOf, whereTextFor, withoutAddress } = require('../services/scheduling/bookingPlace');
+const { customerZone, hashToken, normalizeEmail, hashEmail, requireSchedulingOn, schedulingOn, takesProviderRequests, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 
 // ---------- page lookup helpers ----------
@@ -98,96 +97,6 @@ function publicPageView(page) {
 /** What a page says about cancelling. Not a business's: its refunds follow each service's own rule, which refund_text says. */
 function pagePolicy(page) {
   return page.owner_type === 'business' && schedulingOn() ? null : page.cancellation_policy || null;
-}
-
-// Use the same question set for the form and its review. A provider can
-// replace questions without editing the service itself. Never treat a failed
-// or incomplete read as a form with no required answers.
-async function bookingQuestions(eventTypes) {
-  const byService = new Map();
-  if (!eventTypes.length) return byService;
-  const { data, error, count } = await supabaseAdmin
-    .from('EventTypeQuestion')
-    .select('event_type_id, id, label, field_type, options, required, sort_order', { count: 'exact' })
-    .in('event_type_id', eventTypes.map((et) => et.id))
-    .order('sort_order')
-    .order('id');
-  if (error || !data || data.length !== count) {
-    throw new bookingService.BookingError('Could not check the booking questions. Please try again.', 503, 'UNAVAILABLE');
-  }
-  for (const { event_type_id: id, ...question } of data) {
-    if (!byService.has(id)) byService.set(id, []);
-    byService.get(id).push(question);
-  }
-  return byService;
-}
-
-function publicEventTypeView(et) {
-  // A service paid for after the visit is booked like a free one: the booking screens open a payment for any price.
-  const paidLater = et.pay_when === 'visit';
-  return {
-    id: et.id,
-    name: et.name,
-    slug: et.slug,
-    description: et.description,
-    color: et.color,
-    durations: et.durations,
-    default_duration: et.default_duration,
-    location_mode: et.location_mode,
-    location_detail: et.location_detail,
-    price_cents: paidLater ? 0 : et.price_cents,
-    currency: et.currency,
-    deposit_cents: paidLater ? 0 : et.deposit_cents,
-    deposit_refundable: et.deposit_refundable,
-    refund_policy: et.refund_policy,
-    cancellation_window_min: et.cancellation_window_min,
-    reschedule_cutoff_min: et.reschedule_cutoff_min,
-    requires_approval: et.requires_approval,
-    ...(et.owner_type === 'business' && schedulingOn() ? { ...payTerms(et),
-      allow_invitee_cancel: et.allow_invitee_cancel !== false,
-      allow_invitee_reschedule: et.allow_invitee_reschedule !== false,
-      guest_checkout: { available: payments.isPriced(et) && guestCheckout.available() } } : {}),
-  };
-}
-
-/** Event types as customers see them; a business's, while scheduling is on, with where each is done. */
-async function publicEventTypeViews(eventTypes, { review = false, detail = false } = {}) {
-  const [places, questions] = await Promise.all([
-    placesFor(eventTypes),
-    review ? bookingQuestions(eventTypes) : null,
-  ]);
-  return eventTypes.map((et) => {
-    const view = publicEventTypeView(et);
-    const intake = questions?.get(et.id) || [];
-    const business = et.owner_type === 'business' && schedulingOn();
-    if (business) Object.assign(view, eventTypeWhere(et, places));
-    if (business && review) {
-      // Compare the customer-facing offer, including price_text for pay-at-visit services
-      // whose price_cents is zero. No staff, calendar, guest or payment records go into it.
-      const offer = [et.visibility, et.no_show_fee_cents, view];
-      if (intake.length) offer.push(intake);
-      const terms = JSON.stringify(offer);
-      view.terms_revision = createHash('sha256').update(terms).digest('hex');
-    }
-    if (detail) view.questions = intake;
-    return view;
-  });
-}
-const publicEventType = async (et, review = false) => (await publicEventTypeViews([et], { review, detail: review }))[0];
-
-/** What a business's customer pays when they book and after, worked out here and drawn as it is. */
-function payTerms(et) {
-  const now = payments.chargeNowCents(et);
-  const later = now ? et.price_cents - now : 0;
-  return {
-    pay_now_cents: now || null,
-    pay_now_text: now ? moneyText(now) : null,
-    balance_cents: later || null,
-    balance_text: later ? moneyText(later) : null,
-    pay_text: payments.payText(et),
-    price_text: et.price_cents > 0 && String(et.currency || 'USD').toUpperCase() === 'USD' ? moneyText(et.price_cents) : null,
-    refund_text: payments.refundText(et),
-  };
 }
 
 /**
@@ -1117,11 +1026,27 @@ const waitlistSchema = Joi.object({
   name: Joi.string().trim().max(200).allow('', null),
   email: Joi.string().email().max(320).required(),
   account_only: Joi.boolean().strict(),
+  requested_host_id: Joi.forbidden(),
+  expected_actor_id: Joi.forbidden(),
   client_request_id: Joi.string().uuid({ version: 'uuidv4' }),
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses, validate(waitlistSchema), asyncHandler(async (req, res) => {
+// A separate action keeps an older server from dropping the provider choice
+// and silently accepting a request for anyone. Never retry it on the older URL.
+const withProvider = Joi.object({
+  expected_actor_id: Joi.string().uuid().lowercase().required(),
+  expected_event_type_id: Joi.string().uuid().required(),
+  terms_revision: Joi.string().hex().length(64).required(),
+  requested_host_id: Joi.string().uuid().lowercase().required(),
+  duration_min: Joi.number().integer().min(5).max(1440).required(),
+  client_request_id: Joi.string().uuid({ version: 'uuidv4' }).required(),
+  desired_from: Joi.string().isoDate().required(),
+  desired_to: Joi.string().isoDate().required(),
+  email: Joi.forbidden(),
+  name: Joi.forbidden(),
+});
+const joinWaitlist = named => asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
@@ -1129,8 +1054,11 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   }
   // Keep a signed-in request manageable from My bookings. An expired session
   // or a changed account must never silently turn it into an email invitation.
-  const email = normalizeEmail(req.body.email);
-  const inviteeUserId = req.user?.id && normalizeEmail(req.user.email) === email ? req.user.id : null;
+  if (named && (req.authRejected || req.user?.id !== req.body.expected_actor_id)) {
+    return res.status(409).json({ error: 'WAITLIST_ACCOUNT_CHANGED', message: 'Check your sign-in before joining.' });
+  }
+  const email = named ? null : normalizeEmail(req.body.email);
+  const inviteeUserId = req.user?.id && (named || normalizeEmail(req.user.email) === email) ? req.user.id : null;
   const staleSession = !req.user && req.cookies?.pantopus_session === '1';
   if (req.authRejected || staleSession || (req.body.account_only && !inviteeUserId)) {
     return res.status(409).json({ error: 'WAITLIST_ACCOUNT_CHANGED', message: 'Check your sign-in and use the email on your account.' });
@@ -1161,9 +1089,22 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
   }
   const { desired_from: from, desired_to: to } = req.body;
   const earliest = Math.max(Date.now(), from ? Date.parse(from) : 0);
-  const [shortest] = waitlistLengths(eventType);
+  const lengths = waitlistLengths(eventType);
+  const shortest = named ? req.body.duration_min : lengths[0];
+  if (named && (!lengths.includes(shortest) || !takesProviderRequests(eventType))) {
+    return res.status(409).json({ error: 'WAITLIST_SERVICE_CHANGED', message: 'Check the service price and length again.' });
+  }
   if (!shortest || (to && Date.parse(to) - earliest < shortest * 60000)) {
     return res.status(422).json({ error: 'INVALID_WAITLIST_WINDOW', message: 'Choose a future time range long enough for this service.' });
+  }
+  if (named) {
+    try {
+      const provider = await chosenHost(eventType, req.body.requested_host_id);
+      await bookingService.assertMayBook(eventType, req.user, provider.userId);
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      return res.status(err.statusCode).json({ error: err.code, message: err.message });
+    }
   }
   // Use one primary key per consented attempt. Different requests can still have
   // the same service and time window, including two people sharing one inbox.
@@ -1178,6 +1119,11 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     invitee_email: email,
     desired_from: from || null,
     desired_to: to || null,
+    ...(named ? {
+      requested_public_host_id: req.body.requested_host_id,
+      requested_duration_min: req.body.duration_min,
+      reviewed_terms_revision: reviewed,
+    } : {}),
   };
   res.set('Cache-Control', 'private, no-store');
   // Somebody who already has every booking this service allows them would wait for nothing: no opening can be booked. Said
@@ -1205,7 +1151,9 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
 
   // Never turn a retry into a new opt-in, or return another account's receipt.
   const { data: prior, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
-    .select('id, status, notified_at, event_type_id, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, desired_from, desired_to')
+    .select(`id, status, notified_at, event_type_id, owner_type, owner_id, invitee_user_id, invitee_name, invitee_email, desired_from, desired_to${
+      named ? ', requested_public_host_id, requested_duration_min, reviewed_terms_revision' : ''
+    }`)
     .eq('id', id).maybeSingle();
   if (readError) throw readError;
   const same = prior && prior.status === 'waiting' && !prior.notified_at && Object.keys(entry).every((field) => {
@@ -1218,7 +1166,12 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     return res.status(409).json({ error: 'WAITLIST_REQUEST_CHANGED', message: 'Check your waitlist request before starting another one.' });
   }
   return res.json({ waitlist: { id: prior.id, status: prior.status } });
-}));
+});
+const waitlistPath = '/book/:slug/:eventTypeSlug/waitlist';
+router.post(waitlistPath, requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses,
+  validate(waitlistSchema, { hide: ['expected_actor_id'] }), joinWaitlist(false));
+router.post(waitlistPath + '/with-provider', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses,
+  validate(withProvider, { hide: ['expected_actor_id'] }), joinWaitlist(true));
 
 // ---------- proposed-reschedule accept / decline (invitee, via manage token) ----------
 

@@ -215,6 +215,28 @@ export function joinWaitlistPublic(
   );
 }
 
+// Provider consent has its own endpoint. An older server must never
+// accept this as a request for anyone.
+export function joinProviderWaitlist(
+  slug: string,
+  eventTypeSlug: string,
+  body: {
+    expected_actor_id: string;
+    expected_event_type_id: string;
+    terms_revision: string;
+    requested_host_id: string;
+    duration_min: number;
+    client_request_id: string;
+    desired_from: string;
+    desired_to: string;
+  },
+) {
+  return post<{ waitlist: { id: string; status: string } }>(
+    `${PUBLIC}/book/${encodeURIComponent(slug)}/${encodeURIComponent(eventTypeSlug)}/waitlist/with-provider`,
+    body,
+  );
+}
+
 // ─── Polls (public) ─────────────────────────────────────────
 
 export function getPoll(id: string) {

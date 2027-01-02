@@ -49,7 +49,8 @@ const { isBlocked } = require('../services/blockService');
 const { loadChatPeople } = require('../services/chatPeople');
 const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { customerZone, resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
-const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
+const { chosenHost, hostChoices } = require('../services/scheduling/hostChoice');
+const { findPage, ensurePage, uniqueViolation, publicEventType } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
 const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
 const { ilikeContains } = require('../utils/escapeIlike');
@@ -2170,8 +2171,8 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   res.set('Cache-Control', 'private, no-store');
   const now = new Date().toISOString();
   const entries = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist')
-    .select('id, owner_id, desired_from, desired_to, created_at, '
-      + 'event:EventType!event_type_id(owner_id, owner_type, name, visibility, is_active, '
+    .select('id, owner_id, desired_from, desired_to, created_at, requested_public_host_id, requested_duration_min, '
+      + 'event:EventType!event_type_id(id, owner_id, owner_type, name, assignment_mode, visibility, is_active, '
       + 'page:BookingPage!page_id(owner_id, owner_type, is_live))', { count: 'exact' })
     .eq('invitee_user_id', req.user.id).eq('owner_type', 'business')
     .eq('status', 'waiting').is('notified_at', null)
@@ -2184,18 +2185,138 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   const names = await readByIds(published.map(p => p.business_user_id), ids => supabaseAdmin.from('User')
     .select('id, name').eq('account_type', 'business').in('id', ids));
   const businesses = new Map(names.map(row => [row.id, row.name]));
-  const waitlist = entries.map(({ id, owner_id, created_at, desired_from, desired_to, event }) => {
+  // A delisted service, a removed worker or an unreadable roster never turns a
+  // named request into "anyone". Keep the withdrawal available without a name.
+  // Resolve each service and provider once, in order, even across repeated requests.
+  const rosters = new Map();
+  const providers = new Map();
+  async function publicName(event, requested) {
+    const key = event.id + ':' + requested;
+    if (!providers.has(key)) {
+      let name = null;
+      if (!rosters.has(event.id)) rosters.set(event.id, await hostChoices(event).catch(() => []));
+      const person = rosters.get(event.id).find(({ view }) => view.id === requested);
+      if (person) {
+        try {
+          await bookingService.assertMayBook(event, req.user, person.userId);
+          name = person.view.name;
+        } catch {
+          // Do not disclose a block or prevent the customer from leaving.
+        }
+      }
+      providers.set(key, name);
+    }
+    return providers.get(key);
+  }
+  const waitlist = [];
+  for (const entry of entries) {
+    const { id, owner_id, created_at, desired_from, desired_to, event } = entry;
     const page = event?.page;
     const visible = businesses.has(owner_id) && event?.owner_type === 'business' && event.owner_id === owner_id
       && event.is_active && event.visibility === 'public' && page?.owner_type === 'business' && page.owner_id === owner_id && page.is_live;
-    return {
+    const request = entry.requested_public_host_id;
+    waitlist.push({
       id, desired_from, desired_to, created_at,
       service_name: visible ? event.name : null,
       business_name: visible ? businesses.get(owner_id) : null,
-    };
-  });
+      ...(request ? { provider_request: {
+        name: visible ? await publicName(event, request) : null,
+        duration_min: entry.requested_duration_min,
+      } } : {}),
+    });
+  }
   res.json({ waitlist });
 }));
+
+// A pending booking can suspend a previous offer in this chain. A confirmed
+// one permanently ends the request. Match the resolved provider on every read.
+async function providerRequestOpen(entryId, providerId) {
+  const { data, error } = await supabaseAdmin.rpc('provider_waitlist_open', {
+    p_entry_id: entryId, p_provider: providerId,
+  });
+  if (error) throw error;
+  if (typeof data !== 'boolean') throw new Error('Could not confirm the waitlist request');
+  return data;
+}
+
+// A forwarded public opening is never consent to another waitlist request.
+// Only the recipient can see their own original deadline or ask to stay.
+const offerReceipt = Joi.object({
+  expected_actor_id: Joi.string().uuid().required(),
+  event_type_id: Joi.string().uuid().required(),
+  requested_host_id: Joi.string().uuid().required(),
+  start_at: Joi.string().isoDate().required(),
+  duration_min: Joi.number().integer().min(5).max(1440).required(),
+  terms_revision: Joi.string().hex().length(64).required(),
+}).strict();
+
+const answerWaitlistOffer = stay => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const missing = () => res.status(404).json({ error: 'NOT_FOUND' });
+  const changed = () => res.status(409).json({ error: 'WAITLIST_CHANGED', message: 'Check your current waitlists in My bookings.' });
+  if (offerReceipt.validate(req.body || {}).error) return res.status(400).json({ error: 'BAD_OPENING' });
+  const terms = req.body;
+  const customer = req.user.id;
+  if (terms.expected_actor_id !== customer) return missing();
+
+  const { data: entry, error } = await supabaseAdmin.from('SchedulingWaitlist')
+    .select('id,owner_id,desired_from,desired_to,reviewed_terms_revision')
+    .eq('invitee_user_id', customer).eq('event_type_id', terms.event_type_id).eq('owner_type', 'business')
+    .eq('requested_public_host_id', terms.requested_host_id).eq('requested_duration_min', terms.duration_min)
+    .eq('offered_start_at', terms.start_at).eq('status', 'promoted').not('notified_at', 'is', null).maybeSingle();
+  if (error) throw error;
+  if (!entry) return missing();
+  if (entry.reviewed_terms_revision !== terms.terms_revision
+    || Date.now() + terms.duration_min * 60000 > Date.parse(entry.desired_to)) return changed();
+
+  const { data: et, error: serviceError } = await readEventType(terms.event_type_id);
+  if (serviceError) throw serviceError;
+  if (!et?.is_active || et.owner_type !== 'business' || et.owner_id !== entry.owner_id || isVisitType(et)
+    || et.visibility !== 'public' || await isUnpublishedBusiness(et.owner_id)
+    || (await publicEventType(et, true)).terms_revision !== terms.terms_revision) return changed();
+  const { data: live, error: pageError } = await supabaseAdmin.from('BookingPage').select('id')
+    .eq('id', et.page_id).eq('owner_type', 'business').eq('owner_id', et.owner_id)
+    .eq('is_live', true).eq('is_paused', false).maybeSingle();
+  if (pageError) throw pageError;
+  if (!live) return changed();
+
+  let provider;
+  try {
+    provider = await chosenHost(et, terms.requested_host_id);
+    await bookingService.assertMayBook(et, req.user, provider.userId);
+    await bookingService.assertWaitlistInvitee(et, { user_id: customer });
+  } catch (err) {
+    if (['HOST_NOT_OFFERED', 'UNABLE_TO_BOOK', 'PER_BOOKER_CAP_REACHED', 'TOO_MANY_BOOKINGS_FOR_EMAIL'].includes(err.code)) {
+      return changed();
+    }
+    throw err;
+  }
+
+  if (!stay) {
+    if (!await providerRequestOpen(entry.id, provider.userId)) return changed();
+    const { data: booked, error: bookingError } = await supabaseAdmin.from('Booking').select('id')
+      .eq('event_type_id', et.id).eq('invitee_user_id', customer).eq('start_at', terms.start_at)
+      .in('status', ['pending', 'confirmed']).is('cohost_of_booking_id', null).limit(1).maybeSingle();
+    if (bookingError) throw bookingError;
+    if (booked) return changed();
+    const { data: prior, error: priorError } = await supabaseAdmin.from('SchedulingWaitlist')
+      .select('status').eq('continued_from_id', entry.id).eq('invitee_user_id', customer).maybeSingle();
+    if (priorError) throw priorError;
+    if (prior && prior.status !== 'waiting') return changed();
+    return res.json({ waiting: Boolean(prior), desired_from: entry.desired_from, desired_to: entry.desired_to });
+  }
+
+  const result = await supabaseAdmin.rpc('continue_provider_waitlist', {
+    p_entry_id: entry.id, p_customer: customer, p_public_host: terms.requested_host_id,
+    p_provider: provider.userId, p_start_at: terms.start_at, p_terms_revision: terms.terms_revision, p_service: et,
+  });
+  if (result.error) return res.status(503).json({ error: 'WAITLIST_UNCONFIRMED', message: 'Check your waitlists in My bookings.' });
+  if (!result.data) return changed();
+  res.json({ waiting: true, desired_from: entry.desired_from, desired_to: entry.desired_to });
+});
+
+router.post('/my-waitlist/opening', requireSchedulingOn, answerWaitlistOffer(false));
+router.post('/my-waitlist/opening/stay', requireSchedulingOn, answerWaitlistOffer(true));
 
 router.post('/my-waitlist/:id/leave', requireSchedulingOn, forgetPresses, asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
@@ -2453,6 +2574,8 @@ const reviewedOpening = Joi.object({
   event_type_id: Joi.string().uuid().required(),
   // Older clients reviewed the time and price without the assignment mode.
   assignment_mode: Joi.string().valid('one_on_one', 'collective', 'round_robin', 'group'),
+  requested_host_id: Joi.string().uuid(),
+  opening_review_id: Joi.string().uuid(),
   ...openingTimes,
   price_cents: Joi.number().integer().min(0).required(),
   currency: Joi.string().valid('USD').required(),
@@ -2472,7 +2595,10 @@ async function checkWaitlistOpening(req, res, next) {
     || (occurrence && requestedOpening.validate(occurrence).error)) {
     return res.status(400).json({ error: 'BAD_OPENING', message: 'Check the opening again.' });
   }
-  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist').select('*').eq('id', req.params.id).maybeSingle();
+  const { data: entry, error: readError } = await supabaseAdmin.from('SchedulingWaitlist')
+    .select('id, owner_type, owner_id, event_type_id, invitee_user_id, invitee_email, notified_at, status, '
+      + 'desired_from, desired_to, requested_public_host_id, requested_duration_min, reviewed_terms_revision, opening_review_id, line_at')
+    .eq('id', req.params.id).maybeSingle();
   if (readError) throw readError;
   if (!entry) return res.status(404).json({ error: 'NOT_FOUND' });
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
@@ -2503,16 +2629,33 @@ async function checkWaitlistOpening(req, res, next) {
     .eq('is_live', true).eq('is_paused', false).maybeSingle();
   if (pageError) throw pageError;
   if (!page?.slug || !et.slug || (et.owner_type === 'business' && await isUnpublishedBusiness(et.owner_id))) return unavailable();
+  const named = entry.requested_public_host_id;
+  // The exact same person must be shown on review, on send and on the
+  // customer's opening link. An older client cannot confirm a named offer.
+  let provider;
+  if (named && (!entry.invitee_user_id || !entry.reviewed_terms_revision
+    || !entry.requested_duration_min || (req.method === 'POST' && !expected)
+    || (await publicEventType(et, true)).terms_revision !== entry.reviewed_terms_revision)) return unavailable();
   try {
+    if (named) {
+      provider = await chosenHost(et, named);
+      if (!await providerRequestOpen(entry.id, provider.userId)) return unavailable();
+      await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", provider.userId);
+    }
     await bookingService.assertNoBlock(et, entry.invitee_user_id, "You can't message this person.", req.user.id);
     if (entry.invitee_user_id && et.owner_type !== 'business' && await isBlocked(entry.invitee_user_id, req.user.id)) {
       return unavailable();
     }
     await bookingService.assertMayBookFor(et, entry.invitee_email, req.user.id);
   } catch (err) {
-    if (err.code === 'UNABLE_TO_BOOK') return unavailable();
+    if (err.code === 'UNABLE_TO_BOOK' || err.code === 'HOST_NOT_OFFERED') return unavailable();
     throw err;
   }
+
+  // The manager must see the same public name the customer chose. Keep
+  // this outside the opening that older clients simply echo on send.
+  if (provider && !provider.name?.trim()) return unavailable();
+  if (req.method === 'POST' && req.body?.reviewed_host_name !== provider?.name) return unavailable();
 
   if (!entry.invitee_user_id) {
     if (!entry.invitee_email) return unavailable();
@@ -2529,7 +2672,11 @@ async function checkWaitlistOpening(req, res, next) {
     if (err.code === 'PER_BOOKER_CAP_REACHED' || err.code === 'TOO_MANY_BOOKINGS_FOR_EMAIL') return unavailable();
     throw err;
   }
+  if (expected && ((expected.requested_host_id ?? null) !== (named ?? null)
+    || (expected.opening_review_id ?? null) !== (entry.opening_review_id ?? null))) return unavailable();
   const terms = {
+    ...(named ? { requested_host_id: named } : {}),
+    ...(entry.opening_review_id ? { opening_review_id: entry.opening_review_id } : {}),
     event_type_id: et.id,
     service_name: et.name,
     price_cents: et.price_cents,
@@ -2548,8 +2695,21 @@ async function checkWaitlistOpening(req, res, next) {
 
   // The service-wide list may look for the next available duration. A
   // specific occurrence or a reviewed offer must fit in its entirety.
-  const durations = exact ? [minutes]
+  if (named && (!lengths.includes(entry.requested_duration_min)
+    || (exact && minutes !== entry.requested_duration_min))) return unavailable();
+  const durations = named ? [entry.requested_duration_min] : exact ? [minutes]
     : [...new Set([et.default_duration, ...lengths])].filter(n => lengths.includes(n));
+  // A declined time can still be free. Skip every start already offered
+  // to this account, including claims with an uncertain delivery result.
+  const offered = new Set();
+  if (named) {
+    const previous = await readAllRows((lo, hi) => supabaseAdmin.from('SchedulingWaitlist')
+      .select('offered_start_at', { count: 'exact' }).eq('event_type_id', et.id)
+      .eq('invitee_user_id', entry.invitee_user_id).eq('status', 'promoted')
+      .gte('offered_start_at', new Date(start).toISOString()).lt('offered_start_at', new Date(end).toISOString())
+      .order('id').range(lo, hi));
+    for (const prior of previous) offered.add(Date.parse(prior.offered_start_at));
+  }
   let opening;
   for (const durationMin of durations) {
     const slots = await availabilityService.computeSlots({
@@ -2557,7 +2717,9 @@ async function checkWaitlistOpening(req, res, next) {
       from: new Date(start).toISOString(),
       to: new Date(end).toISOString(),
     });
-    const match = slots.find(slot => !exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end));
+    const match = slots.find(slot => (!provider || (slot.eligibleHosts?.includes(provider.userId)
+      && !offered.has(Date.parse(slot.start))))
+      && (!exact || (Date.parse(slot.start) === start && Date.parse(slot.end) === end)));
     if (match) {
       opening = { ...terms, assignment_mode: et.assignment_mode, start_at: match.start, end_at: match.end };
       break;
@@ -2581,29 +2743,40 @@ async function checkWaitlistOpening(req, res, next) {
   await assertCanManageOwner(entry.owner_type, entry.owner_id, req.user.id, 'edit');
   if (req.method !== 'POST') {
     if (reviewedOpening.validate(opening).error) return unavailable();
-    return res.json({ opening });
+    return res.json({ opening, ...(provider ? { requested_host_name: provider.name } : {}) });
   }
-  res.locals.waitlist = { entry, page, et, opening, reviewed: expected ? opening : null };
+  res.locals.waitlist = { entry, page, et, opening, provider, actorId: req.user.id, reviewed: expected ? opening : null };
   next();
 }
 
-async function claimWaitlistOpening({ entry, et, opening }) {
+async function claimWaitlistOpening({ entry, et, opening, provider, page, actorId }) {
   if (et.owner_type === 'business' && entry.invitee_user_id) {
     // Even a legacy send has a concrete opening. Check for this customer's
     // booking at that start in the same operation that claims the notice.
     try {
-      const { data, error } = await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+      const params = {
         p_entry_id: entry.id,
         p_business_id: et.owner_id,
         p_event_type_id: et.id,
-        p_invitee_user_id: entry.invitee_user_id,
-        p_invitee_email: entry.invitee_email ?? null,
-        p_desired_from: entry.desired_from ?? null,
-        p_desired_to: entry.desired_to ?? null,
         p_start_at: opening.start_at,
         p_end_at: opening.end_at,
-      });
-      return !error && typeof data === 'boolean' ? data : null;
+      };
+      const { data, error } = provider
+        ? await supabaseAdmin.rpc('prepare_provider_waitlist_notice', {
+          p_review_id: entry.opening_review_id ?? null,
+          ...params, p_actor: actorId, p_customer: entry.invitee_user_id,
+          p_provider: provider.userId, p_public_host: entry.requested_public_host_id,
+          p_terms_revision: entry.reviewed_terms_revision, p_service: et,
+          p_page_slug: page.slug, p_timezone: page.timezone,
+        })
+        : await supabaseAdmin.rpc('claim_business_waitlist_opening', {
+          ...params, p_invitee_user_id: entry.invitee_user_id, p_invitee_email: entry.invitee_email ?? null,
+          p_desired_from: entry.desired_from ?? null, p_desired_to: entry.desired_to ?? null,
+        });
+      if (error) return null;
+      if (!provider) return typeof data === 'boolean' ? data : null;
+      if (data === null) return false;
+      return Joi.string().uuid().strict().required().validate(data).error ? null : data;
     } catch {
       // A lost response may mean the claim already succeeded. Never claim twice.
       return null;
@@ -2624,6 +2797,38 @@ async function claimWaitlistOpening({ entry, et, opening }) {
   return Boolean(claimed);
 }
 
+// The claim may have waited for another writer. Resolve the public choice again
+// before a notice can leave. A failed read is never permission to retry.
+async function providerStillAvailable({ entry, page, et, opening, provider, actorId }) {
+  const { data: current, error } = await readEventType(et.id);
+  if (error) throw error;
+  if (!current?.is_active || current.owner_type !== 'business' || current.owner_id !== et.owner_id
+    || current.visibility !== 'public' || current.page_id !== et.page_id || current.slug !== et.slug
+    || isVisitType(current) || await isUnpublishedBusiness(et.owner_id)) return false;
+  const { data: live, error: pageError } = await supabaseAdmin.from('BookingPage').select('id')
+    .eq('id', current.page_id).eq('owner_type', 'business').eq('owner_id', current.owner_id)
+    .eq('is_live', true).eq('is_paused', false).eq('slug', page.slug).eq('timezone', page.timezone).maybeSingle();
+  if (pageError) throw pageError;
+  if (!live || (await publicEventType(current, true)).terms_revision !== entry.reviewed_terms_revision) return false;
+  await assertCanManageOwner('business', current.owner_id, actorId, 'edit');
+  try {
+    await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", actorId);
+    await bookingService.assertNoBlock(current, entry.invitee_user_id, "You can't message this person.", provider.userId);
+    const choice = await chosenHost(current, entry.requested_public_host_id);
+    if (choice?.userId !== provider.userId || choice.name !== provider.name || Date.parse(opening.start_at) <= Date.now()) return false;
+    // Claiming a notice does not reserve time. Recheck the exact visit as
+    // booking would, even if another provider still has this time free.
+    const slot = await availabilityService.isSlotAvailable({
+      ownerType: 'business', ownerId: current.owner_id, eventType: { ...current, requireSelectedHost: true },
+      startIso: opening.start_at, endIso: opening.end_at, hostUserId: provider.userId, viewerTimezone: page.timezone,
+    });
+    return slot.available && await providerRequestOpen(entry.id, provider.userId);
+  } catch (err) {
+    if (err.code === 'HOST_NOT_OFFERED' || err.code === 'UNABLE_TO_BOOK') return false;
+    throw err;
+  }
+}
+
 router.get('/waitlist/:id/opening', requireSchedulingOn, asyncHandler(checkWaitlistOpening));
 router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWaitlistOpening), asyncHandler(async (req, res) => {
   const { entry, page, et, reviewed } = res.locals.waitlist;
@@ -2634,6 +2839,24 @@ router.post('/waitlist/:id/promote', requireSchedulingOn, asyncHandler(checkWait
     return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not check this request. Refresh the waitlist.' });
   }
   if (!claimed) return res.status(409).json({ error: 'WAITLIST_UNAVAILABLE', message: 'Check the waitlist again.' });
+
+  if (res.locals.waitlist.provider) {
+    const dispatch = await providerStillAvailable(res.locals.waitlist);
+    // This is the last point at which non-delivery is certain. Both paths
+    // consume the same one-use proof. Never restore after a missing reply.
+    const { data, error } = await supabaseAdmin.rpc('finish_provider_waitlist_notice', {
+      p_entry_id: entry.id, p_actor: req.user.id, p_provider: res.locals.waitlist.provider.userId,
+      p_attempt: claimed, p_dispatch: dispatch,
+    });
+    if (error || data !== true) {
+      return res.status(503).json({ error: 'WAITLIST_CHECK_FAILED', message: 'We could not confirm this request. Refresh the waitlist.' });
+    }
+    if (!dispatch) {
+      return res.status(409).json({
+        error: 'WAITLIST_UNAVAILABLE', message: 'This opening changed. No notice was sent. Review the request again.',
+      });
+    }
+  }
 
   // Claim before dispatch. A missing receipt might still mean a send, so don't blindly retry it.
   let sent = false;

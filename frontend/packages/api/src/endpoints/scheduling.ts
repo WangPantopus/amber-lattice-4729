@@ -945,6 +945,8 @@ export function getMyBookings(owner?: SchedulingOwnerRef) {
 
 /** Only active requests attached to this signed-in customer. No host or guest lookup. */
 export interface MyWaitlistEntry {
+  /** A hidden name still means the request is for just one provider. */
+  provider_request?: { name: string | null; duration_min: number };
   id: string;
   service_name: string | null;
   business_name: string | null;
@@ -955,6 +957,21 @@ export interface MyWaitlistEntry {
 
 export function getMyWaitlist() {
   return get<{ waitlist: MyWaitlistEntry[] }>(`${BASE}/my-waitlist`);
+}
+
+/** An opening link is public. Verify the receipt against the signed-in customer. */
+export function checkWaitlistOpening(offer: {
+  expected_actor_id: string;
+  event_type_id: string;
+  requested_host_id: string;
+  start_at: string;
+  duration_min: number;
+  terms_revision: string;
+}, action: "read" | "stay") {
+  const path = action === "stay" ? "/my-waitlist/opening/stay" : "/my-waitlist/opening";
+  return post<{ waiting: boolean; desired_from: string; desired_to: string }>(
+    BASE + path, offer, { stayOnUnauthorized: true, suppressDevErrorOverlay: true },
+  );
 }
 
 export function leaveMyWaitlist(id: string) {
@@ -1087,6 +1104,8 @@ export function getEventTypeWaitlist(
 
 export interface WaitlistOpening {
   event_type_id: string;
+  requested_host_id?: string;
+  opening_review_id?: string;
   assignment_mode?: EventType["assignment_mode"];
   start_at: string;
   end_at: string;
@@ -1101,7 +1120,7 @@ export function getWaitlistOpening(
   owner?: SchedulingOwnerRef,
   occurrence?: Pick<WaitlistOpening, "start_at" | "end_at">,
 ) {
-  return get<{ opening: WaitlistOpening }>(
+  return get<{ opening: WaitlistOpening; requested_host_name?: string }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/opening`,
     {
       ...ownerParams(owner),
@@ -1110,12 +1129,18 @@ export function getWaitlistOpening(
   );
 }
 
-export function promoteWaitlist(id: string, owner?: SchedulingOwnerRef, opening?: WaitlistOpening) {
+export function promoteWaitlist(
+  id: string,
+  owner?: SchedulingOwnerRef,
+  opening?: WaitlistOpening,
+  reviewedHostName?: string,
+) {
   return post<{ ok: true }>(
     `${ownerBase(owner)}/waitlist/${encodeURIComponent(id)}/promote`,
     {
       ...ownerParams(owner),
       ...(opening ? { opening } : {}),
+      ...(reviewedHostName !== undefined ? { reviewed_host_name: reviewedHostName } : {}),
     },
   );
 }
