@@ -122,6 +122,8 @@ const lostMark = (b) => Boolean(b.proposal?.letting_go?.lost) && !(b.hold_state 
 const holdLost = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.missed_at && lostMark(b);
 /** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
 const notHeld = (b) => cardRefused(b) || betweenCards(b) || changingCard(b) || holdLost(b);
+/** The same, for what a crew's sums leave out: work that began stays in them whatever its card does, and so nothing in them tells of it. */
+const leftOut = (b) => notHeld(b) && !b.started_at;
 /**
  * After a card that was refused, or a hold that was let go for it, another one was asked, and nobody knows how that ended. The refusal is the earlier card's: from the write that claims the visit for the new one, before its bank is
  * asked, nobody says any more that nothing is held or charged. The claim ends with the bank's answer, or the visit names this very bill instead (./money.js, afterSilentCard, takeUpClaims).
@@ -386,7 +388,7 @@ module.exports = { backTo, bankPaid,
   ON_ROUTE,
   cardRefused,
   changingCard,
-  notHeld, holdLost, decideEnd, waitsForLost,
+  notHeld, leftOut, lostMark, holdLost, decideEnd, waitsForLost,
   offRoute,
   stillServed,
   sure,
