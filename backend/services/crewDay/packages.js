@@ -113,22 +113,30 @@ function parse(list, existing, service, { priceOf, newId, kept }) {
 /** What ./days.js goes by for the minutes of each kind of home: with packages they are worked out already. */
 const rawMinutes = (options, raw) => (has(options) ? options : raw);
 
-/**
- * Whether the tax of this work has to be looked up: a kind that is new, as soon as its switch is on, and on every day without the pilot's limits (./pilot.js). There
- * the founder's one kind of work doesn't stand in front of it any more, and a crew's own word is never enough.
- */
-const looksUpTax = (day, free) => Boolean(kindOf(day.service)?.isNew) && (on(day.service) || free);
+// Without the pilot's limits (./pilot.js) only these open on the crew's own word, for its tax and for its insurance. Whatever is added to rules.SERVICES later stays closed by itself.
+const OWN_WORD = ['gutter_cleaning'];
+/** Whether the tax of this work has to be looked up. `free`: a day without the pilot's limits. Otherwise a kind that is new, as soon as its switch is on. */
+const looksUpTax = (day, free) => (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
+/** The kinds no day without the pilot's limits opens for, with a tax lookup or without: nothing here asks the crew whether its insurance covers them. "Something else" names no work at all. */
+const closedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && (service === 'other' || !kindOf(service)?.covered));
+/** Whether the crew confirmed that its insurance covers this very work, where that is asked. */
+const confirmed = (day) => OWN_WORD.includes(day.service) || Boolean(day.price_options?.some((option) => option.package === OTHER && option.covered === true));
 
 /**
- * Before homes or a street see it. Packages need their switch. A kind of work that is new needs an answer on its tax, also with the crew's own options (looksUpTax).
- * Without the pilot's limits, work that a crew's insurance may leave out opens only with the packages: that is where the crew confirms that it is covered.
+ * Before homes or a street see it. Packages need their switch. Work whose tax isn't the crew's own word needs an answer on it, also with the crew's own options (looksUpTax).
+ * Without the pilot's limits, any work but gutter cleaning opens only with the packages: that is where the crew confirms that its insurance covers it.
  */
 async function mayBeSeen(day) {
   if (has(day.price_options) && !on(day.service)) throw refusedOff();
   const free = require('./pilot').setting.ended();
+  const { label } = rules.SERVICES[day.service];
+  if (free && closedKinds().includes(day.service)) {
+    throw new CrewDayError(409, 'KIND_CLOSED', day.service === 'other' ? 'A Crew Day has to name its kind of work, so this day can\'t open. You can keep it as a draft.'
+      : `${label} can't open yet: we have no way yet to confirm that your insurance covers it. You can keep this day as a draft.`);
+  }
   if (looksUpTax(day, free)) await require('./workTax').mustKnowDay(day);
-  if (free && kindOf(day.service)?.covered && !day.price_options?.some((option) => option.package === OTHER && option.covered === true)) {
-    throw new CrewDayError(409, 'PACKAGES_NEEDED', `${rules.SERVICES[day.service].label} opens only with the two packages for now. There you confirm that your insurance covers it. You can keep this day as a draft.`);
+  if (free && !confirmed(day)) {
+    throw new CrewDayError(409, 'PACKAGES_NEEDED', `${label} opens only with the two packages for now. There you confirm that your insurance covers it. You can keep this day as a draft.`);
   }
 }
 
@@ -269,7 +277,10 @@ async function current(b, day, { claimed = false } = {}) {
 
 /** Recheck the exact private offer and destination before the card is used. */
 async function mustStillStand(b, day, body) {
-  if (!applies(b, day) && !looksUpTax(day, day.pilot?.no_limits === true)) return b;
+  const free = day.pilot?.no_limits === true;
+  // What keeps such a day from opening keeps its homes from paying too.
+  if (free && (closedKinds().includes(day.service) || !confirmed(day))) throw new CrewDayError(409, 'PAID_ROUTES_PAUSED', require('./pilot').NOT_THIS_CREW);
+  if (!applies(b, day) && !looksUpTax(day, free)) return b;
   checkRevision(b, day, body);
   if (scopeOf(b) || has(day.price_options)) checkOption(b, day);
   const tax = await require('./workTax').mustKnowHome(day, b, {
@@ -370,4 +381,4 @@ function proofView(booking, day, events, signed) {
     .map(({ paths, ...one }) => ({ ...one, photos: signed.filter((photo) => paths.includes(photo.path)) })), proof_note: said.proof_note || null };
 }
 
-module.exports = { KINDS, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
+module.exports = { KINDS, closedKinds, on, has, crewOf, labelOf, setup, parse, rawMinutes, mayBeSeen, fitOf, chosen, scopeOf, saidFor, withScope, keep, forInvitation, applies, agreement, quoteFields, checkRevision, current, mustStillStand, view, forCrew, found, proofNeeded, proofFrom, proofView };
