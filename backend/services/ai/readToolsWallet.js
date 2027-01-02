@@ -27,6 +27,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const returnedRefunds = require('../returnedRefunds');
 const logger = require('../../utils/logger');
 const walletService = require('../walletService');
+const { withOrigins } = require('../walletOrigins');
 const { publicGigFee, capturedFeeCents, paymentRowAmounts, isItemSale, statusForPayee } = require('../../stripe/gigPaymentProof');
 const { loadChatPeople } = require('../chatPeople');
 const {
@@ -120,7 +121,7 @@ const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
 
 // ─── get_wallet ────────────────────────────────────────────────────────────
 
-// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG; an invoice is "Invoice Income").
+// The Wallet's history labels (packages/ui-utils WALLET_TX_TYPE_CONFIG).
 const ACTIVITY_KINDS = {
   deposit: 'Deposit',
   withdrawal: 'Withdrawal',
@@ -138,8 +139,32 @@ const ACTIVITY_KINDS = {
   package_income: 'Package income',
 };
 
+// An income by what was sold (WALLET_INCOME_LABELS there).
+const INCOME_KINDS = {
+  task: 'Task Income',
+  tip: 'Tip Received',
+  invoice: 'Invoice Income',
+  pay_link: 'Invoice Income',
+  invoice_tip: 'Invoice Income',
+  booking: 'Booking Income',
+  booking_deposit: 'Booking Income',
+  booking_tip: 'Booking Income',
+  package: 'Package Income',
+  plan_spot: 'Plan Income',
+  plan_bill: 'Plan Income',
+  plan_tip: 'Plan Income',
+  catalog_order: 'Shop Order Income',
+  catalog_item: 'Shop Order Income',
+  gift_card: 'Gift Card Income',
+  marketplace_order: 'Marketplace Sale',
+  dispatch: 'Request Income',
+  cancellation_fee: 'Cancellation Fee',
+  donation: 'Donation',
+  gift: 'Gift',
+};
+
 function activityKind(tx) {
-  if (tx.type === 'gig_income' && typeof tx.description === 'string' && tx.description.startsWith('Invoice')) return 'Invoice Income';
+  if (tx.type === 'gig_income') return INCOME_KINDS[tx.origin] || 'Income';
   return ACTIVITY_KINDS[tx.type] || 'Adjustment';
 }
 
@@ -160,12 +185,12 @@ function activityStatus(tx) {
 async function recentActivity(userId) {
   const { data, error, count } = await supabaseAdmin
     .from('WalletTransaction')
-    .select('type, amount, direction, description, status, stripe_transfer_id, created_at', { count: 'exact' })
+    .select('type, amount, direction, description, status, stripe_transfer_id, created_at, payment_id, metadata', { count: 'exact' })
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .range(0, ACTIVITY_SHOWN - 1);
   if (error) throw new Error(`Wallet history read failed: ${error.message}`);
-  return { rows: data || [], total: count || 0 };
+  return { rows: await withOrigins(data || []), total: count || 0 };
 }
 
 /**

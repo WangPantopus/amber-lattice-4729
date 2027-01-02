@@ -22,3 +22,39 @@ export const WALLET_TX_TYPE_CONFIG: Record<string, WalletTxTypeStyle> = {
   transfer_out:     { label: 'Transfer Out',       iconName: 'ArrowUp',    color: 'text-blue-600 bg-blue-100' },
   cancellation_fee: { label: 'Cancellation Fee',   iconName: 'X',          color: 'text-red-600 bg-red-100' },
 };
+
+/** An income (`gig_income`) by what was sold, its `origin`. Ask uses the same words (backend/services/ai/readToolsWallet.js). */
+const WALLET_INCOME_LABELS: Record<string, string> = {
+  task: 'Task Income',
+  tip: 'Tip Received',
+  invoice: 'Invoice Income',
+  pay_link: 'Invoice Income',
+  invoice_tip: 'Invoice Income',
+  booking: 'Booking Income',
+  booking_deposit: 'Booking Income',
+  booking_tip: 'Booking Income',
+  package: 'Package Income',
+  plan_spot: 'Plan Income',
+  plan_bill: 'Plan Income',
+  plan_tip: 'Plan Income',
+  catalog_order: 'Shop Order Income',
+  catalog_item: 'Shop Order Income',
+  gift_card: 'Gift Card Income',
+  marketplace_order: 'Marketplace Sale',
+  dispatch: 'Request Income',
+  cancellation_fee: 'Cancellation Fee',
+  donation: 'Donation',
+  gift: 'Gift',
+};
+
+/** What a wallet entry is called in the history. */
+export function walletTxLabel(tx: { type: string; origin?: string | null; description?: string | null }): string {
+  // A resident's reward for a verified read of local mail (Wave E, Tier E3) is its own kind of earning.
+  if (tx.type === 'earn_ad_income') return 'Local mail reward';
+  if (tx.type === 'gig_income') {
+    if (tx.origin) return WALLET_INCOME_LABELS[tx.origin] || 'Income';
+    // A server older than `origin`: an invoice is known by its description.
+    if (tx.description?.startsWith('Invoice')) return 'Invoice Income';
+  }
+  return (WALLET_TX_TYPE_CONFIG[tx.type] || WALLET_TX_TYPE_CONFIG.adjustment).label;
+}
