@@ -431,9 +431,10 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
  * An invoice row as the business's finance staff see it. A named invoice shows its recipient by their Local Profile, as
  * the recipient picker did. Someone who paid a pay-link or the counter shows as a first name and last initial only
  * (money invariant 8). An open pay-link carries its URL to copy. What a house paid on a Crew Day's link is a pay-link
- * here, named by its house.
+ * here, named by its house for whoever may edit the crew's days (`opensHouses`), and by the name alone for everybody else.
  */
-async function businessRows(invoices) {
+async function businessRows(all, { opensHouses = false } = {}) {
+  const invoices = opensHouses ? all : (all || []).map(shared.withoutHouse);
   const namedIds = [...new Set((invoices || []).filter((inv) => invoicePayments.wayOf(inv) === 'invoice' && inv.recipient_user_id)
     .map((inv) => inv.recipient_user_id))];
   const otherIds = (invoices || []).filter((inv) => invoicePayments.wayOf(inv) !== 'invoice' && inv.recipient_user_id).map((inv) => inv.recipient_user_id);
@@ -492,7 +493,7 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
       logger.error('List invoices error', { error: error.message });
       return res.status(500).json({ error: 'Failed to fetch invoices' });
     }
-    res.json({ invoices: await businessRows(invoices), pagination: { page, page_size: pageSize, total: count || 0 } });
+    res.json({ invoices: await businessRows(invoices, { opensHouses: await shared.opensHouses(businessId, req.user.id) }), pagination: { page, page_size: pageSize, total: count || 0 } });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoices', 'List invoices error');
   }
@@ -507,7 +508,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
       .select('*')
       .eq('id', invoiceId).eq('business_user_id', businessId).maybeSingle();
     if (error || !invoice) return res.status(404).json({ error: 'Invoice not found', code: 'NOT_FOUND' });
-    const [row] = await businessRows([invoice]);
+    const [row] = await businessRows([invoice], { opensHouses: await shared.opensHouses(businessId, req.user.id) });
     res.json({ invoice: row });
   } catch (err) {
     sendError(res, err, 'Failed to fetch invoice', 'Get invoice error');
@@ -559,7 +560,7 @@ router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) =
         logger.warn('Void invoice: payment hold not released', { invoiceId, error: err.message });
       });
     }
-    const [row] = await businessRows([updated]);
+    const [row] = await businessRows([updated], { opensHouses: await shared.opensHouses(businessId, req.user.id) });
     res.json({ invoice: row });
   } catch (err) {
     sendError(res, err, 'Failed to void invoice', 'Void invoice error');
@@ -786,7 +787,7 @@ router.get('/:businessId/payments', verifyToken, async (req, res) => {
     const kinds = ['invoice', 'pay_link', 'counter_qr', 'booking', 'package', 'plan_spot', 'plan_bill', 'plan_tip'];
     const before = req.query.before && !Number.isNaN(Date.parse(req.query.before)) ? new Date(req.query.before).toISOString() : null;
     res.json(await paymentViews.list(businessId, {
-      kind: kinds.includes(req.query.kind) ? req.query.kind : null, before, limit: req.query.limit,
+      kind: kinds.includes(req.query.kind) ? req.query.kind : null, before, limit: req.query.limit, opensHouses: await shared.opensHouses(businessId, req.user.id),
     }));
   } catch (err) {
     sendError(res, err, 'Failed to load payments', 'List business payments error');
@@ -802,7 +803,7 @@ router.get('/:businessId/payments/:paymentId', verifyToken, async (req, res) => 
     if (!UUID.test(String(paymentId))) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
     const payment = await paymentViews.readBusinessPayment(businessId, paymentId);
     if (!payment) return res.status(404).json({ error: 'Payment not found', code: 'NOT_FOUND' });
-    res.json({ payment: await paymentViews.detail(payment) });
+    res.json({ payment: await paymentViews.detail(payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to load the payment', 'Business payment detail error');
   }
@@ -833,7 +834,7 @@ router.post('/:businessId/payments/:paymentId/refund', verifyToken, validate(ref
       clientRequestId: req.body.client_request_id, actorId: req.user.id,
       expectedRefundedCents: req.body.expected_refunded_cents ?? null,
     });
-    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment) });
+    res.json({ refund: result.refund, payment: await paymentViews.detail(result.payment, { opensHouses: await shared.opensHouses(businessId, req.user.id) }) });
   } catch (err) {
     sendError(res, err, 'Failed to refund the payment', 'Business refund error');
   }
