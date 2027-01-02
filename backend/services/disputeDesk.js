@@ -574,10 +574,10 @@ async function withNames(shown, note) {
 // ─── Won after a loss ──────────────────────────────────────────────────────
 
 const payeeOf = ({ table, row }) => (table === 'AdCampaign' ? row.business_user_id : row.payee_id);
-/** What was put into the payee's wallet by hand since the win: one of these may be the money. Nothing that a sale paid. */
+/** What was put into the payee's wallet by hand since the win: one of these may be the money. Nothing that a sale paid, and no corrected fee (businessMoney/feeCorrection.js). */
 const BY_HAND = ['adjustment', 'transfer_in', 'deposit', 'refund'];
 const creditsQuery = (found) => supabaseAdmin.from('WalletTransaction').select('id, amount, type, description, created_at').eq('user_id', payeeOf(found))
-  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).gte('created_at', returnedAt(noteOf(found.row)));
+  .eq('direction', 'credit').eq('status', 'completed').in('type', BY_HAND).is('metadata->fee_correction', null).gte('created_at', returnedAt(noteOf(found.row)));
 /** When the first of what we had lost came back. */
 const returnedAt = (note) => entriesOf(note).filter((one) => one.lost_cents && one.status !== 'lost' && one.closed_at).map((one) => one.closed_at).sort()[0] || note.closed_at;
 

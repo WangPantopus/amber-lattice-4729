@@ -55,13 +55,14 @@ export function SalesByLocation({ rows }: { rows: businessMoney.StatementLocatio
             <h4 className="break-words font-semibold text-app-text">{row.name}{row.closed ? ' (closed)' : ''}</h4>
             {row.location_id === null && <p className="text-xs text-app-text-secondary">These sales do not say where they were made.</p>}
             <dl className="mt-2 text-sm">
-              {row.sales > 0 && ([
+              {(row.sales > 0 || (row.fee_corrected_cents ?? 0) !== 0) && ([
                 ['Sales', String(row.sales)],
                 ['Paid by customers', formatCents(row.paid_cents)],
                 row.refunded_cents > 0 && ['Refunded', `− ${formatCents(row.refunded_cents)}`],
                 ['Pantopus kept', `− ${formatCents(row.pantopus_fee_cents)}`],
                 ['Card fees', `− ${formatCents(row.card_fee_cents)}`],
                 (row.tax_held_cents ?? 0) > 0 && ['Sales tax Pantopus sends in', `− ${formatCents(row.tax_held_cents ?? 0)}`],
+                (row.fee_corrected_cents ?? 0) !== 0 && ['Fees corrected', `${(row.fee_corrected_cents ?? 0) < 0 ? '−' : '+'} ${formatCents(Math.abs(row.fee_corrected_cents ?? 0))}`],
                 ['Yours', formatCents(row.yours_cents), true],
                 ['Paid out', formatCents(row.paid_out_cents)],
                 ['On its way', formatCents(row.waiting_cents)],

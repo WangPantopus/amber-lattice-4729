@@ -168,6 +168,52 @@ data class BusinessPaymentDto(
     @Json(name = "receipt_mail_id") val receiptMailId: String? = null,
     @Json(name = "tip_note") val tipNote: String? = null,
     val refundable: RefundableDto? = null,
+    /** "This was already my customer": null where there is nothing to ask and nothing was asked. */
+    @Json(name = "fee_question") val feeQuestion: BusinessFeeQuestionDto? = null,
+)
+
+/** What the business can ask about a payment's fee, and its question with Pantopus's answer. Every word is the server's. */
+@JsonClass(generateAdapter = true)
+data class BusinessFeeQuestionDto(
+    @Json(name = "can_ask") val canAsk: Boolean = false,
+    /** The answer was no, and it can be asked once more in new words. */
+    val again: Boolean = false,
+    /** About what would come back. */
+    @Json(name = "cents_text") val centsText: String? = null,
+    val ways: List<BusinessFeeWayDto> = emptyList(),
+    val question: BusinessFeeQuestionStateDto? = null,
+)
+
+/** How the business knew the customer. */
+@JsonClass(generateAdapter = true)
+data class BusinessFeeWayDto(
+    val key: String,
+    val text: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessFeeQuestionStateDto(
+    /** "FC-1F2E-3D4C". */
+    val number: String = "",
+    /** `open` · `yes` · `no`. */
+    val state: String = "open",
+    val reason: String = "",
+    val text: String = "",
+    val answer: BusinessFeeAnswerDto? = null,
+    /** The no to the question before this one. */
+    val before: BusinessFeeAnswerDto? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessFeeAnswerDto(
+    val note: String = "",
+)
+
+/** Body of `POST api/businesses/{id}/payments/{paymentId}/fee-question`. */
+@JsonClass(generateAdapter = true)
+data class BusinessFeeQuestionRequest(
+    val reason: String,
+    val way: String,
 )
 
 /** The payer, as a first name and last initial ("Dana L."). */
@@ -250,6 +296,18 @@ data class BusinessStatementDto(
     @Json(name = "by_location") val byLocation: List<StatementLocationDto> = emptyList(),
     /** The month is over and its comparison can be asked for ([ClosedMonthDto]). */
     @Json(name = "closed_month_report") val closedMonthReport: Boolean = false,
+    /** Fees that Pantopus corrected in the month, of sales of any month; in "Yours". */
+    @Json(name = "fee_corrections") val feeCorrections: List<StatementFeeCorrectionDto> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class StatementFeeCorrectionDto(
+    /** `YYYY-MM-DD`. */
+    val on: String = "",
+    @Json(name = "sold_on") val soldOn: String = "",
+    /** "An invoice". */
+    val what: String = "",
+    val cents: Int = 0,
 )
 
 @JsonClass(generateAdapter = true)
@@ -310,6 +368,8 @@ data class StatementTotalsDto(
     @Json(name = "tips_cents") val tipsCents: Int = 0,
     @Json(name = "tip_card_fee_cents") val tipCardFeeCents: Int = 0,
     @Json(name = "deal_cents") val dealCents: Int = 0,
+    /** What came back from corrected fees, in [yoursCents]. */
+    @Json(name = "fee_corrected_cents") val feeCorrectedCents: Int = 0,
 )
 
 /** One row of "What you sold": what was sold and who brought the customer. */
