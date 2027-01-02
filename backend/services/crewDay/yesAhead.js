@@ -4,6 +4,7 @@
  * A crew's yes given beforehand to one offer of its own on a street's pool (docs/product/crew-day/README.md). Off (CREW_DAY_ACCEPTS_ITSELF), and never in the pilot.
  *
  *  - It only presses the crew's own button, offers.confirm, once for a group, with exactly the homes that stand in it then. Every check of a tap is made there, and nothing is decided, closed, booked or released here.
+ *  - The day takes no more homes than the yes named, also those that book later. The crew can raise that itself, as on any day.
  *  - It belongs to what was on the screen when it was said (`seen`): another date, work, price, number or crew, whoever changed it, and it is over. It is never carried to another offer.
  *  - Anything that isn't known means that the crew is asked as always: no calendar, one that doesn't answer, a right that can't be read.
  *  - It stands in the offer's own `worth.yes_ahead`: { id, by, at, seen, most_homes, calendars, used }. Homes never read of it.
@@ -182,7 +183,7 @@ async function press(offer, request, now = new Date()) {
     return no(err.code || err.message);
   }
 }
-const told = (offer, request, dayId, yes, homes) => require('./notices').openedAhead(request, offer, dayId, { homes, said: yes.at }).catch((err) => logger.warn('crewDay.yes_ahead_untold', { offerId: offer.id, error: err.message }));
+const told = (offer, request, dayId, yes, homes) => require('./notices').openedAhead(request, offer, dayId, { homes, said: yes.at, most: yes.most_homes }).catch((err) => logger.warn('crewDay.yes_ahead_untold', { offerId: offer.id, error: err.message }));
 
 // ── The clock ──────────────────────────────────────────────────
 

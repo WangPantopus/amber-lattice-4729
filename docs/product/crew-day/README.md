@@ -202,7 +202,7 @@ allow it too.
     belongs to what was on the screen, up to the number of homes it names: once anything of the offer changes, or the person loses the right,
     the calendar goes or the switch does, it is over and never comes back. When the homes are there, from 8 AM to 6 PM, the calendar is read
     anew and the crew's own confirmation is pressed, with every check of a tap. Whatever isn't known, or isn't free, means that the crew is
-    asked as always. The record says "by itself", after whose yes and from when. The team hears it at once; homes read only that the
+    asked as always. The day takes no more homes than that yes named, until the crew raises it. The record says "by itself", after whose yes and from when. The team hears it at once; homes read only that the
     crew confirmed (`yesAhead.js`).
 
 ## Packages

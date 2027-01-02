@@ -467,11 +467,11 @@ async function update(day, fields, statuses = [day.status], { asRead = Boolean(f
 
 const week = () => require('./pilotWeek');
 /** Opens a day for booking, or sends it to Pantopus first when the crew's documents haven't been checked. */
-async function open(day, userId, { reviewed = false, asSent = false, checked = false, ahead = null } = {}) {
+async function open(day, userId, { reviewed = false, asSent = false, checked = false, homes = null, ahead = null } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
   // With room for its least number of homes: a day that can't get them together is promised to nobody.
-  await paidRoutes.mustHoldLeast('crew', day, { about: { day } });
+  await paidRoutes.mustHoldLeast('crew', day, { homes, about: { day } });
   // Before anybody is looked for to be on duty. Without the pilot's limits that includes whether this kind of work may open at all.
   const free = pilot.setting.ended();
   if (free) await packages.mayBeSeen(day);
@@ -695,13 +695,13 @@ async function saveForm(dayId, userId, body) {
 }
 
 /** POST /:id/open { not_taxed? }: a draft, a declined day put right, or the one Pantopus prepared, opened by the crew itself. `asSent`: from an offer that homes chose. */
-async function openDay(dayId, userId, body = {}, { asSent = false, ahead = null } = {}) {
+async function openDay(dayId, userId, body = {}, { asSent = false, homes = null, ahead = null } = {}) {
   let day = await store.getDay(dayId);
   await requireCrew(day, userId, 'profile.edit');
   if (['open', 'pending_review'].includes(day.status)) return day;
   if (!['draft', 'declined', 'awaiting_crew'].includes(day.status)) throw new CrewDayError(409, 'DAY_NOT_DRAFT', "This Crew Day can't be opened now.");
   if (body.not_taxed === true && !taxSaid(day)) day = await update(day, { pilot: { ...day.pilot, not_taxed: true } });
-  return open(day, userId, { asSent, checked: body.calendar_checked, ahead });
+  return open(day, userId, { asSent, homes, ahead, checked: body.calendar_checked });
 }
 
 /** Every reserved home hears that a conditional day goes ahead, once. */
