@@ -14,6 +14,7 @@ import { useRouter } from 'next/navigation';
 import AskSupportAboutTask from '@/components/payments/AskSupportAboutTask';
 import EndTask from './EndTask';
 import NewTime from './NewTime';
+import TaskCases from './TaskCases';
 import * as api from '@pantopus/api';
 import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
@@ -44,6 +45,8 @@ interface CompletionGigData extends WorkerAcknowledgement {
   completion_problem_at?: string | null;
   /** Ending it by agreement, once work has started. */
   ending?: api.gigs.GigEnding | null;
+  /** Something went wrong, and support looks at it. */
+  support_cases?: api.gigs.TaskCases | null;
   /** A new time that was suggested, or the way to suggest one, before the start. */
   new_time?: api.gigs.GigNewTime | null;
   [key: string]: unknown;
@@ -472,6 +475,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
       {/* While one waits for its answer it stands at the top of the page. */}
       {(isOwner || isWorker) && gig?.new_time && gig.new_time.state !== 'asked' && <NewTime gigId={gigId} view={gig.new_time} onChanged={onStatusChange} />}
       {(isOwner || isWorker) && gig?.ending && <EndTask gigId={gigId} ending={gig.ending} opened={endingAsked} onChanged={onStatusChange} />}
+      {(isOwner || isWorker) && gig?.support_cases && <TaskCases items={gig.support_cases.items} />}
 
       {/* Owner confirm completion panel */}
       {isOwner && isCompleted && Boolean(gig?.worker_completed_at) && !Boolean(gig?.owner_confirmed_at) && (
