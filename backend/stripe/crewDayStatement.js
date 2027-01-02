@@ -9,7 +9,7 @@
  *    its lists aren't (docs.stripe.com/search, "Data freshness").
  *  - One request at a time, so that checkout keeps Stripe's limits for itself.
  *  - US dollars only for charges and transfers, since nothing of ours is made in another currency: another one throws. A payout is the crew's own, so
- *    it comes in its own currency's smallest unit, with `currency` beside it. Nothing is converted.
+ *    it comes in its own currency's smallest unit. Nothing is converted. Below zero it was taken from the crew's bank: for a balance below zero, or to reverse a payout.
  *  - An error names the list and Stripe's status number, never an id, a key or Stripe's own words: the caller writes it to the log.
  */
 
@@ -29,6 +29,11 @@ const idOf = (one) => (typeof one === 'string' ? one : one?.id || null);
 
 function cents(value, what) {
   must(Number.isSafeInteger(value) && value >= 0, what, 'an amount isn\'t a whole number of cents');
+  return value;
+}
+/** A payout's amount, which can be below zero. */
+function signed(value, what) {
+  must(Number.isSafeInteger(value), what, 'an amount isn\'t a whole number of cents');
   return value;
 }
 function time(seconds, what) {
@@ -89,7 +94,7 @@ async function one(what, kind, resource, id, query = {}) {
 
 const ofCrewDay = ({ metadata = {} }) => Boolean(metadata.crew_day_booking_id || metadata.crew_day_link_id || metadata.way_in === 'crew_day');
 
-async function chargeOf(stripe, intent, disputes, paymentId) {
+async function chargeOf(stripe, intent, disputes) {
   const what = 'payments';
   dollars(intent, what);
   // The newest try: after one that worked there is no other.
@@ -97,20 +102,24 @@ async function chargeOf(stripe, intent, disputes, paymentId) {
   must(charge === null || typeof charge === 'object', what);
   const captured = cents(intent.amount_received, what);
   must(!captured || charge?.amount_captured === captured, what);
-  const row = { id: charge?.id || null, intent_id: intent.id, intent_status: intent.status, payment_id: paymentId, booking_id: intent.metadata?.crew_day_booking_id || null, invoice_id: intent.metadata?.invoice_id || null, created_at: time(intent.created, what),
+  const row = { id: charge?.id || null, intent_id: intent.id, intent_status: intent.status, booking_id: intent.metadata?.crew_day_booking_id || null, invoice_id: intent.metadata?.invoice_id || null, created_at: time(intent.created, what),
     amount: cents(intent.amount, what), captured, capturable: cents(intent.amount_capturable, what), fee: null, refunds: [], disputes: [] };
   // A hold that is let go can stand as a "refund" at Stripe. No money went back, since none was taken.
   if (!captured) return row;
   const costs = charge.balance_transaction;
   must(costs === null || typeof costs === 'object', what);
-  // Without it the fee isn't known yet.
+  // It is made when the money is taken, which can be days after the card was asked. Without it neither that day nor the fee is known yet.
+  if (costs) row.created_at = time(costs.created, what);
   if (costs?.currency === 'usd') row.fee = cents(costs.fee, what);
   must(Array.isArray(charge.refunds?.data) && typeof charge.refunds.has_more === 'boolean', 'refunds');
-  const refunds = charge.refunds.has_more ? await all('refunds', stripe.refunds, { charge: charge.id }) : charge.refunds.data;
+  // When one came back stands too deep for the list of payments, so those few are asked for again.
+  const again = charge.refunds.has_more || charge.refunds.data.some((r) => ['failed', 'canceled'].includes(r.status));
+  const refunds = again ? await all('refunds', stripe.refunds, { charge: charge.id, expand: ['data.failure_balance_transaction'] }) : charge.refunds.data;
   must(!charge.amount_refunded || refunds.length, 'refunds');
   const mine = disputes.filter((d) => idOf(d.charge) === charge.id);
   must(!charge.disputed || mine.length, 'disputes');
-  const change = (name) => (r) => { dollars(r, name); return { id: r.id, amount: cents(r.amount, name), status: r.status, created_at: time(r.created, name), changed_at: null }; };
+  // Stripe says when a refund came back. Of every other change, and of a dispute's, it gives no date: null.
+  const change = (name) => (r) => { dollars(r, name); const back = r.failure_balance_transaction?.created; return { id: r.id, amount: cents(r.amount, name), status: r.status, created_at: time(r.created, name), changed_at: back ? time(back, name) : null }; };
   return { ...row, refunds: refunds.map(change('refunds')), disputes: mine.map(change('disputes')) };
 }
 
@@ -131,11 +140,12 @@ async function read(stripe, { payments, withdrawals, accounts, since }) {
   let found = 0;
   let missing = 0;
   // A key of another account or of the other mode finds nothing and is told "no such payment" as well. Only one that found something of ours is believed,
-  // and five misses before that are enough to stop.
+  // and five misses before that are enough to stop. Where nothing is asked for and no account is named, nothing can tell: a wrong key then gets
+  // three empty lists and no error.
   const believed = (misses) => must(found || missing < misses, 'records', 'nothing that was asked for is there, so the key may be the wrong one');
   const count = (row) => { if (row) found += 1; else missing += 1; believed(5); return row; };
 
-  const asked = new Map(payments.filter((p) => p.intent_id).map((p) => [p.intent_id, p.payment_id]));
+  const asked = new Set(payments.map((p) => p.intent_id).filter(Boolean));
   const intents = await all('payments', stripe.paymentIntents, { ...created(start), expand: WITH_CHARGE.map((path) => `data.${path}`) }, { keep: (intent) => asked.has(intent.id) || ofCrewDay(intent) });
   found += intents.filter((intent) => asked.has(intent.id)).length;
   // After the payments: whatever they say is disputed has its dispute by now.
@@ -143,13 +153,13 @@ async function read(stripe, { payments, withdrawals, accounts, since }) {
   const addDisputes = async (query) => { for (const row of await all('disputes', stripe.disputes, query)) disputes.set(row.id, row); };
   if (intents.length) await addDisputes(created(start));
   const there = new Set(intents.map((intent) => intent.id));
-  for (const id of [...asked.keys()].filter((key) => !there.has(key))) {
+  for (const id of [...asked].filter((key) => !there.has(key))) {
     const intent = count(await one('payments', 'payment_intent', stripe.paymentIntents, id, { expand: WITH_CHARGE }));
     if (intent) intents.push(intent);
     if (intent?.amount_received) await addDisputes({ payment_intent: id });
   }
   const charges = [];
-  for (const intent of intents) charges.push(await chargeOf(stripe, intent, [...disputes.values()], asked.get(intent.id) || null));
+  for (const intent of intents) charges.push(await chargeOf(stripe, intent, [...disputes.values()]));
 
   const crews = new Set(accounts);
   const named = new Map(withdrawals.filter((w) => w.transfer_id).map((w) => [w.transfer_id, w.wallet_tx_id]));
@@ -163,7 +173,7 @@ async function read(stripe, { payments, withdrawals, accounts, since }) {
   const payouts = [];
   for (const account of crews) {
     for (const row of await all('payouts', stripe.payouts, created(from), { options: { stripeAccount: account } })) {
-      payouts.push({ id: row.id, account_id: account, amount: cents(row.amount, 'payouts'), currency: row.currency, status: row.status, arrival_date: time(row.arrival_date, 'payouts'), created_at: time(row.created, 'payouts'), changed_at: null });
+      payouts.push({ id: row.id, account_id: account, amount: signed(row.amount, 'payouts'), status: row.status, arrival_date: time(row.arrival_date, 'payouts'), created_at: time(row.created, 'payouts'), changed_at: null });
     }
   }
   believed(1);
@@ -177,8 +187,9 @@ async function read(stripe, { payments, withdrawals, accounts, since }) {
 }
 
 /**
- * What Stripe has of Crew Days: { charges, transfers, payouts }, in cents and ISO dates.
- * `payments`: [{ payment_id, intent_id, charge_id }], `withdrawals`: [{ wallet_tx_id, transfer_id }], `accounts`: the crews' accounts at Stripe,
+ * What Stripe has of Crew Days: { charges, transfers, payouts }, in cents and ISO dates. A charge's `created_at` is when its money was taken, and the payment's own
+ * date while none was, or Stripe doesn't say it yet.
+ * `payments`: [{ intent_id }], `withdrawals`: [{ wallet_tx_id, transfer_id }], `accounts`: the crews' accounts at Stripe,
  * `since`: from when on to look for what nobody asked for, or null for everything. A payment without an intent's id can't be looked up and isn't in the answer.
  * `charges[].id` is null while no card was tried. Throws when anything couldn't be read.
  */
