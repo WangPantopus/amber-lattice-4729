@@ -2811,6 +2811,7 @@ router.get('/', optionalAuth, async (req, res) => {
     const savedGigIds = await getViewerSavedGigIds(currentUserId, gigIdsFromGigs);
 
     const posterFields = await loadTaskPosterFields(gigs);
+    await taskAddress.fill(gigs, currentUserId);
     const gigsWithCounts = (gigs || []).map((g) => {
       return {
         ...listedGig(g, currentUserId),
@@ -8588,7 +8589,8 @@ router.get('/:gigId/payment', verifyToken, async (req, res) => {
         const other = await loadTaskPersonName(...(workerView ? [gig.user_id, 'the poster', gig.accepted_by] : [gig.accepted_by, 'your helper', gig.user_id]));
         // By the clock at the task, where both of them are.
         const timeZone = gig.exact_location ? gigZone(gig) : await require('../services/ai/chatContext').userTimeZone(userId);
-        shown.hold_note = endNote(end, { worker: workerView, other, time: new Date(end.at).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }) });
+        // After an earlier hold its own line stays: it ended, and how the amount is held again.
+        if (!(payment.payment_status === 'canceled' && shown.hold_note)) shown.hold_note = endNote(end, { worker: workerView, other, timeZone });
         shown.hold_ends_at = end.at;
       }
       if (!workerView) shown.hold_again = require('../services/gigHold').holdAgain(gig, payment);

@@ -28,6 +28,8 @@ function moneyStands({ price, payment_id: paymentId, started_at: startedAt, paym
   if (startedAt) return true;
   // Nothing to hold: it opens as it is taken.
   if (!paymentId) return price != null && Number(price) === 0;
+  // A hold whose day has passed can't be charged any more, also while the payment still says "authorized" because nobody has heard of it yet.
+  if (payment?.payment_status === 'authorized' && Date.parse(payment.authorization_expires_at) <= Date.now()) return false;
   // A hold that is let go waits in the same state as money that goes back: only the second was ever charged.
   return MONEY_STANDS.includes(payment?.payment_status) || (payment?.payment_status === 'refund_pending' && Boolean(payment.captured_at));
 }
@@ -51,7 +53,7 @@ async function fill(gigs, viewerId) {
     && (gig.address_from === undefined || (gig[MONEY] === undefined && (gig.engagement_mode === undefined || isNeedNow(gig)))));
   if (!mine.length) return gigs;
   const { data, error } = await supabaseAdmin.from('Gig')
-    .select('id, address_from, engagement_mode, price, payment_id, started_at, payment:Payment!gig_payment_id_fkey(payment_status, captured_at)').in('id', mine.map((gig) => gig.id));
+    .select('id, address_from, engagement_mode, price, payment_id, started_at, payment:Payment!gig_payment_id_fkey(payment_status, captured_at, authorization_expires_at)').in('id', mine.map((gig) => gig.id));
   const known = new Map((error ? [] : data || []).map((row) => [row.id, row]));
   for (const gig of mine) {
     const row = known.get(gig.id);

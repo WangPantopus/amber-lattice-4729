@@ -172,6 +172,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     // assignment stands and the owner is asked for the payment, as for a task without a saved card.
     let refused = false;
     let declined = null;
+    let unanswered = false;
     let paymentHeld = updated.payment_status === PAYMENT_STATES.AUTHORIZED;
     if (reservation.onCard || (reservation.reused && gigPrice > 0 && !paymentHeld)) {
       try {
@@ -181,6 +182,7 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         if (hold.recoveryState === 'action_required' && hold.paymentStatus === PAYMENT_STATES.AUTHORIZATION_FAILED) declined = hold.authorizationAttemptId;
         if (hold.paymentStatus) updated.payment_status = hold.paymentStatus;
       } catch (holdErr) {
+        unanswered = true;
         logger.warn('Instant accept: the hold on the saved card is not confirmed', { gigId, code: holdErr.code, error: holdErr.message });
       }
     }
@@ -215,8 +217,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
           ...(declined ? { idempotencyKey: declinedKey(declined) } : {}),
         }, { ringsAll: true });
       }
-      // They are about to set off. (After a card that was refused, recover() has told them.)
-      if (declined) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
+      // They are about to set off. (After a card that was refused, recover() has told them.) Once they know, they also hear when it is held.
+      if (declined || unanswered) await tellHelperNotHeld({ payment: { id: updated.payment_id, payer_id: gig.user_id, payee_id: helperId }, gig });
     } catch (notifErr) {
       logger.error('Failed to send instant-accept notification', { gigId, error: notifErr.message });
     }
