@@ -150,7 +150,7 @@ function grossSalesCsv(report) {
       'Taken by a bank', 'Gone back of work and goods', 'Gone back of delivery', 'Gone back of tips', 'Gone back of sales tax', 'Work and goods left', 'Sales tax left at Pantopus', 'Sales tax left with you'],
     ...report.by_place.map((one) => [...place(one), ...sums(one)]), ['All', '', '', '', '', ...sums(t)], [],
     ['Pantopus fee of these sales, after refunds', money(report.fees.commission_cents)], ['Card fee you paid of them', money(report.fees.card_cents)],
-    ...(report.fees.corrected_cents ? [['Fees corrected this month, given back to you', money(report.fees.corrected_cents)]] : []), [],
+    ...(report.fees.corrected_cents ? [['Fees corrected this month', money(report.fees.corrected_cents)]] : []), [],
     ...(b.gift_cards_sold_cents ? [['Gift cards sold (in the sums above)', money(b.gift_cards_sold_cents)]] : []),
     ...(b.gift_card_orders ? [['Orders paid with gift cards, less what has gone back by today (not in the sums above)', money(b.gift_card_orders.paid_cents)], ['Sales tax in those orders', money(b.gift_card_orders.tax_cents)]] : []),
     ...(b.recorded_by_you ? [['Paid to you directly and recorded by you (not in the sums above)', money(b.recorded_by_you.paid_cents)], ['Sales tax in it', money(b.recorded_by_you.tax_cents)]] : []), ...(Object.keys(b).length ? [[]] : []),
