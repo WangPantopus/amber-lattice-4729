@@ -9,7 +9,7 @@
  *   CREW_DAY_PILOT_EXTRAS=on paid extra work at the home. Anything else: off
  *   CREW_DAY_PILOT_DAYS_A_WEEK  visit days a week over all crews (./pilotWeek.js). Anything but 1 to 7: one
  *
- *   CREW_DAY_NO_PILOT_LIMITS=on  the founder ends these limits: every crew, every kind of work, any weekday, FULL instead of RULES, no number of
+ *   CREW_DAY_NO_PILOT_LIMITS=on  the founder ends these limits: every crew, every kind of work that ./packages.js lets open, any weekday, FULL instead of RULES, no number of
  *                            days a week, and no order of trials (./trials.js). Anything else: they hold. It opens no part of ./switches.js
  *
  * What protects money or people stays without the limits as well: the gates, somebody on duty (then on every weekday), insurance, which only
@@ -225,4 +225,4 @@ function configured() {
   return { crews, services, extras: setting.extras(), missing: [...(crews.length ? [] : ['No crew is named.']), ...(services.length ? [] : ['No kind of work is named.'])] };
 }
 
-module.exports = { RULES, FULL, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyUntil, tooShort, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };
+module.exports = { RULES, FULL, NOT_THIS_CREW, setting, binds, mark, limitsOf, daysText, withinHours, dayEnds, whyNot, mustTake, within, mayOpen, takesPart, forCrew, stillWorking, returnHours, lastHour, hours, hoursText, whenText, isDay, needsDuty, dutyUntil, tooShort, dutyStands, mayMoveTo, decidedAt, mayBegin, somebodyThere, calledOff, onlyDuty, unsure, unsureTitle, unsureText, noonBefore, weekday, dutyText, needsCover, mustFit, mayBeOn, mustAllowExtras, view, configured, TAKES_NONE, takesNone };
