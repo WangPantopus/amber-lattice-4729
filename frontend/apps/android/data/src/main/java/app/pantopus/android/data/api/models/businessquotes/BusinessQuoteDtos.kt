@@ -52,6 +52,8 @@ data class BusinessQuoteCardDto(
     /** What the other lines add ("plus Oven and fridge"). */
     @Json(name = "lines_text") val linesText: String? = null,
     @Json(name = "line_count") val lineCount: Int? = null,
+    /** Where it came from, in words: a local request the business answered. */
+    @Json(name = "source_text") val sourceText: String? = null,
     @Json(name = "total_cents") val totalCents: Int? = null,
     @Json(name = "total_text") val totalText: String? = null,
     @Json(name = "deposit_cents") val depositCents: Int? = null,
@@ -224,6 +226,8 @@ data class BusinessQuotePreviewDto(
     @Json(name = "deposit_choices") val depositChoices: List<BusinessQuoteDepositChoiceDto> = emptyList(),
     /** The business's: "9:00 AM" in the sheet means 9:00 AM there. */
     @Json(name = "time_zone") val timeZone: String? = null,
+    /** Who brought the customer of a local request, which decides the fee: it goes back with the quote. */
+    @Json(name = "fee_basis") val feeBasis: String? = null,
 )
 
 /** Body for `POST /api/businesses/{id}/quotes`. */

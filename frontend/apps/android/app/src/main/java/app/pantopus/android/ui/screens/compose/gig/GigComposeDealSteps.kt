@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.deals.SuggestionActionDto
 import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
+import app.pantopus.android.ui.screens.businesses.localrequests.BusinessesMayAnswer
 import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealGroup
@@ -413,6 +414,7 @@ private fun OnlyYouSeeThis(
         }
     }
     val until = if (form.way == GigEngagementMode.InstantAccept) "someone accepts" else "you pick one"
+    BusinessesMayAnswer()
     DealNote("Nothing is posted until you tap Post task. Helpers see your area, never your address, until $until.")
 }
 

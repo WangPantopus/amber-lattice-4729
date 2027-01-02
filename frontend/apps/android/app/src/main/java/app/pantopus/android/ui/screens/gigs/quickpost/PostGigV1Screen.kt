@@ -75,6 +75,7 @@ import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
 import app.pantopus.android.ui.components.switchName
+import app.pantopus.android.ui.screens.businesses.localrequests.BusinessesMayAnswer
 import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
 import app.pantopus.android.ui.screens.compose.gig.GigHoldCardSection
 import app.pantopus.android.ui.screens.compose.gig.GigPriceChoice
@@ -245,6 +246,7 @@ fun PostGigV1Screen(
                             onCard = viewModel::setHoldCard,
                         )
                     },
+                    beforePosting = { if (!viewModel.isEditMode) BusinessesMayAnswer(Modifier.padding(horizontal = Spacing.s4)) },
                     actions =
                         PostGigV1Actions(
                             onCategory = viewModel::updateCategory,
@@ -351,6 +353,8 @@ fun PostGigV1Content(
     quietEdit: Boolean = false,
     /** Need now's card. */
     holdCard: @Composable () -> Unit = {},
+    /** What a person should know before they post a new task. */
+    beforePosting: @Composable () -> Unit = {},
 ) {
     val errors = state.validationErrors
     val form = state.form
@@ -516,6 +520,7 @@ fun PostGigV1Content(
         )
     }
 
+    beforePosting()
     if (!quietEdit) LegacyStamp()
 }
 

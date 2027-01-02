@@ -249,7 +249,7 @@ object NetworkModule {
             .addScheduling()
             // C2 catalog item write: a full-form editor body whose cleared
             // fields must reach the backend as explicit JSON null.
-            .add(app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequestJsonAdapter())
+            .addBusinessNulls()
             .add(app.pantopus.android.data.api.models.homes.BillDecimalAdapter())
             .add(app.pantopus.android.data.api.models.homes.MaintenanceCostJsonAdapter())
             .add(app.pantopus.android.data.api.models.homes.UpdateMaintenanceRequestJsonAdapter())
