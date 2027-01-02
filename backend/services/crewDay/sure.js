@@ -38,6 +38,13 @@ function waitingText(waiting, day) {
   return [silent.length ? `${silent.length === 1 ? 'One home waits for its bank. It joins if its card holds' : `${silent.length} homes wait for their banks. Each joins if its card holds`} by ${rules.formatDeadline(last, day.timezone)}.` : null,
     looked ? `Pantopus is looking into the card ${looked === 1 ? 'of one home' : `of ${looked} homes`}.` : null].filter(Boolean).join(' ');
 }
+/** For staff too: homes whose hold is lost while their bank says nothing. No time runs out for them: once it has answered, each confirms its card again (./money.js, finishLost). */
+function lostText(lost) {
+  const looked = lost.filter(require('./again').lookedInto).length;
+  const silent = lost.length - looked;
+  return [silent ? `${silent === 1 ? 'The hold of one home is lost, and its bank hasn\'t said yet whether anything of it stands. Then the home confirms its card again' : `The holds of ${silent} homes are lost, and their banks haven't said yet whether anything of them stands. Then each home confirms its card again`}.` : null,
+    looked ? `Pantopus is looking into the lost hold ${looked === 1 ? 'of one home' : `of ${looked} homes`}.` : null].filter(Boolean).join(' ');
+}
 /** The homes a crew can count on, and those that aren't on the route yet: { homes, fixing, fixing_text, text }. `text`: for a crew that was about to confirm with another number. `staff`: with the reasons. */
 function sureHomes(day, rows, { noCount = false, staff = false } = {}) {
   const homes = rows.filter((b) => !rules.asking(b) && rules.sure(b)).length;
@@ -50,13 +57,14 @@ function sureHomes(day, rows, { noCount = false, staff = false } = {}) {
 function reasonsOf(rows, homes, day) {
   // Those whose bank owes an answer can do nothing themselves, and no time of their own runs (rules.bankUntil).
   const waiting = rows.filter(rules.waitsForBank);
-  const refused = rows.filter((b) => rules.notHeld(b) && !rules.waitsForBank(b));
+  const lost = rows.filter((b) => rules.holdLost(b) && !rules.waitsForBank(b));
+  const refused = rows.filter((b) => rules.notHeld(b) && !rules.waitsForBank(b) && !rules.holdLost(b));
   const times = [...new Set(refused.map((b) => b.hold_fix_by).filter(Boolean))].sort();
   // Each has its own time once a day goes ahead; before that there is one for everybody.
   const last = times.length ? rules.formatDeadline(times[times.length - 1], day.timezone) : null;
   const one = refused.length === 1;
   const mends = !refused.length ? null : `${one ? `${homes ? 'One more home' : 'One home'} is fixing its card. It joins if its card works` : `${refused.length} ${homes ? 'more ' : ''}homes are fixing their cards. Each joins if its card works`}${last ? `${times.length > 1 ? ', the last' : ''} by ${last}` : ''}.`;
-  return [mends, waitingText(waiting, day)].filter(Boolean).join(' ') || null;
+  return [mends, waitingText(waiting, day), lostText(lost)].filter(Boolean).join(' ') || null;
 }
 /** What the crew's button to go ahead early says, its sheet, and what goes back with the tap (`homes`). Null when no home is sure. */
 function confirmWith(day, rows) {

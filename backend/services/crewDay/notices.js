@@ -255,6 +255,17 @@ async function dayConfirmed(day, booking) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking.${rules.unknownCard(booking) ? ' Please don\'t try again yet.' : ' Nothing was charged.'}`, button: 'See your visit' });
     return;
   }
+  // Its hold is lost, and its bank hasn't answered: it wasn't counted. No time runs out for it, and it is asked to confirm its card once the bank has (./money.js, letGoForSure).
+  const late = day.confirmed_by === 'minimum';
+  if (rules.holdLost(booking)) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. ${late ? 'We couldn\'t confirm your card in time' : 'We couldn\'t confirm your card yet'}, so your visit isn't confirmed. Your bank may still show a hold, but it will never be charged. Once your bank has answered, we'll ask you to confirm your card again.`, button: 'See your visit' });
+    return;
+  }
+  // Its bank has said that the lost hold is gone, and it hasn't confirmed its card again.
+  if (late && rules.cardRefused(booking) && booking.hold_failure === again.LOST) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. We couldn't confirm your card in time, and nothing was charged. You can still join: confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''}.`, button: 'See your visit' });
+    return;
+  }
   // It goes ahead, but not yet for a home whose card was refused.
   if (rules.cardRefused(booking)) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day, but the hold of ${m(rules.basePart(booking).price_cents)} on ${cards.label(booking)} isn't in place yet. Update or confirm your card${booking.hold_fix_by ? ` by ${by(booking.hold_fix_by, day)}` : ''} to keep your spot. Nothing was charged.`, button: 'See your visit' });
