@@ -76,6 +76,16 @@ final class ChatQuotePresenter {
         detail = QuoteDetailTarget(id: card.id)
     }
 
+    /// A note can hold what the price leaves out: the first visit only, what's excluded, how to cancel. The card in the
+    /// chat doesn't show it, so the whole quote opens, unless it stands beside the chat. So it does when it can't be read.
+    func termsAreRead(_ card: BusinessQuoteCardDTO, in book: ChatQuoteBook) async -> Bool {
+        if let whole = try? await book.detail(card.id) {
+            if (whole.note ?? "").isEmpty || (detailIsBeside && detail?.id == card.id) { return true }
+        }
+        open(card)
+        return false
+    }
+
     /// A changed quote is a new one: where the old one stands beside the conversation, the new one takes its place.
     func follow(from old: BusinessQuoteCardDTO?, to new: BusinessQuoteCardDTO) {
         guard let old, detail?.id == old.id else { return }
