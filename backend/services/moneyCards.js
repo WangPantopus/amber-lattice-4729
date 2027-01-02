@@ -199,11 +199,11 @@ function cardFromRow(invoice, viewerId, { people, accounts, refundable, offerOn 
     amount_cents: Number(invoice.total_cents || 0),
     amount_text: money(invoice.total_cents),
     state,
-    label: left && toPay ? 'Not paid' : said.label,
+    label: left && toPay ? "Can't be paid any more" : said.label,
     paid_at: invoice.paid_at || null,
     refunded_cents: said.refunded_cents,
-    // The line under the amount, in every app.
-    refund_note: left && toPay ? `${unpayableText(invoice)}.` : said.refund_note,
+    // About a refund only: with one, Android's card says "Refund came back" instead of the label.
+    refund_note: said.refund_note,
     actions: {
       pay: role === 'payer' && toPay,
       decline: role === 'payer' && toPay && kind === 'request',

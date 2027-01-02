@@ -35,8 +35,13 @@ async function ofLeaving(userId) {
     finish: async (told = new Set()) => {
       const { DateTime } = require('luxon');
       const moneyCards = require('../moneyCards');
-      for (const bill of bills.filter((one) => !told.has(one.id))) {
+      for (const bill of bills) {
         /* eslint-disable no-await-in-loop -- a person's few bills */
+        // The team's notice that it is overdue began with the person's name (overdueInvoices.tellBusiness).
+        const { error } = await supabaseAdmin.from('Notification').update({ title: `A ${shared.money(bill.total_cents)} invoice is overdue` })
+          .eq('type', 'invoice_overdue').eq('metadata->>invoice_id', bill.id);
+        if (error) logger.warn('leavingBills.name_left_in_notice', { invoiceId: bill.id, error: error.message });
+        if (told.has(bill.id)) continue;
         try {
           const zone = await shared.businessClock(bill.business_user_id);
           const sent = DateTime.fromISO(bill.created_at, { zone }).setLocale('en-US').toFormat('LLL d, yyyy');
