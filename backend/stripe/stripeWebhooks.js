@@ -2580,6 +2580,17 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
+  // Who left and follows for free (rank 1) still has this one's id on the row. Its end is no end of the free follow, and no news to them.
+  const nowFree = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership')
+    .select('id, status, tier:PersonaTier!tier_id(rank)')
+    .eq('stripe_subscription_id', subscription.id)
+    .maybeSingle(),
+  'persona.subscription.deleted.lookup_error', { subscriptionId: subscription.id }).data;
+  if (nowFree?.tier?.rank === 1) {
+    logger.info('persona.subscription.deleted.follows_for_free', { subscriptionId: subscription.id, membershipId: nowFree.id });
+    return;
+  }
   // One ended at once leaves no access until the end of its period, so the email names no day.
   const periodEnd = shapes.periodOf(subscription)?.end;
   const periodEndIso = subscription.ended_at && subscription.ended_at < periodEnd ? null : tsToIso(periodEnd);

@@ -733,8 +733,11 @@ router.patch('/me/audience/:membershipId', verifyToken, validate(audienceMemberA
       return paidMembershipConflict(res);
     }
 
-    const now = new Date().toISOString();
     const action = req.body.action;
+    // Refused for good: they are let go all the same, and the row stays with its id.
+    if (['remove', 'decline'].includes(action) && !await endEarlierSubscription(res, membership, userId, 'their')) return null;
+
+    const now = new Date().toISOString();
     let updates = { updated_at: now };
     let auditAction;
     switch (action) {
@@ -944,6 +947,8 @@ router.patch('/:id/followers/:followId', verifyToken, validate(ownerFollowerUpda
     if (req.body.status && req.body.status !== existing.status && isPaidPersonaMembership(existing)) {
       return paidMembershipConflict(res);
     }
+    if (['removed', 'blocked'].includes(req.body.status) && req.body.status !== existing.status
+      && !await endEarlierSubscription(res, existing, req.user.id, 'their')) return null;
 
     const updates = { ...req.body, updated_at: new Date().toISOString() };
     if (updates.status === 'active' && existing.status !== 'active') {
@@ -1173,13 +1178,14 @@ async function getTierByRank(personaId, rank) {
   return tier || null;
 }
 
+// Rank 1 is the free one, whatever it has of a subscription: who left a paid membership and follows for free still has that one's id.
 function isPaidPersonaMembership(membership) {
   if (!membership) return false;
   if (['expired', 'canceled', 'removed'].includes(membership.status)) {
     return false;
   }
   const rank = Number(membership.tier?.rank || 0);
-  return rank > 1 || Boolean(membership.stripe_subscription_id);
+  return rank > 1 || (rank !== 1 && Boolean(membership.stripe_subscription_id));
 }
 
 function paidMembershipConflict(res) {
@@ -1189,22 +1195,24 @@ function paidMembershipConflict(res) {
   });
 }
 
-// Ends what an ended membership may have left running at Stripe. False when Stripe refuses for good, or the creator's account isn't
-// known: then the row must stay. Throws when a new try can help (no answer, too many requests, or our own key).
-async function endEarlierSubscription(membership, persona) {
+// Ends what an earlier membership may have left running at Stripe (a block or a refund whose end there failed), before its row goes, is
+// let go or gets another subscription: without it nothing here would know. 'ended' when nothing of it runs any more. 'refused' when Stripe
+// refuses for good or the creator's account isn't known: then its id has to stay on the row. null when a new try can help (no answer, too
+// many requests, our own key): that answer is sent here.
+async function endEarlierSubscription(res, membership, personaOwnerId, words = 'your') {
   // 'canceled' is only written on Stripe's own word, or staff's.
-  if (!membership.stripe_subscription_id || membership.status === 'canceled') return true;
+  if (!membership?.stripe_subscription_id || membership.status === 'canceled') return 'ended';
   const lifecycle = require('../services/personaSubscriptionLifecycleService');
-  if (!await lifecycle.getStripeAccountId(persona.user_id)) return false;
   try {
-    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
-    return true;
+    if (!await lifecycle.getStripeAccountId(personaOwnerId)) return 'refused';
+    await lifecycle.cancelSubscriptionImmediately({ ...membership, persona: { user_id: personaOwnerId } });
+    return 'ended';
   } catch (err) {
-    if (err.statusCode >= 400 && err.statusCode < 500 && ![401, 409, 429].includes(err.statusCode)) {
-      logger.warn('personas.unfollow.subscription_refused', { membershipId: membership.id, errorCode: err.code || null });
-      return false;
-    }
-    throw err;
+    const refused = err.statusCode >= 400 && err.statusCode < 500 && ![401, 409, 429].includes(err.statusCode);
+    logger.warn('personas.earlier_subscription_not_ended', { membershipId: membership.id, refused, errorCode: err.code || null });
+    if (refused) return 'refused';
+    res.status(503).json({ code: 'membership_not_ended', error: `We couldn't end ${words} earlier membership yet. Please try again.` });
+    return null;
   }
 }
 
@@ -1409,6 +1417,8 @@ async function handleLegacyFollow(req, res, persona) {
   if (isPaidPersonaMembership(existingMembership)) {
     return paidMembershipConflict(res);
   }
+  // Following for free: what they paid for earlier mustn't charge them again.
+  if (!await endEarlierSubscription(res, existingMembership, persona.user_id)) return null;
 
   const tierId = await getRank1TierId(persona.id);
   let audienceIdentity;
@@ -1542,6 +1552,15 @@ async function handlePrivacyHandshake(req, res, persona) {
     if (isPaidPersonaMembership(existingMembership)) {
       return paidMembershipConflict(res);
     }
+    // The new subscription's id takes the place of the earlier one's. One that may still run is never forgotten, and never paid beside a new one.
+    const earlier = await endEarlierSubscription(res, existingMembership, persona.user_id);
+    if (!earlier) return null;
+    if (earlier === 'refused') {
+      return res.status(409).json({
+        code: 'earlier_membership_not_ended',
+        error: "Your earlier membership with this Beacon couldn't be ended, so you can't join again yet. Please contact support.",
+      });
+    }
     const audienceIdentity = await getAudienceIdentityForHandshake(req, res, {
       fanHandle,
       fanDisplayName,
@@ -1613,6 +1632,7 @@ async function handlePrivacyHandshake(req, res, persona) {
   if (isPaidPersonaMembership(existingMembership)) {
     return paidMembershipConflict(res);
   }
+  if (!await endEarlierSubscription(res, existingMembership, persona.user_id)) return null;
   const existingFollow = projectMembershipAsLegacyFollow(existingMembership);
   const audienceIdentity = await getAudienceIdentityForHandshake(req, res, {
     fanHandle,
@@ -1725,23 +1745,12 @@ router.delete('/:id/follow', verifyToken, personaFollowLimiter, async (req, res)
       return paidMembershipConflict(res);
     }
 
-    // An ended one may still run at Stripe (a block or a refund whose end there failed). Without its row nothing here would know.
-    let keepRow = false;
-    try {
-      keepRow = !(await endEarlierSubscription(existingMembership, persona));
-    } catch (err) {
-      logger.warn('personas.unfollow.subscription_not_ended', {
-        error: err.message, personaId: persona.id, userId: req.user.id,
-      });
-      return res.status(503).json({
-        code: 'membership_not_ended',
-        error: "We couldn't end your earlier membership yet. Please try again.",
-      });
-    }
+    const earlier = await endEarlierSubscription(res, existingMembership, persona.user_id);
+    if (!earlier) return null;
 
     const existing = projectMembershipAsLegacyFollow(existingMembership);
     const rows = supabaseAdmin.from('PersonaMembership');
-    const { error: deleteError } = await (keepRow
+    const { error: deleteError } = await (earlier === 'refused'
       ? rows.update({ status: 'removed', updated_at: new Date().toISOString() })
       : rows.delete()).eq('id', existingMembership.id);
 
