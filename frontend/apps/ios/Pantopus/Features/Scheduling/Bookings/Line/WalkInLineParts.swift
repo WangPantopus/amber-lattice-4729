@@ -201,6 +201,10 @@ struct LineAddSheet: View {
     @State private var name = ""
     @State private var serviceId = ""
 
+    private var firstName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var services: [WalkInLineDTO.Service] {
         model.line?.services ?? []
     }
@@ -210,7 +214,7 @@ struct LineAddSheet: View {
     }
 
     var body: some View {
-        LineSheet(title: "Add someone at the door", isBusy: model.isBusy, hasWords: !name.typed.isEmpty, onClose: onClose) {
+        LineSheet(title: "Add someone at the door", isBusy: model.isBusy, hasWords: !firstName.isEmpty, onClose: onClose) {
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 PantopusTextField("First name", text: $name, identifier: "scheduling.walkInLine.name")
                     .textInputAutocapitalization(.words)
@@ -236,9 +240,9 @@ struct LineAddSheet: View {
                 .accessibilityIdentifier("scheduling.walkInLine.service")
             }
             if let problem = model.problem(at: .sheet) { LineProblem(text: problem) }
-            PrimaryButton(title: "Add to the line", isEnabled: !model.isBusy && !name.typed.isEmpty && service != nil) {
+            PrimaryButton(title: "Add to the line", isEnabled: !model.isBusy && !firstName.isEmpty && service != nil) {
                 guard let service else { return }
-                if await model.add(name.typed, serviceId: service.id) { onClose() }
+                if await model.add(firstName, serviceId: service.id) { onClose() }
             }
             .accessibilityIdentifier("scheduling.walkInLine.add.send")
         }

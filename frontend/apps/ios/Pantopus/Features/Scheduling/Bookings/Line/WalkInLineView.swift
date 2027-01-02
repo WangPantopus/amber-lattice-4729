@@ -106,7 +106,7 @@ struct WalkInLineView: View {
         }
     }
 
-    private func page(@ViewBuilder _ sections: () -> some View) -> some View {
+    private func page(@ViewBuilder _ sections: @escaping () -> some View) -> some View {
         ScrollView {
             WideColumns(content: sections)
                 .padding(.vertical, Spacing.s4)
