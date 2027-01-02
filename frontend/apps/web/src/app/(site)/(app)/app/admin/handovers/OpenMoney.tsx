@@ -65,7 +65,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   return (
     <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-money" data-state={row.state} data-kind={row.kind}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 ref={heading} tabIndex={-1} className="min-w-0 break-words text-base font-semibold text-app-text outline-none">{row.amount_cents == null ? '' : `${row.currency === 'usd' ? formatCents(row.amount_cents) : `${(row.amount_cents / 100).toFixed(2)} ${row.currency.toUpperCase()}`} · `}{row.title}</h3>
+        <h3 ref={heading} tabIndex={-1} className="min-w-0 break-words text-base font-semibold text-app-text outline-none">{row.amount_cents == null ? 'Amount not known yet · ' : `${row.currency === 'usd' ? formatCents(row.amount_cents) : `${(row.amount_cents / 100).toFixed(2)} ${row.currency.toUpperCase()}`} · `}{row.title}</h3>
         {row.since ? <p className={`text-sm font-semibold ${open ? 'text-app-warning' : 'text-app-text-secondary'}`}>Since {when(row.since)}</p> : null}
       </div>
       {row.cleared ? <p className="mt-1 text-sm font-semibold text-app-text" data-testid="admin-money-cleared">It has cleared up since. Write down how, and close it.</p> : row.next ? <p className="mt-1 break-words text-sm text-app-text">{row.next}</p> : null}
@@ -120,8 +120,11 @@ export default function OpenMoney({ only }: { only: string | null }) {
       if (read === reads.current) setFound(next);
     } catch (err) {
       if (read !== reads.current) return;
-      // Who may read it is said by the page; a subject that isn't one, or a server without this list, has nothing to show.
-      if ([403, 404].includes(statusOf(err) ?? 0)) setFound({ open: [], resolved: [], more: false }); else setFailed(err instanceof Error && err.message ? err.message : 'We couldn’t read these. Please try again.');
+      // Who may read it is said by the page, and a link to something that isn't there says so below. Anything else couldn't be read, also from a server
+      // that doesn't have this list yet: an empty page would say that all is well.
+      const status = statusOf(err);
+      if (status === 403 || (status === 404 && only && (err as { code?: string }).code === 'NOT_FOUND')) setFound({ open: [], resolved: [], more: false });
+      else setFailed(status === 404 || !(err instanceof Error && err.message) ? 'We couldn’t read these. Please try again.' : err.message);
     }
   }, [only]);
   useEffect(() => { setFound(null); void load(); }, [load]);
