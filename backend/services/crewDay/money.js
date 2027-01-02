@@ -946,7 +946,7 @@ async function letGo(booking) {
         const turnedAway = await end(hold.invoice_id).then(() => false, (err) => { if (err.code !== TURNED_AWAY) throw err; return true; });
         if (await isBack(hold.invoice_id)) {
           kept.pop();
-          await toldBack(booking, hold.invoice_id, hold.amount_cents);
+          await toldBack(booking, hold.invoice_id, hold.amount_cents + (booking.proposal?.gave_back?.extras?.[hold.invoice_id] || 0), { id: hold.invoice_id, cents: hold.amount_cents });
         } else if (turnedAway || await refusedForGood(hold.invoice_id)) stays.push(hold.invoice_id);
       } catch (err) {
         logger.warn('crewDay.extra_back_waits', { bookingId: booking.id, error: err.message });
@@ -1012,7 +1012,7 @@ async function writeOn(bookingId, change) {
   throw store.unavailable('visit_write', new Error('it kept changing'));
 }
 /** Told once, whoever finds it: the visit names that payment no longer, and remembers that it was paid and went back, so that nobody reads that nothing was ever charged (./again.js, gaveBack). */
-async function toldBack(booking, invoiceId, cents, said = { id: invoiceId, cents }) {
+async function toldBack(booking, invoiceId, cents, said) {
   await writeOn(booking.id, (now) => {
     const before = now.proposal?.gave_back;
     // Its bank took money too early as well: that has words for all of it.
@@ -1035,7 +1035,8 @@ async function lessOfIt(booking, payment) {
   const hold = rules.extraHolds(booking).find((one) => one.invoice_id === bill && one.paid);
   const left = payment.amount_total - (payment.refunded_amount || 0);
   if (!hold || left >= hold.amount_cents) return;
-  if (left <= 0) await toldBack(booking, bill, payment.amount_total);
+  // A part may have been told before: now only the rest of it is.
+  if (left <= 0) await toldBack(booking, bill, payment.amount_total, { id: bill, cents: hold.amount_cents });
   else await toldBack(booking, bill, payment.refunded_amount, { id: `${bill}:${payment.refunded_amount}`, cents: hold.amount_cents - left });
   await writeOn(booking.id, (now) => {
     if (['paid', 'refunded'].includes(now.status)) return null;

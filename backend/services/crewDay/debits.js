@@ -152,6 +152,8 @@ async function whyNot(booking, day) {
   if (![...rules.ON_ROUTE, 'done'].includes(booking.status) || rules.asking(booking) || !booking.payment_method_id) return no('NOT_NOW', 'Reserve with a card first. Then you can choose your bank account.');
   if (booking.problem_status === 'open') return no('PROBLEM_OPEN', require('./again').truly(booking, 'Your report is still open, and nothing is charged until it is sorted.'));
   if (require('./money').claimLive(booking.charge_claimed_at)) return no('CHANGED', 'Your payment is going through right now. Refresh in a moment.');
+  // Extra work is held, or was paid, by itself on the card: a bank account would pay for the rest alone.
+  if (rules.extraHolds(booking).length) return no('EXTRA_APART', 'You approved extra work on your card, so your card pays for this visit.');
   if (rules.basePart(booking).price_cents > most()) return no('TOO_MUCH', `A bank account can pay up to ${m(most())}. Your card pays for this visit.`);
   const before = await read(supabaseAdmin.from('CrewDayBooking').select('id, status, paid_at, problem_status, refunded_cents, day:crew_day_id!inner(business_user_id)').eq('household_user_id', booking.household_user_id).eq('address_key', booking.address_key)
     .eq('day.business_user_id', day.business_user_id).eq('status', 'paid').neq('id', booking.id).limit(50), 'debit_before');

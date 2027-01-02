@@ -47,11 +47,16 @@ async function fromCrew(day, booking, userId, value, id = null) {
   const text = words(value);
   await checkPace(booking, 'crew');
   const first = await store.addEvent({ id, day, booking, actorUserId: userId, actorRole: 'crew', kind: 'message', data: { text }, visibleTo: 'both', must: true });
-  if (!first) return booking;
+  return first ? arrived(day, booking, text) : booking;
+}
+/** What comes after the words themselves: the thread says that the crew wrote, and the home is told. */
+async function arrived(day, booking, text) {
   const updated = await touch(booking, { last_crew_message_at: nowIso(), crew_read_at: nowIso() });
   await notices.householdMessage(day, updated, text).catch(() => {});
   return updated;
 }
+// The record's time comes from the database and the visit's from here: this much between them says nothing.
+const CLOCKS_MS = 60 * 1000;
 
 /**
  * POST /:id/message-all { text, client_request_id? }: the same words to every reserved home, each in its own thread. Sent again with the same number and the same words, after a lost answer, it
@@ -64,19 +69,22 @@ async function toEveryone(dayId, userId, body = {}) {
   const press = store.pressOf(body);
   const idFor = (home) => (press ? store.idOfPress('message_all', home.id, press, text) : null);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !rules.asking(b));
-  const had = new Set();
+  const had = new Map();
   let first = null;
   if (press && rows.length) {
     const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('id, created_at').in('id', rows.map(idFor));
     if (error) throw store.unavailable('message_before', error);
-    for (const one of data) { had.add(one.id); first = Math.min(first ?? Infinity, Date.parse(one.created_at)); }
+    for (const one of data) { had.set(one.id, Date.parse(one.created_at)); first = Math.min(first ?? Infinity, Date.parse(one.created_at)); }
   }
   const old = first !== null && Date.now() - first > require('./late').OLD_PRESS_MS;
   const answer = (sent) => {
     if (old) throw new CrewDayError(409, 'PRESS_OLD', `You already sent this at ${rules.formatTime(new Date(first).toISOString(), day.timezone)}, and the homes have it. To send it again, press once more.`);
     return { sent };
   };
-  const homes = rows.filter((b) => !had.has(idFor(b)) && (!old || Date.parse(b.created_at) <= first) && ['booked', 'new_dates', 'on_the_way'].includes(b.status));
+  // A server that stopped right after it wrote the words told nobody: their thread doesn't say yet that the crew wrote.
+  for (const home of rows.filter((b) => had.get(idFor(b)) - (Date.parse(b.last_crew_message_at) || 0) > CLOCKS_MS)) await arrived(day, home, text); // eslint-disable-line no-await-in-loop -- none, as a rule
+  // Only who had reserved by the first press: a home that was still asking then wasn't meant.
+  const homes = rows.filter((b) => !had.has(idFor(b)) && (!old || Date.parse(b.quote_accepted_at || b.created_at) <= first) && ['booked', 'new_dates', 'on_the_way'].includes(b.status));
   if (!homes.length && had.size) return answer(had.size);
   if (!homes.length) throw new CrewDayError(409, 'NO_HOMES', 'No home has reserved yet.');
   let sent = had.size;
