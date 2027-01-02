@@ -6,12 +6,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { serviceBooking } from '@pantopus/api';
-import type { VisitInTheWay } from '@pantopus/types';
+import type { ServiceWay, VisitInTheWay } from '@pantopus/types';
 import { copyToClipboard } from '@pantopus/utils';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
 import { apiError, formatCents, parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
+import { WayWords } from '@/components/business/public/ServiceAction';
 import { decodeError } from '@/components/scheduling/decodeError';
 import { chosenNeeds, NeedsPicker, VisitsInTheWay, visitsOf, type NeedsChoice } from '@/components/scheduling/business/needs';
 
@@ -31,6 +32,7 @@ function lengthText(minutes: number): string {
 
 function fixHref(businessId: string, itemId: string, fix: string | null | undefined): { href: string; label: string } | null {
   if (fix === 'hours' || fix === 'location') return { href: businessTabHref(businessId, 'locations'), label: fix === 'hours' ? 'Add your hours' : 'Add your address' };
+  if (fix === 'phone' || fix === 'website') return { href: `/app/business/${encodeURIComponent(businessId)}/settings/profile`, label: fix === 'phone' ? 'Add your phone' : 'Add your website' };
   if (fix === 'payouts') return { href: `${businessTabHref(businessId, 'money')}&section=payouts`, label: 'Set up payouts' };
   if (fix === 'service') return { href: `/app/business/${businessId}/catalog/${itemId}/edit`, label: 'Edit the service' };
   return null;
@@ -80,6 +82,57 @@ function Choices({ name, label, choices, value, onPick }: {
   );
 }
 
+/** What customers can do beside booking: any of them, each with what it needs. One that is on and lost that stays on until it is back. */
+function WayChoices({ choices, picked, onPick, fixFor }: {
+  choices: serviceBooking.ServiceWayChoice[];
+  picked: string[];
+  onPick: (keys: string[]) => void;
+  fixFor: (fix: string | null) => { href: string; label: string } | null;
+}) {
+  return (
+    <fieldset className="min-w-0" data-testid="service-ways-choices">
+      <legend className="text-sm font-semibold text-app-text">What else customers can do</legend>
+      <p className="mb-2 text-xs text-app-text-secondary">These show on your page for this service, beside online booking or without it.</p>
+      <div className="space-y-2">
+        {choices.map((c) => {
+          const on = picked.includes(c.key);
+          const fix = c.why_not ? fixFor(c.fix) : null;
+          return (
+            <div key={c.key} className={`rounded-lg border px-3 py-2.5 ${on ? 'border-violet-500 bg-violet-50' : 'border-app-border'}`}>
+              <label className={`flex items-start gap-2.5 ${c.why_not && !c.on ? 'opacity-70' : 'cursor-pointer'}`}>
+                <input type="checkbox" checked={on} disabled={Boolean(c.why_not) && !c.on} className="mt-0.5 h-4 w-4 accent-violet-600" data-testid={`service-way-${c.key}`}
+                  onChange={(e) => onPick(choices.map((one) => one.key).filter((key) => (key === c.key ? e.target.checked : picked.includes(key))))} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-app-text">{c.label}</span>
+                  <span className="block text-xs text-app-text-secondary">{c.detail}</span>
+                </span>
+              </label>
+              {c.why_not && (
+                <p className="mt-1 pl-[26px] text-xs text-app-warning">
+                  {on && 'Not on your page now. '}{c.why_not} {fix && <Link href={fix.href} className="font-semibold underline">{fix.label}</Link>}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** What the page shows for this service now, as the server answers it there. */
+function WaysPreview({ preview }: { preview: serviceBooking.ServiceWays['preview'] }) {
+  const list = (ways: ServiceWay[], signedIn: boolean) => (
+    <ul className="mt-1.5 space-y-1.5">{ways.map((way) => <li key={way.key}><WayWords way={way} signedIn={signedIn} /></li>)}</ul>
+  );
+  return (
+    <div className="grid gap-3 text-app-text sm:grid-cols-2" data-testid="service-ways-preview">
+      <div className="min-w-0"><p className="text-xs text-app-text-secondary">Signed out</p>{list(preview.signed_out, false)}</div>
+      <div className="min-w-0"><p className="text-xs text-app-text-secondary">Signed in</p>{list(preview.signed_in, true)}</div>
+    </div>
+  );
+}
+
 /**
  * "Allow online booking" for one service: a switch, what customers pay to book and get back, where it is and how long it takes. The rest (who
  * does it, approving each one) is under More. Everything offered, and why something isn't, is the server's answer.
@@ -99,6 +152,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const booking = query.isError ? undefined : query.data;
   const [edited, setDraft] = useState<Draft | null>(null);
   const draft = edited ?? (booking ? draftOf(booking) : null);
+  const ways = booking?.ways ?? null;
+  const chosen = ways?.chosen ?? [];
+  const [pickedWays, setPickedWays] = useState<string[] | null>(null);
+  const picked = pickedWays ?? chosen;
   const [more, setMore] = useState(false);
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -130,6 +187,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   // With the page off, saving it "on" again is itself the change: that opens the page.
   const changed = Boolean(booking && draft && (JSON.stringify(draft) !== JSON.stringify(draftOf(booking)) || (draft.on && booking.blocked?.code === 'PAGE_OFF')));
 
+  const waysChanged = Boolean(ways?.choices && picked.join() !== chosen.join());
+  // An extra way was chosen, so the page shows its list for this service.
+  const hasWays = Boolean(ways && (ways.chosen?.length || ways.preview.signed_out.some((way) => way.key !== 'book' && way.key !== 'request_time')));
+
   const toggle = () => {
     if (!draft) return;
     // Switched on for the first time: something customers can do.
@@ -141,13 +202,23 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const save = async () => {
     if (!draft || !booking) return;
     let deposit: number | null = null;
-    if (draft.on && draft.pay === 'deposit') {
+    if (changed && draft.on && draft.pay === 'deposit') {
       deposit = parseDollars(draft.deposit);
       if (!deposit) { setProblem({ message: 'Enter the deposit as a dollar amount.' }); return; }
     }
     setBusy(true);
     setProblem(null);
+    let waysSaved = false;
     try {
+      // First, and by itself: booking stays as it is when this is refused, and the other way round.
+      if (waysChanged) {
+        const saved = (await api.serviceBooking.setServiceWays(businessId, item.id, { ways: picked, seen: chosen })).booking;
+        queryClient.setQueryData(serviceBookingKey(businessId, item.id), saved);
+        setPickedWays(null);
+        waysSaved = true;
+        onChanged?.();
+        if (!changed) { toast.success('Saved.'); return; }
+      }
       const result = await api.serviceBooking.setServiceBooking(businessId, item.id, draft.on ? {
         on: true, pay: draft.pay, ...(draft.pay === 'deposit' ? { deposit_cents: deposit } : {}),
         ...(cancelChoices.length && draft.cancel ? { cancel: draft.cancel } : {}),
@@ -165,7 +236,10 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
       if (!result.booking.on) onClose();
     } catch (error) {
       const refused = apiError(error);
-      setProblem({ message: refused.message, fix: (error as { data?: { fix?: string } } | null)?.data?.fix, visits: visitsOf(error) });
+      const data = (error as { data?: { fix?: string; code?: string } } | null)?.data;
+      // Somebody else chose meanwhile: what is there now is shown, and nothing of theirs is undone.
+      if (data?.code === 'WAYS_CHANGED') { setPickedWays(null); void query.refetch(); }
+      setProblem({ message: waysSaved ? `What else customers can do is saved. Online booking isn’t: ${refused.message}` : refused.message, fix: data?.fix, visits: visitsOf(error) });
     } finally {
       setBusy(false);
     }
@@ -195,7 +269,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
   const problemFix = fixHref(businessId, item.id, problem?.fix);
 
   if (preview && draft && booking && !readOnly && !query.isError) {
-    return <CustomerPreview name={item.name} booking={booking} draft={draft} onClose={() => setPreview(false)} />;
+    return <CustomerPreview name={item.name} booking={booking} draft={draft} ways={hasWays || waysChanged ? { shown: hasWays && ways?.preview.signed_out.length ? ways.preview : null, unsaved: waysChanged || changed } : null} onClose={() => setPreview(false)} />;
   }
 
   return (
@@ -212,7 +286,7 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
             className="min-h-11 w-full rounded-lg border border-app-border text-sm font-semibold text-app-link hover:bg-app-hover disabled:opacity-50">
             See it as a customer
           </button>
-          <button type="button" onClick={() => void save()} disabled={busy || !changed || needsStaff} data-testid="service-booking-save"
+          <button type="button" onClick={() => void save()} disabled={busy || !(changed || waysChanged) || (needsStaff && changed)} data-testid="service-booking-save"
             className="h-11 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
         </div>
       ) : undefined}>
@@ -331,8 +405,14 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
               )}
             </>
           )}
-
+          {ways?.choices && <WayChoices choices={ways.choices} picked={picked} onPick={(keys) => { setProblem(null); setPickedWays(keys); }} fixFor={(key) => fixHref(businessId, item.id, key)} />}
         </fieldset>
+        {readOnly && hasWays && ways && ways.preview.signed_out.length > 0 && (
+          <div className="mt-4 border-t border-app-border pt-4">
+            <p className="mb-2 text-sm font-semibold text-app-text">On your page</p>
+            <WaysPreview preview={ways.preview} />
+          </div>
+        )}
         {/* Outside the fieldset: someone who can read this and not change it can still copy the link. */}
         {booking.on && !booking.staff_required && booking.book_url && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-app-border px-3 py-2">
@@ -348,10 +428,12 @@ export default function ServiceBookingSheet({ businessId, item, onClose, onChang
 }
 
 /** Only the editor's choices. Opening a live booking link would show the saved settings and miss new services. */
-function CustomerPreview({ name, booking, draft, onClose }: {
+function CustomerPreview({ name, booking, draft, ways, onClose }: {
   name: string;
   booking: serviceBooking.ServiceBooking;
   draft: Draft;
+  /** What the page shows beside booking, as it is saved; `unsaved`: something here isn't yet. Null: booking alone. */
+  ways: { shown: serviceBooking.ServiceWays['preview'] | null; unsaved: boolean } | null;
   onClose: () => void;
 }) {
   const pay = booking.pay_choices.find((c) => c.key === draft.pay);
@@ -415,6 +497,13 @@ function CustomerPreview({ name, booking, draft, onClose }: {
             ) : (
               <p className="text-xs text-app-text-secondary">Available times are checked on the booking page after you save.</p>
             )}
+          </div>
+        )}
+        {ways && (
+          <div className="min-w-0 space-y-2 rounded-xl border border-app-border p-4 md:col-span-2">
+            <h4 className="font-semibold">For this service, your page shows</h4>
+            {ways.shown ? <WaysPreview preview={ways.shown} /> : <p className="text-app-text-secondary">Nothing beside online booking yet.</p>}
+            {ways.unsaved && <p className="text-xs text-app-text-secondary">This is what is saved. Save to see what you changed.</p>}
           </div>
         )}
       </div>
