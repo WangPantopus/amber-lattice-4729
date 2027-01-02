@@ -189,7 +189,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     const pickup = pickupAt(locations, profile?.primary_location_id || read.profile.primary_location_id);
     const ways = new Map(rows.map((item) => [item.id, { ways: chosenOf(item), available_at_location_ids: item.available_at_location_ids }]).filter(([, one]) => one.ways.length));
     const { ways: brings, items } = itemDelivery.waysOf(decorated, brought, shipped);
-    return { items, total, ways, commerce: { ...settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }), ...(brings.length ? { ways: brings } : {}) } };
+    return { items, total, ways, commerce: { ...settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null, locationId: pickup?.id, locations: locations.map((l) => l.id) }), ...(brings.length ? { ways: brings } : {}), ...(rule ? { returns_text: rule.title } : {}) } };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     // Nothing is offered for ordering without its stock: the items as they are, where at least they can be read, and the word.

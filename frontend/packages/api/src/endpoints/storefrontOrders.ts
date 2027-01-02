@@ -67,6 +67,8 @@ export interface StorefrontCommerce {
   accepts_at_once?: boolean;
   /** A line for each way beside pickup, in the server's words, while something on the page goes that way. */
   ways?: { kind: string; text: string }[];
+  /** Whether the shop takes things back, in short: "No returns". Left out where it never chose. Each item says its own (`returns`). */
+  returns_text?: string;
   /** The shop brings orders out to the car, and where to park. Null while it doesn't; absent from an older server. */
   car_side_instructions?: string | null;
   /** Only where one of its locations has words of its own: what counts at each. The two above are its main location's. */

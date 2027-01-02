@@ -215,7 +215,7 @@ async function buyerView(order, { request, items, left, card, now, refundAsked, 
   const late = (since) => (now - Date.parse(since) > TO_ANSWER_MS ? [write(order)] : []);
   switch (state) {
     case 'asked':
-      return { ...base, line: `Waiting for ${name} to answer.`, facts: [`They can answer until ${day(request.due_at, zone)}.`, `You get back ${money(outcome.cents)} once they have it.`], actions: [keep] };
+      return { ...base, title: `Waiting for ${name}`, line: `They can answer until ${day(request.due_at, zone)}.`, facts: [`You get back ${money(outcome.cents)} once they have it.`], actions: [keep] };
     case 'accepted': case 'sent': {
       const mail = outcome.way === 'mail';
       const place = await placeOf(order, name);
@@ -294,7 +294,7 @@ function shopView(order, { request, items, left, first, zone, stock, finance, no
   switch (state) {
     case 'asked':
       return { ...out, title: `${first} wants to send something back`, facts: [`Inside your ${order.return_terms?.days} days. ${byMail ? `Comes by mail; ${order.return_terms?.postage === 'shop' ? 'you pay' : `${first} pays`} the postage.` : `${first} brings it to you.`}`,
-        'You refund only once you have it back and have looked at it.', `Answer by ${day(request.due_at, zone)}. Nothing is paid because time ran out: after that, somebody at Pantopus looks at it.`],
+        'You refund only once you have it back and have looked at it.', `Answer by ${day(request.due_at, zone)}. After that, somebody at Pantopus looks at it. Nothing is refunded by itself.`],
       actions: [button('accept_return', byMail ? 'Yes, send it back' : 'Yes, bring it back', { style: 'filled' }), button('decline_return', 'Say no')] };
     case 'accepted':
       return { ...out, ...back(), title: `${first} ${byMail ? 'sends' : 'brings'} something back`, line: `By ${day(request.due_at, zone)}.`,
