@@ -37,7 +37,7 @@ extension QuoteSendViewModel {
 
     /// What the form says it is for.
     var forText: String {
-        localRequest?.lead.title ?? dispatch?.forText ?? "For \(customer?.name ?? "your customer")"
+        localRequest.map { "For \($0.lead.title)" } ?? dispatch?.forText ?? "For \(customer?.name ?? "your customer")"
     }
 
     /// Whom the quote names; a local request's customer is the server's to know.
