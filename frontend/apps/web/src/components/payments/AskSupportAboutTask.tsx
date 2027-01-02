@@ -17,7 +17,7 @@ export default function AskSupportAboutTask({ gigId, paymentId, charged, amount,
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState('');
 
-  if (state === 'sent') return <p role="status" className="text-sm text-app-text">{problem ? 'We have your message and answer by email. Nothing happens by itself until it’s settled.' : 'We have your message and answer by email.'}</p>;
+  if (state === 'sent') return <p role="status" className="text-sm text-app-text">{problem ? 'We have your message. Nothing happens by itself until it’s settled.' : 'We have your message and answer by email.'}</p>;
   if (!open) return (
     <button type="button" onClick={() => setOpen(true)} className="block text-sm font-medium text-primary-600">{problem && !again ? 'Report a problem' : 'Write to support about this task'}</button>
   );
