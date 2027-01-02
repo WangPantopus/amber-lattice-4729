@@ -68,14 +68,21 @@ class PlanChecksRepository
             body: PlanSendCheckBody,
         ): NetworkResult<PlanCheckResponse> = safeApiCall { api.sendCheck(id, body) }
 
-        /** Staff: refund a paid check, all of it ([amountCents] null, `{}`) or a part; answers the list. */
+        /**
+         * Staff: refund a paid check, all of it ([amountCents] null, `{}`) or a part; answers the list. A part goes with what
+         * the list showed as refunded before it ([alreadyRefundedCents]), so that a press sent twice refunds once.
+         */
         suspend fun refundCheck(
             id: String,
             checkId: String,
             amountCents: Int?,
+            alreadyRefundedCents: Int,
         ): NetworkResult<PlanChecksDto> {
-            val body = JSONObject().apply { amountCents?.let { put(AMOUNT_FIELD, it) } }.toString()
-            return safeApiCall { api.refundCheck(id, checkId, body.toRequestBody(JSON_MEDIA_TYPE.toMediaType())) }
+            val body = JSONObject()
+            if (amountCents != null) {
+                body.put(AMOUNT_FIELD, amountCents).put(ALREADY_REFUNDED_FIELD, alreadyRefundedCents)
+            }
+            return safeApiCall { api.refundCheck(id, checkId, body.toString().toRequestBody(JSON_MEDIA_TYPE.toMediaType())) }
         }
 
         /** B6: a tip after a paid plan; answers the payment for the shipped sheet. */
@@ -95,6 +102,7 @@ class PlanChecksRepository
 
         private companion object {
             const val AMOUNT_FIELD = "amount_cents"
+            const val ALREADY_REFUNDED_FIELD = "already_refunded_cents"
             const val PRICE_FIELD = "price_cents"
             const val JSON_MEDIA_TYPE = "application/json; charset=utf-8"
         }

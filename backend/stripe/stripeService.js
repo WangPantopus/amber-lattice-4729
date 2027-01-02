@@ -5,6 +5,7 @@
 // ============================================================
 
 const { getStripeClient } = require('./getStripeClient');
+const { isNoAnswer } = require('./noAnswer');
 const stripe = getStripeClient();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
@@ -358,8 +359,9 @@ class StripeService {
     try {
       return await create({ ...base, individual: known });
     } catch (err) {
-      // Only an answer that something in the request isn't taken is worth another try with less in it.
-      if (err?.type !== 'StripeInvalidRequestError') throw err;
+      // Only an answer that something in the request isn't taken is worth another try with less in it: while the first try is still being
+      // worked on, which has the same type, that would make a second account.
+      if (err?.type !== 'StripeInvalidRequestError' || isNoAnswer(err)) throw err;
       logger.warn('Account not taken with what we know', { userId, param: err.param || null, error: err.message });
       return create(base);
     }
@@ -388,7 +390,10 @@ class StripeService {
         };
       }
 
-      const account = userData.person ? await this._createPersonAccount(userId, userData) : await stripe.accounts.create({
+      // Asked twice at once, Stripe answers with the same account, as for a person's.
+      const once = (params) => stripe.accounts.create(params, {
+        idempotencyKey: `connect-account:${userId}:${createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24)}` });
+      const account = userData.person ? await this._createPersonAccount(userId, userData) : await once({
         type: 'express',
         country: userData.country || 'US',
         email: userData.email,
