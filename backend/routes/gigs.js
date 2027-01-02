@@ -60,7 +60,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, isPrivateVisit, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -420,7 +420,7 @@ function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
   const safe = withoutInviteAndSeries(gig);
   // Agreed between two people: it never opens for offers, so the apps don't offer that. Only these two are ever sent it.
-  if (gig.direct_invite_status || gig.series_occurrence_index != null) safe.private_visit = true;
+  if (isPrivateVisit(gig)) safe.private_visit = true;
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
@@ -6504,7 +6504,7 @@ router.post('/:gigId/change-orders', verifyToken, async (req, res) => {
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, status, title, price, payment_id, pay_type, engagement_mode, started_at')
+      .select('id, user_id, accepted_by, status, title, price, payment_id, pay_type, engagement_mode, started_at, direct_invite_status, series_occurrence_index')
       .eq('id', gigId)
       .single();
 
@@ -6708,6 +6708,28 @@ async function approveNewPrice(req, res, gig, order) {
   }
   const mark = (from, fields) => supabaseAdmin.from('GigChangeOrder')
     .update({ ...fields, updated_at: new Date().toISOString() }).eq('id', order.id).eq('status', from).select().maybeSingle();
+  const refusal = await gigNewPrice.yesRefusal(gig, order);
+  if (refusal) {
+    // Nothing was let go. The ask is closed, so it isn't shown again and doesn't keep the helper from starting.
+    const { data: closed, error } = await mark(order.status, { status: 'withdrawn', reviewed_by: null, reviewed_at: null });
+    if (error) return res.status(500).json({ error: 'Failed to approve change order' });
+    if (closed) {
+      if (order.requested_by && String(order.requested_by) === String(gig.accepted_by) && ['assigned', 'in_progress'].includes(gig.status)) {
+        createNotification({
+          userId: order.requested_by,
+          type: 'change_order_rejected',
+          title: `The price stays at ${gigPriceRules.money(gig.price)}`,
+          body: `Price changes aren't available for "${gig.title || 'this task'}". It keeps the price you agreed.`,
+          icon: '❌',
+          link: `/gigs/${gig.id}`,
+          metadata: { gig_id: gig.id, change_order_id: order.id },
+          idempotencyKey: `new-price-unavailable:${order.id}`,
+        });
+      }
+      emitGigUpdate(req, gig.id, 'status-change');
+    }
+    return res.status(refusal.status).json(refusal.body);
+  }
   let approved = order;
   if (order.status === 'pending') {
     const { data, error } = await mark('pending', { status: 'approved', reviewed_by: userId, reviewed_at: new Date().toISOString() });
@@ -6759,7 +6781,7 @@ router.post('/:gigId/change-orders/:orderId/approve', verifyToken, answersNewTim
 
     const { data: gig, error: gigFetchErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, accepted_by, accepted_at, started_at, status, title, price, payment_id, pay_type, engagement_mode, deadline')
+      .select('id, user_id, accepted_by, accepted_at, started_at, status, title, price, payment_id, pay_type, engagement_mode, deadline, direct_invite_status, series_occurrence_index')
       .eq('id', gigId)
       .single();
 

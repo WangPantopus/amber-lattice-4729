@@ -25,7 +25,9 @@ There are three ways to post a task. The screens and notices for the first two s
   the payment and the helper is told not to set off yet.
 - **Bigger than described.** Before starting, the helper can ask for one new price, once a task. If the poster agrees, the
   old hold is released and the poster pays the new price through the usual accept step. If not, the helper does it for the
-  agreed price or leaves with the reason "bigger than described". Leaving before the start leaves no mark.
+  agreed price or leaves with the reason "bigger than described". Leaving before the start leaves no mark. A visit that two
+  people agreed on in private (`private_visit`: a helper asked again, a visit of a repeat) keeps its price: the apps don't
+  offer the ask, and the server answers 409 `PRICE_CHANGE_UNAVAILABLE` to an ask and to a yes, and closes the ask.
 
 - **The bank account comes last.** Nobody needs one to offer or to take a paid task (the founder, December 27, 2026). Whoever
   is picked and can't be paid out yet reads it in "You were picked!", on the task and in the wallet: "Add your bank account,
