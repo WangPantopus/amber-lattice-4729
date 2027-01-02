@@ -36,18 +36,18 @@ function stopped(fresh: Choices | null, cause?: unknown): string | null {
 type Editor = { business: Business; scopeVersion: number; saved?: Saved };
 
 export default function TaskInquiry({ job, refreshKey }: { job: Preview; refreshKey: number }) {
-  const key = [job.actorId, job.gigId, job.scopeVersion, job.updatedAt, refreshKey].join(':');
+  const key = [job.actorId, job.gigId, job.scopeVersion, job.updatedAt].join(':');
   // Kept here: what is below starts over when the Task is read again, and the open comparison shouldn't close with it.
   const [comparing, setComparing] = useState<Asked[] | null>(null);
   return (
     <>
-      <Inquiry key={key} initial={job} onCompare={setComparing} />
+      <Inquiry key={key} initial={job} refreshKey={refreshKey} onCompare={setComparing} />
       {comparing && <TaskQuotesSheet actorId={job.actorId} gigId={job.gigId} asked={comparing} onClose={() => setComparing(null)} />}
     </>
   );
 }
 
-function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: Asked[] | null) => void }) {
+function Inquiry({ initial, refreshKey, onCompare }: { initial: Preview; refreshKey: number; onCompare: (asked: Asked[] | null) => void }) {
   const [preview] = useState(initial);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [view, setView] = useState<Choices | null>(null);
@@ -64,6 +64,10 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
   const current = useRef<() => boolean>(() => false);
   const working = useRef(false);
   const start = useRef<HTMLHeadingElement>(null);
+  // The message being written, or one without a receipt yet. An offer that arrives meanwhile doesn’t take it away.
+  const writing = useRef<Editor | null>(null);
+  useEffect(() => { writing.current = editor && !editor.business.sentAt ? editor : null; }, [editor]);
+  const reread = useRef<() => void>(() => {});
 
   // Classic Tasks can omit scope_version from detail. Only a fresh private read
   // for this exact actor, Task and update can supply the missing version.
@@ -94,6 +98,7 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
       if (!valid()) retire();
       else if (!working.current && !document.hidden) void read();
     }
+    reread.current = check;
     window.addEventListener('storage', storage);
     window.addEventListener('focus', check);
     window.addEventListener('pageshow', check);
@@ -102,12 +107,17 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
     async function read() {
       const version = ++revision;
       const active = () => valid() && version === revision && !working.current;
-      setLoading(true);
-      setError('');
-      setEnded(false);
+      // A message without a receipt keeps its own words: it may have been sent before the offer came.
+      const end = (words: string) => { if (!writing.current?.saved?.value.attempt) { setError(words); setEnded(true); } };
+      if (!writing.current) { setLoading(true); setError(''); }
       try {
         const result = await api.gigs.getGigOutreach(preview.gigId);
         if (!active()) return;
+        const held = writing.current;
+        if (held && !result.businesses.some(b => b.businessId === held.business.businessId)) {
+          const words = stopped(result);
+          if (words) { end(words); return; }
+        }
         if (!sameTask(preview, result)) { retire(); return; }
         const reviewed = { ...preview, scopeVersion: result.scopeVersion };
         const labels: Record<string, string> = {};
@@ -119,14 +129,21 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
         if (!active()) return;
         setDrafts(labels);
         setView(result);
+        setEnded(false);
+        if (writing.current) setError('');
         setEditor(old => {
           if (!old || old.scopeVersion !== result.scopeVersion) return null;
           const business = result.businesses.find(b => b.businessId === old.business.businessId);
           if (!business || business.name !== old.business.name) return null;
-          return { ...old, business };
+          return old.business.sentAt === business.sentAt ? old : { ...old, business };
         });
       } catch (cause) {
         if (!active()) return;
+        if (writing.current) {
+          const words = stopped(null, cause);
+          if (words) end(words);
+          return;
+        }
         setView(null);
         if ((cause as { statusCode?: number })?.statusCode !== 404) {
           setError('We couldn’t check for local businesses. Your task hasn’t changed.');
@@ -148,6 +165,14 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
       window.removeEventListener('pageshow', check);
     };
   }, [preview, cycle, onCompare]);
+
+  // An offer came or went while the page is open.
+  const refreshed = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshed.current === refreshKey) return;
+    refreshed.current = refreshKey;
+    reread.current();
+  }, [refreshKey]);
 
   useEffect(() => {
     if (editor && !loading) start.current?.focus();
