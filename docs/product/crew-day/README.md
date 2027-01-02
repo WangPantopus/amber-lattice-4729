@@ -21,7 +21,17 @@ street arranged by hand (`backend/services/businessMoney/crewDayLinks.js`).
 | Android | `frontend/apps/android/app/src/main/java/app/pantopus/android/ui/screens/crewday/` |
 | Search | "crew days" in the app's own search: `crew_days` and `biz_crew_days` in `backend/services/goTo/destinations.js` |
 
-There is no switch: once merged and released it is available, and it does nothing until a crew opens a day.
+Asking, questions and prices need no switch. Everything that is paid, and every advanced part, has a setting of its own in
+`backend/services/crewDay/switches.js`, all off, and staff read all of them on one page. Two more settings stand above the parts. Only
+the founder sets them, and neither does the other's:
+
+| Setting | On | Stays |
+|---|---|---|
+| `CREW_DAY_MORE_PARTS` | the parts outside the pilot may be switched on, each by its own setting | every limit of the pilot, and the order of its trials |
+| `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for driveways, windows and yard work always by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways and windows open only with the packages, where the crew confirms that it covers them), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
+
+A day keeps what it was opened with for its homes, whatever the settings say later. Somebody new gets a place only where today's settings
+allow it too.
 
 ## The rules
 

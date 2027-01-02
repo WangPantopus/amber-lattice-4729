@@ -17,6 +17,15 @@ public enum BusinessStatementState: Sendable, Equatable {
     case error(message: String)
 }
 
+/// The comparison of a month that is over. Asked for with a button, never on its own: the first answer is the only one
+/// the month can have.
+public enum BusinessClosedMonthState: Sendable, Equatable {
+    case notAsked
+    case loading
+    case loaded(BusinessClosedMonthDTO)
+    case error(message: String)
+}
+
 @Observable
 @MainActor
 public final class BusinessStatementViewModel {
@@ -26,10 +35,13 @@ public final class BusinessStatementViewModel {
     public let thisMonth: String
     public private(set) var isExporting = false
     public private(set) var exportError: String?
+    /// The comparison of the month on screen.
+    public private(set) var closedMonth: BusinessClosedMonthState = .notAsked
 
     public let businessId: String
     private let api: APIClient
     private var readSequence = 0
+    private var comparisonSequence = 0
 
     public convenience init(businessId: String) {
         self.init(businessId: businessId, api: .shared)
@@ -52,6 +64,9 @@ public final class BusinessStatementViewModel {
     }
 
     public func load() async {
+        // Another month, or the page opened again: nothing was asked of it yet.
+        comparisonSequence += 1
+        closedMonth = .notAsked
         state = .loading
         await fetch()
     }
@@ -84,6 +99,24 @@ public final class BusinessStatementViewModel {
         } catch {
             guard sequence == readSequence else { return }
             state = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load the statement."))
+        }
+    }
+
+    /// The month on screen by product and location, once its button is pressed.
+    public func showComparison() async {
+        guard closedMonth != .loading, let asked = statement?.month else { return }
+        comparisonSequence += 1
+        let sequence = comparisonSequence
+        closedMonth = .loading
+        do {
+            let answer: BusinessClosedMonthDTO = try await api.request(
+                BusinessMoneyEndpoints.closedMonth(businessId: businessId, month: asked)
+            )
+            guard sequence == comparisonSequence else { return }
+            closedMonth = .loaded(answer)
+        } catch {
+            guard sequence == comparisonSequence else { return }
+            closedMonth = .error(message: MoneyErrorBody.message(for: error, fallback: "Couldn't load the comparison."))
         }
     }
 

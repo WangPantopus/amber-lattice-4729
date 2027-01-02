@@ -54,7 +54,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
       setUnknown('');
       onVisit(booking);
       sent.current = false;
-      if (booking.agreement || !canReserve(booking)) onClose(booking.agreement ? '' : 'Nothing was reserved, and the price you were looking at is no longer open. This is how your visit stands now.');
+      if (booking.agreement || !canReserve(booking)) onClose(booking.agreement ? '' : 'We don\'t see a reservation, and the price you were looking at is no longer open. This is how your visit stands now.');
     } catch { setUnknown('waiting'); }
   };
 
@@ -118,7 +118,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
           </Card>
           {quote.who_sees && quote.who_sees.length > 0 && <WhoSees lines={quote.who_sees} />}
           {unknown ? (
-            <StateCard tone="warn" title="We didn't hear back" body="Your reservation may have gone through. Check before you try again: you can't be reserved twice, and nothing was charged.">
+            <StateCard tone="warn" title="We didn't hear back" body="Your reservation may have gone through. Check before you try again: you can't be reserved twice.">
               <button type="button" className={primaryButton} disabled={unknown === 'asking'} onClick={() => void readAgain()}><Busy on={unknown === 'asking'}>Check my reservation</Busy></button>
             </StateCard>
           ) : unverified ? (

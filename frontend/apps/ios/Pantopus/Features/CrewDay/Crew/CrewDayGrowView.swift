@@ -13,6 +13,8 @@ struct CrewDayGrowView: View {
     let onBack: @MainActor () -> Void
     let open: CrewDayOpen
     @State private var phase = CrewDayPhase<CrewDayGrowDTO>.loading
+    /// Counts the reads: only the last one's answer stands, so an older one never brings back what was refused since.
+    @State private var turn = 0
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
@@ -30,11 +32,16 @@ struct CrewDayGrowView: View {
     }
 
     private func load() async {
+        turn += 1
+        let mine = turn
         do {
-            phase = try await .loaded(APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId)))
+            let now: CrewDayGrowDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.grow(businessId: businessId))
+            guard mine == turn else { return }
+            phase = .loaded(now)
         } catch is CancellationError {
             return
         } catch {
+            guard mine == turn || CrewDayErrors.deniesAccess(error) else { return }
             phase = .after(error, showing: phase)
         }
     }
