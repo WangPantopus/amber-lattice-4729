@@ -168,7 +168,7 @@ public extension DispatchGoodsEndpoints {
 
 extension GoodsItemActions {
     func resolve(_ outcome: String) async {
-        let done = outcome == "sorted" ? "Back where it was." : "Called off. Everything was given back in full."
+        let done = outcome == "sorted" ? "Back where it was." : "Everything goes back to them."
         await run("resolve.\(outcome)", done: done) {
             let _: DispatchEnvelope = try await api.request(DispatchGoodsEndpoints.resolve(id: dispatchId, outcome: outcome))
         }

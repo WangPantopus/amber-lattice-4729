@@ -84,6 +84,13 @@ public enum BusinessMoneyEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/payments/\(paymentId)/refund", body: body)
     }
 
+    /// `POST /api/businesses/:businessId/payments/:paymentId/fee-question` — route
+    /// `backend/routes/businessMoney.js:878`. `finance.view` and `finance.manage`. "This was already my customer";
+    /// answers `{ payment }`. A second press reads the first question.
+    public static func askAboutFee(businessId: String, paymentId: String, body: BusinessFeeQuestionRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/payments/\(paymentId)/fee-question", body: body)
+    }
+
     // MARK: - Statement
 
     /// `GET /api/businesses/:businessId/statement?month=YYYY-MM` — route
