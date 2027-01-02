@@ -6,9 +6,15 @@ const { getStripeClient } = require('../stripe/getStripeClient');
 const { conflict, providerId, assertIntentBinding } = require('../stripe/gigPaymentProof');
 const logger = require('../utils/logger');
 const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('../stripe/gigAuthorizationDeadline');
-const { canRenew, AGAIN_AHEAD_MS, DAY_MS } = require('./gigHold');
+const { canRenew, dollars, AGAIN_AHEAD_MS, DAY_MS } = require('./gigHold');
+const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
 const stripe = getStripeClient();
 const RETRY_WINDOW_MS = 10 * 60 * 1000;
+// Nobody asks later than ten minutes after the first time, with the same key each time (Stripe keeps one for a day at least, so it is one payment), and one ask is over within a minute (three tries of fifteen seconds,
+// getStripeClient). After that nothing is on its way any more. The database has a quarter of an hour (fail_legacy_gig_authorization); a minute more for its clock.
+const SILENCE_MS = 16 * 60 * 1000;
+// An attempt that ended without a payment at Stripe: the request was refused, or never arrived.
+const REFUSED = 'refused';
 const SDK_STATES = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action']);
 
 async function rpc(name, args) {
@@ -38,6 +44,21 @@ async function proof(payment, attempt, intent) {
     amount_capturable: intent.amount_capturable, discovered_legacy: attempt.discovered_legacy === true,
   };
 }
+/** Stripe read the request and made nothing. Never a lost answer, a busy Stripe, a key that is in use, or keys of ours that it doesn't know. */
+function isRefusal(error) {
+  return ['StripeCardError', 'StripeInvalidRequestError'].includes(error?.type) && [400, 402, 404].includes(error.statusCode)
+    && error.rawType !== 'idempotency_error' && !['idempotency_key_in_use', 'lock_timeout', 'rate_limit'].includes(error.code);
+}
+const isCustomerGone = error => isRefusal(error) && error.code === 'resource_missing' && error.param === 'customer';
+/** The payments since then. Of a customer that Stripe doesn't know any more: everybody's, because one may have been made before. */
+async function listFrom(payment, query) {
+  try {
+    return await stripe.paymentIntents.list({ customer: payment.stripe_customer_id, ...query });
+  } catch (error) {
+    if (!isCustomerGone(error)) throw error;
+    return stripe.paymentIntents.list(query);
+  }
+}
 async function discover(payment, attempt) {
   if (attempt.intent_id) return stripe.paymentIntents.retrieve(attempt.intent_id);
   const historical = !attempt.requested_at && !payment.stripe_payment_intent_id;
@@ -47,7 +68,7 @@ async function discover(payment, attempt) {
   const matches = [];
   let after;
   for (let page = 0; page < 10; page += 1) {
-    const batch = await stripe.paymentIntents.list({ customer: payment.stripe_customer_id, limit: 100,
+    const batch = await listFrom(payment, { limit: 100,
       created: { gte: Math.max(0, Math.floor(created / 1000) - 300) }, ...(after ? { starting_after: after } : {}) });
     if (!Array.isArray(batch?.data)) throw conflict('Provider discovery is incomplete.');
     matches.push(...batch.data.filter(item => item.metadata?.legacy_authorization_id === attempt.id
@@ -66,6 +87,17 @@ async function discover(payment, attempt) {
   }
   throw conflict('Provider discovery is incomplete.');
 }
+const isEnded = attempt => attempt.provider_status === REFUSED;
+/** Nothing was asked of Stripe since a hold was refused. */
+const notAskedAgain = data => data.refused_before === true && !data.attempt.requested_at && !data.attempt.intent_id;
+/** A payment that turns up for an attempt that has ended: it is let go, whoever finds it first. */
+async function letGoLate(intent, attempt) {
+  if (intent.status === 'canceled') return;
+  await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `legacy-gig-late:${attempt.id}` });
+  const after = await stripe.paymentIntents.retrieve(intent.id);
+  if (after.status !== 'canceled') throw Object.assign(new Error('A hold that was to be let go still stands.'), { statusCode: 503, code: 'authorization_unknown' });
+  logger.warn('A hold that came after its attempt had ended was let go', { attemptId: attempt.id, paymentIntentId: intent.id });
+}
 function withinWindow(attempt) {
   if (!attempt.requested_at) return true;
   const created = Date.parse(attempt.requested_at);
@@ -83,16 +115,17 @@ function response(data, intent) {
   const ready = !cancelPending && intent?.status === 'requires_capture' && payment.payment_status === 'authorized';
   const secret = !cancelPending && !ready && SDK_STATES.has(intent?.status) && intent.confirmation_method === 'automatic'
     && typeof intent.client_secret === 'string' && intent.client_secret.length > 0 ? intent.client_secret : null;
-  const oldUnknown = !intent && !attempt.requested_at && !payment.stripe_payment_intent_id
+  const ended = !intent && isEnded(attempt);
+  const oldUnknown = !intent && !notAskedAgain(data) && !attempt.requested_at && !payment.stripe_payment_intent_id
     && (payment.payment_status !== 'ready_to_authorize' || payment.payment_attempted_at != null);
-  const canRetry = !cancelPending && !availableAt && !oldUnknown && Boolean(secret || intent?.status === 'canceled' || (!intent && withinWindow(attempt)));
+  const canRetry = !cancelPending && !availableAt && !oldUnknown && Boolean(secret || ended || intent?.status === 'canceled' || (!intent && withinWindow(attempt)));
   return {
     gigId: payment.gig_id, paymentId: payment.id, payerId: payment.payer_id, payeeId: payment.payee_id, authorizationAttemptId: attempt.id,
     paymentIntentId: availableAt ? null : intent?.id || attempt.intent_id || null, amountCents: payment.amount_total, currency: 'usd',
     paymentStatus: payment.payment_status, providerStatus: intent?.status || null,
     authorizationReady: ready, alreadyAuthorized: ready,
     cancellationPending: cancelPending, authorizationAvailableAt: availableAt,
-    recoveryState: cancelPending || availableAt ? 'pending' : ready ? 'ready' : secret ? 'action_required'
+    recoveryState: cancelPending || availableAt ? 'pending' : ready ? 'ready' : secret ? 'action_required' : ended ? 'failed'
       : intent?.status === 'processing' || (!intent && canRetry) ? 'pending' : 'needs_review',
     canRetry, canRenew: ready && canRenew(data.gig, payment), ...(secret ? { clientSecret: secret } : {}),
   };
@@ -104,13 +137,50 @@ async function tellHeldAgain(data) {
   const { count, error } = await db.from('GigLegacyAuthorization').select('id', { count: 'exact', head: true })
     .eq('payment_id', payment.id).eq('superseded', true);
   if (error || !count) return;
-  const poster = await require('../utils/listingCreatorIdentity').loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id);
+  const poster = await loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id);
   const next = gig.status === 'completed' ? 'They can confirm your work now.' : gig.status === 'assigned' ? 'You can start as planned.' : 'You can carry on.';
   await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
     title: `The money for “${gig.title || 'your task'}” is held now`, body: `${poster}’s card holds it. ${next}`,
     icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'held_again' }, idempotencyKey: `gig-held-again:${payment.id}:${attempt.intent_id}` });
 }
 
+/** Nothing is held, and nobody was at the page: the poster hears it, and the helper, once each until something is held. */
+async function tellNotHeld({ payment, gig }) {
+  const key = `gig-hold-refused:${payment.id}`;
+  const title = gig.title || 'your task';
+  const [poster, helper] = await Promise.all([
+    loadTaskPersonName(payment.payer_id, 'The poster', payment.payee_id), loadTaskPersonName(payment.payee_id, 'your helper', payment.payer_id)]);
+  const starts = Date.parse(gig.scheduled_start);
+  const end = !Number.isFinite(starts) ? '' : starts - Date.now() > 2 * 60 * 60 * 1000
+    ? ' If it isn’t held two hours before the start, the task is called off.' : ' If it isn’t held soon, the task is called off.';
+  await require('./gigSides').tellPoster({ id: gig.id, user_id: payment.payer_id }, { type: 'payment_auth_failed',
+    title: `The money for “${title}” couldn’t be held`,
+    body: `Nothing was charged. Open the task and hold ${dollars(payment.amount_total)} with any card, so ${helper} can start.${end}`,
+    icon: '⚠️', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, payment_id: payment.id }, idempotencyKey: key }, { ringsAll: true });
+  await require('./notificationService').createNotification({ userId: payment.payee_id, type: 'gig_reminder',
+    title: `The money for “${title}” isn’t held yet`,
+    body: `The hold on ${poster}’s card didn’t go through. We’ve asked them to hold it with another card, and we tell you when it’s held. Please don’t set off or start before that.`,
+    icon: '💳', link: `/gigs/${gig.id}`, metadata: { gig_id: gig.id, reminder: 'not_held' }, idempotencyKey: `${key}:helper` });
+}
+/** What was written down and not said, because the server stopped in between or the poster left the page that asks for another card. */
+async function tellRefused(now = Date.now()) {
+  const { data, error } = await db.from('GigLegacyAuthorization').select('id, payment:Payment!inner(*)').eq('provider_status', REFUSED)
+    .eq('payment.payment_status', 'authorization_failed').gte('verified_at', new Date(now - 2 * DAY_MS).toISOString())
+    .lte('verified_at', new Date(now - RETRY_WINDOW_MS).toISOString()).order('verified_at').limit(200);
+  if (error) throw new Error(`The refused holds could not be read: ${error.message}`);
+  for (const payment of new Map(data.map(row => [row.payment.id, row.payment])).values()) {
+    const { data: gig, error: gigError } = await db.from('Gig').select('id, title, scheduled_start').eq('id', payment.gig_id).eq('payment_id', payment.id).eq('status', 'assigned').maybeSingle();
+    if (gigError) throw new Error(`The task of a refused hold could not be read: ${gigError.message}`);
+    if (gig) await tellNotHeld({ payment, gig });
+  }
+}
+
+/**
+ * The hold of a task's assigned payment: how it stands, and the next step. `mode`: 'check' makes no hold, 'resume' makes or continues one, 'cancel' calls the
+ * task off two hours before its start. Answers `recoveryState`: 'ready' (held), 'action_required' (the payer finishes it with `clientSecret`), 'pending',
+ * 'failed' (Stripe made no payment: nothing is held, both people were told, and the payer's next 'resume' holds it with any card), or 'needs_review'.
+ * Throws `authorization_unknown` while Stripe's answer isn't known.
+ */
 async function recover({ gigId, actorId, mode = 'check', scheduler = false, expectedPaymentId, expectedTerms }) {
   const args = { p_gig_id: gigId, p_actor_id: actorId || null, p_scheduler: scheduler };
   let data = await rpc('begin_legacy_gig_authorization', { ...args, p_replace: false });
@@ -140,7 +210,21 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       tellHeldAgain(data).catch((err) => logger.warn('The helper was not told of a new hold', { gigId, error: err.message }));
     }
   };
+  // Written down as not held: with our lease because Stripe refused, without one because no answer came in all the time it could.
+  const endAttempt = async ({ tell = true } = {}) => {
+    data = await rpc('fail_legacy_gig_authorization', { ...args, p_attempt_id: data.attempt.id, p_lease_id: ownedLease });
+    checkExpected();
+    if (!data.ended) return;
+    paymentChanged = true;
+    logger.warn('A hold ended without a payment at Stripe', { gigId, attemptId: data.attempt.id, refused: Boolean(ownedLease) });
+    // (One that was to follow an earlier hold leaves the payment canceled: both know already, jobs/remindAboutHolds.js.)
+    if (tell && data.payment.payment_status === 'authorization_failed') {
+      await tellNotHeld(data).catch((err) => logger.warn('A hold that failed is told in the next run', { gigId, error: err.message }));
+    }
+  };
   const publicResult = () => ({ ...response(data, intent), actorId: scheduler ? null : actorId, paymentChanged });
+  if (isEnded(data.attempt) && intent) { await letGoLate(intent, data.attempt); intent = null; }
+  if (!intent && !isEnded(data.attempt) && Date.now() - Date.parse(data.attempt.requested_at) > SILENCE_MS) await endAttempt();
   // Its day has passed and Stripe hasn't ended it yet: it can't be charged any more, and it stands in the way of the next.
   if (mode === 'resume' && intent?.status === 'requires_capture' && Date.parse(data.payment.authorization_expires_at) <= Date.now()) {
     await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-hold-over:${data.attempt.id}` });
@@ -157,7 +241,7 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       intent = await stripe.paymentIntents.retrieve(intent.id);
       await record();
     }
-    if (intent?.status === 'canceled') {
+    if (intent?.status === 'canceled' || (!intent && (isEnded(data.attempt) || notAskedAgain(data)))) {
       const cancelled = await rpc('finish_legacy_gig_auto_cancel', { p_gig_id: gigId,
         p_attempt_id: data.attempt.id, p_verified_at: data.attempt.verified_at });
       return { ...publicResult(), cancelled: cancelled.cancelled };
@@ -168,7 +252,9 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
       || mode === 'check' || intent?.status === 'requires_capture' || intent?.status === 'processing') {
     return publicResult();
   }
-  if (intent?.status === 'canceled') {
+  // Stripe refused the card: the next hold is its payer's own step, with another one.
+  if (isEnded(data.attempt) && scheduler) return publicResult();
+  if (intent?.status === 'canceled' || isEnded(data.attempt)) {
     data = await rpc('begin_legacy_gig_authorization', { ...args, p_replace: true });
     checkExpected();
     intent = null;
@@ -195,7 +281,8 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
           platform_fee: String(p.amount_platform_fee), legacy_authorization_id: a.id,
           ...(p.metadata?.acceptance_attempt_id ? { acceptance_attempt_id: p.metadata.acceptance_attempt_id } : {}),
           ...(a.off_session ? { off_session: 'true' } : {}) },
-        ...(p.stripe_payment_method_id ? { payment_method: p.stripe_payment_method_id } : {}),
+        // After a refusal the payer chooses a card on the page.
+        ...(p.stripe_payment_method_id && !data.refused_before ? { payment_method: p.stripe_payment_method_id } : {}),
         ...(a.off_session ? { off_session: true, confirm: true } : {}),
       }, { idempotencyKey: `legacy-gig-create:${a.id}` });
     }
@@ -203,12 +290,40 @@ async function recover({ gigId, actorId, mode = 'check', scheduler = false, expe
     // Authentication-required errors can contain a created intent. Retrieve it
     // before binding; neither the error status nor its embedded object is proof.
     const candidate = providerId(error.payment_intent || error.raw?.payment_intent);
-    if (!candidate) throw Object.assign(new Error('Authorization outcome is unknown. Check status before retrying.'),
-      { statusCode: 503, code: 'authorization_unknown' });
-    intent = await stripe.paymentIntents.retrieve(candidate);
+    const unknown = () => Object.assign(new Error('Authorization outcome is unknown. Check status before retrying.'), { statusCode: 503, code: 'authorization_unknown' });
+    if (candidate) intent = await stripe.paymentIntents.retrieve(candidate);
+    else if (intent || !isRefusal(error)) throw unknown();
+    else {
+      // Stripe made nothing. Looked up all the same: an earlier ask of this attempt may have arrived.
+      try { intent = await discover(p, a); } catch { throw unknown(); }
+      if (!intent) {
+        // At the page it goes on at once, without the saved card.
+        const again = !scheduler && Boolean(p.stripe_payment_method_id) && !data.refused_before;
+        await endAttempt({ tell: scheduler });
+        return again ? recover({ gigId, actorId, mode, expectedPaymentId, expectedTerms }) : publicResult();
+      }
+    }
   }
   await record();
   return publicResult();
 }
 
-module.exports = { recover, discover, proof, response };
+/** Stripe says a hold stands that no payment knows (stripeWebhooks): bound if its attempt still waits for it, let go if that has ended. */
+async function turnedUp(intent) {
+  const { data: attempt, error } = await db.from('GigLegacyAuthorization').select('id, intent_id, provider_status, lease_until, renewal_state, payment:Payment!inner(id, gig_id, payer_id)')
+    .eq('id', intent.metadata.legacy_authorization_id).maybeSingle();
+  if (error) throw new Error(`The attempt of a hold could not be read: ${error.message}`);
+  if (!attempt || attempt.intent_id || attempt.renewal_state) return null;
+  if (isEnded(attempt)) { await letGoLate(intent, attempt); return null; }
+  // Whoever asked for it writes it down at this moment; what they leave, the next check finds.
+  if (Date.parse(attempt.lease_until) > Date.now()) return null;
+  try {
+    return await recover({ gigId: attempt.payment.gig_id, actorId: attempt.payment.payer_id, expectedPaymentId: attempt.payment.id, mode: 'check' });
+  } catch (err) {
+    if (err.statusCode !== 409) throw err;
+    logger.warn('A hold that turned up could not be bound', { attemptId: attempt.id, code: err.code });
+    return null;
+  }
+}
+
+module.exports = { turnedUp, tellRefused, recover, discover, proof, response };

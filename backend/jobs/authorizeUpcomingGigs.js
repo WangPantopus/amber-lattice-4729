@@ -8,7 +8,7 @@
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { recover } = require('../services/legacyGigAuthorization');
+const { recover, tellRefused } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
 const { tellPoster } = require('../services/gigSides');
@@ -18,6 +18,9 @@ async function authorizeUpcomingGigs() {
   const now = new Date();
   const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+
+  // A hold that failed in this run is left to its poster until the next one.
+  const justFailed = new Set();
 
   // ─── Part 1: Authorize gigs starting within 24h ───
   try {
@@ -49,6 +52,9 @@ async function authorizeUpcomingGigs() {
 
         if (result.authorizationReady) {
           logger.info('authorizeUpcomingGigs: authorized', { gigId: gig.id, paymentId: gig.payment_id });
+        } else if (result.recoveryState === 'failed') {
+          // Stripe made no payment. recover() has told both people.
+          justFailed.add(gig.id);
         } else if (result.recoveryState === 'action_required') {
           // Off-session auth failed — notify the requester
           logger.warn('authorizeUpcomingGigs: auth failed (SCA required)', { gigId: gig.id });
@@ -94,6 +100,8 @@ async function authorizeUpcomingGigs() {
     logger.error('authorizeUpcomingGigs: Part 1 failed', { error: err.message });
   }
 
+  await tellRefused(now.getTime()).catch((err) => logger.error('authorizeUpcomingGigs: refused holds were not told', { error: err.message }));
+
   // ─── Part 2: Auto-cancel gigs starting within 2h with failed auth ───
   try {
     const { data: failedGigs, error: failedErr } = await supabaseAdmin
@@ -116,6 +124,7 @@ async function authorizeUpcomingGigs() {
     logger.info('authorizeUpcomingGigs: auto-cancelling gigs with failed auth', { count: failedGigs.length });
 
     for (const gig of failedGigs) {
+      if (justFailed.has(gig.id)) continue;
       try {
         const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
         if (!result.cancelled) continue;

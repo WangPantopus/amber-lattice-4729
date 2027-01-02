@@ -170,11 +170,13 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
 
     // Hold the money now, so the helper sets off knowing it is there. If the bank refuses or the answer is lost, the
     // assignment stands and the owner is asked for the payment, as for a task without a saved card.
+    let refused = false;
     let paymentHeld = updated.payment_status === PAYMENT_STATES.AUTHORIZED;
     if (reservation.onCard || (reservation.reused && gigPrice > 0 && !paymentHeld)) {
       try {
         const hold = await recover({ gigId, scheduler: true, mode: reservation.onCard ? 'resume' : 'check', expectedPaymentId: updated.payment_id });
         paymentHeld = hold.authorizationReady === true;
+        refused = hold.recoveryState === 'failed';
         if (hold.paymentStatus) updated.payment_status = hold.paymentStatus;
       } catch (holdErr) {
         logger.warn('Instant accept: the hold on the saved card is not confirmed', { gigId, code: holdErr.code, error: holdErr.message });
@@ -194,7 +196,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
         metadata: { gig_id: gigId },
       }, { ringsAll: true });
 
-      if (gigPrice > 0 && !paymentHeld) {
+      // (After a card that was refused, recover() has asked for another one.)
+      if (gigPrice > 0 && !paymentHeld && !refused) {
         // A payment hold can start only a day before the task, and the hourly job reminds the owner then.
         const opensLater = Date.parse(gig.scheduled_start) - Date.now() > 24 * 60 * 60 * 1000;
         await tellPoster(gig, {

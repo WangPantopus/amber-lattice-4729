@@ -1115,6 +1115,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
     if (gigId) req?.app.get('io')?.to(`gig:${gigId}`).emit('gig:payment-update', { gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
+  // A hold for a task whose answer was lost, or that came after its attempt had ended.
+  if (!payment && paymentIntent.metadata?.legacy_authorization_id) {
+    const held = await require('../services/legacyGigAuthorization').turnedUp(paymentIntent);
+    if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
+    return;
+  }
   if (!payment) return;
   if (await reconcileLegacyAuthorization(payment, req)) return;
   if (payment.payment_type === 'gig_payment' && payment.gig_id) {

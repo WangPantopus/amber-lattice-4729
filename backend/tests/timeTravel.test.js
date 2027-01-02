@@ -18,7 +18,7 @@ jest.mock('../stripe/stripeService', () => ({
   cancelAuthorization: jest.fn().mockResolvedValue({ success: true }),
 }));
 
-jest.mock('../services/legacyGigAuthorization', () => ({ recover: jest.fn() }));
+jest.mock('../services/legacyGigAuthorization', () => ({ recover: jest.fn(), tellRefused: async () => {} }));
 const { recover } = require('../services/legacyGigAuthorization');
 const stripeService = require('../stripe/stripeService');
 const { createNotification } = require('../services/notificationService');
