@@ -4684,7 +4684,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, samePress, async (req, re
       }
 
       return res.json({
-        bid: { ...bid, bid_amount: paymentResult.amountCents / 100, status: 'pending_payment' },
+        bid: { ...bid, bid_amount: paymentResult.amountCents / 100, status: 'pending_payment', pending_payment_expires_at: await dealReserve.payUntil(bidId) },
         requiresPaymentSetup: !paymentResult.authorizationReady,
         authorizationReady: paymentResult.authorizationReady === true,
         paymentStatus: paymentResult.paymentStatus,

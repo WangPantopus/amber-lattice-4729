@@ -2,12 +2,32 @@
 // JOB: Expire Stale pending_payment Bids
 // Reverts bids that have been in pending_payment state past
 // their expiry time. Cancels associated Stripe intents.
+// A checkout with a durable attempt ends only with Stripe's own
+// proof (gigPaymentAcceptance.endLeft); a reservation's has a
+// clock of its own (deals/reserve.js, endLeftCheckouts).
 // Runs every 2 minutes.
 // ============================================================
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
+const acceptance = require('../services/gigPaymentAcceptance');
+const reserve = require('../services/deals/reserve');
+
+/** A checkout that its payer left. Answers whether it ended now. */
+async function endLeft(bidId) {
+  if ((await reserve.payingReserved([bidId])).size) return false;
+  // As it is now: the bank's question may have begun their time again since the list was read.
+  const { data: bid, error } = await supabaseAdmin.from('GigBid')
+    .select('id, gig_id, user_id, status, pending_payment_expires_at, gig:Gig!GigBid_gig_id_fkey(id, user_id, status)').eq('id', bidId).maybeSingle();
+  if (error) throw new Error(error.message);
+  // A private visit whose money is being held is a draft, and has its own clock as well (services/gig/bookAgain.js).
+  if (bid?.status !== 'pending_payment' || bid.gig?.status !== 'open' || !(Date.parse(bid.pending_payment_expires_at) <= Date.now())) return false;
+  const attempt = await acceptance.endLeft(bid.gig, bid);
+  if (!attempt) return false;
+  await reserve.tellLeft(attempt).catch((err) => logger.warn('[expirePendingPaymentBids] Nobody was told', { bidId, error: err.message }));
+  return true;
+}
 
 async function expirePendingPaymentBids() {
   const now = new Date().toISOString();
@@ -48,7 +68,15 @@ async function expirePendingPaymentBids() {
       // A timer must not discard their identity after an SDK/network interruption.
       const { data: active, error: attemptError } = await supabaseAdmin.from('GigPaymentAcceptance')
         .select('id').eq('bid_id', bid.id).in('state', ['initializing', 'pending', 'canceling']).maybeSingle();
-      if (attemptError || active) continue;
+      if (attemptError) continue;
+      if (active) {
+        if (await endLeft(bid.id)) revertedCount++;
+        continue;
+      }
+      // No attempt is open. Its payer may have finished since the list was read: then the offer is booked, in the same step as the attempt was
+      // closed, and its hold must stay. Only an offer that still waits without an attempt is one from before there were any.
+      const { data: still, error: stillError } = await supabaseAdmin.from('GigBid').select('status, pending_payment_intent_id').eq('id', bid.id).maybeSingle();
+      if (stillError || still?.status !== 'pending_payment' || still.pending_payment_intent_id !== bid.pending_payment_intent_id) continue;
       // Cancel the Stripe intent if one exists
       if (bid.pending_payment_intent_id) {
         try {
