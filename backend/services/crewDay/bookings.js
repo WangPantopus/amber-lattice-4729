@@ -26,6 +26,7 @@ const guests = require('./guests');
 const lengths = require('./lengths');
 const packages = require('./packages');
 const cards = require('./cards');
+const again = require('./again');
 const money = require('./money');
 const notices = require('./notices');
 const access = require('./access');
@@ -57,6 +58,14 @@ async function loadBooking(bookingId) {
   if (!data) return null;
   await require('./debits').mark([data]);
   return data;
+}
+/** The visit as it is after something that is already done. When it can't be read, twice, the row that was written: whoever waits for the news still gets it. */
+async function readAfter(row) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const now = await loadBooking(row.id).catch((err) => { logger.warn('crewDay.read_after', { bookingId: row.id, error: err.message }); return null; }); // eslint-disable-line no-await-in-loop -- once more, when the first one failed
+    if (now) return now;
+  }
+  return row;
 }
 
 /** The booking and its day, for its own household only. */
@@ -665,10 +674,12 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
 
 /** Ends a home that hasn't been worked on: its hold is let go, and the next home in line hears of the spot. */
 async function end(day, booking, { by, reason, note = null, actorUserId = null, status = 'cancelled', guard, fields = {} }) {
-  const ended = await transition(booking, rules.LEAVABLE, { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
+  const over = await transition(booking, rules.LEAVABLE, { ...fields, status, cancelled_by: by, cancelled_at: nowIso(), access_note: null,
     // The reason's key, then the words that came with it.
     cancel_reason: note ? `${reason}|${note}` : reason }, guard);
-  await money.letGo(ended);
+  await money.letGo(over);
+  // Read again: letting go may have found that its bank took the money, or hasn't said. Whoever is told now hears that.
+  const ended = await readAfter(over);
   await store.addEvent({ day, booking: ended, actorUserId, actorRole: by, kind: 'home_ended', data: { reason, ...(note ? { note } : {}) }, visibleTo: 'both' });
   if (ended.reservation_id) await require('./reservations').visitEnded(ended, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: ended.id, error: err.message }));
   // A home that reserved this very day goes before whoever waits on its list: it has agreed to everything already.
@@ -794,6 +805,18 @@ async function setAccess(bookingId, who, body = {}) {
   return updated;
 }
 
+/** For a card that came after the visit was paid: what the page says of the card that paid. Null where that one isn't certainly the visit's own, or is the very card that came. */
+async function paidBefore(booking, choose) {
+  try {
+    const card = await choose();
+    if (card.statusOnly || card.payment_method_id === booking.payment_method_id || !booking.invoice_id || rules.extraHolds(booking).length) return null;
+    const { data } = await supabaseAdmin.from('BusinessInvoice').select('payment:payment_id(stripe_payment_method_id)').eq('id', booking.invoice_id).maybeSingle();
+    return data?.payment?.stripe_payment_method_id && data.payment.stripe_payment_method_id === booking.payment_method_id ? again.firstView(booking) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** POST /bookings/:id/card: another card, tried now for whatever the last one failed. Answers { booking, approve }. */
 async function useCard(bookingId, who, body = {}) {
   const { booking: seen, day } = await householdBooking(bookingId, who);
@@ -811,8 +834,11 @@ async function useCard(bookingId, who, body = {}) {
     if (card?.statusOnly) return statusOnly();
     if (card && !card.walletSetup && await require('./paymentYes').doneBefore(booking, 'card', body.yes.shown, card)) return { booking, approve: null };
   }
-  // Every refusal here has the visit as it is now with it.
-  if (needsNone) throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', "This visit doesn't need a card now."), { now: booking });
+  // Every refusal here has the visit as it is now with it. Paid a moment before this card came, it also says which card paid.
+  if (needsNone) {
+    const first = body.yes && booking.status === 'paid' ? await paidBefore(booking, choose) : null;
+    throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: first ? { ...booking, first_told: true } : booking });
+  }
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
   const { statusOnly: seenBefore, walletSetup, ...card } = await choose();
   if (seenBefore) return statusOnly();
@@ -823,7 +849,7 @@ async function useCard(bookingId, who, body = {}) {
   if (agreed.repeated) return { booking, approve: null };
   if (rules.asking(booking)) return walkUp().anotherCard(booking, day, card, who);
   const result = await money.useCard(booking, day, card, { checked: Boolean(body.setup_intent_id), agreed });
-  await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
+  if (!again.firstPaid(result.booking)) await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'card_changed', visibleTo: 'both' });
   return result;
 }
 
@@ -831,6 +857,8 @@ async function useCard(bookingId, who, body = {}) {
 async function payAgain(bookingId, who, body = {}) {
   const { booking, day } = await householdBooking(bookingId, who);
   const result = await money.payAgain(booking, day, body.charge_ok);
+  // The same tap once more, its first answer lost: what was approved then is on record already, and its bank's page only opens again.
+  if (booking.status === 'paid' || (again.bankAsks(booking) && result.approve)) return result;
   await store.addEvent({ day, booking: result.booking, actorUserId: who.userId, actorRole: 'household', kind: 'payment_approved', visibleTo: 'operator' });
   return result;
 }
@@ -846,7 +874,7 @@ async function dismiss(dayId, userId) {
 }
 
 module.exports = {
-  place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
+  readAfter, place, detailsFrom, loadBooking, householdBooking, crewBooking, liveDayByCode, committedCount, transition, priceFor, quote, isTaking, mustBeTaking, offeredFromLine, answerBy, start, resend, verify, details,
   requestPhotos, sendQuote, declineHome, reserve, end, leave, release, forgetHousehold, offerSpots, access: setAccess, shareAddress, useCard, payAgain,
   dismiss, detailsLabel, text,
 };

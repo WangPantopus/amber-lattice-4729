@@ -24,6 +24,7 @@ const REFUSED = {
   PAST: ['Choose a time that is still ahead.', 400],
   SAME: ['That is the time you agreed on already.'],
   ANSWERED: ['This suggestion was answered or changed meanwhile. Look at the task again.'],
+  CALLED_OFF: ['Something about this task is still being settled, so its time can’t change right now.'],
   OVER: ['This suggestion is over. The task stays as it was.'],
 };
 async function rpc(name, args) {
@@ -33,6 +34,19 @@ async function rpc(name, args) {
   if (error || !data) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   if (data.error) { const [message, status] = REFUSED[data.error] || REFUSED.OVER; throw fail(data.error, message, status); }
   return data;
+}
+
+/**
+ * Called off, and the bank hasn't answered yet (gigStopService.js): no new time can be agreed on meanwhile, or they'd agree on a task that ends, perhaps with a fee.
+ * Only the two sides are told; anybody else is refused by the database as before.
+ */
+async function notCalledOff(gig, actor) {
+  const side = gig && await require('./gigSides').sideOf(gig, actor.id);
+  if (!side?.isPoster && !side?.isWorker) return;
+  const gigId = gig.id;
+  const { data, error } = await db.from('GigStopRequest').select('id').eq('gig_id', gigId).neq('state', 'completed').limit(1).maybeSingle();
+  if (error) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
+  if (data) throw fail('CALLED_OFF', REFUSED.CALLED_OFF[0]);
 }
 
 const nameOf = (id, fallback, reader) => require('../utils/listingCreatorIdentity').loadTaskPersonName(id, fallback, reader);
@@ -61,13 +75,20 @@ const noteOf = async (order, gig) => (order.description && (await require('./blo
 /** What the poster reads before they send it: what stands meanwhile, and what a later time means for the money on their card. */
 const ruleOf = (old, hold) => `${old ? 'The time you agreed on stands until they say yes.' : 'It counts once they say yes.'}${hold
   ? ` The hold on your card lasts until ${hold.day}. If the new time is later, we ask you to hold ${hold.amount} again near the day.` : ''}`;
-/** The poster's card hold on this task, while it stands: when it ends, its last day and the amount in words. */
+/** The poster's card hold on this task, while it lasts: when it ends, its last day and the amount in words. */
 async function holdOf(gig) {
   if (!gig.payment_id) return null;
   const { data, error } = await db.from('Payment').select('payment_status, authorization_expires_at, amount_total').eq('id', gig.payment_id).maybeSingle();
   if (error) throw new Error(`The hold could not be read: ${error.message}`);
   const ends = holdEnds(data);
-  return ends && { ends, day: lastDay(ends), amount: dollars(data.amount_total) };
+  return ends > Date.now() ? { ends, day: lastDay(ends), amount: dollars(data.amount_total) } : null;
+}
+
+/** What the helper reads before they say yes to a day that the poster's card hold doesn't reach. Unread, the question is asked without it. */
+async function holdShort(gig, order, poster) {
+  const hold = await holdOf(gig).catch((err) => { logger.warn('A hold was not read for its helper', { gigId: gig.id, error: err.message }); return null; });
+  return hold && Date.parse(order.proposed_start) > hold.ends
+    ? ` The hold on ${poster}’s card lasts until ${hold.day}, before the new time. We ask ${poster} to hold the money again near it.` : '';
 }
 
 /**
@@ -83,8 +104,9 @@ async function viewFor(gig, { worker }) {
     const until = endsAt(order, old);
     const base = { id: order.id, state: 'asked', start: order.proposed_start, old_start: old, answer_by: until };
     if (worker) {
+      const poster = await posterName(gig);
       return { ...base, mine: false, can: ['yes', 'no'],
-        line: `${askedLine(order, old, await posterName(gig))}${await noteOf(order, gig)} ${old ? `Until you say yes, ${timeWords(old)} stands.` : 'It counts once you say yes.'}` };
+        line: `${askedLine(order, old, poster)}${await noteOf(order, gig)} ${old ? `Until you say yes, ${timeWords(old)} stands.` : 'It counts once you say yes.'}${await holdShort(gig, order, poster)}` };
     }
     const hold = await holdOf(gig);
     const outlasts = hold && Date.parse(order.proposed_start) > hold.ends;
@@ -97,7 +119,7 @@ async function viewFor(gig, { worker }) {
     line: !answered ? null : `${await helperName(gig)} ${answered === 'no' ? `can’t on ${timeWords(order.proposed_start)}` : 'didn’t answer your suggestion'}. ${stays(old)}` };
 }
 
-const quietly = (gigId, work) => work.catch((err) => logger.warn('Somebody was not told about a new time', { gigId, error: err.message }));
+const quietly = (gigId, work) => work.catch((err) => logger.warn('Something after a new time was not done', { gigId, error: err.message }));
 /** One side hears it: the helper, or the poster and for a business its team. */
 async function tell(gig, order, side, key, { title, body }) {
   const notice = { type: 'gig_new_time', icon: '🗓️', link: `/gigs/${gig.id}`, title, body,
@@ -110,23 +132,29 @@ async function suggest({ gigId, actor, start, note }) {
   const at = new Date(start || NaN);
   if (Number.isNaN(at.getTime())) throw fail('PAST', REFUSED.PAST[0], 400);
   // Of a booking that Pantopus made by itself: not before its helper has read the address, with time to come (21-hiring-hold-contract.md, section 10).
-  const { data: booked } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  const { data: booked, error: unread } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  if (unread) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   const soon = booked?.user_id === actor.id ? await require('./deals/spend/taskBooking').moveRefusal(booked, at.getTime()) : null;
   if (soon) throw fail(soon.code, soon.error);
+  await notCalledOff(booked, actor);
   const { gig, order, first } = await rpc('suggest_gig_new_time', { p_gig_id: gigId, p_actor_id: actor.id, p_start: at.toISOString(), p_note: note || null });
   if (first) {
     const old = await agreedStartOf(gig);
-    await quietly(gigId, (async () => tell(gig, order, 'worker', 'asked', { title: `A new time for ${titleOf(gig)}?`,
-      body: `${askedLine(order, old, await posterName(gig))}${await noteOf(order, gig)} Say yes or no on the task.` }))());
+    await quietly(gigId, (async () => { const poster = await posterName(gig); return tell(gig, order, 'worker', 'asked', { title: `A new time for ${titleOf(gig)}?`,
+      body: `${askedLine(order, old, poster)}${await noteOf(order, gig)}${await holdShort(gig, order, poster)} Say yes or no on the task.` }); })());
   }
   return gig;
 }
 
 /** @param {'yes'|'no'|'withdraw'} answer */
 async function answer({ gigId, orderId, actor, answer: what }) {
-  const { data: before } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  const { data: before, error: unread } = await db.from('Gig').select('*').eq('id', gigId).maybeSingle();
+  if (unread) throw fail('NEW_TIME_NOT_SAVED', 'This couldn’t be saved. Please try again.', 503);
   const old = before ? await agreedStartOf(before) : null;
+  if (what === 'yes') await notCalledOff(before, actor);
   const { gig, order, first } = await rpc('answer_gig_new_time', { p_gig_id: gigId, p_order_id: orderId, p_actor_id: actor.id, p_answer: what });
+  // A private visit that was too far ahead for a hold, and is within a day now.
+  if (first && what === 'yes') await quietly(gigId, require('./gig/bookAgain').holdMoved(gig));
   if (first) {
     const start = timeWords(order.proposed_start);
     if (what === 'withdraw') {

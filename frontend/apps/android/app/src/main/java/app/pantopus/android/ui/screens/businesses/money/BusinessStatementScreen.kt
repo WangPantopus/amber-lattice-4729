@@ -65,8 +65,8 @@ const val BUSINESS_STATEMENT_TAG = "businessStatement.screen"
 
 /**
  * The statement on a phone (board M2): the month switcher, the banner of what Pantopus brought and kept, four tiles,
- * "What you sold", "How it adds up", the payouts and "See the N new customers". The download button shares the
- * month's CSV.
+ * "What you sold", "How it adds up", the payouts, the sales the business recorded itself, the month by location, the
+ * comparison of a month that is over, and "See the N new customers". The download button shares the month's CSV.
  */
 @Composable
 fun BusinessStatementScreen(
@@ -78,6 +78,7 @@ fun BusinessStatementScreen(
     val month by viewModel.month.collectAsStateWithLifecycle()
     val sharing by viewModel.sharing.collectAsStateWithLifecycle()
     val canSeeCustomers by viewModel.canSeeCustomers.collectAsStateWithLifecycle()
+    val closedMonth by viewModel.closedMonth.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val toast = remember { ToastController() }
 
@@ -137,6 +138,8 @@ fun BusinessStatementScreen(
                 is BusinessStatementUiState.Loaded ->
                     StatementBody(
                         statement = current.statement,
+                        closedMonth = closedMonth,
+                        onShowComparison = viewModel::showComparison,
                         onOpenNewCustomers = onOpenNewCustomers.takeIf { canSeeCustomers },
                     )
             }
@@ -199,6 +202,8 @@ private fun ArrowButton(
 @Composable
 private fun StatementBody(
     statement: BusinessStatementDto,
+    closedMonth: ClosedMonthUiState,
+    onShowComparison: () -> Unit,
     onOpenNewCustomers: (() -> Unit)?,
 ) {
     val totals = statement.totals
@@ -225,6 +230,9 @@ private fun StatementBody(
             if (totals.refundedCents > 0) {
                 Text("Paid and kept are after refunds.", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
             }
+        } else if (statement.recordedByYou != null) {
+            MoneySectionHeader(title = "What you sold")
+            Text("No payments through Pantopus this month.", color = PantopusColors.appTextSecondary, fontSize = 13.sp)
         }
 
         AddsUp(totals)
@@ -232,6 +240,10 @@ private fun StatementBody(
         statement.giftCardOrders?.takeIf { it.orders > 0 }?.let { GiftCardOrders(it) }
 
         Payouts(statement)
+
+        statement.recordedByYou?.let { RecordedByYou(it, statement.month) }
+        if (statement.byLocation.isNotEmpty()) SalesByLocation(statement.byLocation)
+        if (statement.closedMonthReport) ClosedMonth(closedMonth, onShowComparison)
 
         // A month with no sales can still have had a campaign.
         statement.mailSpend?.takeIf { it.campaigns.isNotEmpty() }?.let { MailCampaigns(it, statement.netAfterMailCents) }
@@ -301,6 +313,10 @@ private fun AddsUp(totals: StatementTotalsDto) {
         MoneyValueRow("Pantopus kept", MoneyText.money(-totals.pantopusFeeCents))
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
         MoneyValueRow("Card fees", MoneyText.money(-totals.cardFeeCents))
+        if (totals.taxHeldCents > 0) {
+            HorizontalDivider(color = PantopusColors.appBorderSubtle)
+            MoneyValueRow("Sales tax Pantopus sends in", MoneyText.money(-totals.taxHeldCents))
+        }
         HorizontalDivider(color = PantopusColors.appBorderSubtle)
         MoneyValueRow("Yours", MoneyText.money(totals.yoursCents), bold = true)
     }
@@ -313,12 +329,14 @@ private fun AddsUp(totals: StatementTotalsDto) {
             MoneyValueRow("Held in disputes", MoneyText.money(totals.disputedHeldCents))
         }
     }
-    if (totals.tipsCents > 0 || totals.tipCardFeeCents > 0 || totals.taxCents > 0) {
+    // Less what Pantopus sends in, which has its own line above.
+    val taxCollected = totals.taxCents - totals.taxHeldCents
+    if (totals.tipsCents > 0 || totals.tipCardFeeCents > 0 || taxCollected > 0) {
         MoneyCard(modifier = Modifier.testTag("businessStatement.included")) {
             Text("Included above", color = PantopusColors.appTextSecondary, fontSize = 12.5.sp)
             if (totals.tipsCents > 0) MoneyValueRow("Tips", MoneyText.money(totals.tipsCents))
             if (totals.tipCardFeeCents > 0) MoneyValueRow("Card fee on tips", MoneyText.money(-totals.tipCardFeeCents))
-            if (totals.taxCents > 0) MoneyValueRow("Sales tax", MoneyText.money(totals.taxCents), sub = "Passed through to you")
+            if (taxCollected > 0) MoneyValueRow("Sales tax you collected", MoneyText.money(taxCollected))
         }
     }
 }

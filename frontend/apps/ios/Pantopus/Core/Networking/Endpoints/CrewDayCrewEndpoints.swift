@@ -27,14 +27,29 @@ struct CrewDayJobsTeam {
     }
 }
 
-/// The crew's yes to an offer; a team left out is not sent.
+/// The crew's yes to an offer; a team left out is not sent. With a group it names what the crew just read, so nobody says yes
+/// to one that changed meanwhile.
 struct CrewDayConfirmBody: Encodable {
     let discoverable: Bool
     let teamId: String?
+    private let stops: Int?
+    private let totalCents: Int?
+    private let version: String?
+    private let guarantee: Bool?
+
+    init(discoverable: Bool, teamId: String?, group: CrewDayGroupDTO? = nil) {
+        self.discoverable = discoverable
+        self.teamId = teamId
+        stops = group?.stops
+        totalCents = group?.totalCents
+        version = group?.version
+        guarantee = group?.can?.guarantee == true ? true : nil
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case discoverable
+        case discoverable, stops, version, guarantee
         case teamId = "team_id"
+        case totalCents = "total_cents"
     }
 }
 
@@ -375,8 +390,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// The crew's yes: only now a day opens, at the terms it offered. `teamId` where another team goes than the one offered.
-    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil) -> Endpoint {
-        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId)
+    static func confirm(offer id: String, discoverable: Bool, teamId: String? = nil, group: CrewDayGroupDTO? = nil) -> Endpoint {
+        let body = CrewDayConfirmBody(discoverable: discoverable, teamId: teamId, group: group)
         return Endpoint(method: .post, path: "\(base)/offers/\(id)/confirm", body: body, timeout: 45)
     }
 

@@ -42,7 +42,9 @@ async function upToDate(row) {
   const now = await require('./quoteLink').reconcile(row);
   // A confirmed job: a payout still held from "Something's wrong" is released, and the business contact is recorded.
   if (['confirmed', 'recorded'].includes(now.status)) await require('./lifecycle').releaseAfterConfirm(now);
-  return now.status === 'confirmed' ? require('./lifecycle').record(now) : now;
+  if (now.status !== 'confirmed') return now;
+  await require('./lifecycle').tellUnrecorded(now);
+  return require('./lifecycle').record(now);
 }
 
 /** The dispatch as its requester reads it. `invites`: every invite of it. */
