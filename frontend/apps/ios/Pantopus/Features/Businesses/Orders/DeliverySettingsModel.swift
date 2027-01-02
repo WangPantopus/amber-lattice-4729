@@ -64,12 +64,17 @@ struct DeliverySettingsDraft: Equatable {
         notice = saved.noticeMinutes ?? 1440
         seals = saved.seal
         guard !saved.wrong.contains(DeliverySettingsField.line.rawValue) else { return }
-        guard let cents = saved.freeFromCents else {
+        takeLine(saved.freeFromCents)
+    }
+
+    /// The line as it is saved; nil is "never". Shipping's page types its line the same way.
+    mutating func takeLine(_ cents: Int?) {
+        guard let cents else {
             line = .never
             return
         }
         line = Self.lines.contains(cents) ? .from(cents) : .other
-        if line == .other { other = money(cents) }
+        if line == .other { other = BusinessMoneyFormat.money(cents) }
     }
 
     /// Nil while what is typed is no amount.
