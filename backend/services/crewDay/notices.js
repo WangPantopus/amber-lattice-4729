@@ -126,8 +126,23 @@ async function crew(day, { plain = null, ...notice }) {
   return undefined;
 }
 
+/** Of these people the ones who open none of the day's homes, for example whoever set it up and may no longer edit it. Who can't be looked up counts as one of them. */
+async function withoutHomes(day, people) {
+  const inside = new Set([await getBusinessPrimaryOwnerId(day.business_user_id).catch(() => null), ...(day.assigned_user_ids || [])].filter(Boolean).map(String));
+  const closed = [];
+  for (const id of people.map(String)) {
+    if (!inside.has(id) && !await require('./days').opensHomes(day, id).catch(() => false)) closed.push(id); // eslint-disable-line no-await-in-loop -- one person, seldom two
+  }
+  return closed;
+}
+
+/** What is about one home (`booking`) is told only to who may open it. The others hear that the day changed: once a day, and neither what nor which home. */
 async function tellCrew(day, { type, title, body = null, booking = null, mail = false, push = true, button = 'Open the Crew Day', link = null, key = null, to = null }) {
-  const people = to || await crewPeople(day);
+  const all = to || await crewPeople(day);
+  const closed = booking ? await withoutHomes(day, all) : [];
+  if (closed.length) await notify(closed, { type: visit('changed'), title: `${day.title} changed`, body: 'Open it to see where it stands now.', link: links.crewDay(day), push: false, key: `crew-day-changed:${day.id}:${rules.todayIn(day.timezone)}`, metadata: { crew_day_id: day.id, business_id: day.business_user_id } });
+  const people = closed.length ? all.filter((id) => !closed.includes(String(id))) : all;
+  if (!people.length) return;
   const where = link || (booking ? links.crewHome(day, booking) : links.crewDay(day));
   const told = await notify(people, { type, title, body, link: where, push, key, metadata: { crew_day_id: day.id, business_id: day.business_user_id, ...(booking ? { booking_id: booking.id } : {}) } });
   if (mail && told.length) {

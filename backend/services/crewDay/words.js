@@ -450,11 +450,15 @@ function cardChange(b) {
     : `${total}. The card is saved now, held a day or two before the visit and charged after the work.`;
 }
 
-/** Where a whole day stands, for its crew. */
-function crewDay(day, rows, { onRoute = false } = {}) {
+/**
+ * Where a whole day stands, for its crew. `opens` false: for somebody who opens none of its homes. Homes are counted then, and nothing tells that one
+ * of them reported a problem, pays late or has a card that was refused: of cards only the count, and that only with `seesMoney`.
+ */
+function crewDay(day, rows, { onRoute = false, opens = true, seesMoney = false } = {}) {
   const committed = rows.filter((b) => require('./moved').holds(b, day)).length;
   const at = (iso) => rules.formatDeadline(iso, day.timezone);
-  const state = (key, label, tone, title, body) => require('./reported').onDay({ key, label, tone, title, body }, day, rows);
+  const state = (key, label, tone, title, body) => (opens ? require('./reported').onDay({ key, label, tone, title, body }, day, rows) : { key, label, tone, title, body });
+  const served = opens ? (b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b) : rules.workDone;
   if (day.status === 'draft') return state('draft', 'Draft', 'neutral', 'Not open yet', 'Check the offer, then open it for booking.');
   if (day.status === 'awaiting_crew') return state('awaiting_crew', 'Needs your OK', 'warn', 'Pantopus set this up for you', 'Check the date, homes, scope, price and fee. Nobody can open the link until you approve it.');
   if (day.status === 'pending_review') return state('pending_review', 'With Pantopus', 'info', 'Waiting for Pantopus', 'We check a crew\'s first days until its documents are verified. We\'ll tell you within a business day.');
@@ -466,7 +470,7 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'
     ? state('fell_through', 'Closed', 'neutral', 'Minimum not reached', 'We told every home, and nobody was charged.')
     : state('cancelled', 'Cancelled', 'neutral', 'This day was called off', `${day.cancelled_by === 'operator' && day.cancel_reason ? `${day.cancel_reason} ` : ''}${worked(rows) ? 'Homes you had started or finished stay as they were. Nobody else was charged.' : 'Nobody was charged.'}`);
-  if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter((b) => ['paid', 'refunded'].includes(b.status) || rules.doneFree(b)).length, 'home')} served.`);
+  if (day.status === 'done') return state('done', 'Done', 'good', 'This day is finished', `${count(rows.filter(served).length, 'home')} served.`);
   const without = rows.filter((b) => b.status === 'new_dates' && !b.proposal?.dates?.length).length;
   if (without) return state('moving', 'Needs another day', 'warn', `${count(without, 'home')} without a day`, `${off ? `Pantopus had nobody for ${rules.formatDay(day.service_date)}. ` : ''}Offer ${without === 1 ? 'it' : 'each of them'} another day. Nobody pays for the one that can\'t take place.`);
   if (off) {
@@ -481,7 +485,10 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   }
   // The title names the homes a crew can count on, as its button does (./sure.js); one whose card was refused is said beside them.
   // A home that already moved to another date is no question for this day's title.
-  const { fixing: refused, fixing_text: fixing } = require('./sure').sureHomes(day, rows.filter((b) => b.service_date === day.service_date));
+  const cards = opens || seesMoney;
+  const { fixing: refused, fixing_text: said } = cards ? require('./sure').sureHomes(day, rows.filter((b) => b.service_date === day.service_date)) : { fixing: 0, fixing_text: null };
+  // By when a card has to work is that home's own.
+  const fixing = opens || !refused ? said : `${count(refused, 'home is', 'homes are')} fixing ${refused === 1 ? 'its card' : 'their cards'}.`;
   const sure = Math.max(0, committed - refused);
   const beside = fixing ? `${fixing} ` : '';
   if (!day.confirmed_at) {
@@ -489,11 +496,11 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     const bar = fixing ? { progress: { done: Math.min(sure, day.min_homes), of: day.min_homes } } : {};
     if (pilot.takesNone(day) && more) return { ...state('forming', 'Forming', 'warn', `${sure} of ${day.min_homes} homes committed`, `${beside}It takes no new homes. Go anyway at the same prices by ${at(day.decide_by)}, or it ends and nobody pays.`), ...bar };
     if (rules.byHeldCards(day)) {
-      const held = rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length;
+      const held = cards ? rows.filter((b) => b.status === 'booked' && b.hold_state === 'placed').length : committed;
       const near = rules.hoursUntil(day.service_date, day.window_start, day.timezone) <= rules.holdHours(day);
       // What the bar under it counts: the same as its title.
       const progress = { done: Math.min(near ? held : sure, day.min_homes), of: day.min_homes };
-      return { ...state('forming', 'Forming', 'info', near ? `${held} of ${day.min_homes} cards hold` : `${sure} of ${day.min_homes} homes committed`,
+      return { ...state('forming', 'Forming', 'info', near && cards ? `${held} of ${day.min_homes} cards hold` : `${sure} of ${day.min_homes} homes committed`,
         `${near ? '' : beside}Decided ${at(day.decide_by)}, by cards that hold. ${more ? `${count(more, 'more home')} needed. ` : ''}${near ? (more ? 'No card is asked before enough homes are in.' : 'A home whose card can\'t is asked in private to fix it.') : `Cards are asked ${rules.holdHours(day)} hours before.`} Or go anyway at the same prices. If it falls short, nobody pays.`), progress };
     }
     return { ...state('forming', 'Forming', 'info', `${sure} of ${day.min_homes} homes committed`, `${beside}${count(more, 'more home')} needed by ${at(day.decide_by)}. Go anyway at the same prices, or wait. If it falls short, nobody pays.`), ...bar };
@@ -505,7 +512,7 @@ function crewDay(day, rows, { onRoute = false } = {}) {
     if (todo) return state('in_progress', 'Under way', 'good', onRoute ? 'You\'re on the route' : 'The crew is on the route', `${count(todo, 'home')} still to do.`);
     return !rows.some(rules.workDone)
       ? state('wrapping_up', 'No homes left', 'neutral', 'No homes left on the route', 'Nobody on this day is left to visit, and nobody is charged for work that wasn\'t done.')
-      : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
+      : state('wrapping_up', 'Work done', 'good', 'Every home is reported done', opens && rows.some((b) => b.status === 'done' && b.problem_status !== 'open')
         ? (rows.some(require('./debits').pausesCard)
           ? 'Households can review the work. Some payments are waiting.' : 'Each household has 24 hours to look before its card is charged.') : 'The route is finished.');
   }
