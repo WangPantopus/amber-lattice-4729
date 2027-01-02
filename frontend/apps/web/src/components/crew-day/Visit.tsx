@@ -33,7 +33,7 @@ import Thread from './Thread';
 import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
-import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
+import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, putBackTap, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
 import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
@@ -78,7 +78,7 @@ function cardOffer(page: Visit) {
 }
 
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
-type Doubt = { tap: SentTap; text: string | null };
+type Doubt = { tap: SentTap; text: string | null; /** The server said of this very number that its bank took nothing for it: another price may be agreed to meanwhile. */ bankAnswered?: boolean };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean; /** The server's own no to this press. */ refused?: string };
 type Sheet = 'reserve' | 'debit' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
@@ -195,7 +195,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     // While its own answer is on its way its note stays, also when another tap paid the visit.
     const became = tryOf(heard);
     if (pendingCard(tap, became)) {
-      setDoubt({ tap, text: pendingCardText(tap, became) });
+      setDoubt({ tap, text: pendingCardText(tap, became), bankAnswered: became?.id === tap.id && became.bank_answered === true });
       return false;
     }
     if (cardStatusOnly(tap, became)) {
@@ -216,7 +216,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
       setProblem((now) => neutral || lost || (heard.booking.status === 'paid' || (now && now === waitingWords.current) ? '' : now));
       return true;
     }
-    setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: heard.onItsWay ? ON_ITS_WAY : tap.closed ? null : tryOf(heard)?.text ?? null });
+    setDoubt({ tap: end === 'ended' ? endedTap(id, who, tap) : tap, text: heard.onItsWay ? ON_ITS_WAY : tap.closed ? null : tryOf(heard)?.text ?? null, bankAnswered: !heard.onItsWay && became?.id === tap.id && became.bank_answered === true });
     return false;
   }, [id, who, setDoubt, keepCardStatus]);
   // This page was left: what it has not sent yet isn't under way any more.
@@ -614,9 +614,13 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const tapped = async <T extends { booking: Visit; try?: crewDays.CrewDayTry; approve?: crewDays.CrewDayApprove | null }>(way: SentTap['way'], about: SentTap['about'], send: (tryId?: string, out?: () => void, tap?: SentTap) => Promise<T>, shown?: string, /** It went out before without a number, and stays without. */ bare = false): Promise<T> => {
     if (!mine()) throw new NotStarted(unknown ?? CHANGED_HERE);
     const before = lostTap(id, who);
-    if (before) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
+    // The bank took nothing for the earlier tap: a yes to an offer may go out meanwhile, and its note takes the place of that one.
+    const replaces = way === 'problem-answer' && before !== null && doubt.current?.bankAnswered === true && doubt.current.tap.id === before.id ? before : null;
+    if (before && !replaces) { setSheet(null); setDoubt({ tap: before, text: null }); throw new NotKnown(); }
     const tap = noteTap(bare ? { ...visit, tries: undefined } : visit, who, way, about, shown);
-    if (!tap) throw new NotStarted();
+    const putBack = () => { if (replaces) { putBackTap(id, who, replaces); setDoubt({ tap: replaces, text: null, bankAnswered: true }); } };
+    if (!tap) { putBack(); throw new NotStarted(); }
+    if (replaces) setDoubt(null);
     const open = async (text: string | null = null) => {
       if (way === 'card' && tap.numbered) {
         if (left.current.signal.aborted || key.current !== who || !mine()) return new NotMine();
@@ -652,9 +656,9 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     };
     let answer: T;
     try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out, tap), way === 'card-check', left.current.signal); } catch (error) {
-      if (error instanceof NotStarted) { dropTap(id, tap); throw error; }
+      if (error instanceof NotStarted) { dropTap(id, tap); putBack(); throw error; }
       // Our own limit turned it away unread: nothing is under way, and its button comes back. A card, or the bank's word about one, is looked up all the same.
-      if (turnedAway(error) && !['card', 'card-check'].includes(way) && mine()) { dropTap(id, tap); throw error; }
+      if (turnedAway(error) && !['card', 'card-check'].includes(way) && mine()) { dropTap(id, tap); putBack(); throw error; }
       if (personOf(who) !== tap.session) throw notMine();
       if (error instanceof Elsewhere) { setVisit(error.visit); dropTap(id, tap); return { booking: error.visit } as T; }
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
@@ -1134,8 +1138,10 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // While a tap has no answer, only the yes waits. The no and Pantopus stay, except when that very tap was the yes to this offer. A server that says what may be answered is followed, and only
   // while the offer is open: after a return visit it speaks of an offer that was accepted long ago.
   const openOffer = offered?.status === 'open' && !cameBack ? offered : null;
-  const mayAgree = !uncertain && openOffer?.can_accept !== false;
-  const mayDecline = openOffer?.can_decline !== false && !(uncertain && unsure?.tap.way === 'problem-answer');
+  // Or the bank has said that it took nothing for that tap, and the server takes another yes.
+  const bankSaid = unsure?.bankAnswered === true;
+  const mayAgree = uncertain ? bankSaid && openOffer?.can_accept === true : openOffer?.can_accept !== false;
+  const mayDecline = openOffer?.can_decline !== false && !(uncertain && !bankSaid && unsure?.tap.way === 'problem-answer');
   // Pantopus is asked also beside an unanswered yes to this very offer, on purpose: where the bank never answers, this is the home's only way on. Don't take it away with the no.
   const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes && mayAgree && !(bankWaits && !paidAlready && (cameBack || lower !== null)) ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ...(mayDecline ? [['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton] as [string, string, 'decline', string]] : []),
     ...(can?.help ? [['help', 'Ask Pantopus to step in', 'help', `${quietButton} w-full`] as [string, string, 'help', string]] : [])];

@@ -296,7 +296,8 @@ const visit = (bookingId: string) => `${base}/visits/${id(bookingId)}`;
 /** The taps that take money or hold it, each the last part of its address. */
 export type CrewDayTapWay = 'pay' | 'looks-good' | 'problem-answer' | 'extra-answer' | 'card' | 'card-check' | 'ask-answer' | 'new-date' | 'instead';
 /** What became of a tap, by the number it was sent with. Go by `known` and `again`: `outcome` is only for words, and one you don't know is no error. */
-export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null }
+export interface CrewDayTry { id: string; outcome: string; /** How it ended is known. */ known: boolean; /** A new tap may be offered now, with the terms read anew and a new number. */ again: boolean; /** For the home, as it is; null where the page says it all. */ text: string | null;
+  /** True, and there only then: this tap hasn't ended, but its bank said that nothing was taken for it, so the home may say yes to another price meanwhile. Left out by an older server. */ bank_answered?: boolean }
 type Page = { booking: CrewDayVisit; /** Only for a tap with a number. */ try?: CrewDayTry };
 const numbered = (tryId?: string) => (tryId ? { try_id: tryId } : {});
 
