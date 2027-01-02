@@ -486,7 +486,7 @@ async function choose(offerId, userId) {
   if (!starter && request.created_by && Date.now() < neighborsFrom(offer).getTime()) {
     throw refuse('STARTER_FIRST', `The home that asked chooses first. From ${rules.formatDeadline(neighborsFrom(offer).toISOString(), request.timezone)} any interested home can.`);
   }
-  await paidRoutes.mustBeOpen('household', { about: { day: request }, business: offer.business_user_id });
+  await paidRoutes.mustHoldLeast('household', offer, { about: { day: request }, business: offer.business_user_id });
   // Whoever is on duty is asked of Pantopus, not of the home: the crew's yes waits for it.
   pilot.mustTake('household', dayOf(offer, request), null, { duty: false });
   const by = confirmBy(new Date(), request.timezone);
@@ -652,7 +652,8 @@ async function confirm(offerId, userId, body = {}) {
   const { clash, late } = await check(offer, request);
   if (clash) throw refuse('CALENDAR_CLASH', `${clash.calendar ? clash.what : 'You have a job then'}, ${clash.time_text}. Offer another day, or say that you can't come.`);
   if (late) throw tooLittle(offer, request.timezone, DateTime.now());
-  await paidRoutes.mustBeOpen('crew', { about: { day: request }, business: offer.business_user_id });
+  // As it will open: for fewer homes than it said it comes in any case.
+  await paidRoutes.mustHoldLeast('crew', fewer ? { ...offer, commitment: 'guaranteed', min_homes: null } : offer, { about: { day: request }, business: offer.business_user_id });
   pilot.mustTake('crew', dayOf(offer, request), null, { duty: false });
   await require('./insured').must(offer.business_user_id, offer.service_date, 'offer');
   if (pilot.takesPart(offer.business_user_id)) await require('./duty').must(request, offer.service_date, 'crew', 'offer');

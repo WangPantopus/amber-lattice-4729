@@ -470,7 +470,8 @@ const week = () => require('./pilotWeek');
 async function open(day, userId, { reviewed = false, asSent = false, checked = false } = {}) {
   const ready = await store.readiness(day.business_user_id);
   if (!ready.ready) throw notReady(ready);
-  await paidRoutes.mustBeOpen('crew', { about: { day } });
+  // With room for its least number of homes: a day that can't get them together is promised to nobody.
+  await paidRoutes.mustHoldLeast('crew', day, { about: { day } });
   // Before anybody is looked for to be on duty. Without the pilot's limits that includes whether this kind of work may open at all.
   const free = pilot.setting.ended();
   if (free) await packages.mayBeSeen(day);
