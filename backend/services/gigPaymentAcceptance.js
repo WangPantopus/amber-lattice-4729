@@ -1,7 +1,7 @@
 const { createHash } = require('node:crypto');
 const db = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
-const { agreedFee } = require('./taskFee');
+const { agreedFee, rateFor } = require('./taskFee');
 const { getStripeClient } = require('../stripe/getStripeClient');
 const { conflict, assertPaymentTerms } = require('../stripe/gigPaymentProof');
 
@@ -44,6 +44,8 @@ function completionExpected(gig) {
 }
 
 async function begin(gig, bid, actorId = gig.user_id) {
+  // Read before anything is written: while it can't be, nothing has begun, and the same tap works later.
+  const rate = bid.status === 'pending_payment' ? null : await rateFor({ posterId: gig.user_id, helperId: bid.user_id, gigId: gig.id, strict: true });
   const { attempt, reused } = await rpc('begin_paid_gig_acceptance_as_actor', {
     p_gig_id: gig.id, p_bid_id: bid.id, p_payer_id: gig.user_id, p_actor_id: actorId,
   }, 'attempt');
@@ -91,7 +93,7 @@ async function begin(gig, bid, actorId = gig.user_id) {
       amount: attempt.amount, currency: attempt.currency, homeId: gig.origin_home_id || null,
       metadata: { acceptance_attempt_id: attempt.id }, idempotencyKey: `gig-accept:${attempt.id}`,
       // Decided once for this acceptance: a retry asks the bank for exactly the same.
-      fee: await agreedFee(attempt),
+      fee: await agreedFee(attempt, rate),
     });
     assertPaymentTerms(result.payment, terms(gig, attempt.payee_id, attempt.amount));
     await rpc('bind_paid_gig_acceptance_as_actor', { p_attempt_id: attempt.id, p_payment_id: result.paymentId, p_actor_id: actorId }, 'attempt');

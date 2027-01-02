@@ -167,13 +167,16 @@ async function consider(row, bid, { owner, why, now = Date.now() }) {
   const theirs = agreed ? await helperProblem(gig, bid) : { code: 'NO_HOURS', other: Boolean(bid.starts_at) };
   if (theirs) return ask(theirs.code, theirs);
   if (!(await itemHold.isStill(watch.permission.card))) return ask('CARD_CHANGED');
+  // Read before anything is reserved; while it can't be, it is tried again at the next look.
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: bid.user_id, gigId: gig.id, strict: true }).catch((err) => { if (err.code !== 'FEE_UNAVAILABLE') throw err; return null; });
+  if (!rate) return { waits: true };
   const at = words.at(now, watch.permission.zone);
   const done = await askDatabase(watch.id, bid, {
     helper_name: more.name, poster_name: firstOf(await loadTaskPersonName(gig.user_id, 'Your neighbor')), why, when: `${words.longDay(words.at(agreed.start, watch.permission.zone), at)}, ${words.range(words.at(agreed.start, watch.permission.zone), words.at(agreed.end, watch.permission.zone))}`,
   });
   if (done.ok) {
     tellPoster(done.attempt);
-    return { waits: true, did: await send(done.attempt) };
+    return { waits: true, did: await send(done.attempt, rate) };
   }
   // Its hours, or the card's time, are a minute away; or somebody is doing it already.
   if (['HOURS', 'CARD_TOO_SHORT', 'SENT', 'OFFER_CHANGED'].includes(done.code)) return { waits: true };
@@ -211,8 +214,8 @@ async function ownerOf(watchId) {
 // ─── The bank, and what it said ────────────────────────────────────────────
 
 /** What Pantopus keeps of it, decided once with the acceptance that the reservation opened, before the bank is asked. */
-const feeOf = ({ user_id: posterId, reserved_cents: amount, terms_snapshot: { acceptance_id: id, gig_id: gigId, helper_id: helperId } }) => taskFee.agreedFee({ id, gig_id: gigId, payer_id: posterId, payee_id: helperId, amount });
-const send = async (attempt) => { await feeOf(attempt); return finish(attempt, await itemHold.ask(attempt)); };
+const feeOf = ({ user_id: posterId, reserved_cents: amount, terms_snapshot: { acceptance_id: id, gig_id: gigId, helper_id: helperId } }, rate = null) => taskFee.agreedFee({ id, gig_id: gigId, payer_id: posterId, payee_id: helperId, amount }, rate);
+const send = async (attempt, rate = null) => { await feeOf(attempt, rate); return finish(attempt, await itemHold.ask(attempt)); };
 const settle = (attempt, said, more) => rpc('settle_task_hold', {
   p_home_policy: verificationPolicy(), p_attempt_id: attempt.id, p_said: said,
   p_payment_id: more.payment || null, p_ref: more.ref || null, p_why: more.why || null, p_before: more.before || null,

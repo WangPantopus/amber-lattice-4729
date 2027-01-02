@@ -1395,10 +1395,8 @@ class StripeService {
     // payerId. They get a Stripe customer of their own (`customerId` when they already have one,
     // with the card they saved), so a guest's payment is proven and refunded like any other.
     guest = null,
-    // A task's fee as its acceptance keeps it (services/taskFee agreedFee), and an earlier payment of the same agreement that was let go: either way it
-    // isn't worked out again.
+    // A task's fee as it was decided for this agreement already (services/taskFee): it isn't worked out again.
     fee = null,
-    earlierPayment = null,
   }) {
     try {
       // US dollars only: the wallet, every payout and every refund are in dollars, and nothing converts a currency.
@@ -1470,7 +1468,7 @@ class StripeService {
         };
       } else if (gigId && !itemRate && !feeRateSubjectId && paymentType === 'gig_payment') {
         // A task: what it costs is decided in one place, and its payment keeps what was decided.
-        fees = fee || await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount, earlier: earlierPayment });
+        fees = fee || await taskFee.taskFee({ posterId: payerId, helperId: payeeId, gigId, amountCents: amount });
         const kept = taskFee.keptOn(fees);
         metadata = { ...metadata, ...kept.metadata };
         saleColumns = kept.columns;

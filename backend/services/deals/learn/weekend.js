@@ -105,7 +105,7 @@ async function ownJobs(row, terms, { home, now }) {
     places.calendarRows(() => supabaseAdmin.from('Gig').select(GIG, { count: 'exact' })
       .eq('accepted_by', userId).in('status', ['assigned', 'in_progress', 'completed'])
       .eq('bids.user_id', userId).in('bids.status', ['accepted', 'assigned', 'completed']), 'Weekend jobs'),
-    places.calendarRows(() => supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, user_id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`, { count: 'exact' })
+    places.calendarRows(() => supabaseAdmin.from('GigBid').select(`id, user_id, status, bid_amount, fee_terms, scope, starts_at, ends_at, expires_at, created_at, gig:gig_id(id, user_id, title, category, status, price, scheduled_start, time_window_start, time_window_end, estimated_duration, ${places.POINT_FIELDS})`, { count: 'exact' })
       .eq('user_id', userId).in('status', ['pending', 'countered', 'pending_payment']), 'Weekend bids'),
   ]);
   const inside = (at, taken) => (at ? at[1] > first && at[0] < last : Date.parse(taken) >= since);
@@ -119,7 +119,7 @@ async function ownJobs(row, terms, { home, now }) {
   const view = ({ gig, bid, at }, state, payment = null) => {
     const totalCents = Math.round(Number(bid?.bid_amount ?? gig.price ?? 0) * 100);
     const [from, to] = at || [null, null];
-    return { state, gig_id: gig.id, title: gig.title, from, to, timed: Boolean(at), ...sumsOf(gig, { totalCents, costCents: costsOf(gig, bid), from, to, home, terms, rate: rateOf(gig.user_id), payment }) };
+    return { state, gig_id: gig.id, title: gig.title, from, to, timed: Boolean(at), ...sumsOf(gig, { totalCents, costCents: costsOf(gig, bid), from, to, home, terms, rate: taskFee.withKept(rateOf(gig.user_id), bid?.fee_terms), payment }) };
   };
   return [
     ...jobs.map((one) => {
