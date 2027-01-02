@@ -164,7 +164,7 @@ async function daysNotGivenBack(membership, subscription) {
 const tellDaysOwed = (membership, err) => lifecycle.tellStaffRefundNotMade(membership, REASON, {
   code: err.code,
   message: err.message,
-  why: `A creator is deleting their account. A member's membership has ended, and ${err.refundCents ? money(err.refundCents) : 'the money'} for the days they don't use wasn't given back. If the creator tries again, that gives it back. If they don't, somebody has to do it at Stripe: see there first what was given back since it ended${err.account ? ` (account ${err.account})` : ''}.`,
+  why: `A creator is deleting their account. A member's membership has ended, and ${err.refundCents ? money(err.refundCents) : 'the money'} for the days they don't use wasn't given back. If the creator tries again, that gives it back. If they don't, somebody has to do it at Stripe: see there first whether the period was paid for, and what was given back since it ended${err.account ? ` (account ${err.account})` : ''}.`,
 });
 
 /**
@@ -256,6 +256,49 @@ async function endOwn(membership, persona) {
   return !refusal;
 }
 
+const UNTOLD_MS = 60 * 60 * 1000;
+const LOOK_BACK_MS = 48 * 60 * 60 * 1000;
+/**
+ * Stripe says that one was ended for a creator who leaves, and an hour later the member has had no word: the server stopped in between, and
+ * the creator hasn't tried again. Staff hear, by the key of `tellDaysOwed`, so once in all. Nothing is given back from here. Read from
+ * Stripe's message, as the row may have another subscription by now.
+ */
+async function tellDaysUntold() {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const ended = await readAllRows((from, to) => supabaseAdmin.from('StripeWebhookEvent').select('event_data', { count: 'exact' })
+    .eq('event_type', 'customer.subscription.deleted').eq('event_data->object->cancellation_details->>comment', REASON)
+    .gte('created_at', ago(LOOK_BACK_MS)).lt('created_at', ago(UNTOLD_MS)).order('id').range(from, to));
+  for (const { event_data: { object: subscription } } of ended) {
+    const membership = { id: null, stripe_subscription_id: subscription.id };
+    const due = await daysNotGivenBack(membership, subscription);
+    if (!due || await lifecycle.staffAskedAt(subscription.id, REASON) !== null || await lastNotice(subscription.id, true)) continue;
+    const persona = subscription.metadata?.persona_id && await readOne('PublicPersona', 'user_id', 'id', subscription.metadata.persona_id);
+    await tellDaysOwed(membership, { message: 'The member has had no word', refundCents: due, account: persona && await accountOf(persona) });
+  }
+}
+
+/**
+ * Somebody left earlier, and theirs still ran until now. What they paid since goes back when Stripe's message about the payment comes
+ * (stripeWebhooks). Stripe sends it for about three days: when one was never handled, staff hear before the subscription is ended.
+ */
+async function tellPaidUnheard(membership, account) {
+  const id = membership.stripe_subscription_id;
+  const left = membership.canceled_at ? Date.parse(membership.canceled_at) : 0;
+  const { data: invoices } = await getStripeClient().invoices.list({ subscription: id, status: 'paid', limit: 100 }, { stripeAccount: account });
+  const since = invoices.filter((invoice) => invoice.amount_paid > 0 && (invoice.status_transitions?.paid_at || 0) * 1000 > left);
+  if (!since.length) return;
+  const { data: heard, error } = await supabaseAdmin.from('StripeWebhookEvent').select('invoice:event_data->object->>id')
+    .eq('event_type', 'invoice.paid').eq('processed', true).in('event_data->object->>id', since.map((invoice) => invoice.id));
+  if (error) throw error;
+  const unheard = since.filter((invoice) => !heard.some((one) => one.invoice === invoice.id));
+  if (!unheard.length) return;
+  const message = `Payments after they left never reached us: ${unheard.map((invoice) => invoice.id).join(', ')}`;
+  await lifecycle.tellStaffRefundNotMade(membership, 'left_before', {
+    message,
+    why: `A membership had ended here earlier, but it ran on at Stripe and charged ${money(unheard.reduce((sum, invoice) => sum + invoice.amount_paid, 0))} that Pantopus never heard of, so nothing of it was given back. It is ended there now. Look at all payments since it ended here${left ? ` (${new Date(left).toISOString().slice(0, 10)})` : ''}, and decide which go back (account ${account}).`,
+  }, { orThrow: true });
+}
+
 /**
  * What an earlier membership may have left running (a block or a refund whose end at Stripe failed), before its row goes, is let go or gets
  * another subscription: without its id nothing here would know of it. Not for one that is paid for now.
@@ -319,6 +362,7 @@ async function endMember(membership, persona) {
   let subscription = found.answer;
   if (!ENDED.includes(subscription.status)) {
     // One that is over here (a block or their own leaving, whose end at Stripe failed) only ends: what it gives back was decided then.
+    if (!isPaid(membership)) await tellPaidUnheard(membership, account);
     subscription = await subscriptions.cancel(subscription.id, isPaid(membership) ? { cancellation_details: { comment: REASON } } : {}, { stripeAccount: account })
       .catch((err) => { throw Object.assign(err, { running: true, account }); });
   }
@@ -594,4 +638,4 @@ async function notices(userId) {
   return sentences;
 }
 
-module.exports = { endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff, tellsItself };
+module.exports = { endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff, tellsItself, tellDaysUntold };

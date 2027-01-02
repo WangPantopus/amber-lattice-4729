@@ -19,4 +19,7 @@ module.exports = async function reconcilePaymentRefunds() {
     try { await refunds.tellReturned(paymentId); }
     catch (err) { logger.warn('Returned refund not looked at again', { paymentId, error: err.message }); }
   }
+  // A membership ended for a creator who leaves, and the days it had left were never settled: staff hear, once.
+  try { await require('../services/leavingMemberships').tellDaysUntold(); }
+  catch (err) { logger.warn('Days of ended memberships not looked at', { error: err.message }); }
 };
