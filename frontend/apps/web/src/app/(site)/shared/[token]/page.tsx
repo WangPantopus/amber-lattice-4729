@@ -3,7 +3,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard } from 'lucide-react';
+import { PantopusMark } from '@/components/brand/PantopusMark';
 import { useParams } from 'next/navigation';
 import * as api from '@pantopus/api';
 import type { SharedResourceView } from '@pantopus/api';
@@ -282,7 +282,7 @@ export default function SharedResourcePage() {
           href="/"
           className="inline-flex items-center gap-1.5 text-xs text-app-text-muted hover:text-app-text-secondary transition"
         >
-          <LayoutDashboard className="w-6 h-6 text-primary-600" />
+          <PantopusMark size={22} />
           <span>Powered by Pantopus</span>
         </Link>
       </div>

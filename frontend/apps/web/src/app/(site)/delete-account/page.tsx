@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { LayoutDashboard } from 'lucide-react';
+import { PantopusMark } from '@/components/brand/PantopusMark';
 import { jsonLd, webPageLd } from '@/lib/site/jsonLd';
 import { publicPageMetadata } from '@/lib/site/pageMetadata';
 import SiteFooter from '@/components/site/SiteFooter';
@@ -147,8 +147,8 @@ function SiteNav() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16">
           <Link href="/" className="flex items-center gap-2.5">
-            <LayoutDashboard className="w-7 h-7 text-primary-600" aria-hidden="true" />
-            <span className="text-xl font-bold tracking-tight text-primary-700 dark:text-primary-400">Pantopus</span>
+            <PantopusMark size={28} />
+            <span className="text-xl font-bold tracking-tight text-app-text dark:text-white">Pantopus</span>
           </Link>
           <Link href="/login" className="text-sm font-medium text-app-text-strong hover:text-primary-700 dark:hover:text-primary-300 px-3 py-2 transition">Sign in</Link>
         </div>

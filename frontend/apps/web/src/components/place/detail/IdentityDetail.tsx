@@ -19,7 +19,8 @@ import * as api from '@pantopus/api';
 import type { ResidencyLetter, ResidencyClaim, ResidencyClaimScope, ResidencyClaimExpiryDays, MailboxCheck, MailboxFindingSeverity, UnlistedRemovalStatus } from '@pantopus/api';
 import { RESIDENCY_CLAIM_EXPIRY_DAYS } from '@pantopus/api';
 import type { PlaceIntelligence } from '@pantopus/types';
-import { BadgeCheck, Check, FileText, ScanFace, Mailbox, Download, ChevronRight, LayoutDashboard, ShieldCheck, Ban, Loader2, Fingerprint, Copy, Eye, Clock, MailCheck, TriangleAlert, Info, CircleCheck, CircleX, EyeOff } from 'lucide-react';
+import { BadgeCheck, Check, FileText, ScanFace, Mailbox, Download, ChevronRight, ShieldCheck, Ban, Loader2, Fingerprint, Copy, Eye, Clock, MailCheck, TriangleAlert, Info, CircleCheck, CircleX, EyeOff } from 'lucide-react';
+import { PantopusMark } from '@/components/brand/PantopusMark';
 import Chip from '@/components/archetypes/primitives/Chip';
 import ErrorState from '@/components/ui/ErrorState';
 import { LockedCard, DetailHeader, DetailSectionLabel, SourceNote, InfoNote, TextButton } from '@/components/archetypes/place';
@@ -154,9 +155,7 @@ function LetterPreview({ facts }: { facts: LetterFacts }) {
     <div className="bg-app-surface border border-app-border rounded-[14px] shadow-md overflow-hidden">
       <div className="px-5 py-4 border-b border-app-border-subtle flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <span className="w-[26px] h-[26px] rounded-[7px] bg-primary-600 flex items-center justify-center">
-            <LayoutDashboard size={15} strokeWidth={2.25} className="text-white" />
-          </span>
+          <PantopusMark size={26} variant="tile" />
           <span className="text-[15px] font-bold text-app-text -tracking-[0.01em]">Pantopus</span>
         </div>
         <span className="text-[10.5px] font-semibold tracking-[0.06em] uppercase text-app-text-muted">Verified residency</span>
