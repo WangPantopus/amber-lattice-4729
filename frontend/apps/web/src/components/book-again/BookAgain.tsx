@@ -157,7 +157,8 @@ function Form({ page, gigId, name, isCurrent, onRefused }: { page: gigRequests.B
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <div className="min-w-0 space-y-5">
         <Person person={page.helper} line={[source.title, source.price > 0 ? priceOf(source.price) : null, `done ${dayOf(source.done_at, zone)}`].filter(Boolean).join(', ')} />
-        <Said tone="info" icon={Info} title={page.paid.line ?? 'A visit with a price can’t be asked for here yet.'} testId="again-free">
+        {/* This form asks for free visits only, also where the server already takes a price. */}
+        <Said tone="info" icon={Info} title={(!page.paid.allowed && page.paid.line) || 'A visit with a price can’t be asked for here yet.'} testId="again-free">
           You can ask for a visit that is free.
         </Said>
 

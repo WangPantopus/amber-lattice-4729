@@ -42,7 +42,7 @@ function outcome(request: gigRequests.GigRequest, name: string): string {
   if (state === 'passed') return 'You passed on the change';
   if (state === 'no_answer') return by === role ? 'You didn’t answer in time' : `${name} didn’t answer in time`;
   if (state === 'taken_back') return by === role ? 'You took it back' : `${name} took the change back`;
-  return state === 'ended' ? 'This request has ended' : 'Open it to see where it stands';
+  return state === 'ended' ? 'This request has ended' : 'Reload the page to answer this.';
 }
 
 /** My tasks: requests that wait, those that lately came to nothing, and the helpers of finished tasks. */

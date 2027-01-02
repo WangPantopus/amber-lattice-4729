@@ -256,8 +256,8 @@ function words(request: GigRequest, name: string): { tone: 'good' | 'info' | 'pl
       ? { tone: 'plain', icon: Undo2, title: helper ? 'You took it back' : 'You took this request back', line: 'Nothing was booked.' }
       : { tone: 'plain', icon: Undo2, title: helper ? `${name} took this request back` : `${name} took it back`, line: 'Nothing was booked.' };
     case 'ended': return { tone: 'plain', icon: Info, title: 'This request has ended', line: 'Nothing is booked.' };
-    // A state this page doesn't know yet.
-    default: return { tone: 'plain', icon: Info, title: request.title, line: 'Open the latest version of Pantopus to answer this.' };
+    // A step this page doesn't know yet: it still goes on, and only a newer page can answer it.
+    default: return { tone: 'info', icon: Info, title: 'Reload the page to answer this.', line: '' };
   }
 }
 
@@ -312,7 +312,6 @@ function Standing({ request, name, off, sending, problem, send }: { request: Gig
         </>
       )}
       {state === 'asked' && <p className="text-[14px] leading-5 text-app-text-secondary">Nothing is booked until {name} says yes. If {name} can’t, we ask you what’s next. It never becomes a public task by itself.</p>}
-      {!known && <button type="button" onClick={() => window.location.reload()} className={`w-full sm:w-auto ${FILLED_BUTTON}`}>Open the latest version</button>}
       {known && can.includes('take_back') && (
         <button type="button" onClick={() => void takeBack()} disabled={off} data-testid="request-take-back" className={`w-full sm:w-auto ${QUIET_BUTTON}`}>{sending === 'take_back' ? 'Taking it back…' : helper ? 'Take it back' : 'Take back this request'}</button>
       )}
