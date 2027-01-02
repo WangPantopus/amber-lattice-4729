@@ -164,7 +164,7 @@ extension CrewDayVisitModel {
     func catchUp() {
         guard let mark = pending else { return }
         if let there = CrewDayUnsure.kept(for: id), there.id == mark.id {
-            if there.isOver || there.statusOnly { pending = there }
+            if there.isOver || there.statusOnly || there.bankAnswered != mark.bankAnswered { pending = there }
         } else if mark.isGone(from: id) {
             pending?.waitsForPage = true
         }
