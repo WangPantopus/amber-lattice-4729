@@ -141,6 +141,9 @@ export const besideRound = 'lg:pr-24 min-[1360px]:pr-4';
 /** After a press that couldn't go on: to the first field that says what is missing. */
 export const toFirstMissing = (form: HTMLElement | null) => requestAnimationFrame(() => form?.querySelector<HTMLElement>('[aria-invalid="true"], [data-missing="true"] input')?.focus());
 
+/** Every priced home of a day is still being worked out or waits for a bank: its sums are 0 and mean nothing. */
+export const noSums = (money: crewDays.CrewDayMoney) => money.working?.all === true || Boolean(money.waiting && money.rates?.length === 0);
+
 /** "Mon, Dec 28 at 11:33 PM", where the visit is. */
 export const whenIn = (iso: string, timeZone: string) => { const at = new Date(iso); return `${at.toLocaleDateString('en-US', { timeZone, weekday: 'short', month: 'short', day: 'numeric' })} at ${at.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' })}`; };
 

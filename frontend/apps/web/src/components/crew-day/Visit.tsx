@@ -38,6 +38,8 @@ import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress,
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
+/** Something went back, and the same document says so. */
+const WITH_MEMOS = 'Receipt and credit memos';
 const BANK_UNSURE = "Your bank's approval is done, but we don't know yet how it ended. Look at your visit before you press again.";
 const LOOK_FIRST = 'Your visit changed since you pressed, so nothing was sent again. Look at it before you use a card.';
 /** No answer that says what became of it. */
@@ -1176,8 +1178,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
                 <p className="mt-1 text-sm leading-5 text-app-text-strong">{day.service_label} by {crewName}. {state.body}</p>
                 {visit.status === 'paid' && (visit.first_payment?.text || firstPaid) && <p className="mt-2 text-sm font-medium leading-5 text-app-text">{visit.first_payment?.text || firstPaid}</p>}
                 <div className="mt-3"><Rows rows={[...rows, ...(total !== null ? [{ label: totalLabel(tax), value: dollars(total), strong: true }] : []), ...(agreement ? [{ label: 'Paid with', value: agreement.card_text }] : []), ...(visit.refunded_cents > 0 ? [{ label: 'Refunded', value: dollars(visit.refunded_cents) }] : [])]} /></div>
-                {visit.receipts && visit.receipts.length > 1 ? <div className="mt-4 space-y-2.5">{visit.receipts.map((one) => <button key={one.invoice_id} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void receipt(one)}><Busy on={busy === `receipt${one.invoice_id}`}>Receipt: {one.label}, {dollars(one.amount_cents)}</Busy></button>)}</div>
-                  : actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary' })}</div>}
+                {visit.receipts && visit.receipts.length > 1 ? <div className="mt-4 space-y-2.5">{visit.receipts.map((one) => <button key={one.invoice_id} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void receipt(one)}><Busy on={busy === `receipt${one.invoice_id}`}>{one.credit_memos ? WITH_MEMOS : 'Receipt'}: {one.label}, {dollars(one.amount_cents)}</Busy></button>)}</div>
+                  : actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary', ...(visit.receipts?.[0]?.credit_memos ? { label: WITH_MEMOS } : {}) })}</div>}
                 <p className="mt-3 flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Private to you. Other people in your home can&apos;t see it.</p>
                 {/* The same stars and form as on the receipt. Whether this visit can be reviewed, and by whom, is the server's to say; a private link can't. Below the line about privacy: a review is public. */}
                 {!who && !visit.rating && visit.status === 'paid' && visit.receipt && day.crew && <HowWasIt businessId={day.crew.business_user_id} invoiceId={visit.receipt.invoice_id} className="mt-4 border-t border-app-border pt-4" />}

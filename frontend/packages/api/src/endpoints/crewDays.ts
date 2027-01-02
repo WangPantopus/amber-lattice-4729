@@ -219,7 +219,7 @@ export interface CrewDayVisit {
   /** A guest's receipt opens with its own token (guestCheckout.receiptPdf); an account's at `path`. */
   receipt: { path: string | null; invoice_id: string; token?: string } | null;
   /** Every payment of the visit, the first one included. */
-  receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string }[];
+  receipts?: { label: string; amount_cents: number; path: string | null; invoice_id: string; token?: string; /** The document has a credit memo for what went back. Left out by an older server, or where it can't be read now. */ credit_memos?: boolean }[];
   refunded_cents: number; remind_next_season: boolean; /** The same switch with its date; null once it went out, left out by an older server. */ reminder?: CrewDayReminder | null; /** Whether this crew may write when it is back near; null while anything on the visit waits. */ hear_again?: { on: boolean; title: string; text: string } | null; thread: CrewDayThreadItem[]; unread: boolean; can_message: boolean;
   calendar: { title: string; location: string; notes: string } | null; created_at: string;
   paid_routes?: CrewDayPaidRoutes;
@@ -525,6 +525,7 @@ export interface CrewDayMoney {
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; /** Sales tax Pantopus keeps back and sends on itself, in no fee and not in the crew's sum. */ tax_withheld_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
   in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number; /** Left out by an older server. */ working?: CrewDayWorking | null;
+  /** What a bank still decides about: among the homes, and in no sum above. Left out by an older server. */ waiting?: { homes: number; amount_cents: number; text: string } | null;
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
 export type CrewDayPackageName = 'standard' | 'extended' | 'other';

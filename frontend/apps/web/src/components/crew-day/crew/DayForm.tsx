@@ -232,7 +232,7 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   const [busy, setBusy] = useState<'open' | 'draft' | 'new' | null>(null);
   const [problem, setProblem] = useState('');
   // The server's sentence about one of these two, shown beside it.
-  const [refused, setRefused] = useState<{ field: string; text: string } | null>(null);
+  const [refused, setRefused] = useState<{ field: string; text: string; /** The kind of home it is about. */ option?: string } | null>(null);
   const [pressed, setPressed] = useState(false);
   const [step, setStep] = useState<StepKey>('work');
   const [note, setNote] = useState(kept?.note ?? '');
@@ -447,6 +447,13 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
       setBusy(null);
       const field = (error as { data?: { field?: string } })?.data?.field;
       const ofKind = /^price_options\.\d+\.minutes$/.test(field ?? '');
+      // A home asked about this kind, or has it at the price it was given: said at that kind, or above them where it was taken out.
+      if (apiError(error).code === 'OPTION_IN_USE' && !packaged) {
+        if (steps && step !== 'prices') goTo('prices');
+        setRefused({ field: 'option_in_use', text: apiError(error).message, option: (error as { data?: { option_id?: string } }).data?.option_id });
+        setTimeout(() => box.current?.querySelector<HTMLElement>('[data-option-in-use]')?.focus(), 0);
+        return;
+      }
       // Every price comes after a look, or a package's own price is wrong: back to where it is set.
       if (field === 'price_options' || (packaged && field?.startsWith('price_options'))) {
         if (steps && step !== 'prices') goTo('prices');
@@ -571,11 +578,15 @@ export default function DayForm({ businessId, dayId = null, start: given, list, 
   );
   const rain = can('rain_date') && <RainDate query={query} businessId={businessId} dayId={dayId ?? null} form={form} said={rainDay} wrong={wrong} onChange={(next) => set({ rain_date: next })} />;
   const priceIntro = <p className="text-sm leading-5 text-app-text-secondary">Totals homes pay, tax included. {feePct === null ? 'The crew sees what it keeps before it says yes.' : `From a customer new to you, Pantopus keeps ${feePct}% of the price before tax and pays the card's fee. What you keep is worked out from that. One who paid you before has another rate.`} The price stays the same if someone cancels.</p>;
+  const inUse = refused?.field === 'option_in_use' ? refused : null;
+  const inUseSaid = inUse && <div data-option-in-use tabIndex={-1} className="outline-none"><Problem>{inUse.text}</Problem></div>;
+  const inUseHere = form.price_options.some((price) => price.id !== undefined && price.id === inUse?.option);
   const priceRows = (
     <>
         <PackagePrices key={form.service} setup={packages} prices={form.price_options} onChange={(price_options) => set({ price_options, minutes_per_home: longest(price_options) })} keep={keep}>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Kinds of homes</legend>
-          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2"><PriceRow keep={keep} kind="Home" index={i} price={price} untaxed={said.none} usual={list.usual_prices} onChange={(next) => setPrices(form.price_options.map((o, j) => (j === i ? next : o)))} onRemove={form.price_options.length > 1 ? () => setPrices(form.price_options.filter((_, j) => j !== i)) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
+          {!inUseHere && inUseSaid}
+          {form.price_options.map((price, i) => <div key={price.id ?? i} className="space-y-2">{inUseHere && price.id === inUse?.option && inUseSaid}<PriceRow keep={keep} kind="Home" index={i} price={price} untaxed={said.none} usual={list.usual_prices} onChange={(next) => setPrices(form.price_options.map((o, j) => (j === i ? next : o)))} onRemove={form.price_options.length > 1 ? () => setPrices(form.price_options.filter((_, j) => j !== i)) : null} /><PriceFor service={form.service} index={i} price={price} onChange={(takes) => set({ price_options: form.price_options.map((one, k) => (k === i ? { ...one, takes } : one)) })} /></div>)}
           {form.price_options.length < 6 && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => setPrices([...form.price_options, { label: '', price_cents: null, needs_look: false }])}><Plus className="h-4 w-4" aria-hidden />Add a kind of home</button>}</fieldset>
         </PackagePrices>
         <fieldset className="space-y-3"><legend className="mb-1.5 text-sm font-semibold text-app-text">Extras</legend>

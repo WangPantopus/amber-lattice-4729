@@ -15,7 +15,8 @@ export interface StripeWords { text: string; known: boolean }
 export const NOT_SEEN = "We couldn't see how this ended. Reload this page before you try again.";
 const NOT_LINKED = "Your bank account wasn't linked. Nothing changed, and your card still stands.";
 const NO: Record<StripeStep, string> = {
-  pay: "Your bank didn't approve this. Try again or use another card.",
+  // Also true where the person closed the bank's page: Stripe answers the same then.
+  pay: "This wasn't approved with your bank. Try again or use another card.",
   card: "Your card couldn't be saved. Try again or use another card.",
   bank: NOT_LINKED,
 };
@@ -28,7 +29,7 @@ export function stripeWords(error: unknown, step: StripeStep): StripeWords {
   // Only what kind of error it was. Its words can name a key or a card.
   console.warn('Stripe answered with an error', { step, type: type ?? 'none', code: code ?? 'none' });
   if (type === 'card_error' || type === 'validation_error') return { text: message || NO[step], known: true };
-  // The bank's own no, which Stripe also gives as an invalid request.
+  // No approval at the bank, which Stripe also gives as an invalid request.
   if (code?.endsWith('_authentication_failure')) return { text: NO[step], known: true };
   // It got further than this page knew: that nothing was taken can't be said.
   if (code?.endsWith('_unexpected_state')) return { text: step === 'bank' ? NOT_LINKED : NOT_SEEN, known: true };
