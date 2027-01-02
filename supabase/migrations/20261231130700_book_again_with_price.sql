@@ -295,12 +295,12 @@ DECLARE
  change record; definition text;
 BEGIN
  FOR change IN SELECT * FROM (VALUES
-  ('begin_paid_gig_acceptance', 2, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
-  ('bind_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
-  ('finalize_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
-  ('cancel_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
-  ('guard_gig_bid_admission', 1, $a$g.status<>'open'$a$, $b$(g.status<>'open' AND (g.direct_invite_status IS DISTINCT FROM 'holding' OR NEW.user_id IS DISTINCT FROM g.preferred_helper_id))$b$),
-  ('helper_work_commitments', 1, $a$x.status = 'open'$a$, $b$(x.status = 'open' OR x.direct_invite_status = 'holding')$b$)
+  ('begin_paid_gig_acceptance', 2, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
+  ('bind_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
+  ('finalize_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
+  ('cancel_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND (g.status IS DISTINCT FROM 'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding'))$b$),
+  ('guard_gig_bid_admission', 1, $a$g.status<>'open'$a$, $b$(g.status<>'open' AND (g.status<>'draft' OR g.direct_invite_status IS DISTINCT FROM 'holding' OR NEW.user_id IS DISTINCT FROM g.preferred_helper_id))$b$),
+  ('helper_work_commitments', 1, $a$x.status = 'open'$a$, $b$(x.status = 'open' OR (x.status = 'draft' AND x.direct_invite_status = 'holding'))$b$)
  ) AS one(name, times, before, after) LOOP
   definition := pg_get_functiondef(('public.' || change.name)::regproc);
   IF cardinality(string_to_array(definition, change.before)) IS DISTINCT FROM change.times + 1 THEN RAISE EXCEPTION 'Review % before letting it take a private visit', change.name; END IF;

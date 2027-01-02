@@ -117,7 +117,7 @@ async function finalize(gig, bid, actorId = gig.user_id) {
     }, 'gig');
   }
   // A private visit stays a draft until its money is held (services/gig/bookAgain.js).
-  if ((gig.status !== 'open' && gig.direct_invite_status !== 'holding') || bid.status !== 'pending_payment' || !bid.pending_payment_intent_id) {
+  if ((gig.status !== 'open' && !(gig.status === 'draft' && gig.direct_invite_status === 'holding')) || bid.status !== 'pending_payment' || !bid.pending_payment_intent_id) {
     throw conflict('The bid has no pending payment to authorize');
   }
   const paymentId = bid.pending_payment_intent_id;
