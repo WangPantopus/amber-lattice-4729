@@ -29,7 +29,7 @@ struct SendPayLinkTab: View {
 
     private var form: some View {
         SendColumns {
-            Text("Anyone with the link can pay it once, by card. Share it or email it.")
+            Text(viewModel.payLinkWords)
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -39,16 +39,7 @@ struct SendPayLinkTab: View {
                 placeholder: "Only your team sees this",
                 identifier: "createPayLink.label"
             )
-            PantopusTextField(
-                "Email it to (optional)",
-                text: $viewModel.recipientEmail,
-                placeholder: "name@example.com",
-                keyboardType: .emailAddress,
-                contentType: .emailAddress,
-                identifier: "createPayLink.email"
-            )
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+            if !viewModel.isAtShop { emailField }
             SendDraftFields(viewModel: viewModel)
         } result: {
             SendPreview(viewModel: viewModel)
@@ -66,7 +57,7 @@ struct SendPayLinkTab: View {
                     .accessibilityIdentifier("createPayLink.error")
             }
             PrimaryButton(
-                title: "Make pay-link",
+                title: viewModel.makeTitle,
                 isLoading: viewModel.isSending,
                 isEnabled: viewModel.canSendTab
             ) {
@@ -76,10 +67,23 @@ struct SendPayLinkTab: View {
         }
     }
 
+    private var emailField: some View {
+        PantopusTextField(
+            "Email it to (optional)",
+            text: $viewModel.recipientEmail,
+            placeholder: "name@example.com",
+            keyboardType: .emailAddress,
+            contentType: .emailAddress,
+            identifier: "createPayLink.email"
+        )
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+    }
+
     private func madeLink(_ made: MadePayLink) -> some View {
         VStack(spacing: Spacing.s4) {
             VStack(spacing: Spacing.s1) {
-                Text(made.emailed ? "Pay-link made and emailed" : "Pay-link made")
+                Text(viewModel.isAtShop ? "Scan to pay" : made.emailed ? "Pay-link made and emailed" : "Pay-link made")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                 Text("\(made.totalText) · paid once, then it closes")
@@ -87,21 +91,7 @@ struct SendPayLinkTab: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             SendQRColumns(url: made.url, side: 220) {
-                Text(made.url)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("createPayLink.url")
-                MoneyLinkActions(url: made.url, onCopied: onCopied)
-                if let note = made.emailNote {
-                    Text(note)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.Color.warningDeep)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("createPayLink.emailNote")
-                }
+                if !viewModel.isAtShop { sending(made) }
                 PrimaryButton(title: "Done") { onDone() }
                     .accessibilityIdentifier("createPayLink.done")
                 if viewModel.bookingId == nil {
@@ -113,6 +103,25 @@ struct SendPayLinkTab: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("createPayLink.made")
+    }
+
+    /// The link itself, and the ways to send it.
+    @ViewBuilder private func sending(_ made: MadePayLink) -> some View {
+        Text(made.url)
+            .font(.system(size: 12, design: .monospaced))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+            .accessibilityIdentifier("createPayLink.url")
+        MoneyLinkActions(url: made.url, onCopied: onCopied)
+        if let note = made.emailNote {
+            Text(note)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Color.warningDeep)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("createPayLink.emailNote")
+        }
     }
 }
 

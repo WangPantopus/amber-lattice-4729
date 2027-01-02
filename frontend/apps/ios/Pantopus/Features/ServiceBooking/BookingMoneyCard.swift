@@ -160,7 +160,7 @@ struct BookingHostMoney: View {
                 PrimaryButton(title: collectTitle, isLoading: isWorking) { asksCollect = true }
                     .accessibilityIdentifier("bookingMoney.collect")
             } else if actions?.payLink == true, let link = detail.payLink, let businessId {
-                PrimaryButton(title: "Send a payment link") {
+                PrimaryButton(title: link.atShop ? "Show a payment code" : "Send a payment link") {
                     let form = BusinessSendViewModel.forBooking(link, guest: detail.booking, businessId: businessId)
                     lastForm = form
                     linkForm = form
@@ -237,6 +237,7 @@ extension BusinessSendViewModel {
     static func forBooking(_ link: BookingPayLinkDTO, guest: BookingDTO, businessId: String) -> BusinessSendViewModel {
         let form = BusinessSendViewModel(businessId: businessId, tab: .payLink)
         form.bookingId = link.bookingId ?? guest.id
+        form.isAtShop = link.atShop
         form.lineItems = [
             InvoiceLineItemDraft(description: link.label ?? "", amount: link.amountCents.map(QuoteDraft.typed) ?? "")
         ]

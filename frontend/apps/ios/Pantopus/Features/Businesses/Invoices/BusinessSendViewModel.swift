@@ -78,6 +78,8 @@ public final class BusinessSendViewModel {
     public private(set) var madePayLink: MadePayLink?
     /// The booking the link is for; then a pay-link is all the sheet makes.
     public var bookingId: String?
+    /// That booking is a walk-in's: its code is scanned at the shop, and nothing offers to send it.
+    public var isAtShop = false
 
     // MARK: Counter QR
 
