@@ -21,7 +21,7 @@
  *     GET and POST /:id/home-save              requester reviews, then saves a Home entry
  *   Either side
  *     POST /:id/attention                      something is wrong: payouts held, the Pantopus team told
- *     POST /:id/cancel
+ *     POST /:id/cancel                         { reason? } from the requester, who may say why
  *     POST /:id/pay, /:id/pay/confirm          the card hold a dispatch waits on (paid help, a Crew Day)
  *     POST /:id/refund                         the one who was paid gives it back in full, before it is paid out
  *   (every write on /:id answers 409 USE_GOODS_ROUTE for an item between two people: those have their own routes)
@@ -49,6 +49,7 @@ const dispatch = require('../services/dispatch');
 const urgent = require('../services/urgentFanoutService');
 const { member, privateAnswer, NOT_FOUND } = require('../services/dispatch/gate');
 const { withoutAi, mayStartByItself } = require('../services/pulse/aiSetting');
+const { CANCEL_REASONS } = require('../services/dispatch/store');
 
 const router = express.Router();
 const { v1 } = dispatch;
@@ -450,7 +451,10 @@ router.post('/:id/attention', member, itemsElsewhere, financialWriteLimiter, asy
 
 router.post('/:id/cancel', member, itemsElsewhere, financialWriteLimiter, async (req, res) => {
   try {
-    res.json(await v1.cancel({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req) }));
+    // Why is the requester's to say or not; apps from before don't ask.
+    const reason = bodyOf(req).reason || null;
+    if (reason && !CANCEL_REASONS.includes(reason)) throw refuse('reason', 'Choose one of the reasons, or none.');
+    res.json(await v1.cancel({ user: req.user, dispatchId: req.params.id, businessId: businessIdOf(req), reason }));
   } catch (err) {
     await sendError(req, res, err, "Couldn't cancel this");
   }

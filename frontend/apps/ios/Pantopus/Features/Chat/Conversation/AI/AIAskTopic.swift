@@ -20,6 +20,9 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
     var words: String?
     /// What the empty thread says in place of its own headline ("What needs doing?").
     var intro: IdeaAnswerDTO.Message?
+    /// Asked inside this business (Business Mode): a conversation of its own, only about that business. `context` then
+    /// only tells this thread from the others on this phone; the message names the business instead.
+    var businessId: String?
 
     var starterChips: [ChatPromptChip] {
         starters.enumerated().map { ChatPromptChip(id: "starter_\($0.offset)", label: $0.element, icon: .sparkles) }
@@ -55,6 +58,21 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
             context: AIChatContext(surface: "place", savedPlaceId: id),
             about: "Your Place",
             starters: ["What does this mean for me?", "What should I do this season?", "Remind me\u{2026}"]
+        )
+    }
+
+    /// Business Mode's Home, for one business: the server answers by the person's role there.
+    static func business(id: String, name: String) -> AIAskTopic {
+        AIAskTopic(
+            context: AIChatContext(surface: "business", id: id.lowercased()),
+            about: name,
+            starters: ["What needs me today?", "Who is coming this week?", "What do our newest reviews say?", "What are our hours?"],
+            intro: IdeaAnswerDTO.Message(
+                title: "Ask about \(name)",
+                line: "Answers go by your role there. Your home, your mail and your own chats aren\u{2019}t part of it.",
+                note: nil
+            ),
+            businessId: id.lowercased()
         )
     }
 

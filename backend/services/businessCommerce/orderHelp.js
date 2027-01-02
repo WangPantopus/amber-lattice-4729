@@ -487,6 +487,12 @@ async function holdAddress(order, on) {
   await require('./orderAddress').hold(order.id, 'return', on);
 }
 
+/** Of these orders, the ids of those whose customer waits for their money back because of the delivery itself: it never came, or came damaged or not whole. */
+async function deliveryDisputes(orders) {
+  const rows = [...(await requestsOf(orders)).values()];
+  return new Set(rows.filter((row) => row.status === 'waiting' && row.outcome.state === 'asked' && ['never_came', 'missing', 'damaged'].includes(row.outcome.reason)).map((row) => row.outcome.order_id));
+}
+
 /** Writes a request only while it is as it was read. Answers false when somebody else was first. */
 async function save(order, request, changes) {
   const at = new Date().toISOString();
@@ -845,4 +851,4 @@ async function runOrderHelp({ now = Date.now() } = {}) {
   return { open: rows.length, failed };
 }
 
-module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingUntil, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen, outcomeOf };
+module.exports = { KIND, REASONS, isOn, mayUse, forBuyer, forShop, ask, takeBack, decline, startRefund, stopRefund, waitingUntil, waitingOf, answersFor, waitingAt, countWords, runOrderHelp, moneyIsOpen, outcomeOf, deliveryDisputes };
