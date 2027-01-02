@@ -4,6 +4,7 @@
  * nothing back, and the account isn't deleted until Stripe has said that it is over.
  *
  * Any failure stops the deletion. The next try goes on where it stopped: one that is over at Stripe already counts as done.
+ * One that we can't end at all (Stripe refuses, or the creator's account there isn't known) goes to staff: see endedByStaff.
  * Whatever stops it from then on, the answer also says which memberships have ended.
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -22,8 +23,11 @@ const readOne = async (table, columns, key, value) => {
 /** What is stopped when a subscription can't be ended: `reply` is the answer, true only before the deletion changes anything. */
 const notEnded = (whose, cause) => Object.assign(new Error('A membership could not be ended'), {
   cause,
+  status: cause?.staffKnow ? 409 : 503,
   reply: {
-    error: `We couldn't end ${whose} yet. Nothing was deleted. Please try again.`,
+    error: cause?.staffKnow
+      ? `We couldn't end ${whose}. Nothing was deleted. Our staff know. Contact support, and we finish it with you.`
+      : `We couldn't end ${whose} yet. Nothing was deleted. Please try again: we go on from where it stopped.`,
     code: 'MEMBERSHIP_NOT_ENDED',
   },
 });
@@ -49,27 +53,85 @@ async function close(membership) {
   if (error) throw error;
 }
 
-/** Trying again can't help: staff hear, once. */
-const tellStaffNotEnded = (membership, why) => lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
-  type: 'membership_not_ended',
-  title: "A membership couldn't be ended",
-  body: `Somebody is deleting their account, and ${why}. Until it is ended their account stays. At Stripe: subscription ${membership.stripe_subscription_id}.`,
-  metadata: { membership_id: membership.id },
-});
+const NOT_ENDED = 'membership_not_ended';
+/** Trying again can't help: staff hear, once. It throws when they couldn't be told, so that nobody reads that they know. */
+async function leaveToStaff(membership, accountId, why, cause) {
+  await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}`, {
+    type: NOT_ENDED,
+    title: "A membership couldn't be ended",
+    body: `Somebody is deleting their account, and ${why}. Their account stays until this one is over. End subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}, at Stripe, then say so here. The person hears that they can delete their account now.`,
+    link: `/app/admin/memberships?membership=${membership.id}`,
+    metadata: { membership_id: membership.id },
+  }, { orThrow: true });
+  throw Object.assign(cause || new Error('The account the membership is billed on is unknown'), { staffKnow: true });
+}
 
 /** Their own membership to somebody's Beacon: over at once, nothing back. */
 async function endOwn(membership, persona) {
-  if (!persona || !(await accountOf(persona))) {
-    await tellStaffNotEnded(membership, "the creator's Stripe account isn't known here");
-    throw new Error('The account the membership is billed on is unknown');
-  }
+  const accountId = persona && await accountOf(persona);
+  if (!accountId) await leaveToStaff(membership, null, "the creator's Stripe account isn't known here");
   try {
     await lifecycle.cancelSubscriptionImmediately({ ...membership, persona });
   } catch (err) {
-    if (lifecycle.refused(err)) await tellStaffNotEnded(membership, 'Stripe refused to end it, for example because the creator has disconnected their Stripe account');
+    if (lifecycle.refused(err)) await leaveToStaff(membership, accountId, 'Stripe refused to end it, for example because we no longer have access to the creator\'s account there', err);
     throw err;
   }
   await close(membership);
+}
+
+const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
+
+/** The membership a staff notice is about, with its Beacon. Only one that a deletion couldn't end: staff end no other. */
+async function notEndedOne(id) {
+  const { count, error } = await supabaseAdmin.from('Notification').select('id', { count: 'exact', head: true }).eq('type', NOT_ENDED).eq('metadata->>membership_id', id);
+  if (error) throw error;
+  const membership = count ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(price_cents, billing_interval)', 'id', id) : null;
+  if (!membership) throw fail(404, 'NOT_FOUND', "This membership isn't there any more.");
+  const persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
+  return { membership, persona, accountId: persona && await accountOf(persona) };
+}
+
+/** What staff read of it: never who the member is. */
+async function forStaff(id) {
+  const { membership, persona, accountId } = await notEndedOne(id);
+  return {
+    id, name: persona?.display_name || 'a Beacon', price_cents: membership.tier?.price_cents ?? null, interval: membership.tier?.billing_interval || null,
+    subscription_id: membership.stripe_subscription_id, account_id: accountId || null, over: surelyOver(membership),
+  };
+}
+
+/**
+ * Staff say that it is over. Stripe is asked to end it once more; only when it refuses, or the account isn't known, does their word
+ * count, with how they know. The member hears that they can delete their account now.
+ */
+async function endedByStaff(id, note) {
+  const { membership, persona, accountId } = await notEndedOne(id);
+  if (!surelyOver(membership)) {
+    let ended = false;
+    if (accountId) {
+      ended = await lifecycle.cancelSubscriptionImmediately({ ...membership, persona }).then(() => true, (err) => {
+        if (lifecycle.refused(err)) return false;
+        throw err;
+      });
+    }
+    if (!ended && !note) throw fail(409, 'NOTE_NEEDED', "Stripe doesn't let us end it. Say how you know that nobody is charged for it any more.");
+    const now = new Date().toISOString();
+    const { error } = await supabaseAdmin.from('PersonaMembership')
+      .update({ status: 'canceled', canceled_at: now, cancel_at_period_end: false, updated_at: now }).eq('id', id);
+    if (error) throw error;
+  }
+  await require('./notificationService').createNotification({
+    userId: membership.user_id,
+    type: 'membership_ended',
+    title: `Your membership with ${persona?.display_name || 'a Beacon'} has ended`,
+    body: 'You can delete your account now.',
+    link: '/app/profile/settings',
+    metadata: {},
+    context: 'personal',
+    idempotencyKey: `membership-ended-by-staff:${membership.stripe_subscription_id}`,
+    orThrow: true,
+  });
+  return forStaff(id);
 }
 
 /**
@@ -105,4 +167,4 @@ async function notices(userId) {
   }));
 }
 
-module.exports = { endAll, anyRunning, notices };
+module.exports = { endAll, anyRunning, notices, forStaff, endedByStaff };

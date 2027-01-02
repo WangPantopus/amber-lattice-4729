@@ -560,6 +560,31 @@ router.post('/returned-refunds/:id/settled', async (req, res) => {
 });
 
 // ============================================================
+// GET  /api/admin/payment-ops/unended-memberships/:id
+// POST /api/admin/payment-ops/unended-memberships/:id/ended { note }
+// A paid membership that kept somebody from deleting their account because it couldn't be ended at Stripe
+// (services/leavingMemberships.js). The staff notice links here (/app/admin/memberships?membership=…).
+// ============================================================
+const unendedMembership = (what) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!REFUND_ROW.test(req.params.id)) return res.status(400).json({ error: 'This membership could not be found.', code: 'INVALID_REQUEST' });
+  try {
+    return res.json({ membership: await what(req, require('../services/leavingMemberships')) });
+  } catch (err) {
+    if (err.statusCode && err.code && err.statusCode < 500 && !err.type) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops unended membership error', { error: err.message });
+    return res.status(503).json({ error: "That didn't work. Please try again.", code: 'UNAVAILABLE' });
+  }
+};
+router.get('/unended-memberships/:id', unendedMembership((req, memberships) => memberships.forStaff(req.params.id)));
+router.post('/unended-memberships/:id/ended', unendedMembership(async (req, memberships) => {
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
+  const membership = await memberships.endedByStaff(req.params.id, note);
+  auditLog('membership_ended', req.user.id, { membership_id: membership.id, subscription_id: membership.subscription_id, note: note || null });
+  return membership;
+}));
+
+// ============================================================
 // Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
 // log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
 // ============================================================

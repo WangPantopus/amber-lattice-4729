@@ -1001,6 +1001,28 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
   return post(`/api/admin/payment-ops/returned-refunds/${encodeURIComponent(id)}/settled`, settled);
 }
 
+/** A paid membership that couldn't be ended at Stripe and so keeps somebody from deleting their account. Never who the member is. */
+export interface UnendedMembership {
+  id: string;
+  /** The Beacon's name. */
+  name: string;
+  price_cents: number | null;
+  interval: string | null;
+  subscription_id: string;
+  /** The creator's account at Stripe, when it is known. */
+  account_id: string | null;
+  over: boolean;
+}
+
+export async function getUnendedMembership(id: string): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`);
+}
+
+/** Staff say that it is over. Without a `note`, 409 NOTE_NEEDED when Stripe doesn't let us end it. The member hears that they can delete their account. */
+export async function membershipEnded(id: string, note: string): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { note });
+}
+
 /** A problem with a Marketplace handover, for the person who looks at it (docs/product/deal-agent/09-commitment-contract.md, 5.2). What the two wrote to each other isn't in it. */
 export interface HandoverProblemRow {
   offer_id: string;

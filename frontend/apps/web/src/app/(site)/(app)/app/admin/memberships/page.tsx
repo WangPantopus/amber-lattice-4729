@@ -1,0 +1,101 @@
+'use client';
+
+// A paid membership that we couldn't end at Stripe, so that somebody's account can't be deleted. The staff notice opens it here.
+// Staff end it at Stripe and say so; the person then hears that they can delete their account.
+
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import * as api from '@pantopus/api';
+import { getAuthToken } from '@pantopus/api';
+import { formatCents } from '@/components/money/money';
+
+const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
+const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
+
+export default function AdminMembershipPage() {
+  const router = useRouter();
+  const id = useSearchParams().get('membership');
+  const noteId = useId();
+  const [denied, setDenied] = useState(false);
+  const [membership, setMembership] = useState<api.admin.UnendedMembership | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [told, setTold] = useState(false);
+  const [problem, setProblem] = useState('');
+  const status = useRef<HTMLParagraphElement>(null);
+
+  const load = useCallback(async () => {
+    if (!id) { setProblem('Open this page from the notice about the membership.'); return; }
+    setProblem('');
+    try {
+      setMembership((await api.admin.getUnendedMembership(id)).membership);
+    } catch (err) {
+      if (statusOf(err) === 403) setDenied(true); else setProblem(errorText(err, 'We couldn’t read this membership. Please try again.'));
+    }
+  }, [id]);
+  useEffect(() => {
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`/app/admin/memberships${id ? `?membership=${id}` : ''}`)}`); return; }
+    void load();
+  }, [router, load, id]);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy || !id) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      setMembership((await api.admin.membershipEnded(id, note.trim())).membership);
+      setTold(true);
+      setTimeout(() => status.current?.focus(), 60);
+    } catch (err) {
+      setProblem(errorText(err, 'That wasn’t saved. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-app-surface">
+      <div className="flex items-center gap-3 border-b border-app-border bg-app-surface px-4 py-3">
+        <button type="button" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover" aria-label="Back"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
+        <h1 className="flex-1 text-xl font-bold text-app-text">A membership to end</h1>
+      </div>
+      <div className="mx-auto max-w-3xl space-y-4 p-4 pb-40">
+        {denied ? (
+          <div className="flex flex-col items-center justify-center py-24 text-center">
+            <ShieldAlert className="mb-4 h-14 w-14 text-app-text-muted" />
+            <p className="text-lg font-semibold text-app-text">Admins only</p>
+            <p className="mt-1 text-sm text-app-text-secondary">You do not have admin access.</p>
+            <Link href="/app" className="mt-4 rounded-lg border border-app-border px-4 py-2 text-sm font-medium text-app-text transition hover:bg-app-hover">Back to Pantopus</Link>
+          </div>
+        ) : !membership ? (
+          problem ? (
+            <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">
+              {problem} {id && <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button>}
+            </div>
+          ) : <div role="status" aria-label="Loading the membership" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />
+        ) : (
+          <section className="rounded-xl border border-app-border p-4">
+            <h2 className="text-base font-semibold text-app-text">{membership.name}</h2>
+            {membership.price_cents != null && <p className="mt-1 text-sm text-app-text">{formatCents(membership.price_cents)} a {membership.interval || 'month'}</p>}
+            <p className="mt-2 break-all text-xs text-app-text-secondary">Subscription {membership.subscription_id} · {membership.account_id ? `Account ${membership.account_id}` : 'The creator’s Stripe account isn’t known here'}</p>
+            {membership.over ? (
+              <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended.{told ? ' The member was told that they can delete their account now.' : ''}</p>
+            ) : (
+              <form className="mt-4" onSubmit={(event) => { void save(event); }}>
+                <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended. End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.</p>
+                <label htmlFor={noteId} className="mt-3 block text-sm font-semibold text-app-text">How do you know? (only if Stripe refuses)</label>
+                <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setProblem(''); }} placeholder="The creator canceled it and sent us the page" className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" />
+                <p className="mt-1 text-xs text-app-text-secondary">Kept in our log. The member doesn’t see it.</p>
+                {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
+                <button type="submit" disabled={busy} className="mt-3 min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'It has ended'}</button>
+              </form>
+            )}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
