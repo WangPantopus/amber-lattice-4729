@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.core.app.NotificationManagerCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -219,7 +220,6 @@ enum class PrivacyLink {
 }
 
 /** A14.7 Privacy preferences (biometric security, search privacy, data rows, delete). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivacySettingsScreen(
     onBack: () -> Unit = {},
@@ -235,10 +235,6 @@ fun PrivacySettingsScreen(
     val banner by viewModel.banner.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val deleteSheetVisible by viewModel.deleteSheetVisible.collectAsStateWithLifecycle()
-    val deletingAccount by viewModel.deletingAccount.collectAsStateWithLifecycle()
-    val deleteAccountError by viewModel.deleteAccountError.collectAsStateWithLifecycle()
-    val deletionWaitsForWallet by viewModel.deletionWaitsForWallet.collectAsStateWithLifecycle()
-    val organizedLiveTrainCount by viewModel.organizedLiveTrainCount.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context.findFragmentActivity()
     val toastController = remember { ToastController() }
@@ -256,27 +252,7 @@ fun PrivacySettingsScreen(
         }
     }
 
-    if (deleteSheetVisible) {
-        ModalBottomSheet(
-            modifier = Modifier.sheetKeyboardRules(),
-            onDismissRequest = { viewModel.dismissDeleteSheet() },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = PantopusColors.appSurface,
-        ) {
-            AccountDeleteSheet(
-                isDeleting = deletingAccount,
-                errorMessage = deleteAccountError,
-                onCancel = { viewModel.dismissDeleteSheet() },
-                onConfirm = { viewModel.confirmDeleteAccount(activity) },
-                organizedLiveTrainCount = organizedLiveTrainCount,
-                onOpenWallet =
-                    {
-                        viewModel.dismissDeleteSheet()
-                        onOpen(PrivacyLink.Wallet)
-                    }.takeIf { deletionWaitsForWallet },
-            )
-        }
-    }
+    if (deleteSheetVisible) DeleteAccountSheetHost(viewModel, activity) { onOpen(PrivacyLink.Wallet) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         GroupedListScreen(
@@ -339,6 +315,39 @@ private fun Context.openAppNotificationSettings() {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+/** The delete sheet over the Privacy screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeleteAccountSheetHost(
+    viewModel: PrivacySettingsViewModel,
+    activity: FragmentActivity?,
+    onOpenWallet: () -> Unit,
+) {
+    val deletingAccount by viewModel.deletingAccount.collectAsStateWithLifecycle()
+    val deleteAccountError by viewModel.deleteAccountError.collectAsStateWithLifecycle()
+    val deletionWaitsForWallet by viewModel.deletionWaitsForWallet.collectAsStateWithLifecycle()
+    val organizedLiveTrainCount by viewModel.organizedLiveTrainCount.collectAsStateWithLifecycle()
+    ModalBottomSheet(
+        modifier = Modifier.sheetKeyboardRules(),
+        onDismissRequest = { viewModel.dismissDeleteSheet() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = PantopusColors.appSurface,
+    ) {
+        AccountDeleteSheet(
+            isDeleting = deletingAccount,
+            errorMessage = deleteAccountError,
+            onCancel = { viewModel.dismissDeleteSheet() },
+            onConfirm = { viewModel.confirmDeleteAccount(activity) },
+            organizedLiveTrainCount = organizedLiveTrainCount,
+            onOpenWallet =
+                {
+                    viewModel.dismissDeleteSheet()
+                    onOpenWallet()
+                }.takeIf { deletionWaitsForWallet },
         )
     }
 }
