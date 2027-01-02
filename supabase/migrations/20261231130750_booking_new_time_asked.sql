@@ -2,5 +2,10 @@
 -- taken meanwhile, was only in a notification, and the business's list couldn't show it.
 -- { at, from, to, told, again, answer, answered_at }: told is whether the notice went out (null: not known); again, whether
 -- another time was suggested before; answer is yes, no or not_free (null: none yet). Read by whoever runs the business's bookings. Null on every booking there is.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public."Booking" ADD COLUMN IF NOT EXISTS new_time_asked jsonb;
 COMMENT ON COLUMN public."Booking".new_time_asked IS 'The last new time the business suggested and its answer: { at, from, to, told, again, answer, answered_at }';
+
+COMMIT;
