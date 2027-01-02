@@ -7,23 +7,44 @@
 begin;
 set local lock_timeout = '5s';
 
--- Gives what this seat holds to another seat of the same class. False when nobody else is in it.
+-- Settles what a class holds without this seat: another seat has it from now on if this one held it, and it is held for
+-- as long as the widest of those who stay needs (seats booked before the service's breaks were changed keep their own).
+-- Without a seat (null) it only settles how long. True when another seat took over, false when nobody had to or could.
+-- A seat being deleted at this moment can't take over, and waiting for it could never end: refused whole, to be tried again.
 create function public.pass_on_class_resources(p_booking_id uuid, p_event_type_id uuid, p_start timestamptz, p_end timestamptz)
 returns boolean language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 declare
   next_seat uuid;
+  since timestamptz;
+  until timestamptz;
 begin
-  select b.id into next_seat from public."Booking" b
-    where b.event_type_id = p_event_type_id and b.id <> p_booking_id and not b.enforce_exclusive
+  select min(b.guard_start), max(b.guard_end) into since, until from public."Booking" b
+    where b.event_type_id = p_event_type_id and b.id is distinct from p_booking_id and not b.enforce_exclusive
       and b.cohost_of_booking_id is null and b.status in ('pending','confirmed')
-      and b.start_at = p_start and b.end_at = p_end
-    order by b.created_at, b.id limit 1;
-  if next_seat is null then return false; end if;
-  -- One it let go of earlier is in the way of having it again.
-  delete from public."BusinessResourceClaim" c where c.booking_id = next_seat and c.released_at is not null
-    and c.unit_id in (select h.unit_id from public."BusinessResourceClaim" h where h.booking_id = p_booking_id and h.released_at is null);
-  update public."BusinessResourceClaim" set booking_id = next_seat where booking_id = p_booking_id and released_at is null;
-  return true;
+      and b.start_at = p_start and b.end_at = p_end;
+  if since is null then return false; end if;
+  if exists (select from public."BusinessResourceClaim" c where c.booking_id = p_booking_id and c.released_at is null) then
+    select b.id into next_seat from public."Booking" b
+      where b.event_type_id = p_event_type_id and b.id <> p_booking_id and not b.enforce_exclusive
+        and b.cohost_of_booking_id is null and b.status in ('pending','confirmed')
+        and b.start_at = p_start and b.end_at = p_end
+      order by b.created_at, b.id limit 1 for key share skip locked;
+    if next_seat is null then
+      raise exception 'A seat of this class is being deleted' using errcode = '55P03';
+    end if;
+    -- One it let go of earlier is in the way of having it again.
+    delete from public."BusinessResourceClaim" c where c.booking_id = next_seat and c.released_at is not null
+      and c.unit_id in (select h.unit_id from public."BusinessResourceClaim" h where h.booking_id = p_booking_id and h.released_at is null);
+    update public."BusinessResourceClaim" set booking_id = next_seat, guard_start = since, guard_end = until
+      where booking_id = p_booking_id and released_at is null;
+    return true;
+  end if;
+  update public."BusinessResourceClaim" c set guard_start = since, guard_end = until
+    from public."Booking" b
+    where c.booking_id = b.id and c.released_at is null and (c.guard_start,c.guard_end) is distinct from (since,until)
+      and b.event_type_id = p_event_type_id and not b.enforce_exclusive and b.cohost_of_booking_id is null
+      and b.status in ('pending','confirmed') and b.start_at = p_start and b.end_at = p_end;
+  return false;
 end $$;
 revoke all on function public.pass_on_class_resources(uuid,uuid,timestamptz,timestamptz) from public, anon, authenticated, service_role;
 
@@ -31,12 +52,12 @@ revoke all on function public.pass_on_class_resources(uuid,uuid,timestamptz,time
 create function public.keep_class_resources() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
 begin
-  if exists (select from public."User" u where u.id = old.owner_id) then
+  if exists (select from public."User" u where u.id = old.owner_id)
+     and exists (select from public."BusinessPrivate" p where p.business_user_id = old.owner_id
+       and p.booking_resources->'services'->(old.event_type_id::text) ? 'needs') then
     perform pg_advisory_xact_lock_shared(hashtextextended('booking-resources:' || old.owner_id, 0));
     perform pg_advisory_xact_lock(hashtextextended('booking-selection:' || old.owner_id, 0));
-    if exists (select from public."BusinessResourceClaim" c where c.booking_id = old.id and c.released_at is null) then
-      perform public.pass_on_class_resources(old.id,old.event_type_id,old.start_at,old.end_at);
-    end if;
+    perform public.pass_on_class_resources(old.id,old.event_type_id,old.start_at,old.end_at);
   end if;
   return old;
 end $$;
@@ -221,12 +242,17 @@ begin
         and config->'services'->(b.event_type_id::text) is distinct from prior->'services'->(b.event_type_id::text)
       order by b.guard_start, b.id for share nowait
   loop
-    -- The seats of one class are one visit to the room: the first of them has it for all.
+    -- The seats of one class are one visit to the room: the first of them has it for all, as long as the widest needs.
     if not visit.enforce_exclusive and exists (select from public."Booking" b
          join public."BusinessResourceClaim" c on c.booking_id = b.id and c.released_at is null
          where b.event_type_id = visit.event_type_id and b.id <> visit.id and not b.enforce_exclusive
            and b.status in ('pending','confirmed') and (b.start_at,b.end_at) = (visit.start_at,visit.end_at)) then
       continue;
+    end if;
+    if not visit.enforce_exclusive then
+      select min(b.guard_start), max(b.guard_end) into visit.guard_start, visit.guard_end from public."Booking" b
+        where b.event_type_id = visit.event_type_id and not b.enforce_exclusive and b.cohost_of_booking_id is null
+          and b.status in ('pending','confirmed') and (b.start_at,b.end_at) = (visit.start_at,visit.end_at);
     end if;
     options := public.business_booking_options(business, visit.event_type_id);
     selected := '{}';
@@ -266,12 +292,14 @@ declare
   required_hosts uuid[];
   need jsonb;
   part uuid[];
+  joined boolean := false;
   seat boolean := not new.enforce_exclusive and new.owner_type = 'business' and new.cohost_of_booking_id is null;
 begin
   -- A class: whoever leaves it or moves waits for whoever is joining, and the other way
   -- round, so the seat that holds the room is always one that stays.
   if seat and tg_op = 'UPDATE' and exists (select from public."BusinessPrivate" p where p.business_user_id = new.owner_id
        and p.booking_resources->'services'->(new.event_type_id::text) ? 'needs') then
+    joined := old.status in ('pending','confirmed');
     perform pg_advisory_xact_lock_shared(hashtextextended('booking-resources:' || new.owner_id, 0));
     perform pg_advisory_xact_lock(hashtextextended('booking-selection:' || new.owner_id, 0));
   end if;
@@ -283,9 +311,8 @@ begin
       raise exception 'Cannot transfer a linked appointment' using errcode = '23514';
     end if;
   end if;
-  -- The seat that held the room goes, or moves: the room stays with the class.
-  if seat and tg_op = 'UPDATE' and previous is not null
-     and (new.status not in ('pending','confirmed')
+  -- A seat goes, or moves: the room stays with the class, for as long as the others need it.
+  if joined and (new.status not in ('pending','confirmed')
        or (old.start_at,old.end_at,old.guard_start,old.guard_end) is distinct from (new.start_at,new.end_at,new.guard_start,new.guard_end))
      and public.pass_on_class_resources(old.id,old.event_type_id,old.start_at,old.end_at) then
     previous := null;
@@ -391,10 +418,11 @@ begin
   if seat and exists (select from public."Booking" b
        join public."BusinessResourceClaim" c on c.booking_id = b.id and c.released_at is null
        where b.event_type_id = new.event_type_id and b.id <> new.id and not b.enforce_exclusive
-         and b.status in ('pending','confirmed') and (b.start_at,b.end_at,b.guard_start,b.guard_end)
-           = (new.start_at,new.end_at,new.guard_start,new.guard_end)) then
+         and b.status in ('pending','confirmed') and (b.start_at,b.end_at) = (new.start_at,new.end_at)) then
     update public."BusinessResourceClaim" set released_at = transaction_timestamp()
       where booking_id = new.id and released_at is null;
+    -- Its breaks may be longer than the others': then the room is held longer, or this seat is refused (23P01).
+    perform public.pass_on_class_resources(null,new.event_type_id,new.start_at,new.end_at);
     return new;
   end if;
   -- A visit that is over, and never had a room, doesn't ask for one now.

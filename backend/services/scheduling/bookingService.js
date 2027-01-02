@@ -780,9 +780,9 @@ async function createBooking({ eventType, page, startIso, durationMin, invitee =
 
 // Only a preflight rejection, before an intent could exist, can undo the insert.
 async function rollbackCheckout(booking) {
-  return supabaseAdmin.from('Booking').delete().eq('id', booking.id)
+  return againWhenBusy(() => supabaseAdmin.from('Booking').delete().eq('id', booking.id)
     .eq('updated_at', booking.updated_at).eq('status', 'pending')
-    .is('payment_id', null).is('package_credit_id', null);
+    .is('payment_id', null).is('package_credit_id', null));
 }
 
 /** Throws what the customer is told when a session of their package can't pay for this. Nothing is written. */
@@ -813,7 +813,7 @@ async function payWithCredit(booking, eventType, creditId, userId) {
     used = { success: false };
   }
   if (!used.success) {
-    await supabaseAdmin.from('Booking').delete().eq('id', booking.id).is('package_credit_id', null);
+    await againWhenBusy(() => supabaseAdmin.from('Booking').delete().eq('id', booking.id).is('package_credit_id', null));
     throw new BookingError(used.message || "We couldn't use a session from your package. Please try again.", 409, used.error || 'REDEEM_CONFLICT');
   }
   const paid = { ...booking, package_credit_id: creditId };
@@ -1107,10 +1107,10 @@ async function releaseUnstarted(booking) {
 }
 
 async function closeUnstarted(booking) {
-  const { data, error } = await supabaseAdmin.from('Booking')
+  const { data, error } = await againWhenBusy(() => supabaseAdmin.from('Booking')
     .update({ status: 'cancelled', cancel_reason: NOT_STARTED, ics_sequence: (booking.ics_sequence || 0) + 1, updated_at: new Date().toISOString() })
     .eq('id', booking.id).eq('updated_at', booking.updated_at).eq('status', 'pending')
-    .is('payment_id', null).is('package_credit_id', null).select('id').maybeSingle();
+    .is('payment_id', null).is('package_credit_id', null).select('id').maybeSingle());
   if (error || !data) return false;
   await syncCohostSiblings(booking.id, { status: 'cancelled' });
   return true;
@@ -1394,15 +1394,29 @@ function assertTransition(booking, allowedFrom, action) {
  *
  * `unpaid`: and only while no payment is joined to it. Joining one doesn't change the row's version.
  */
+/**
+ * Makes a write again that met another one on the same class: a seat can't pass its room on to one being deleted at this
+ * moment, and the database refuses the whole write. `write` starts a new request each time.
+ */
+async function againWhenBusy(write) {
+  for (let attempt = 1; ; attempt += 1) {
+    const answer = await write();
+    if (attempt === 5 || !['55P03', '40P01'].includes(answer.error?.code)) return answer;
+    await new Promise((resolve) => { setTimeout(resolve, 80 * attempt); });
+  }
+}
+
 async function transitionBooking(bookingId, allowedFrom, patch, expectedVersion, { unpaid = false } = {}) {
-  let query = supabaseAdmin
-    .from('Booking')
-    .update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', bookingId)
-    .in('status', allowedFrom);
-  if (expectedVersion) query = query.eq('updated_at', expectedVersion);
-  if (unpaid) query = query.is('payment_id', null);
-  const { data, error } = await query.select('*').maybeSingle();
+  const { data, error } = await againWhenBusy(() => {
+    let query = supabaseAdmin
+      .from('Booking')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', bookingId)
+      .in('status', allowedFrom);
+    if (expectedVersion) query = query.eq('updated_at', expectedVersion);
+    if (unpaid) query = query.is('payment_id', null);
+    return query.select('*').maybeSingle();
+  });
   // Only a successful update with no matching row means another action won.
   // An unconfirmed write must not start cancellation or refund handling.
   if (isOverlapViolation(error)) throw new BookingError('That time was just taken. Please pick another.', 409, 'SLOT_TAKEN');
@@ -2023,7 +2037,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }
   const copy = switchesHost ? await releaseCohostCopy(bookingId, nextHost) : [];
 
-  const { data: updated, error } = await updateWithChoice(booking, {
+  const { data: updated, error } = await againWhenBusy(() => updateWithChoice(booking, {
     start_at: newStartIso,
     end_at: newEndIso,
     previous_start_at: booking.start_at,
@@ -2038,7 +2052,7 @@ async function rescheduleBooking(bookingId, actorUserId, newStartIso, actorRole 
   }, expectedVersion || (linkedTeam ? booking.updated_at : undefined))
     .in('status', ['pending', 'confirmed']) // a cancel that landed meanwhile wins
     .select('*')
-    .maybeSingle();
+    .maybeSingle());
   if (error || !updated) await settleCohostCopy(copy, nextHost, { taken: false });
   if (error) {
     if (/GROUP_SLOT_FULL/.test(error.message || '')) throw new BookingError('This time is fully booked.', 409, 'SLOT_FULL');
