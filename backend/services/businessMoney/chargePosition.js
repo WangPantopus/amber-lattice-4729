@@ -15,12 +15,15 @@
  *  - A hold that was let go, or that never came about, has nothing left: its `remaining` is all 0, so that positions can be added up.
  *  - A bank that gave back what it had taken, after the payee had paid for it: `recovery.payee_owed_cents` is what the payee still waits for. Until staff
  *    settle that, the payee has `remaining.payee_cents` less that much.
+ *  - A fee that was corrected since (feeCorrection.js): `original`, `remaining` and `steps` stay at the fee it was sold at, and `correction.counting_cents` is what of the
+ *    correction still counts. remaining.payee_cents + counting_cents is what the payee's wallet ends at, whether it came with the payout or as an entry of its own.
  *  - An estimate is never `settled`. Each charge has its own card fee: add positions up, never work a fee out on their sum.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('./shared');
 const refunds = require('./refunds');
+const fees = require('./feeCorrection');
 
 const VERSION = 1;
 const UNKNOWN = { settle: 'NEEDS_RECONCILIATION', dispute: 'DISPUTE_OPEN', history: 'HISTORY_INCOMPLETE', fee: 'PROCESSING_UNKNOWN', cost: 'COST_OPEN' };
@@ -120,14 +123,14 @@ function disputeOf(payment, given) {
  * Each confirmed movement and what was left after it, the oldest first: [{ at, kind: 'refund' | 'dispute', returned_cents, remaining }]. Null where
  * they don't add up to what the payment says went back: refunds from before they had receipts.
  */
-function stepsOf(payment, receipts, dispute, processing) {
+function stepsOf(payment, receipts, dispute, processing, sold = payment) {
   const moved = [...receipts.map((one) => ({ at: one.provider_created_at, kind: 'refund', returned_cents: one.amount_cents })),
     ...(dispute.lost || []).map((one) => ({ at: one.closed_at, kind: 'dispute', returned_cents: one.amount_cents || 0 }))].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (moved.some((one) => Number.isNaN(Date.parse(one.at)))) return null;
   let back = 0;
   const steps = moved.map((one) => {
     const now = Math.min(payment.amount_total, back + one.returned_cents);
-    const step = { ...one, returned_cents: now - back, remaining: splitAt(payment, now, processing) };
+    const step = { ...one, returned_cents: now - back, remaining: splitAt(sold, now, processing) };
     back = now;
     return step;
   });
@@ -147,9 +150,11 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const { lost, ...dispute } = disputeOf(payment, sum(done, (one) => one.amount_cents));
   const released = isReleased(payment);
   const unknown = new Set();
-  const original = splitAt(payment, 0, processing);
+  const fixed = fees.correctionOf(payment);
+  const sold = fees.asSold(payment);
+  const original = splitAt(sold, 0, processing);
   const gone = STATES[payment.payment_status] === 'void';
-  let remaining = gone ? nothing(0) : splitAt(payment, back, processing);
+  let remaining = gone ? nothing(0) : splitAt(sold, back, processing);
   if (!cents(processing.cents) && !gone) unknown.add(UNKNOWN.fee);
   if (!original || !remaining) unknown.add(UNKNOWN.settle);
   // The payment's own share has to be the one these terms give for what had gone back when it was written. Otherwise a person looks.
@@ -163,12 +168,16 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const { waitsForPerson } = require('../paymentRefundService');
   // By its receipts: where a bank took more than was left, both don't fit into what the payment says went back.
   const returned = Math.max(sum(done, (one) => one.amount_cents), back - dispute.taken_cents);
-  const steps = stepsOf(payment, done, { ...dispute, lost }, processing);
+  const steps = stepsOf(payment, done, { ...dispute, lost }, processing, sold);
   if (!steps) unknown.add(UNKNOWN.history);
 
-  // What the payee gives back of a share it has had. A debt isn't money that came back.
+  // Corrected before the payout, the payment has an own sale's terms since: the rest at those, less the rest as it was sold.
+  const counting = !fixed || !remaining ? null : fees.toWallet(payment) ? fees.correctedCents(payment) : (splitAt(payment, back, processing)?.payee_cents ?? NaN) - remaining.payee_cents;
+  if (fixed && remaining && !cents(counting)) { unknown.add(UNKNOWN.settle); remaining = null; }
+
+  // What the payee gives back of what it has had, a correction that came apart included. A debt isn't money that came back.
   const partOf = (sum) => Math.floor((sum * payment.amount_to_payee) / payment.amount_total);
-  const wanted = !released || !remaining || (visit && !stored) ? null : !task ? Math.max(0, payment.amount_to_payee - remaining.payee_cents) : settlement || !back ? partOf(back) - partOf(basis) : null;
+  const wanted = !released || !remaining || (visit && !stored) ? null : !task ? Math.max(0, payment.amount_to_payee + fees.walletCents(payment) - remaining.payee_cents - (counting || 0)) : settlement || !back ? partOf(back) - partOf(basis) : null;
   if (released && task && back && !settlement && !recovery) unknown.add(UNKNOWN.history);
   const payeeOwed = payment.dispute ? Number(payment.dispute.owed_cents || 0) : 0;
   const due = recovery ? recovery.target_amount : wanted;
@@ -184,13 +193,13 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const kept = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full'].includes(payment.payment_status);
   return {
     v: VERSION, payment_id: payment.id, currency: payment.currency || 'usd', state: undecided ? 'disputed' : released && payment.payment_status !== 'refunded_full' ? 'paid_out' : STATES[payment.payment_status] || 'asked',
-    terms: visit ? 'visit' : 'legacy', fee_basis: payment.fee_basis || null, fee_pct: payment.fee_pct ?? null, card_fee_by: meta.card_fee_by || (payment.sold_type ? 'pantopus' : null),
+    terms: visit ? 'visit' : 'legacy', fee_basis: sold.fee_basis || null, fee_pct: sold.fee_pct ?? null, card_fee_by: sold.metadata?.card_fee_by || (payment.sold_type ? 'pantopus' : null),
     tax_collected_by: meta.tax_collected_by || null, processing: processing.source, settled: (kept || gone) && !undecided && !payeeOwed && !open.length && !unknown.size && (!cardMoves || processing.source !== 'estimate'),
     original, remaining: undecided ? null : remaining, ...(undecided ? { if_won: remaining } : {}),
     refund: { state: open.length ? (asked.some(waitsForPerson) ? 'needs_person' : 'open') : returned ? 'returned' : 'none', returned_cents: returned, open_cents: sum(open, (one) => one) },
     recovery: taken, dispute,
-    // A fee that was corrected after the sale is an amount of its own beside the payee's share, and stands here once it is stored.
-    correction: null,
+    // `paid_cents`: what of it came as an entry of its own in the wallet, 0 where it came with the payout.
+    correction: fixed && { decided_cents: Number(fixed.cents), counting_cents: undecided || !remaining ? null : counting, paid_cents: fees.walletCents(payment), at: fixed.at },
     release: { state: released ? 'released' : 'waiting', at: payment.transfer_completed_at || null, in_wallet: released ? payment.in_wallet ?? null : false },
     steps, unknown: [...unknown],
   };
@@ -225,7 +234,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
   // The tax of a smaller sum is never more than the tax of the larger one.
   const tax = Math.min(now.remaining.tax_cents, Math.floor((work * meta.tax_rate_bp + 5000) / 10000));
   const refund = now.remaining.gross_cents - work - tax;
-  const after = splitAt(payment, (payment.refunded_amount || 0) + refund, processingOf(payment));
+  const after = splitAt(fees.asSold(payment), (payment.refunded_amount || 0) + refund, processingOf(payment));
   return after && after.work_cents === work ? { ok: true, refund_cents: refund, after } : no(UNKNOWN.settle);
 }
 
