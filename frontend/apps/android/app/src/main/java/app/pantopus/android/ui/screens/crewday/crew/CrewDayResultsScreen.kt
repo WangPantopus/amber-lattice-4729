@@ -186,25 +186,8 @@ private fun Sum(day: CrewDayResultDto) {
     }
 }
 
-/** Why the day has no number: nobody can say yet what the crew gets of any home. Its costs alone would read as a loss. */
+/** Why the day has no number: nobody can say yet what the crew gets of any home. Then these words stand alone. */
 private val CrewDayResultDto.unknown: String? get() = working?.takeIf { it.all }?.text
-
-/** A day without a number: what the crew itself said about it, and the notes that don't repeat the line above. */
-@Composable
-private fun Said(day: CrewDayResultDto) {
-    val costs = day.ownCosts
-    val rows =
-        listOfNotNull(
-            costs.workCents?.let { CrewDayRowText("Your work", exactDollars(-it)) },
-            costs.tripCents?.let { CrewDayRowText("Your trip", exactDollars(-it)) },
-        )
-    val notes = listOfNotNull(costs.note?.takeIf(String::isNotBlank)?.let { "“$it”" }) + day.notes.filter { it != day.unknown }
-    if (rows.isEmpty() && notes.isEmpty()) return
-    CrewDayCard(title = "What it is made of", modifier = Modifier.testTag("crewDay.results.parts")) {
-        if (rows.isNotEmpty()) CrewDayRows(rows)
-        notes.forEach { CrewDayQuiet(it) }
-    }
-}
 
 private fun CrewDayResultDto.mark(): String? =
     when {
@@ -223,7 +206,7 @@ private val CrewDayResultDto.taxTaken: Int?
 /** What the number is made of, each part as the server has it. */
 @Composable
 private fun MadeOf(day: CrewDayResultDto) {
-    if (day.unknown != null) return Said(day)
+    if (day.unknown != null) return
     val costs = day.ownCosts
     val left =
         when {

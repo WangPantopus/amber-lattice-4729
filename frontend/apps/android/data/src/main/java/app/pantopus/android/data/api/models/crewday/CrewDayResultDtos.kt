@@ -152,7 +152,8 @@ data class CrewDayResultResponse(
 data class CrewDayStatementStateDto(
     val key: String = "",
     val title: String = "",
-    @Json(name = "amount_cents") val amountCents: Int = 0,
+    /** Null where nobody can say it yet; today's server sends 0 there and says so in [CrewDayStatementDto.working]. */
+    @Json(name = "amount_cents") val amountCents: Int? = 0,
     val text: String = "",
 )
 
@@ -202,6 +203,8 @@ data class CrewDayStatementHomeDto(
     @Json(name = "final") val isFinal: Boolean = false,
     /** Whether it is in the lines. */
     val counted: Boolean = false,
+    /** Nobody can say yet what the crew gets of it; [state] has the words, and its payout repeats them. */
+    val working: Boolean = false,
     val payout: CrewDayStatementPayoutDto = CrewDayStatementPayoutDto(),
 )
 
@@ -211,6 +214,8 @@ data class CrewDayStatementDto(
     val title: String = "",
     @Json(name = "visit_text") val visitText: String = "",
     val state: CrewDayStatementStateDto = CrewDayStatementStateDto(),
+    /** Its words are in [open] too. */
+    val working: CrewDayWorkingDto? = null,
     val lines: List<CrewDayStatementLineDto> = emptyList(),
     val tax: CrewDayStatementAsideDto? = null,
     /** Homes that haven't paid, in no line. */

@@ -511,7 +511,7 @@ data class CrewDayHomeDto(
     @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
     /** Why this home costs what it does; null without a price. */
     val fee: CrewDayFeeDto? = null,
-    /** Nobody can say yet what the crew gets of it: then [fee] is null, and these words stand in place of every amount. */
+    /** Nobody can say yet what the crew gets of it: then [fee] is null, and these words stand in place of its fee, its tax and [netCents]. */
     @Json(name = "fee_note") val feeNote: String? = null,
     /** Whether this reader sees amounts; null from an older server. */
     @Json(name = "sees_money") val seesMoney: Boolean? = null,
