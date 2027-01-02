@@ -197,11 +197,25 @@ function payTerms(et) {
   };
 }
 
-/** For a booking with add-ons, its own length and price in place of the service's: an app may say them beside its name. */
-function asBooked(booking) {
-  if (!addOns.chosenOf(booking).length) return {};
-  const minutes = Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / 60000);
-  return { default_duration: minutes, durations: [minutes], price_cents: booking.policy_snapshot.price_cents, deposit_cents: booking.policy_snapshot.deposit_cents };
+/**
+ * A business's service as this booking has it: at the price and terms it was booked at, which is what its card is charged.
+ * The service's own may have changed since. A quote's visit keeps no price of its own, and is the service as it is.
+ */
+function asBooked(booking, et) {
+  const had = booking.policy_snapshot || {};
+  const total = had.total_cents ?? had.price_cents;
+  if (booking.owner_type !== 'business' || total == null) return et;
+  // With add-ons its own length too: an app may say it beside the name.
+  const minutes = addOns.chosenOf(booking).length ? Math.round((Date.parse(booking.end_at) - Date.parse(booking.start_at)) / 60000) : null;
+  return { ...et, ...had, price_cents: total, pay_when: total > 0 && !had.price_cents ? 'visit' : 'booking',
+    ...(minutes ? { default_duration: minutes, durations: [minutes] } : {}) };
+}
+
+/** What the page of a booking says about its service. Its price and refund in words are for one still to be paid. */
+async function bookedServiceView(booking, et) {
+  const view = { ...await publicEventType(asBooked(booking, et)), name: serviceNameOf(booking, et) };
+  const toPay = booking.owner_type === 'business' && booking.status === 'pending' && Boolean(booking.payment_id);
+  return toPay ? view : { ...view, price_text: undefined, refund_text: undefined };
 }
 
 // Computed reschedule/cancel availability for the Manage / Policy-Blocked screens.
@@ -983,8 +997,7 @@ router.get('/booking/:token', previewLimiter, optionalAuth, asyncHandler(async (
       // A quote's visit: its job, for its customer (Cancel job & get refund once the business dropped the visit).
       quote_job: ctx.booking.policy_snapshot?.quote_id ? await require('../services/quotes/quotes').jobForCustomer(ctx.booking, req.user?.id) : null,
     } : {}),
-    // What this booking costs and gives back is its own, from when it was booked: the service's may have changed.
-    eventType: eventType ? { ...await publicEventType(eventType), name: serviceNameOf(booking, eventType), price_text: undefined, refund_text: undefined, ...asBooked(booking) } : null,
+    eventType: eventType ? await bookedServiceView(booking, eventType) : null,
     page: page ? { ...publicPageView(page), cancellation_policy: pagePolicy(page) } : null,
   });
 }));
