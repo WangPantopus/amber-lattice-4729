@@ -63,6 +63,8 @@ final class InviteeReviewConfirmViewModel {
     var usesCredit = false
     /// Their packages are being read: the button waits, so what it does never changes under a tap.
     var waitsForCredits = false
+    /// The local offer's coupon that opened this booking (`InviteeReviewConfirmViewModel+Coupon.swift`).
+    var coupon = ReviewCoupon.absent
 
     // Transient (over .ready)
     var showSlotTakenSheet = false
@@ -127,21 +129,21 @@ final class InviteeReviewConfirmViewModel {
 
     /// Something is left to pay after what is paid now.
     var isDeposit: Bool {
-        guard !isBusiness else { return eventType?.balanceText != nil }
+        guard !isBusiness else { return chargedEvent?.balanceText != nil }
         let deposit = eventType?.depositCents ?? 0
         return deposit > 0 && deposit < (eventType?.priceCents ?? 0)
     }
 
     /// What is paid now: the server's words for a business's service.
     var dueNowLabel: String {
-        if let text = eventType?.payNowText { return text }
+        if let text = chargedEvent?.payNowText { return text }
         let cents = isDeposit ? eventType?.depositCents : eventType?.priceCents
         return ConfirmFormat.money(cents: cents ?? 0, currency: eventType?.currency)
     }
 
     /// What is left for later; nil when it is all paid now.
     var balanceLabel: String? {
-        guard isDeposit, let event = eventType else { return nil }
+        guard isDeposit, let event = chargedEvent else { return nil }
         return event.balanceText
             ?? ConfirmFormat.money(cents: (event.priceCents ?? 0) - (event.depositCents ?? 0), currency: event.currency)
     }
@@ -192,6 +194,7 @@ final class InviteeReviewConfirmViewModel {
     }
 
     var ctaLabel: String {
+        if let couponWaitLabel { return couponWaitLabel }
         if settles { return "Check again" }
         if asksAgain { return "Try again" }
         guard showsPaidSurfaces else {
@@ -204,14 +207,6 @@ final class InviteeReviewConfirmViewModel {
     var ctaIcon: PantopusIcon {
         if asksAgain { return .rotateCw }
         return showsPaidSurfaces ? .lock : .check
-    }
-
-    var refundSummary: String {
-        if let window = eventType?.cancellationWindowMin, window > 0 {
-            let hours = max(1, window / 60)
-            return "Free cancellation up to \(hours)h before."
-        }
-        return "Review the host's cancellation policy."
     }
 
     var policyDisplay: CancellationPolicyDisplay {
@@ -236,6 +231,7 @@ final class InviteeReviewConfirmViewModel {
         }
         host = InviteeBookingDraftStore.shared.pick(slug: slug, eventTypeSlug: eventTypeSlug, start: draftStart)?.host
         defer {
+            checkCoupon()
             waitsForCredits = mayHaveCredits
             Task { await readCredits() }
         }
@@ -306,12 +302,9 @@ final class InviteeReviewConfirmViewModel {
         request.requestedHostId = host?.id
         request.expectedActorId = attempt.expectedActorId
         request.termsRevision = event.termsRevision
-        if usesCredit {
-            request.creditId = credit?.id
-        } else {
-            // A local offer's coupon opened this booking (Wave E): it comes off the price at payment.
-            request.offerRedemptionId = BookingCoupon.shared.coupon(pageSlug: slug, eventTypeSlug: eventTypeSlug)?.redemptionId
-        }
+        request.creditId = usesCredit ? credit?.id : nil
+        // Only a coupon whose price is on this screen.
+        request.offerRedemptionId = usesCredit ? nil : coupon.applied?.offerRedemptionId
         do {
             let response: PublicBookingCreateResponse = try await client.request(
                 SchedulingPublicEndpoints.createBooking(
@@ -342,7 +335,7 @@ final class InviteeReviewConfirmViewModel {
 private extension InviteeReviewConfirmViewModel {
     func handle(_ error: SchedulingError) {
         state = .ready
-        if reviewRequired(after: error) { return }
+        if reviewRequired(after: error) || couponRefused(error) { return }
         if usesCredit, let code = error.code, Self.creditRefusals.contains(code) {
             creditRefused(error.userMessage)
             return

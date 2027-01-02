@@ -91,7 +91,7 @@ struct InviteeReviewConfirmView: View {
                     label: viewModel.ctaLabel,
                     icon: viewModel.ctaIcon,
                     accent: viewModel.accent,
-                    isDisabled: viewModel.needsDetails || viewModel.waitsForCredits
+                    isDisabled: viewModel.needsDetails || viewModel.waitsForCredits || viewModel.couponWaitLabel != nil
                 ) {
                     Task { await viewModel.confirm() }
                 }
@@ -112,8 +112,11 @@ struct InviteeReviewConfirmView: View {
 
     /// Nothing is paid now: when it is, in the server's words.
     private func payLine(_ text: String) -> some View {
-        noteLine(text, icon: .creditCard)
-            .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            noteLine(text, icon: .creditCard)
+                .accessibilityIdentifier("scheduling.inviteeReviewConfirm.pay")
+            ReviewCouponNote(viewModel: viewModel)
+        }
     }
 
     private var approvalLine: some View {
@@ -137,11 +140,7 @@ struct InviteeReviewConfirmView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ConfirmOverline("Price")
             totalsBox
-            BookingCouponNote(
-                pageSlug: viewModel.slug,
-                eventTypeSlug: viewModel.eventTypeSlug,
-                priceCents: viewModel.eventType?.priceCents
-            )
+            ReviewCouponNote(viewModel: viewModel)
             if viewModel.isDeposit { depositNote }
         }
     }
@@ -149,6 +148,7 @@ struct InviteeReviewConfirmView: View {
     private var totalsBox: some View {
         VStack(spacing: Spacing.s0) {
             if let row = viewModel.priceRow { priceLineRow(label: row.label, amount: row.amount) }
+            if let row = viewModel.couponRow { priceLineRow(label: row.label, amount: row.amount) }
             Rectangle()
                 .fill(Theme.Color.appBorder)
                 .frame(height: 1)
@@ -223,7 +223,7 @@ struct InviteeReviewConfirmView: View {
     /// What comes back on cancelling, where something is paid now: in the server's words at a business, and nothing else.
     @ViewBuilder
     private var refund: some View {
-        if let text = viewModel.eventType?.refundText {
+        if let text = viewModel.chargedEvent?.refundText {
             noteLine(text, icon: .shieldCheck)
                 .accessibilityIdentifier("scheduling.inviteeReviewConfirm.refund")
         } else if viewModel.page?.businessName == nil {

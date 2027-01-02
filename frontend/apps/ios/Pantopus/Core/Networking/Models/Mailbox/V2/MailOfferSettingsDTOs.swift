@@ -293,28 +293,56 @@ public struct MailEarnPreference: Codable, Sendable, Hashable {
     }
 }
 
-/// `POST /api/mailbox/v2/offers/:deliveryId/preview` body: the price the coupon would come off.
+/// `POST /api/mailbox/v2/offers/:deliveryId/preview` body: the price the coupon would come off, and the service that is
+/// booked with it.
 public struct OfferPreviewRequest: Encodable, Sendable {
     public let subtotalCents: Int
+    public let pageSlug: String
+    public let eventTypeSlug: String
 
     private enum CodingKeys: String, CodingKey {
         case subtotalCents = "subtotal_cents"
+        case pageSlug = "page_slug"
+        case eventTypeSlug = "event_type_slug"
     }
 
-    public init(subtotalCents: Int) {
+    public init(subtotalCents: Int, pageSlug: String, eventTypeSlug: String) {
         self.subtotalCents = subtotalCents
+        self.pageSlug = pageSlug
+        self.eventTypeSlug = eventTypeSlug
     }
 }
 
-/// What the home's clipped coupon takes off a price, for a checkout with no quote of its own (a booking).
+/// What the home's clipped coupon takes off a service's price, for a checkout with no quote of its own (a booking).
 public struct OfferPreviewResponse: Decodable, Sendable, Hashable {
+    /// Sent as `offer_redemption_id` with the booking.
+    public let offerRedemptionId: String
     public let label: String
     public let discountText: String
-    public let netText: String
+    public let netCents: Int
+    /// What that booking charges and gives back with the coupon on it; missing when the server can't say.
+    public let booking: Booking?
 
     private enum CodingKeys: String, CodingKey {
+        case offerRedemptionId = "offer_redemption_id"
         case label
         case discountText = "discount_text"
-        case netText = "net_text"
+        case netCents = "net_cents"
+        case booking
+    }
+
+    public struct Booking: Decodable, Sendable, Hashable {
+        public let payNowCents: Int?
+        public let payNowText: String?
+        /// What is left to pay after a deposit; nil when it is all paid now.
+        public let balanceText: String?
+        public let refundText: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case payNowCents = "pay_now_cents"
+            case payNowText = "pay_now_text"
+            case balanceText = "balance_text"
+            case refundText = "refund_text"
+        }
     }
 }

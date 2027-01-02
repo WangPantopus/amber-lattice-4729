@@ -16,6 +16,7 @@ extension InviteeReviewConfirmViewModel {
     }
 
     func canSubmit(_ event: PublicEventTypeView) -> Bool {
+        guard couponWaitLabel == nil else { return false }
         let invitation = slug == OneOffBooking.slug
         if (invitation || attempt.signedIn) && attempt.expectedActorId == nil ||
             otherRecipient && (event.chargesAtBooking || usesCredit) {
@@ -74,6 +75,14 @@ extension InviteeReviewConfirmViewModel {
         return phone.id ?? phone.label
     }
 
+    var refundSummary: String {
+        if let window = eventType?.cancellationWindowMin, window > 0 {
+            let hours = max(1, window / 60)
+            return "Free cancellation up to \(hours)h before."
+        }
+        return "Review the host's cancellation policy."
+    }
+
     func refundCopy(for policy: String?) -> String? {
         switch (policy ?? "").lowercased() {
         case "full": "Full refund before the cutoff"
@@ -97,6 +106,7 @@ extension InviteeReviewConfirmViewModel {
     func matchesReview(_ response: PublicBookingCreateResponse, event: PublicEventTypeView) -> Bool {
         let booking = response.booking
         if response.clientSecret?.isEmpty == false, otherRecipient || !event.chargesAtBooking || usesCredit { return false }
+        if response.clientSecret?.isEmpty == false, !bookedAsShown(booking) { return false }
         guard !booking.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !response.manageToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               booking.status == "confirmed" || booking.status == "pending",
