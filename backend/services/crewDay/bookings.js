@@ -700,6 +700,7 @@ async function place(booking, day, { card: savedCard, body = {}, who, walking = 
   if (!agreed) await notices.homeReserved(today, reserved, await committedCount(day.id)).catch(() => {});
   if (today.confirmed_by === 'minimum') await require('./days').announceConfirmed(today, { except: reserved.id });
   if (!agreed) await require('./reservations').bookedElsewhere(reserved, day).catch((err) => logger.warn('crewDay.reservation_later', { bookingId: reserved.id, error: err.message }));
+  await require('./orBusiness').reserved(reserved, day);
   // With this home the trip has enough: the others' cards are asked now too. Whatever is lost here, the next run finds.
   if (rules.byHeldCards(today) && !today.confirmed_at) money.holdDay(today).catch((err) => logger.warn('crewDay.holds_next_run', { crewDayId: day.id, error: err.message }));
   await require('./funds').reserved(today, reserved);
