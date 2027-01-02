@@ -1,5 +1,5 @@
--- Replaces the two functions of 20261229400750 in place: same names, arguments and rights. No table and no column. Nothing calls them in this
--- release yet, and the backend that was written for the earlier ones keeps refusing what it refused before.
+-- Backwards compatible: yes. Replaces the two functions of 20261229400750 in place: same names, arguments and rights. No table and no column.
+-- Nothing calls them in this release yet, and the backend that was written for the earlier ones keeps refusing what it refused before.
 --
 --  - A hold that no visit points at any more, and that its bank hasn't answered for, no longer closes every other home by itself. The service
 --    gets a list of them, and refuses only for one that its own count leaves out.
