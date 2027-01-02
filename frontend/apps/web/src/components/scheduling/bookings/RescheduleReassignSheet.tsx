@@ -8,6 +8,7 @@
 // business/home only; an invalid assignee returns INVALID_HOST.
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowDown,
@@ -34,12 +35,53 @@ import {
   type Pillar,
 } from "@/components/scheduling/pillarTokens";
 import { toast } from "@/components/ui/toast-store";
-import { canReassign } from "./owners";
+import { businessTabHref } from "@/components/business/workspaceTabs";
+import { canReassign, ownerQueryString } from "./owners";
 import { formatRange, initials, viewerTz } from "./format";
 
 interface Member {
   id: string;
   name: string;
+}
+
+type HoursMissing = "hours" | "location" | "staff";
+
+/** No day has a time until hours are set: what is missing, and where it is added. */
+function NoHours({ missing, businessId, hostId, owner }: {
+  missing: HoursMissing;
+  businessId: string;
+  hostId: string | null;
+  owner: SchedulingOwnerRef;
+}) {
+  const said = {
+    hours: {
+      title: "No opening hours yet",
+      text: "This visit can move only to a time inside your opening hours, or inside the working hours of whoever does it. Neither is set.",
+      label: "Add your hours",
+    },
+    location: {
+      title: "Your hours need an address",
+      text: "Your opening hours are set, but not where they count. Add the address, and the times show here.",
+      label: "Add your address",
+    },
+    staff: {
+      title: "No working hours yet",
+      text: "This service is booked by the working hours of whoever does it, and they aren't set for this visit.",
+      label: "Set working hours",
+    },
+  }[missing];
+  const href = missing !== "staff" ? businessTabHref(businessId, "locations")
+    : `${hostId ? `/app/scheduling/business/members/${encodeURIComponent(hostId)}/hours` : "/app/scheduling/business/team-availability"}${ownerQueryString(owner)}`;
+  return (
+    <div role="status" data-testid="reschedule-no-hours"
+      className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">
+      <p className="text-[15px] font-bold leading-5 tracking-tight text-app-text-strong">{said.title}</p>
+      <p className="mt-2 max-w-[290px] text-[13px] leading-[18px] text-app-text-secondary">{said.text}</p>
+      <Link href={href} className="mt-3 inline-flex min-h-11 w-full items-center justify-center rounded-[11px] border border-app-border bg-app-surface text-sm font-bold text-app-text hover:bg-app-hover">
+        {said.label}
+      </Link>
+    </div>
+  );
 }
 
 export default function RescheduleReassignSheet({
@@ -73,6 +115,7 @@ export default function RescheduleReassignSheet({
   const [conflict, setConflict] = useState<SlotConflict | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hoursMissing, setHoursMissing] = useState<HoursMissing | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -127,6 +170,7 @@ export default function RescheduleReassignSheet({
         { from: range.from, to: range.to, tz: range.tz },
         owner,
       );
+      setHoursMissing(res.hours_missing ?? null);
       return res.slots ?? [];
     },
     [booking.id, owner],
@@ -322,6 +366,9 @@ export default function RescheduleReassignSheet({
               onPick={setSelected}
               selected={selected?.start ?? null}
               pillar={pillar}
+              noTimes={hoursMissing && owner.ownerType === "business" && owner.ownerId
+                ? <NoHours missing={hoursMissing} businessId={owner.ownerId} hostId={booking.host_user_id ?? null} owner={owner} />
+                : undefined}
             />
           )}
 

@@ -641,7 +641,21 @@ async function resolveBusinessMembers(businessId, eventType, hostUserId, dates) 
     if (!hours) schedules[id] = own.get(id) || null;
     else schedules[id] = { timezone: hours.timezone, ...own.get(id), openHours: hours };
   }
-  return { memberIds, schedules, requiredMemberIds: memberIds };
+  return { memberIds, schedules, requiredMemberIds: memberIds, openingHours: found };
+}
+
+/**
+ * Why a business's booking has no time to move to on any day, when that is because nothing says when it could be: no
+ * opening hours that can be used, and no schedule of whoever would do it. Null otherwise, also when nobody can do it
+ * (they left the team), which hours wouldn't change. Throws when it can't be read.
+ * @returns {Promise<'hours'|'location'|'staff'|null>} what to add: opening hours, where the ones there are count, or,
+ *   for a service booked by its people's own schedules, theirs
+ */
+async function missingHours(businessId, eventType, hostUserId) {
+  const { memberIds, schedules, openingHours } = await resolveBusinessMembers(businessId, eventType, hostUserId, null);
+  if (!memberIds.length || memberIds.some((id) => schedules[id])) return null;
+  if (eventType.availability_source === 'staff_schedules') return 'staff';
+  return openingHours ? 'location' : 'hours';
 }
 
 async function resolveMembers(ownerType, ownerId, eventType, memberOverride, hostUserId, dates) {
@@ -1290,6 +1304,7 @@ module.exports = {
   computeSlots,
   isSlotAvailable,
   businessHosts,
+  missingHours,
   schedulesSetBy,
   isUntouchedSchedule,
   dayBrief,

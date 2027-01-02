@@ -1024,7 +1024,13 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  // No time at all, on any day, until hours are set: said as what is missing, where "try a later month" never helps.
+  const missing = !slots.length && booking.owner_type === 'business'
+    ? await availabilityService.missingHours(booking.owner_id, et, booking.host_user_id) : null;
+  res.json({
+    slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })),
+    ...(missing ? { hours_missing: missing } : {}),
+  });
 }));
 
 const manualBookingSchema = Joi.object({
