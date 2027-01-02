@@ -17,6 +17,9 @@ function organizerNotice(count: number): string {
   return `You organize ${count} active Support Trains. Each one with a co-organizer passes to them. The others are removed with your account, along with their schedules and signups. To keep a train going, add a co-organizer first.`;
 }
 
+// Said when the memberships can't be read: money is involved, so it isn't left out.
+const MEMBERSHIPS_UNREAD = "We couldn't check whether you have a paid membership. If you do, it ends today, and the rest of the time you paid for isn't paid back.";
+
 interface AccountDeleteModalProps {
   open: boolean;
   /** Why the last try didn't go through, in the server's words. */
@@ -29,6 +32,7 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
   const [confirmText, setConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [organizedTrains, setOrganizedTrains] = useState(0);
+  const [ending, setEnding] = useState<string[]>([]);
   const titleId = useId();
   const descriptionId = useId();
   const confirmInputId = useId();
@@ -50,6 +54,10 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
       .catch(() => {
         if (!cancelled) setOrganizedTrains(0);
       });
+    api.users
+      .getAccountLeaving()
+      .then((res) => { if (!cancelled) setEnding(res?.notices || []); })
+      .catch(() => { if (!cancelled) setEnding([MEMBERSHIPS_UNREAD]); });
     return () => {
       cancelled = true;
       // However it closed, the next time DELETE is typed anew.
@@ -162,6 +170,10 @@ export default function AccountDeleteModal({ open, problem = null, onClose, onCo
             <p className="text-sm text-app-secondary mb-4">
               Before deleting your account, close your businesses or transfer ownership and leave each business. Things other people rely on, like bills, tasks and documents in a shared home, stay with them without your name.
             </p>
+
+            {ending.map((notice, index) => (
+              <p key={index} className="text-sm text-app-secondary mb-4">{notice}</p>
+            ))}
 
             {organizedTrains > 0 && (
               <p className="text-sm text-app-secondary mb-4">{organizerNotice(organizedTrains)}</p>

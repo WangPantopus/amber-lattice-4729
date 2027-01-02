@@ -17,7 +17,8 @@
  *      again, and both are told; one whose last reminder can't be sent goes to support.
  *      What support decided and only half got done (a business's deposit and bill) is finished.
  *      What is booked between two people one of whom blocked the other ends too, where the block itself didn't get through.
- *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken.
+ *   6. A confirmed dispatch whose hold was never taken (a stop between the two): taken. One whose refund Stripe has answered
+ *      since: ended, or held when the refund was refused (payments.finishRefunds).
  *   7. A Crew Day whose day was moved and that a home has not approved again in time (a day before the new start,
  *      and never less than twelve hours after the move): called off for that home, its hold let go.
  *      A card hold on a paid request that could not be sent for a day, or on a Crew Day home with nobody chosen: let go.
@@ -238,6 +239,12 @@ async function runDispatchSweep({ now = Date.now() } = {}) {
   result.taken = await each(
     await rows((query) => onRail(query).in('status', ['confirmed', 'recorded'])),
     (row) => lifecycle.captureConfirmed(row), 'capture_confirmed');
+
+  // A refund that Stripe answered while the step after it did not finish: the request ends, or what was refused is held.
+  result.refunds = await payments.finishRefunds(now).catch((err) => {
+    logger.warn('dispatchSweep.step_failed', { step: 'refunds', error: err.message });
+    return 0;
+  });
 
   result.called_off = await each(
     await rows((query) => query.eq('status', 'changed').eq('route_mode', 'crew_day')),
