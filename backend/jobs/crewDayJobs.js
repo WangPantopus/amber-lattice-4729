@@ -52,13 +52,14 @@ module.exports = {
   }),
   // Once an hour. Does nothing until CREW_DAY_SEASON_REMINDERS is on.
   crewDaySeasons: logged('crewDaySeasons', () => season.run()),
-  // With it the daily comparison of the money, which keeps one a day by itself. It never holds the deadlines up.
+  // The daily comparison of the money, which keeps one a day by itself. Alone: a bank that answers slowly holds nothing else up.
+  crewDayMoney: logged('crewDayMoney', () => checks.daily()),
   crewDayDeadlines: logged('crewDayDeadlines', async () => {
     // Whatever the deadlines do: somebody was told that a photo goes.
     const [deadlines, photos] = await Promise.all([schedule.runDeadlines().then((done) => ({ done }), (err) => ({ err })), photosOf().catch((err) => { logger.error('crewDay.photos_not_run', { error: err.message }); return {}; })]);
     if (deadlines.err) throw deadlines.err;
     const result = deadlines.done;
-    return { ...result, ...photos, ...await checks.daily().catch((err) => { logger.error('crewDay.money_check_not_run', { error: err.message }); return {}; }),
+    return { ...result, ...photos,
       ...await require('../services/crewDay/photoList').daily().catch((err) => { logger.error('crewDay.photo_list_not_run', { error: err.message }); return {}; }) };
   }),
 };

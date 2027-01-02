@@ -100,6 +100,15 @@ function paymentWaits(b, day, dispute = null, now = Date.now()) {
   return { unanswered, text: unanswered ? `${b.charge_failure === again.WHY.ended ? 'Hold ended, not' : 'Not'} paid for 24 hours. ${due}` : `The household was asked. ${due}`, since_text: `Asked ${rules.formatDeadline(asked, day.timezone)}` };
 }
 
+/**
+ * What whoever closes the case of reported work has to know first, or they promise a payment that isn't there: that no card was holding, and that nobody tapped Start. For staff alone, in the card that their page
+ * shows above the decision: { text, since_text, unanswered }. A hold that ended by its time has its own line (holdEnds), and a payment from a bank account needs none.
+ */
+function beforeClosing(b) {
+  if (b.problem_status !== 'open' || !b.done_at || b.status === 'paid') return null;
+  const facts = [debits.pausesCard(b) || (b.hold_state === 'placed' && !rules.lostMark(b)) ? null : 'No card was holding for this visit.', b.started_at ? null : 'The crew never tapped Start.'].filter(Boolean);
+  return facts.length ? { unanswered: false, text: facts[0], since_text: facts[1] || null } : null;
+}
 async function households(rows) {
   const ids = [...new Set(rows.map((b) => b.household_user_id).filter(Boolean).map(String))];
   if (!ids.length) return new Map();
@@ -154,7 +163,7 @@ async function whole(b, day, person, { userId, staff }) {
   const shown = visit(b, day, person);
   const owed = !shown.refund_text && b.refunded_cents > 0 ? await require('./giveBack').notArrived(b).catch((err) => { logger.warn('crewDay.returned_unread', { bookingId: b.id, error: err.message }); return null; }) : 0;
   const returned = owed === null ? 'We can\'t see right now whether the refund reached the household. Refresh before you decide anything.' : owed ? `The household's bank sent ${rules.formatReceipt(owed)} of the refund back to us, so it hasn't reached them. Don't refund it here again. Make that refund again in Stripe.` : null;
-  return { ...shown, refund_text: shown.refund_text || returned, refund_returned_cents: owed, urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day, await extraDispute(b)), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await debits.forStaff(b, b.bank_debit) };
+  return { ...shown, refund_text: shown.refund_text || returned, refund_returned_cents: owed, urgent: stops.urgent(b) || Boolean(late), hold_ends: holdEnds(b, day), payment_waits: paymentWaits(b, day, await extraDispute(b)) ?? beforeClosing(b), stop: await stops.crewView(b, day, { operator: true }), late_stops: await stops.lateViews(late, day), case_no: caseFile.numberOf(b), case: b.problem_kind ? await caseWhole(b, day, userId, staff) : null, bank: await debits.forStaff(b, b.bank_debit) };
 }
 
 /** GET /?tab=, and `find`: the visit with this number, with its case or none, a closed one too. */

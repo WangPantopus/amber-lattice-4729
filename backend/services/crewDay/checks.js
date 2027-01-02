@@ -57,10 +57,10 @@ function refused({ day, booking = null, gate }) {
     }
   });
 }
-/** The clock's: once a day by itself, however often it is called. */
+/** The clock's: once a day by itself, however often it is called. The bank is asked from the day in CREW_DAY_BANK_CHECK on. */
 async function daily() {
   const there = file('moneyCheck');
-  return typeof there?.daily === 'function' ? there.daily() : {};
+  return typeof there?.daily === 'function' ? there.daily({ bank: there.reader() }) : {};
 }
 
 module.exports = { money, settledLosses, refused, daily,

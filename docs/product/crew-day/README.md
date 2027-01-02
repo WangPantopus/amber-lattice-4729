@@ -30,6 +30,10 @@ the founder sets them, and neither does the other's:
 | `CREW_DAY_MORE_PARTS` | the parts outside the pilot may be switched on, each by its own setting | every limit of the pilot, and the order of its trials |
 | `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for everything but gutter cleaning by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways, windows and yard work open only with the packages, where the crew confirms that it covers them; roof moss and holiday lights stay closed, since they have no packages and nothing asks the crew that yet, and so does "Something else", which names no work), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
 
+`CREW_DAY_BANK_CHECK=<date>` is the first day of live payments, and the founder sets it too. From that day on the nightly comparison of the money (`backend/services/crewDay/moneyCheck.js`)
+asks the bank for its own records as well. It only reads, and corrects nothing. Without the setting, with an older good night than 36 hours or with a difference that nobody explained, no paid
+day opens. A difference that the records will never show right is settled in writing by two people (`moneySettled.js`).
+
 `CREW_DAY_NEXT_WORD` is one of the parts, and needs neither of these two. With it, homes whose street has no offer yet read by when they hear from us, and the clock
 (`backend/services/crewDay/matching.js`) keeps that time when nobody here did. Without it only staff read such a time.
 

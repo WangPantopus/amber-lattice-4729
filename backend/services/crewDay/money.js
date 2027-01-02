@@ -156,6 +156,18 @@ async function shareOfHome(day, b, paid) {
   } else share = { tax_withheld_cents: 0, tax_by: null, ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
   return { ...share, basis, taken, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
+/**
+ * Whether nothing of a home's payments comes to its crew: a bank gave it back in a dispute that is lost as it stands now, and nothing had been paid out. Read each time and never kept, because a bank can
+ * still turn it round. A payment that Pantopus closes as not to be collected belongs here too, once there is such a thing. Never by a clock or by how often a card was asked.
+ * One that was called off before anything was taken says nothing about it: extra work of which nobody was charged.
+ */
+const notComing = (paid) => paid.some((p) => p.dispute_status === 'lost') && paid.every((p) => {
+  if (p.payment_status === 'canceled') return true;
+  if (p.payment_status === 'transferred' || p.transfer_completed_at || p.stripe_transfer_id) return false;
+  const { net } = keptOf(p);
+  // A share that nobody can name yet is not nothing.
+  return net !== null && net <= 0;
+});
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
 async function sharesOf(day, rows) {
   const payments = await paymentsOf(rows);
@@ -177,7 +189,7 @@ async function summary(day, rows, known = null) {
   for (const b of homes) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
-    if (rules.notHeld(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
+    if (rules.leftOut(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
     const paid = payments.get(String(b.id)) || [];
     const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
@@ -2565,7 +2577,7 @@ async function runCharges({ now = new Date() } = {}) {
 }
 
 module.exports = {
-  extrasGone, openPayment, notCounted, fixBy, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, WORKING, workingText, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
+  extrasGone, openPayment, notCounted, fixBy, goesAlong, withoutHold, finishRelease, asksBank, busyNow, asRead, holdStays, marksOf, billOf, unsettledHolds, own, claimToLetGo, unclaimQuietly, leftAsking, takeUp, endLost, heldByNothing, correctHold, letGoForSure, holdsNow, keptOf, WORKING, workingText, notComing, allKnown, invoiceSettled, closeInvoice, readBooking, patch, shareOf, sharesOf, paymentsOf, summary, covers, placeHold, moveVisit, letGo, holdExtra, patchExtra, claimLive, invoicesOf, keeps, useCard,
   approval, checkCard, mayCapture, charge, onInvoicePaid, onRefundRecorded, chargeLower, payAgain, holdsGone, confirm, pausePayout, resumePayout, payable, settled, unclaimed, runHolds, runCharges, enoughHomes, holdDay,
 };
 // For ./debitBank.js and ./debits.js.

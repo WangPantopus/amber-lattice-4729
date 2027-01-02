@@ -377,6 +377,8 @@ function startJobs(options = {}) {
   // The evening-before reminder, and everything with a time to answer by (group minimums, quotes, new dates, cards).
   scheduleCron('4,19,34,49 * * * *', wrapJob('crewDayReminders', crewDayJobs.crewDayReminders), { scheduled: true, timezone: 'UTC' });
   scheduleCron('8,23,38,53 * * * *', wrapJob('crewDayDeadlines', crewDayJobs.crewDayDeadlines), { scheduled: true, timezone: 'UTC' });
+  // Compares the money of Crew Days once a day. It only reads, and tells staff what differs.
+  scheduleCron('13,28,43,58 * * * *', wrapJob('crewDayMoney', crewDayJobs.crewDayMoney), { scheduled: true, timezone: 'UTC' });
   // A proposal can expire before the next visit reminder, including after a restart.
   scheduleCron('* * * * *', wrapJob('crewDayExtras', crewDayJobs.crewDayExtras), { scheduled: true, timezone: 'UTC' });
   // The season handler checks its own switch and the local time at each home.
