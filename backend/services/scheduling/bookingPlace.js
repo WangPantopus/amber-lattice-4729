@@ -71,21 +71,17 @@ async function forTeam(bookings, viewerId, runsBookings) {
 }
 
 /**
- * Someone is deleting their account: their address goes from every booking done at theirs, past and coming (booked by
- * the account, or by its own email with nobody signed in), and from the copies that hold a co-host's time. For before
+ * Someone is deleting their account: their address goes from every booking the account made that is done at theirs, past
+ * and coming, and from the copies that hold a co-host's time. A guest's booking, or one the business typed in, that only
+ * carries the same email isn't the account's: it goes on, and the business has to know where to come. For before
  * the account goes: the bookings stop naming it then. Throws when it can't; doing it again is harmless.
  * @returns {Promise<{ count: number, restore: () => Promise<void> }>} count: how many bookings were theirs. restore: for
  *   when the account stays after all (its deletion failed further on): puts back the addresses this call cleared, on
  *   the bookings that still have none, so a business's coming visits keep where to go. They are kept only in memory.
  */
-async function forgetAddresses(userId, email) {
-  const theirs = (by) => readAllRows((from, to) => by(supabaseAdmin.from('Booking').select('id, location_detail', { count: 'exact' })
-    .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer)).order('id').range(from, to));
-  const found = await Promise.all([
-    theirs((q) => q.eq('invitee_user_id', userId)),
-    email ? theirs((q) => q.is('invitee_user_id', null).eq('invitee_email', email)) : [],
-  ]);
-  const rows = found.flat();
+async function forgetAddresses(userId) {
+  const rows = await readAllRows((from, to) => supabaseAdmin.from('Booking').select('id, location_detail', { count: 'exact' })
+    .eq('owner_type', 'business').eq('location_mode', MODE_OF_WHERE.customer).eq('invitee_user_id', userId).order('id').range(from, to));
   const ids = rows.map((b) => b.id);
   const clear = (column) => readByIds(ids, (some) => supabaseAdmin.from('Booking')
     .update({ location_detail: null, updated_at: new Date().toISOString() }).in(column, some).not('location_detail', 'is', null));

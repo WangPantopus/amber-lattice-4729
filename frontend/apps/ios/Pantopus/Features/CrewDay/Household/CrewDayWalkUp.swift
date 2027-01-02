@@ -90,19 +90,19 @@ struct CrewDayWalkUpCard: View {
                     tone: "good",
                     title: visit.quote.map { "A visit fits today for \(CrewDayMoney.text($0.totalCents))" } ?? visit.state.title,
                     words: "\(when)There's no visit until your card is held.",
-                    deadline: visit.state.deadlineLine
+                    deadline: visit.waitsForBank ? nil : visit.state.deadlineLine
                 ) { EmptyView() }
             case "closed":
                 CrewDayStateCard(
                     tone: "warn",
                     title: walk.title ?? "This visit can't be reserved any more",
-                    words: "\(walk.text) You don't have a visit, and nothing was charged. Write to the crew below about another day."
+                    words: "\(walk.text) You don't have a visit. Write to the crew below about another day."
                 ) { EmptyView() }
             case "asking":
                 CrewDayStateCard(
                     tone: "warn",
                     title: visit.state.title,
-                    words: "\(visit.state.body) We stop after about 5 minutes. Nothing was charged."
+                    words: "\(visit.state.body) We stop after about 5 minutes."
                 ) { EmptyView() }
             default:
                 CrewDayStateCard(tone: "good", title: walk.title ?? visit.state.title, words: "\(when)\(visit.state.body)") {
