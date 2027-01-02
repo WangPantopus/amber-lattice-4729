@@ -43,7 +43,9 @@ internal fun ServiceNeedsPicker(
     Column(modifier = Modifier.testTag("serviceNeeds"), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
         if (needs.moved) {
             Text(
-                text = "This service is done at another place now. Choose what it needs there. Until you save, customers see no times.",
+                text =
+                    "This service is done at another place now. Choose what it needs there, or “Nothing at this place”, " +
+                        "and save. Until then customers see no times.",
                 color = PantopusColors.warning,
                 fontSize = 13.sp,
             )

@@ -17,10 +17,15 @@ data class NeedsChoice(
 
     /** The person chose something else. Of a service that moved, any choice is one, "nothing" too, and only theirs. */
     val isNew: Boolean
-        get() = needs.available && changed != null && (needs.moved || value.associate { it.id to it.count } != saved)
+        get() =
+            when {
+                !needs.available || changed == null -> false
+                needs.moved -> isNothing || value.isNotEmpty()
+                else -> value.associate { it.id to it.count } != saved
+            }
 
     /** Of a service that moved: the person said that it needs nothing at its new place. */
-    val isNothing: Boolean get() = changed != null && value.isEmpty()
+    val isNothing: Boolean get() = needs.moved && changed?.isEmpty() == true
 
     private val saved get() = needs.needs.associate { it.id to it.count }
 
@@ -34,7 +39,11 @@ data class NeedsChoice(
     fun chosen(
         thing: BusinessResourceDto,
         on: Boolean,
-    ): NeedsChoice = copy(changed = if (on) value + ServiceNeedDto(thing.id, 1) else value.filter { it.id != thing.id })
+    ): NeedsChoice {
+        val next = if (on) value + ServiceNeedDto(thing.id, 1) else value.filter { it.id != thing.id }
+        // Of one that moved, the last one taken out again is no choice: "nothing" is a row of its own.
+        return copy(changed = next.takeUnless { needs.moved && it.isEmpty() })
+    }
 
     fun nothing(on: Boolean): NeedsChoice = copy(changed = if (on) emptyList() else null)
 
