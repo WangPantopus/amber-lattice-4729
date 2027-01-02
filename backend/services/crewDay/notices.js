@@ -876,6 +876,10 @@ const onDate = (date) => rules.formatDay(date, { long: true });
 async function dutyWanted(day, date, until) {
   await team('A crew wants a day', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. It needs somebody on duty until ${by(until, day)}, and a backup. Name both.` });
 }
+/** Both had accepted, and the day now needs them for longer. */
+async function dutyShort(day, date, until) {
+  await team('A day needs its people for longer', day, { type: visit('duty'), body: `${day.title}, ${onDate(date)}. Both accepted, but not for long enough. Name both again until ${by(until, day)}.` });
+}
 /** To the person who was named, alone. */
 async function dutyAsked(day, date, duty) {
   await notify([String(duty.user_id)], { type: visit('duty'), title: `Can you be ${duty.role === 'backup' ? 'the backup' : 'on duty'} on ${onDate(date)}?`, body: `${day.title}. From that day until ${by(duty.until, day)}. It counts only once you accept it.`, link: links.admin(day), metadata: { crew_day_id: day.id } });
@@ -934,7 +938,7 @@ async function problemOpened(day, booking) {
 module.exports = {
   reservationAssigned, groupForCrew, otherDay, reservationVisit, reservationAgain, reservationEnded, reservationEnding,
   yesOpened, yesEnding, holdUnknown, dateWaits, settled, addressNote, linkForGuest, linkAgain, linkRenewed, emailCode, emailChanged, requested, priceReady, waitlisted, replyLate, reserved, dayConfirmed, holdFailed, reminder, onTheWay, etaChanged, cantGetIn,
-  extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
+  extraProposed, extraReminder, extraEnded, extraNoted, alarm, dutyWanted, dutyShort, dutyAsked, dutyStands, dutyOff, dutyCalledOff, dutyGone, runningLate, lateAsked, lateCannot, lateForCrew, lateAnswered, homeJoined, walkUpJoined,
   walkUpOver, noCrewYet, requestNearWords, newDates, missed, crewHere, skipped, workDone, reviewStuck, workLate, reportDue, charged, payoutHold, payoutRefused, chargeFailed, paymentWaits, paymentStillWaits, paymentUnanswered, holdEnding,
   backInLine, refundStuck, problemUpdate, caseAnswered, caseForCrew, caseNeedsSupport, ended, householdMessage, crewMessage, quoteNeeded, asked, askAnswered, homeReserved, homeLeft, homeNeedsCard, homeReleasedForCard, extraAnswered,
   dateAnswered, dateAsked, visitMoved, dateOffered, dateRefused, dateKept, dateAskEnded, gateReady, reportWork, workStopped, stoppedLate, lateStopAnswered, stopReported, workResumed, stopCleared, problemReported, problemWithdrawn,
