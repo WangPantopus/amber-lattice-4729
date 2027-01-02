@@ -785,9 +785,14 @@ async function refund(plan, request, { reason, actorMode = 'policy', actorId = n
       if (owed) await clearOwed(payment.id, key);
       return 0;
     }
+    const requestId = await openAttempt(key);
+    if (!requestId) {
+      if (owed) await clearOwed(payment.id, key);
+      return 0;
+    }
     const result = await require('../paymentRefundService').create({
       paymentId: payment.id, amount, reason: 'requested_by_customer', description: `Plans: ${reason}`,
-      actorId: actor, actorMode, requestId: await openAttempt(key),
+      actorId: actor, actorMode, requestId,
     });
     if (!result?.success) {
       await keepOwed();
@@ -853,11 +858,13 @@ const REFUND_ATTEMPTS = 3;
 /**
  * The refund request to send: the first, or after one the payment company refused for good, the next, up to three. Every
  * retry of one attempt finishes that refund, never a second. After the third the owed mark stays, loud (stuck), for a person.
+ * Null once a lost dispute ended one: the payer's bank gave them as much, and if we win later a person gives it back.
  */
 async function openAttempt(key) {
   const ids = Array.from({ length: REFUND_ATTEMPTS }, (_, n) => (n ? uuidFrom(`${key}:${n}`) : key));
-  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').in('id', ids);
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, provider_status').in('id', ids);
   if (error) throw new Error(`Failed to read the refund: ${error.message}`);
+  if ((data || []).some(require('../paymentRefundService').endedByBank)) return null;
   const statusOf = new Map((data || []).map((r) => [r.id, r.status]));
   return ids.find((id) => !['failed', 'canceled'].includes(statusOf.get(id))) || ids[ids.length - 1];
 }

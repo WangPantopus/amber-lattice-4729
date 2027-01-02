@@ -1023,6 +1023,19 @@ async function letGo(booking) {
   }
 }
 
+/**
+ * A dispute about a home's payment was won. Called off while it was open, the visit could ask for no refund of what was paid for extra work: it does now, with the same checks as ever (letGo).
+ * Nothing for a visit that isn't called off. Never throws: what fails here, the clock asks for again (runCharges, `over`).
+ */
+async function backAfterWin(payment) {
+  try {
+    const booking = await readBooking(payment.metadata.crew_day_booking_id);
+    if (booking?.status === 'cancelled' && rules.extraHolds(booking).some((hold) => hold.paid && hold.invoice_id === payment.metadata.invoice_id)) await letGo(booking);
+  } catch (err) {
+    logger.warn('crewDay.extra_back_after_win_waits', { paymentId: payment.id, error: err.message });
+  }
+}
+
 /** The one refund of an extra that was paid, by its bill. */
 const backId = (invoiceId) => rail().uuidFrom(`crew-day-extra-back:${invoiceId}`);
 /** Whether all that was paid on this bill has gone back. */
@@ -2391,7 +2404,7 @@ async function runCharges({ now = new Date() } = {}) {
   // Reported after a payment whose bank hasn't answered: only asked what became of it.
   const reported = (await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').in('status', ['done', 'payment_failed']).eq('problem_status', 'open'), 'reported_silent')).filter(again.silent);
   await clock.through('reported', reported, askWhileReported, { ms: RUN_MS, later: later.reported });
-  // Called off, and what was paid for extra work never began to go back: its bank was silent just then. One that began is finished as every refund is.
+  // Called off, and what was paid for extra work never began to go back: its bank was silent just then, or had a dispute that we won since. One that began is finished as every refund is.
   const over = (await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('*').eq('status', 'cancelled').not('extra->holds->0->>id', 'is', null)
     .lte('updated_at', new Date(now.getTime() - 5 * 60 * 1000).toISOString()), 'ended_extras')).filter((b) => rules.extraHolds(b).some((hold) => hold.paid));
   await clock.through('ended', over, async (booking) => { if (await notBegun(booking)) await letGo(booking); }, { ms: RUN_MS, later: later.ended });
@@ -2413,3 +2426,5 @@ module.exports = {
 };
 // For ./debitBank.js and ./debits.js.
 Object.assign(module.exports, { makeInvoice, paidByBank });
+// For ../../stripe/stripeWebhooks.js.
+module.exports.backAfterWin = backAfterWin;
