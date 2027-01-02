@@ -1751,7 +1751,7 @@ async function bankSays(intentId) {
 
 /**
  * For the home whose answer to "Pay" got lost: 'none' when it is certain that no payment of this unpaid visit is open or being processed, 'approval' when the one it points at waits for the home at
- * its bank and nothing else does, 'held' when nothing but holds for extra work that the visit names stand, null for everything else and for whatever isn't known. Only read, nothing is let go or taken. The record decides; where it leaves a payment undecided its bank is
+ * its bank and nothing else does, 'approved' when its bank has that approval already and only our check of it is missing, 'held' when nothing but holds for extra work that the visit names stand, null for everything else and for whatever isn't known. Only read, nothing is let go or taken. The record decides; where it leaves a payment undecided its bank is
  * asked. No clock makes it a yes: a claim or a yes that a stopped server left counts until somebody has settled it.
  */
 const TO_APPROVE = ['requires_payment_method', 'requires_confirmation', 'requires_action'];
@@ -1777,12 +1777,21 @@ async function openPayment(booking) {
         if (found === 'none') found = 'held';
         continue; // eslint-disable-line no-continue
       }
+      // The very payment that this home was asked to approve, and its bank says that it did: nothing is unknown. Everything on the page stays as it was when the bank's page opened, because an app
+      // sends its check only for the card it finds here (POST card-check). Nothing is taken by reading this.
+      const own = again.bankAsks(booking) && payment.metadata?.invoice_id === booking.invoice_id;
+      if (own && found === 'approved') return null;
+      if (own && payment.payment_status === 'authorized') {
+        if (found === 'approval') return null;
+        found = 'approved';
+        continue; // eslint-disable-line no-continue
+      }
       // Declined on the bank's own page it can still be approved there: that is for the bank to say as well.
       if (!['authorize_pending', 'authorization_failed'].includes(payment.payment_status) || !payment.stripe_payment_intent_id) return null;
       const said = await bankSays(payment.stripe_payment_intent_id); // eslint-disable-line no-await-in-loop -- one, as a rule
       if (said === 'canceled') continue; // eslint-disable-line no-continue
-      if (!TO_APPROVE.includes(said) || !again.bankAsks(booking) || payment.metadata?.invoice_id !== booking.invoice_id) return null;
-      found = 'approval';
+      if (!own || ![...TO_APPROVE, 'requires_capture'].includes(said) || (said === 'requires_capture' && found === 'approval')) return null;
+      found = said === 'requires_capture' ? 'approved' : 'approval';
     }
     // The visit after them: nothing was begun meanwhile.
     const now = await readBooking(booking.id);
