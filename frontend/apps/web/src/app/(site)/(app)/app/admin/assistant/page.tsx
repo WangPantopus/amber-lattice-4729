@@ -98,7 +98,7 @@ function NoticeTable({ first, rows, least }: { first: string; rows: { key: strin
         {rows.map((row) => (
           <tr key={row.key} className={`border-b border-app-border-subtle last:border-b-0 ${row.strong ? 'font-semibold' : ''}`}>
             <th scope="row" className="px-3 py-2.5 text-left font-medium text-app-text">{row.label}</th>
-            <td className={`px-3 py-2.5 text-right tabular-nums ${typeof row.cell === 'number' ? 'text-app-text' : 'font-normal text-app-text-secondary'}`}>{typeof row.cell === 'number' ? num(row.cell) : row.cell ? (row.strong ? 'Too few people to show this' : `Fewer than ${least} people`) : NOT_COUNTED}{row.of && typeof row.cell === 'number' ? <span className="block text-xs font-normal text-app-text-secondary">in {weeksText(row.of)}</span> : null}</td>
+            <td className={`px-3 py-2.5 text-right tabular-nums ${typeof row.cell === 'number' ? 'text-app-text' : 'font-normal text-app-text-secondary'}`}>{typeof row.cell === 'number' ? num(row.cell) : row.cell ? (row.strong ? 'Too few people to show this' : `Fewer than ${least} people`) : NOT_COUNTED}{row.of && row.cell && typeof row.cell === 'number' ? <span className="block text-xs font-normal text-app-text-secondary">in {weeksText(row.of)}</span> : null}</td>
           </tr>
         ))}
       </tbody>
