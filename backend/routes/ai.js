@@ -25,6 +25,8 @@
  *   GET|POST /follow-ups, DELETE /follow-ups/:id — Check-backs ("check back Thursday")
  *   GET  /glance/:topic          — Pickup, today or nearby in a few sentences, for Siri and the launcher
  *   GET|POST /rules, PATCH|DELETE /rules/:id — What Pantopus does for you (standing rules)
+ *   GET  /business/visits/:bookingId/times, POST /business/visits/:bookingId/proposals — Another time for one visit of a business
+ *   GET  /business/proposals/:id, POST /business/proposals/:id/approve|dismiss — That proposal, and the team member's answer
  */
 const express = require('express');
 const Joi = require('joi');
@@ -1041,6 +1043,47 @@ router.delete('/deals/:id/hold-permission', verifyToken, dealsRoute(async (req, 
 
 router.post('/deals/:id/end', verifyToken, ruleRoute(async (req, res) => {
   res.json(await deals.end(req.user, req.params.id));
+}));
+
+// ─── Inside a business: another time for one visit ───────────────────────────
+// services/ai/visitProposals.js. `business_id` is the business on the screen; it has to be the proposal's. An approval carries
+// nothing else: the terms are the stored ones. With the switch off there is no trace of any of it.
+const visitProposals = require('../services/ai/visitProposals');
+const businessAskOn = asyncHandler(async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (!(await isFeatureEnabled(visitProposals.SWITCH, req.user))) return res.status(404).json({ error: 'Not found', code: 'BUSINESS_ASK_OFF' });
+  return next();
+});
+const proposalRoute = (handler) => asyncHandler(async (req, res) => {
+  try {
+    await handler(req, res);
+  } catch (err) {
+    if (!err.statusCode || !err.code) throw err;
+    res.status(err.statusCode).json({ error: err.code, code: err.code, message: err.message });
+  }
+});
+const onScreen = Joi.object({ business_id: Joi.string().uuid().required() });
+const screenBusiness = (req) => (typeof req.query.business_id === 'string' ? req.query.business_id : null);
+
+router.get('/business/visits/:bookingId/times', verifyToken, businessAskOn, proposalRoute(async (req, res) => {
+  res.json(await visitProposals.times(req.user, { bookingId: req.params.bookingId, businessId: screenBusiness(req) }));
+}));
+router.post('/business/visits/:bookingId/proposals', verifyToken, businessAskOn, validate(onScreen.keys({ start_at: Joi.string().isoDate().required() })), proposalRoute(async (req, res) => {
+  const proposal = await visitProposals.propose(req.user, { bookingId: req.params.bookingId, businessId: req.body.business_id, startAt: req.body.start_at });
+  res.status(201).json({ proposal });
+}));
+router.get('/business/proposals/:id', verifyToken, businessAskOn, proposalRoute(async (req, res) => {
+  res.json({ proposal: await visitProposals.read(req.user, req.params.id, screenBusiness(req)) });
+}));
+// Moved: 200. Not known yet: 202, and GET says it later. Anything else: 409 with the reason, and nothing was changed.
+router.post('/business/proposals/:id/approve', verifyToken, businessAskOn, validate(onScreen), proposalRoute(async (req, res) => {
+  const proposal = await visitProposals.approve(req.user, req.params.id, req.body.business_id);
+  if (proposal.status === 'moved') return res.json({ proposal });
+  if (proposal.status === 'checking') return res.status(202).json({ proposal });
+  return res.status(409).json({ error: proposal.code, code: proposal.code, message: proposal.message, proposal });
+}));
+router.post('/business/proposals/:id/dismiss', verifyToken, businessAskOn, validate(onScreen), proposalRoute(async (req, res) => {
+  res.json({ proposal: await visitProposals.dismiss(req.user, req.params.id, req.body.business_id) });
 }));
 
 // ─── Audio Transcription ─────────────────────────────────────────────────────

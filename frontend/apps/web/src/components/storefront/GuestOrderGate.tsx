@@ -84,8 +84,8 @@ export default function GuestOrderGate({ order, token, email, claimed, onOpen }:
   const shop = order.business;
   const { steps, at } = stepsOf(order);
   // Collected at the shop after all, or being cancelled: it goes no way that these steps draw.
-  const step = order.pickup_proof === 'unconfirmed' || order.delivery?.is_called_off || order.delivery?.collected ? undefined : at;
-  const where = order.delivery ? 'where it goes' : 'where to pick it up';
+  const step = order.pickup_proof === 'unconfirmed' || order.delivery?.is_called_off || order.shipping?.is_called_off || order.delivery?.collected ? undefined : at;
+  const where = order.delivery || order.shipping ? 'where it goes' : 'where to pick it up';
   const opens = order.status === 'placed' ? `the receipt, ${where}, and cancelling`
     : step === undefined || order.status === 'completed' ? 'the receipt and what happened with the payment' : `the receipt and ${where}`;
   const deadline = order.status === 'placed' ? clockTime(order.accept_deadline_at) : null;

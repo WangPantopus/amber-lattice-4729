@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Download, UserPlus } from 'lucide-react';
 import { businessMoney } from '@pantopus/api';
+import ClosedMonthCard from './ClosedMonthCard';
+import { RecordedByYou, SalesByLocation } from './StatementGroups';
 import { apiError, formatCents } from '@/components/money/money';
 
 function monthOf(date: Date) {
@@ -137,7 +139,7 @@ export default function StatementView({ businessId }: { businessId: string }) {
                 <td className="py-3 text-right tabular-nums">{c.card_fee_cents ? formatCents(c.card_fee_cents) : c.card_fee_included ? 'included' : formatCents(0)}</td>
               </tr>
             ))}
-            {data.by_channel.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-app-text-secondary">No sales this month.</td></tr>}
+            {data.by_channel.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-app-text-secondary">{data.recorded_by_you ? 'No payments through Pantopus this month.' : 'No sales this month.'}</td></tr>}
           </tbody>
         </table>
         {t.refunded_cents > 0 && <p className="mt-4 text-sm text-app-text-secondary">Paid and kept are after refunds.</p>}
@@ -201,6 +203,10 @@ export default function StatementView({ businessId }: { businessId: string }) {
           </dl>
         </div>
       </div>
+
+      {data.recorded_by_you && <RecordedByYou key={`recorded-${data.month}`} recorded={data.recorded_by_you} />}
+      {data.by_location && data.by_location.length > 0 && <SalesByLocation rows={data.by_location} />}
+      {data.closed_month_report && <ClosedMonthCard key={`closed-${data.month}`} businessId={businessId} month={data.month} />}
 
       {mail && mail.campaigns.length > 0 && (
         <div className="rounded-2xl border border-app-border bg-app-surface p-5" data-testid="statement-mail">
