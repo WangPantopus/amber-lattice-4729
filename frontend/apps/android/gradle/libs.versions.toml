@@ -178,6 +178,7 @@ socketio-client = { group = "io.socket", name = "socket.io-client", version.ref 
 
 # Payments
 stripe-android = { group = "com.stripe", name = "stripe-android", version.ref = "stripe" }
+stripe-financial-connections = { group = "com.stripe", name = "financial-connections", version.ref = "stripe" }
 
 # Maps
 maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsCompose" }
