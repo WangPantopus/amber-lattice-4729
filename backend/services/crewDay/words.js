@@ -236,6 +236,9 @@ const WAITS = 'Your spot waits for your bank until';
 /** Before the work, its hold is lost: first the bank is asked whether anything of it stands, then the household confirms its card again. */
 function lostHold(b, day, state) {
   const sum = m(lostCents(b));
+  if (rules.unknownCard(b)) {
+    return state('card_problem', 'info', 'We\'re checking your new card', `We don't know yet whether ${m(rules.basePart(b).price_cents)} is held on ${cards.label(b)}. We're asking your bank what it did. Please don't try again yet.${again.lookedInto(b) ? ' Pantopus is looking into it too.' : ''}`, null, rules.bankUntil(b, day), WAITS);
+  }
   // Its day was decided before its bank had answered (./money.js, notCounted).
   if (b.hold_state === 'failed' && b.proposal?.letting_go) {
     return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, rules.bankUntil(b, day), WAITS);

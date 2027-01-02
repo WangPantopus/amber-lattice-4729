@@ -991,6 +991,17 @@ class StripeService {
     return (customer?.id === customerId && customer.created * 1000 >= since && customer.metadata?.replaces) || null;
   }
 
+  /** This customer, and the deleted ones it took the place of since then (ms): what was asked with one of those is still theirs. Throws when Stripe can't say. */
+  async customersSince(customerId, since) {
+    const all = [customerId];
+    for (let one = customerId; one && all.length < 10;) {
+      one = await this._replacedBy(one, since); // eslint-disable-line no-await-in-loop -- none, as a rule
+      if (one && all.includes(one)) break;
+      if (one) all.push(one);
+    }
+    return all;
+  }
+
   /** A guest's own Stripe customer, the same one for the same purchase. A card is saved to it only for a Crew Day visit (crewDay/cards). */
   async _guestCustomer({ ref, email, name }) {
     const customer = await stripe.customers.create({ email, ...(name ? { name } : {}), metadata: { guest_ref: ref } },
@@ -1782,9 +1793,6 @@ class StripeService {
    */
   async _customerAfter(err, customerId, userId, { named, guest = null }) {
     if (refusedForCustomer(err)) {
-      // A guest's saved card is asked only where their customer is kept with what they bought (a Crew Day visit). Until the new one is put there, no other card
-      // can be saved to it, so nobody is told to: the refusal stays the one that staff hear of.
-      if (guest && named) return null;
       const next = guest ? await this.replaceGoneGuestCustomer(customerId, guest) : await this.replaceGoneCustomer(customerId, userId);
       return next === customerId ? null : next;
     }
