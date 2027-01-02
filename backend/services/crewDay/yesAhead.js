@@ -67,7 +67,8 @@ async function mayStill(businessUserId, userId, since) {
   if (seats.some((seat) => Date.parse(seat.updated_at) > Date.parse(since))) return false;
   const { data, error } = await supabaseAdmin.auth.admin.getUserById(String(userId));
   if (error) { if (error.status === 404) return false; throw store.unavailable('yes_ahead_person', error); }
-  return Boolean(data?.user) && !data.user.deleted_at && !(Date.parse(data.user.banned_until) > Date.now());
+  // A block that ended since counts too: it was there after the yes.
+  return Boolean(data?.user) && !data.user.deleted_at && !(Date.parse(data.user.banned_until) > Date.parse(since));
 }
 
 /** Why the yes doesn't count for this offer any more, in a word for our own log, or null. What can't be read throws. */
