@@ -409,6 +409,8 @@ data class BusinessCatalogItemDto(
     val delivery: ItemDeliveryDto? = null,
     /** Only while the shop really ships it. */
     val shipping: ItemShippingDto? = null,
+    /** "Ships too": only where the shop has more ways than pickup. */
+    @Json(name = "ways_text") val waysText: String? = null,
 )
 
 /** Where a service's times are, and what booking one costs then. */

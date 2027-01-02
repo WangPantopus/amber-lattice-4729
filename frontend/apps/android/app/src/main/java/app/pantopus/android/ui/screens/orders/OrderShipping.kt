@@ -2,9 +2,6 @@
 
 package app.pantopus.android.ui.screens.orders
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.pantopus.android.core.security.SensitiveClipboard
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.orders.OrderShippingDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
@@ -137,7 +135,7 @@ private fun Parcel(
         CommerceButton(
             title = "Copy number",
             onClick = {
-                context.copyTrackingNumber(number)
+                SensitiveClipboard.copy(context, "Tracking number", number)
                 onCopied()
             },
             style = CommerceButtonStyle.Outline,
@@ -161,10 +159,6 @@ private fun ParcelWords(
     fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     modifier = modifier,
 )
-
-private fun Context.copyTrackingNumber(number: String) {
-    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Tracking number", number))
-}
 
 /** "Yes, it arrived" is asked once more: the shop is paid for it after that. */
 @OptIn(ExperimentalLayoutApi::class)
