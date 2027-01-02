@@ -4,6 +4,7 @@
 // backend/routes/businesses.js (catalog/items/:itemId/booking). Every amount and reason is the server's, in words.
 // ============================================================
 
+import type { ServiceWay } from '@pantopus/types';
 import { get, post } from '../client';
 
 const path = (businessId: string, itemId: string) =>
@@ -24,6 +25,25 @@ export interface ServicePayChoice extends ServiceChoice {
   max_cents?: number;
   /** Something is paid to book, so "If they cancel" is asked too. */
   asks_cancel?: boolean;
+}
+
+/** A way beside booking that the business can choose. `shown`: chosen, and there is what it needs. */
+export interface ServiceWayChoice {
+  key: string;
+  label: string;
+  detail: string;
+  on: boolean;
+  shown: boolean;
+  why_not: string | null;
+  fix: 'hours' | 'location' | 'phone' | 'website' | null;
+}
+
+export interface ServiceWays {
+  /** Null without the right to change them, as are the choices. */
+  chosen: string[] | null;
+  choices: ServiceWayChoice[] | null;
+  /** As the business's page shows them now. */
+  preview: { signed_out: ServiceWay[]; signed_in: ServiceWay[] };
 }
 
 export interface ServiceBooking {
@@ -59,6 +79,8 @@ export interface ServiceBooking {
   book_url: string | null;
   page_slug?: string | null;
   event_type_slug?: string | null;
+  /** What else customers can do with it. Null for a product or when it couldn't be read; absent from older servers. */
+  ways?: ServiceWays | null;
   /** A sentence to show once, after a change. */
   note?: string | null;
 }
@@ -77,3 +99,7 @@ export const setServiceBooking = (businessId: string, itemId: string, data: {
   staff_user_ids?: string[];
   where?: string;
 }) => post<{ booking: ServiceBooking; note?: string | null }>(path(businessId, itemId), data);
+
+/** What else customers can do with the service: `ways` are all that are wanted, `seen` those it was opened with. Booking stays as it is. */
+export const setServiceWays = (businessId: string, itemId: string, data: { ways: string[]; seen: string[] }) =>
+  post<{ booking: ServiceBooking }>(path(businessId, itemId).replace(/booking$/, 'ways'), data);

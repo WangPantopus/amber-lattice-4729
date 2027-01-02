@@ -10,6 +10,9 @@
 // barrel export.
 // ============================================================
 
+import type { BusinessHours } from './business';
+import type { BusinessLocation } from './index';
+
 // ─── Owner context ──────────────────────────────────────────
 // On /api/scheduling/* the caller declares whose schedule they mean.
 //   personal → omit owner fields (signed-in user)
@@ -687,6 +690,36 @@ export interface PublicSlotsResponse {
   /** Empty unless two or more people share the service. Absent from older servers. */
   hosts?: PublicBookingHost[];
   slots: BookingSlot[];
+  /** While it is paused: what else the business offers for this service. The same stands beside the 404 of one switched off. */
+  other_ways?: OtherServiceWays;
+}
+
+/**
+ * One thing a customer can do with a service, where its business chose more than booking: `book`, `request_time`, `walk_in`, `estimate`,
+ * `call` or `provider_page`. Drawn in the order and the words they come in; a key the page doesn't know is left out.
+ */
+export interface ServiceWay {
+  key: string;
+  label: string;
+  detail: string | null;
+  needs_sign_in: boolean;
+  /** `book`, `request_time`: the booking page. `provider_page`: the business's own website. */
+  url?: string | null;
+  phone?: string | null;
+  /** `walk_in`: which of the page's own locations. */
+  location_ids?: string[];
+}
+
+/** What a link that can't be booked now still offers. The places are only those of `walk_in`, in the business page's own shape. */
+export interface OtherServiceWays {
+  service: string;
+  /** `id` and `item_id` are absent from a server that doesn't send them: an estimate then starts on the business's page. */
+  business: { id?: string; name: string; username: string };
+  item_id?: string;
+  ways: ServiceWay[];
+  locations: BusinessLocation[];
+  hours: BusinessHours[];
+  special_hours: { id?: string; location_id?: string; date: string; label?: string | null; open_time?: string | null; close_time?: string | null; is_closed?: boolean }[];
 }
 
 /** GET /public/book/o/:token response. */
