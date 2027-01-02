@@ -67,7 +67,7 @@ internal fun LinePersonSheet(
         )
         if (person.number < people.size) {
             LineSecond("Skip", "walkInLine.person.skip", !ui.busy, Modifier.fillMaxWidth()) {
-                viewModel.skip(person, LinePart.Sheet, onClose)
+                viewModel.skipPerson(person, LinePart.Sheet, onClose)
             }
         }
         LineSecond("Take off the line", "walkInLine.person.remove", !ui.busy, Modifier.fillMaxWidth()) { removing = true }

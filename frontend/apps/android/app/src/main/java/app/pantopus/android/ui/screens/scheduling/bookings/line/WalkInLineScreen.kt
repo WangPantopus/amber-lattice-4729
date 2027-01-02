@@ -225,7 +225,7 @@ private fun LineBar(
             )
             val beside = mutableListOf<@Composable (Modifier) -> Unit>()
             if (line.people.size > 1) {
-                beside += { LineSecond("Skip ${first.name}", "walkInLine.skip", !ui.busy, it) { viewModel.skip(first) } }
+                beside += { LineSecond("Skip ${first.name}", "walkInLine.skip", !ui.busy, it) { viewModel.skipPerson(first) } }
             }
             if (line.open) {
                 beside += { LineSecond("Close the line", "walkInLine.close", !ui.busy, it) { opens.close(LinePart.Calling) } }

@@ -38,7 +38,7 @@ open class WalkInLineRepository
         ): NetworkResult<WalkInLineDto> = safeApiCall { api.change(person.id, "call", body(businessId)) }
 
         /** Where they stood on the screen goes with it, so that two presses don't send them back twice. */
-        open suspend fun skip(
+        open suspend fun skipPerson(
             businessId: String,
             person: LinePersonDto,
         ): NetworkResult<WalkInLineDto> = safeApiCall { api.change(person.id, "skip", body(businessId, "seen" to person.lineAt)) }

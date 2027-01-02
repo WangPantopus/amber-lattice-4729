@@ -172,11 +172,11 @@ internal class WalkInLineViewModel
             onDone: () -> Unit = {},
         ) = change(part, "${person.name} is next.", onDone) { repo.call(businessId, person) }
 
-        fun skip(
+        fun skipPerson(
             person: LinePersonDto,
             part: LinePart = LinePart.Calling,
             onDone: () -> Unit = {},
-        ) = change(part, onDone = onDone) { repo.skip(businessId, person) }
+        ) = change(part, onDone = onDone) { repo.skipPerson(businessId, person) }
 
         fun remove(
             person: LinePersonDto,
