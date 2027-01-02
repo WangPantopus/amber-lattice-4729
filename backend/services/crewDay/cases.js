@@ -248,6 +248,16 @@ async function askHelp(day, booking, who) {
   return asked;
 }
 
+/** Whether this answer asks no card and leaves the sum and the card of a yes alone: it never waits for a payment that is under way (./tries.js). */
+function asksNoCard(booking, body = {}) {
+  const { offer, return: visit } = caseOf(booking);
+  if (['help', 'decline'].includes(body.answer)) return true;
+  if (body.answer !== 'accept') return false;
+  // "It's right now" charges finished work at once. After a payment that didn't go through the clock goes on with the yes there is.
+  if (visit?.status === 'reported' && offer?.status !== 'open') return booking.status !== 'done';
+  return offer?.kind === 'finish';
+}
+
 /** The return visit was reported. "It's right now" closes the case and lets the money go on; "still not right" gives it back to the crew. */
 async function afterReturn(day, booking, who, said, chargeOk = null) {
   const { offer, return: visit } = caseOf(booking);
@@ -256,7 +266,8 @@ async function afterReturn(day, booking, who, said, chargeOk = null) {
     const again = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: 'declined', answered_at: nowIso() }, return: null, last_return: visit }) }, guard);
     return heard(day, again, who, 'problem_return_declined', offer, 'The household says it still isn\'t right', 'The report is still open. Make another offer, or Pantopus support answers it.');
   }
-  const fine = await bookings.transition(booking, [booking.status], { ...closed(booking, 'resolved', null, booking.status === 'paid' ? null : again.mark(booking, booking.price_cents, { by: 'household', said: chargeOk })), ...(booking.status === 'done' ? { household_confirmed_at: booking.household_confirmed_at || nowIso() } : {}) }, guard);
+  // A yes whose bank hasn't answered stays as it is, with its sum, its card and its tries: the clock goes on asking about that very payment.
+  const fine = await bookings.transition(booking, [booking.status], { ...closed(booking, 'resolved', null, booking.status === 'paid' || again.payOf(booking)?.approved ? null : again.mark(booking, booking.price_cents, { by: 'household', said: chargeOk })), ...(booking.status === 'done' ? { household_confirmed_at: booking.household_confirmed_at || nowIso() } : {}) }, guard);
   await heard(day, fine, who, 'problem_agreed', offer, 'The household says it\'s right now', 'The report is closed, and payment goes on.');
   if (fine.status === 'paid') await money.resumePayout(fine);
   return fine.status === 'done' ? money.charge(fine, { reason: 'agreed' }) : fine;
@@ -288,6 +299,8 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: accepted, refund }) }, (q) => sameOffer(booking, offer)(q).eq('refunded_cents', booking.refunded_cents));
     return giveBack().goOn(taken.id);
   }
+  // A lower sum is a new yes. While a bank is silent about the last one nobody knows what has to be paid, so this waits, and the offer stays open.
+  if (again.unanswered(booking)) throw refuse('BANK_SILENT', `${again.SILENT} You can accept this offer once we know. It stays open until then.`);
   // Not while its bank account is paying, and not where a charge began since this visit was read.
   await require('./debits').mustBeFree(booking);
   const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(booking, offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);
@@ -445,6 +458,13 @@ function returnDays(day) {
     text: bound ? 'Any day you both agree on. Wednesday to Friday, in the pilot\'s hours, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };
 }
 
+/** Before a lower price is accepted while its payment isn't clear, and no words of a tap that pays stand there (again.words): what accepting leads to, or why it waits. */
+function beforeAccepting(booking, offer) {
+  if (offer.kind !== 'lower_price' || !offer.total_cents || booking.status === 'paid') return null;
+  if (again.unanswered(booking)) return `${again.SILENT} You can accept this offer once we know.`;
+  return again.checking(booking) ? `If you accept, nothing is charged yet. We ask you to pay ${rules.formatReceipt(offer.total_cents)} once your bank has answered.` : null;
+}
+
 /** The case as one side reads it, beside today's fields. `reader`: { canEdit, onRoute, seesMoney } for the crew. */
 async function view(booking, day, side, events, reader = {}) {
   const now = caseOf(booking);
@@ -465,7 +485,7 @@ async function view(booking, day, side, events, reader = {}) {
     offer: offer ? {
       id: offer.id, kind: offer.kind, status: offer.status, note: offer.note, photos: await signed(offer.photo_paths), visit_text: offer.date ? visitText(offer) : null,
       total_cents: showMoney ? offer.total_cents ?? null : null, tax_cents: showMoney ? offer.tax_cents ?? null : null, back_cents: showMoney ? offer.back_cents ?? null : null,
-      answer_by_text: open && offer.status === 'open' ? answerBy : null,
+      answer_by_text: open && offer.status === 'open' ? [side === 'household' ? beforeAccepting(booking, offer) : null, answerBy].filter(Boolean).join(' ') || null : null,
       // What the tap that accepts has to say when it also pays: the sum, the card and what becomes of the hold.
       ...(side === 'household' && open && offer.status === 'open' && offer.total_cents !== undefined && booking.status !== 'paid' ? { pay: again.words(booking, offer.total_cents, { accepting: true }) } : {}),
       ...(side === 'crew' && reader.seesMoney && offer.total_cents !== undefined ? { you_keep_cents: offer.total_cents ? await money.keeps(day, booking, offer.total_cents, offer.tax_cents) : 0 } : {}),
@@ -492,4 +512,4 @@ async function view(booking, day, side, events, reader = {}) {
   };
 }
 
-module.exports = { answerCover, propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };
+module.exports = { asksNoCard, answerCover, propose, returned, answer, agreed, withdraw, lateCase, acceptLate, mayAppeal, appealByHousehold, appealByCrew, view, caseOf };

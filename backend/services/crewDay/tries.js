@@ -340,7 +340,9 @@ async function settle(bookingId, who, raw) {
 // ── The tap ────────────────────────────────────────────────────
 
 const refuse = (code, message, line, booking) => Object.assign(new CrewDayError(409, code, message), { try: view(line, booking) });
-const NOT_NOW = 'Another payment tap of this visit is still under way, so nothing was asked for this one.';
+const notNow = (b) => (again.unanswered(b) ? `${again.SILENT} Nothing was asked for this one.` : 'Something else of this visit is still under way, so nothing was asked for this one.');
+/** An answer that asks no card: "Decline", "Help", and "It's right now" after a payment whose bank is silent. It doesn't wait for that payment, and the visit's note stays the payment's. */
+const asksNoCard = (way, booking, said) => (way === 'problem-answer' && require('./cases').asksNoCard(booking, said)) || (way === 'extra-answer' && said.approve === false);
 
 /** The same number once more: what the first one did, and nothing else. */
 async function repeated(booking, stored, asked, who) {
@@ -397,10 +399,24 @@ async function run(way, { bookingId, who, body }, act) {
   const line = { try_id: id, state: 'new', way, asked, at: nowIso(), price_cents: booking.price_cents, quote_no: booking.quote_no, payment_method_id: booking.payment_method_id, extra_id: way === 'extra-answer' ? booking.extra?.id || null : null, ...(said.yes?.shown ? { yes: { shown: String(said.yes.shown) } } : {}),
     before: { crew_day_id: booking.crew_day_id, service_date: booking.service_date, window_start: booking.window_start, window_end: booking.window_end, status: booking.status, hold_state: booking.hold_state, invoice_id: booking.invoice_id, hold_attempts: booking.hold_attempts || 0, charge_attempts: booking.charge_attempts || 0 } };
   if (!await insert(booking, who, line)) return repeated(booking, await read(booking.id, id), asked, who);
+  if (asksNoCard(way, booking, said)) {
+    const begun = await turn(booking.id, line, 'asked') || await read(booking.id, id);
+    if (begun.state !== 'asked') return repeated(booking, begun, asked, who);
+    const over = (end, more = {}) => turn(booking.id, begun, end, { ended_at: nowIso(), ...more }).catch(() => null);
+    try {
+      const result = await act(said);
+      const now = result?.booking || result;
+      return { ...(result?.booking ? result : { booking: now }), try: view(await over('done') || { ...begun, state: 'done' }, now) };
+    } catch (err) {
+      if (err instanceof CrewDayError && err.status < 500) err.try = view(await over('refused', { error: { status: err.status, code: err.code, message: err.message } }) || begun, booking);
+      throw err;
+    }
+  }
   const note = { id, at: line.at };
   if (!await noted(booking.id, note)) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
-    throw refuse('TRY_ASKED', NOT_NOW, ended, await money().readBooking(booking.id));
+    const now = await money().readBooking(booking.id);
+    throw refuse('TRY_ASKED', notNow(now), ended, now);
   }
   const open = await turn(booking.id, line, 'asked', way === 'card' ? { checking_setup: Boolean(said.setup_intent_id && said.yes) } : {});
   if (!open) {

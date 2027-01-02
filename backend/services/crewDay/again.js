@@ -189,6 +189,9 @@ function mark(b, total, { by, said = null }) {
   return why && { why, by, held_cents: heldCents(b), approved: yesFrom(b, said, total) };
 }
 
+/** Why an answer that needs a card, or a new sum, waits: a payment of this visit was pressed and its bank hasn't said what it did with it. */
+const SILENT = 'We\'re still finding out what your bank did with the last payment.';
+
 /** Extra work that was charged from its own hold before the rest had to wait, in cents. */
 const apart = (b) => b.price_cents - rules.dueCents(b);
 /** Where the card stands, on the home's own page, while its bank is still being asked about an earlier hold: not "not charged", nobody knows. */
@@ -276,4 +279,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { SILENT, untouched, truly, theirs, gaveBack, bankTook, tookEarly, offItsDay, tookText, owes, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
