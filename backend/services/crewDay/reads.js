@@ -237,15 +237,25 @@ async function receiptOf(booking) {
   return { path: null, invoice_id: booking.invoice_id, token };
 }
 
+/** Whether the PDF of this bill has credit memos in it, from the very document it is drawn from (../receipts/receiptData.js). Nothing of the visit's own says it: a refund that its bank sent back has one too. Left out where it can't be read now: the receipt opens all the same. */
+async function memosIn(booking, invoiceId) {
+  try {
+    return { credit_memos: ((await require('../receipts/receiptData').documentFor('invoice', invoiceId))?.visit?.credits || []).length > 0 };
+  } catch (err) {
+    logger.warn('crewDay.credit_memos_unread', { bookingId: booking.id, error: err.message });
+    return {};
+  }
+}
+
 const SETTLED = ['paid', 'refunded'];
 /** Every payment of a visit with its own receipt: the first agreement's, then each extra's. */
 async function receiptsOf(booking) {
   const own = await receiptOf(booking);
-  const list = own ? [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own }] : [];
+  const list = own ? [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own, ...await memosIn(booking, own.invoice_id) }] : [];
   for (const hold of rules.extraHolds(booking)) {
     const one = await receiptOf({ ...booking, invoice_id: hold.invoice_id }); // eslint-disable-line no-await-in-loop -- a few
     // A visit that only its extra work paid has no bill of its own (./money.js, paidByExtras).
-    if (one) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...one });
+    if (one) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...one, ...await memosIn(booking, one.invoice_id) }); // eslint-disable-line no-await-in-loop -- a few
   }
   return list;
 }
