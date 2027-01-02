@@ -1157,3 +1157,29 @@ export async function decideTaskFee(id: string, what: 'waive' | 'stand', note: s
 export async function lookAtHandoverProblem(offerId: string, step: { what: string; note?: string; to_both?: boolean; starts_at?: string; ends_at?: string; request_id?: string }): Promise<{ problem: HandoverProblemRow }> {
   return post(`/api/admin/payment-ops/item-problems/${encodeURIComponent(offerId)}`, step);
 }
+
+/** How Pantopus AI does, by product and finished week (backend/services/ai/scorecard.js). `few`: fewer people than may be shown. */
+export interface AssistantCounts {
+  few?: undefined;
+  people: number; uses: number; input_tokens: number; output_tokens: number; unpriced_tokens: number; dollars: number;
+  proposals: number; approved: number; actions: number; replaced: number; refused: number; unanswered: number; by_itself: number; undone: number;
+  failed: number; timed_out: number; unreadable: number; not_done: number;
+  model_declined: number; paused: number; limit: number; halted: number; fewer: number; cases: number;
+  tokens_per_action: number | null; dollars_per_action: number | null;
+}
+export type AssistantCell = AssistantCounts | { few: true };
+export interface AssistantScorecard {
+  min_distinct_people: number;
+  time_zone: string;
+  /** The Monday each week begins on, the newest first. Every `weeks` below is in this order. */
+  weeks: string[];
+  /** `total_of`: how many of the weeks are in the total. A week that isn't shown isn't in it. */
+  all: { total: AssistantCell; total_of: number; weeks: AssistantCell[] };
+  products: { key: string; label: string; total: AssistantCell; total_of: number; weeks: AssistantCell[] }[];
+  without_account: { uses: number; input_tokens: number; output_tokens: number };
+  prices_from: string;
+  not_measured: { what: string; why: string }[];
+}
+export async function getAssistantScorecard(): Promise<AssistantScorecard> {
+  return get('/api/admin/assistant/scorecard');
+}
