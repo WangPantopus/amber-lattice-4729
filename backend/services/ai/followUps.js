@@ -461,6 +461,11 @@ async function runFollowUps({ now = Date.now() } = {}) {
         card: message.card,
         expiresAt: new Date(Date.parse(row.due_at) + LATE_MS),
       });
+      // Paused just as it was going out: it waits, unsent.
+      if (result.reason === 'paused') {
+        await putBack(row);
+        continue;
+      }
       if (result.sent) sent += 1;
       // "Couldn't be checked" on Taken care of too, though they were told.
       await close(row, !message.unchecked && (result.sent || result.reason === 'duplicate') ? 'done' : 'couldnt',

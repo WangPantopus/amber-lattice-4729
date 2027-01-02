@@ -90,12 +90,12 @@ function coverage(location, terms, now, confirmed) {
       || !Number.isSafeInteger(term.start) || !Number.isSafeInteger(end) || end <= term.start
       || !Number.isFinite(new Date(end).valueOf())) return { reason: 'unverified' };
     if (term.start > now) inactive.add('pending');
-    else if (end <= now) inactive.add('expired');
+    else if (end <= now) inactive.add(term.state === 'past_due' ? 'past_due' : 'expired');
     else current.push(term);
   }
   if (current.length > 1) return { reason: 'conflict' };
   if (current.length === 1) return { term: current[0], reason: current[0].state };
-  const reason = ['paused', 'pending', 'revoked', 'refunded', 'canceled', 'expired'].find((state) => inactive.has(state));
+  const reason = ['paused', 'pending', 'past_due', 'revoked', 'refunded', 'canceled', 'expired'].find((state) => inactive.has(state));
   return { reason: reason || 'core' };
 }
 
