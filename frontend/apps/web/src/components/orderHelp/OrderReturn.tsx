@@ -152,7 +152,8 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
       const refused = Boolean(why.status && why.status >= 400 && why.status < 500 && why.status !== 408);
       const now = (error as { data?: { order?: BuyerOrder } } | null)?.data?.order ?? (refused && why.status !== 409 ? undefined : await onAgain().catch(() => undefined));
       if (now) onOrder(now);
-      if (!now || !went(now.returns)) {
+      // A plain no stays a no, also where the return ended another way.
+      if (refused || !now || !went(now.returns)) {
         setProblem(refused ? why.text : now ? 'That didn’t send. Try again.' : 'We couldn’t tell if that went through.');
         return false;
       }
@@ -175,6 +176,9 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
       toast.error('Your browser didn’t copy it. Select the address and copy it.');
     }
   };
+  // What a sheet was about is over, and the order says so now: it goes, and why stays on the page.
+  if (!busy && ((sheet === 'ask' && !mine.choose) || (sheet === 'sent' && !sent))) setSheet(null);
+  const said = problem && !sheet ? <p role="alert" className="mt-3 text-[15px] font-semibold text-app-text">{problem}</p> : null;
   const open = (which: 'ask' | 'sent') => { setProblem(null); setSheet(which); };
 
   const sheets = (
@@ -203,6 +207,7 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
         {mine.rule ? (
           <p className={`text-sm text-app-text-secondary ${startButton ? 'mt-2' : ''}`} data-testid="return-rule"><span className="font-semibold text-app-text">{mine.rule.title}.</span> {[mine.rule.line, mine.rule.cant_line && `${mine.rule.cant_line}.`, mine.line].filter(Boolean).join(' ')}</p>
         ) : null}
+        {said}
         {sheets}
       </div>
     );
@@ -249,7 +254,7 @@ export default function OrderReturn({ order, mine, onOrder, onAgain, onWrite }: 
       {mine.has_photo ? <ReturnPhoto label={`Photo from ${shop}`} load={() => storefrontOrders.getOwnReturnPhoto(order.id)} /> : null}
       {mine.facts.length ? <ul className="mt-4 space-y-1 text-sm leading-5 text-app-text-secondary">{mine.facts.map((fact) => <li key={fact} className="break-words">{fact}</li>)}</ul> : null}
       {!isOnline && (sent || keep) ? <p className="mt-3 text-sm text-app-text-secondary">You’re offline.</p> : null}
-      {problem && !sheet ? <p role="alert" className="mt-3 text-[15px] font-semibold text-app-text">{problem}</p> : null}
+      {said}
       {sent || keep || (letter && onWrite) ? (
         <div className="mt-4 flex flex-wrap gap-2.5">
           {sent ? <button type="button" disabled={busy !== null || !isOnline} onClick={() => open('sent')} data-testid="return-sent" className={sent.style === 'filled' ? 'min-h-[44px] flex-1 basis-40 rounded-xl bg-violet-600 px-4 text-[15px] font-bold text-white hover:bg-violet-700 disabled:opacity-60' : `${SOFT_BUTTON} flex-1 basis-40`}>{sent.label}</button> : null}

@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.ReturnSettingsDto
-import app.pantopus.android.ui.screens.businesses.money.MoneySegmented
 import app.pantopus.android.ui.screens.orders.CommerceButton
 import app.pantopus.android.ui.screens.orders.CommerceButtonStyle
 import app.pantopus.android.ui.screens.orders.CommerceCard
@@ -135,15 +134,16 @@ private fun Postage(
     viewModel: ReturnSettingsViewModel,
 ) = CommerceCard {
     SettingTitle("Who pays the postage?")
-    MoneySegmented(
-        options = listOf("The customer", "We do"),
-        selectedIndex = if (ui.form.postage == "shop") 1 else 0,
-        onSelect = { index ->
-            if (ui.canEditMoney && !ui.saving) viewModel.change { it.copy(postage = if (index == 1) "shop" else "customer") }
-        },
-        testTagPrefix = "returnSettings.postage",
-    )
-    if (ui.form.postage == "shop") SettingSmall("You send a label by message")
+    listOf(Triple("customer", "The customer", null), Triple("shop", "We do", "You send a label by message")).forEach { (key, label, line) ->
+        ReturnPickRow(
+            label,
+            ui.form.postage == key,
+            "returnSettings.postage.$key",
+            { viewModel.change { it.copy(postage = key) } },
+            detail = line,
+            enabled = ui.canEditMoney && !ui.saving,
+        )
+    }
     Wrong(ui, ReturnSettingsField.POSTAGE)
 }
 

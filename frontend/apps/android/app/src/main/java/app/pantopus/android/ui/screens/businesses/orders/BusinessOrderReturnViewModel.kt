@@ -190,7 +190,7 @@ class BusinessOrderReturnViewModel
         /** It can wait for the shop's balance: then nothing went out yet, and the server says why. */
         private fun refundWords(returned: ShopReturnDto?): String =
             if (returned?.state == "refunded") {
-                "Refund sent. Their bank can take a few days."
+                "Refund sent."
             } else {
                 returned?.line ?: "Saved. The refund goes out as soon as it can."
             }
@@ -216,7 +216,8 @@ class BusinessOrderReturnViewModel
                 val now = answer.order ?: if (unheard) readAgain(order.id) else null
                 val returned = now?.orderReturn
                 val worked = error == null || (unheard && returned != null && went(returned))
-                if (now != null && (returned != null || error == null)) _changed.emit(now)
+                // A refusal brings the ticket as it is, also once the customer kept it and there is no return left.
+                if (now != null && (returned != null || answer.order != null)) _changed.emit(now)
                 settle(order.id, error.returnProblem(worked, answer.order != null, returned != null, FAILED, UNSURE), done(returned))
             }
         }

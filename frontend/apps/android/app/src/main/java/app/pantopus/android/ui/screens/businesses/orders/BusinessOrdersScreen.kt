@@ -421,7 +421,7 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
                 "Nothing is on its way" to "Orders you deliver or ship show here from when they leave until they arrive."
             OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
             OrdersQueueTab.Refunds -> "Nobody is waiting for a refund" to "When a customer asks for their money back, it shows here."
-            OrdersQueueTab.Returns -> "No returns to look at" to "When a customer wants to send something back, it shows here."
+            OrdersQueueTab.Returns -> "No returns are waiting" to "When a customer wants to send something back, it shows here."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."
         }
     Column(

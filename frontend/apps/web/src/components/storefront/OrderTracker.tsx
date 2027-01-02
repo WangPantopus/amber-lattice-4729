@@ -90,7 +90,9 @@ export default function OrderTracker({ id }: { id: string }) {
       // check can be ended early.
       const answer = query.state.data;
       const settling = answer && !answer.needs_proof && ['releasing', 'paid'].includes(answer.order.payment_state ?? '') && status !== 'completed' && status !== 'no_show';
-      if (CLOSED.has(status)) return settling ? 20_000 : guest?.proof ? 60_000 : false;
+      // Something on its way back: the shop answers, or says it has it.
+      const returning = answer && !answer.needs_proof && ['asked', 'accepted', 'sent', 'refunding'].includes(answer.order.returns?.state ?? '');
+      if (CLOSED.has(status)) return settling || returning ? 20_000 : guest?.proof ? 60_000 : false;
       // A guest's read is a POST from a network others share: asked half as often.
       return guest ? 20_000 : !connected ? 10_000 : 60_000;
     },

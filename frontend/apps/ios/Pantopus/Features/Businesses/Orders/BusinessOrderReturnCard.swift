@@ -51,7 +51,7 @@ struct BusinessOrderReturnCard: View {
             }
             if let sent = sentBack.sent { ReturnParcel(sent: sent, identifier: "businessOrders.return.sent") }
             if sentBack.hasPhoto {
-                BusinessStepLink(title: "Photo of what came back", identifier: "businessOrders.return.photo") { showsPhoto = true }
+                BusinessStepLink(title: "Your photo", identifier: "businessOrders.return.photo") { showsPhoto = true }
                     .sheet(isPresented: $showsPhoto) {
                         ReturnPhotoSheet(label: "Your photo of what came back", load: actions.photo)
                             .sheetLeavesScreenColumn()

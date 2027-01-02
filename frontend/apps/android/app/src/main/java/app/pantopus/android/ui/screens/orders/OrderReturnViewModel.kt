@@ -137,7 +137,10 @@ class OrderReturnViewModel
             ) { orders.returnSent(orderId, ReturnSentRequest(carrier, number)) }
         }
 
-        fun keep(orderId: String) = run(orderId, went = { it.state !in setOf(ReturnState.ASKED, ReturnState.ACCEPTED, ReturnState.SENT) }) { orders.keepReturn(orderId) }
+        fun keep(orderId: String) =
+            run(orderId, went = {
+                it.state !in setOf(ReturnState.ASKED, ReturnState.ACCEPTED, ReturnState.SENT)
+            }) { orders.keepReturn(orderId) }
 
         suspend fun photo(orderId: String): NetworkResult<ReturnPhotoDto> = orders.returnPhoto(orderId)
 

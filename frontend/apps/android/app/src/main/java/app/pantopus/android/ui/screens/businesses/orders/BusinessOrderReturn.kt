@@ -66,7 +66,7 @@ internal fun OrderReturnTicket(
         returned.refundWords?.takeIf { it.isNotBlank() }?.let { ReturnWords("You wrote: “$it”") }
         returned.sent?.let { ReturnSentLines(it, "businessOrders.return.sent") }
         if (returned.hasPhoto == true) {
-            ReturnPhotoButton("Photo of what came back", "businessOrders.return.photo", actions.photo)
+            ReturnPhotoButton("Your photo", "businessOrders.return.photo", actions.photo)
         }
         ReturnButtons(returned, working, actions)
     }
@@ -157,7 +157,7 @@ private fun SayNoToReturn(
         )
         ReturnSmall("$name reads this.")
         CommerceButton(
-            title = "Say no",
+            title = "Tell $name",
             onClick = { viewModel.sayNo(order) },
             style = CommerceButtonStyle.Danger,
             enabled = online && ui.note.isNotBlank(),
@@ -258,14 +258,14 @@ private fun RefundChoice(
     if (ui.part) {
         val tooMuch = ui.amount.isNotBlank() && ui.partCents(returned) == null
         PantopusTextField(
-            label = returned.maxRefundText?.let { "Amount, up to $it" } ?: "Amount",
+            label = returned.maxRefundText?.let { "How much? Up to $it" } ?: "How much?",
             value = ui.amount,
             onValueChange = viewModel::amount,
             enabled = !busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             fieldTestTag = "businessOrders.return.amount",
         )
-        if (tooMuch) ReturnSmall("Enter an amount you can refund.")
+        if (tooMuch) ReturnProblem(returned.maxRefundText?.let { "It can be up to $it." } ?: "Enter an amount you can refund.")
         PantopusTextField(
             label = "Why isn’t it all of it?",
             value = ui.note,

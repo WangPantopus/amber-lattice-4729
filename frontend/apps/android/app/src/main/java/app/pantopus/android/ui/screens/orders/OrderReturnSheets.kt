@@ -66,7 +66,7 @@ internal fun SendBackSheet(
             }
             if (ui.reason != null) {
                 PantopusTextField(
-                    label = if (ui.reason == OTHER) "Anything else?" else "Anything else? (optional)",
+                    label = if (ui.reason == OTHER) "What is it?" else "Anything else? (optional)",
                     value = ui.words,
                     onValueChange = viewModel::words,
                     enabled = !ui.busy,
@@ -142,8 +142,9 @@ private fun WhatComesBack(
     CommerceCard(modifier = Modifier.testTag("orderReturn.back")) {
         val backs = picked.mapNotNull { (item, count) -> item.backFor(count)?.let { item to it } }
         if (backs.isNotEmpty()) {
-            backs.forEach { (item, back) ->
-                back.goodsCents?.let { CommerceAmountRow(item.name.orEmpty(), MoneyText.money(it)) }
+            picked.forEach { (item, count) ->
+                val name = if (count > 1) "$count × ${item.name.orEmpty()}" else item.name.orEmpty()
+                item.backFor(count)?.goodsCents?.let { CommerceAmountRow(name, MoneyText.money(it)) }
             }
             val tax = backs.sumOf { it.second.taxCents ?: 0 }
             if (tax > 0) CommerceAmountRow("Its tax", MoneyText.money(tax))

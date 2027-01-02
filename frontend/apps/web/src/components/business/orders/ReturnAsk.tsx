@@ -50,7 +50,7 @@ function CameBackSheet({ businessId, order, back, name, onAnswered, onStale, onC
       if (part && photo && photo !== kept) { await storefrontOrders.sendReturnPhoto(businessId, order.id, photo, back.id); setKept(photo); }
       const { order: now } = await storefrontOrders.returnCameBack(businessId, order.id, { id: back.id, client_request_id: request, condition: condition!, restock: back.can_restock && restock === true, amount_cents: part ? cents : null, note: part ? note.trim() : null });
       const paid = now.order_return?.state === 'refunded';
-      toast[paid ? 'success' : 'info'](paid ? `Refunded ${formatCents(cents)}. Their bank can take a few days.` : now.order_return?.line ?? 'Saved. The refund goes out as soon as it can.');
+      toast[paid ? 'success' : 'info'](paid ? `Refunded ${formatCents(cents)}.` : now.order_return?.line ?? 'Saved. The refund goes out as soon as it can.');
       onClose();
       onAnswered(now);
     } catch (error) {
@@ -129,7 +129,7 @@ function NoSheet({ businessId, order, back, name, label, onAnswered, onStale, on
     setProblem('');
     try {
       const { order: now } = await storefrontOrders.answerReturn(businessId, order.id, { id: back.id, yes: false, note: note.trim() });
-      toast.success(`${name} was told no.`);
+      toast.success(`${name} is told why.`);
       onClose();
       onAnswered(now);
     } catch (error) {
@@ -170,7 +170,7 @@ export default function ReturnAsk({ businessId, order, onAnswered, onStale }: { 
     setBusy(true);
     try {
       const { order: now } = await storefrontOrders.answerReturn(businessId, order.id, { id: back.id, yes: true });
-      toast.success(`${name} can see where to send it.`);
+      toast.success(`${name} is told. Refund once you have it back.`);
       onAnswered(now);
     } catch (error) {
       const why = orderProblem(error);

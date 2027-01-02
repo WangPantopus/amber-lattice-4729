@@ -65,16 +65,25 @@ extension BusinessOrdersViewModel {
                 StorefrontEndpoints.answerReturn(businessId: businessId, orderId: order.id, body: body), api: api
             )
             put(answer.order)
+            sayAnswered(order, yes: yes)
             return nil
         } catch {
             let failure = error as? StorefrontFailure
             let now = await read(order.id)
             if let now { put(now) }
             let state = now?.orderReturn?.state
-            if failure?.isPlainNo != true, state == (yes ? "accepted" : "declined") { return nil }
+            if failure?.isPlainNo != true, state == (yes ? "accepted" : "declined") {
+                sayAnswered(order, yes: yes)
+                return nil
+            }
             if let message = failure?.refusal?.message { return message }
             return now == nil ? OrderHelpWords.unsure : OrderHelpWords.didNotSend
         }
+    }
+
+    private func sayAnswered(_ order: BusinessOrderDTO, yes: Bool) {
+        let name = order.customer.firstName
+        toast = ToastMessage(text: yes ? "\(name) is told. Refund once you have it back." : "\(name) is told why.", kind: .success)
     }
 
     /// The photo goes first, so that the customer has it with the reason.
@@ -117,7 +126,7 @@ extension BusinessOrdersViewModel {
         }
         // It can wait for the shop's balance: then nothing went out yet, and the server says why.
         toast = stands?.state == "refunded"
-            ? ToastMessage(text: "Refund sent. Their bank can take a few days.", kind: .success)
+            ? ToastMessage(text: "Refund sent.", kind: .success)
             : ToastMessage(text: stands?.line ?? "Saved. The refund goes out as soon as it can.", kind: .neutral)
         return nil
     }

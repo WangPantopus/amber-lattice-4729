@@ -163,7 +163,7 @@ private struct OrderReturnAskSheet: View {
             }
             if let reason = model.reason {
                 PantopusTextField(
-                    reason == "other" ? "In your own words" : "Anything else? (optional)",
+                    reason == "other" ? "What is it?" : "Anything else? (optional)",
                     text: $model.words,
                     identifier: "orderReturn.words"
                 )
@@ -194,9 +194,11 @@ private struct OrderReturnAskSheet: View {
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 ForEach(lines, id: \.item.id) { line in
-                    row(line.item.name, line.back.goodsCents)
+                    let count = min(model.chosen[line.item.id] ?? 1, line.item.most)
+                    row(count > 1 ? "\(count) \u{00D7} \(line.item.name)" : line.item.name, line.back.goodsCents)
                 }
-                row("Its tax", lines.reduce(0) { $0 + $1.back.taxCents })
+                let tax = lines.reduce(0) { $0 + $1.back.taxCents }
+                if tax > 0 { row("Its tax", tax) }
                 row("You get back", lines.reduce(0) { $0 + $1.back.cents }, isTotal: true)
                     .accessibilityIdentifier("orderReturn.back")
                 if let words = choose.notRefunded {
@@ -262,7 +264,6 @@ private struct OrderReturnSentSheet: View {
                 PantopusTextField(
                     "Number (optional)",
                     text: $model.number,
-                    placeholder: "Add it once it\u{2019}s on its way",
                     identifier: "orderReturn.number"
                 )
                 .autocorrectionDisabled()

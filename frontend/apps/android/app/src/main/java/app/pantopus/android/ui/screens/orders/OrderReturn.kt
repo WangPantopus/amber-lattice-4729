@@ -153,24 +153,27 @@ private fun CardActions(
     returns: BuyerReturnDto,
     viewModel: OrderReturnViewModel,
     onWrite: () -> Unit,
-) = FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-    returns.actions.orEmpty().forEach { action ->
-        val tap: (() -> Unit)? =
-            when (action.kind) {
-                ReturnActionDto.SENT -> ({ viewModel.openTracking(returns) })
-                ReturnActionDto.KEEP -> viewModel::askKeep
-                ReturnActionDto.WRITE -> onWrite
-                else -> null
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        returns.actions.orEmpty().forEach { action ->
+            val tap: (() -> Unit)? =
+                when (action.kind) {
+                    ReturnActionDto.SENT -> ({ viewModel.openTracking(returns) })
+                    ReturnActionDto.KEEP -> viewModel::askKeep
+                    ReturnActionDto.WRITE -> onWrite
+                    else -> null
+                }
+            tap?.let {
+                CommerceButton(
+                    title = action.label.orEmpty(),
+                    onClick = it,
+                    style = if (action.style == "filled") CommerceButtonStyle.Filled else CommerceButtonStyle.Outline,
+                    modifier = Modifier.testTag("orderReturn.${action.kind}"),
+                )
             }
-        tap?.let {
-            CommerceButton(
-                title = action.label.orEmpty(),
-                onClick = it,
-                style = if (action.kind == ReturnActionDto.SENT) CommerceButtonStyle.Filled else CommerceButtonStyle.Outline,
-                modifier = Modifier.testTag("orderReturn.${action.kind}"),
-            )
         }
     }
+    returns.action(ReturnActionDto.WRITE)?.line?.let { ReturnSmall(it) }
 }
 
 @Composable

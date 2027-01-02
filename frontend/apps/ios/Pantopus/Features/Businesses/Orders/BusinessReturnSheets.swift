@@ -63,7 +63,7 @@ private struct BusinessReturnDeclineSheet: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DestructiveButton(
-                    title: "Say no",
+                    title: "Tell \(order.customer.firstName)",
                     isLoading: isSending,
                     isEnabled: !said.isEmpty && NetworkMonitor.shared.isOnline
                 ) {
@@ -136,7 +136,7 @@ private struct BusinessReturnCameBackSheet: View {
 
     private var canSend: Bool {
         guard let sentBack, condition != nil, restock != nil || !sentBack.canRestock else { return false }
-        return !isPart || (cents != nil && !isTooMuch && !said.isEmpty)
+        return !isPart || ((cents ?? 0) > 0 && !isTooMuch && !said.isEmpty)
     }
 
     private var sum: String? {
@@ -242,18 +242,18 @@ private struct BusinessReturnCameBackSheet: View {
             }
         }
         if isPart {
-            let upTo = sentBack.maxRefundText.map { "Up to \($0)." }
+            let most = sentBack.maxRefundText
             PantopusTextField(
-                "Amount",
+                "How much?",
                 text: $amount,
                 placeholder: "5.00",
-                state: isTooMuch ? .error(upTo ?? "That is more than can be refunded.") : .default,
+                state: isTooMuch ? .error(most.map { "It can be up to \($0)." } ?? "That is more than can be refunded.") : .default,
                 keyboardType: .decimalPad,
                 identifier: "businessOrders.return.amount",
                 leadingText: "$"
             )
-            if !isTooMuch, let upTo {
-                Text(verbatim: upTo)
+            if !isTooMuch, let most {
+                Text(verbatim: "Up to \(most).")
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }

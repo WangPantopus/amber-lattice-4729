@@ -125,11 +125,11 @@ struct ReturnSettingsPage: View {
                 .padding(Spacing.s4)
             }
             .scrollDisabled(true)
-            .accessibilityLabel("Loading your returns settings")
+            .accessibilityLabel("Loading your return settings")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
-                headline: "Couldn\u{2019}t load your returns settings",
+                headline: "Couldn\u{2019}t load your return settings",
                 subcopy: message,
                 cta: EmptyState.CTA(title: "Try again") { await model.open() }
             )
@@ -191,6 +191,7 @@ struct ReturnSettingsPage: View {
         ShopSettingsFootWords(
             counts: model.canEditMoney
                 ? "Orders you already have keep their old rules."
+                : model.canEdit ? "You can choose which items can go back. Ask the owner or an admin to change the rest."
                 : "Your role can see these. Ask the owner or an admin to change them.",
             problem: model.problem?.text,
             page: "returnSettings"
@@ -277,7 +278,11 @@ struct ReturnSettingsPage: View {
                     id: "place.\(place.id)"
                 ) { model.change(.location) { $0.locationId = place.id } }
             }
-            if places.isEmpty {
+            if !places.isEmpty {
+                Text("A customer sees it once you say yes.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            } else {
                 Text("Add a place with an address first.")
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -294,7 +299,8 @@ struct ReturnSettingsPage: View {
                         Text("Can\u{2019}t be returned")
                             .scaledFont(17, weight: .bold)
                             .foregroundStyle(Theme.Color.appText)
-                        Text(verbatim: cant.isEmpty ? "Everything can be returned" : cant.joined(separator: ", "))
+                        Text(verbatim: cant.isEmpty ? "Everything can be returned" : cant.prefix(5)
+                            .joined(separator: ", ") + (cant.count > 5 ? " and \(cant.count - 5) more" : ""))
                             .scaledFont(14)
                             .foregroundStyle(Theme.Color.appText)
                             .accessibilityIdentifier("returnSettings.cant")
@@ -339,6 +345,10 @@ private struct ReturnItemsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Text("Switch on what people may send back. Food can\u{2019}t be returned unless you allow it.")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 2) {
                             Toggle(isOn: Binding(

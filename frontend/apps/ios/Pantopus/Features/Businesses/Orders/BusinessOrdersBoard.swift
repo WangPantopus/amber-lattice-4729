@@ -311,7 +311,11 @@ extension BusinessOrdersTab {
         case .refundAsks:
             EmptyBlock(icon: .receiptText, title: "No refunds asked for", message: "When a customer asks for one, their order waits here.")
         case .returnAsks:
-            EmptyBlock(icon: .package, title: "No returns", message: "When a customer sends something back, their order waits here.")
+            EmptyBlock(
+                icon: .package,
+                title: "No returns are waiting",
+                message: "When a customer wants to send something back, it shows here."
+            )
         }
     }
 }

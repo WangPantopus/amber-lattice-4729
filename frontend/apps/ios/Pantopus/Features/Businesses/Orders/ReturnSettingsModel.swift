@@ -116,7 +116,7 @@ final class ReturnSettingsModel {
         if let saved { draft = ReturnSettingsDraft(saved) }
     }
 
-    private static let unread = "We couldn\u{2019}t load your returns settings."
+    private static let unread = "We couldn\u{2019}t load your return settings."
 
     private func read() async throws -> ReturnSettingsResponse {
         try await StorefrontAPI.send(StorefrontEndpoints.settings(businessId: businessId), api: api)
@@ -176,7 +176,7 @@ final class ReturnSettingsModel {
     func save() async {
         guard canEditMoney, !isSaving else { return }
         guard let days = draft.days else {
-            problem = Problem(field: .days, text: "Choose no returns, 14 days or 30 days.")
+            problem = Problem(field: .days, text: "Choose one.")
             return
         }
         var values = ReturnSettingsPatch.Values(days: days)
