@@ -306,7 +306,7 @@ class CrewDayHomeViewModel
             call: suspend () -> NetworkResult<CrewDayHomeDto>,
         ) {
             var said = step.notice
-            stepSaying(step.key, { said(it) }) { unheard.send(step, call) { said = { FIRST_ARRIVED } } }
+            stepSaying(step.key, { said(it) }) { unheard.send(step, call) { said = { FIRST_ARRIVED } }.also(::answered) }
         }
 
         fun answerProblem(
@@ -320,7 +320,7 @@ class CrewDayHomeViewModel
                 "Sent. " + if (checking) "Pantopus checks that somebody is on duty then." else "The household and Pantopus support have it."
             }
             stepOnce(CrewDayOnce(key, whole, said) { it.problem?.has(whole, before) == true }) {
-                repository.answerProblem(id, whole).also(::answered)
+                repository.answerProblem(id, whole)
             }
         }
 
@@ -329,7 +329,7 @@ class CrewDayHomeViewModel
             // It arrived once it can't be reported any more, while the household's report is still open.
             val arrived: (CrewDayHomeDto) -> Boolean = { home -> home.problem?.let { it.status == "open" && !it.can.finishDone } == true }
             stepOnce(CrewDayOnce("problem_done", body, { "Sent. The household can look at it now." }, arrived)) {
-                repository.finishProblem(id, body).also(::answered)
+                repository.finishProblem(id, body)
             }
         }
 
