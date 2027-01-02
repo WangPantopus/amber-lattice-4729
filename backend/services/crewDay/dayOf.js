@@ -233,6 +233,7 @@ async function moveBack(day, rows, { userId, minutes, date, mark }) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
   const moved = [];
+  let missed = 0;
   const moveOne = async (b) => {
     const fields = { ...(mark ? { proposal: { ...b.proposal, late_press: { id: mark, kind: 'told' } } } : {}), window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
     if (b.eta_start) {
@@ -245,22 +246,25 @@ async function moveBack(day, rows, { userId, minutes, date, mark }) {
     return bookings.transition(b, ON_ROUTE, fields, mark ? asRead(b) : undefined);
   };
   for (const row of rows) {
-    let [b, updated] = [row, null];
+    let [b, updated, over] = [row, null, false];
     for (let left = 4; left > 0 && !updated; left -= 1) {
       /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
       try {
         if (left < 4) b = await bookings.loadBooking(row.id);
-        if (left < 4 && (!ON_ROUTE.includes(b.status) || b.started_at || b.service_date !== date)) break;
+        if (left < 4 && (!ON_ROUTE.includes(b.status) || b.started_at || b.service_date !== date)) { over = true; break; }
         updated = did(b) ? b : await moveOne(b);
       } catch (err) {
+        over = err.code !== 'CHANGED' && err.status < 500;
         if (!mark || err.code !== 'CHANGED') break;
       }
       /* eslint-enable no-await-in-loop */
     }
+    if (!updated && !over) missed += 1;
     if (!updated) continue;
     moved.push(updated.id);
     await tell(updated); // eslint-disable-line no-await-in-loop -- one home after the other
   }
+  if (mark && missed) throw require('./late').NOT_ALL();
   return { date, moved: moved.length };
 }
 

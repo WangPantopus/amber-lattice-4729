@@ -304,7 +304,7 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     return giveBack().goOn(taken.id);
   }
   // A lower sum is a new yes. While a bank is silent about the last one nobody knows what has to be paid, so this waits, and the offer stays open.
-  if (again.silent(booking)) throw refuse('BANK_SILENT', `${again.SILENT} You can accept this offer once we know. It stays open until then.`);
+  if (again.silent(booking)) throw refuse('BANK_SILENT', again.OFFER_WAITS);
   // Not while its bank account is paying, and not where a charge began since this visit was read.
   await require('./debits').mustBeFree(booking);
   const guard = (q) => money.unclaimed('charge_claimed_at')(sameOffer(booking, offer)(q)).eq('price_cents', booking.price_cents).eq('charge_attempts', booking.charge_attempts || 0);

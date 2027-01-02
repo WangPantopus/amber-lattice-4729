@@ -37,7 +37,7 @@ async function fromHousehold(day, booking, who, value) {
   const text = words(value);
   if (booking.status === 'unverified') throw new CrewDayError(409, 'NOT_VERIFIED', 'Enter the code we emailed you first.');
   await checkPace(booking, 'household');
-  await store.addEvent({ day, booking, actorUserId: who.userId || null, actorRole: 'household', kind: 'message', data: { text }, visibleTo: 'both' });
+  await store.addEvent({ day, booking, actorUserId: who.userId || null, actorRole: 'household', kind: 'message', data: { text }, visibleTo: 'both', must: true });
   const updated = await touch(booking, { last_household_message_at: nowIso(), household_read_at: nowIso() });
   await notices.crewMessage(day, updated, text).catch(() => {});
   return updated;
@@ -46,7 +46,7 @@ async function fromHousehold(day, booking, who, value) {
 async function fromCrew(day, booking, userId, value, id = null) {
   const text = words(value);
   await checkPace(booking, 'crew');
-  const first = await store.addEvent({ id, day, booking, actorUserId: userId, actorRole: 'crew', kind: 'message', data: { text }, visibleTo: 'both' });
+  const first = await store.addEvent({ id, day, booking, actorUserId: userId, actorRole: 'crew', kind: 'message', data: { text }, visibleTo: 'both', must: true });
   if (!first) return booking;
   const updated = await touch(booking, { last_crew_message_at: nowIso(), crew_read_at: nowIso() });
   await notices.householdMessage(day, updated, text).catch(() => {});

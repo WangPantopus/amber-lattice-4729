@@ -191,11 +191,14 @@ async function once(day, date, minutes, userId, run, { press = null, near = true
   throw new CrewDayError(409, 'CHANGED', 'The homes are being told right now. Refresh in a moment.');
 }
 
+/** Some homes couldn't be written: nobody reads that all of them know, and the same press goes on with the rest. */
+const NOT_ALL = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t reach every home just now. Please try again. Homes that were told don\'t hear it twice.');
 /** POST /:id/running-late { minutes } on a pilot day: { date, moved, told, asked, cannot, text, homes: [{ id, label, kind, text, window_text }] }. */
 async function runningLate(day, rows, { userId, minutes, date, press = null }) {
   return once(day, date, minutes, userId, async (mark) => {
     const labels = await require('./reads').labelsOf(day);
     const homes = [];
+    let missed = 0;
     for (const row of rows) {
       for (let left = 4; left > 0; left -= 1) {
         /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
@@ -213,11 +216,12 @@ async function runningLate(day, rows, { userId, minutes, date, press = null }) {
           homes.push({ id: b.id, label: labels.get(String(b.id)) || 'Home', kind: found.kind, window_text: agreedText(after), text: found.kind === 'asked' ? `Asked about ${hoursOf(found.offer)}` : KIND_TEXT[found.kind] });
           break;
         } catch (err) {
-          if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.late_home', { bookingId: b.id, error: err.message }); break; }
+          if (err.code !== 'CHANGED' || left === 1) { logger.warn('crewDay.late_home', { bookingId: b.id, error: err.message }); if (err.code === 'CHANGED' || !(err.status < 500)) missed += 1; break; }
         }
         /* eslint-enable no-await-in-loop */
       }
     }
+    if (press && missed) throw NOT_ALL();
     const n = (kind) => homes.filter((one) => one.kind === kind).length;
     const result = { date, moved: n('told'), told: n('told'), asked: n('asked'), cannot: n('cannot'), text: sentence(homes), homes };
     // An app made before this shows no list: whoever said it hears it as well.
@@ -313,4 +317,4 @@ function view(b, day, side, { crewName = 'The crew' } = {}) {
   return { ...base, title: home ? `Your crew asked to come ${laterOr(asked)}` : `You asked to come ${laterOr(asked)}`, answer_text: answers[state] };
 }
 
-module.exports = { once, earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };
+module.exports = { NOT_ALL, once, earlyOnTheWay, laterOr, lateOr, CHOICES, askOf, live, kindOf, runningLate, preview, outsideOnTheWay, answerHome, endUnanswered, view, inTime };

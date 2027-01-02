@@ -417,6 +417,8 @@ async function run(way, { bookingId, who, body }, act) {
   if (!await noted(booking.id, note)) {
     const ended = await turn(booking.id, line, 'refused', { ended_at: nowIso() }) || await read(booking.id, id);
     const now = await money().readBooking(booking.id);
+    // The same words as without a number (./cases.js, acceptLower).
+    if (way === 'problem-answer' && again.silent(now)) throw refuse('BANK_SILENT', again.OFFER_WAITS, ended, now);
     throw refuse('TRY_ASKED', notNow(now), ended, now);
   }
   const open = await turn(booking.id, line, 'asked', way === 'card' ? { checking_setup: Boolean(said.setup_intent_id && said.yes) } : {});

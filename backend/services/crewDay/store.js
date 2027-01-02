@@ -87,7 +87,7 @@ function idOfPress(...parts) {
 }
 
 /** False only where `id` is given and stands already: the same press wrote it before. */
-async function addEvent({ id = null, day, booking = null, actorUserId = null, actorRole, kind, data = {}, visibleTo }) {
+async function addEvent({ id = null, day, booking = null, actorUserId = null, actorRole, kind, data = {}, visibleTo, must = false }) {
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({
     ...(id ? { id } : {}),
     crew_day_id: day.id,
@@ -100,7 +100,9 @@ async function addEvent({ id = null, day, booking = null, actorUserId = null, ac
   });
   if (id && error?.code === '23505') return false;
   // The timeline is a record of what happened; a failed write is logged, never a reason to undo the action.
+  // `must`: the line is the thing itself, as a message is. Then nobody reads that it was sent.
   if (error) logger.error('crewDay.event.write_failed', { crewDayId: day.id, kind, error: error.message });
+  if (error && must) throw Object.assign(unavailable('event_needed', error), { message: 'This couldn\'t be sent just now. Please try again.' });
   return true;
 }
 
