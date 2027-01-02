@@ -15,6 +15,7 @@ import SwiftUI
 // swiftlint:disable:next type_body_length
 struct EventTypeEditorView: View {
     @State private var viewModel: EventTypeEditorViewModel
+    @State private var showsNeeds = false
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: EventTypeEditorViewModel) {
@@ -39,6 +40,17 @@ struct EventTypeEditorView: View {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(viewModel.saveError ?? "")
+            }
+            .sheet(isPresented: $showsNeeds) {
+                if let businessId = viewModel.owner.businessIdValue, let id = viewModel.eventTypeId, let needs = viewModel.needs {
+                    ServiceNeedsSheet(
+                        businessId: businessId,
+                        eventTypeId: id,
+                        needs: needs,
+                        onSaved: { viewModel.needs = $0 },
+                        onClose: { showsNeeds = false }
+                    )
+                }
             }
     }
 
@@ -514,6 +526,11 @@ struct EventTypeEditorView: View {
                 isEnabled: viewModel.isEditing
             ) { viewModel.openIntakeQuestions() }
             Divider().background(Theme.Color.appBorderSubtle)
+            if let needs = viewModel.needs {
+                EventTypeNavRow(icon: .doorOpen, title: "What it needs", subtitle: needs.summary) { showsNeeds = true }
+                    .accessibilityIdentifier("scheduling.eventType.needs")
+                Divider().background(Theme.Color.appBorderSubtle)
+            }
             EventTypeNavRow(
                 icon: .gauge,
                 title: "Booking limits",

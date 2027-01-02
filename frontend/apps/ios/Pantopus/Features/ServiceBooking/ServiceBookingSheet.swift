@@ -30,8 +30,12 @@ final class ServiceBookingModel {
     var place: String?
     /// What a customer who cancels gets back.
     var cancel: String?
+    /// What was changed in what it needs; nil while nothing was.
+    private var changedNeeds: [ServiceNeedDTO]?
     private(set) var isSaving = false
     private(set) var error: String?
+    /// The visits `error` is about: each opens that booking.
+    private var visits: [VisitInTheWayDTO] = []
     /// The server's sentence after a save, shown once.
     var note: String?
 
@@ -67,6 +71,28 @@ final class ServiceBookingModel {
         requiresApproval = booking.requiresApproval
         place = booking.place
         cancel = booking.cancel
+        changedNeeds = nil
+    }
+
+    /// What it needs of the business's rooms and equipment; nil from a server that doesn't know them.
+    var needs: NeedsChoice? {
+        get { saved?.needs.map { NeedsChoice(needs: $0, changed: changedNeeds) } }
+        set {
+            changedNeeds = newValue?.changed
+            error = nil
+        }
+    }
+
+    var refusal: ResourceRefusal? {
+        error.map { ResourceRefusal(message: $0, visits: visits) }
+    }
+
+    /// Back from a page the sheet opened: the rooms and equipment may be others now. What was changed here stays.
+    func comeBack() async {
+        guard saved?.needs != nil, !isSaving, let answer: ServiceBookingResponse = try? await api.request(
+            ServiceBookingEndpoints.booking(businessId: businessId, itemId: itemId)
+        ), let now = answer.booking.needs, !isSaving else { return }
+        saved?.needs = now
     }
 
     var canChange: Bool {
@@ -78,6 +104,7 @@ final class ServiceBookingModel {
         guard let saved else { return true }
         return isOn == saved.on && pay == saved.pay && depositText == saved.depositCents.map(QuoteDraft.typed) ?? ""
             && requiresApproval == saved.requiresApproval && place == saved.place && cancel == saved.cancel
+            && (changedNeeds == nil || needs?.isNew != true)
     }
 
     /// Why customers can't book it: it can't be switched on yet, or it is on and the booking page is paused or off.
@@ -104,6 +131,7 @@ final class ServiceBookingModel {
         guard !isSaving, reopenLabel != nil else { return }
         isSaving = true
         error = nil
+        visits = []
         defer { isSaving = false }
         do {
             if saved?.blocked?.code == "PAGE_PAUSED" {
@@ -148,6 +176,7 @@ final class ServiceBookingModel {
     func save() async -> Bool {
         guard !isSaving, canChange else { return false }
         error = nil
+        visits = []
         var deposit: Int?
         if isOn, asksDeposit {
             guard let cents = BusinessMoneyFormat.cents(fromDollars: depositText) else {
@@ -169,7 +198,9 @@ final class ServiceBookingModel {
                     depositCents: deposit,
                     requiresApproval: isOn ? requiresApproval : nil,
                     place: isOn ? place : nil,
-                    cancel: isOn && !cancelChoices.isEmpty ? cancel : nil
+                    cancel: isOn && !cancelChoices.isEmpty ? cancel : nil,
+                    // Left out, it stays as it is.
+                    needs: isOn && needs?.isNew == true ? needs?.value : nil
                 )
             ))
             take(answer.booking)
@@ -177,6 +208,7 @@ final class ServiceBookingModel {
             return true
         } catch {
             self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't save this. Try again.")
+            visits = ResourceRefusal.visits(in: error)
             return false
         }
     }
@@ -187,6 +219,8 @@ struct ServiceBookingSheet: View {
     let onClose: @MainActor () -> Void
 
     @State private var model: ServiceBookingModel
+    /// What was opened from the sheet, over it: a booking, or the business's rooms and equipment.
+    @State private var path: [SchedulingRoute] = []
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the settings in two columns on a wide sheet.
     @State private var width: CGFloat = 0
@@ -198,7 +232,7 @@ struct ServiceBookingSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        BusinessSheetStack(path: $path, businessId: model.businessId, onReturn: model.comeBack) {
             content
                 .background(Theme.Color.appBg)
                 .navigationTitle("Online booking")
@@ -216,7 +250,7 @@ struct ServiceBookingSheet: View {
         .presentationDragIndicator(.visible)
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
-        .closesOnEscape("Cancel", enabled: !model.isSaving && model.isUntouched, perform: onClose)
+        .closesOnEscape("Cancel", enabled: path.isEmpty && !model.isSaving && model.isUntouched, perform: onClose)
         .task { await model.load() }
         .alert(
             "Saved",
@@ -281,6 +315,7 @@ struct ServiceBookingSheet: View {
                             list("If they cancel", model.cancelChoices, picked: $model.cancel, group: "cancel")
                         }
                         approval
+                        if let needs = model.needs { needsPanel(needs) }
                     }
                     // In one column the stack's gap; beside the other column it is left out.
                     .padding(.top, Spacing.s4)
@@ -297,12 +332,13 @@ struct ServiceBookingSheet: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if model.canChange {
-                QuoteSendBar(
+                RefusableSendBar(
                     title: "Save",
-                    error: model.error,
+                    refusal: model.refusal,
                     isSending: model.isSaving,
                     isEnabled: true,
-                    identifier: "serviceBookingSheet"
+                    identifier: "serviceBookingSheet",
+                    onVisit: { path.append(.bookingDetail(owner: .business(id: model.businessId), bookingId: $0)) }
                 ) {
                     Keyboard.close()
                     if await model.save(), model.note == nil { onClose() }
@@ -433,6 +469,19 @@ struct ServiceBookingSheet: View {
         .disabled(!choice.available)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
         .accessibilityIdentifier("serviceBookingSheet.\(group).\(choice.key)")
+    }
+
+    private func needsPanel(_ needs: NeedsChoice) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("What it needs")
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            ServiceNeedsPicker(choice: Binding(get: { needs }, set: { model.needs = $0 }), isEnabled: model.canChange) {
+                path.append(.businessResources(owner: .business(id: model.businessId)))
+            }
+        }
+        .quotePanel()
     }
 
     private var approval: some View {

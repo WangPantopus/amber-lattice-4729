@@ -91,6 +91,8 @@ final class EventTypeEditorViewModel {
     /// design `LinksCard` "N questions" value on the link row. `nil` until the
     /// detail response lands (create mode never sets it).
     private(set) var questionCount: Int?
+    /// What a business's service needs of its rooms and equipment; saved on its own, never with this form.
+    var needs: ServiceNeedsDTO?
 
     // MARK: Dependencies
 
@@ -166,6 +168,7 @@ final class EventTypeEditorViewModel {
             apply(response.eventType)
             lastRead = response.eventType
             questionCount = response.questions?.count
+            needs = response.needs
             baselineSignature = signature()
             phase = .ready
             await loadPaymentsStatus()
@@ -190,6 +193,7 @@ final class EventTypeEditorViewModel {
         if now.maxHorizonDays != before.maxHorizonDays { maxHorizonDays = Self.horizonDays(now) }
         if now.dailyCap != before.dailyCap { dailyCap = now.dailyCap ?? 0 }
         questionCount = answer.questions?.count
+        needs = answer.needs ?? needs
         lastRead = now
         if !changedHere { baselineSignature = signature() }
     }

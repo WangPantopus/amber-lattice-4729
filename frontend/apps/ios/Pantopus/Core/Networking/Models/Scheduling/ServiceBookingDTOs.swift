@@ -112,9 +112,11 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
     /// What a customer who cancels gets back; none from a server that doesn't say.
     public let cancel: String?
     public let cancelChoices: [PayChoice]
+    /// What it needs of the business's rooms and equipment; nil from a server that doesn't know them.
+    public var needs: ServiceNeedsDTO?
 
     private enum CodingKeys: String, CodingKey {
-        case on, blocked, pay, cancel
+        case on, blocked, pay, cancel, needs
         case cancelChoices = "cancel_choices"
         case place = "where"
         case placeChoices = "where_choices"
@@ -139,6 +141,7 @@ public struct ServiceBookingDTO: Decodable, Sendable, Hashable {
         placeChoices = c.lossyList(PayChoice.self, forKey: .placeChoices)
         cancel = c.lenient(String.self, forKey: .cancel)
         cancelChoices = c.lossyList(PayChoice.self, forKey: .cancelChoices)
+        needs = c.lenient(ServiceNeedsDTO.self, forKey: .needs)
     }
 }
 
@@ -150,9 +153,11 @@ public struct ServiceBookingRequest: Encodable, Sendable, Hashable {
     public let requiresApproval: Bool?
     public var place: String?
     public var cancel: String?
+    /// The whole choice, only when it was changed.
+    public var needs: [ServiceNeedDTO]?
 
     private enum CodingKeys: String, CodingKey {
-        case on, pay, cancel
+        case on, pay, cancel, needs
         case place = "where"
         case depositCents = "deposit_cents"
         case requiresApproval = "requires_approval"
