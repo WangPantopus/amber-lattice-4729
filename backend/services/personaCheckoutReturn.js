@@ -25,6 +25,8 @@ const ON_RETURN_MS = 2000;
 const ROUNDS = 4;
 const RUNS = ['active', 'trialing', 'past_due'];
 const OVER = ['canceled', 'incomplete_expired'];
+/** Rank 1 is free: who left a paid membership and follows for free still has the old subscription's id on the row. */
+const isPaid = (m) => Boolean(m) && !['expired', 'canceled', 'removed', 'blocked'].includes(m.status) && m.tier?.rank !== 1;
 
 /** Nobody can say whether they paid already: no new page, because they may have. */
 function unclear(why, err) {
@@ -85,8 +87,12 @@ async function membershipOf(personaId, fanUserId) {
   return data || null;
 }
 
-async function shutOut(personaId, fanUserId, membership) {
-  if (['blocked', 'removed'].includes(membership?.status)) return true;
+/** Staff hear of it once for a key: the person can only be told to try again. */
+const tellStaff = (key, body) => require('./personaSubscriptionLifecycleService').tellStaff(key, {
+  type: 'membership_checkout_unclear', title: 'A payment for a membership needs a look', body,
+});
+
+async function isBlocked(personaId, fanUserId) {
   const { data, error } = await supabaseAdmin
     .from('PersonaBlock').select('id').eq('persona_id', personaId).eq('blocked_user_id', fanUserId).maybeSingle();
   if (error) throw unclear('a block could not be read', error);
@@ -106,13 +112,18 @@ async function moneyWentBack(stripe, invoice, opts) {
 
 /**
  * How a page stands at Stripe: { open, url }, { over }, or { member } once the membership it paid for is here. Throws `checkout_unclear`
- * when that can't be said.
+ * when that can't be said, and `persona_block_active` once what a blocked person paid is ended and given back.
  */
 async function look(row, { personaId, fanUserId }) {
   const stripe = getStripeClient();
   const opts = optsOf(row);
-  const read = (promise, why) => promise.catch((err) => {
+  const read = (promise, why) => promise.catch(async (err) => {
     if (err?.code === 'resource_missing') return null;
+    // The creator's account there is closed to us. Trying again won't help.
+    if (err?.statusCode === 403 || err?.code === 'account_invalid') {
+      await tellStaff(`membership-pages-unreadable:${opts.stripeAccount}`,
+        `Pantopus can't read the Stripe account ${opts.stripeAccount} any more. Somebody who opened a payment page there may have paid: see page ${numberOf(row)}.`);
+    }
     throw unclear(why, err);
   });
 
@@ -122,23 +133,40 @@ async function look(row, { personaId, fanUserId }) {
   const subscription = subscriptionId
     ? await read(stripe.subscriptions.retrieve(subscriptionId, { expand: ['latest_invoice'] }, opts), 'the subscription could not be read')
     : null;
+  const { personaWebhookHandlers } = require('../stripe/stripeWebhooks');
+  const before = subscription && await membershipOf(personaId, fanUserId);
+  const ours = Boolean(subscription) && before?.stripe_subscription_id === subscription.id;
+
+  // Blocked after they paid: the message's own way ends it and gives the payment back, once. Also when it is over already: the end may
+  // have worked and the refund not.
+  if (subscription && !ours && await isBlocked(personaId, fanUserId)) {
+    try {
+      await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount);
+    } catch (err) {
+      throw unclear('what a blocked person paid could not be given back', err);
+    }
+    const ended = await read(stripe.subscriptions.retrieve(subscription.id, {}, opts), 'the subscription could not be read again');
+    if (ended && !OVER.includes(ended.status)) throw unclear(`subscription ${subscription.id} of a blocked person still runs`);
+    await drop(row, 'blocked', { numbered: true });
+    throw Object.assign(new Error('The person is blocked'), { code: 'persona_block_active' });
+  }
+
   if (!subscription || OVER.includes(subscription.status)) {
     await drop(row, session ? `${session.status}${subscription ? `, ${subscription.status}` : ''}` : 'not at Stripe', { numbered: true });
     return { over: true };
   }
 
   // Ours already: the membership's own row says how it stands, and nothing here changes it.
-  const before = await membershipOf(personaId, fanUserId);
-  if (before?.stripe_subscription_id === subscription.id) return { over: true };
+  if (ours) return { over: true };
   if (!RUNS.includes(subscription.status)) throw unclear(`the subscription is ${subscription.status}`);
-  if (await shutOut(personaId, fanUserId, before)) throw unclear('the person is blocked');
   if (await moneyWentBack(stripe, subscription.latest_invoice, opts).catch((err) => { throw unclear('the payment could not be read', err); })) {
+    await tellStaff(`membership-paid-back-still-runs:${subscription.id}`,
+      `Somebody's payment went back, or their bank is taking it back, and the subscription still runs without a membership. End it at Stripe, or set it right: subscription ${subscription.id}, account ${opts.stripeAccount}.`);
     throw unclear(`the payment went back and subscription ${subscription.id} still runs`);
   }
 
   // As if the lost message came now: the same checks, and the same one row and one welcome when it comes at this moment too.
   logger.warn('persona.checkout.message_missing', { subscriptionId: subscription.id, personaId });
-  const { personaWebhookHandlers } = require('../stripe/stripeWebhooks');
   try {
     await personaWebhookHandlers.handlePersonaSubscriptionCreated(subscription, opts.stripeAccount);
   } catch (err) {
@@ -245,11 +273,11 @@ async function pageFor({ persona, tier, fanUserId, stripeAccountId, make }) {
 
 /**
  * Somebody opens the creator's page or their membership, perhaps on the way back from paying. True when a membership whose message
- * didn't come was recorded now. Never throws and never waits long: then the answer is the one from before, and the next look finds it.
+ * didn't come was recorded now. `membership`: the row as it is, with its tier's rank. Never throws and never waits long: then the answer is the one from before, and the next look finds it.
  */
 async function foundOnReturn({ personaId, fanUserId, membership }) {
   if (!personaId || !fanUserId) return false;
-  if (membership?.stripe_subscription_id && !['expired', 'canceled', 'removed'].includes(membership.status)) return false;
+  if (isPaid(membership)) return false;
   const work = (async () => {
     const paid = (await pagesOf(personaId, fanUserId)).filter(numberOf).slice(-2).reverse();
     for (const row of paid) {
@@ -258,7 +286,7 @@ async function foundOnReturn({ personaId, fanUserId, membership }) {
     }
     return false;
   })().catch((err) => {
-    if (err.code !== 'checkout_unclear') logger.warn('persona.checkout.return_look_failed', { personaId, error: err.message });
+    if (!['checkout_unclear', 'persona_block_active'].includes(err.code)) logger.warn('persona.checkout.return_look_failed', { personaId, error: err.message });
     return false;
   });
   let timer;

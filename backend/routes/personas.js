@@ -1190,6 +1190,13 @@ function isPaidPersonaMembership(membership) {
   return rank > 1 || Boolean(membership.stripe_subscription_id);
 }
 
+function blockActive(res) {
+  return res.status(403).json({
+    code: 'persona_block_active',
+    error: 'This profile cannot accept a new membership from your account at this time.',
+  });
+}
+
 function paidMembershipConflict(res) {
   return res.status(409).json({
     code: 'paid_membership_managed_by_subscription',
@@ -1358,12 +1365,7 @@ router.post('/:id/follow', verifyToken, personaFollowLimiter, async (req, res) =
     // Persona-level block check (audience-profile §9). The fan-facing
     // copy is intentionally vague-but-truthful: the personal-side
     // relationship that drove the block must not leak.
-    if (await isViewerBlockedFromPersona(persona.id, req.user.id)) {
-      return res.status(403).json({
-        code: 'persona_block_active',
-        error: 'This profile cannot accept a new membership from your account at this time.',
-      });
-    }
+    if (await isViewerBlockedFromPersona(persona.id, req.user.id)) return blockActive(res);
 
     const handshakeMode = req.body && Object.prototype.hasOwnProperty.call(req.body, 'acknowledged_platform_trust');
 
@@ -1573,6 +1575,7 @@ async function handlePrivacyHandshake(req, res, persona) {
       }
       subscribeUrl = session.url;
     } catch (err) {
+      if (err.code === 'persona_block_active') return blockActive(res);
       if (err.code === 'checkout_unclear') {
         // 424 and not a 5xx: the iPhone app shows its own words for those, and these matter.
         return res.status(424).json({
