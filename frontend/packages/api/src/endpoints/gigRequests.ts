@@ -1,6 +1,7 @@
 // Asking the helper of a finished task for one new visit, in private. Only the two of them ever read it.
 
 import { get, post } from '../client';
+import type { GigAnswer } from '@pantopus/types';
 import type { RequirementRow } from './deals';
 
 /** `holding`: both said yes and the bank is being asked. `unpaid`: nothing is held. Nobody is booked in either. `not_paid`: it wasn't held in time. */
@@ -60,6 +61,8 @@ export interface BookAgain {
     title: string; description: string; category: string; includes: RequirementRow[] | null; minutes: number | null; price: number;
     /** Goes along as it is. Missing: this server doesn't say what stands on the list. */
     items?: GigRequestItem[] | null;
+    /** What else goes along as it is, in the words of the task's own page. Missing: this server doesn't say it. */
+    answers?: GigAnswer[] | null;
   };
   left_out: { key: string; label: string }[];
   same_place: boolean;
@@ -86,6 +89,8 @@ export interface GigRequest {
   includes: RequirementRow[] | null;
   /** The list of the earlier task, which both of them know from there. */
   items?: GigRequestItem[] | null;
+  /** What else the work asks for, in the words of the task's own page. Missing: this server doesn't say it. */
+  answers?: GigAnswer[] | null;
   asked: GigRequestTerms;
   time_zone: string | null;
   answer_by: string | null;

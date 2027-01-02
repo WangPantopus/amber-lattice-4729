@@ -60,6 +60,8 @@ export function itemLine(item: gigRequests.GigRequestItem | null | undefined): s
   return more ? more[0].toUpperCase() + more.slice(1) : null;
 }
 
+export const itemLines = (items: gigRequests.GigRequest['items']): string[] => (Array.isArray(items) ? items : []).map(itemLine).filter((line): line is string => line !== null);
+
 export const sameTime = (a: Terms, b: Terms): boolean => Date.parse(a.start) === Date.parse(b.start) && a.minutes === b.minutes;
 
 interface Refused { data?: { error?: string; code?: string; request_id?: string; request?: gigRequests.GigRequest }; message?: string; code?: string; statusCode?: number }

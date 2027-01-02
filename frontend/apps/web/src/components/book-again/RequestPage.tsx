@@ -18,7 +18,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
 import { CardFact, CardSheet, SumFacts } from './Money';
 import { ENDS_FIRST, ENTER_PRICE, SECONDS, SET_OFF_LATER, bookWords, fits as cardFits, heldWords, isAboutCard, lasts, needsAnother, priceText, tableOf, typedPrice } from './money';
-import { CARD, FIELD, Fact, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
+import { CARD, FIELD, Fact, GoodToKnow, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
 import { LEAVE, LISTS_KEY, OFFLINE, OVER, UNHELD, dayOf, firstName, lengthOf, momentOf, priceOf, refusalOf, sameTime, whenOf } from './words';
 
@@ -184,6 +184,7 @@ function Asked({ request, name, off, sending, problem, send, onForm }: { request
             {request.sums ? <SumFacts sums={request.sums} name={name} helper /> : <Fact label="Price">{priceOf(asked.price)}</Fact>}
           </dl>
         </section>
+        <GoodToKnow answers={request.answers} />
       </div>
       <div className="min-w-0 space-y-4 lg:sticky lg:top-20">
         {fits === 'free' && <Said tone="good" icon={CalendarCheck} title="You’re free then" testId="fits-free">{when}</Said>}
@@ -376,6 +377,7 @@ function Standing({ request, name, off, sending, problem, send, paying }: { requ
         </dl>
         {request.note && !over && <p className="mt-2 whitespace-pre-line break-words text-[14px] leading-5 text-app-text-secondary">{helper ? `${name} wrote` : 'You wrote'}: “{request.note}”</p>}
       </section>
+      {!over && <GoodToKnow answers={request.answers} />}
 
       {request.sums && known && (
         <section className={CARD} aria-label="The money" data-testid="request-money">

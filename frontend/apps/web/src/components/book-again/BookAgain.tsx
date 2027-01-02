@@ -17,7 +17,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { useAskBeforeLeaving } from '@/lib/unsaved';
 import { CardFact, CardSheet, SumFacts } from './Money';
 import { CHOOSE_CARD, ENDS_FIRST, ENTER_PRICE, heldWords, isAboutCard, lasts, priceText, typedPrice } from './money';
-import { CARD, FIELD, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
+import { CARD, FIELD, GoodToKnow, Includes, Items, LABEL, Person, Problem, Said, WhenFields } from './parts';
 import { publicTaskFrom } from './publicTask';
 import { LEAVE, OFFLINE, dayOf, firstName, priceOf, refusalOf, whenOf } from './words';
 
@@ -153,6 +153,14 @@ function Form({ page, gigId, name, sessionKey, isCurrent, onRefused }: { page: g
     if (window.history.length > 1) router.back(); else router.push(TASKS);
   };
   const leave = useBackAsks(changed, () => { void close(); });
+  /** The list can't be changed here: a new task starts without it, and with the rest of what was written. */
+  const postNew = async () => {
+    if (sending || ((note.trim() || price !== firstPrice) && !(await askBeforeLeaving({
+      title: 'Post a new task instead?', description: `Your title, description and time go along. The price and your note to ${name} don’t.`, confirmLabel: 'Go on', cancelLabel: 'Stay here', variant: 'primary',
+    })))) return;
+    await leave();
+    router.push(publicTaskFrom({ title, description, category: first.category, includes: first.includes, start: from?.toISOString() ?? null, minutes: minutes || null }));
+  };
 
   const missing = (): string | null => {
     if (title.trim().length < 5) return 'Say what the work is, in 5 letters or more.';
@@ -237,9 +245,14 @@ function Form({ page, gigId, name, sessionKey, isCurrent, onRefused }: { page: g
               <button type="button" onClick={() => setEditing(true)} className={`-mr-2 -mt-2 shrink-0 ${TEXT_BUTTON}`} aria-label="Change the title and what to do">Change</button>
             </div>
           )}
-          <Items items={first.items}>This list goes along as it was last time.</Items>
+          <Items items={first.items}>
+            <p className="mt-1.5 text-[13px] leading-5 text-app-text-secondary">This list goes along as it was last time.{launchFeatures.openGigs ? ' If it doesn’t fit, post a new task instead.' : ''}</p>
+            {launchFeatures.openGigs && <button type="button" onClick={() => void postNew()} disabled={sending} data-testid="again-post-new" className={`-ml-2 ${TEXT_BUTTON}`}>Post a new task</button>}
+          </Items>
           <Includes rows={first.includes} mine={false} />
         </section>
+
+        <GoodToKnow answers={first.answers} />
 
         <section className={CARD} aria-label="When">
           <h2 className="mb-3 text-[16px] font-bold text-app-text">When</h2>
