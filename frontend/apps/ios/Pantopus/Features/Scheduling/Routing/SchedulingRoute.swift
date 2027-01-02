@@ -74,6 +74,7 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case bookingsInbox(owner: SchedulingOwner) // E1 Bookings
     case bookingDetail(owner: SchedulingOwner, bookingId: String) // E2 Booking
+    case moveDay(owner: SchedulingOwner) // A business moves a day's visits
 
     // MARK: I9 — Bookings Extras
 
