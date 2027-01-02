@@ -202,18 +202,28 @@ async function quote({ user, inviteId, businessId = null, body }) {
     // For an invite not answered yet: the request id this answer goes out under, and the open quote an earlier try
     // may have sent for it without its link being written.
     const pending = invite.status === 'quoted' ? null : await quoteLink.openRequestId(invite);
-    const result = await quotes().send({
-      businessId: invite.candidate_id,
-      businessName: await invoicePayments().businessNameOf(invite.candidate_id),
-      actorId: user.id,
-      // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
-      // taken back (quoteLink.openRequestId): the business can always answer again.
-      body: waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null),
-      // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
-      invited: true,
-    });
-    sent = result.quote;
-    made = result.made;
+    const shaped = waveCBody(dispatch, invite, body, pending?.id || null, pending?.quote || null);
+    // The same answer once more (a second press, an answer that got lost) finds the quote it made, as long as the
+    // customer can still accept it: nothing is replaced and nobody is told of a change that isn't one.
+    const current = pending ? pending.quote : (await quoteLink.readQuotes([invite.quote_id])).get(String(invite.quote_id).toLowerCase());
+    if (current && await quotes().alreadySays(invite.candidate_id, current, shaped)) {
+      if (!pending) return { made: false, quoteId: current.id, dispatchId: dispatch.id, inviteId: invite.id };
+      sent = current;
+      made = false;
+    } else {
+      const result = await quotes().send({
+        businessId: invite.candidate_id,
+        businessName: await invoicePayments().businessNameOf(invite.candidate_id),
+        actorId: user.id,
+        // A first answer goes out under the invite's own request id, or the next one when an earlier try's quote was
+        // taken back (quoteLink.openRequestId): the business can always answer again.
+        body: shaped,
+        // The requester chose to ask this business: it may quote a customer it has not met. Every other rule stands.
+        invited: true,
+      });
+      sent = result.quote;
+      made = result.made;
+    }
   }
   try {
     await store.transition(dispatch.id, ['routing', 'offers_ready'], 'offers_ready', {
@@ -230,7 +240,8 @@ async function quote({ user, inviteId, businessId = null, body }) {
     //  - anything else (a timeout, the database away): nothing is taken back. Taking back a quote that replaced the
     //    invite's own would leave both dead and cost the business its place; the next read follows or links it.
     const refused = Boolean(err.statusCode) && err.statusCode < 500;
-    if (!body.quote_id && refused) {
+    // Never a quote the invite holds: the same answer sent beside this one linked it, and the customer may have chosen it.
+    if (!body.quote_id && refused && (now ? !same(now.quote_id, sent.id) : made)) {
       await quotes().withdraw({
         businessId: invite.candidate_id, businessName: await invoicePayments().businessNameOf(invite.candidate_id),
         quoteId: sent.id, actorId: user.id, expectedState: 'sent', fromDispatch: true,
