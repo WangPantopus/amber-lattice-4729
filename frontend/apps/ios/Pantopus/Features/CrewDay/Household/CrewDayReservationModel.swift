@@ -379,8 +379,7 @@ final class CrewDayReservationModel {
 extension CrewDayReservationModel {
     func leave() async {
         guard busy == nil else { return }
-        busy = "leave"
-        problem = nil
+        (busy, problem) = ("leave", nil)
         do {
             let answer: CrewDayReservationAnswer = try await APIClient.shared.request(
                 CrewDayEndpoints.leaveReservation(request: requestId, homeId: page?.mine?.homeId), expectedSessionGeneration: session
@@ -389,10 +388,11 @@ extension CrewDayReservationModel {
             took(answer.reservation, done: "You left. Nothing was held or charged.")
         } catch {
             busy = nil
-            problem = CrewDayErrors.message(error)
             await load()
-            // It arrived all the same, and only its answer was lost.
-            if CrewDayErrors.leavesOpen(error), page?.mine?.status == "ended" { problem = nil }
+            // It may have arrived with only its answer lost: the page says so then, and only one that still stands is a fault.
+            let mayBeOut = CrewDayErrors.leavesOpen(error) || CrewDayErrors.code(error) == "NO_RESERVATION"
+            guard mayBeOut, let page, (page.mine?.status ?? "ended") == "ended" else { return problem = CrewDayErrors.message(error) }
+            NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
         }
     }
 

@@ -24,6 +24,7 @@ struct CrewDayThread: View {
     @State private var box = UUID()
     @State private var showsAll = false
     @FocusState private var isTyping: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Of a page whose bar pays or approves.
     @Environment(CrewDayUnsent.self) private var ofPage: CrewDayUnsent?
 
@@ -63,17 +64,21 @@ struct CrewDayThread: View {
                 .onChange(of: unsent.text) { _, now in if now.count > 1000 { unsent.text = String(now.prefix(1000)) } }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in unsent.grew() }
             CrewDayProblemNote(text: unsent.problem)
-            HStack(alignment: .center, spacing: Spacing.s3) {
+            // At the accessibility text sizes "Send" needs a line of its own: beside the words it broke in two.
+            CrewDayBeside(spacing: Spacing.s3, alignment: .center) {
                 Text("Private. Only an approved quote can change the price.")
                     .scaledFont(12.5)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PrimaryButton(title: "Send", isLoading: unsent.isSending, isEnabled: !unsent.words.isEmpty) { await unsent.send(onSend) }
-                    .frame(maxWidth: 110)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 110)
                     .accessibilityIdentifier("crewDay.thread.send")
             }
+            // What is brought into sight has room under it: the keyboard, or whatever stands there, never touches the button.
+            .padding(.bottom, Spacing.s3)
             .id(Self.send)
+            .padding(.bottom, -Spacing.s3)
             if let hint { CrewDayQuietLine(icon: .keyRound, text: hint) }
         }
         .sendsOnCommandReturn(enabled: isTyping && !unsent.words.isEmpty, isSending: unsent.isSending) {
