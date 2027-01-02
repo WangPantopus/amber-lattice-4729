@@ -29,6 +29,8 @@ import { launchFeatures } from '@/lib/featureFlags';
 
 /** Shape of gig data used by CompletionFlow */
 interface CompletionGigData extends WorkerAcknowledgement {
+  /** Two people agreed on it in private: nobody else is ever asked. */
+  private_visit?: boolean;
   price?: number | string;
   /** The worker as the task names them (their Local Profile), sent to the poster and the worker. */
   acceptedBy?: { type?: string | null; displayName?: string | null } | null;
@@ -443,7 +445,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
               Edit this task
             </button>}
             {/* On the card of an automatic booking it is "Cancel this booking". */}
-            {launchFeatures.openGigs && isAssigned && !booking?.cancel && (
+            {launchFeatures.openGigs && isAssigned && !booking?.cancel && !gig.private_visit && (
               <button
                 onClick={handleReopenBidding}
                 className="w-full bg-app-surface text-amber-700 py-2 rounded-lg hover:bg-amber-50 font-medium border border-amber-200"
@@ -835,7 +837,7 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
 
       {stopAction && currentUserId && canCancel && <GigStopDialog
         key={`${currentUserId}:${gigId}:${stopAction}`} actorId={currentUserId}
-        gigId={gigId} action={stopAction} isOwner={isOwner}
+        gigId={gigId} action={stopAction} isOwner={isOwner} privateVisit={gig.private_visit}
         onClose={() => setStopAction(null)} onCompleted={onStatusChange}
       />}
 

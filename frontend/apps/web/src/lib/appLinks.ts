@@ -115,6 +115,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   // An offer for discussion: it opens whatever the switch says, so that one under way can be read and ended. The server decides.
   m = path.match(one(`gigs/(${UUID})/talks/(${UUID})`));
   if (m) return talkPath(m[1], m[2]);
+  // A private request for one more visit. The server decides who reads it.
+  m = path.match(one(`gigs/requests/(${UUID})`));
+  if (m) return `/app/gigs/requests/${m[1]}`;
   m = path.match(one(`gigs/(${UUID})`));
   if (m) return `/app/gigs/${m[1]}`;
   // What was completed in a week or a month.

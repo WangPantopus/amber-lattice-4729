@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Share2, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
+import BookAgainButton from '@/components/book-again/BookAgainButton';
 import { shareBusinessInvite } from '@/lib/businessInvite';
 import { launchFeatures } from '@/lib/featureFlags';
 import RepeatVisitPreview, { type VisitReceipt } from './RepeatVisitPreview';
@@ -27,6 +28,7 @@ export default function GigBusinessPrompts({ gig, isOwner, isWorker }: { gig: Fi
   if (isOwner && gig.owner_confirmed_at && gig.acceptedBy && gig.acceptedBy.type !== 'business') return (
     <>
       <InviteHelperCard name={gig.acceptedBy.displayName || ''} />
+      {launchFeatures.openGigs && gig.id && gig.owner_confirmed_at && <BookAgainButton gigId={gig.id} />}
       {launchFeatures.openGigs && <RepeatVisitPreview receipt={gig} />}
     </>
   );

@@ -8,6 +8,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { GigListItem } from '@pantopus/types';
 import { ArrowRight, Inbox } from 'lucide-react';
+import { YourRequests } from '@/components/book-again/RequestLists';
 import ErrorState from '@/components/ui/ErrorState';
 import { queryKeys } from '@/lib/query-keys';
 import { ListArchetype } from '@/components/archetypes';
@@ -378,6 +379,7 @@ export default function MyGigsPage() {
                   <ErrorState message={fetchError} onRetry={retryTasks} />
                 </div>
               ) : null}
+              <YourRequests />
               <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <SummaryCard label="Total posted" value={stats.total} />
                 <SummaryCard label="Active" value={stats.active} tone="active" />
