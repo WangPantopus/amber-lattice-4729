@@ -58,6 +58,7 @@ public struct InboxTabRoot: View {
         .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
+        .onChange(of: rootTabs?.restingTab) { _, _ in consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID)) }
         .onAppear {
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
@@ -129,7 +130,8 @@ public struct InboxTabRoot: View {
     }
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending else { return }
+        // At rest first: a chat opened while the last one's Back is still landing would be taken off with it.
+        guard let pending, rootTabs == nil || rootTabs?.restingTab == .messages else { return }
         switch pending {
         case let .conversation(id):
             _ = router.consume()

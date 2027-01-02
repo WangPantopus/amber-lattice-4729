@@ -1106,13 +1106,17 @@ extension RootTabView {
         model.openBusinessTab(tab, routes: [.businessProfile(businessId: id)])
     }
 
-    /// A row of the menu. "Post or ask" opens the same sheet as + (spec 2.2) and "Add your home" starts adding one;
-    /// every other row opens its screen in the Place stack.
+    /// A row of the menu. "Post or ask" opens the same sheet as + (spec 2.2), "Ask Pantopus" the assistant's thread and
+    /// "Add your home" starts adding one; every other row opens its screen in the Place stack.
     private func selectFromMenu(_ destination: NavigationDrawerDestination) {
         switch destination {
         case .postOrAsk:
             model.showsNavigationMenu = false
             model.showsCreateSheet = true
+        // A chat, so it opens over Messages; Back returns to the tab the menu was opened on.
+        case .askPantopus:
+            model.showsNavigationMenu = false
+            model.openLink("/assistant", chatsToo: true)
         case .addHome:
             model.showsNavigationMenu = false
             startAddingHome()

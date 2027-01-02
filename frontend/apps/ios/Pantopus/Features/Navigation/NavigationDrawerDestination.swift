@@ -57,6 +57,8 @@ enum NavigationDrawerDestination: Hashable {
     case taxAppeal
     /// "Post or ask" (spec 2.2): the same "Create or ask" sheet as + on Today and Pulse.
     case postOrAsk
+    /// "Ask Pantopus" (founder, 2027-01-01): the assistant's own thread, the one the list of chats opens.
+    case askPantopus
     /// "Orders, bookings & rewards" (spec 2.4), on its own first segment.
     case activityHub
     /// Activity's "Crew Days": the person's visits, and the days they asked for.

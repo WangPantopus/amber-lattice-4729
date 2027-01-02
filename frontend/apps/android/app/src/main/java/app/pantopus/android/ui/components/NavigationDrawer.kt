@@ -119,6 +119,9 @@ enum class NavigationDrawerDestination {
 
     /** Nav simplification (spec 2.1): the Create or ask sheet, the same as the `+` on Today and Pulse. */
     PostOrAsk,
+
+    /** The assistant's own thread, the one the list of chats opens (founder, 2027-01-01). */
+    AskPantopus,
     MyHomes,
     MyBusinesses,
     Connections,
@@ -579,6 +582,7 @@ private val personalSections: List<NavigationDrawerSection> =
                     item(PantopusIcon.Tag, "Marketplace", NavigationDrawerDestination.Marketplace),
                     item(PantopusIcon.Briefcase, "Tasks", NavigationDrawerDestination.OpenTasks),
                     item(PantopusIcon.PlusCircle, "Post or ask", NavigationDrawerDestination.PostOrAsk),
+                    item(PantopusIcon.Sparkles, "Ask Pantopus", NavigationDrawerDestination.AskPantopus),
                     item(PantopusIcon.Wallet, "Pay & Wallet", NavigationDrawerDestination.WalletAndPayments),
                     item(PantopusIcon.Scale, TAX_APPEAL_TITLE, NavigationDrawerDestination.TaxAppeal).copy(hint = TAX_APPEAL_TAGLINE),
                 ),

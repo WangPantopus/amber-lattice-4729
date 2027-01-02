@@ -98,6 +98,8 @@ import { useOnlineStatus } from '@/components/map/OfflineIndicator';
 import { useOfflineSaid } from '@/components/takenCareOf/offlineSaid';
 import { chosenUsername } from '@pantopus/utils';
 import { chatShellNavigated, chatShellSignedIn } from '@/lib/chatShell';
+import { chatFromHere } from '@/lib/chatReturn';
+import { ASSISTANT_PATH } from '@/lib/appLinks';
 
 // ── Constants ──────────────────────────────────────────────────
 const SIDEBAR_EXPANDED = 240;
@@ -1163,7 +1165,7 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
           )}
         </div>
       ) : null}
-      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat')} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
+      {(desktop || part === 'phoneExtras') && <SidebarItem icon={NavIcons.messages} label="Messages" active={startsWith('/app/chat') && currentPath !== ASSISTANT_PATH} onClick={() => go('/app/chat')} onPrefetch={prefetchMessages} showLabel={showLabels} count={chatUnread} testId="sidebar-messages" />}
       {extras && <>
       {/* Discover (the business map while `business_map` is on) is DO → "Order, book & shop" now (spec 2.2). */}
       {/* Launch cut #5 (Public scheduling): the Scheduling entry is hidden. */}
@@ -1235,7 +1237,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   const onHomes = currentPath === '/app/homes' || currentPath === '/app/homes/new';
   const onBusinesses = currentPath === '/app/businesses' || currentPath === '/app/businesses/new' || currentPath === '/app/business/new';
   // More (R3): what the spec doesn't name keeps its gate, collapsed until opened or until one of its pages is open.
-  const extrasOpen = (phone && currentPath.startsWith('/app/chat')) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
+  const extrasOpen = (phone && currentPath.startsWith('/app/chat') && currentPath !== ASSISTANT_PATH) || currentPath.startsWith('/app/scheduling') || currentPath.startsWith('/app/audience') || currentPath.startsWith('/app/persona');
   const inMore = rows.isMyPostsRoute || rows.isIdentityRoute || extrasOpen;
   const [moreOpen, setMoreOpen] = useState(inMore);
   useEffect(() => { if (inMore) setMoreOpen(true); }, [inMore]);
@@ -1248,6 +1250,8 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
       {launchFeatures.marketplace && <SidebarItem icon={Tags} label="Marketplace" active={currentPath === '/app/marketplace' || currentPath.startsWith('/app/marketplace/')} onClick={() => go('/app/marketplace')} onPrefetch={() => router.prefetch('/app/marketplace', { kind: 'full' })} showLabel={showLabels} testId="menu-marketplace" />}
       {launchFeatures.openGigs && <SidebarItem icon={BriefcaseBusiness} label="Tasks" active={currentPath.startsWith('/app/gigs')} onClick={() => go('/app/gigs')} onPrefetch={() => router.prefetch('/app/gigs', { kind: 'full' })} showLabel={showLabels} testId="menu-tasks" />}
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
+      {/* The assistant's own thread, as the list of chats opens it (founder, 2027-01-01); Back returns to this page. */}
+      <SidebarItem icon={Sparkles} label="Ask Pantopus" active={currentPath === ASSISTANT_PATH} onClick={() => go(chatFromHere(ASSISTANT_PATH))} onPrefetch={() => router.prefetch(ASSISTANT_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-ask-pantopus" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarItem icon={Scale} label={TAX_APPEAL_TITLE} hint={TAX_APPEAL_TAGLINE} active={currentPath === TAX_APPEAL_PATH} onClick={() => go(TAX_APPEAL_PATH)} onPrefetch={() => router.prefetch(TAX_APPEAL_PATH, { kind: 'full' })} showLabel={showLabels} testId="menu-tax-appeal" />

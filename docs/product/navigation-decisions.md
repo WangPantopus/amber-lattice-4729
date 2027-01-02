@@ -141,6 +141,8 @@ work" (Find work with Pantopus). All four show for everybody while the Marketpla
 the two searches start from the person's home, so for who can't start one yet "Buy something" opens the Marketplace and "Find
 work" the list of tasks. "Order, book & shop" with no
 business nearby shows the way to the Marketplace, without saying that something is for sale nearby.
+On January 1, 2027 the founder asked for an "Ask Pantopus" row in the side menu's DO, on iOS, Android and web. It stands right
+after Post or ask and opens the assistant's own thread, the one the list of chats opens; no other row moves.
 The founder doesn't want "Neighborhood" as a name in the app. The side menu
 (☰) is on the top screen of every tab on iOS and Android; web keeps its
 sidebar and menu. New tabs and redesigned tab screens keep the menu button,
