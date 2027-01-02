@@ -35,8 +35,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,7 +66,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.scheduling.MyWaitlistEntryDto
+import app.pantopus.android.data.api.models.scheduling.SameProviderOption
+import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.GhostButton
@@ -87,6 +93,7 @@ import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 object MyBookingsTags {
     const val SCREEN = "myBookings"
@@ -186,6 +193,13 @@ fun MyBookingsScreen(
                 viewModel.bookingAgain()
                 onNavigate(SchedulingRoutes.publicBooking(slug))
             },
+            sameProvider = { visit ->
+                if (online && LaunchFeatures.publicScheduling) {
+                    key(visit) {
+                        SameProviderLink(visit, viewModel, onNavigate) { toastText = it }
+                    }
+                }
+            },
             onPay = rememberOpenBill(onNavigate),
             query = query,
             onSearch = viewModel::search,
@@ -242,6 +256,7 @@ fun MyBookingsContent(
     online: Boolean = true,
     onNewTime: (NewTimeUi, accept: Boolean) -> Unit = { _, _ -> },
     waiting: (LazyListScope.() -> Unit)? = null,
+    sameProvider: @Composable (SameProviderVisit) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
         packages()
@@ -265,6 +280,7 @@ fun MyBookingsContent(
                     onTab = onTab,
                     onRow = onRow,
                     onBookAgain = onBookAgain,
+                    sameProvider = sameProvider,
                     onPay = { row, bill -> if (bill == null) onPayNow(row.id) else onPay(bill) },
                     onReview = onReview,
                     newTimes = newTimes.takeUnless { state.searching }.orEmpty(),
@@ -459,6 +475,7 @@ private fun Groups(
     onTab: (MyBookingsTab) -> Unit,
     onRow: (String) -> Unit,
     onBookAgain: (String) -> Unit,
+    sameProvider: @Composable (SameProviderVisit) -> Unit,
     onPay: (row: MyBookingRow, bill: String?) -> Unit,
     onReview: (BookingReview) -> Unit,
     newTimes: List<NewTimeUi>,
@@ -475,6 +492,7 @@ private fun Groups(
                 onClick = { onRow(row.id) },
                 modifier = inList,
                 onBookAgain = onBookAgain,
+                sameProvider = sameProvider,
                 onPay = { bill -> onPay(row, bill) },
                 onReview = onReview,
             )
@@ -665,6 +683,7 @@ private fun BookingRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onBookAgain: (String) -> Unit = {},
+    sameProvider: @Composable (SameProviderVisit) -> Unit = {},
     onPay: (bill: String?) -> Unit = {},
     onReview: (BookingReview) -> Unit = {},
 ) {
@@ -725,10 +744,19 @@ private fun BookingRow(
             is BookingRowFooter.Pay -> PayFooter(footer = footer, onPay = { onPay(footer.bill) })
             is BookingRowFooter.BookAgain, null ->
                 if (hasFooter) {
-                    PastFooter(
-                        onBookAgain = (footer as? BookingRowFooter.BookAgain)?.let { { onBookAgain(it.slug) } },
-                        onReview = row.review?.let { { onReview(it) } },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().footerDivider(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        row.review?.let { review ->
+                            FooterLink("Write a review", PantopusIcon.Star, "myBookings.review") { onReview(review) }
+                        }
+                        if (footer is BookingRowFooter.BookAgain) {
+                            FooterLink("Book again", PantopusIcon.RefreshCw, "myBookings.bookAgain") { onBookAgain(footer.slug) }
+                        }
+                    }
+                    (footer as? BookingRowFooter.BookAgain)?.visit?.let { sameProvider(it) }
                 }
         }
     }
@@ -745,20 +773,60 @@ private fun Modifier.footerDivider(): Modifier =
         )
     }.padding(top = Spacing.s2)
 
-/** A past row's links under a top-border divider (spec FramePast): "Write a review" while one can be, and "Book again". */
+/** Each visible appointment owns its reads. Scrolling it away, pausing or changing rows drops both results. */
 @Composable
-private fun PastFooter(
-    onBookAgain: (() -> Unit)?,
-    onReview: (() -> Unit)?,
+private fun SameProviderLink(
+    visit: SameProviderVisit,
+    viewModel: MyBookingsViewModel,
+    onNavigate: (String) -> Unit,
+    onNotice: (String) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().footerDivider(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s4, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        onReview?.let { FooterLink("Write a review", PantopusIcon.Star, "myBookings.review", it) }
-        // Spec uses rotate-ccw; the icon set ships RefreshCw as the closest "again" glyph.
-        onBookAgain?.let { FooterLink("Book again", PantopusIcon.RefreshCw, "myBookings.bookAgain", it) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateAsState()
+    if (state != Lifecycle.State.RESUMED) return
+    var choice by remember { mutableStateOf<SameProviderOption?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    LaunchedEffect(visit) {
+        val result = viewModel.sameProvider(visit)
+        choice = (result as? NetworkResult.Success)?.data?.option?.takeIf(visit::matches)
+    }
+    val shown = choice ?: return
+    val scope = rememberCoroutineScope()
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        FooterLink(
+            label = if (checking) "Checking…" else "Check times with ${shown.hostName}",
+            icon = PantopusIcon.RefreshCw,
+            tag = "myBookings.sameProvider",
+            modifier = Modifier.heightIn(min = Spacing.s12),
+            enabled = !checking,
+        ) {
+            if (checking || lifecycle.currentState != Lifecycle.State.RESUMED) return@FooterLink
+            checking = true
+            scope.launch {
+                val answer = viewModel.sameProvider(visit, recheck = true)
+                checking = false
+                if (lifecycle.currentState != Lifecycle.State.RESUMED) return@launch
+                when {
+                    answer is NetworkResult.Failure -> onNotice("We couldn't check this service. Please try again.")
+                    answer is NetworkResult.Success && answer.data.option == shown -> {
+                        viewModel.bookingAgain()
+                        onNavigate(
+                            SchedulingRoutes.publicBooking(
+                                shown.pageSlug,
+                                shown.serviceSlug,
+                                minutes = visit.minutes,
+                                publicHost = shown.hostId,
+                                publicEvent = shown.eventTypeId,
+                            ),
+                        )
+                    }
+                    answer != null -> {
+                        choice = null
+                        onNotice("That choice changed. Check My bookings again.")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -767,10 +835,12 @@ private fun FooterLink(
     label: String,
     icon: PantopusIcon,
     tag: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        modifier = modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {

@@ -182,12 +182,23 @@ object SchedulingRoutes {
     const val ARG_SLOT = "slot"
     const val ARG_MINUTES = "minutes"
     const val ARG_PREFERRED_DAY = "preferredDay"
-    const val PUBLIC_BOOKING =
-        "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}&$ARG_MINUTES={$ARG_MINUTES}" +
-            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}"
-    const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
     const val ARG_PUBLIC_HOST = "publicHost"
     const val ARG_PUBLIC_EVENT = "publicEvent"
+    const val ARG_OPENING_HOST = "openingHost"
+    const val PUBLIC_BOOKING =
+        "book/{$ARG_SLUG}?$ARG_SERVICE={$ARG_SERVICE}&$ARG_SLOT={$ARG_SLOT}&$ARG_MINUTES={$ARG_MINUTES}" +
+            "&$ARG_PREFERRED_DAY={$ARG_PREFERRED_DAY}&$ARG_PUBLIC_HOST={$ARG_PUBLIC_HOST}&$ARG_PUBLIC_EVENT={$ARG_PUBLIC_EVENT}" +
+            "&$ARG_OPENING_HOST={$ARG_OPENING_HOST}"
+    const val PUBLIC_BOOKING_ONEOFF = "book/o/{$ARG_ONEOFF_TOKEN}"
+
+    /** A named notice cannot be constructed without both a specific time and its duration. */
+    fun namedOpening(
+        slug: String,
+        service: String,
+        slot: String,
+        minutes: Int,
+        openingHost: String,
+    ) = publicBooking(slug, service, slot, minutes) + "&$ARG_OPENING_HOST=${Uri.encode(openingHost)}"
 
     /**
      * A booking page; with [service] (its slug) it opens straight on picking a time for that one (Wave C), with the time
@@ -199,14 +210,18 @@ object SchedulingRoutes {
         slot: String? = null,
         minutes: Int? = null,
         preferredDay: String? = null,
-    ) = if (service == null) {
+        publicHost: String? = null,
+        publicEvent: String? = null,
+    ) = if (service == null && publicHost == null && publicEvent == null) {
         "book/$slug"
     } else {
         // Encoded: a time's colons, or a "+" in its offset, would be read as something else in a route.
-        "book/$slug?$ARG_SERVICE=${Uri.encode(service)}" +
+        "book/$slug?$ARG_SERVICE=${Uri.encode(service.orEmpty())}" +
             (slot?.let { "&$ARG_SLOT=${Uri.encode(it)}" } ?: "") +
             (minutes?.let { "&$ARG_MINUTES=$it" } ?: "") +
-            (preferredDay?.takeIf { slot == null && minutes == null }?.let { "&$ARG_PREFERRED_DAY=${Uri.encode(it)}" } ?: "")
+            (preferredDay?.takeIf { slot == null && minutes == null }?.let { "&$ARG_PREFERRED_DAY=${Uri.encode(it)}" } ?: "") +
+            (publicHost?.let { "&$ARG_PUBLIC_HOST=${Uri.encode(it)}" } ?: "") +
+            (publicEvent?.let { "&$ARG_PUBLIC_EVENT=${Uri.encode(it)}" } ?: "")
     }
 
     /** A booking's final bill: the invoice screen every bill is paid in. */
