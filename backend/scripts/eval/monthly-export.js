@@ -5,21 +5,24 @@
  * Writes the statement of one closed month that monthly-contribution.js reads, from the database it is pointed at:
  *
  *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… MONTHLY_EXPORT_KEY=… \
- *     node scripts/eval/monthly-export.js 2026-11 [--zone America/Los_Angeles] [--figures figures.json] [--out statement.json]
+ *     node scripts/eval/monthly-export.js 2026-11 [--zone America/Los_Angeles] [--figures ~/private/figures.json] [--out ~/private/2026-11.json]
  *
  *  - It only reads, and only that database: any other request is refused here. A failed read ends it, and no file is written.
+ *  - The file and the figures stay out of Git, which is public: an --out inside a repository is refused. Send standard output to no such place either.
  *  - MONTHLY_EXPORT_KEY (32 characters or more) makes the ids. The same key gives the same ids every month, so keep it, and keep it from whoever
  *    gets the file. Keep to one --zone as well (UTC unless it is given), or a payment could be in two months or in none.
  *  - What the rows don't say is left out or null and named on standard error, never filled with zero. `reconciled` and `aiReconciled` are always
  *    false: only a person sets them.
  *  - --figures is what people keep by hand, in microdollars as the report says: { payoutRates: { account, event, volume_bps }, recoveries, fixed,
  *    additionalLabor, costs: [{ kind, amount }] }. The report can't start without payoutRates and recoveries.
- *  - A payment is in the month it was taken, as it stands now: after a later refund, write that month again. Its fee and what is left of it are
- *    the business statement's (services/businessStatement), and pickups are services/pickupFacts'. Something finished in another month is here
+ *  - A payment is in the month it was taken, as it stands now: after a later refund, write that month again (the month of the refund names it).
+ *    Its fee and what is left of it are the business statement's (services/businessStatement), but for the part of the fee that a refund after the
+ *    payout gives back. Pickups are services/pickupFacts'. Something finished in another month is here
  *    only when money for it was taken in this one, and isn't a completion here.
  */
 const { createHmac } = require('node:crypto');
-const { readFileSync, renameSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } = require('node:fs');
+const { basename, dirname, join, resolve } = require('node:path');
 const { parseArgs } = require('node:util');
 
 const MICRO = 10000; // of a cent
@@ -29,7 +32,10 @@ const TIPS = ['tip', 'plan_tip', 'invoice_tip', 'booking_tip'];
 // The bank has decided, as in services/pickupFacts.
 const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 
-const check = (ok, message) => { if (!ok) throw new Error(message); };
+/** What this script says itself. The words of any other error stay unsaid: they can quote a row or the figures. */
+class Refused extends Error {}
+const check = (ok, message) => { if (!ok) throw new Refused(message); };
+const attempt = (read, message) => { try { return read(); } catch { throw new Refused(message); } };
 const unique = (list) => [...new Set(list.filter(Boolean))];
 const by = (rows, key = 'id') => new Map(rows.map((row) => [row[key], row]));
 const sum = (rows, of) => rows.reduce((total, row) => total + of(row), 0);
@@ -69,7 +75,6 @@ async function statementOf({ month, zone, figures, keyOf }) {
   const places = require('../../services/businessPlans/comparison');
   const { PICKUP_MODES } = require('../../services/businessCommerce/carSide');
   const { soldBy } = require('../../services/walletOrigins');
-  const { shareOf } = require('../../services/insights/moneyFacts');
 
   const range = business.monthRange(month, zone);
   check(range, "That month or time zone doesn't exist");
@@ -99,8 +104,10 @@ async function statementOf({ month, zone, figures, keyOf }) {
     const p = business.asCaptured(raw);
     const line = business.lineOf(p);
     const extra = (p.tip_cents || 0) + Number(p.metadata?.tax_cents || 0);
-    // A task isn't priced again after a part refund: its helper gives back their part, and the rest of it comes out of the fee.
-    const fee = raw.gig_id && p === raw && line.refunded && !line.full ? line.fee - line.refunded + raw.amount_to_payee - shareOf(raw) : line.fee;
+    // The stored fee is of what was left when it was last worked out. Of a later part refund it gives back its part, a part cent included,
+    // as the wallet takes back the rest (settle_payment_refund_wallet). Only a task's late fee is already worked out above.
+    const then = p.amount_total - Number(p.metadata?.repriced_refunded_amount || 0);
+    const fee = p === raw && !line.full && then > 0 ? Math.floor((line.fee * (p.amount_total - line.refunded)) / then) : line.fee;
     return { paid: Math.max(0, p.amount_total - extra), left: line.full ? 0 : Math.max(0, p.amount_total - line.refunded - line.tip - line.tax), fee, sent: line.fulfillment || 0 };
   };
 
@@ -208,7 +215,7 @@ async function statementOf({ month, zone, figures, keyOf }) {
     charges.push({ id: keyOf('charge', id), need: keyOf('need', need), basis, netPaid: left * MICRO, earnedFee: fee * MICRO, settled: true });
     sales.push({ ...where, cents: left });
   };
-  const unsettled = [];
+  const unsettled = taken.filter((p) => !settled(p) && !TIPS.includes(sold(p)) && sold(p) !== 'gift_card');
   let sending = 0;
   const businessOf = (p) => p.metadata?.business_user_id || p.payee_id;
   const origin = new Map();
@@ -241,8 +248,7 @@ async function statementOf({ month, zone, figures, keyOf }) {
     }
     for (const p of pays.filter((one) => during(one.captured_at))) {
       listed = true;
-      if (!settled(p)) unsettled.push(p);
-      else if (money.get(p.id).paid || money.get(p.id).fee) {
+      if (settled(p) && (money.get(p.id).paid || money.get(p.id).fee)) {
         if (kind === 'order') sending += money.get(p.id).sent;
         charge(p.id, id, basisOf(pays[0]), money.get(p.id).left, money.get(p.id).fee, { business: businessOf(p), location: kind === 'order' ? row?.location_id : origin.get(p.id) });
       }
@@ -277,6 +283,8 @@ async function statementOf({ month, zone, figures, keyOf }) {
     const order = orderOf.get(row.need);
     if (counter.has(row.id) && !recorded.has(order.id)) twice.push(order);
     else {
+      const card = payments.get(order.payment_id);
+      if (card && row.id === keyOf('charge', card.id)) row.earnedFee = moneyOf(card).fee * MICRO;
       charges.push(row);
       sales.push({ business: order.business_user_id, location: order.location_id, cents: row.netPaid / MICRO });
     }
@@ -287,7 +295,6 @@ async function statementOf({ month, zone, figures, keyOf }) {
     const when = order && (order.completed_at || order.closed_at);
     if (!charged.has(fact.id) && !during(when)) continue;
     const pays = groups.get(order.id)?.pays || [];
-    for (const p of pays) if (during(p.captured_at) && !settled(p)) unsettled.push(p);
     const completed = fact.outcome === 'completed';
     needs.set(fact.id, {
       id: fact.id, kind: 'pickup', outcome: completed && !during(when) ? 'completed_earlier' : fact.outcome === 'declined' ? 'refused' : fact.outcome, confirmed: fact.confirmed,
@@ -297,7 +304,9 @@ async function statementOf({ month, zone, figures, keyOf }) {
   }
 
   // ── Plans by location ────────────────────────────────────────
-  const cycles = await pages(() => from('CrewDaySeasonCycle', 'id, location_id, source, tier, starts_at, price_cents, refunded_cents').gte('starts_at', range.from).lt('starts_at', range.to));
+  const started = await pages(() => from('CrewDaySeasonCycle', 'id, location_id, source, tier, starts_at, price_cents, refunded_cents').gte('starts_at', range.from).lt('starts_at', range.to));
+  // One that went back in full was no paid month, and may have been bought again.
+  const cycles = started.filter((cycle) => cycle.refunded_cents < cycle.price_cents);
   const planOf = new Map();
   for (const cycle of cycles.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))) push(planOf, cycle.location_id, cycle);
   for (const sale of sales) if (!locations.has(sale.location)) sale.location = placesOf.get(sale.business)?.length === 1 ? placesOf.get(sale.business)[0] : null;
@@ -313,6 +322,8 @@ async function statementOf({ month, zone, figures, keyOf }) {
     tier: cycle.tier, kind: i > 0 && own[i - 1].tier === 'growth' && cycle.tier === 'pro' ? 'upgrade' : 'monthly', state: 'settled', charged: cycle.price_cents * MICRO, refunded: cycle.refunded_cents * MICRO,
   })));
 
+  const again = [...planOf.values()].filter((own) => own.length > 2 || (own.length === 2 && !(own[0].tier === 'growth' && own[1].tier === 'pro' && own[0].source === own[1].source)));
+
   // ── Payouts, the assistant, mail and promotions ──────────────
   const arrived = await pages(() => from('Payout', 'id, stripe_account_id, amount').eq('payout_status', 'paid').gte('arrival_date', days.from).lt('arrival_date', days.to));
   const [requestCount, calls] = await Promise.all([
@@ -327,11 +338,17 @@ async function statementOf({ month, zone, figures, keyOf }) {
     return need?.id || null;
   };
   const mail = await pickups.mailBetween(range.from, range.to);
-  const covered = await pages(() => taking(from('CrewDayFundEntry', 'id, cents').eq('kind', 'covered')));
-  const byStaff = await pages(() => taking(from('WalletTransaction', 'id, amount').eq('type', 'adjustment').eq('direction', 'credit').eq('status', 'completed').not('metadata->>admin_user_id', 'is', null)));
-  const own = [['incentives', 'rewards', mail.rewards], ['incentives', 'covered', sum(covered, (row) => row.cents) * MICRO], ['other', 'by-staff', sum(byStaff, (row) => Number(row.amount)) * MICRO]];
+  const moved = await pages(() => taking(from('CrewDayFundEntry', 'id, kind, cents, fund:fund_id!inner(kind)').in('kind', ['covered', 'used', 'came_back'])));
+  // A sponsor's places are the sponsor's money, but for what Pantopus covered. A plan's come out of its price, which is in the plans in full:
+  // there each one used costs Pantopus what didn't come back, and covering a fund only lets the next one be used.
+  const movedOf = (fund, kind) => sum(moved.filter((row) => row.fund.kind === fund && row.kind === kind), (row) => row.cents);
+  const season = movedOf('season', 'used') - movedOf('season', 'came_back');
+  const byStaff = await pages(() => taking(from('WalletTransaction', 'id, direction, amount').eq('type', 'adjustment').eq('status', 'completed').not('metadata->>admin_user_id', 'is', null)));
+  const staff = sum(byStaff, (row) => (row.direction === 'debit' ? -1 : 1) * Number(row.amount));
+  const own = [['incentives', 'rewards', mail.rewards], ['incentives', 'covered', movedOf('sponsor', 'covered') * MICRO], ['incentives', 'season', season * MICRO], ['other', 'by-staff', staff * MICRO]]
+    .filter(([, , amount]) => amount >= 0);
   const given = figures.costs || [];
-  // Rewards and covered credits are all the app itself gives away, so nothing of that kind is unknown. Of every other kind the rows don't know the whole.
+  // Rewards and Crew Day credits are all the app itself gives away, so nothing of that kind is unknown. Of every other kind the rows don't know the whole.
   const unknown = COSTS.filter((kind) => kind !== 'incentives' && !given.some((row) => row.kind === kind));
   const costs = [...own.map(([kind, what, amount]) => ({ id: keyOf('cost', `${month}:${what}`), kind, amount })),
     ...given.map(({ kind, amount }, i) => ({ id: keyOf('cost', `${month}:figure:${i}`), kind, amount })),
@@ -346,7 +363,16 @@ async function statementOf({ month, zone, figures, keyOf }) {
     return { length: n };
   };
   const loads = taken.filter((p) => sold(p) === 'gift_card');
-  const unsplit = taken.filter((p) => !p.gig_id && p.refunded_amount > 0 && p.payment_status === 'refunded_partial' && String(p.metadata?.repriced_refunded_amount ?? '') !== String(p.refunded_amount));
+  // Money that went back in this month on a sale or a plan of an earlier one.
+  const [refunds, onGift, onPlan] = await Promise.all([
+    pages(() => from('Refund', 'id, payment_id').eq('refund_status', 'succeeded').gte('refund_succeeded_at', range.from).lt('refund_succeeded_at', range.to)),
+    pages(() => taking(from('BusinessGiftCardLedger', 'id, order_id').eq('entry_kind', 'refund_credit'))),
+    pages(() => from('CrewDaySeasonCycle', 'id, starts_at').gte('refunded_at', range.from).lt('refunded_at', range.to)),
+  ]);
+  const refunded = (await rowsWhere('Payment', PAYMENT, 'id', unique(refunds.map((row) => row.payment_id)))).filter((p) => !TIPS.includes(sold(p)) && sold(p) !== 'gift_card');
+  const regifted = await rowsWhere('BusinessOrder', 'id, accepted_at', 'id', unique(onGift.map((row) => row.order_id)));
+  const earlier = new Set([...refunded.map((p) => p.captured_at), ...regifted.map((order) => order.accepted_at), ...onPlan.map((cycle) => cycle.starts_at)]
+    .filter((at) => at && Date.parse(at) < start).map((at) => DateTime.fromISO(at, { zone: range.time_zone }).toFormat('yyyy-MM')));
   if (!figures.payoutRates) missing.push('payoutRates: what a payout costs. The report stops without it.');
   if (figures.recoveries == null) missing.push('recoveries: losses that came back. The report stops without it.');
   if (figures.fixed == null) missing.push('fixed: the fixed costs of the month.');
@@ -361,7 +387,6 @@ async function statementOf({ month, zone, figures, keyOf }) {
   if (sending) missing.push(`What cards paid to have orders brought or sent, ${dollars(sending)}: an order counts for its goods, as its fee does.`);
   name(unsettled, `payments with the bank or on their way back are left out, with a fee of ${feeOf(unsettled)}.`);
   name(loads, `gift cards were sold. The report has no place for the fee on them, ${feeOf(loads)}.`);
-  name(unsplit, `part refunds of a business payment weren't priced again, so its whole first fee stands: ${feeOf(unsplit)}.`);
   name([...groups.values()].filter((group) => group.kind === 'extra' && group.pays.some((p) => during(p.captured_at))), 'payments were priced unlike the first one for the same work, so they stand as needs of their own.');
   name(twice, 'orders were marked paid at the counter and paid there by QR code: counted once, as the QR payment.');
   name(sales.filter((sale) => !sale.location && placesOf.has(sale.business)), 'payments to a business with several locations name none of them, so the sales of the locations are without them.');
@@ -370,7 +395,13 @@ async function statementOf({ month, zone, figures, keyOf }) {
   name(arrived.filter((row) => row.amount <= 0), 'bank events took money from an account instead of paying it out: left out.');
   if (arrived.length) missing.push('newSingleMerchant of the payouts: an account may hold money from before or from elsewhere.');
   if (mail.disputed) missing.push(`Mail reads of ${dollars(mail.disputed / MICRO)} whose campaign payment is or was lost with the bank: not in settledMail.`);
-  name(byStaff, "wallet credits by staff are in 'other': the rows don't say whether they were a correction or a gift.");
+  name(byStaff, `wallet corrections by staff ${staff < 0 ? `took ${dollars(-staff)} more than they gave: left out` : `gave ${dollars(staff)} more than they took: in 'other'`}. The rows don't say what each was for.`);
+  if (season < 0) missing.push(`Crew Day credits out of plans: ${dollars(-season)} more came back than was used, from an earlier month. Left out.`);
+  name(started.filter((cycle) => !cycles.includes(cycle)), 'plan payments went back in full: left out.');
+  name(again, 'locations have more than one plan payment that is no upgrade. The report stops on them until a person has settled which one counts.');
+  const ownCard = sum(taken, (p) => business.lineOf(business.asCaptured(p)).card);
+  if (ownCard) missing.push(`Card fees the businesses paid themselves, ${dollars(ownCard)}: take them off Stripe's fees before those are entered as 'processing'.`);
+  if (earlier.size) missing.push(`Money went back in this month on sales of earlier ones. Write these again: ${[...earlier].sort().join(', ')}.`);
   name(await count('MailStampPurchase', (query) => query.eq('revoked', false)), 'books of stamps were sold in the app stores: what the stores paid out is not in the database.');
   name(await count('AppealPacketPurchase', (query) => query.eq('revoked', false)), 'appeal packets were sold: the report has no place for them.');
 
@@ -388,14 +419,26 @@ async function statementOf({ month, zone, figures, keyOf }) {
   return { statement, missing };
 }
 
+/** Where the file goes, if that is in no repository, this one or another. */
+function outside(path) {
+  const folder = attempt(() => realpathSync(dirname(resolve(path))), "The folder for --out doesn't exist");
+  for (let at = folder; ; at = dirname(at)) {
+    check(!existsSync(join(at, '.git')), 'The file would be in a Git repository. Give --out a folder outside it');
+    if (at === dirname(at)) return join(folder, basename(path));
+  }
+}
+
 async function main() {
-  const { values, positionals: [month, ...rest] } = parseArgs({ allowPositionals: true, options: { zone: { type: 'string' }, figures: { type: 'string' }, out: { type: 'string' } } });
+  const options = { zone: { type: 'string' }, figures: { type: 'string' }, out: { type: 'string' } };
+  const { values, positionals: [month, ...rest] } = attempt(() => parseArgs({ allowPositionals: true, options }), 'Give a month, as 2026-11, and only --zone, --figures and --out');
   check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') && !rest.length, 'Say which month, as 2026-11');
   const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: access, MONTHLY_EXPORT_KEY: secret = '' } = process.env;
   // Named for this run, never whatever a settings file here happens to say.
   check(url && access, 'Point it at a database: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
   check(secret.length >= 32, 'Set MONTHLY_EXPORT_KEY to the key the ids are made with, 32 characters or more, the same every month');
-  const figures = values.figures ? JSON.parse(readFileSync(values.figures, 'utf8')) : {};
+  const out = values.out && outside(values.out);
+  const figures = values.figures ? attempt(() => JSON.parse(readFileSync(values.figures, 'utf8')), "The figures can't be read as JSON") : {};
+  check(figures && typeof figures === 'object', 'The figures are one JSON object');
   check(Object.keys(figures).every((key) => FIGURES.includes(key)), `The figures can only be ${FIGURES.join(', ')}`);
   check((figures.costs || []).every((row) => COSTS.includes(row.kind) && Number.isSafeInteger(row.amount) && row.amount >= 0), 'A cost is a kind the report knows and an amount in whole microdollars');
   const keyOf = (kind, id) => createHmac('sha256', secret).update(`${kind}:${String(id).toLowerCase()}`).digest('base64url').slice(0, 22);
@@ -404,18 +447,20 @@ async function main() {
   process.env.DOTENV_CONFIG_QUIET = 'true';
   // The services want the public key to load. Nothing here reads with it.
   process.env.SUPABASE_ANON_KEY = access;
-  // Standard output is the statement's alone.
-  for (const transport of require('../../utils/logger').transports) transport.stderrLevels = { error: true, warn: true, info: true };
+  // Standard output is the statement's alone, and what a service logs about a failed read can quote a row.
+  require('../../utils/logger').silent = true;
   const { statement, missing } = await statementOf({ month, zone: values.zone || 'UTC', figures, keyOf });
   const text = `${JSON.stringify(statement, null, 1)}\n`;
-  if (values.out) {
-    writeFileSync(`${values.out}.part`, text, { mode: 0o600 });
-    renameSync(`${values.out}.part`, values.out);
+  if (out) {
+    // A new file each time: one left from before would keep who may read it.
+    rmSync(`${out}.part`, { force: true });
+    writeFileSync(`${out}.part`, text, { mode: 0o600, flag: 'wx' });
+    renameSync(`${out}.part`, out);
   } else await new Promise((done) => { process.stdout.write(text, done); });
   console.error(`${month}, ${statement.timeZone}: ${statement.needs.length} needs, ${statement.charges.length} charges. Not in it:\n${missing.map((line) => ` - ${line}`).join('\n')}`);
 }
 
 main().then(() => process.exit(0), (error) => {
-  console.error(`No statement was written. ${error.message}`);
+  console.error(`No statement was written. ${error instanceof Refused ? error.message : "The database didn't answer as expected, or the file couldn't be written."}`);
   process.exit(1);
 });
