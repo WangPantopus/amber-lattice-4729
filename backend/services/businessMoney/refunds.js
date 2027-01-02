@@ -82,9 +82,9 @@ function hasVisitTerms(terms) {
 }
 
 // A separately determined visit retains its original processing cost after
-// capture. Rebuild the remaining service from the cumulative inclusive amount,
-// then verify the cent is representable at the accepted rate. A refund need
-// not be a representable combination of service and tax.
+// capture. Rebuild the remaining service from the cumulative inclusive amount, to
+// the nearest cent. The tax is the rest of it: a refund need not leave a sum that
+// some whole price and its tax add up to ($58.79 at 8.9% is $53.99 and $4.80).
 function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePct, card, cardBy }) {
   const cents = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
   const tax = n => Math.floor((n * rate + 5000) / 10000);
@@ -94,8 +94,7 @@ function visitShare({ total, remaining, pretax, taxCents, rate, collector, feePc
     || !Number.isFinite(feePct) || feePct < 0 || feePct > 100
     || pretax + taxCents !== total || tax(pretax) !== taxCents) return null;
   const saleEndCents = Math.round((remaining * 10000) / (10000 + rate));
-  const taxEndCents = tax(saleEndCents);
-  if (saleEndCents + taxEndCents !== remaining) return null;
+  const taxEndCents = remaining - saleEndCents;
   const withheldTaxCents = collector === 'pantopus' ? taxEndCents : 0;
   const platformFeeCents = Math.floor((saleEndCents * Math.round(feePct * 100)) / 10000);
   const businessCardFeeCents = cardBy === 'business' && remaining > 0 ? card : 0;

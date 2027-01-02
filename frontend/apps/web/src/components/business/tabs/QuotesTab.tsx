@@ -15,6 +15,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { apiError } from '@/components/money/money';
 import { isOnline, subscribeConnectivity } from '@/lib/connectivity';
 import BusinessInvites from '@/components/dispatch/BusinessInvites';
+import LocalRequestsList from '@/components/business/localRequests/LocalRequestsList';
 
 type Card = businessQuotes.BusinessQuoteCard;
 
@@ -89,6 +90,8 @@ export default function QuotesTab({ businessId, canReply, canQuote = false }: {
   return (
     <QuoteDialogsProvider key={denied ? 'denied' : businessId} onSent={readAgain} hideDialog={!visible}>
       <h2 className="mb-4 text-lg font-semibold text-app-text">Quotes</h2>
+
+      {visible && <LocalRequestsList businessId={businessId} canQuote={canQuote} />}
 
       {/* Private requests ("What do you need?", Track A): nothing while off for this member or none is open. */}
       {visible && <BusinessInvites businessId={businessId} canQuote={canQuote} />}

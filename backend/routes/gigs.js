@@ -7,6 +7,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = verifyToken;
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses } = require('../middleware/samePress');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
@@ -1493,6 +1494,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
       if (announce) {
         const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
         alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+        void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
       }
     }
 
@@ -6263,6 +6265,13 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     const info = computeCancellationInfo(gig, userId);
     const policyKey = gig.cancellation_policy || 'standard';
     const policyConfig = CANCELLATION_POLICIES[policyKey] || CANCELLATION_POLICIES.standard;
+    if (gig.status === 'assigned') {
+      // The fee as it would be charged (gig_stop_terms), not as it is worked out here: nothing while no money is held.
+      const fee = (await gigStop.preview({ gigId, actorId: userId, action: 'cancel' })).terms.policyFeeCents / 100;
+      if (fee === 0 && info.fee > 0) Object.assign(info, { zone_label: 'After acceptance, no fee', fee_pct: 0, in_grace: true });
+      else if (fee > 0) Object.assign(info, { zone_label: 'After acceptance (grace period expired)', fee_pct: policyConfig.fee_zone1_pct * 100, in_grace: false });
+      info.fee = fee;
+    }
 
     res.json({
       ...info,
@@ -6273,7 +6282,7 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     });
   } catch (err) {
     logger.error('Cancellation preview error', { error: err.message });
-    res.status(500).json({ error: 'Failed to preview cancellation' });
+    res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to preview cancellation' });
   }
 });
 
@@ -7086,7 +7095,7 @@ router.get('/:gigId/questions', optionalAuth, async (req, res) => {
  * Ask a question on a gig.
  * Body: { question: string }
  */
-router.post('/:gigId/questions', verifyToken, async (req, res) => {
+router.post('/:gigId/questions', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -7182,7 +7191,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
  * Answer a question (poster only).
  * Body: { answer: string }
  */
-router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res) => {
+router.post('/:gigId/questions/:questionId/answer', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
@@ -7365,7 +7374,7 @@ router.post('/:gigId/questions/:questionId/upvote', verifyToken, async (req, res
  * DELETE /api/gigs/:gigId/questions/:questionId
  * Delete own question (or poster can delete any).
  */
-router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => {
+router.delete('/:gigId/questions/:questionId', verifyToken, forgetPresses, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
@@ -8394,6 +8403,8 @@ for (const [action, mode] of [
           : await require('../services/legacyGigAuthorization').recover(ask);
       const { paymentChanged, ...progress } = result;
       if (paymentChanged) emitGigUpdate(req, req.params.gigId, 'payment-update');
+      // The apps know four states. "Ended, and can be held again" is the one they have for a hold that failed.
+      if (progress.recoveryState === 'failed') progress.recoveryState = 'needs_review';
       return res.json({ ...progress, actorId: scope.actor_id, sessionScope: scope.session_scope });
     } catch (error) {
       logger.warn('Assigned authorization recovery failed', { gigId: req.params.gigId, errorCode: error.code });

@@ -438,6 +438,8 @@ async function reconcileLegacyAuthorization(payment, req) {
         body: `Your payment for "${currentGig?.title || 'a gig'}" needs your attention. Please open payment details to ${action ? 'complete verification' : 'update your payment method'}.`,
         icon: action ? '🔐' : '⚠️', link: `/gigs/${gig.id}`,
         metadata: { gig_id: gig.id, payment_id: payment.id },
+        // The hourly job tells the same of the same attempt (legacyGigAuthorization.tellDeclined).
+        idempotencyKey: require('../services/legacyGigAuthorization').declinedKey(result.authorizationAttemptId),
       });
     }
   }
@@ -1113,6 +1115,12 @@ async function handleAmountCapturableUpdated(paymentIntent, req) {
   if (!payment && paymentIntent.metadata?.renews_hold) {
     const gigId = await require('../services/gigHoldRenewal').turnedUp(paymentIntent);
     if (gigId) req?.app.get('io')?.to(`gig:${gigId}`).emit('gig:payment-update', { gigId, eventType: 'payment-update', timestamp: Date.now() });
+    return;
+  }
+  // A hold for a task whose answer was lost, or that came after its attempt had ended.
+  if (!payment && paymentIntent.metadata?.legacy_authorization_id) {
+    const held = await require('../services/legacyGigAuthorization').turnedUp(paymentIntent);
+    if (held?.paymentChanged) req?.app.get('io')?.to(`gig:${held.gigId}`).emit('gig:payment-update', { gigId: held.gigId, eventType: 'payment-update', timestamp: Date.now() });
     return;
   }
   if (!payment) return;

@@ -72,6 +72,7 @@ internal fun CrewDayHomeDto.morning(
             onDay = times,
             manager = managerPhone,
             skipped = skipped,
+            proofNeeded = proofNeeded,
         )
     }
 
