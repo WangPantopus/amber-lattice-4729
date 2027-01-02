@@ -424,10 +424,11 @@ describe('POST /api/personas/:id/follow — handshake (tier_rank > 1)', () => {
       relationship_type: 'subscriber',
       stripe_subscription_id: 'sub_old_paid',
     }]);
-    // It may still run at Stripe, so Stripe is asked to end it, and says that it is over.
+    // It may still run at Stripe, so Stripe is asked to end it. It knows none that it could end, and still shows this one as canceled.
     seedTable('StripeAccount', [{ user_id: OWNER_ID, stripe_account_id: 'acct_owner' }]);
     const { subscriptions } = require('stripe');
     subscriptions.cancel.mockRejectedValueOnce(Object.assign(new Error('No such subscription: sub_old_paid'), { code: 'resource_missing', statusCode: 404 }));
+    subscriptions.retrieve.mockResolvedValueOnce({ status: 'canceled' });
 
     const res = await asUser(
       request(buildApp()).post(`/api/personas/${PERSONA_ID}/follow`),

@@ -2446,7 +2446,8 @@ async function cancelPersonaSubscription(subscriptionId, stripeAccountId, person
 
 // The same for a membership that is over here. Refused for good: staff hear and
 // finish it, so the message that led here is done. No answer throws as before.
-async function endOrLeaveToStaff(membershipId, end) {
+// `soldOn`: the account the message came from.
+async function endOrLeaveToStaff(membershipId, soldOn, end) {
   try {
     return await end();
   } catch (err) {
@@ -2456,7 +2457,7 @@ async function endOrLeaveToStaff(membershipId, end) {
       .select('*, tier:PersonaTier!tier_id(rank), persona:PublicPersona!persona_id(user_id)').eq('id', membershipId).maybeSingle(),
     'persona.subscription.refused_lookup_error', { membershipId });
     if (!row) throw err;
-    await require('../services/leavingMemberships').endEarlier(row, row.persona?.user_id);
+    await require('../services/leavingMemberships').endEarlier({ ...row, sold_on: soldOn }, row.persona?.user_id);
     return 0;
   }
 }
@@ -2478,7 +2479,7 @@ async function takePaidLevel(membershipId, personaId) {
 // be for a month they still had (the day can be the one they asked to end on),
 // so staff decide: NaN, as when no day is known.
 async function sinceTheyLeft(invoice, left, { subscriptionId, membershipId, personaId }, stripeAccountId) {
-  const ended = await endOrLeaveToStaff(membershipId, () => endSubscriptionOfNobody(
+  const ended = await endOrLeaveToStaff(membershipId, stripeAccountId, () => endSubscriptionOfNobody(
     { id: subscriptionId, metadata: { persona_id: personaId } }, stripeAccountId, 'persona.invoice_paid'));
   const paidAt = (invoice.status_transitions?.paid_at || 0) * 1000;
   if (ended === 0) return left;
@@ -2833,10 +2834,12 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) {
     // Blocked while Stripe refused to end it: ended before it charges again.
     if (!PERSONA_SUBSCRIPTION_OVER.includes(subscription.status) && await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
-      await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
+      await endOrLeaveToStaff(membership.id, stripeAccountId, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
     }
     return;
   }
+  // Late, the same way: what an older message says must not open it again.
+  if (await require('../services/personaSubscriptionLifecycleService').endedByStripe(subscription.id)) return;
 
   const status = mapSubscriptionStatus(subscription.status);
   const updates = {
@@ -2891,7 +2894,7 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   });
 
   if (keepBlocked && !['canceled', 'incomplete_expired'].includes(subscription.status)) {
-    await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
+    await endOrLeaveToStaff(membership.id, stripeAccountId, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
   }
 
   logger.info('persona.subscription.updated', {
@@ -3012,7 +3015,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
       const sinceLeft = await sinceTheyLeft(invoice, left, paidFor, stripeAccountId);
       if (!((invoice.status_transitions?.paid_at || 0) * 1000 > blocked)) since = sinceLeft;
     } else {
-      await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id));
+      await endOrLeaveToStaff(membership.id, stripeAccountId, () => cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id));
     }
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
@@ -3072,6 +3075,8 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   const { data: membership } = membershipResult;
   if (!membership) return;
   if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
+  // Late: Stripe told us before that this very subscription is over. (The row can't say that: it may have a newer one by now.)
+  if (await require('../services/personaSubscriptionLifecycleService').endedByStripe(subscriptionId)) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
@@ -3167,7 +3172,7 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   // membership active again. A failure throws, so the event comes again:
   // unlike after a chargeback, no block catches it later.
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
-    await endOrLeaveToStaff(refundedRows[0].id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id)
+    await endOrLeaveToStaff(refundedRows[0].id, stripeAccountId, () => cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id)
       .catch(async (err) => {
         await takePaidLevel(refundedRows[0].id, subscription.metadata.persona_id);
         throw err;
@@ -3322,7 +3327,7 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
       });
       if (disputedMembership.id) {
         await takePaidLevel(disputedMembership.id, personaId);
-        await endOrLeaveToStaff(disputedMembership.id, () => { throw err; }).catch((again) => { if (again !== err) throw again; });
+        await endOrLeaveToStaff(disputedMembership.id, stripeAccountId, () => { throw err; }).catch((again) => { if (again !== err) throw again; });
       }
     }
   }
