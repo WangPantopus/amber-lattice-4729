@@ -1,12 +1,13 @@
--- Backwards compatible: yes. Two functions replaced, with the same signature, answer, owner and grants; no table or column changes.
+-- Backwards compatible: yes. Two functions replaced, with the same signature, answer, owner and grants, and the stored totals of the
+-- customers who paid such a fee counted again; no table or column changes.
 --
 -- The Insights page disagreed with itself: a $100 task that ended with a $25 late-cancel or no-show fee read "Paid by customers $25"
 -- (20261231130580, as the monthly statement does), and $100 in that day's bar and beside "Returning customers". business_sales now counts
 -- such a payment by the fee that was taken too (metadata.gig_fee, state 'captured'), and so does recount_business_customer for what a
 -- customer paid. Every other payment is counted as before, to the cent, and which ones are visits is unchanged.
 --
--- Customers' stored totals are NOT rewritten here: each is right from its next recount on, at that customer's next dealing with the
--- business or refund. Until then one with an older fee still shows the whole hold.
+-- Customers' stored totals: only the records of customers with a captured fee are counted again, at the end of this file. Every other
+-- record stays as it is, also one of a customer with pickup orders, which 20261231130370 has counted.
 -- Both bodies start from 20261231130370.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -136,29 +137,25 @@ BEGIN
   RETURN r;
 END $$;
 
--- Recompute only visit fields for affected customers, including those
--- losing their last visit. Do not replay the payment or contact workflows.
-WITH affected AS (
-  SELECT DISTINCT o.business_user_id, o.customer_user_id AS user_id
-    FROM public."BusinessOrder" o
-   WHERE o.fulfillment_mode IN ('pickup', 'curbside') AND o.customer_user_id IS NOT NULL
-), corrected AS (
-  SELECT c.business_user_id, c.user_id, c.xmin AS version, totals.*
-    FROM affected a
-    JOIN public."BusinessCustomer" c USING (business_user_id, user_id)
-    CROSS JOIN LATERAL (
-      SELECT count(DISTINCT s.visit) AS visits, coalesce(sum(s.kept_cents), 0) AS cents,
-             min(s.sold_at) FILTER (WHERE s.visit IS NOT NULL) AS first_at,
-             max(s.sold_at) FILTER (WHERE s.visit IS NOT NULL) AS last_at
-        FROM public.business_sales(c.business_user_id, '-infinity', 'infinity', c.user_id) s
-       WHERE s.sold_type IS DISTINCT FROM 'catalog_order' OR s.visit IS NOT NULL
-    ) totals
-)
-UPDATE public."BusinessCustomer" c
-   SET visit_count = t.visits, visit_cents = t.cents, first_visit_at = t.first_at, last_visit_at = t.last_at
-  FROM corrected t
- WHERE c.business_user_id = t.business_user_id AND c.user_id = t.user_id AND c.xmin = t.version
-   AND (c.visit_count, c.visit_cents, c.first_visit_at, c.last_visit_at)
-       IS DISTINCT FROM (t.visits, t.cents, t.first_at, t.last_at);
+-- One kind of row changes: the record of a customer with a payment of which a fee was taken. The function above counts it again, all of its
+-- totals together, as the customer's next dealing would have done. Run again, nothing changes: a record that was right keeps its updated_at.
+DO $$
+DECLARE was public."BusinessCustomer"; counted public."BusinessCustomer";
+BEGIN
+  FOR was IN
+    SELECT c.* FROM public."BusinessCustomer" c
+     WHERE (c.business_user_id, c.user_id) IN (
+       SELECT b.id, p.payer_id FROM public."Payment" p
+         CROSS JOIN LATERAL (VALUES (p.payee_id::text), (p.metadata->>'business_user_id')) AS v(id_text)
+         JOIN public."User" b ON b.id::text = v.id_text
+        WHERE p.metadata #>> '{gig_fee,state}' = 'captured' AND p.payer_id IS NOT NULL)
+     ORDER BY c.business_user_id, c.user_id FOR UPDATE OF c
+  LOOP
+    counted := public.recount_business_customer(was.business_user_id, was.user_id);
+    IF to_jsonb(counted) - 'updated_at' = to_jsonb(was) - 'updated_at' THEN
+      UPDATE public."BusinessCustomer" SET updated_at = was.updated_at WHERE business_user_id = was.business_user_id AND user_id = was.user_id;
+    END IF;
+  END LOOP;
+END $$;
 
 COMMIT;
