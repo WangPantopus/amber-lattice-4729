@@ -22,6 +22,7 @@ const shared = require('./shared');
 const earnGate = require('./earnGate');
 
 const { readByIds } = require('../businessMoney/shared');
+const { DateTime } = require('luxon');
 const { OPENS_A_MINUTE } = require('../coupons/readSessions');
 
 const { must, money } = shared;
@@ -30,7 +31,7 @@ const PENDING = ['pending', 'verified', 'under_review'];
 const REVIEW_AT = 60;
 const SUSPEND_AT = 85;
 const SUSPENSION_DAYS = 7;
-/** IRS 1099 reporting threshold for a calendar year of rewards, in cents. */
+/** From here in a calendar year, rewards wait for a tax ID on the payout account. In cents. */
 const TAX_THRESHOLD_CENTS = 60000;
 /** The Earn screen offers cash-out from here (spec surface 4). The wallet's own minimum still applies below it. */
 const CASH_OUT_MIN_CENTS = 1000;
@@ -310,12 +311,17 @@ const TAX_INFO_FALSE_TTL_MS = 60 * 1000;
 const EARN_PAID_YEAR_TTL_MS = 5 * 60 * 1000;
 let earnPaidYearCache = { year: 0, value: false, until: 0 };
 
-/** True when any earn_ad_income payout has occurred in `year` (cached 5m so pausing Earn never bypasses 1099 holds). */
-async function anyEarnPaidThisYear(year) {
+/** The year and the month of a reward turn at midnight Pacific, where the rewards are. */
+const pacific = (unit) => DateTime.now().setZone('America/Los_Angeles').startOf(unit);
+
+/** True when any reward was paid this year (cached 5m, so pausing Earn never lets go of what waits for a tax ID). */
+async function anyEarnPaidThisYear() {
+  const start = pacific('year');
+  const { year } = start;
   const now = Date.now();
   if (earnPaidYearCache.year === year && earnPaidYearCache.until > now) return earnPaidYearCache.value;
   const { data, error } = await supabaseAdmin.from('WalletTransaction').select('id')
-    .eq('type', 'earn_ad_income').gte('created_at', new Date(Date.UTC(year, 0, 1)).toISOString()).limit(1);
+    .eq('type', 'earn_ad_income').gte('created_at', start.toUTC().toISO()).limit(1);
   if (error) throw new Error(error.message);
   const value = Array.isArray(data) && data.length > 0;
   earnPaidYearCache = { year, value, until: now + EARN_PAID_YEAR_TTL_MS };
@@ -342,12 +348,12 @@ async function taxInfoOnFile(userId, { fresh = false } = {}) {
 
 /** This calendar year's rewards against the $600 line. */
 async function taxStatus(userId, { fresh = false } = {}) {
-  const year = new Date().getUTCFullYear();
-  const ytd = await sumEarnCents(userId, new Date(Date.UTC(year, 0, 1)).toISOString());
+  const start = pacific('year');
+  const ytd = await sumEarnCents(userId, start.toUTC().toISO());
   const reached = ytd >= TAX_THRESHOLD_CENTS;
   const onFile = reached ? await taxInfoOnFile(userId, { fresh }) : null;
   return {
-    year,
+    year: start.year,
     ytd_cents: ytd,
     ytd_text: money(ytd),
     threshold_cents: TAX_THRESHOLD_CENTS,
@@ -358,26 +364,52 @@ async function taxStatus(userId, { fresh = false } = {}) {
 }
 
 /**
- * For POST /api/wallet/withdraw: null, or why the withdrawal waits. Past $600 of rewards in a year a withdrawal
- * needs a tax ID on the Stripe payout account first. Asks nothing of anyone who has no rewards.
+ * What is left of a person's rewards in their wallet. The wallet is one sum, so its history is gone through in order: money going out
+ * takes other income first and rewards last. A withdrawal that came back is as if it had never left.
  */
-async function withdrawalHold(userId) {
-  let status;
-  try {
-    const year = new Date().getUTCFullYear();
-    if (!(await earnGate.earnAnywhere()) && !(await anyEarnPaidThisYear(year))) return null;
-    status = await taxStatus(userId, { fresh: true });
-  } catch (err) {
-    // This year's rewards couldn't be added up. That must not stop everyone's withdrawals: the wallet's own rules
-    // still apply, and the next withdrawal is checked again.
-    logger.warn('campaignMoney.tax_hold_unreadable', { error: err.message });
-    return null;
+async function rewardsLeft(userId) {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    if (from >= 50000) throw new Error('This wallet has too many entries to go through');
+    // eslint-disable-next-line no-await-in-loop -- page after page
+    const page = must(await supabaseAdmin.from('WalletTransaction').select('id, type, direction, amount, metadata')
+      .eq('user_id', userId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999), 'earn.history') || [];
+    rows.push(...page);
+    if (page.length < 1000) break;
   }
-  if (!status.tax_info_required) return null;
-  return {
-    code: 'tax_info_required',
-    error: `You've earned ${status.ytd_text} from local mail this year. Before you withdraw more, add your tax ID to your payout account so we can send your 1099.`,
-  };
+  const cameBack = new Set(rows.filter((row) => row.type === 'withdrawal_reversal' && row.metadata?.original_tx_id)
+    .flatMap((row) => [row.id, row.metadata.original_tx_id]));
+  let other = 0;
+  let rewards = 0;
+  for (const row of rows.filter(({ id }) => !cameBack.has(id))) {
+    const amount = Number(row.amount);
+    if (row.direction === 'credit') {
+      if (row.type === 'earn_ad_income') rewards += amount; else other += amount;
+    } else {
+      const fromOther = Math.min(other, amount);
+      other -= fromOther;
+      rewards = Math.max(0, rewards - (amount - fromOther));
+    }
+  }
+  return rewards;
+}
+
+/**
+ * The rewards that stay in the wallet until there is a tax ID on the payout account: none below the yearly amount, or for anyone who has
+ * no rewards. Other income never waits for it.
+ * @returns {Promise<{cents: number}>}
+ */
+async function rewardHold(userId, { fresh = false } = {}) {
+  try {
+    if (!(await earnGate.earnAnywhere()) && !(await anyEarnPaidThisYear())) return { cents: 0 };
+    if (!(await taxStatus(userId, { fresh })).tax_info_required) return { cents: 0 };
+    return { cents: await rewardsLeft(userId) };
+  } catch (err) {
+    // The rewards couldn't be added up. That must not stop everyone's withdrawals: the wallet's own rules still apply, and the next
+    // withdrawal is checked again.
+    logger.warn('campaignMoney.tax_hold_unreadable', { error: err.message });
+    return { cents: 0 };
+  }
 }
 
 // ─── GET /api/mailbox/v2/earn/summary ──────────────────────────────────────
@@ -388,8 +420,8 @@ async function summary(userId) {
   if (!area) return null;
   // eslint-disable-next-line global-require
   const walletService = require('../walletService');
-  const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
-  const [optedIn, wallet, hold, owed, clearingRows, paidRows, month, lifetime, tax] = await Promise.all([
+  const monthStart = pacific('month').toUTC().toISO();
+  const [optedIn, wallet, hold, owed, clearingRows, paidRows, month, lifetime, tax, waiting] = await Promise.all([
     earnGate.earnOptedIn(userId),
     walletService.getWallet(userId),
     walletService.getDisputeHold(userId),
@@ -401,6 +433,7 @@ async function summary(userId) {
     sumEarnCents(userId, monthStart),
     sumEarnCents(userId, null),
     taxStatus(userId),
+    rewardHold(userId),
   ]);
   const clearing = must(clearingRows, 'earn.summary_clearing') || [];
   const paid = must(paidRows, 'earn.summary_paid') || [];
@@ -413,7 +446,7 @@ async function summary(userId) {
     const nameOf = new Map(businesses.map((row) => [row.id, row.name || 'A local business']));
     campaigns.forEach((row) => names.set(row.id, nameOf.get(row.business_user_id) || 'A local business'));
   }
-  const available = Math.max(0, Number(wallet?.balance || 0) - hold.cents - owed);
+  const available = Math.max(0, Number(wallet?.balance || 0) - hold.cents - owed - waiting.cents);
   const clearingCents = clearing.reduce((sum, row) => sum + Number(row.amount_cents || 0), 0);
   const item = (row, when) => ({
     id: row.id, business_name: names.get(row.campaign_id) || 'A local business',
@@ -430,7 +463,9 @@ async function summary(userId) {
       currency: wallet?.currency || 'usd',
       frozen: Boolean(wallet?.frozen),
       cash_out_min_cents: CASH_OUT_MIN_CENTS,
-      can_cash_out: available >= CASH_OUT_MIN_CENTS && !wallet?.frozen && !tax.tax_info_required,
+      // Rewards that wait for a tax ID; everything else in the wallet can be cashed out.
+      waiting_for_tax_id_cents: waiting.cents,
+      can_cash_out: available >= CASH_OUT_MIN_CENTS && !wallet?.frozen,
     },
     clearing: {
       total_cents: clearingCents,
@@ -461,5 +496,5 @@ async function setOptIn(userId, optedIn) {
 module.exports = {
   setOptIn,
   settleCampaignRewards, settleVerifiedEarnRewards, rejectPendingForCampaign, reviewRisk, reviewSignals,
-  taxStatus, withdrawalHold, summary, TAX_THRESHOLD_CENTS, CASH_OUT_MIN_CENTS,
+  taxStatus, rewardHold, summary, TAX_THRESHOLD_CENTS, CASH_OUT_MIN_CENTS,
 };

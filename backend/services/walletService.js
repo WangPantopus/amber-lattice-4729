@@ -636,18 +636,24 @@ class WalletService {
 
     // Money the payer's bank is disputing stays in the wallet until the dispute is settled. The debit below checks it
     // again under the wallet's lock, so withdrawals made at once can't each take it.
+    // Mail rewards that wait for a tax ID stay there the same way; everything else can leave.
     const hold = await this.getDisputeHold(userId);
-    if (hold.cents > 0) {
+    const rewards = await require('./campaignMoney/earn').rewardHold(userId, { fresh: true });
+    const keptCents = hold.cents + rewards.cents;
+    const onHold = (balanceCents, availableCents) => (rewards.cents > 0 && amount <= balanceCents - hold.cents
+      ? Object.assign(new Error('Mail rewards wait for a tax ID'), { code: 'TAX_INFO_REQUIRED', waitingCents: rewards.cents, availableCents })
+      : Object.assign(new Error('Funds are on hold for a payment dispute'), { code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents }));
+    if (keptCents > 0) {
       const wallet = await this.getWallet(userId);
-      const availableCents = Math.max(0, Number(wallet?.balance || 0) - hold.cents);
-      if (amount > availableCents) {
+      const balanceCents = Number(wallet?.balance || 0);
+      const availableCents = Math.max(0, balanceCents - keptCents);
+      // More than the whole wallet without a dispute is no hold: the debit below says what there is.
+      if (amount > availableCents && (hold.cents > 0 || amount <= balanceCents)) {
         // The same key sent again while its first request was debiting: that debit is why less is free now. Its
         // answer is that first withdrawal (the lookup above ran before the row was there).
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
-        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
-          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents,
-        });
+        throw onHold(balanceCents, availableCents);
       }
     }
 
@@ -661,8 +667,8 @@ class WalletService {
       p_idempotency_key: idempotencyKey,
       p_metadata: { stripe_account_id: stripeAccount.stripe_account_id, request_nonce: requestNonce },
       // With a hold, the wallet_debit that keeps it in the wallet (20261210040000); it takes every parameter.
-      ...(hold.cents > 0 ? {
-        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: hold.cents,
+      ...(keptCents > 0 ? {
+        p_payment_id: null, p_gig_id: null, p_counterparty_id: null, p_min_remaining_balance: keptCents,
       } : {}),
     });
 
@@ -679,9 +685,8 @@ class WalletService {
         const raced = await findWithdrawalByKey(idempotencyKey);
         if (raced) return settleRepeatedWithdrawal(raced, { userId, amount, stripe, stripeAccount, idempotencyKey });
         const available = Number((error.message.match(/Available:\s*(-?\d+)/) || [])[1]);
-        throw Object.assign(new Error('Funds are on hold for a payment dispute'), {
-          code: 'FUNDS_ON_HOLD', holdCents: hold.cents, availableCents: Number.isFinite(available) ? Math.max(available, 0) : 0,
-        });
+        const availableCents = Number.isFinite(available) ? Math.max(available, 0) : 0;
+        throw onHold(availableCents + keptCents, availableCents);
       }
       logger.error('Failed to debit wallet for withdrawal', { userId, amount, error: error.message });
       throw new Error(error.message || 'Insufficient balance');

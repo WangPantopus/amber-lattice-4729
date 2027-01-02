@@ -65,11 +65,13 @@ router.get('/', verifyToken, async (req, res) => {
     const wallet = await walletService.getOrCreateWallet(userId);
     // `balance` is what can be withdrawn: money held for an open payment dispute is not in it, nor what is still owed
     // for a refunded or disputed payment (the next withdrawal or income pays that first).
-    const [hold, owedCents] = await Promise.all([
+    // Nor are mail rewards that wait for a tax ID.
+    const [hold, owedCents, rewards] = await Promise.all([
       walletService.getDisputeHold(userId),
       walletService.getOpenDebt(userId),
+      require('../services/campaignMoney/earn').rewardHold(userId),
     ]);
-    const balance = Math.max(0, wallet.balance - hold.cents - owedCents);
+    const balance = Math.max(0, wallet.balance - hold.cents - owedCents - rewards.cents);
     // With money waiting or a paid task ahead and no bank account yet: what to do, in one sentence and a button. The
     // wallet opens without it when it can't be read.
     const setup = await payoutSetup.forWallet(userId, balance).catch((err) => {
@@ -83,6 +85,7 @@ router.get('/', verifyToken, async (req, res) => {
         balance,
         held_by_dispute: hold.cents,
         owed_cents: owedCents,
+        waiting_for_tax_id_cents: rewards.cents,
         currency: wallet.currency,
         frozen: wallet.frozen,
         lifetime_withdrawals: wallet.lifetime_withdrawals,
@@ -108,10 +111,6 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
     const userId = req.user.id;
     const { amount, idempotencyKey } = req.body;
 
-    // Wave E Earn: past $600 of mail rewards in a year, a withdrawal waits for a tax ID on the payout account.
-    const taxHold = await require('../services/campaignMoney/earn').withdrawalHold(userId);
-    if (taxHold) return res.status(400).json(taxHold);
-
     const tx = await walletService.withdraw(userId, amount, { idempotencyKey });
 
     res.json({
@@ -127,6 +126,15 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
         error: `Withdrawals are paused: $${(err.owedCents / 100).toFixed(2)} is still owed for a payment that was refunded `
           + 'or disputed after it reached your wallet. Your next earnings pay it first.',
         code: 'debt_open',
+      });
+    }
+    // Past a yearly amount, mail rewards wait for a tax ID on the payout account. The rest of the wallet doesn't.
+    if (err.code === 'TAX_INFO_REQUIRED') {
+      const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
+      return res.status(400).json({
+        error: `${dollars(err.waitingCents)} from local mail waits until your tax ID is on your payout account. `
+          + (err.availableCents > 0 ? `You can withdraw up to ${dollars(err.availableCents)} now.` : 'Nothing else is in your wallet right now.'),
+        code: 'tax_info_required',
       });
     }
     if (err.code === 'FUNDS_ON_HOLD') {
