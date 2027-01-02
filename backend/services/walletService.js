@@ -1,5 +1,4 @@
-// ============================================================
-// WALLET SERVICE
+// =====================================================// WALLET SERVICE
 // Manages user earnings wallet with atomic operations.
 //
 // REGULATORY NOTE — This is an "earnings-only" wallet:
@@ -12,13 +11,13 @@
 // All balance mutations go through Postgres functions that
 // lock the wallet row, validate, update, and insert a ledger
 // entry in a single transaction.
-// ============================================================
-
+// =====================================================
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { withOrigins } = require('./walletOrigins');
 const { payeeKeeps, KEPT_COLUMNS } = require('./walletSettlementService');
+const { isNoAnswer } = require('../stripe/noAnswer');
 
 function getStripeClient() {
   const stripeModule = require('stripe');
@@ -53,7 +52,8 @@ const MAX_WITHDRAWAL_RETRY_AGE_MS = 23 * 60 * 60 * 1000;
 
 // Stripe refused the transfer request itself, so the same key and parameters get the same refusal:
 // no transfer exists, and none can be made with this key. Any other error (no reply, a timeout, a
-// 5xx, rate limiting, the key in use by another request) leaves the transfer's outcome unknown.
+// 5xx, rate limiting, the key in use by another request) leaves the transfer's outcome unknown: the last one has
+// the type of a refusal too (stripe/noAnswer.js).
 const DEFINITE_TRANSFER_FAILURES = new Set([
   'StripeInvalidRequestError',
   'StripeCardError',
@@ -79,7 +79,7 @@ async function settleFailedTransfer(tx, stripeErr, { userId, amount, idempotency
   }
   if (current?.stripe_transfer_id) return current;
   if (current?.status === 'reversed') throw withdrawalError('WITHDRAWAL_NOT_COMPLETED', WITHDRAWAL_NOT_COMPLETED);
-  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type)) {
+  if (!DEFINITE_TRANSFER_FAILURES.has(stripeErr?.type) || isNoAnswer(stripeErr)) {
     logger.error('withdrawal transfer outcome unknown', {
       userId, amount, txId: tx.id, errorType: stripeErr?.type || null, error: stripeErr?.message,
     });
@@ -412,8 +412,7 @@ async function notifyDebtCollected(userId, { collected, remaining }) {
 
 class WalletService {
 
-  // ============ WALLET LIFECYCLE ============
-
+  // ============ WALLET LIFECYCLE =====
   /**
    * Get or create wallet for a user.
    * Returns the wallet object with current balance.
@@ -527,8 +526,7 @@ class WalletService {
     return { disputed, held };
   }
 
-  // ============ WHAT IS OWED (refunded or disputed income) ============
-
+  // ============ WHAT IS OWED (refunded or disputed income) =====
   /**
    * Pays what this user still owes for payments refunded, or lost to a dispute, after the income reached their
    * wallet (PaymentRefundRecovery debts), from the wallet's balance, oldest first. While anything is owed, nothing is
@@ -576,8 +574,7 @@ class WalletService {
     return (data || []).reduce((sum, row) => sum + Number(row.debt_amount || 0), 0);
   }
 
-  // ============ WITHDRAWALS (Earned funds → Bank) ============
-
+  // ============ WITHDRAWALS (Earned funds → Bank) =====
   /**
    * Withdraw earned funds from wallet to user's bank account via Stripe.
    *
@@ -760,8 +757,7 @@ class WalletService {
     return platformBalance();
   }
 
-  // ============ INCOME CREDITS (Platform → Wallet) ============
-
+  // ============ INCOME CREDITS (Platform → Wallet) =====
   /**
    * Credit gig income to provider's wallet.
    * Called by processPendingTransfers job after cooling-off period.
@@ -848,8 +844,7 @@ class WalletService {
     return tx;
   }
 
-  // ============ TRANSACTION HISTORY ============
-
+  // ============ TRANSACTION HISTORY =====
   /**
    * Get paginated transaction history for a user. Each entry has its `origin`: what was sold (services/walletOrigins.js).
    */
@@ -900,8 +895,7 @@ class WalletService {
     return result;
   }
 
-  // ============ ADMIN OPERATIONS ============
-
+  // ============ ADMIN OPERATIONS =====
   /**
    * Admin adjustment (credit or debit).
    * For support tickets, corrections, promotions, etc.
