@@ -39,6 +39,7 @@ const Joi = require('joi');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses } = require('../middleware/samePress');
 const logger = require('../utils/logger');
 const invoiceBills = require('../services/invoiceBills');
 const { actingForBusiness, audit } = require('../services/businessActing');
@@ -423,7 +424,7 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
  * POST /:businessId/invoices — send a named invoice to a person the business knows (services/businessMoney/invoices). The
  * business must be able to take card payments into its own payout account (W4).
  */
-router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema), async (req, res) => {
+router.post('/:businessId/invoices', verifyToken, samePress, forgetPresses, validate(createInvoiceSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     if (!(await actingFor(req, res, 'finance.manage'))) return;
@@ -530,7 +531,7 @@ router.get('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => 
 });
 
 /** PATCH /:businessId/invoices/:invoiceId — void an unpaid invoice or pay-link. */
-router.patch('/:businessId/invoices/:invoiceId', verifyToken, async (req, res) => {
+router.patch('/:businessId/invoices/:invoiceId', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { businessId, invoiceId } = req.params;
     const acting = await actingFor(req, res, 'finance.manage');
