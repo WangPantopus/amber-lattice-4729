@@ -2893,6 +2893,8 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   logger.info('persona.subscription.deleted', {
     subscriptionId: subscription.id, status,
   });
+  // Staff ended it: the member has read so, or does now, and gets no second message.
+  if (await require('../services/endedByHand').onStripeEnd(subscription)) return;
 
   // P2.10 — cancellation email. Audience-zone; the body never names
   // the underlying creator.

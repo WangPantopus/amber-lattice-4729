@@ -593,6 +593,38 @@ router.post('/unended-memberships/:id/ended', unendedMembership((req, membership
 }));
 
 // ============================================================
+// GET  /api/admin/payment-ops/memberships?number=acct_… | cus_… | sub_…
+// POST /api/admin/payment-ops/memberships/:id/end { subscription, reason }
+// Paid memberships behind a number of Stripe's, and staff end one by hand (services/endedByHand.js). No money goes back by it.
+// ============================================================
+const membershipAnswer = (what, sorry) => async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    return res.json(await what(req, require('../services/endedByHand')));
+  } catch (err) {
+    if (err.statusCode && err.code && err.statusCode < 500 && !err.type) return res.status(err.statusCode).json({ error: err.message, code: err.code });
+    logger.error('payment-ops membership error', { error: err.message });
+    return res.status(503).json({ error: sorry, code: 'UNAVAILABLE' });
+  }
+};
+const askAgain = (message) => Object.assign(new Error(message), { statusCode: 400, code: 'INVALID_REQUEST' });
+router.get('/memberships', membershipAnswer((req, byHand) => {
+  const number = String(req.query.number || '').trim();
+  if (!/^(acct|cus|sub)_\w{1,200}$/.test(number)) throw askAgain('Enter a number from Stripe that begins with acct_, cus_ or sub_.');
+  return byHand.find(number);
+}, "We couldn't look this up. Please try again."));
+router.post('/memberships/:id/end', membershipAnswer(async (req, byHand) => {
+  const { subscription, reason } = req.body || {};
+  if (!REFUND_ROW.test(req.params.id) || typeof subscription !== 'string' || !/^sub_\w{1,200}$/.test(subscription)) throw askAgain('This membership could not be found.');
+  const why = typeof reason === 'string' ? reason.trim() : '';
+  if (why.length < 5 || why.length > 500) throw askAgain('Say why it ends, in 5 to 500 characters.');
+  return {
+    membership: await byHand.end({ id: req.params.id, subscriptionId: subscription, adminId: req.user.id, reason: why }, (said) => auditLog('membership_ended_by_hand', req.user.id,
+      { membership_id: req.params.id, subscription_id: subscription, ...said })),
+  };
+}, "We got no answer, so nothing has changed here. Please try again in a few minutes."));
+
+// ============================================================
 // Marketplace handovers where something is wrong (services/marketplace/handoverProblems.js): the open ones with their deadlines, or one with its
 // log, and what an admin does with it. No card is ever charged from here. The admins' email links to /app/admin/handovers?offer=….
 // ============================================================

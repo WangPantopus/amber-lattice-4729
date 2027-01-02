@@ -2,6 +2,7 @@
 
 // A paid membership that we couldn't end at Stripe, so that somebody's account can't be deleted. The staff notice opens it here.
 // Staff end it at Stripe and say so; the person then hears that they can delete their account.
+// Opened without one, it finds any paid membership by a number of Stripe's, and staff can end it by hand (EndByHand).
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -10,6 +11,7 @@ import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { formatCents } from '@/components/money/money';
+import EndByHand from './EndByHand';
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
@@ -19,6 +21,7 @@ export default function AdminMembershipPage() {
   const params = useSearchParams();
   const id = params.get('membership');
   const subscription = params.get('subscription');
+  const number = params.get('number') || '';
   const noteId = useId();
   const [denied, setDenied] = useState(false);
   const [membership, setMembership] = useState<api.admin.UnendedMembership | null>(null);
@@ -28,7 +31,7 @@ export default function AdminMembershipPage() {
   const status = useRef<HTMLParagraphElement>(null);
 
   const load = useCallback(async () => {
-    if (!id || !subscription) { setProblem('Open this page from the notice about the membership.'); return; }
+    if (!id || !subscription) return;
     setProblem('');
     try {
       setMembership((await api.admin.getUnendedMembership(id, subscription)).membership);
@@ -37,9 +40,9 @@ export default function AdminMembershipPage() {
     }
   }, [id, subscription]);
   useEffect(() => {
-    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`/app/admin/memberships${id && subscription ? `?membership=${id}&subscription=${subscription}` : ''}`)}`); return; }
+    if (!getAuthToken()) { router.push(`/login?redirectTo=${encodeURIComponent(`/app/admin/memberships${id && subscription ? `?membership=${id}&subscription=${subscription}` : number ? `?number=${number}` : ''}`)}`); return; }
     void load();
-  }, [router, load, id, subscription]);
+  }, [router, load, id, subscription, number]);
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -70,10 +73,12 @@ export default function AdminMembershipPage() {
             <p className="mt-1 text-sm text-app-text-secondary">You do not have admin access.</p>
             <Link href="/app" className="mt-4 rounded-lg border border-app-border px-4 py-2 text-sm font-medium text-app-text transition hover:bg-app-hover">Back to Pantopus</Link>
           </div>
+        ) : !id || !subscription ? (
+          <EndByHand key={number} number={number} onDenied={() => setDenied(true)} />
         ) : !membership ? (
           problem ? (
             <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">
-              {problem} {id && <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button>}
+              {problem} <button type="button" onClick={() => void load()} className="font-semibold text-violet-700 hover:underline">Try again</button>
             </div>
           ) : <div role="status" aria-label="Loading the membership" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" />
         ) : (

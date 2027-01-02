@@ -1032,6 +1032,36 @@ export async function membershipEnded(id: string, subscription: string, note: st
   return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
 }
 
+/** A paid membership that staff can end by hand (backend/services/endedByHand.js). The member by the name they have on this Beacon, never by their account. */
+export interface StaffMembership {
+  id: string;
+  subscription_id: string;
+  customer_id: string | null;
+  account_id: string | null;
+  /** The Beacon's name. */
+  name: string;
+  member: string;
+  since: string;
+  price_cents: number | null;
+  interval: string | null;
+  /** Paid for now. False: it is over. */
+  runs: boolean;
+  /** Whether Stripe lets us into the creator's account. null: no answer just now. */
+  reachable: boolean | null;
+  /** Ended by staff. `at_stripe` false: only on Pantopus, so Stripe may still charge. `why`: 'no_access', 'not_there' (not on the creator's present account) or 'no_account'. */
+  ended: { at: string; reason: string; at_stripe: boolean; why: string | null; told: boolean } | null;
+}
+
+/** By a number of Stripe's: a creator's account (acct_…), a customer (cus_…) or a subscription (sub_…). `more`: too many to show. */
+export async function findMemberships(number: string): Promise<{ memberships: StaffMembership[]; more: boolean }> {
+  return get('/api/admin/payment-ops/memberships', { number });
+}
+
+/** Ends it at Stripe first, then here; no money goes back. 409 OVER when it ended meanwhile, 409 STILL_RUNNING when Stripe refuses, 503 without an answer: nothing has changed. */
+export async function endMembership(id: string, subscription: string, reason: string): Promise<{ membership: StaffMembership }> {
+  return post(`/api/admin/payment-ops/memberships/${encodeURIComponent(id)}/end`, { subscription, reason });
+}
+
 /**
  * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
  * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only

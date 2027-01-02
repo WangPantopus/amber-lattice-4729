@@ -326,4 +326,8 @@ async function notices(userId) {
   }));
 }
 
-module.exports = { endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff };
+module.exports = {
+  endAll, endEarlier, anyRunning, notices, forStaff, endedByStaff,
+  // for endedByHand
+  OVER, isPaid, noAccess, accountOf, overAtStripe,
+};
