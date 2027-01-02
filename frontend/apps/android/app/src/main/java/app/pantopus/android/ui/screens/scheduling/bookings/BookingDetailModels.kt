@@ -242,7 +242,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },
         collectText = collectText(),
-        collectAsk = collectText()?.let { asksToCollect(it, money ?: booking.money, booking.inviteeName) },
+        collectAsk = collectAsk(),
         refund = refundShown(),
         cancelChoices = cancelChoices(),
         payLink = payLinkPrefill(),
@@ -320,6 +320,9 @@ data class CollectAsk(
             changed = true,
         )
 }
+
+private fun BookingDetailResponse.collectAsk(): CollectAsk? =
+    collectText()?.let { asksToCollect(it, money ?: booking.money, booking.inviteeName) }
 
 private fun asksToCollect(
     words: String,
