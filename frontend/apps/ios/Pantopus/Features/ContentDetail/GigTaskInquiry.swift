@@ -2,10 +2,11 @@ import SwiftUI
 
 struct GigTaskInquiry: View {
     let detail: GigDetailViewModel
+    let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
 
     var body: some View {
         if let source = InquirySource(detail) {
-            InquiryPanel(source: source, detail: detail).id(source)
+            InquiryPanel(source: source, detail: detail, onOpenChat: onOpenChat).id(source)
         }
     }
 }
@@ -13,14 +14,20 @@ struct GigTaskInquiry: View {
 private struct InquiryPanel: View {
     @Environment(\.scenePhase) private var phase
     @State private var model: GigTaskInquiryModel
+    /// Apart from the businesses, which are read again each time the person comes back: it stays open meanwhile.
+    @State private var quotes: GigTaskQuotesModel
     @State private var expanded = false
+    private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
 
-    init(source: InquirySource, detail: GigDetailViewModel) {
+    init(source: InquirySource, detail: GigDetailViewModel, onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?) {
         _model = State(initialValue: GigTaskInquiryModel(source: source, detail: detail))
+        _quotes = State(initialValue: GigTaskQuotesModel(api: detail.api, session: source.session))
+        self.onOpenChat = onOpenChat
     }
 
     var body: some View {
         @Bindable var model = model
+        @Bindable var quotes = quotes
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let choices = model.choices {
                 content(choices)
@@ -36,10 +43,15 @@ private struct InquiryPanel: View {
         .padding(.horizontal, Spacing.s5)
         .task(id: phase) {
             // A question being written stays through a glance at another app. Sending reads the task and the business again.
-            if phase == .active, model.reviewed == nil { await model.load() }
+            guard phase == .active, model.reviewed == nil else { return }
+            await model.load()
+            await readQuotes()
         }
         .onDisappear { model.hide() }
-        .sheet(item: $model.selected) { business in
+        .sheet(isPresented: $quotes.isOpen, onDismiss: openConversation) {
+            GigTaskQuotesSheet(model: quotes, canOpenChat: onOpenChat != nil)
+        }
+        .sheet(item: $model.selected, onDismiss: readAfterOffer) { business in
             if model.reviewed == business {
                 QuestionEditor(model: model, business: business)
                     .presentationSizingPageOnIPad()
@@ -48,9 +60,38 @@ private struct InquiryPanel: View {
         }
     }
 
+    private func readQuotes() async {
+        if let choices = model.choices { await quotes.load(asked: choices.businesses.filter { $0.sentAt != nil }) }
+    }
+
+    private func readAfterOffer() {
+        guard model.offered else { return }
+        Task {
+            await model.readAfterOffer()
+            await readQuotes()
+        }
+    }
+
+    private func openConversation() {
+        guard let conversation = quotes.conversation else { return }
+        quotes.conversation = nil
+        onOpenChat?(conversation)
+    }
+
+    private func heading(_ choices: GigBusinessChoices) -> String {
+        if choices.asking == false { return "Businesses you asked" }
+        return expanded ? "Who to ask" : "Local businesses you can ask"
+    }
+
+    private func explanation(_ choices: GigBusinessChoices) -> String {
+        choices.asking == false
+            ? GigTaskInquiryModel.offeredWords
+            : "These businesses list \(choices.service.lowercased()). Ask about availability and the full price."
+    }
+
     @ViewBuilder private func content(_ choices: GigBusinessChoices) -> some View {
         HStack {
-            Text(expanded ? "Who to ask" : "Local businesses you can ask")
+            Text(heading(choices))
                 .scaledFont(17, weight: .semibold).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Spacing.s2)
             if choices.businesses.count > 2 {
@@ -64,13 +105,14 @@ private struct InquiryPanel: View {
         if choices.businesses.isEmpty {
             Text("No local business matched this task. Your task stays open.").scaledFont(15)
         } else {
-            Text("These businesses list \(choices.service.lowercased()). Ask about availability and the full price.")
+            Text(explanation(choices))
                 .scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
             ForEach(choices.businesses.prefix(expanded ? choices.businesses.count : 2)) { business in
                 Divider()
                 businessRow(business)
             }
         }
+        GigTaskQuotesButton(model: quotes, onRetry: readQuotes)
     }
 
     private func businessRow(_ business: GigBusinessChoice) -> some View {
@@ -127,6 +169,7 @@ private struct QuestionEditor: View {
     @Bindable var model: GigTaskInquiryModel
     let business: GigBusinessChoice
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var checking: Bool {
         model.drafts[business.id]?.attempt != nil
@@ -137,6 +180,7 @@ private struct QuestionEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     InquiryName(business: business)
+                    if model.asksScope { scope }
                     Text("Your message to \(business.name)").scaledFont(16, weight: .semibold)
                     TextField("Your question", text: $model.text, axis: .vertical)
                         .lineLimit(5...12)
@@ -167,6 +211,36 @@ private struct QuestionEditor: View {
                 }
             }
         }
+    }
+
+    /// These rewrite the message, so they're offered only until the person changes it by hand.
+    @ViewBuilder private var scope: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text("What to clean").scaledFont(16, weight: .semibold)
+            TextField("Kitchen and two bathrooms", text: $model.scope.rooms)
+                .padding(Spacing.s3)
+                .frame(minHeight: 44)
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg))
+                .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
+                .accessibilityLabel("What to clean")
+        }
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+            : AnyLayout(HStackLayout())
+        layout {
+            Text("How often").scaledFont(16, weight: .semibold)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s2) }
+            Picker("How often", selection: $model.scope.often) {
+                Text("Not decided").tag(QuoteVisitTerms.Cadence?.none)
+                ForEach(QuoteVisitTerms.Cadence.allCases, id: \.self) { choice in
+                    Text(choice == .once ? "One visit" : choice.rawValue).tag(QuoteVisitTerms.Cadence?.some(choice))
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .disabled(model.busy)
+        Text("These go in the message below. You can change any of it.")
+            .scaledFont(14).foregroundStyle(Theme.Color.appTextSecondary)
     }
 
     @ViewBuilder private var actions: some View {

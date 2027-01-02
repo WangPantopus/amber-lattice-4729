@@ -44,6 +44,36 @@ struct InquiryDraft: Codable, Equatable {
     let attempt: Attempt?
 }
 
+/// What a person says about a cleaning. Kept for the next business, so that everyone is asked the same thing.
+struct InquiryCleaning: Equatable {
+    var rooms = "" {
+        didSet { if rooms.count > 200 { rooms = String(rooms.prefix(200)) } }
+    }
+
+    var often: QuoteVisitTerms.Cadence?
+
+    private var what: String {
+        rooms.trimmingCharacters(in: CharacterSet(charactersIn: ".").union(.whitespacesAndNewlines))
+    }
+
+    /// A repeat is asked about, never agreed.
+    func question(service: String) -> String {
+        let ask = "Hi! Could you help with \(service.lowercased())?"
+        if what.isEmpty, often == nil { return "\(ask) What’s the full price and what does it include?" }
+        let place = what.isEmpty ? "" : " What to clean: \(what)."
+        switch often {
+        case nil:
+            return "\(ask)\(place) Please let me know the full price, and what is and isn’t included."
+        case .once:
+            return "\(ask)\(place) It’s for one visit. Please let me know the full price, and what is and isn’t included."
+        case let .some(cadence):
+            let visits = " I’d like it \(cadence.rawValue.lowercased()), and we’d agree on each visit after the first."
+            return "\(ask)\(place)\(visits) Please let me know the full price of the first visit, "
+                + "the price of each visit after it, and what is and isn’t included."
+        }
+    }
+}
+
 /// Never convert an interrupted write back into an unsent draft.
 @MainActor
 private struct InquirySlot {
@@ -74,6 +104,23 @@ private struct InquirySlot {
     }
 }
 
+/// An answer to the question itself that says nothing was sent: the question, the task or the business didn't pass the
+/// server's check, or too many messages went out at once. The same answer to a later look at it says nothing of the kind.
+private struct QuestionNotSent: Error {
+    let notice: String
+
+    init?(_ error: any Error) {
+        switch error {
+        case let APIError.clientError(409, body) where APIError.code(in: body) == "QUOTE_REQUEST_CHANGED":
+            notice = "Check the work and business again. We saved your draft. Leave out addresses and access details."
+        case APIError.clientError(429, _):
+            notice = "Your question wasn’t sent. We saved your draft. Try again in a moment."
+        default:
+            return nil
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class GigTaskInquiryModel {
@@ -86,15 +133,28 @@ final class GigTaskInquiryModel {
     private(set) var busy = false
     private(set) var failed = false
     private(set) var changed = false
+    /// Somebody offered while a question was being written: the list is read again once its sheet has closed.
+    private(set) var offered = false
     private(set) var drafts: [String: InquiryDraft] = [:]
     var selected: GigBusinessChoice?
     var text = ""
+    var scope = InquiryCleaning() {
+        didSet {
+            if let service = choices?.service, text == oldValue.question(service: service) { text = scope.question(service: service) }
+        }
+    }
+
     var notice = ""
 
     init(source: InquirySource, detail: GigDetailViewModel) {
         self.source = source
         self.detail = detail
     }
+
+    static let offeredWords =
+        "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+    /// The same, when nobody had been asked.
+    private static let offeredFirstWords = "Someone has offered to do this task, so you can’t ask businesses here."
 
     private var current: Bool {
         active && InquirySource(detail) == source
@@ -103,6 +163,11 @@ final class GigTaskInquiryModel {
     var reviewed: GigBusinessChoice? {
         guard current, let selected else { return nil }
         return choices?.businesses.first { $0.id == selected.id && $0.name == selected.name }
+    }
+
+    var asksScope: Bool {
+        guard let choices, let business = reviewed, choices.service == "Cleaning", drafts[business.id]?.attempt == nil else { return false }
+        return text == scope.question(service: choices.service)
     }
 
     var message: String {
@@ -129,10 +194,12 @@ final class GigTaskInquiryModel {
             GigsEndpoints.businessChoices(gigId: source.gig),
             expectedSessionGeneration: source.session
         )
-        guard source.matches(result), checkedSession == nil || checkedSession == result.sessionScope else {
-            throw APIError.invalidResponse
-        }
+        guard fits(result) else { throw APIError.invalidResponse }
         return result
+    }
+
+    private func fits(_ result: GigBusinessChoices) -> Bool {
+        source.matches(result) && (checkedSession == nil || checkedSession == result.sessionScope)
     }
 
     func load() async {
@@ -141,6 +208,7 @@ final class GigTaskInquiryModel {
         read = id
         failed = false
         changed = false
+        offered = false
         choices = nil
         do {
             let result = try await fetch()
@@ -164,7 +232,7 @@ final class GigTaskInquiryModel {
         guard let choices, current, !busy, choices.businesses.contains(business) else { return }
         let saved = drafts[business.id]
         notice = saved != nil && saved?.updated != source.updated ? "The task changed. Review your question." : ""
-        text = saved?.text ?? "Hi! Could you help with \(choices.service.lowercased())? What’s the full price and what does it include?"
+        text = saved?.text ?? scope.question(service: choices.service)
         selected = business
     }
 
@@ -212,20 +280,18 @@ final class GigTaskInquiryModel {
     }
 
     private func deliver(_ body: GigInquiryMessage) async throws -> GigInquiryReply.Message {
-        let reply: GigInquiryReply = try await detail.api.request(
-            GigsEndpoints.askBusiness(body), expectedSessionGeneration: source.session
-        )
+        let reply: GigInquiryReply
+        do {
+            reply = try await detail.api.request(GigsEndpoints.askBusiness(body), expectedSessionGeneration: source.session)
+        } catch {
+            if let refusal = QuestionNotSent(error) { throw refusal }
+            throw error
+        }
         let sent = reply.message
         guard sent.type == "text", sent.deletedAt == nil, sent.userId == source.actor, sent.roomId == body.roomId,
               sent.clientMessageId == body.clientMessageId, sent.messageText == body.messageText,
               UUID(uuidString: sent.id) != nil else { throw APIError.invalidResponse }
         return sent
-    }
-
-    /// The one answer that says nothing was sent: the question, the task or the business didn't pass the server's check.
-    private func refused(_ error: any Error) -> Bool {
-        guard case let APIError.clientError(409, body) = error else { return false }
-        return APIError.code(in: body) == "QUOTE_REQUEST_CHANGED"
     }
 
     private func keepAsDraft(_ business: GigBusinessChoice, version: Int) -> Bool {
@@ -267,14 +333,41 @@ final class GigTaskInquiryModel {
             await load()
         } catch {
             guard current, read == id else { return }
-            if !checkOnly, refused(error), keepAsDraft(business, version: choices.scopeVersion) {
-                notice = "Check the work and business again. We saved your draft. Leave out addresses and access details."
+            if let refusal = error as? QuestionNotSent, keepAsDraft(business, version: choices.scopeVersion) {
+                await explain(refusal.notice, id: id)
             } else if drafts[business.id]?.attempt != nil {
                 notice = "Delivery is unconfirmed. Check again without sending another message."
             } else {
                 changed = true
-                notice = "Couldn’t confirm this business or task. Reopen the task to check it."
+                await explain("Couldn’t confirm this business or task. Reopen the task to check it.", id: id)
             }
         }
+    }
+
+    /// Nothing was sent. An offer that came meanwhile is the reason, when the server says so now; else `words`.
+    private func explain(_ words: String, id: UUID) async {
+        let reason = await offerReason()
+        guard current, read == id else { return }
+        if reason != nil { (changed, offered) = (true, true) }
+        notice = reason ?? words
+    }
+
+    /// The list once more. Nobody had been asked: a 404 whose code says that an offer is why.
+    private func offerReason() async -> String? {
+        let endpoint = GigsEndpoints.businessChoices(gigId: source.gig)
+        guard let answer = try? await detail.api.requestDataResponse(endpoint, includingNotFound: true) else { return nil }
+        if answer.response.statusCode == 404 {
+            let code = APIError.code(in: String(data: answer.data, encoding: .utf8))
+            return code == "TASK_NOT_ASKING" ? Self.offeredFirstWords : nil
+        }
+        guard let list = try? JSONDecoder().decode(GigBusinessChoices.self, from: answer.data), fits(list) else { return nil }
+        return list.asking == false ? Self.offeredWords : nil
+    }
+
+    /// The question's sheet has closed: after an offer the card shows who was asked, and says why by itself.
+    func readAfterOffer() async {
+        guard offered, current else { return }
+        notice = ""
+        await load()
     }
 }
