@@ -554,7 +554,9 @@ extension BusinessProfileViewModel {
             viewerIsOwner: detail.access?.isOwner ?? false
         )
 
-        let services = publicResponse?.catalog.map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer) } ?? []
+        let walkInPlaces = publicResponse.map { self.walkInPlaces($0, now: now) } ?? []
+        let places = Set(walkInPlaces.map(\.id))
+        let services = publicResponse?.catalog.map { buildService($0, mayAsk: mayAsk, mayBook: isCustomer, walkInAt: places) } ?? []
         return BusinessProfileContent(
             businessId: business.id,
             header: header,
@@ -568,6 +570,7 @@ extension BusinessProfileViewModel {
             holidayHours: BusinessHolidayRow.rows(specialDays, calendar: calendar),
             serviceArea: serviceArea,
             otherLocations: publicResponse.map { otherLocations($0, mainId: primaryLocation?.id, now: now) } ?? [],
+            walkInPlaces: walkInPlaces,
             services: services,
             gallery: [],
             reviewSummary: buildReviewSummary(business: business, reviewsResponse: reviewsResponse),
@@ -783,8 +786,14 @@ extension BusinessProfileViewModel {
 
     // MARK: Services
 
-    private func buildService(_ item: BusinessCatalogItemDTO, mayAsk: Bool, mayBook: Bool) -> BusinessServiceRow {
-        BusinessServiceRow(
+    private func buildService(
+        _ item: BusinessCatalogItemDTO,
+        mayAsk: Bool,
+        mayBook: Bool,
+        walkInAt places: Set<String>? = nil
+    ) -> BusinessServiceRow {
+        let booking = mayBook ? BusinessServiceBooking(item) : nil
+        return BusinessServiceRow(
             id: item.id,
             name: item.name,
             detail: item.description,
@@ -792,7 +801,8 @@ extension BusinessProfileViewModel {
             unit: nil,
             icon: .tag,
             asksQuote: mayAsk && item.canAskQuote == true,
-            booking: mayBook ? BusinessServiceBooking(item) : nil,
+            booking: booking,
+            ways: places.map { ServiceWay.list(item.ways?.ways ?? [], booking: booking, places: $0) } ?? [],
             imageURL: item.imageURL
         )
     }

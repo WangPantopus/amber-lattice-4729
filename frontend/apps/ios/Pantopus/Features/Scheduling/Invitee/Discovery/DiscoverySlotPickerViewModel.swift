@@ -15,6 +15,7 @@ final class DiscoverySlotPickerViewModel {
         case loading
         case ready
         case paused
+        case otherWays(OtherWays)
         case expiredOpening
         case error(message: String)
     }
@@ -126,7 +127,7 @@ final class DiscoverySlotPickerViewModel {
         switch phase {
         case .loading:
             return .loading
-        case .error, .paused, .expiredOpening:
+        case .error, .paused, .otherWays, .expiredOpening:
             return .noAvailability
         case .ready:
             if availableDays.isEmpty { return .noAvailability }
@@ -251,7 +252,7 @@ final class DiscoverySlotPickerViewModel {
             } else {
                 let asked = opened ? nil : "page"
                 opened = true
-                let response: PublicSlotsResponse = try await client.request(
+                let answer = try await client.link(
                     SchedulingPublicEndpoints.slots(
                         slug: slug,
                         eventTypeSlug: eventTypeSlug,
@@ -263,6 +264,9 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
+                // Nobody was counted: the next read asks as the page opening again.
+                if case let .otherWays(other) = answer { (phase, opened) = (.otherWays(other), false) }
+                guard case let .times(response) = answer else { return }
                 guard let slots = BookingSlotAsk.offered(
                     response,
                     minutes: openingMinutes,
@@ -290,7 +294,7 @@ final class DiscoverySlotPickerViewModel {
             if phase == .ready, !preserveDay { selectFirstAvailableDayIfNeeded() }
         } catch {
             guard generation == fetchGeneration else { return }
-            let words = (error as? SchedulingError).map { message(for: $0) }
+            let words = (error as? SchedulingError).map { Self.message(for: $0) }
             phase = .error(message: words ?? "Something went wrong. Try again.")
         }
     }
@@ -439,11 +443,6 @@ extension DiscoverySlotPickerViewModel {
             $0 >= todayStart && (oneOffToken == nil || cal.isDate($0, equalTo: monthAnchor, toGranularity: .month))
         }
         if let first = days.min() { selectedDate = first }
-    }
-
-    private func message(for error: SchedulingError) -> String {
-        if case .notFound = error { return "This link isn't available" }
-        return error.userMessage ?? "Something went wrong. Try again."
     }
 }
 
