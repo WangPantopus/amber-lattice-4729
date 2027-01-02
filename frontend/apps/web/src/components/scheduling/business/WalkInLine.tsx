@@ -71,7 +71,7 @@ export function WalkInLineLink({
 export default function WalkInLine() {
   const biz = useBusinessOwner();
   return (
-    <div className="mx-auto max-w-4xl pb-24">
+    <div className="mx-auto max-w-4xl pb-36">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <SchedulingOwnerProvider owner={biz.owner ?? undefined}>
