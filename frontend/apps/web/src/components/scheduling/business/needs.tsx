@@ -22,6 +22,14 @@ export const RESOURCES_PATH = "/app/scheduling/business/resources";
 
 type Need = ServiceNeeds["needs"][number];
 
+/**
+ * What is chosen; null while nobody has chosen yet. A service that moved to another place starts there: saving something
+ * else about it must not say "nothing" for its business, or customers would book it without its room.
+ */
+export type NeedsChoice = Need[] | null;
+export const chosenNeeds = (needs: ServiceNeeds | null | undefined): NeedsChoice =>
+  needs?.moved ? null : (needs?.needs ?? []);
+
 /** "Room 1, 2 × Chair", or what to show for nothing. */
 export function needsSummary(needs: ServiceNeeds): string {
   if (needs.moved) return "Choose again: it’s done at another place now";
@@ -91,14 +99,15 @@ export function NeedsPicker({
   disabled,
 }: {
   needs: ServiceNeeds;
-  value: Need[];
-  onChange: (next: Need[]) => void;
+  value: NeedsChoice;
+  onChange: (next: NeedsChoice) => void;
   owner: SchedulingOwnerRef;
   disabled?: boolean;
 }) {
-  const place = needs.resources.find((one) => one.id === value[0]?.id)
+  const chosen = value ?? [];
+  const place = needs.resources.find((one) => one.id === chosen[0]?.id)
     ?.location_id;
-  const note = value.length ? atOnce(needs, value) : null;
+  const note = chosen.length ? atOnce(needs, chosen) : null;
   const add = (
     <Link
       href={schedulingHref(RESOURCES_PATH, owner)}
@@ -115,12 +124,12 @@ export function NeedsPicker({
     <div className="space-y-1.5" data-testid="needs-picker">
       {needs.moved && (
         <p role="status" className="text-sm text-app-warning">
-          This service is done at another place now. Choose what it needs there.
-          Until you save, customers see no times.
+          This service is done at another place now. Choose what it needs there,
+          or “Nothing at this place”, and save. Until then customers see no times.
         </p>
       )}
       {needs.resources.map((one) => {
-        const need = value.find((n) => n.id === one.id);
+        const need = chosen.find((n) => n.id === one.id);
         const elsewhere = Boolean(place && place !== one.location_id);
         return (
           <div key={one.id} className="flex min-h-9 items-center gap-3">
@@ -129,13 +138,13 @@ export function NeedsPicker({
                 type="checkbox"
                 checked={Boolean(need)}
                 disabled={disabled || (elsewhere && !need)}
-                onChange={(e) =>
-                  onChange(
-                    e.target.checked
-                      ? [...value, { id: one.id, count: 1 }]
-                      : value.filter((n) => n.id !== one.id),
-                  )
-                }
+                onChange={(e) => {
+                  const rest = chosen.filter((n) => n.id !== one.id);
+                  if (e.target.checked)
+                    onChange([...rest, { id: one.id, count: 1 }]);
+                  // Taking back the last one isn't saying "nothing" for the new place: that has its own line.
+                  else onChange(needs.moved && !rest.length ? null : rest);
+                }}
                 className="h-4 w-4 shrink-0 accent-violet-600"
               />
               <span className="min-w-0">
@@ -158,7 +167,7 @@ export function NeedsPicker({
                 ariaLabel={`How many of ${one.name} each visit needs`}
                 onChange={(count) =>
                   onChange(
-                    value.map((n) => (n.id === one.id ? { ...n, count } : n)),
+                    chosen.map((n) => (n.id === one.id ? { ...n, count } : n)),
                   )
                 }
               />
@@ -166,6 +175,19 @@ export function NeedsPicker({
           </div>
         );
       })}
+      {needs.moved && (
+        <label className="flex min-h-9 items-center gap-2.5 text-sm text-app-text">
+          <input
+            type="checkbox"
+            checked={value?.length === 0}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.checked ? [] : null)}
+            className="h-4 w-4 shrink-0 accent-violet-600"
+            data-testid="needs-nothing"
+          />
+          Nothing at this place
+        </label>
+      )}
       <p className="text-xs text-app-text-secondary">
         {note ? `${note} ` : ""}
         {needs.resources.length
@@ -193,16 +215,17 @@ export function NeedsSheet({
   onClose: () => void;
   onSaved: (next: ServiceNeeds) => void;
 }) {
-  const [value, setValue] = useState(needs.needs);
+  const [value, setValue] = useState(() => chosenNeeds(needs));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{
     message: string;
     visits: VisitInTheWay[];
   } | null>(null);
   const changed =
-    needs.moved || JSON.stringify(value) !== JSON.stringify(needs.needs);
+    value !== null && JSON.stringify(value) !== JSON.stringify(chosenNeeds(needs));
 
   const save = async () => {
+    if (!value) return;
     setBusy(true);
     setProblem(null);
     try {
