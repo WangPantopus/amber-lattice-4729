@@ -32,6 +32,7 @@ const SENDING_MS = 5 * MINUTE;
 const TABLES = ['Payment', 'AdCampaign'];
 const NEEDS_ANSWER = ['warning_needs_response', 'needs_response'];
 const CLOSED = ['won', 'lost', 'warning_closed', 'prevented'];
+const CLOSED_LIST = `(${CLOSED.join(',')})`;
 const MISSING_COLUMN = ['42703', 'PGRST204'];
 
 const isClosed = (status) => CLOSED.includes(status);
@@ -83,6 +84,9 @@ function merged(note, dispute, seconds, reopened = false) {
     reminded_at: kept.reminded_at || null,
     sending: kept.sending || null,
     sent: kept.sent || null,
+    // What the bank took when we lost it, once it isn't lost anymore; and what a person has to give back for it (`owe`).
+    ...(before?.status === 'lost' && dispute.status !== 'lost' ? { lost_cents: before.amount_cents } : before?.lost_cents ? { lost_cents: before.lost_cents } : {}),
+    ...(dispute.status === 'won' && kept.owed_cents ? { owed_cents: kept.owed_cents, owed_at: kept.owed_at || null } : {}),
     ...(before?.frozen_from ? { frozen_from: before.frozen_from } : {}),
   };
   // Somebody answered at Stripe itself, or our own press went through and its end was never written.
@@ -118,6 +122,18 @@ async function change(table, id, work) {
   throw new Error('Dispute note write failed: it kept changing');
 }
 
+/** What a note says of a dispute, to be true still when its money is written: that it is open, or how it ended. */
+const says = (note, said) => note?.id === said.id && (isClosed(said.status) ? note.status === said.status : !isClosed(note.status));
+/**
+ * The same as a condition of that write, in one statement: two events handled at the same moment can't undo each other then. `said` is null
+ * before the column is there.
+ */
+const onlyWhile = (said) => (query) => {
+  if (!said) return query;
+  const same = query.eq('dispute->>id', said.id);
+  return isClosed(said.status) ? same.eq('dispute->>status', said.status) : same.not('dispute->>status', 'in', CLOSED_LIST);
+};
+
 /** A dispute that had ended and came back: its payment still stands as decided, and its payout has to be stopped again. Pure. */
 const isBack = (note, payment) => isClosed(payment.dispute_status) && note?.id === payment.dispute_id && Boolean(note?.grown_at) && !isClosed(note.status);
 
@@ -146,10 +162,16 @@ async function record(table, row, dispute, seconds) {
   // A campaign goes back to where it was when it was last frozen: the business may have paused it since the bank's first question.
   const from = table === 'AdCampaign' && open && row.status !== 'disputed' ? row.status : null;
   const out = await change(table, id, (note) => {
-    const next = merged(note, dispute, seconds, unsure);
+    let next = merged(note, dispute, seconds, unsure);
+    // Lost under a server that kept no note.
+    if (next && stands === 'lost' && dispute.status !== 'lost' && !next.lost_cents) next = { ...next, lost_cents: next.amount_cents };
     const kept = next || (note?.id === dispute.id ? note : null);
     return from && kept && kept.frozen_from !== from ? { ...kept, frozen_from: from } : next;
   });
+  // Its end was written since the row was read, and is of the same second: Stripe is asked after all.
+  if (!out.changed && !unsure && open && out.note?.id === dispute.id && isClosed(out.note.status) && seconds * 1000 === Date.parse(out.note.event_at)) {
+    return record(table, { ...row, dispute: out.note }, dispute, seconds);
+  }
   if (out.changed && table === 'Payment' && out.note.grown_at && out.note.grown_at !== out.before?.grown_at) {
     // The answer to the inquiry isn't one to the dispute.
     const { error } = await supabaseAdmin.from('Payment').update({ dispute_evidence_submitted_at: null }).eq('id', id);
@@ -175,11 +197,19 @@ async function stillEnds(table, row, dispute, told) {
   return true;
 }
 
+/**
+ * Won after it was lost: the bank gave `cents` back to Pantopus, and no step gives the payee their part of it. Kept until a person does;
+ * the desk shows it and the admins hear of it. Answers the note.
+ */
+const owe = async (id, disputeId, cents) => (await change('Payment', id, (note) => (note?.id === disputeId && note.status === 'won' && note.owed_cents !== cents
+  ? { ...note, owed_cents: cents, owed_at: null } : null))).note;
+
 // ─── Telling the admins ────────────────────────────────────────────────────
 
-/** Which notice is due for this note: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), or null. Pure. */
+/** Which notice is due for this note: 'told' (the first), 'reminded' (the deadline is near and nothing was sent), 'owed' (won after a loss), or null. Pure. */
 function noticeDue(note, now = Date.now()) {
-  if (!note || isClosed(note.status)) return null;
+  if (!note) return null;
+  if (isClosed(note.status)) return note.owed_cents && !note.owed_at ? 'owed' : null;
   if (!note.told_at) return 'told';
   const left = Date.parse(note.due_by) - now;
   return needsAnswer(note.status) && !note.sent && !note.reminded_at && left > 0 && left <= SOON_MS && now - Date.parse(note.told_at) >= REMIND_AFTER_MS ? 'reminded' : null;
@@ -198,7 +228,7 @@ async function tell(table, id) {
     if (!claim.changed) return false;
     const { note } = claim;
     const { kind } = await rowOf(table, id);
-    const told = await send({ note, kind, id, again: due === 'reminded' }).catch((err) => {
+    const told = await send({ note, kind, id, again: due === 'reminded', owed: due === 'owed' }).catch((err) => {
       logger.error('disputeDesk.notice_failed', { id, error: err.message });
       return false;
     });
@@ -211,9 +241,21 @@ async function tell(table, id) {
 }
 
 /** By email and by the payment alerts. True when at least one of them was taken. No names and nothing of the sale: the page has that. */
-async function send({ note, kind, id, again }) {
+async function send({ note, kind, id, again, owed }) {
   const { sendAlert, SEVERITY } = require('./alertingService');
   const { money } = require('./businessMoney/shared');
+  if (owed) {
+    const amount = money(note.owed_cents);
+    const [mail, alert] = await Promise.all([
+      require('./adminAlerts').notifyBankDispute({ id, kind, amount, reason: reasonText(note.reason), owed }),
+      sendAlert({
+        severity: SEVERITY.CRITICAL, title: "A dispute was won after a loss: the payee's money needs a person",
+        message: `${kind}, ${amount}. The bank gave it back to Pantopus. The helper or shop has not got their share of it back. Open it under Disputes in the admin pages.`,
+        metadata: { id, disputeId: note.id }, dedup_key: `bank-dispute-owed:${note.id}:${note.event_at}`, report: true,
+      }),
+    ]);
+    return heard(mail, alert);
+  }
   const due = note.due_by ? deadlineText(note.due_by) : null;
   const [emailed, alerted] = await Promise.all([
     require('./adminAlerts').notifyBankDispute({ id, kind, amount: money(note.amount_cents), reason: reasonText(note.reason), due, again, inquiry: isInquiry(note.status), answer: needsAnswer(note.status) && !note.sent }),
@@ -224,18 +266,19 @@ async function send({ note, kind, id, again }) {
       metadata: { id, disputeId: note.id }, dedup_key: `bank-dispute${again ? '-reminder' : ''}:${note.id}`, report: true,
     }),
   ]);
-  return Boolean(emailed) || ['accepted', 'unknown'].some((outcome) => [alerted?.slack, alerted?.pagerDuty].includes(outcome));
+  return heard(emailed, alerted);
 }
+const heard = (emailed, alerted) => Boolean(emailed) || ['accepted', 'unknown'].some((outcome) => [alerted?.slack, alerted?.pagerDuty].includes(outcome));
 
 /**
  * Run with the payment check (every 15 minutes): the first notice where nobody got it, the reminder before a deadline, and the
  * deadline of a dispute from before it was kept here, asked of Stripe. Answers how many notices went out.
  */
 async function remind() {
-  const { rows, missing } = await openRows();
+  const { rows: open, missing } = await openRows();
   if (missing) return 0;
   let sent = 0;
-  for (const { table, row } of rows) {
+  for (const { table, row } of [...open, ...await owedRows()]) {
     let note = noteOf(row);
     if (!note?.event_at) {
       // eslint-disable-next-line no-await-in-loop -- a handful of rows, one after the other
@@ -272,16 +315,19 @@ async function rows(query) {
   return data || [];
 }
 
-const CLOSED_LIST = `(${CLOSED.join(',')})`;
-/** Every dispute that is still open, as { table, row }. */
+/** Every dispute that is still open, as { table, row }; also one whose payment stands as decided while the bank looks at it again. */
 async function openRows() {
   const [payments, campaigns] = await Promise.all([
-    rows(supabaseAdmin.from('Payment').select('*').not('dispute_id', 'is', null).or(`dispute_status.is.null,dispute_status.not.in.${CLOSED_LIST}`).order('updated_at', { ascending: false }).limit(300)),
+    rows(supabaseAdmin.from('Payment').select('*').not('dispute_id', 'is', null).or(`dispute_status.is.null,dispute_status.not.in.${CLOSED_LIST},dispute->>status.not.in.${CLOSED_LIST}`).order('updated_at', { ascending: false }).limit(300)),
     rows(supabaseAdmin.from('AdCampaign').select('*').or(`dispute->>status.not.in.${CLOSED_LIST},and(dispute.is.null,status.eq.disputed)`).limit(100)),
   ]);
-  if (!campaigns) return { rows: [], missing: true };
+  if (!campaigns || !payments) return { rows: [], missing: true };
   return { rows: [...payments.map((row) => ({ table: 'Payment', row })), ...campaigns.map((row) => ({ table: 'AdCampaign', row }))].filter(({ row }) => !isClosed(statusOf(row))) };
 }
+
+/** Won after a loss: a person has to give the payee their share back. */
+const owedRows = async () => (await rows(supabaseAdmin.from('Payment').select('*').not('dispute->>owed_cents', 'is', null).eq('dispute->>status', 'won')
+  .order('updated_at', { ascending: false }).limit(100)) || []).map((row) => ({ table: 'Payment', row }));
 
 async function closedRows(limit = 20) {
   const [payments, campaigns] = await Promise.all([
@@ -362,6 +408,7 @@ function view({ table, row, kind }, built, now = Date.now()) {
     deadline: note?.due_by || null,
     closed_at: note?.closed_at || null,
     state,
+    owed_cents: (state === 'won' && note?.owed_cents) || null,
     sent_at: note?.sent?.at || (table === 'Payment' ? row.dispute_evidence_submitted_at : null) || null,
     stop: stopOf(state, note),
     missing: built ? built.missing : null,
@@ -372,11 +419,13 @@ const evidenceOf = ({ table, row }) => {
   const service = require('../stripe/disputeService');
   return table === 'AdCampaign' ? service.campaignEvidence(row) : service.paymentEvidence(row);
 };
-/** Open ones first, the nearest deadline first; then those that wait for the bank, then what was decided lately. */
+/** Those where a person owes a payee money first; then open ones, the nearest deadline first; then those that wait for the bank, then what was decided lately. */
 async function list() {
-  const [open, closed] = await Promise.all([openRows(), closedRows()]);
+  const [open, owed, closed] = await Promise.all([openRows(), owedRows(), closedRows()]);
+  // Never an empty list instead: it would read as if no dispute were open.
+  if (open.missing) throw fail(503, 'NOT_READY', "We can't show the disputes yet: the database is missing an update. Until then, look at Stripe.");
   const seen = new Set();
-  const all = [...open.rows, ...closed].filter(({ row }) => !seen.has(row.id) && seen.add(row.id)).map((one) => ({ ...one, kind: kindOf(one.table, one.row) }));
+  const all = [...open.rows, ...owed, ...closed].filter(({ row }) => !seen.has(row.id) && seen.add(row.id)).map((one) => ({ ...one, kind: kindOf(one.table, one.row) }));
   const views = await runLimited(all, 4, async (one) => {
     const plain = view(one);
     if (!['answer', 'sending'].includes(plain.state)) return plain;
@@ -386,7 +435,8 @@ async function list() {
   const group = { answer: 0, sending: 0, late: 1, sent: 2, won: 3, lost: 3, closed: 3 };
   // A deadline nobody knows comes after those we know; what was decided last comes first.
   const order = (row) => (group[row.state] === 3 ? -(Date.parse(row.closed_at) || 0) : Date.parse(row.deadline) || Number.MAX_SAFE_INTEGER);
-  return views.sort((a, b) => group[a.state] - group[b.state] || order(a) - order(b));
+  const place = (row) => (row.owed_cents ? -1 : group[row.state]);
+  return views.sort((a, b) => place(a) - place(b) || order(a) - order(b));
 }
 
 /** What was read, in one word: another sale, another wording or another stage of the dispute makes another one. */
@@ -480,4 +530,4 @@ async function submit({ id, version, adminId }) {
   return { sent: true, already: false, dispute: view(await find(id)), disputeId: note.id };
 }
 
-module.exports = { merged, isBack, record, stillEnds, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };
+module.exports = { merged, isBack, says, onlyWhile, record, stillEnds, owe, tell, remind, list, one, submit, noticeDue, isClosed, needsAnswer, isInquiry };

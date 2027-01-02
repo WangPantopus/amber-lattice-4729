@@ -1004,7 +1004,8 @@ export async function settleReturnedRefund(id: string, settled: { settled: true;
 /**
  * A payment that a cardholder disputed with their bank, for staff (backend/services/disputeDesk.js). `state`: 'answer' (the bank waits for us),
  * 'late' (its deadline passed), 'sending' (a press whose end isn't known), 'sent' (the bank decides), 'won', 'lost', or 'closed' (the bank only
- * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read.
+ * asked, and took nothing). `stop`: why nothing can be sent. `missing`: what we don't have, null when it wasn't read. `owed_cents`: won after
+ * it was lost, and a person has to give the payee their share of this.
  */
 export interface BankDisputeRow {
   id: string;
@@ -1019,6 +1020,7 @@ export interface BankDisputeRow {
   opened_at: string | null;
   deadline: string | null;
   closed_at: string | null;
+  owed_cents: number | null;
   state: 'answer' | 'late' | 'sending' | 'sent' | 'won' | 'lost' | 'closed';
   sent_at: string | null;
   stop: string | null;

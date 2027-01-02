@@ -928,18 +928,21 @@ async function notifyDisputeCreated({ userId, about, role, walletLink = '/app/wa
  * Notify user about a dispute resolution.
  */
 async function notifyDisputeResolved({
-  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, walletLink = '/app/wallet',
+  userId, about, won, isProvider, owedCents = 0, collectedCents = 0, unpaid = false, walletLink = '/app/wallet',
 }) {
   if (!userId) return null; // paid by a guest: no account to notify
   const { words: subject, link, ids } = about;
   // A lost dispute the payee's wallet couldn't cover: they owe the rest, paid from their next earnings.
   const owed = !won && isProvider && owedCents > 0 ? `$${(owedCents / 100).toFixed(2)}` : null;
+  // `unpaid`: won after it was lost, and the payee's share did not come back with that.
   const taken = collectedCents > 0 ? `$${(collectedCents / 100).toFixed(2)} came out of your wallet and ` : '';
   return createNotification({
     userId,
     type: 'dispute_resolved',
     title: won ? 'Dispute resolved in your favor' : 'Dispute resolved',
-    body: won
+    body: won && unpaid
+      ? `The payer's bank decided for you about ${subject}. You don't have the money for it back yet: Pantopus has to look at it.`
+      : won
       ? `The dispute for ${subject} was resolved in your favor.`
       : owed
         ? `The payer's bank kept the money for ${subject}. ${taken}${owed} is still owed; it comes out of your next `

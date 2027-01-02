@@ -703,12 +703,13 @@ async function notifyTaskCase({ caseId, caseNo, dueText }) {
  * A cardholder disputed a payment with their bank, or (`again`) the bank's deadline is near and nothing was sent (services/disputeDesk.js).
  * What was sold in two words, the amount, the reason and the deadline: never who, and nothing of the sale itself.
  */
-async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry, answer }) {
+async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry, answer, owed }) {
   const to = await recipients();
   if (!to.length) return false;
   const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
-  const subject = again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
-  const say = again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
+  const subject = owed ? "[Pantopus] Won after a loss: the payee's money needs a person" : again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
+  const say = owed ? 'We lost this dispute, and now the bank decided for us. It gave the money back to Pantopus. The helper or shop has not got their share back: a person has to do that.'
+    : again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
     : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.' : 'The bank is deciding. There is nothing to send now.';
   const facts = [['What was sold', kind], ['Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
   return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),

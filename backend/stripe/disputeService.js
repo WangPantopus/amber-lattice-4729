@@ -129,17 +129,19 @@ async function gatherBusinessEvidence(payment) {
 }
 
 /**
- * What was given back on a payment, each refund with its day, and what the customer's bank sent back of it again
- * (services/returnedRefunds.js): that part never reached them.
+ * What we gave back on a payment, each refund with its day, and what the customer's bank sent back of it again
+ * (services/returnedRefunds.js): that part never reached them. By the receipts of the refunds: Payment.refunded_amount also has what a
+ * bank took in a dispute that was lost before.
  */
 async function refundsOf(payment) {
   if (!(payment.refunded_amount > 0)) return { made: [], total: 0, sentBack: 0 };
   const receipts = await sales.read(supabaseAdmin.from('PaymentRefundReceipt').select('amount_cents, provider_created_at').eq('payment_id', payment.id)
-    .eq('status', 'succeeded').order('provider_created_at').limit(50), 'refunds');
+    .eq('status', 'succeeded').order('provider_created_at').limit(1000), 'refunds') || [];
   const returnedRefunds = require('../services/returnedRefunds');
   const returned = (await returnedRefunds.ofPayments([payment])).get(payment.id) || null;
-  const total = returnedRefunds.reachedOf(payment, returned);
-  return { made: receipts || [], total, sentBack: Math.max(0, payment.refunded_amount - total) };
+  const refunded = receipts.reduce((sum, one) => sum + one.amount_cents, 0);
+  const total = returnedRefunds.reachedOf({ ...payment, refunded_amount: refunded }, returned);
+  return { made: receipts, total, sentBack: Math.max(0, refunded - total) };
 }
 
 /**
@@ -456,7 +458,7 @@ function buildEvidence(bundle) {
     ...sale.missing,
     !email && `The customer's ${name ? '' : 'name and '}email address.`,
     refunds?.sentBack > 0 && `${sales.money(refunds.sentBack)} of a refund was sent back by the customer's bank and never reached them. It is not counted as refunded.`,
-    refunds && charged != null && payment.refunded_amount > 0 && refunds.total >= charged && 'All of this payment was already refunded. That alone is the answer to the bank.',
+    refunds?.total > 0 && charged != null && refunds.total >= charged && 'All of this payment was already refunded. That alone is the answer to the bank.',
   ].filter(Boolean);
   return { evidence, missing };
 }

@@ -1409,21 +1409,25 @@ async function stateAfterWonDispute(payment) {
   return PAYMENT_STATES.CAPTURED_HOLD;
 }
 
+/** The refunds of a payment that went through, in cents: without what a bank took, which Payment.refunded_amount has too. */
+async function refundsMade(payment) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundReceipt').select('amount_cents')
+    .eq('payment_id', payment.id).eq('status', 'succeeded');
+  if (error) throw lookupUnavailable('Refund receipt lookup failed', { paymentId: payment.id }, error);
+  return (data || []).reduce((sum, r) => sum + r.amount_cents, 0);
+}
+
 /**
  * What has come back to the payer in all once a dispute is lost: the refunds made before it plus what the bank took, never
- * more than was charged. While the payment is frozen, refunded_amount is its refunds alone. In any other state this event
- * may already have added its part (it is sent again when a later step failed), so the refunds are read from their own
- * receipts, and the same event always comes to the same total.
+ * more than was charged. While the payment is frozen, refunded_amount is what came back before this dispute took anything. In any other
+ * state this event may already have added its part (it is sent again when a later step failed), so the refunds are read from their own
+ * receipts, and the same event always comes to the same total. `lostBefore`: what this same dispute took when it was lost the first time.
  */
-async function refundedAfterLostDispute(payment, dispute) {
+async function refundedAfterLostDispute(payment, dispute, lostBefore = 0) {
   const recorded = payment.refunded_amount || 0;
-  let refunds = recorded;
-  if (payment.payment_status !== PAYMENT_STATES.DISPUTED) {
-    const { data, error } = await supabaseAdmin.from('PaymentRefundReceipt').select('amount_cents')
-      .eq('payment_id', payment.id).eq('status', 'succeeded');
-    if (error) throw lookupUnavailable('Refund receipt lookup failed', { paymentId: payment.id }, error);
-    refunds = (data || []).reduce((sum, r) => sum + r.amount_cents, 0);
-  }
+  const frozen = payment.payment_status === PAYMENT_STATES.DISPUTED;
+  let refunds = frozen ? recorded - lostBefore : 0;
+  if (!frozen || lostBefore) refunds = Math.max(refunds, await refundsMade(payment));
   const charged = capturedFeeCents(payment) ?? payment.amount_total;
   const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
   // What the bank took beyond that: money the payer had back already, or a refund that their bank had sent back (returnedRefunds.js).
@@ -1472,6 +1476,15 @@ function tellStaff(paymentId, told) {
 }
 
 /**
+ * After a write that found nothing: throws when what is known of the dispute isn't `said` anymore, so that Stripe sends the event again. It
+ * was handled at the same moment as another one, and that one decides (services/disputeDesk.js onlyWhile).
+ */
+async function stillSaid(paymentId, said) {
+  const now = said && await findPaymentByField('id', paymentId);
+  if (now && !disputeDesk.says(now.dispute, said)) throw new Error('The dispute changed while this event was handled');
+}
+
+/**
  * charge.dispute.created, and the same for a dispute first heard of by a later event. `told`: what was already kept of this event
  * (services/disputeDesk.js). `quiet`: it is over already, and only that is told.
  */
@@ -1501,8 +1514,17 @@ async function handleDisputeCreated(dispute, seconds, { told = null, quiet = fal
   }
 
   // What the bank says first: its deadline is known even when something below has to be tried again.
-  if (!told) told = await disputeDesk.record('Payment', payment, dispute, seconds);
-  // This event came after the one that ended it. Nothing is frozen again.
+  if (!told) {
+    told = await disputeDesk.record('Payment', payment, dispute, seconds);
+    // Another event of it may have ended or frozen it since it was read.
+    payment = (await findPaymentByField('id', payment.id)) || payment;
+  }
+  // This event came after the one that ended it: that one does all the rest. Or it is about an earlier dispute of the same charge.
+  if (!quiet && told.note && (told.note.id !== dispute.id || disputeDesk.isClosed(told.note.status))) {
+    logger.info('Dispute created event is older than what we know, skipped', { paymentId: payment.id, disputeId: dispute.id });
+    return;
+  }
+  const only = disputeDesk.onlyWhile(told.note);
   const decided = payment.dispute_id === dispute.id && ['won', 'lost'].includes(payment.dispute_status);
   const back = (told.reopened && !told.late) || disputeDesk.isBack(told.note, payment);
   if (decided && !back) {
@@ -1514,8 +1536,9 @@ async function handleDisputeCreated(dispute, seconds, { told = null, quiet = fal
   const status = told.late && told.note && !disputeDesk.isClosed(told.note.status) ? told.note.status : dispute.status;
   if (decided && payment.dispute_status === 'lost') {
     // The bank looks again at one we lost. Its money went back and is counted: only what is left isn't paid out for now.
-    assertSupabaseOk(await supabaseAdmin.from('Payment').update({ dispute_status: status, updated_at: new Date().toISOString() })
-      .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
+    const { data: kept } = assertSupabaseOk(await only(supabaseAdmin.from('Payment').update({ dispute_status: status, updated_at: new Date().toISOString() })
+      .eq('id', payment.id)).select('id'), 'Dispute record failed', { paymentId: payment.id });
+    if (!kept?.length) await stillSaid(payment.id, told.note);
     tellStaff(payment.id, told);
     return;
   }
@@ -1565,21 +1588,23 @@ async function handleDisputeCreated(dispute, seconds, { told = null, quiet = fal
 
   if (freezableStates.includes(payment.payment_status)) {
     try {
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.DISPUTED, disputeUpdates);
+      await transitionPaymentStatus(payment.id, PAYMENT_STATES.DISPUTED, disputeUpdates, null, only);
     } catch (transErr) {
       logger.error('Dispute: transition failed, direct update', {
         paymentId: payment.id,
         error: transErr.message,
       });
-      await fallbackPaymentWrite(payment.id, [...freezableStates, PAYMENT_STATES.DISPUTED],
-        { ...disputeUpdates, payment_status: PAYMENT_STATES.DISPUTED }, 'Dispute freeze record failed');
+      const frozen = await fallbackPaymentWrite(payment.id, [...freezableStates, PAYMENT_STATES.DISPUTED],
+        { ...disputeUpdates, payment_status: PAYMENT_STATES.DISPUTED }, 'Dispute freeze record failed', only);
+      if (!frozen) await stillSaid(payment.id, told.note);
     }
   } else {
     // Already in a non-freezable state — just store dispute info
-    assertSupabaseOk(await supabaseAdmin
+    const { data: kept } = assertSupabaseOk(await only(supabaseAdmin
       .from('Payment')
       .update(disputeUpdates)
-      .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
+      .eq('id', payment.id)).select('id'), 'Dispute record failed', { paymentId: payment.id });
+    if (!kept?.length) await stillSaid(payment.id, told.note);
   }
 
   // A dispatch's payment (Real-World Dispatch): its dispatch is paused with it. Never throws.
@@ -1630,7 +1655,7 @@ async function handleDisputeUpdated(dispute, seconds) {
     status: dispute.status,
   });
 
-  const payment = await findDisputedPayment(dispute);
+  let payment = await findDisputedPayment(dispute);
 
   if (!payment) {
     logger.warn('Dispute updated but no matching Payment found', { disputeId: dispute.id });
@@ -1639,20 +1664,25 @@ async function handleDisputeUpdated(dispute, seconds) {
 
   // An end is recorded by "closed", which also settles the money.
   const told = await disputeDesk.record('Payment', payment, dispute, seconds);
-  if (disputeDesk.isClosed(dispute.status) || told.late) return false;
+  if (disputeDesk.isClosed(dispute.status)) return false;
+  // "closed" may have settled it since it was read.
+  payment = (await findPaymentByField('id', payment.id)) || payment;
+  if (told.late && !disputeDesk.isBack(told.note, payment)) return false;
   if (payment.dispute_id !== dispute.id || told.reopened || disputeDesk.isBack(told.note, payment)) {
     await handleDisputeCreated(dispute, seconds, { told });
     return true;
   }
-  // Never over a decision: this event can be handled at the same moment as "closed".
-  assertSupabaseOk(await supabaseAdmin
+  // Never over a decision or a newer state: this event can be handled at the same moment as another one.
+  const only = (query) => disputeDesk.onlyWhile(told.note)(told.note ? query.eq('dispute->>status', told.note.status) : query);
+  const { data: kept } = assertSupabaseOk(await only(supabaseAdmin
     .from('Payment')
     .update({
       dispute_status: dispute.status,
       updated_at: new Date().toISOString(),
     })
     .eq('id', payment.id)
-    .or('dispute_status.is.null,dispute_status.not.in.(won,lost)'), 'Dispute status record failed', { paymentId: payment.id });
+    .or('dispute_status.is.null,dispute_status.not.in.(won,lost)')).select('id'), 'Dispute status record failed', { paymentId: payment.id });
+  if (!kept?.length) await stillSaid(payment.id, told.note);
   tellStaff(payment.id, told);
   return false;
 }
@@ -1685,8 +1715,11 @@ async function handleDisputeClosed(dispute, seconds) {
   // Its "created" hasn't come yet, so nothing is frozen: that is done first, and it ends from there like any other.
   if (payment.dispute_id !== dispute.id) {
     await handleDisputeCreated({ ...dispute, status: disputeDesk.isInquiry(status) ? 'warning_under_review' : 'under_review' }, seconds, { told, quiet: true });
-    payment = (await findPaymentByField('id', payment.id)) || payment;
   }
+  // As it stands now: another event of this dispute may have been handled since it was read.
+  payment = (await findPaymentByField('id', payment.id)) || payment;
+  const said = told.note?.id === dispute.id ? { id: dispute.id, status } : null;
+  const only = disputeDesk.onlyWhile(said);
 
   const about = await disputeSubjectOf(payment);
   const nowIso = new Date().toISOString();
@@ -1700,17 +1733,24 @@ async function handleDisputeClosed(dispute, seconds) {
       status,
     });
 
-    const restoreState = await stateAfterWonDispute(payment);
+    // Lost first: the bank gives back what it took. That was counted as refunded and came out of the payee's share, and no step here gives
+    // it back to them: a person does (disputeDesk.owe).
+    const lostBefore = told.note?.lost_cents || (payment.dispute_status === 'lost' ? dispute.amount : 0);
+    if (lostBefore && payment.payment_status === PAYMENT_STATES.REFUND_PENDING) throw new Error('The end of this dispute before this one is still being settled');
+    const unpaidCents = lostBefore ? Math.min(lostBefore, Math.max(0, (payment.refunded_amount || 0) - await refundsMade(payment))) : 0;
+    // Its loss was settled and nothing was frozen since: the payment stays as that left it.
+    const settled = lostBefore > 0 && payment.payment_status !== PAYMENT_STATES.DISPUTED;
+    const restoreState = settled ? payment.payment_status : await stateAfterWonDispute(payment);
 
     let restored = true;
     try {
       await transitionPaymentStatus(payment.id, restoreState, {
         dispute_status: 'won',
-      });
+      }, null, only);
     } catch (transErr) {
       // Direct update fallback: only out of the dispute freeze (or a redelivery
       // that already restored it), never back out of a refund or a payout.
-      const { data: updatedRows, error: updateError } = await supabaseAdmin
+      const { data: updatedRows, error: updateError } = await only(supabaseAdmin
         .from('Payment')
         .update({
           payment_status: restoreState,
@@ -1718,11 +1758,12 @@ async function handleDisputeClosed(dispute, seconds) {
           updated_at: nowIso,
         })
         .eq('id', payment.id)
-        .in('payment_status', [PAYMENT_STATES.DISPUTED, restoreState])
+        .in('payment_status', [PAYMENT_STATES.DISPUTED, restoreState]))
         .select('id');
       if (updateError) throw new Error('Won dispute payment update failed');
       restored = Array.isArray(updatedRows) ? updatedRows.length > 0 : !!updatedRows;
       if (!restored) {
+        await stillSaid(payment.id, said);
         logger.warn('Dispute won: payment has moved on, status left as it is', { paymentId: payment.id });
       }
     }
@@ -1742,12 +1783,14 @@ async function handleDisputeClosed(dispute, seconds) {
       await require('../services/paymentRefundService').settleInvoiceAfterRefund({ ...payment, dispute_status: 'won', payment_status: restoreState });
     }
 
+    if (unpaidCents > 0) tellStaff(payment.id, { note: await disputeDesk.owe(payment.id, dispute.id, unpaidCents) });
+
     // Notify both parties — dispute won
     notifyDisputeResolved({ userId: payment.payer_id, about, won: false });
     const wonPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, walletLink: wonPayeeTarget.walletLink });
+    notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, unpaid: unpaidCents > 0, walletLink: wonPayeeTarget.walletLink });
     // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
-    if (restored && payment.metadata?.type === 'dispatch') {
+    if (restored && !settled && payment.metadata?.type === 'dispatch') {
       await require('../services/dispatch/payments').onPaymentEvent({ ...payment, dispute_status: 'won', payment_status: restoreState }, 'dispute_won');
     }
 
@@ -1759,26 +1802,30 @@ async function handleDisputeClosed(dispute, seconds) {
     });
 
     // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
-    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute);
+    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute, told.note?.lost_cents);
     if (excess > 0) await keepDisputeExcess(payment.id, excess);
+    // Once it has begun it is finished, also when the bank opens it again meanwhile: what it took is counted then.
+    let begun = false;
     try {
       // disputed → refund_pending → refunded_full or refunded_partial
       await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {
         dispute_status: 'lost',
-      });
+      }, null, only);
+      begun = true;
       await transitionPaymentStatus(payment.id, refundedStatus, {
         refunded_amount: refundedAmount,
       });
     } catch (transErr) {
-      const { error: updateError } = await supabaseAdmin
+      const write = supabaseAdmin
         .from('Payment')
         .update({
           payment_status: refundedStatus,
-          dispute_status: 'lost',
+          ...(begun ? {} : { dispute_status: 'lost' }),
           refunded_amount: refundedAmount,
           updated_at: nowIso,
         })
-        .eq('id', payment.id)
+        .eq('id', payment.id);
+      const { error: updateError } = await (begun ? write : only(write))
         .select('id')
         .single();
       if (updateError) throw new Error('Lost dispute payment update failed');
@@ -2350,12 +2397,12 @@ const PRE_CAPTURE_STATES = [
 // back out of a disputed, refunded, transferred or canceled state. Returns
 // whether the payment was written; a read or write failure throws so Stripe
 // retries.
-async function fallbackPaymentWrite(paymentId, fromStates, updates, operation) {
-  const result = assertSupabaseOk(await supabaseAdmin
+async function fallbackPaymentWrite(paymentId, fromStates, updates, operation, only = (query) => query) {
+  const result = assertSupabaseOk(await only(supabaseAdmin
     .from('Payment')
     .update(updates)
     .eq('id', paymentId)
-    .in('payment_status', fromStates)
+    .in('payment_status', fromStates))
     .select('id'), operation, { paymentId });
   const written = Array.isArray(result?.data) ? result.data.length > 0 : !!result?.data;
   if (!written) {

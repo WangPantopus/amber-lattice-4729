@@ -501,15 +501,28 @@ async function campaignForCharge({ chargeId, paymentIntentId }) {
 const disputeDesk = () => require('../disputeDesk');
 const idOf = (value) => (typeof value === 'string' ? value : value?.id || null);
 
+/** A dispute that came back after its end is in the books once more: what comes since then has keys of its own. */
+const since = (dispute, note, seconds) => (note?.id === dispute.id && note.grown_at && (!seconds || seconds * 1000 >= Date.parse(note.grown_at)) ? `:${Date.parse(note.grown_at)}` : '');
+/** After a move that found nothing: throws when the note isn't `said` anymore, so that Stripe sends the event again (disputeDesk.onlyWhile). */
+async function stillSaid(campaignId, said) {
+  const now = await shared.loadCampaign(campaignId);
+  if (said && now && !disputeDesk().says(now.dispute, said)) throw new Error('The dispute changed while this event was handled');
+  return now;
+}
+
 /** charge.dispute.created: the campaign freezes; pending resident rewards stay pending until the bank decides. */
 async function stripeDisputeCreated(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
-  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  let campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
   const { note } = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
-  const fresh = await shared.writeLedger({
+  // Another event of it may have ended or frozen it since it was read.
+  campaign = (await shared.loadCampaign(campaign.id)) || campaign;
+  const again = since(dispute, note, seconds);
+  // Frozen already: then its hold is in the books.
+  const fresh = !(again && campaign.status === 'disputed') && await shared.writeLedger({
     campaign_id: campaign.id, entry_type: 'dispute_hold', amount_cents: Math.max(1, Number(dispute.amount) || 1),
-    direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}`,
+    direction: 'debit', stripe_ref: dispute.id, idempotency_key: `dispute_hold:${dispute.id}${again}`,
     metadata: { previous_status: campaign.status, reason: dispute.reason || null },
   });
   // This event came after the one that ended it: the books have both, and the campaign stays where that end put it. A lost one is frozen
@@ -517,11 +530,12 @@ async function stripeDisputeCreated(dispute, connectedAccount, seconds) {
   if (note?.id === dispute.id && disputeDesk().isClosed(note.status) && note.status !== 'lost') return true;
   // The admins hear of it, once. Not waited for: one that fails goes out with the next payment check.
   if (disputeDesk().noticeDue(note)) disputeDesk().tell('AdCampaign', campaign.id);
-  const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');
+  const said = note?.id === dispute.id ? note : null;
+  const moved = await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed', {}, disputeDesk().onlyWhile(said));
   logger.warn('campaignMoney.disputed', { campaignId: campaign.id, disputeId: dispute.id, cents: dispute.amount, status: campaign.status });
   if (!moved) {
     // Reload to distinguish a concurrent duplicate dispute webhook (already 'disputed') from a genuine post-settlement chargeback.
-    const current = await shared.loadCampaign(campaign.id);
+    const current = await stillSaid(campaign.id, said);
     if (fresh && current && current.status !== 'disputed') {
       // eslint-disable-next-line global-require
       const { sendAlert, SEVERITY } = require('../alertingService');
@@ -543,11 +557,13 @@ async function stripeDisputeCreated(dispute, connectedAccount, seconds) {
  */
 async function stripeDisputeUpdated(dispute, connectedAccount, seconds) {
   if (connectedAccount) return false;
-  const campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
+  let campaign = await campaignForCharge({ chargeId: idOf(dispute.charge), paymentIntentId: idOf(dispute.payment_intent) });
   if (!campaign) return false;
   if (disputeDesk().isClosed(dispute.status)) return true;
-  const { note, late } = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
-  if (note && !late && !disputeDesk().isClosed(note.status) && campaign.status !== 'disputed') return stripeDisputeCreated(dispute, connectedAccount, seconds);
+  const { note } = await disputeDesk().record('AdCampaign', campaign, dispute, seconds);
+  // "closed" may have put it back since it was read.
+  campaign = (await shared.loadCampaign(campaign.id)) || campaign;
+  if (note?.id === dispute.id && !disputeDesk().isClosed(note.status) && campaign.status !== 'disputed') return stripeDisputeCreated(dispute, connectedAccount, seconds);
   return true;
 }
 
@@ -564,15 +580,16 @@ async function stripeDisputeClosed(dispute, connectedAccount, seconds) {
   if (!(await disputeDesk().stillEnds('AdCampaign', campaign, dispute, told))) return true;
   if (dispute.status === 'won' || dispute.status === 'warning_closed') {
     const holds = await shared.ledgerRows(campaign.id, ['dispute_hold']);
-    const hold = holds.find((row) => row.stripe_ref === dispute.id) || holds[0];
-    await shared.writeLedger({
-      campaign_id: campaign.id, entry_type: 'dispute_reversed', amount_cents: Math.max(1, Number(dispute.amount) || 1),
-      direction: 'credit', stripe_ref: dispute.id, idempotency_key: `dispute_reversed:${dispute.id}`, metadata: {},
-    });
+    const hold = holds.filter((row) => row.stripe_ref === dispute.id).pop() || holds[0];
     const before = told.note?.frozen_from || hold?.metadata?.previous_status;
     const ended = campaign.ends_at && new Date(campaign.ends_at).getTime() <= Date.now();
     const back = !before || ended || !shared.HOLDING.includes(before) ? 'settling' : before;
-    await shared.moveCampaign(campaign.id, 'disputed', back);
+    const said = told.note?.id === dispute.id ? { id: dispute.id, status: dispute.status } : null;
+    if (!(await shared.moveCampaign(campaign.id, 'disputed', back, {}, disputeDesk().onlyWhile(said)))) await stillSaid(campaign.id, said);
+    await shared.writeLedger({
+      campaign_id: campaign.id, entry_type: 'dispute_reversed', amount_cents: Math.max(1, Number(dispute.amount) || 1),
+      direction: 'credit', stripe_ref: dispute.id, idempotency_key: `dispute_reversed:${dispute.id}${since(dispute, told.note, seconds)}`, metadata: {},
+    });
   } else if (dispute.status === 'lost') {
     // Guard against out-of-order webhooks where dispute.closed arrives before dispute.created moved the campaign out of HOLDING.
     await shared.moveCampaign(campaign.id, shared.HOLDING, 'disputed');

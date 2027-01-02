@@ -83,13 +83,14 @@ async function loadCampaign(campaignId) {
 /**
  * Moves a campaign from one of `from` to `to` (plus `fields`), and answers the new row, or null when the campaign
  * was no longer in one of those statuses (someone else moved it first). `match`: columns that must still hold these
- * values too.
+ * values too, or a function that adds a condition to the same write.
  */
 async function moveCampaign(campaignId, from, to, fields = {}, match = {}) {
   let move = supabaseAdmin.from('AdCampaign')
     .update({ ...fields, status: to, metrics_dirty: true, updated_at: new Date().toISOString() })
     .eq('id', campaignId).in('status', Array.isArray(from) ? from : [from]);
-  for (const [column, value] of Object.entries(match)) move = value == null ? move.is(column, null) : move.eq(column, value);
+  if (typeof match === 'function') move = match(move);
+  else for (const [column, value] of Object.entries(match)) move = value == null ? move.is(column, null) : move.eq(column, value);
   const rows = must(await move.select('*'), `campaign.move.${to}`);
   return rows?.[0] || null;
 }

@@ -67,8 +67,9 @@ export default function AdminDisputesPage() {
     void load();
   }, [router, load, one]);
 
+  const owed = disputes?.filter((dispute) => dispute.owed_cents) ?? [];
   const open = disputes?.filter((dispute) => OPEN.includes(dispute.state)) ?? [];
-  const over = disputes?.filter((dispute) => !OPEN.includes(dispute.state)) ?? [];
+  const over = disputes?.filter((dispute) => !OPEN.includes(dispute.state) && !dispute.owed_cents) ?? [];
   const ready = one ? found : disputes;
 
   return (
@@ -98,6 +99,12 @@ export default function AdminDisputesPage() {
               : one ? found && <OneDispute key={found.dispute.id} dispute={found.dispute} preview={found.preview} onRead={load} />
                 : (
                   <>
+                    {owed.length > 0 && (
+                      <section>
+                        <h2 className="mb-3 text-base font-semibold text-app-text">Won after a loss: needs a person</h2>
+                        <ul className="space-y-4">{owed.map((dispute) => <Row key={dispute.id} dispute={dispute} />)}</ul>
+                      </section>
+                    )}
                     {open.length === 0 && <p className="text-sm text-app-text" data-testid="admin-disputes-empty">No dispute is open.</p>}
                     {open.length > 0 && <ul className="space-y-4">{open.map((dispute) => <Row key={dispute.id} dispute={dispute} />)}</ul>}
                     {over.length > 0 && (
@@ -129,6 +136,7 @@ function Summary({ dispute, title }: { dispute: Dispute; title: 'h2' | 'h3' }) {
       )}
       {dispute.state === 'late' && dispute.deadline && <p className="mt-1 text-sm text-app-text">The deadline was {when(dispute.deadline)}.</p>}
       {dispute.state === 'sent' && dispute.sent_at && <p className="mt-1 text-sm text-app-text">We answered on {when(dispute.sent_at)}.</p>}
+      {dispute.owed_cents ? <p className="mt-1 text-sm font-semibold text-app-warning" data-testid="admin-dispute-owed">We lost this first, and the bank took {formatCents(dispute.owed_cents)}. Now it gave that back to Pantopus. The helper or shop has not got their share back. A person has to do that.</p> : null}
       {dispute.closed_at && <p className="mt-1 text-sm text-app-text">Decided on {when(dispute.closed_at)}.</p>}
     </>
   );
