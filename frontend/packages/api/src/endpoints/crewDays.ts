@@ -478,7 +478,7 @@ export interface CrewDayCard {
 /** How a route's time is used, by the crew's own minutes for a home. For the crew alone; the spans add up to `total_minutes`. */
 export interface CrewDayRouteTime {
   from_text: string; to_text: string; total_minutes: number; spans: { kind: 'stop' | 'busy' | 'free'; home_id: string | null; label: string | null; minutes: number; from_text: string }[];
-  /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; cards_text: string; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
+  /** Only time still ahead. */ free_minutes: number; free_text: string; /** Said instead when the homes don't fit. */ short_text: string | null; /** Null where how many cards hold isn't said. */ cards_text: string | null; /** What booking does for a home that comes now; null on a date other than the day's own. */ new_homes_text: string | null; note: string | null;
 }
 export interface CrewDayHome {
   /** "Moved to Tue, Jan 12": this home left the day. Null or left out otherwise. */ moved_text?: string | null;
@@ -519,7 +519,7 @@ export interface CrewDayMoney {
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];
   homes: number; /** One rate among them: true for all only without `fee_mixed`. */ fee_pct: number | null; /** Homes pay different rates. */ fee_mixed?: boolean; customer_total_cents: number; fee_cents: number;
   /** The same sum apart: what Pantopus takes, and the card's fee where the crew bears it. Left out by an older server. */ commission_cents?: number; card_fee_cents?: number; projected_net_cents: number; collected_cents: number; awaiting_payout_cents: number; paid_out_cents: number;
-  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
+  in_review_cents: number; paused_cents: number; refunded_cents: number; card_problem_cents: number; /** What homes pay that aren't on the route yet, outside the sums above. Left out by an older server, which has it in `card_problem_cents`. */ off_route_cents?: number; /** Homes whose work stopped: outside these sums until they have a price. */ stopped_homes?: number;
 }
 /** Package prices come from the same forms as the crew's own prices. The service supplies the labels, questions and proof. */
 export type CrewDayPackageName = 'standard' | 'extended' | 'other';
@@ -561,7 +561,7 @@ export interface CrewDayDetail extends Omit<CrewDayOffer, 'price_options' | 'add
   show_count: boolean; discoverable: boolean; minutes_per_home: number | null; busy: { start: string; end: string }[]; tax_rate_bp: number; /** The crew's own word that this work isn't taxed. */ not_taxed?: boolean; /** What was said of the tax, or that it still has to be. */ tax_text?: string; assigned_user_ids: string[];
   price_options: CrewDayPriceInput[]; add_ons: CrewDayPriceInput[]; money: CrewDayMoney | null; groups: { key: string; label: string; homes: CrewDayHome[] }[];
   /** Left out by an older server. */ walk_ups?: CrewDayWalkUps | null; pilot?: CrewDayPilot | null; /** What each choice of "running late" would do; null when no home waits. */ running_late?: { choices: { minutes: number; told: number; asked: number; cannot: number; text: string }[] } | null; /** That Pantopus keeps a note of who opened an address: said to everybody who may open one, before they do. */ address_note_text?: string | null;
-  routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; done: number; total: number }[];
+  routes: { date: string; date_text: string; /** Null or left out where nobody said how long a home takes. */ time?: CrewDayRouteTime | null; stops: CrewDayHome[]; off_route: CrewDayHome[]; /** Homes that aren't on the route yet, never why. Left out by an older server; a newer one may send the same homes in `off_route` too. */ not_on_route?: CrewDayHome[]; done: number; total: number }[];
   rain: (CrewDayDates & { accepted: number; waiting: number; declined: number }) | null;
   /** Another open day of this crew that has room for homes that need one. Nobody is moved by it. Left out by an older server. */ could_go?: { homes: number; date: string; text: string } | null;
   /** Whom a worker on the route calls. Null for anybody else, and without a number on the business's page. */ manager_phone?: CrewDayPhone | null;
@@ -589,7 +589,7 @@ export interface CrewDayList {
   /** The same for the form, by how the day goes ahead; only for who may set one up. */
   hold_texts?: { guaranteed: string; conditional: string } | null;
   /** Who reports and pays the sales tax, in words, for whoever may edit. Left out by an older server. */ tax_note?: string | null;
-  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; day_title: string; included: string[]; /** Why no day of this kind can open now, in words. Left out where one can, and by an older server. */ closed_text?: string }[];
+  usual_prices: { id: string; name: string; price_cents: number }[]; services: { key: string; label: string; /** For the list in the crew's form alone, never for homes: says too that no such day can open now. */ form_label?: string; day_title: string; included: string[]; /** Why no day of this kind can open now, in words. Left out where one can, and by an older server. */ closed_text?: string }[];
   limits: { capacity: number; horizon_days: number; decide_before_hours: number };
   paid_routes?: CrewDayPaidRoutes;
 }

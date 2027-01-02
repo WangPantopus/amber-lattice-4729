@@ -21,7 +21,7 @@ import { PackageSummary, ProofLabels, answersOf } from './PackageAnswers';
 import HomeDetails, { detailsOf, emptyDraft, type HomeDraft } from './HomeDetails';
 import GuestRating from './GuestRating';
 import HomeSave from './HomeSave';
-import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, noAnswer, turnedAway } from './PayAgain';
+import { BankAsks, BankRefused, ON_ITS_WAY, PayAgain, PayUnsure, chargeOk, noAnswer } from './PayAgain';
 import PhotoPicker, { type PickedPhoto } from './PhotoPicker';
 import Review from './Review';
 import ShareSheet from './ShareSheet';
@@ -657,8 +657,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
     let answer: T;
     try { answer = await sending(tap, () => lostTap(id, who)?.id === tap.id, (out) => send(tap.numbered ? tap.id : undefined, out, tap), way === 'card-check', left.current.signal); } catch (error) {
       if (error instanceof NotStarted) { dropTap(id, tap); putBack(); throw error; }
-      // Our own limit turned it away unread: nothing is under way, and its button comes back. A card, or the bank's word about one, is looked up all the same.
-      if (turnedAway(error) && !['card', 'card-check'].includes(way) && mine()) { dropTap(id, tap); putBack(); throw error; }
+      // A 429 too: a press that was sent again by the line in between may have arrived the first time. Its number stays until the server says how it ended.
       if (personOf(who) !== tap.session) throw notMine();
       if (error instanceof Elsewhere) { setVisit(error.visit); dropTap(id, tap); return { booking: error.visit } as T; }
       if (who && ['off', 'ended', 'account'].includes(String(goneLink(error)?.why))) throw error;
@@ -1139,8 +1138,9 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   // while the offer is open: after a return visit it speaks of an offer that was accepted long ago.
   const openOffer = offered?.status === 'open' && !cameBack ? offered : null;
   // Or the bank has said that it took nothing for that tap, and the server takes another yes.
+  // An answer to extra work that isn't known yet holds the yes back as well: `tapped` sends nothing beside it.
   const bankSaid = unsure?.bankAnswered === true;
-  const mayAgree = uncertain ? bankSaid && openOffer?.can_accept === true : openOffer?.can_accept !== false;
+  const mayAgree = unsure !== null ? bankSaid && openOffer?.can_accept === true : openOffer?.can_accept !== false;
   const mayDecline = openOffer?.can_decline !== false && !(uncertain && !bankSaid && unsure?.tap.way === 'problem-answer');
   // Pantopus is asked also beside an unanswered yes to this very offer, on purpose: where the bank never answers, this is the home's only way on. Don't take it away with the no.
   const answers: [string, string, 'accept' | 'decline' | 'help', string][] = [...(yes && mayAgree && !(bankWaits && !paidAlready && (cameBack || lower !== null)) ? [['accept', yes, 'accept', primaryButton] as [string, string, 'accept', string]] : []), ...(mayDecline ? [['decline', cameBack ? 'Still not right' : "I don't agree", 'decline', secondaryButton] as [string, string, 'decline', string]] : []),

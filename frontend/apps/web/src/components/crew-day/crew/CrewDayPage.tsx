@@ -87,7 +87,9 @@ const lateUnheardText = (minutes: number, once: boolean, asked: number) => `We d
   asked ? ` ${asked === 1 ? '1 home was' : `${asked} homes were`} asked about another time and ${asked === 1 ? "hasn't" : "haven't"} moved yet.` : ''} ${once ? `You can press ${minutes} minutes again.` : "Check the homes' times below before you press again."}`;
 /** Until when each home that waits on a date agreed to be reached, and the crew's open question about another time. */
 type Times = Record<string, { until: string | null; ask: string | null }>;
-const timesOn = (day: Day, date: string): Times => Object.fromEntries(day.routes.filter((route) => route.date === date).flatMap((route) => [...route.stops, ...route.off_route])
+/** The day's routes, each with the homes that aren't on it yet in `off_route`: a newer server names them in a list of their own, and may send them in both. */
+const routesOf = (day: Day) => day.routes.map((route) => ({ ...route, off_route: route.not_on_route ?? route.off_route }));
+const timesOn = (day: Day, date: string): Times => Object.fromEntries(routesOf(day).filter((route) => route.date === date).flatMap((route) => [...route.stops, ...route.off_route])
   .filter((home) => home.id && ['booked', 'on_the_way'].includes(home.status) && !home.started_at)
   .map((home) => [home.id, { until: home.agreed_until ?? null, ask: home.asks?.find((one) => one.kind === 'date' && one.by === 'crew' && one.state === 'offered')?.id ?? null }]));
 const clockOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -187,7 +189,7 @@ const watchWide = (changed: () => void) => { const query = window.matchMedia(WID
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */
 function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
-  const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents;
+  const real = money.collected_cents || money.awaiting_payout_cents || money.paid_out_cents || money.in_review_cents || money.paused_cents || money.refunded_cents || money.card_problem_cents || money.off_route_cents;
   // The server counts a stopped home among the homes and leaves its money out.
   const counted = money.homes - (money.stopped_homes ?? 0);
   const rates = money.rates ?? [];
@@ -196,7 +198,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
     : [['Pantopus fee', money.commission_cents], ...(money.card_fee_cents > 0 ? [['Card fees', money.card_fee_cents] as [string, number]] : [])];
   // Every home paid: nothing about the amount is a projection any more. What went back is out of both sums already; added
   // here, it could stand in for a home that still has to pay.
-  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents;
+  const settled = money.collected_cents > 0 && money.collected_cents >= money.customer_total_cents && !money.stopped_homes && !money.in_review_cents && !money.paused_cents && !money.card_problem_cents && !money.off_route_cents;
   return (
     <section className="rounded-2xl bg-gradient-to-br from-[#143a45] to-[#1d5c4f] p-5 text-white">
       <p className="text-sm font-semibold text-white/85">{settled ? 'Your payout' : 'Projected for you'}</p><p className="mt-0.5 text-[2.25rem] font-bold leading-none tabular-nums tracking-tight">{dollars(money.projected_net_cents)}</p>
@@ -208,7 +210,7 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
       {money.moved?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.moved.text}</p>}
       {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts.{day.tax_note ? ` ${day.tax_note}` : ''}{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
-      {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Refunded', money.refunded_cents]] as const)
+      {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Not on the route yet', money.off_route_cents ?? 0], ['Refunded', money.refunded_cents]] as const)
         .filter(([label, cents]) => cents > 0 || label === 'Collected from homes').map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
     </section>
   );
@@ -463,7 +465,8 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
   const opensHomes = opensHomesOf(day);
   const keyOf = (home: crewDays.CrewDayHome) => (opensHomes ? home.id : home.label);
   const bound = boundBy(day.pilot);
-  const shownRoute = day.routes.find((r) => r.date === route) ?? day.routes.find((r) => r.done < r.total) ?? day.routes[0];
+  const routes = routesOf(day);
+  const shownRoute = routes.find((r) => r.date === route) ?? routes.find((r) => r.done < r.total) ?? routes[0];
   const onDay = day.status === 'in_progress' || day.routes.some((r) => r.stops.some((s) => s.address));
   // When each stop is likely to be reached, by the crew's own minutes for a home. It is for the crew alone.
   const times = new Map(day.routes.flatMap((r) => r.stops).filter((home) => home.about_text && home.minutes).map((home) => [keyOf(home), `${home.about_text}, ${home.minutes} minutes`]));
@@ -565,7 +568,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
               {day.routes.length > 1 && <div className="flex flex-wrap gap-2" role="tablist" aria-label="Route date">{day.routes.map((r) => <button key={r.date} type="button" role="tab" aria-selected={r.date === shownRoute.date} onClick={() => setRoute(r.date)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${r.date === shownRoute.date ? 'border-app-business bg-app-business-bg text-app-business' : 'border-app-border-strong text-app-text'}`}>{r.date_text} ({r.total})</button>)}</div>}
               <ol className="space-y-2">{shownRoute.stops.map((home, i) => (worker && !ordering && home.id === nextStop?.id ? null : <HomeRow key={keyOf(home)} home={home} time={times.get(keyOf(home))} chosen={opensHomes && home.id === homeId} onOpen={opensHomes ? () => openHome(home.id) : undefined} order={{ at: i + 1, shown: opensHomes && ordering, up: i > 0 ? () => move(i, i - 1) : null, down: i < shownRoute.stops.length - 1 ? () => move(i, i + 1) : null }} />))}</ol>
               {opensHomes && shownRoute.stops.length > 1 && shownRoute.done < shownRoute.total && <button type="button" aria-pressed={ordering} className={quietButton} onClick={() => setOrdering(!ordering)}>{ordering ? 'Keep this order' : 'Change order'}</button>}
-              {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Off the route until their card is fixed</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={keyOf(home)} home={home} chosen={opensHomes && home.id === homeId} onOpen={opensHomes ? () => openHome(home.id) : undefined} />)}</ul></>}
+              {shownRoute.off_route.length > 0 && <><h3 className="text-sm font-semibold text-app-text-secondary">Not on the route yet</h3><ul className="space-y-2">{shownRoute.off_route.map((home) => <HomeRow key={keyOf(home)} home={home} chosen={opensHomes && home.id === homeId} onOpen={opensHomes ? () => openHome(home.id) : undefined} />)}</ul></>}
             </section>
           )}
           {groups.map((group) => (

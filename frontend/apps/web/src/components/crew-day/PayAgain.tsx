@@ -15,8 +15,6 @@ export class BankRefused extends Error {}
 export const nobodyKnows = (error: unknown) => { const { status } = apiError(error); return !(error instanceof BankRefused || error instanceof NotStarted) && (error instanceof NotKnown || !status || status >= 500); };
 /** The same, with a server that had no time for the press, or had too many: what became of it isn't known either. */
 export const noAnswer = (error: unknown) => nobodyKnows(error) || [408, 429].includes(Number(apiError(error).status));
-/** Turned away by our own server's limit on presses, in its own words, before any of it was looked at: this one surely never arrived. Any other 429 says nothing of the kind. */
-export const turnedAway = (error: unknown) => { const { status, code, message } = apiError(error); return status === 429 && (code === 'TOO_MANY_REQUESTS' || message === 'Too many requests. Please try again shortly.'); };
 const NO_ANSWER: Record<SentTap['about'], string> = {
   pay: "We don't know yet whether your payment went through. Please don't pay again. Check again in a moment.",
   hold: "We didn't hear back, so we can't say yet whether this card was taken. Please don't try another one yet.",
