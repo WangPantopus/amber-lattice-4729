@@ -100,11 +100,13 @@ export default function BusinessResources() {
           </p>
         </Card>
       ) : (
-        <ResourceList
-          key={biz.owner.ownerId}
-          owner={biz.owner}
-          businessId={biz.owner.ownerId}
-        />
+        <SchedulingOwnerProvider owner={biz.owner}>
+          <ResourceList
+            key={biz.owner.ownerId}
+            owner={biz.owner}
+            businessId={biz.owner.ownerId}
+          />
+        </SchedulingOwnerProvider>
       )}
     </div>
   );
