@@ -214,19 +214,20 @@ fun CrewDaysTab(
 ) {
     val season: CrewSeasonViewModel = hiltViewModel()
     val actor by season.people.collectAsStateWithLifecycle(initialValue = null)
-    var openSeason by remember(actor, viewModel.businessId) { mutableStateOf(false) }
+    // Whose page it is: it stays open when the phone turns or the text grows, and is never the next person's.
+    var seasonOf by rememberSaveable(viewModel.businessId) { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(actor) {
         season.enter(actor)
         onPauseOrDispose { season.leave() }
     }
-    if (openSeason) {
+    if (actor != null && seasonOf == actor?.user?.id) {
         val state by viewModel.state.collectAsStateWithLifecycle()
         CrewSeasonScreen(season, state) {
-            openSeason = false
+            seasonOf = null
             season.enter(actor)
         }
     } else {
-        CrewDaysList(actions, viewModel) { CrewSeasonDoor(season) { openSeason = true } }
+        CrewDaysList(actions, viewModel) { CrewSeasonDoor(season) { seasonOf = actor?.user?.id } }
     }
 }
 

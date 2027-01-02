@@ -66,6 +66,10 @@ private fun CrewDayDetailDto.withoutRoute(): CrewDayDetailDto =
         can = CrewDayCanDto(share = can.share),
     )
 
+/** Another page heard that the day or its crew isn't this person's any more: no answer of the day's own says it in words. */
+private val NOT_THEIRS =
+    NetworkError.Forbidden("""{"code":"$NOT_ON_ROUTE_TEAM","error":"This day isn't open to you any more. Ask an owner if you need it."}""")
+
 /** The same day without [homes] this person may not open any more; itself where none of them is on it. */
 private fun CrewDayDetailDto.without(homes: Set<String>): CrewDayDetailDto {
     if (reportDays().keys.none { it in homes }) return this
@@ -87,6 +91,7 @@ class CrewDayBoardViewModel
         private val teams: BusinessTeamRepository,
         private val reports: CrewDayReports,
         private val crews: CrewTeamsRepository,
+        private val loss: CrewDayMoneyLoss,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayDetailDto>() {
         /** It names teammates: never asked of whoever is here for the money alone, also where the refusal comes late. */
@@ -110,6 +115,14 @@ class CrewDayBoardViewModel
                 held.runningFold(emptySet<String>() to false) { (before, _), now -> now to (before - now).isNotEmpty() }
                     .collect { (_, arrived) -> if (arrived) refresh() }
             }
+            viewModelScope.launch {
+                loss.refused.collect { refused ->
+                    val day = state.value.loaded?.takeIf { refused == businessId } ?: return@collect
+                    // Shown as newer than any read still on its way: the sums don't come back with it.
+                    show(day.withoutMoney())
+                    refresh()
+                }
+            }
         }
 
         private val reader by lazy { reports.beforeReading() }
@@ -126,7 +139,7 @@ class CrewDayBoardViewModel
             val lostWith = if (moneyAlone) "" else dayId
             val since = workedSince ?: reader
             if (reports.routeAccess.current(since, reports.beforeReading(), businessId, "", lostWith)) return true
-            closeBoard(NetworkError.Forbidden)
+            closeBoard(NOT_THEIRS)
             return false
         }
 
