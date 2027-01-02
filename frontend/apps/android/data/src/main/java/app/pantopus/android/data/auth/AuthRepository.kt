@@ -376,7 +376,11 @@ class AuthRepository
         @Volatile
         private var deletionGeneration: Long? = null
 
-        /** A competing 401 may sign out the account before the deletion reply arrives. */
+        /**
+         * The server ends the account's sessions before it answers its deletion, so other requests, the live connection or a
+         * push may hear of that first. Until [endAccountDeletion] only that answer, or the person, ends this session
+         * (iOS `AuthManager.accountDeletionInFlight`).
+         */
         fun beginAccountDeletion(): Long = sessionGeneration.also { deletionGeneration = it }
 
         fun endAccountDeletion(generation: Long) {
@@ -1384,9 +1388,13 @@ class AuthRepository
             generation: Long? = null,
         ): Boolean {
             if (reason == null || reason.code in ERASE_REASONS || reason.discardsReports) return true
-            // Only the session still being closed can have a pending lockdown or deletion.
-            return generation != null && (lockdownGeneration == generation || deletionGeneration == generation)
+            // Only the session still being closed can have a pending lockdown.
+            return generation != null && lockdownGeneration == generation
         }
+
+        /** The session's own account is being deleted, and [reason] isn't that deletion's outcome: its answer decides. */
+        private fun waitsForDeletion(reason: SessionEndReason?): Boolean =
+            reason != null && reason.code !in ERASE_REASONS && deletionGeneration == sessionGeneration
 
         /** An ordinary expiry keeps the reports. What ends the session for good removes them also when it comes second. */
         private suspend fun eraseReportsKeptByExpiry(reason: SessionEndReason?) {
@@ -1427,6 +1435,7 @@ class AuthRepository
                                 eraseReportsKeptByExpiry(reason)
                                 return@withContext false
                             }
+                            if (waitsForDeletion(reason)) return@withContext false
                             val access = tokenStorage.accessToken()
                             val refresh = tokenStorage.refreshToken()
                             val userId = (_state.value as? State.SignedIn)?.user?.id ?: tokenStorage.userId()
@@ -1451,7 +1460,8 @@ class AuthRepository
                             runCatching { accountHints.clearGrant() }
                             _rememberedAccounts.value = runCatching { accountHints.read() }.getOrNull()?.accounts.orEmpty()
                             _lastInteractiveSignInAt.value = null
-                            _sessionEndReason.value = reason
+                            // A deleted account's session didn't expire: the sign-in screen has nothing to explain.
+                            _sessionEndReason.value = reason?.takeUnless { it.code == REASON_ACCOUNT_DELETED }
                             _state.value = State.SignedOut
                             if (loginArrival != null) DeepLinkRouter.requestLoginPresentation()
                             access to refresh
@@ -1510,12 +1520,14 @@ class AuthRepository
          * Account deletion / "forget this device": sign out (no server call —
          * the account is gone) and erase every local trace including the
          * remembered accounts, the Block Store entry and both Keystore keys.
+         * The remembered accounts go first: the sign-in screen opens with the
+         * sign-out and fills in the address of one it finds.
          */
         suspend fun eraseAllLocalState() {
-            signOut(reason = SessionEndReason.expired(code = "ACCOUNT_DELETED"))
-            withContext(PendingDeepLinkStore.ioDispatcher) { PendingDeepLinkStore.clear() }
             runCatching { accountHints.delete() }
             _rememberedAccounts.value = emptyList()
+            signOut(reason = SessionEndReason.expired(code = REASON_ACCOUNT_DELETED))
+            withContext(PendingDeepLinkStore.ioDispatcher) { PendingDeepLinkStore.clear() }
             runCatching { deviceKeyStore.delete() }
             runCatching { stepUpKeyStore.delete() }
             deviceIdentity.markStepUpEnrolled(null)
@@ -1561,7 +1573,8 @@ class AuthRepository
             const val SESSION_CONTEXT_INTERACTIVE = "interactive"
             const val SESSION_CONTEXT_RESTORED = "restored"
             const val REASON_LOCKDOWN = "LOCKDOWN"
-            private val ERASE_REASONS = setOf(REASON_LOCKDOWN, "ACCOUNT_DELETED", SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED)
+            const val REASON_ACCOUNT_DELETED = "ACCOUNT_DELETED"
+            private val ERASE_REASONS = setOf(REASON_LOCKDOWN, REASON_ACCOUNT_DELETED, SessionEndReason.ACCOUNT_DELETION_UNCONFIRMED)
         }
     }
 

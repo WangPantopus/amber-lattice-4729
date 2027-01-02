@@ -179,52 +179,22 @@ struct DeliverySettingsPage: View {
 
     // MARK: - The foot of the page
 
-    /// What it counts for, and Save: under each other, or each under its own column. At the largest text sizes the words are the
-    /// page's own last lines, or they and Save would leave no room for it.
     private var bar: some View {
-        let layout = isWide
-            ? AnyLayout(HStackLayout(spacing: WideLayout.gap))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
-        return layout {
-            if !typeSize.isAccessibilitySize {
-                footWords
-            } else if let problem = model.problems.first(where: { $0.field == .save }) {
-                refusal(problem.text)
-            }
-            if model.canEdit {
-                PantopusButton(title: "Save", kind: .business, isLoading: model.isSaving) { await model.save() }
-                    .accessibilityIdentifier("deliverySettings.save")
-            }
-        }
-        .frame(maxWidth: isWide ? .infinity : 560)
-        .besideFold(!isWide)
-        .padding(.vertical, Spacing.s3)
-        .padding(.horizontal, isWide ? WideLayout.margin(in: width) : Spacing.s4)
-        .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+        ShopSettingsFoot(
+            words: footWords,
+            saveProblem: model.problems.first { $0.field == .save }?.text,
+            canSave: model.canEdit,
+            isSaving: model.isSaving,
+            isWide: isWide,
+            width: width
+        ) { await model.save() }
     }
 
-    private var footWords: some View {
-        VStack(alignment: .leading, spacing: Spacing.s1) {
-            if let problem = barProblem { refusal(problem) }
-            Text(counts)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-        }
-        .scaledFont(13)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var footWords: ShopSettingsFootWords {
+        ShopSettingsFootWords(counts: counts, problem: barProblem, page: "deliverySettings")
     }
 
-    private func refusal(_ words: String) -> some View {
-        Text(words)
-            .scaledFont(13)
-            .foregroundStyle(Theme.Color.error)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("deliverySettings.problem")
-    }
-
-    /// The seal counts at once, also for orders that haven't left.
+    /// The seal counts at once, also for orders that haven\u{2019}t left.
     private var counts: String {
         guard model.canEdit else { return "Your role can see these. Ask the owner or an admin to change them." }
         return model.saved?.knowsSeal == true
@@ -255,9 +225,75 @@ struct DeliverySettingsPage: View {
     }
 }
 
+/// What a change counts for, and what stands in the way of saving it.
+@MainActor
+struct ShopSettingsFootWords: View {
+    let counts: String
+    let problem: String?
+    /// "deliverySettings", or "shippingSettings".
+    let page: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s1) {
+            if let problem { refusal(problem) }
+            Text(counts)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .scaledFont(13)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func refusal(_ words: String) -> some View {
+        Text(words)
+            .scaledFont(13)
+            .foregroundStyle(Theme.Color.error)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("\(page).problem")
+    }
+}
+
+/// What it counts for, and Save: under each other, or each under its own column. At the largest text sizes the words are the
+/// page's own last lines, or they and Save would leave no room for it.
+@MainActor
+struct ShopSettingsFoot: View {
+    let words: ShopSettingsFootWords
+    let saveProblem: String?
+    let canSave: Bool
+    let isSaving: Bool
+    let isWide: Bool
+    let width: CGFloat
+    let save: @MainActor () async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = isWide
+            ? AnyLayout(HStackLayout(spacing: WideLayout.gap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
+        return layout {
+            if !typeSize.isAccessibilitySize {
+                words
+            } else if let saveProblem {
+                words.refusal(saveProblem)
+            }
+            if canSave {
+                PantopusButton(title: "Save", kind: .business, isLoading: isSaving) { await save() }
+                    .accessibilityIdentifier("\(words.page).save")
+            }
+        }
+        .frame(maxWidth: isWide ? .infinity : 560)
+        .besideFold(!isWide)
+        .padding(.vertical, Spacing.s3)
+        .padding(.horizontal, isWide ? WideLayout.margin(in: width) : Spacing.s4)
+        .frame(maxWidth: .infinity)
+        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+    }
+}
+
 /// The answers on one side, the example on the other. In a sheet a side is narrower than a page's column: the open Duo's sheet
 /// holds a small phone's line on each side of its fold, an iPad mini's a little more. Upright the Duo has one column, as drawn.
-private struct DeliverySettingsSides<Content: View>: View {
+struct DeliverySettingsSides<Content: View>: View {
     @Binding var isSplit: Bool
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -277,8 +313,10 @@ private struct DeliverySettingsSides<Content: View>: View {
     }
 }
 
-/// "What counts toward free".
-private struct DeliveryCountsCard: View {
+/// "What counts toward free", on the delivery page and on the shipping one.
+struct DeliveryCountsCard: View {
+    var page = "deliverySettings"
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What counts toward free")
@@ -291,12 +329,12 @@ private struct DeliveryCountsCard: View {
                 Text("Your items at the price people see,").fontWeight(.semibold) + Text(" after your specials")
             )
             line(.minus, Theme.Color.appTextSecondary, Text("Coupons and rewards never take it away"))
-            line(.minus, Theme.Color.appTextSecondary, Text("Tax, tips and the delivery fee don\u{2019}t count"))
+            line(.minus, Theme.Color.appTextSecondary, Text("Tax, tips, delivery and shipping fees don\u{2019}t count"))
             line(.minus, Theme.Color.appTextSecondary, Text("A gift card is a way to pay, so it changes nothing"))
         }
         .deliverySettingsCard()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("deliverySettings.counts")
+        .accessibilityIdentifier("\(page).counts")
     }
 
     private func line(_ icon: PantopusIcon, _ color: Color, _ words: Text) -> some View {

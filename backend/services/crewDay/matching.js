@@ -24,6 +24,7 @@ const interest = require('./interest');
 const scopes = require('./scopes');
 const notices = require('./notices');
 const requests = require('./requests');
+const switches = require('./switches');
 const offers = require('./offers');
 
 const { CrewDayError } = rules;
@@ -38,7 +39,7 @@ const AGAIN_HOURS = 7 * 24;
 const WORD = { from: 9, to: 18 };
 const SEND_BEFORE_MS = 60 * 60 * 1000;
 const AT_ONCE = 50;
-const promises = () => String(process.env.CREW_DAY_NEXT_WORD || '').trim() === 'on';
+const promises = () => switches.on('next_word');
 const TELL_AGAIN_HOURS = 12;
 const HEARD = ['request_created', 'offer_sent', 'offer_declined', 'offer_opened', 'request_told_homes'];
 
