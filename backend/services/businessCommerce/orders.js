@@ -894,6 +894,18 @@ async function withTender(order, priced, viewer) {
   }
 }
 
+/**
+ * The order as it stands once this try's card didn't start. Two presses at once are two tries of one order: where Stripe says that the other one has
+ * asked already, that one gets a few seconds to note its card. Throws when the order can't be read: then nothing is ended.
+ */
+async function afterFailedStart(orderId, err) {
+  for (let more = err?.type === 'StripeIdempotencyError' ? 12 : 0; ; more -= 1) {
+    const order = await readOrder(orderId);
+    if (!order || order.payment_id || order.status !== 'pending_payment' || more <= 0) return order;
+    await new Promise((resolve) => { setTimeout(resolve, 350); });
+  }
+}
+
 /** Starts a card order's payment and holds its coupon; an order no card will ever be asked for ends, and its stock goes back. */
 async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, counted, status }) {
   let order = placedOrder;
@@ -904,7 +916,12 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, coun
     if (!linked.ok) throw closedError(linked.current_status);
     order = linked.order;
   } catch (err) {
-    // No card will ever be asked for this order: it ends now, and its stock goes back.
+    // Another try of this same request has its card, and somebody may hold its form: never ended from here.
+    const now = await afterFailedStart(order.id, err);
+    if (now?.payment_id && now.status === 'pending_payment') return pickUp(now, answer);
+    if (now?.payment_id && now.status !== 'cancelled') return answer(now, 200);
+    if (now?.status === 'pending_payment' && err?.code === 'idempotency_key_in_use') throw unavailable("We couldn't start the payment. Please try again.");
+    // No card will ever be asked for this order: it ends now, and its stock goes back. One that notes its card after this is refused, and shows no form.
     if (started?.payment) await require('../../stripe/stripeService').cancelAuthorization(started.payment.id).catch(() => null);
     const ended = await transition(order.id, ['pending_payment'], 'cancelled', {}).catch(() => null);
     // Its reward and its gift card's money go back with it.
