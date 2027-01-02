@@ -417,7 +417,7 @@ function DayBoard({ businessId, dayId, onDenied }: { businessId: string; dayId: 
         if (key === 'confirm' && fresh?.confirmed) toast.success('This Crew Day is confirmed.');
         else if (fresh) setProblem(message);
       } else {
-        if (['HOMES_CHANGED', 'CHANGED', 'PRESS_CHANGED'].includes(String(code))) await load();
+        if (['HOMES_CHANGED', 'CHANGED', 'PRESS_CHANGED', 'PRESS_OLD'].includes(String(code))) await load();
         if (arrived && noAnswer(error)) {
           const fresh = await read();
           if (fresh && arrived(fresh)) { setSheet(null); setBusy(''); return; }
