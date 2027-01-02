@@ -176,8 +176,10 @@ data class ConfirmFlowState(
     val couponChecking: Boolean = false,
     /** Why the coupon that came along isn't off the price. */
     val couponNote: String? = null,
-    /** Asking about the coupon again may help. */
+    /** The server hasn't said whether the coupon can be used: it stays, and nothing is booked before it is asked again. */
     val couponRetry: Boolean = false,
+    /** The way on while the coupon is in use. */
+    val couponHint: String? = null,
     /** A package the customer holds that can pay for this; null when they have none. */
     val credit: PackageCreditDto? = null,
     /** One session of [credit] pays for it, and nothing is charged. */
@@ -194,7 +196,10 @@ data class ConfirmFlowState(
     val changedTerms: String? = null,
     /** Close this review without releasing or repeating work that may have reached the server. */
     val accountChanged: Boolean = false,
-)
+) {
+    /** The review can't be booked before the coupon has been asked about again. A package session doesn't need it. */
+    val waitsForCoupon: Boolean get() = step == ConfirmStep.Review && couponRetry && !usingCredit && !timeLetGo
+}
 
 // ─── D4 manage state ─────────────────────────────────────────────────────────
 

@@ -197,7 +197,7 @@ class InviteeConfirmViewModel
             val deliveryId = repo.bookingCouponFor(a.slug.orEmpty(), a.eventTypeSlug.orEmpty())
             if (deliveryId == null || !signedIn || a.oneOffToken != null) return
             val unusable = whyNoCoupon(a)
-            _state.update { it.copy(couponChecking = unusable == null, couponNote = unusable, couponRetry = false) }
+            _state.update { it.copy(couponChecking = unusable == null, couponNote = unusable, couponRetry = false, couponHint = null) }
             if (unusable != null) return
             couponJob =
                 viewModelScope.launch {
@@ -210,8 +210,12 @@ class InviteeConfirmViewModel
                     when (answer) {
                         is NetworkResult.Success -> _state.update { it.copy(couponChecking = false, coupon = answer.data) }
                         is NetworkResult.Failure -> {
-                            val again = answer.error.mayPassLater || answer.error.serverCode == COUPON_IN_USE
-                            couponNotTaken(answer.error.moneyMessage("It can't be used on this booking."), again)
+                            val why = answer.error.moneyMessage("It can't be used on this booking.")
+                            when {
+                                answer.error.serverCode == COUPON_IN_USE -> couponNotKnown(why, COUPON_WAY_OUT)
+                                answer.error.mayPassLater -> couponNotKnown(COUPON_UNREAD)
+                                else -> couponNotTaken(why)
+                            }
                         }
                     }
                 }
@@ -225,14 +229,22 @@ class InviteeConfirmViewModel
                 else -> null
             }
 
-        /** The price reads in full again, and the review says why. [again]: the coupon stays to be asked about once more. */
-        private fun couponNotTaken(
+        /** It can't be used: the price reads in full again, the review says why, and the coupon isn't sent. */
+        private fun couponNotTaken(why: String) {
+            offers?.clearBookingCoupon()
+            _state.update { it.copy(coupon = null, couponChecking = false, couponNote = "Your coupon isn't taken off: $why") }
+        }
+
+        /**
+         * Nothing was decided: the coupon stays, and booking waits until the server has been asked again. What holds it can
+         * be a booking of their own whose answer was lost, and booking at the full price could then pay twice.
+         */
+        private fun couponNotKnown(
             why: String,
-            again: Boolean,
+            hint: String? = null,
         ) {
-            if (!again) offers?.clearBookingCoupon()
             _state.update {
-                it.copy(coupon = null, couponChecking = false, couponNote = "Your coupon isn't taken off: $why", couponRetry = again)
+                it.copy(coupon = null, couponChecking = false, couponNote = why, couponRetry = true, couponHint = hint)
             }
         }
 
@@ -311,8 +323,8 @@ class InviteeConfirmViewModel
                     }
                     review()
                 }
-                // The price isn't known while the coupon is being asked about.
-                ConfirmStep.Review -> if (!current.couponChecking) submit()
+                // The price isn't known before the server has said what the coupon takes off.
+                ConfirmStep.Review -> if (!current.couponChecking && !current.waitsForCoupon) submit()
                 ConfirmStep.Payment -> if (current.paymentTaken) confirmPayment() else presentCheckout()
                 ConfirmStep.Confirmed -> Unit
             }
@@ -480,6 +492,12 @@ class InviteeConfirmViewModel
                 _state.update { it.copy(submitting = false, errorMessage = NOT_IN_APP) }
                 return
             }
+            if (data.clientSecret != null && couponMissingFrom(data)) {
+                // That booking is paid from My bookings, which shows what it costs. Nothing of it is theirs to let go here.
+                unpaidCoupon.forget()
+                _state.update { it.copy(submitting = false, errorMessage = NOT_ON_BOOKING, earlierBooking = NOT_ON_BOOKING) }
+                return
+            }
             if (data.clientSecret != null) {
                 _state.update {
                     it.copy(
@@ -493,11 +511,7 @@ class InviteeConfirmViewModel
                     )
                 }
                 // Never a card sheet for more than the button said: the price is shown first, and Pay asks again.
-                when {
-                    _state.value.usingCredit -> creditNotTaken(CREDIT_NOT_ON_BOOKING)
-                    couponMissingFrom(data) -> couponNotTaken(NOT_ON_BOOKING, again = true)
-                    else -> presentCheckout()
-                }
+                if (_state.value.usingCredit) creditNotTaken(CREDIT_NOT_ON_BOOKING) else presentCheckout()
                 return
             }
             unpaidCoupon.forget()
@@ -535,7 +549,7 @@ class InviteeConfirmViewModel
         /** The time was already booked at its full price, before the coupon came along: the server answers with that booking. */
         private fun couponMissingFrom(data: PublicBookingCreatedResponse): Boolean {
             val booked = data.booking.policySnapshot ?: return false
-            return _state.value.coupon != null && booked["coupon"] == null
+            return _state.value.coupon != null && !_state.value.usingCredit && booked["coupon"] == null
         }
 
         /** Who to write to while the business decides; without it there's no such button. */
@@ -582,7 +596,7 @@ class InviteeConfirmViewModel
                     val gone = "This booking page is unavailable.".takeUnless { hadCoupon }
                     _state.update { it.copy(errorMessage = gone, submitting = false) }
                     // The coupon may be what is gone: the booking is asked for without it next, and says if the page is.
-                    if (hadCoupon) couponNotTaken("we can't find it any more.", again = false)
+                    if (hadCoupon) couponNotTaken("we can't find it any more.")
                 }
                 is SchedulingError.Generic -> {
                     if (error.code == CONFLICT && decoded.code in REVIEW_CHANGED) {
@@ -610,9 +624,9 @@ class InviteeConfirmViewModel
                 error.code in ADDRESS_CODES ->
                     _state.update { it.copy(step = ConfirmStep.Details, shownErrors = mapOf("address" to error.message)) }
                 // The coupon was used, ended or doesn't fit this sale: it isn't sent again, and the price reads in full.
-                _state.value.coupon != null && error.code in COUPON_OVER -> couponNotTaken(error.message, again = false)
-                // Someone at home is paying with it: the full price can be paid now, or the coupon asked for again.
-                _state.value.coupon != null && error.code == COUPON_IN_USE -> couponNotTaken(error.message, again = true)
+                _state.value.coupon != null && error.code in COUPON_OVER -> couponNotTaken(error.message)
+                _state.value.coupon != null && error.code == COUPON_IN_USE -> couponNotKnown(error.message, COUPON_WAY_OUT)
+                _state.value.coupon != null && error.code == COUPON_UNAVAILABLE -> couponNotKnown(COUPON_UNREAD)
                 // An earlier booking of theirs has this time: it is in My bookings.
                 error.code == BOOKING_CHANGED ->
                     _state.update { it.copy(errorMessage = error.message, earlierBooking = error.message.takeIf { signedIn }) }
@@ -786,7 +800,14 @@ class InviteeConfirmViewModel
             const val CONFLICT = 409
             val ADDRESS_CODES = setOf("ADDRESS_REQUIRED", "ADDRESS_TOO_LONG")
             const val COUPON_IN_USE = "COUPON_IN_USE"
-            const val NOT_ON_BOOKING = "this time was already booked without it. To use it, go back and pick another time."
+            const val COUPON_UNAVAILABLE = "COUPON_UNAVAILABLE"
+            const val COUPON_UNREAD = "We couldn't check your coupon, so the price below is without it."
+
+            // Closing drops the coupon. The offer brings it along again, the business's page doesn't.
+            const val COUPON_WAY_OUT =
+                "If you already booked, it's in My bookings. To book without the coupon, close this and book from the business's page."
+            const val NOT_ON_BOOKING =
+                "This time is already booked, without your coupon. Pay or cancel it in My bookings, or pick another time for the coupon."
 
             const val CREDIT_NOT_ON_BOOKING = "This time was already booked without your package. To use it, go back and pick another time."
             const val REDEEM_CONFLICT = "REDEEM_CONFLICT"
