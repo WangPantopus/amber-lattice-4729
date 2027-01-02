@@ -776,6 +776,7 @@ async function review(dayId, operatorId, { approve, note }) {
   if (approve) {
     const opened = await open(reviewed, operatorId, { reviewed: true, homes: await require('./tripGroups').homesOf(day) });
     await notices.dayApproved(opened).catch(() => {});
+    await require('./offers').approved(opened).catch((err) => logger.warn('crewDay.pool_later', { crewDayId: opened.id, error: err.message }));
     return opened;
   }
   await store.addEvent({ day: reviewed, actorUserId: operatorId, actorRole: 'operator', kind: 'day_declined', data: { note: reviewNote }, visibleTo: 'crew' });

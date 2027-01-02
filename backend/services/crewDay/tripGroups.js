@@ -59,9 +59,8 @@ const membersOf = async (offer) => (await reservations().waitingFor(offer.id)).f
 const sumOf = (members) => ({ cents: sum(members, ({ option }) => option.price_cents), charges: members.length });
 /** The same of the group that a day waiting for Pantopus's check came of, or null for any other day: its homes are kept for it until it opens. */
 async function homesOf(day) {
-  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('id').eq('crew_day_id', day.id).eq('pooled', true).eq('status', 'opened').limit(1).maybeSingle();
-  if (error) throw store.unavailable('groups_homes', error);
-  const members = data ? await membersOf(data) : [];
+  const offer = await offers().pooledOf(day);
+  const members = offer ? await membersOf(offer) : [];
   return members.length ? sumOf(members) : null;
 }
 const isStaffed = (now, timezone) => { const { hour } = DateTime.fromJSDate(now).setZone(timezone); return hour >= ASKED.from && hour < ASKED.to; };

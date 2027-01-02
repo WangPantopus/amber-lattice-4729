@@ -674,10 +674,26 @@ async function confirm(offerId, userId, body = {}) {
     throw err;
   }
   await finish(taken, request, day);
-  // Who reserved this day before it was open has its visit now, and isn't asked to confirm anything.
-  if (pooled) await require('./reservations').takeAll({ ...taken, crew_day_id: day.id }, day).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
-  if (pooled) await tellPool(taken, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
+  // One that waits for Pantopus's check first gives nobody a visit yet: its homes stay with it (./days.js, review).
+  if (pooled && day.status === 'open') await bringHomes({ ...taken, crew_day_id: day.id }, request, day);
   return day.id;
+}
+/** Who reserved a pool's day before it was open has its visit now, and isn't asked to confirm anything. Then the street hears of it. */
+async function bringHomes(offer, request, day) {
+  await require('./reservations').takeAll(offer, day).catch((err) => logger.warn('crewDay.reservations_later', { offerId: offer.id, error: err.message }));
+  await tellPool(offer, request, day).catch((err) => logger.warn('crewDay.pool_not_told', { offerId: offer.id, error: err.message }));
+}
+/** The pool's offer that a day came of, or null for any other day. */
+async function pooledOf(day) {
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('*').eq('crew_day_id', day.id).eq('pooled', true).eq('status', 'opened').limit(1).maybeSingle();
+  if (error) throw store.unavailable('offer_of_day', error);
+  return data;
+}
+/** Pantopus approved a day that waited: the same as after the crew's yes, if it came of a pool. */
+async function approved(day) {
+  const offer = await pooledOf(day);
+  const request = offer && await store.getDay(offer.request_id, { kind: 'request' });
+  if (request) await bringHomes(offer, request, day);
 }
 
 /** Whether its crew said that this offer's work isn't taxed. One sent before that was asked says nothing, and nobody says it for the crew. */
@@ -866,4 +882,4 @@ async function run() {
   return result;
 }
 
-module.exports = { load, move, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { load, move, pooledOf, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
