@@ -59,7 +59,8 @@ async function taskInquirySnapshot(request, customerId, question) {
   // Use the same nearby businesses as the Task page, with the actual words
   // about to be sent (or the stored text when recording the receipt).
   const { mayAskBusiness } = require('../gig/outreach');
-  return await mayAskBusiness(request, customerId, question) === true ? gig : null;
+  const asked = await mayAskBusiness(request, customerId, question);
+  return asked ? { gig, locationId: asked.locationId } : null;
 }
 
 function inquiryKey({ gigId, scopeVersion, businessUserId }, customerId) {
@@ -88,14 +89,16 @@ async function recordTaskInquiry({ request, snapshot, customerId, roomId, messag
     || !members.some(m => m.user_id === customerId && m.user?.account_type === 'individual')
     || !members.some(m => m.user_id === businessUserId && m.user?.account_type === 'business')) return;
   const latest = await taskInquirySnapshot(request, customerId, message.message);
-  if (!latest || !isDeepStrictEqual(latest, snapshot)) return;
+  // The business may have opened or closed a location in between: that changes where it is recorded, not whether.
+  if (!latest || !isDeepStrictEqual(latest.gig, snapshot.gig)) return;
 
   // The audit primary key arbitrates concurrent sends from multiple devices.
   const id = inquiryKey(request, customerId);
   const { error } = await supabaseAdmin.from('BusinessAuditLog').insert({
     id, actor_user_id: customerId, business_user_id: businessUserId, action: 'quote.request_sent',
     target_type: 'ChatMessage', target_id: message.id, created_at: message.created_at,
-    metadata: { gig_id: gigId, scope_version: scopeVersion, gig_updated_at: snapshot.updated_at, room_id: roomId },
+    metadata: { gig_id: gigId, scope_version: scopeVersion, gig_updated_at: snapshot.gig.updated_at, room_id: roomId,
+      ...(latest.locationId && { location_id: latest.locationId }) },
   });
   if (error && error.code !== '23505') throw error;
 }

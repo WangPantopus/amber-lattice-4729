@@ -7,6 +7,11 @@
  *   AI_ASSISTANT=off              turns the assistant off (answers AI_DISABLED)
  *   AI_PERSON_DAILY_TURNS=120     turns one person may take in 24 hours
  *   AI_GLOBAL_DAILY_TURNS=4000    turns everyone together may take since midnight UTC
+ *   AI_BUSINESS_DAILY_TURNS=300   turns a business's team together may take inside it in 24 hours
+ *
+ * A turn inside a business is logged as business:<its id>. It never uses up its person's own turns: what they ask inside
+ * businesses has the same number for itself. It is taken before the model is asked and given back when no word of an answer came
+ * (reserveBusinessTurn). Everyone's number, the spending cap, counts every one that reached the model's door.
  *
  * The kindness check a post composer runs when the person taps Post (postCheck.js, logged as
  * post_check) and the place picker's "Suggest places" (planPlaceSuggest.js, logged as plan_place)
@@ -40,6 +45,7 @@ const logger = require('../../utils/logger');
 const DISABLED = { error: 'AI_DISABLED', message: 'Pantopus AI is paused right now. Please try again later.' };
 const PERSON_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot for you today. Try again tomorrow.' };
 const GLOBAL_LIMIT = { error: 'AI_BUDGET', message: 'Pantopus AI has done a lot today. Try again tomorrow.' };
+const businessLimit = (name) => ({ error: 'AI_BUDGET', message: `Pantopus AI has done a lot for ${name} today. Try again tomorrow.` });
 const GLOBAL_MEMO_MS = 60_000;
 // The endpoint names that count as turns.
 // Ask the record (services/profilePage/ask.js, logged as profile_ask) and Pulse Ask the map
@@ -75,7 +81,7 @@ async function globalTurns() {
   midnight.setUTCHours(0, 0, 0, 0);
   const { count, error } = await supabaseAdmin.from('AIRequestLog')
     .select('id', { count: 'exact', head: true })
-    .in('endpoint', TURN_ENDPOINTS)
+    .or(`endpoint.in.(${TURN_ENDPOINTS.join(',')}),endpoint.like."business:*"`)
     .gte('created_at', midnight.toISOString());
   if (error) throw new Error(error.message);
   globalMemo = { count: count || 0, until: Date.now() + GLOBAL_MEMO_MS };
@@ -83,7 +89,7 @@ async function globalTurns() {
 }
 
 /**
- * Whether this person may start a chat turn now.
+ * Whether this person may start a chat turn of their own now.
  * @returns {Promise<null|{error: string, message: string}>} null to go ahead, else the error to send.
  */
 async function checkChatBudget(userId) {
@@ -96,6 +102,28 @@ async function checkChatBudget(userId) {
     logger.warn('AI budget check failed; letting the turn through', { userId, error: err.message });
   }
   return null;
+}
+
+/**
+ * Takes one turn inside a business ({ id, name }) before it starts, so that several at once can't pass the limit together.
+ * Its end is written over the row taken here (agentService.js logRequest `reservedId`), and only a turn of which words were shown stays counted.
+ * @returns {Promise<{blocked?: {error: string, message: string}, id?: string|null}>} `blocked`, or the row; null when it couldn't be taken and the turn goes through.
+ */
+async function reserveBusinessTurn({ userId, business, model, promptVersion }) {
+  if (isDisabled()) return { blocked: DISABLED };
+  try {
+    if (await globalTurns() >= positiveInt(process.env.AI_GLOBAL_DAILY_TURNS, 4000)) return { blocked: GLOBAL_LIMIT };
+    const { data, error } = await supabaseAdmin.rpc('reserve_business_ask_turn', {
+      p_user_id: userId, p_business_id: business.id, p_model: model, p_prompt_version: promptVersion,
+      p_person_limit: positiveInt(process.env.AI_PERSON_DAILY_TURNS, 120), p_business_limit: positiveInt(process.env.AI_BUSINESS_DAILY_TURNS, 300),
+    });
+    if (error) throw new Error(error.message);
+    if (data?.over) return { blocked: data.over === 'business' ? businessLimit(business.name) : PERSON_LIMIT };
+    return { id: data?.id || null };
+  } catch (err) {
+    logger.warn('AI business budget check failed; letting the turn through', { userId, businessId: business.id, error: err.message });
+    return { id: null };
+  }
 }
 
 // ─── Background calls ───────────────────────────────────────────────────────
@@ -209,6 +237,6 @@ function resetBudgetMemo() {
 }
 
 module.exports = {
-  checkChatBudget, checkBackgroundBudget, checkDraftBudget, isAssistantOff: isDisabled, resetBudgetMemo,
+  checkChatBudget, reserveBusinessTurn, checkBackgroundBudget, checkDraftBudget, isAssistantOff: isDisabled, resetBudgetMemo,
   BACKGROUND_ENDPOINTS, DRAFT_ENDPOINTS,
 };

@@ -14,6 +14,7 @@ import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
 import { QuoteDialogsProvider } from '@/components/quotes/QuoteContext';
 import { CLOSED_STATUSES, dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch, useDispatch, windowText } from '@/lib/dispatch';
+import CancelRequestSheet from './CancelRequestSheet';
 import DispatchPicker from './DispatchPicker';
 import QuoteCompare, { AccessFields } from './QuoteCompare';
 import ScopeSummary, { BusinessFace } from './ScopeSummary';
@@ -514,6 +515,7 @@ function SaveToHome({ value }: { value: dispatch.DispatchDTO }) {
 function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<'confirm' | 'attention' | 'cancel' | 'revoke' | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   // A paid deposit: the business calls the job off and refunds it. The server's own words, and its two doors.
   const [depositPaid, setDepositPaid] = useState<{ message: string; roomId: string | null } | null>(null);
   const actions = value.actions ?? {};
@@ -555,13 +557,9 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
   };
   // One tap (addendum, 13:47): the job pauses and the team is told; the words go by the support link it then shows.
   const somethingWrong = () => run('attention', () => api.dispatch.attention(value.id), 'The job is paused and the Pantopus team is told.');
-  const cancel = async () => {
-    if (!(await confirmStore.open({
-      title: 'Cancel this request?',
-      description: value.fulfiller ? `${name} is told.` : 'Nobody is asked anything more.',
-      confirmLabel: 'Cancel request', cancelLabel: 'Keep it', variant: 'destructive',
-    }))) return;
-    await run('cancel', () => api.dispatch.cancel(value.id), 'Request cancelled.');
+  const cancel = (reason: dispatch.DispatchCancelReason | null) => {
+    setCancelling(false);
+    void run('cancel', () => api.dispatch.cancel(value.id, null, reason), 'Request cancelled.');
   };
 
   const revoke = async () => {
@@ -605,12 +603,15 @@ function RequesterActions({ value }: { value: dispatch.DispatchDTO }) {
             </button>
           ) : null}
           {actions.cancel ? (
-            <button type="button" data-testid="dispatch.cancel" disabled={!!busy} onClick={() => void cancel()}
+            <button type="button" data-testid="dispatch.cancel" disabled={!!busy} onClick={() => setCancelling(true)}
               className="min-h-[44px] flex-1 rounded-xl px-4 text-[15px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:hover:bg-red-950/30">
               {busy === 'cancel' ? 'Cancelling…' : 'Cancel request'}
             </button>
           ) : null}
         </div>
+      ) : null}
+      {cancelling && actions.cancel ? (
+        <CancelRequestSheet line={value.fulfiller ? `${name} is told.` : 'Nobody is asked anything more.'} onClose={() => setCancelling(false)} onCancel={cancel} />
       ) : null}
       {accessOpen ? (
         <button type="button" data-testid="dispatch.access.revoke" disabled={!!busy} onClick={() => void revoke()}

@@ -43,6 +43,7 @@ import { PRIMARY_BLUE_CLS } from "@/components/scheduling/pillarTokens";
 import BookingStatusPill from "@/components/scheduling/BookingStatusPill";
 import BookingDetailView from "@/components/scheduling/bookings/BookingDetailView";
 import ApproveDeclineSheet from "@/components/scheduling/bookings/ApproveDeclineSheet";
+import Dock from "@/components/scheduling/Dock";
 import RescheduleReassignSheet from "@/components/scheduling/bookings/RescheduleReassignSheet";
 import CancelRefundSheet from "@/components/scheduling/bookings/CancelRefundSheet";
 import FollowUpSheet from "@/components/scheduling/bookings-extras/FollowUpSheet";
@@ -369,7 +370,7 @@ export default function BookingDetailPage() {
   const askForMoney = may("collect_balance", false) && balance
     ? { label: `Collect ${balance.balance_text}`, icon: Receipt, onClick: () => void collect() }
     : booking && detail && !detail.participant && detail.pay_link && may("pay_link", false)
-      ? { label: "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
+      ? { label: detail.pay_link.at_shop ? "Show a payment code" : "Send a payment link", icon: Link2, onClick: () => router.push(payLinkForBookingHref(booking.owner_id, id)) }
       : null;
   const canComplete = may("complete", false);
 
@@ -671,6 +672,7 @@ export default function BookingDetailPage() {
             onDone={refetch}
             assigned={detail.assigned_member}
             candidates={detail.reassign_candidates}
+            seats={detail.eventType?.seat_cap}
           />
           <CancelRefundSheet
             open={sheet === "cancel"}
@@ -691,14 +693,6 @@ export default function BookingDetailPage() {
 }
 
 // ── Dock primitives ─────────────────────────────────────────
-
-function Dock({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="sticky bottom-[var(--fab-lift,0px)] z-20 mt-6 flex flex-wrap gap-2.5 border-t border-app-border bg-app-surface/95 py-3 backdrop-blur-md">
-      {children}
-    </div>
-  );
-}
 
 type DockTone = "primary" | "ghost" | "ghost-danger";
 

@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,
@@ -540,6 +541,7 @@ export type {
   Invitee,
   BookingAnswer,
   Booking,
+  AskedNewTime,
   BookingAttendee,
   BookingDetail,
   BookingMoney,
@@ -559,6 +561,8 @@ export type {
   PublicBookingPage,
   PublicPackage,
   PublicSlotsResponse,
+  ServiceWay,
+  OtherServiceWays,
   PublicOneOff,
   PublicBookingHost,
   PublicBookingInput,
@@ -619,6 +623,8 @@ export type {
   BusinessResourceInput,
   ServiceNeeds,
   VisitInTheWay,
+  WalkInLine,
+  WalkInPerson,
 } from './scheduling';
 
 export type {

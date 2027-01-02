@@ -184,7 +184,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (b.proposal?.route?.here_at) return state('here', 'good', `${crewName} is outside`, 'They\'re at your home. If a gate is locked, open it or tell them how to get in.', null);
       return state('on_the_way', 'good', `${crewName} is on the way`, `Expected ${rules.formatInstantWindow(b.eta_start, b.eta_end, day.timezone)}.`, null);
     case 'done':
-      if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
+      if (b.problem_status === 'open') return problemState(b, day, state, pausedText(b));
       if (require('./debits').cantAsk(b.bank_debit)) return state('bank_pays', 'warn', 'Your bank account can\'t pay this visit', 'Nothing is charged. Go back to your card, and it pays for the work.', 'you');
       if (require('./debits').waiting(b.bank_debit)) return state('bank_pays', 'info', 'Your payment is waiting', "Your card won't be charged while the bank payment waits.", null);
       if (require('./debits').waitsForStaff(b.bank_debit)) return state('bank_pays', 'info', 'Your bank took its payment back', 'Nothing is charged right now. Pantopus looks at it and writes to you.', null);
@@ -194,7 +194,7 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (!again.chargesItself(b)) return state('review', 'info', `${crewName} reported the work done`, 'Look at the work, then approve your payment. If something\'s wrong, tell us.', 'you');
       return state('review', 'info', `${crewName} reported the work done`, `Take a look. If it's right, you don't have to do anything. If something's wrong, tell us before the ${m(b.price_cents)} charge.`, 'you', b.charge_due_at, `${m(b.price_cents)} will be charged`);
     case 'payment_failed':
-      if (b.problem_status === 'open') return problemState(b, day, state, 'The charge is paused.');
+      if (b.problem_status === 'open') return problemState(b, day, state, pausedText(b));
       { const said = again.household(b, crewName, b.holds_gone === true); return state('payment_failed', again.checking(b) ? 'info' : 'warn', said.title, said.body, again.checking(b) ? null : 'you'); }
       return state('payment_failed', 'warn', 'Your card didn\'t go through', `The work is done and ${m(rules.dueCents(b))} is due. Use another card to pay ${crewName}.`, 'you');
     case 'paid':
@@ -263,6 +263,8 @@ const stopSeen = (b) => rules.stopped(b) && !(b.proposal.stop.reason === 'wrong_
 const stopState = (b, crewName, state) => state('stopped', 'warn', b.started_at ? `${crewName} stopped before finishing` : `${crewName} can't start yet`,
   `${require('./stops').REASONS[b.proposal.stop.reason].home} ${b.started_at ? 'Nothing is charged until you agree on what was done.' : 'Nothing is charged. They can start later, or offer you another time.'}`, 'crew');
 const extraState = (b, state) => state('extra', 'warn', 'Extra work proposed', `${again.theirs(rules.inLine(b.extra.description))}, ${m(b.extra.amount_cents)} more${b.extra.minutes ? ` and about ${b.extra.minutes} more minutes` : ''}. Your original ${m(b.price_cents)} agreement stands unless you approve.`, 'you', rules.extraExpiresAt(b.extra), 'Answer by');
+/** Of its money while a report is open: a payment whose bank hasn't answered isn't paused. */
+const pausedText = (b) => (again.silent(b) && !again.bankTook(b) && !again.asksBank(b) ? again.SILENT_CASE : 'The charge is paused.');
 /** A reported problem, for its household: whose move it is now. */
 function problemState(b, day, state, paused) {
   const said = problemWords(b, day, state, paused);
@@ -271,7 +273,7 @@ function problemState(b, day, state, paused) {
 }
 function problemWords(b, day, state, paused) {
   const onItsWay = require('./giveBack').text(b, 'household');
-  if (onItsWay) return state('refunding', 'info', 'Your money is on its way back', onItsWay, null);
+  if (onItsWay) return state('refunding', 'info', require('./giveBack').looked(b) ? 'Pantopus is looking at your refund' : 'Your money is on its way back', onItsWay, null);
   const { offer, return: visit } = b.proposal?.case || {};
   const late = rules.lateReport(b) && offer?.status !== 'open' && !visit;
   const at = (v) => `${rules.formatDay(v.date)}, ${rules.formatWindow(v.window_start, v.window_end)}`;
@@ -289,7 +291,7 @@ function problemWords(b, day, state, paused) {
 }
 /** The same, for the crew. */
 function crewProblem(b, day, state, line, canEdit) {
-  if (require('./giveBack').pending(b)) return state('reported', 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
+  if (require('./giveBack').pending(b)) return state('reported', require('./giveBack').looked(b) ? 'Pantopus checks the refund' : 'Refund on its way', 'info', 'You agreed on this. The report closes once the household has its money.');
   const { offer, return: visit } = b.proposal?.case || {};
   if (visit?.status === 'booked') return state('ready', 'Come back', 'warn', `${rules.formatDay(visit.date)}, ${rules.formatWindow(visit.window_start, visit.window_end)}. ${pilot.unsure(day, visit.date) ? `${pilot.unsureText(visit.date)} ` : ''}${line}`);
   if (offer?.status === 'checking') return state('reported', 'Pantopus checks the day', 'info', line);
@@ -464,7 +466,7 @@ const outcomeText = (b, note) => {
 function cardChange(b) {
   if (require('./debits').pausesCard(b)) return 'Your card stays on file while your bank payment waits.';
   const total = rules.formatMoney(rules.basePart(b).price_cents);
-  if (b.status === 'payment_failed') return `${rules.formatMoney(rules.dueCents(b))}, charged now for finished work.`;
+  if (b.status === 'payment_failed') return `${rules.formatMoney(again.dueFor(b, b.price_cents))}, charged now for finished work.`;
   return b.hold_state === 'placed' || b.hold_state === 'failed' ? `${total}, held now, charged after the work.`
     : `${total}. The card is saved now, held a day or two before the visit and charged after the work.`;
 }
@@ -481,8 +483,8 @@ function crewDay(day, rows, { onRoute = false } = {}) {
   // Pantopus had nobody: never the crew's doing, and it reads so at once.
   const off = pilot.calledOff(day);
   const another = 'You can open another day, also in the same week if it\'s free.';
-  // Not while a bank has taken the money of one of them too early: that is for Pantopus to settle, and the crew isn't told of it here.
-  const took = rows.some(again.bankTook);
+  // Not where money of a home whose work wasn't done was taken, went back or is still being asked about: that is for Pantopus to settle, and the crew isn't told of it here.
+  const took = !rows.every((b) => again.untouched(b) || (rules.workDone(b) && !rules.doneFree(b)));
   const nobody = took ? '' : 'Nobody was charged. ';
   if (day.status === 'cancelled' && off && !worked(rows)) return state('cancelled', 'Cancelled', 'neutral', 'Pantopus had nobody for this day', `It couldn't take place. ${nobody}${another}`);
   if (day.status === 'cancelled') return day.cancel_reason === 'minimum_not_met'
@@ -583,7 +585,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'work_reported': return `${the} reported the work done.`;
     case 'photo_out': return `${event.actor_role === 'operator' ? 'Pantopus' : the} took a photo out of the report.${d.replaced ? ' Another one is in its place.' : ''}`;
     case 'household_confirmed': return `${them} said it looks good.`;
-    case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
+    case 'charged': return money ? `${m(d.amount_cents)} was charged${d.back_cents ? `, and ${m(d.back_cents)} of it went back` : ''}.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
     case 'review_not_told': return 'The home couldn\'t be told that the work is done.';

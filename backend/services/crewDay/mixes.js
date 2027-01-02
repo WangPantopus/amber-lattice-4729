@@ -61,6 +61,9 @@ function lines(stretches, kinds, most, longer = []) {
   return widest(found);
 }
 
+/** What fits by both lists of lines. */
+const both = (a, b) => widest([...new Map(a.flatMap((one) => b.map((other) => one.map((n, i) => Math.min(n, other[i])))).map((line) => [line.join(), line])).values()]);
+
 /** Whether these numbers of each kind fit together, by the lines alone. */
 const fits = (counts, list) => list.some((line) => within(counts, line));
 /** Which kinds still take one more home: [true | false], with `counts` homes there already. */
@@ -84,4 +87,4 @@ function left(counts, list, most) {
 /** The most homes of any line. */
 const mostOf = (list) => Math.max(0, ...list.map((line) => line.reduce((sum, n) => sum + n, 0)));
 
-module.exports = { MOST_KINDS, together, lines, fits, open, left, mostOf };
+module.exports = { MOST_KINDS, together, lines, both, fits, open, left, mostOf };
