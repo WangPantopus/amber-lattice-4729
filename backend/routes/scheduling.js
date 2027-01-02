@@ -38,6 +38,7 @@ const myBookings = require('../services/scheduling/myBookings');
 const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPrefs');
 const packages = require('../services/scheduling/packageService');
 const businessResources = require('../services/scheduling/businessResources');
+const walkInLine = require('../services/scheduling/walkInLine');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
 const { readAllRows, readByIds } = require('../services/businessMoney/shared');
@@ -370,7 +371,7 @@ router.get('/event-types/:id', asyncHandler(async (req, res) => {
   ]);
   // What a business's service needs of its rooms and equipment (businessResources.js); left out when it can't be read.
   const needs = et.owner_type === 'business' && schedulingOn() && !isVisitType(et)
-    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' })
+    ? await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id })
       .catch((err) => { logger.warn('scheduling: what a service needs unread', { eventTypeId: et.id, error: err.message }); return null; })
     : null;
   res.json({ eventType: et, assignees: assignees || [], questions: questions || [], ...(needs ? { needs } : {}) });
@@ -433,9 +434,6 @@ router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(asyn
     if (!isBookedOnline(item)) {
       return res.status(409).json({ error: 'SERVICE_NOT_ACTIVE', message: item && item.status === 'active' ? 'Only a service, class or rental can be booked online.' : 'Publish this service first.' });
     }
-  }
-  if (et.owner_type === 'business' && body.assignment_mode === 'group' && et.assignment_mode !== 'group' && await businessResources.hasNeeds(et.owner_id, et.id)) {
-    return res.status(409).json({ error: 'NEEDS_A_RESOURCE', message: 'This service reserves a room or equipment, and a class with several places can’t yet. Take that off first.' });
   }
   if (body.durations && body.default_duration && !body.durations.includes(body.default_duration)) {
     body.durations.unshift(body.default_duration);
@@ -567,7 +565,7 @@ router.put('/event-types/:id/needs', requireSchedulingOn, validate(Joi.object({ 
   const et = await loadOwnedEventType(req, 'catalog');
   if (et.owner_type !== 'business' || isVisitType(et)) throw Object.assign(new Error('Only a business’s service needs these.'), { statusCode: 400 });
   await businessResources.setNeeds({ businessId: et.owner_id, actorUserId: req.user.id, service: et, needs: req.body.needs });
-  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id, seats: et.assignment_mode === 'group' }) };
+  return { needs: await businessResources.readNeeds(et.owner_id, { eventTypeId: et.id, place: et.location_id }) };
 }));
 
 const questionsSchema = Joi.object({
@@ -1045,7 +1043,7 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
 }));
 
 /** The rooms and equipment a business's booking holds, in words for its team; null for none, and when it can't be read. */
-const heldBy = (booking) => businessResources.heldText(booking.owner_id, booking.id).catch((err) => {
+const heldBy = (booking) => businessResources.heldText(booking).catch((err) => {
   logger.warn('scheduling: what a booking holds unread', { bookingId: booking.id, error: err.message });
   return null;
 });
@@ -2347,11 +2345,43 @@ router.get('/event-types/:id/waitlist', asyncHandler(async (req, res) => {
     : summary;
   const waitlist = await readAllRows((from, to) => supabaseAdmin.from('SchedulingWaitlist').select(columns, { count: 'exact' })
     .eq('event_type_id', et.id).eq('owner_type', et.owner_type).eq('owner_id', et.owner_id).eq('status', 'waiting')
+    .is('line_at', null) // who waits at the shop's door stands in the walk-in line instead
     .or(`desired_to.is.null,desired_to.gt.${now}`).order('created_at').order('id').range(from, to));
   await assertCanManageOwner(et.owner_type, et.owner_id, req.user.id, manages ? 'edit' : 'view');
   res.set('Cache-Control', 'private, no-store');
   res.json({ waitlist });
 }));
+
+// ---------- The walk-in line of a shop (services/scheduling/walkInLine.js) ----------
+// For the team members who manage bookings, reading too: it names who is waiting.
+const lineOn = (req, res, next) => (walkInLine.walkInLineOn() && schedulingOn() && resolveOwner(req).ownerType === 'business' ? next()
+  : res.status(404).json({ error: 'LINE_OFF', message: 'The walk-in line isn’t available yet.' }));
+const lineOwner = { owner_type: Joi.string().valid('business').required(), owner_id: Joi.string().uuid().required() };
+const linePlace = { ...lineOwner, location_id: Joi.string().uuid().allow(null) };
+const lineAnswer = (change, status = 200) => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const businessId = req.scheduling.ownerId;
+  try {
+    const locationId = change ? await change(businessId, req) : req.query.location_id || null;
+    res.status(status).json(await walkInLine.readLine(businessId, { locationId }));
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    throw err;
+  }
+});
+const lineChange = [lineOn, withOwner('edit'), samePress];
+router.get('/walk-in-line', lineOn, withOwner('edit'), lineAnswer(null));
+router.put('/walk-in-line/settings', ...lineChange, validate(Joi.object({
+  ...linePlace, open: Joi.boolean(), wait_min: Joi.number().integer().min(0).max(240).allow(null),
+}).or('open', 'wait_min')), lineAnswer((id, { body }) => walkInLine.setLine(id, { locationId: body.location_id, open: body.open, waitMin: body.wait_min })));
+router.post('/walk-in-line', ...lineChange, validate(Joi.object({
+  ...linePlace, event_type_id: Joi.string().uuid().required(), name: Joi.string().trim().min(1).max(60).required(),
+}), { hide: ['name'] }), lineAnswer((id, { body }) => walkInLine.addAtTheDoor(id, { locationId: body.location_id, eventTypeId: body.event_type_id, name: body.name }), 201));
+router.post('/walk-in-line/:id/call', ...lineChange, validate(Joi.object(lineOwner)),
+  lineAnswer((id, req) => walkInLine.callPerson(id, req.params.id, { actorUserId: req.user.id, book: bookedByHand })));
+router.post('/walk-in-line/:id/skip', ...lineChange, validate(Joi.object({ ...lineOwner, seen: Joi.string().isoDate().required() })),
+  lineAnswer((id, req) => walkInLine.skipPerson(id, req.params.id, { seen: req.body.seen })));
+router.post('/walk-in-line/:id/remove', ...lineChange, validate(Joi.object(lineOwner)), lineAnswer((id, req) => walkInLine.removePerson(id, req.params.id)));
 
 // Review and send use the same live calendar. An invitation is never a reservation.
 const openingTimes = {
@@ -2393,7 +2423,7 @@ async function checkWaitlistOpening(req, res, next) {
     if (entry.owner_type !== ownerType || entry.owner_id !== ownerId) return unavailable();
   }
   const now = Date.now();
-  if (entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
+  if (entry.line_at || entry.notified_at || entry.status !== 'waiting' || (entry.desired_to && Date.parse(entry.desired_to) <= now)) return unavailable();
 
   // A lookup failure must stop the queue. Only a confirmed no-fit may skip a customer.
   const { data: et, error: serviceError } = await readEventType(entry.event_type_id);

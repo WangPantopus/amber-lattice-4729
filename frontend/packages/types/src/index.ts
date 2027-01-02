@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,
@@ -619,6 +620,8 @@ export type {
   BusinessResourceInput,
   ServiceNeeds,
   VisitInTheWay,
+  WalkInLine,
+  WalkInPerson,
 } from './scheduling';
 
 export type {

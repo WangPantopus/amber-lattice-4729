@@ -670,6 +670,7 @@ app.use('/api/admin/plan-comparison', require('./routes/adminPlanComparison')); 
 app.use('/api/admin', require('./routes/admin'));             // Platform admin
 app.use('/api/admin/verification', require('./routes/adminVerification')); // Admin verification queue
 app.use('/api/admin/orders', require('./routes/adminOrders')); // Support: a customer who can't get their pickup code
+app.use('/api/admin/addresses', require('./routes/adminAddresses')); // Support: what we keep of an order's address, removing and keeping it
 app.use('/api/admin/reports', require('./routes/adminReports')); // Admin report review queue
 app.use('/api/admin/payment-ops', require('./routes/paymentOps')); // Payment ops (stuck detection, manual triggers)
 app.use('/api/admin/task-cases', require('./routes/adminTaskCases')); // Support cases of tasks
