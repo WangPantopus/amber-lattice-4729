@@ -5,7 +5,7 @@
  * words are rounded, and an hourly figure is rounded down. Nothing here is stored or shown to anyone else.
  */
 
-const stripeService = require('../../stripe/stripeService');
+const taskFee = require('../taskFee');
 const gigPriceRules = require('../gigPriceRules');
 const words = require('./words');
 const scope = require('./scope');
@@ -15,9 +15,9 @@ const { DealError } = require('./switches');
 const ZERO_TRIP = { minutes: 0, miles: 0, cents_per_mile: 0, other_minutes: 0 };
 const travelCents = (trip) => Math.round(trip.miles * trip.cents_per_mile);
 
-/** The sums of one bid: { fee, receive, travel, costs, net, minutes, perHour } in cents and minutes; perHour null without a length. */
-function sums({ totalCents, costCents = 0, workMinutes, trip, feePct }) {
-  const { platformFee: fee } = stripeService.calculateFees(totalCents, feePct);
+/** The sums of one bid, under the helper's rate for this poster (taskFee.rateFor): { fee, receive, travel, costs, net, minutes, perHour } in cents and minutes; perHour null without a length. */
+function sums({ totalCents, costCents = 0, workMinutes, trip, rate }) {
+  const { platformFee: fee } = taskFee.priceTask(totalCents, rate);
   const travel = travelCents(trip);
   const net = totalCents - fee - travel - costCents;
   const minutes = workMinutes ? workMinutes + trip.minutes + trip.other_minutes : null;
@@ -32,7 +32,7 @@ function leastFor(minimum, given) {
   if (!minimum || !given.workMinutes) return null;
   const minutes = given.workMinutes + given.trip.minutes + given.trip.other_minutes;
   const needed = Math.ceil((minimum * minutes) / 60) + travelCents(given.trip) + (given.costCents || 0);
-  let dollars = Math.max(1, Math.floor(needed / (1 - given.feePct / 100) / 100) - 1);
+  let dollars = Math.max(1, Math.floor(needed / (1 - taskFee.lowestPct(given.rate) / 100) / 100) - 1);
   for (let i = 0; i < 5; i += 1, dollars += 1) if (reaches(sums({ ...given, totalCents: dollars * 100 }), minimum)) return dollars * 100;
   return null;
 }
@@ -103,14 +103,14 @@ async function preview({ gig, userId, body, prefs = null, now: at = new Date() }
   const time = scope.cleanTime(gig, body.starts_at, body.ends_at);
   const { scope: given } = scope.cleanAnswers(gig, body.scope, totalCents);
   const trip = body.trip ? { ...ZERO_TRIP, ...body.trip } : await startingTrip(gig, userId, prefs);
-  const feePct = await stripeService.getEffectiveFeeRate(userId);
+  const rate = await taskFee.rateFor({ posterId: gig.user_id, helperId: userId, gigId: gig.id });
   const extras = given?.extras || [];
   const offered = new Map(scope.extrasFor(gig.category).map((item) => [item.key, item]));
   const extrasCents = extras.reduce((sum, item) => sum + item.amount_cents, 0);
   const costCents = extras.filter((item) => offered.get(item.key)?.cost).reduce((sum, item) => sum + item.amount_cents, 0);
   const workMinutes = time.starts_at ? Math.round((Date.parse(time.ends_at) - Date.parse(time.starts_at)) / 60000)
     : Number(gig.estimated_duration) > 0 ? Math.round(Number(gig.estimated_duration) * 60) : null;
-  const numbers = { totalCents, costCents, workMinutes, trip, feePct };
+  const numbers = { totalCents, costCents, workMinutes, trip, rate };
   const found = sums(numbers);
   if (found.receive <= 0) throw new DealError(400, 'BID_TOO_SMALL', 'After the fee nothing would be left. Name a higher price.');
   const minimum = prefs?.min_net_cents_per_hour || null;

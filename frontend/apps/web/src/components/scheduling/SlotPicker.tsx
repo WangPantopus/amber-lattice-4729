@@ -10,7 +10,7 @@
 // outcome, never an error. Available days are solid, unavailable muted, today
 // carries a pillar ring, the selected day is a filled pillar circle.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Bell,
@@ -89,6 +89,8 @@ interface SlotPickerProps {
    */
   waitlistProvider?: string;
   onNotifyMe?: (day?: string) => void;
+  /** Said in place of "Try a later month", when no month would have a time. */
+  noTimes?: ReactNode;
   /** A coming day with no times was tapped. With a handler such a day opens and says so; without one it can't be tapped. */
   onAskDay?: (day: string) => void;
   /**
@@ -414,6 +416,7 @@ function BookingCalendar({
   onNavigate,
   waitlistProvider,
   onNotifyMe: notify,
+  noTimes,
   onAskDay,
   dstHint,
   takenSlots,
@@ -824,6 +827,8 @@ function BookingCalendar({
               ))}
             </div>
           </div>
+        ) : !monthHasSlots && noTimes ? (
+          noTimes
         ) : !monthHasSlots ? (
           /* Frame 3 — No times in range: full EmptyCard with icon halo, body, CTAs */
           <div className="flex flex-col items-center rounded-xl border border-dashed border-app-border-strong bg-app-surface px-[18px] pb-[18px] pt-6 text-center">

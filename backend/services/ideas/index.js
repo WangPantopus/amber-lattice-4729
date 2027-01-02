@@ -155,17 +155,18 @@ const CHOICES = {
     const eat = within(Math.min(PLACES_MS, Math.max(0, ask.until - Date.now())), toEat({ ...ask, shown: [] })).catch(() => null);
     const { of, failed } = await readAll({ order: [PLACES_MS, () => toOrder(ask)] }, ask.until);
     if (failed.length) return { failed };
-    const { ideas, more, seen, late, why, meal } = of.order;
+    const { ideas, more, seen, late, why, meal, day } = of.order;
     const nothing = () => (late ? say('That time has passed today', 'Try a later one.') : why ? say(why.title, why.line)
-      : say('Nothing we can order for you nearby', `No shop near you takes orders on Pantopus for that${ask.order.most_cents ? ` at ${money(ask.order.most_cents)} or less with tax` : ''} right now.`));
+      : say('Nothing we can order for you nearby', `No shop near you takes orders on Pantopus for that${ask.order.most_cents ? ` at ${money(ask.order.most_cents)} or less with tax` : ''} ${day || 'right now'}.`));
     const change = [button('change', 'Change my ask')];
     if (ideas.length) {
-      // For a pickup time later today, the meal is that one's.
+      // For a pickup time later today, the meal is that one's. On another day it is whatever they wanted for then.
       const at = ideas[0].starts_at ? DateTime.fromISO(ideas[0].starts_at, { zone: ask.now.zoneName }) : ask.now;
-      return { ideas, more, failed: [], nothing, actions: change, heading: meal ? mealHeading(at) : 'Something to pick up nearby' };
+      return { ideas, more, failed: [], nothing, actions: change, heading: meal && !day ? mealHeading(at) : 'Something to pick up nearby' };
     }
     // Somewhere to eat is no answer to a jar of jam that is sold out.
-    const place = seen || (why && !why.dish) ? null : await eat;
+    // Nor is one that is open now an answer for another day.
+    const place = seen || day || (why && !why.dish) ? null : await eat;
     return { ideas, seen, failed: [], nearest: place?.ideas[0] || place?.nearest?.idea || null, actions: change, nothing };
   },
 

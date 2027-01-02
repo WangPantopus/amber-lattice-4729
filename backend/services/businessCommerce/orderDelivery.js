@@ -21,6 +21,7 @@ const orderAddress = require('./orderAddress');
 
 // Read when it is needed: it reads the settings, which this is read with.
 const slots = () => require('./pickupSlots');
+const ships = () => require('./orderShipping');
 
 const MINUTE = 60 * 1000;
 const DAYS_AHEAD = 14;
@@ -42,11 +43,11 @@ const sources = {
   },
 };
 
-/** Which way a request asks for: 'pickup' (at the counter or at the car, carSide.js) or 'local_delivery'. Shipping isn't offered. */
+/** Which way a request asks for: 'pickup' (at the counter or at the car, carSide.js), 'local_delivery', or 'shipping' (orderShipping.js). */
 function asked(body) {
   const mode = body?.fulfillment_mode;
   if (mode === undefined || mode === null || require('./carSide').PICKUP_MODES.includes(mode)) return 'pickup';
-  if (mode === MODE) return MODE;
+  if (mode === MODE || mode === ships().MODE) return mode;
   throw fail(400, 'VALIDATION', 'Choose how you want to get it.', { field: 'fulfillment_mode' });
 }
 
@@ -161,7 +162,7 @@ function check({ want, ...rest }) {
 function pricer({ ctx, way, location, address, day, userId = null }) {
   return async ({ lines, subtotalCents, discountCents, saleCents, tipCents }) => {
     const price = fulfillment.priceWay({ mode: MODE, way, lines, saleCents, taxCents: 0, tipCents });
-    const out = { feeCents: price.fee_cents, chargesCents: price.big_items_cents, taxCents: 0, taxKnown: false, taxTerms: null, price, refusal: null,
+    const out = { mode: MODE, feeCents: price.fee_cents, chargesCents: price.big_items_cents, taxCents: 0, taxKnown: false, taxTerms: null, price, refusal: null,
       terms: { version: TERMS_VERSION, mode: MODE, fee_cents: way.feeCents, free_from_cents: way.freeFromCents, eligible_cents: price.eligible_cents } };
     if (!price.available) {
       out.refusal = price.reason === 'below_minimum' ? refusal('below_minimum', { ...way, missing: price.to_minimum_cents })
@@ -195,10 +196,11 @@ async function stillFits({ id: orderId }, address) {
       + 'fulfillment_fee_cents, item_charges_cents, tip_cents, tax_cents, total_cents, tax_terms').eq('id', orderId).maybeSingle(),
     supabaseAdmin.from('BusinessOrderItem').select('catalog_item_id, name_snapshot, quantity, unit_price_cents, modifiers_cents, line_total_cents').eq('order_id', orderId),
   ]);
-  if (error || linesError || !order?.tax_terms || order.fulfillment_mode !== MODE) return false;
+  if (error || linesError || !order?.tax_terms || ![MODE, ships().MODE].includes(order.fulfillment_mode)) return false;
   const { data: profile } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings').eq('business_user_id', order.business_user_id).maybeSingle();
   if (!profile) return false;
-  const near = await sources.reaches({ businessUserId: order.business_user_id, stored: profile.commerce_settings, address, userId: order.customer_user_id }).catch(() => null);
+  const near = order.fulfillment_mode === ships().MODE ? await require('./shipping').homeState(order.business_user_id).then((home) => home !== null && home === address.state).catch(() => null)
+    : await sources.reaches({ businessUserId: order.business_user_id, stored: profile.commerce_settings, address, userId: order.customer_user_id }).catch(() => null);
   if (near !== true) return false;
   const { id: _id, customer_user_id: _buyer, tax_terms: before, ...amounts } = order;
   const asking = { ...amounts, quote_id: crypto.randomUUID() };
@@ -216,24 +218,30 @@ function orderKeys(bring) {
 
 /**
  * Each way of getting this bag, with its whole price, whichever one is asked for: [{ mode, available, total_cents, total_text, tax_known, reason }].
- * Null while the shop doesn't bring orders: then there is nothing to choose, and nothing says that there could be. A total whose tax isn't
+ * Null while the shop neither brings nor ships orders: then there is nothing to choose, and nothing says that there could be. A total whose tax isn't
  * known is without it (tax_known false). An address or a time that is still missing is no reason. For delivery also what hangs on the bag alone:
  * what is missing to the smallest order, and what in it can't be brought.
- * A coupon comes off a pickup and not off a delivery (pricing.couponFor), whichever of the two is asked for. `pickupCouponCents`: what it takes
- * off the pickup, where the delivery is asked for.
+ * A coupon comes off a pickup alone (pricing.couponFor), whichever way is asked for. `pickupCouponCents`: what it takes off the pickup, where
+ * another way is asked for.
  */
 function options({ ctx, priced, pickupCouponCents = 0 }) {
-  if (!isOpen(ctx)) return null;
+  const [brings, shipped] = [isOpen(ctx), ships().isOpen(ctx)];
+  if (!brings && !shipped) return null;
   const { lines, saleCents, tipCents, bring = null } = priced;
   const pickupSale = saleCents - (bring ? pickupCouponCents : 0);
   const broughtSale = saleCents + (!bring && priced.coupon?.applied ? priced.coupon.discountCents : 0);
-  const way = wayOf(ctx);
   const one = (mode, reason, total, taxKnown) => ({ mode, available: reason === null, total_cents: total, total_text: shared.money(total), tax_known: taxKnown, reason });
-  const price = bring?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents: broughtSale, taxCents: 0, tipCents });
+  const delivered = () => {
+    const way = wayOf(ctx);
+    const asks = bring?.mode === MODE ? bring : null;
+    const price = asks?.price || fulfillment.priceWay({ mode: MODE, way, lines, saleCents: broughtSale, taxCents: 0, tipCents });
+    return { ...one(MODE, asks ? (asks.refusal && asks.refusal.details.reason !== 'later' ? asks.refusal.details.reason : null) : price.reason, price.total_cents + (asks?.taxCents || 0), Boolean(asks?.taxKnown)),
+      min_order_cents: way.minOrderCents, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids };
+  };
   return [
     one('pickup', lines.every((line) => line.picks) ? null : 'item_not_pickup', pickupSale + Math.round((pickupSale * ctx.settings.tax_rate_bps) / 10000) + tipCents, true),
-    { ...one(MODE, bring ? (bring.refusal && bring.refusal.details.reason !== 'later' ? bring.refusal.details.reason : null) : price.reason, price.total_cents + (bring?.taxCents || 0), Boolean(bring?.taxKnown)),
-      min_order_cents: way.minOrderCents, to_minimum_cents: price.to_minimum_cents, blocked_item_ids: price.blocked_item_ids },
+    ...(brings ? [delivered()] : []),
+    ...(shipped ? [ships().option({ ctx, lines, saleCents: broughtSale, tipCents, bring: bring?.mode === ships().MODE ? bring : null })] : []),
   ];
 }
 

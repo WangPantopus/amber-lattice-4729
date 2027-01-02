@@ -392,10 +392,10 @@ async function tableRequestItems(read) {
   });
 }
 
-/** The person's own orders ready to pick up: up to two on their own, more as one. */
+/** The person's own orders ready to pick up: up to two on their own, more as one. One that is brought to them is "ready" too, with nothing for them to do. */
 async function readyOrderItems(read) {
   const { data, error } = await supabaseAdmin.from('BusinessOrder').select('id, order_number, ready_at, business:business_user_id(name, username)')
-    .eq('customer_user_id', read.userId).eq('status', 'ready').not('placed_at', 'is', null).order('ready_at', { ascending: true }).limit(50);
+    .eq('customer_user_id', read.userId).eq('status', 'ready').in('fulfillment_mode', ['pickup', 'curbside']).not('placed_at', 'is', null).order('ready_at', { ascending: true }).limit(50);
   if (error) throw new Error(`Ready orders read failed: ${error.message}`);
   const ready = data || [];
   const nameOf = (order) => clip(order.business?.name || order.business?.username, 50);

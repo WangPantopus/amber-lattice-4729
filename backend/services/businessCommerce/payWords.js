@@ -23,9 +23,10 @@ const momentText = (iso, zone) => {
  * `slot`: the later pickup time asked for, as pickupSlots.check answers it. Null when that time can't be had: then there is nothing to promise.
  * `asksFirst`: something in the bag was counted too long ago for this order to be accepted by itself (stockCheck.js).
  */
-function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, asksFirst = false }) {
+function payWords({ name, mode, settings, dueCents, giftCard, wantsSlot, slot, asksFirst = false, ships = false }) {
   if (wantsSlot && !slot) return null;
-  const minutes = slot ? slot.accept_within_minutes : settings.accept_timeout_minutes;
+  // One that is shipped: two days from when it is sent.
+  const minutes = ships ? require('./orderShipping').ACCEPT_MS / 60000 : slot ? slot.accept_within_minutes : settings.accept_timeout_minutes;
   const until = minutes ? `within ${spanText(minutes)}` : `by ${momentText(slot.accept_deadline_at, slot.timezone)}`;
   const has = minutes ? `has ${spanText(minutes)}` : `has until ${momentText(slot.accept_deadline_at, slot.timezone)}`;
   const due = shared.money(dueCents);

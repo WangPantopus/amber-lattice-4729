@@ -46,8 +46,10 @@ function payoutText(p, timeZone = 'UTC') {
   }
   // Released, and still in its wallet (businessStatement.markInWallet).
   if (p.in_wallet) return 'On its way to your payout account.';
-  // Held for a job whose visit was unscheduled (quotes.holdPayouts): until a new one is booked.
-  if (String(p.payout_after) === 'infinity') return 'Held until a new visit is booked.';
+  if (p.payout_after === 'infinity' || p.payout_after === Infinity) {
+    // The delivery sets the earliest payout date. A visit without a date waits for a new booking.
+    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : 'Held until a new visit is booked.';
+  }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;
   return when ? `On its way: paid out after ${when}.` : 'On its way.';

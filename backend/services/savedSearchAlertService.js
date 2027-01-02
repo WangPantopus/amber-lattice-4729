@@ -11,6 +11,10 @@
  * the saved center. Per-search alerts are throttled to one per
  * 30 minutes via `last_notified_at`. Nobody is told of a task from
  * somebody across a block from them, as the task list leaves it out.
+ *
+ * Nobody is told while they have paused everything Pantopus does for them
+ * (ai/pauses.js). A task is matched once, when it is posted, so what was
+ * posted during the pause is never sent late: it is in the task list.
  */
 
 const supabaseAdmin = require('../config/supabaseAdmin');
@@ -23,6 +27,7 @@ const { isLaunchNotificationHidden } = require('../utils/featureFlags');
 const logger = require('../utils/logger');
 const { typedWords, holdsWord } = require('../utils/typedWords');
 const { canonicalGigCategory } = require('./magicTaskService');
+const { isPaused } = require('./ai/pauses');
 
 const EARTH_RADIUS_MILES = 3958.8;
 
@@ -99,6 +104,8 @@ async function notifyMatches(key, post, { recipientId: userId, searchIds }) {
     if (!matching.length) return false;
     const revision = await postRevision(post);
     if (!revision || isLaunchNotificationHidden(TYPE, 'personal')) return false;
+    // Asked last, right before anything is stored. Not known: it throws, and nobody is told.
+    if (await isPaused(userId)) return false;
 
     // The insert and all matching throttles commit together. On an unknown
     // outcome never undo a claim, replay transport or fall back to two writes.
@@ -113,7 +120,7 @@ async function notifyMatches(key, post, { recipientId: userId, searchIds }) {
     const ids = matching.map(row => row.id);
     // The magic-post insert omits updated_at. Keep the exact revision used for storage.
     const published = { ...post, updated_at: revision };
-    const eligible = async () => (await stillClaimed(key, published, userId, ids, notice.created_at)).length > 0;
+    const eligible = async () => !(await isPaused(userId)) && (await stillClaimed(key, published, userId, ids, notice.created_at)).length > 0;
     if (!(await eligible()) || !(await publishStoredNotification(notice))) return true;
     try {
       // A suggestion skipped during quiet hours has no catch-up push.

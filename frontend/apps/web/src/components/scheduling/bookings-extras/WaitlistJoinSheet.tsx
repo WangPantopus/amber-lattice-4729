@@ -9,6 +9,7 @@
 // A host can send an invitation later and the customer can leave elsewhere.
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { Check, UserPlus } from "lucide-react";
 import type { PublicEventType } from "@pantopus/types";
 import { dateFromToday, wallTime } from "@/components/quotes/zonedTime";
@@ -136,6 +137,8 @@ export default function WaitlistJoinSheet({
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // They already have every booking this service allows: nothing to wait for, and nothing was saved.
+  const [hasAll, setHasAll] = useState(false);
   const [receipt, setReceipt] = useState<{ service: string; windowLabel: string } | null>(null);
   // State updates land after the click that set them, so a second click in the
   // same moment would still see `submitting === false`. The ref blocks it.
@@ -188,6 +191,10 @@ export default function WaitlistJoinSheet({
       setReceipt({ service: `${eventTypeName || "Service"} · ${host}${provider ? ` · Only ${provider.name} · ${provider.minutes} min · ${price}` : ""}`, windowLabel });
     } catch (err) {
       const { statusCode, data } = (err ?? {}) as { statusCode?: number; data?: { error?: string } };
+      if (statusCode === 422 && data?.error === "PER_BOOKER_CAP_REACHED") {
+        setHasAll(true);
+        return;
+      }
       const message = provider && data?.error === "HOST_NOT_OFFERED"
         ? "This person is no longer available for this service. Go back and check other times."
         : provider && (data?.error === "WAITLIST_ACCOUNT_CHANGED" || statusCode === 401)
@@ -242,6 +249,32 @@ export default function WaitlistJoinSheet({
               {provider && <span className="mt-2 block">Keep other plans open. You can leave the list in My bookings.</span>}
             </p>
           </div>
+        </div>
+      </BottomSheet>
+    );
+  }
+
+  if (hasAll) {
+    return (
+      <BottomSheet
+        open={open}
+        title="Waitlist"
+        onClose={onClose}
+        footer={
+          <Link
+            href="/app/scheduling/my-bookings"
+            className={`flex w-full items-center justify-center rounded-lg px-4 py-3 text-sm font-semibold transition ${tk.bg} ${tk.textOn}`}
+          >
+            See my bookings
+          </Link>
+        }
+      >
+        <div role="status" className="px-2 py-4 text-center">
+          <p className="text-lg font-bold text-app-text">You already have this booked</p>
+          <p className="mx-auto mt-2 max-w-xs break-words text-sm leading-relaxed text-app-text-secondary">
+            You have as many bookings of {eventTypeName || "this service"} as {host} allows at a time, so you aren’t on the
+            waitlist. To get another time, move or cancel a booking you have.
+          </p>
         </div>
       </BottomSheet>
     );

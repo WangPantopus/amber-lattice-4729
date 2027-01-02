@@ -11,7 +11,7 @@
 //   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calendar, AlertCircle, Bell, ChevronRight, RotateCcw } from "lucide-react";
@@ -448,6 +448,48 @@ function MyWaitlist({ session, tz }: { session: string; tz: string }) {
   const inFlight = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
 
+  // Another tab can change this list even while a leave request is still in flight.
+  const refreshAfterLeave = useRef(false);
+  const refresh = useCallback(() => {
+    if (signedInSession() !== session) return;
+    if (inFlight.current) {
+      refreshAfterLeave.current = true;
+      return;
+    }
+    setSelected(null);
+    setNotice("");
+    setError("");
+    setRows(null);
+    setRetry((n) => n + 1);
+  }, [session]);
+
+  useEffect(() => {
+    let away = document.hidden;
+    const markAway = () => { away = true; };
+    const onReturn = () => {
+      if (document.hidden) markAway();
+      else if (away) {
+        away = false;
+        refresh();
+      }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("blur", markAway);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("blur", markAway);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", refresh);
+    };
+  }, [refresh]);
+
   useEffect(() => {
     if (signedInSession() !== session) return;
     let current = true;
@@ -463,17 +505,23 @@ function MyWaitlist({ session, tz }: { session: string; tz: string }) {
 
   const leave = async () => {
     if (inFlight.current || !selected || !rows?.includes(selected) || signedInSession() !== session) return;
+    if (selected.desired_to != null && !(Date.parse(selected.desired_to) > Date.now())) {
+      setSelected(null);
+      setRows(null);
+      setError("This time window may have ended. Check again.");
+      return;
+    }
     inFlight.current = true;
     setLeaving(true);
     const current = () => panel.current && signedInSession() === session;
     try {
       const { waitlist } = await scheduling.leaveMyWaitlist(selected.id);
-      if (!current()) return;
+      if (!current() || refreshAfterLeave.current) return;
       if (waitlist?.id !== selected.id || waitlist.status !== "cancelled") throw new Error();
       setRows(rows.filter((row) => row.id !== selected.id));
       setNotice("You left the waitlist. Your bookings haven’t changed.");
     } catch (err) {
-      if (!current()) return;
+      if (!current() || refreshAfterLeave.current) return;
       // A notice may have gone out, or the response may have been lost. Read again before offering another action.
       const issue = decodeError(err);
       setRows(null);
@@ -485,6 +533,10 @@ function MyWaitlist({ session, tz }: { session: string; tz: string }) {
       if (current()) {
         setLeaving(false);
         setSelected(null);
+        if (refreshAfterLeave.current) {
+          refreshAfterLeave.current = false;
+          refresh();
+        }
         panel.current?.focus({ preventScroll: true });
       }
     }
@@ -497,10 +549,7 @@ function MyWaitlist({ session, tz }: { session: string; tz: string }) {
       </p>
       {error ? (
         <div role="alert">
-          <ErrorState title="Check your waitlist" message={error} onRetry={() => {
-            setError("");
-            setRetry((n) => n + 1);
-          }} />
+          <ErrorState title="Check your waitlist" message={error} onRetry={refresh} />
         </div>
       ) : rows === null ? (
         <div role="status"><span className="sr-only">Loading waitlist</span><SkeletonRow /></div>

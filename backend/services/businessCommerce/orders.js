@@ -57,6 +57,7 @@ const tender = require('./orderTender');
 const steps = require('./deliverySteps');
 const { payWords } = require('./payWords');
 const delivery = require('./orderDelivery');
+const shipping = require('./orderShipping');
 const orderAddress = require('./orderAddress');
 const { patientRpc: orderRpc } = require('./patientRpc');
 
@@ -238,8 +239,10 @@ function pickupRefusal(ctx, reason) {
 
 const CANNOT_RECEIVE = { status: 409, code: 'BUSINESS_CANNOT_RECEIVE', message: "This business can't take card payments here yet." };
 
-/** Whether this bag is brought to the customer. At the counter and at the car it is picked up. */
+/** Whether this bag is brought or sent to the customer. At the counter and at the car it is picked up. */
 const isBrought = (body) => delivery.asked(body) !== 'pickup';
+/** Whether it is shipped: that has no time to choose, and leaves within the shop's own days. */
+const isShipped = (body) => delivery.asked(body) === shipping.MODE;
 
 const refusalError = (r) => fail(r.status, r.code, r.message, { ...(r.details ? { details: r.details } : {}), ...(r.field ? { field: r.field } : {}) });
 
@@ -247,7 +250,7 @@ const refusalOf = ({ status, code, error, ...more }) => fail(status, code, error
 
 function modeOf(body) {
   if (!['prepaid', 'pay_at_pickup'].includes(body?.payment_mode)) throw invalid('payment_mode', 'Choose how to pay.');
-  if (isBrought(body) && body.payment_mode !== 'prepaid') throw invalid('payment_mode', "Pay at pickup isn't offered for delivery. Pay by card.");
+  if (isBrought(body) && body.payment_mode !== 'prepaid') throw invalid('payment_mode', `Pay at pickup isn't offered for ${isShipped(body) ? 'shipping' : 'delivery'}. Pay by card.`);
   if (body.location_id !== undefined && body.location_id !== null && !UUID.test(String(body.location_id))) {
     throw invalid('location_id', "That pickup location isn't available.");
   }
@@ -288,9 +291,14 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   // A later pickup time: whether it can still be had (and is not full). The shop being closed now is no refusal then.
   let slot = null;
   let closedNow = false;
-  const open = bring ? await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }) : null;
-  const goes = bring ? delivery.times({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes }) : [];
-  if (bring) {
+  const timed = bring && !isShipped(body);
+  const open = timed ? await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }) : null;
+  const goes = timed ? delivery.times({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes }) : [];
+  if (bring && !timed) {
+    if (priced.bring.refusal) warnings.push(priced.bring.refusal);
+    else if (!bring.address) warnings.push({ status: 422, code: 'ADDRESS_NEEDED', message: 'Enter where it goes.' });
+    closedNow = (await openNow(location)) === false;
+  } else if (bring) {
     // No time it could be answered for now: said with when there is one again.
     const again = goes.length || priced.bring.refusal ? null : delivery.nextOrder({ way: bring.way, settings: ctx.settings, location, open, prepMinutes: priced.prepMinutes });
     if (again) priced.bring.refusal = delivery.refusal('later', again);
@@ -358,7 +366,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     discount_cents: priced.discountCents, discount_text: priced.discountCents > 0 ? `-${shared.money(priced.discountCents)}` : shared.money(0),
     // Not known until there is an address: then it is left out of the total and said to be, never shown as zero.
     ...(bring && !priced.bring.taxKnown ? { tax_cents: null, tax_text: null } : { tax_cents: priced.taxCents, tax_text: shared.money(priced.taxCents) }),
-    ...(bring ? { fulfillment: delivery.view(priced.bring, bring.way, goes) } : {}),
+    ...(bring ? { fulfillment: bring.by.view(priced.bring, bring.way, goes) } : {}),
     ...(ways ? { fulfillment_options: ways } : {}),
     tip_cents: priced.tipCents, tip_text: shared.money(priced.tipCents),
     platform_buyer_fee_cents: 0,
@@ -372,18 +380,20 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
-      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || bring), slot, asksFirst: priced.stockCheck === stockCheck.ASK }),
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || timed), slot, ships: isShipped(body), asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }
 
-/** The parts of a request for a bag that is brought: { way, address, pricer }, or null for pickup. Refused where the shop brings nothing now. */
+/** The parts of a request for a bag that is brought or sent: { by (orderDelivery or orderShipping), way, address, pricer }, or null for pickup. Refused where the shop brings nothing now. */
 function bringing(ctx, body, location, viewer, { addressNeeded = false } = {}) {
   if (!isBrought(body)) return null;
-  if (!location || !delivery.isOpen(ctx)) throw refusalError(delivery.refusal('closed'));
+  const by = isShipped(body) ? shipping : delivery;
+  if (!location || !by.isOpen(ctx)) throw refusalError(by.refusal('closed'));
+  if (by === shipping && body.scheduled_for_at) throw invalid('scheduled_for_at', 'An order that is shipped has no time to choose.');
   const address = addressNeeded || body.address ? orderAddress.checked(body.address) : null;
-  const way = delivery.wayOf(ctx);
-  return { way, address, pricer: delivery.pricer({ ctx, way, location, address, day: dayIn(location.timezone), userId: viewer?.id || null }) };
+  const way = by.wayOf(ctx);
+  return { by, way, address, pricer: by.pricer({ ctx, way, location, address, day: dayIn(location.timezone), userId: viewer?.id || null }) };
 }
 
 /** Keeps the address of an order that has none yet. A copy of the request that names another one is another order. */
@@ -418,7 +428,8 @@ async function suggestedKeys(ctx, body, { viewer, mode, priced, pickupTotal }) {
   const outside = body.way_in === 'mcp_agent';
   if (!outside && (body.way_in !== 'assistant' || !(await require('../ideas/orders').ordersOn(viewer)))) return {};
   const seen = Number.isSafeInteger(body.seen_total_cents) && body.seen_total_cents > 0 ? body.seen_total_cents : null;
-  const what = priced.lines.length === 1 ? priced.lines[0].name : 'order';
+  // The price is the whole bag's, so a thing is named only where the bag is one of it.
+  const what = priced.lines.length === 1 && priced.lines[0].quantity === 1 ? priced.lines[0].name : 'order';
   const changed = seen !== null && seen !== pickupTotal
     ? { title: `Your ${what} is ${shared.money(pickupTotal)} now`, line: `It was ${shared.money(seen)} when ${outside ? 'your assistant' : 'we'} found it.` } : null;
   if (outside) return changed ? { changed } : {};
@@ -580,7 +591,7 @@ async function earlierRequest(ctx, body, viewer, mode, want = null, token = null
     && (!want || want.endMs === null || (order.pickup_window_end_at ? Date.parse(order.pickup_window_end_at) : null) === want.endMs);
   // Brought or picked up, at the counter or at the car, and to the same door. A cleared or unopened address never passes for another one's.
   const brought = isBrought(body);
-  if ((order.fulfillment_mode === delivery.MODE) !== brought || carSide.isCarSide(order) !== carSide.asked(body) || (brought && !orderAddress.same(order, body.address))) throw another();
+  if ((steps.WAYS.includes(order.fulfillment_mode) ? order.fulfillment_mode : 'pickup') !== delivery.asked(body) || carSide.isCarSide(order) !== carSide.asked(body) || (brought && !orderAddress.same(order, body.address))) throw another();
   if (order.payment_mode !== mode || !sameTotal || !sameTip || !sameTime || !sameWords || place !== (order.location_id || null) || JSON.stringify(sent) !== JSON.stringify(kept)) throw another();
   // The same coupon, reward and gift card, too: any of them would make it another order.
   if (!(await sameCoupon(order, body, { businessUserId, buyerId: viewer.id }))) throw another();
@@ -689,7 +700,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   if (!giftCardsOn && tender.sentGiftCard(body)) throw giftCardsOff(body);
 
   const location = await pickupLocation(ctx, body.location_id || null, { brought: isBrought(body) });
-  const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want) }), ...await buyerRefusals(ctx, viewer)];
+  const refusals = [...await storeRefusals(ctx, location, { scheduled: Boolean(want || isShipped(body)) }), ...await buyerRefusals(ctx, viewer)];
   if (refusals.length) throw refusalError(refusals[0]);
   const bring = bringing(ctx, body, location, viewer, { addressNeeded: true });
   if (carSide.asked(body) && !carSide.whereToPark(ctx.settings)) throw refusalError(carSide.NOT_OFFERED);
@@ -703,8 +714,8 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   // A later pickup time must be one of the business's slots as they stand now (SLOT_UNAVAILABLE). Whether it is full
   // is the database's to say, as the order is placed (SLOT_FULL below).
   let slot = null;
-  if (bring) {
-    if (priced.bring.refusal) throw refusalError(priced.bring.refusal);
+  if (priced.bring?.refusal) throw refusalError(priced.bring.refusal);
+  if (bring && !isShipped(body)) {
     const found = await broughtAt(ctx, bring, location, want, priced.prepMinutes,
       await delivery.openFor({ ctx, location, asksFirst: priced.stockCheck === stockCheck.ASK }));
     if (found.refusal) throw refusalError(found.refusal);
@@ -713,7 +724,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     const found = await slots.check({ businessUserId, settings: ctx.settings, location, want, prepMinutes: priced.prepMinutes, window: priced.window });
     if (found.refusal) throw refusalError(found.refusal);
     slot = found.slot;
-  } else {
+  } else if (!bring) {
     const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) throw refusalError(refusal);
   }
@@ -747,7 +758,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       business_user_id: businessUserId,
       client_request_id: String(body.client_request_id).toLowerCase(),
       payment_mode: mode,
-      ...(bring ? delivery.orderKeys(priced.bring) : { fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup' }),
+      ...(bring ? bring.by.orderKeys(priced.bring) : { fulfillment_mode: carSide.asked(body) ? carSide.MODE : 'pickup' }),
       ...(viewer.id ? { customer_user_id: viewer.id } : { guest_email: guest.email, guest_name: guest.name, guest_token_hash: receipt.hash }),
       ...(location ? { location_id: location.id } : {}),
       // Order numbers start again with the business's own day, not the UTC day (which turns over mid-afternoon here).
@@ -769,6 +780,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
     p_items: priced.lines.map((line) => ({
       catalog_item_id: line.catalog_item_id, quantity: line.quantity, unit_price_cents: line.unit_price_cents, modifiers_cents: line.modifiers_cents,
       selected_modifiers: line.selected_modifiers, ...(line.item_note ? { item_note: line.item_note } : {}),
+      ...(isShipped(body) && shipping.lineCharge(line) ? { fulfillment_charge_cents: shipping.lineCharge(line) } : {}),
     })),
   });
   if (error || !placed) {
@@ -984,7 +996,8 @@ async function markAuthorized(order, { source = 'confirm', counted = null } = {}
   if (forDelivery(order) && await tooLateToSend(order, ctx.settings, ctx.settings.auto_accept_prepaid && !(await asks(order)))) return endTooLate(order);
   const moved = await transition(order.id, ['pending_payment'], 'placed', {
     // An order for a later time is answered by the business's next opening, not within minutes of a closed shop.
-    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings)
+    // One that is shipped has two days, whatever the shop's hours.
+    accept_deadline_at: order.scheduled_for_at ? await slots.acceptDeadline(order, ctx.settings) : order.fulfillment_mode === shipping.MODE ? shipping.acceptDeadline()
       : new Date(Date.now() + ctx.settings.accept_timeout_minutes * 60 * 1000).toISOString(),
   });
   if (!moved.ok && moved.error === 'COUPON_INVALID') {
@@ -2053,7 +2066,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
 const WAITING_PAGE = 500;
 
 /**
- * The accepted orders to hand over today or earlier: { count, line }, or null for none. An order for a chosen time is due on
+ * The accepted orders to hand over today or earlier: { count, line, late, until }, or null for none. `until`: when the first pickup time ends. An order for a chosen time is due on
  * that time's day where it is picked up; one for now is due today. Late is what a no-show counts from (views.noShowFromMs):
  * 30 minutes past the end of its pickup time, or past when it was ready. Throws when it can't be told.
  */
@@ -2081,7 +2094,8 @@ async function pickupsWaiting(businessUserId, now = Date.now()) {
   if (!due.length) return null;
   const late = due.filter((order) => (views.noShowFromMs(order) ?? Infinity) <= now).length;
   const pickups = `${due.length} ${due.length === 1 ? 'pickup' : 'pickups'}`;
-  return { count: due.length, line: !late ? `${pickups} today` : late === due.length ? `${pickups} late` : `${pickups} to hand over, ${late} late` };
+  const ends = due.map((order) => Date.parse(order.pickup_window_end_at)).filter(Number.isFinite);
+  return { count: due.length, line: !late ? `${pickups} today` : late === due.length ? `${pickups} late` : `${pickups} to hand over, ${late} late`, late, until: ends.length ? new Date(Math.min(...ends)).toISOString() : null };
 }
 
 /** The dashboard's Wave D keys (wire contract 3.2). `perms`: { orders, settings: { manage, money, pause } }. */
@@ -2196,11 +2210,16 @@ async function sweepReminders({ limit = 50, brought = 500 } = {}) {
     .lte('placed_at', new Date(now - REMIND_AFTER_MS).toISOString()).gt('accept_deadline_at', new Date(now).toISOString())
     .or(`scheduled_for_at.is.null,accept_deadline_at.lte."${scheduledDue}"`)
     // Deliveries have a list of their own (dueDeliveries), so that they take no place in this one.
-    .or(`scheduled_for_at.is.null,fulfillment_mode.neq.${delivery.MODE}`)
+    .or(`scheduled_for_at.is.null,fulfillment_mode.neq.${delivery.MODE}`).neq('fulfillment_mode', shipping.MODE)
     .order('placed_at').limit(limit);
   if (error) throw new Error(error.message);
   let sent = 0;
-  const due = [...(data || []), ...(await dueDeliveries(now, brought).catch((err) => { logger.warn('businessOrders.delivery_reminders_unread', { error: err.message }); return []; }))];
+  // One that is shipped has two days: its team hears again a day before they end, never after two minutes.
+  const { data: toShip, error: shipError } = await supabaseAdmin.from('BusinessOrder').select('*').eq('status', 'placed').is('sms_reminder_sent_at', null)
+    .eq('fulfillment_mode', shipping.MODE).gt('accept_deadline_at', new Date(now).toISOString())
+    .lte('accept_deadline_at', new Date(now + shipping.ACCEPT_MS / 2).toISOString()).order('accept_deadline_at').limit(limit);
+  if (shipError) throw new Error(shipError.message);
+  const due = [...(data || []), ...(toShip || []), ...(await dueDeliveries(now, brought).catch((err) => { logger.warn('businessOrders.delivery_reminders_unread', { error: err.message }); return []; }))];
   for (const order of due) {
     try {
       if (order.scheduled_for_at && !forDelivery(order)) {
@@ -2417,6 +2436,6 @@ module.exports = {
   sweepUntoldEnds,
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, sayHere, takeBackHere, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, pickupsWaiting, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain, refundIt,
 };

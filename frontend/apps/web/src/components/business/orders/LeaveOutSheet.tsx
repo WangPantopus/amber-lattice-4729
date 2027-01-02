@@ -33,7 +33,7 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(unsure ? UNSURE : '');
   const request = useRef(crypto.randomUUID());
-  const leftOutNow = order.delivery?.left_out.length ?? 0;
+  const leftOutNow = (order.delivery ?? order.shipping)?.left_out.length ?? 0;
   const [seen] = useState(leftOutNow);
   // As it was when this opened: a line that went through meanwhile doesn't vanish from under the question.
   const [lines] = useState(() => order.items.map((line) => ({ ...line, left: leftOf(order, line.id) })).filter((line) => line.left > 0 || gone[line.id] > 0));
@@ -89,14 +89,14 @@ export default function LeaveOutSheet({ businessId, order, onDone, onClose, onSt
     }
   };
   return (
-    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`What isn’t in ${order.order_number}?`} subhead={`${customer} gets the money for it back. The delivery fee stays, and the rest is still delivered.`}
+    <BottomSheet open overTable onClose={() => { if (!busy) onClose(); }} title={`What isn’t in ${order.order_number}?`} subhead={`${customer} gets the money for it back. The ${order.shipping ? 'shipping' : 'delivery'} fee stays, and the rest is still ${order.shipping ? 'shipped' : 'delivered'}.`}
       footer={(
         <div className="flex gap-3">
           <button type="button" disabled={busy} onClick={onClose} className="h-11 flex-1 rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50">{unsure ? 'Close' : 'It’s all there'}</button>
           <button type="button" disabled={busy || !items.length || (!unsure && !amount && !problem)} onClick={() => { if (unsure || amount) void send(); else { setProblem(''); setAgain(again + 1); } }} data-testid="leave-out-send" className="min-h-11 flex-1 basis-40 rounded-xl bg-red-600 px-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">{busy ? 'Sending…' : unsure ? `Send it again${unsure.text ? ` · refund ${unsure.text}` : ''}` : amount ? (amount.cents > 0 ? `Leave out and refund ${amount.text}` : 'Leave out') : problem ? 'Try again' : 'Leave out and refund'}</button>
         </div>
       )}>
-      <CountLines lines={lines.map((line) => ({ ...line, most: line.left, detail: `${line.left} to deliver` }))} counts={gone} word="left out" less="Leave out one % less" more="Leave out one more %" disabled={busy || unsure !== null} onCount={set} />
+      <CountLines lines={lines.map((line) => ({ ...line, most: line.left, detail: `${line.left} to ${order.shipping ? 'ship' : 'deliver'}` }))} counts={gone} word="left out" less="Leave out one % less" more="Leave out one more %" disabled={busy || unsure !== null} onCount={set} />
       {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
     </BottomSheet>
   );
