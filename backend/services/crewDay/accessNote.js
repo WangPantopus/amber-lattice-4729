@@ -5,22 +5,32 @@
  *
  *  - Whoever writes or clears `access_note` writes or clears `access_note_sealed` in the same update (`withSealed`), so that the two can't come apart.
  *  - In this first step everybody still reads the readable one. A sealed copy beside an empty one was left by an older server and says nothing: it goes.
- *  - Without the key new instructions are refused, and the home reads why. Taking them back always works.
+ *  - Without the key the readable one is saved alone, and the log says so once for staff: the clock makes the copy when the key is there (`upkeep`). Refusing belongs to the second step, when the readable one goes.
  *  - The words are in no log, no error and no address of a request.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const seals = require('../dispatch/sealing').forPurpose('crew_day_access');
 const store = require('./store');
-const { CrewDayError } = require('./rules');
+const logger = require('../../utils/logger');
 
 const NONE = { access_note: null, access_note_sealed: null };
+
+let said = false;
+/** Whether copies can be made here. Where they can't, staff read it in the log, once until the key is there again. */
+function hasKey() {
+  const there = seals.configured();
+  if (!there && !said) logger.error('crewDay.access_key_missing', { key: seals.keysHere().name, state: seals.keysHere().now });
+  said = !there;
+  return there;
+}
 
 /** The fields of an update, and the sealed copy where they name the instructions. */
 function withSealed(fields, bookingId) {
   if (!Object.hasOwn(fields, 'access_note')) return fields;
   if (!fields.access_note) return { ...fields, ...NONE };
-  if (!seals.configured()) throw new CrewDayError(503, 'ACCESS_KEY_MISSING', "We can't keep access instructions safely right now, so nothing was saved. Try again later, or write to the crew before they come.");
+  // Never the copy of what stood there before.
+  if (!hasKey()) return { ...fields, access_note_sealed: null };
   return { ...fields, access_note_sealed: seals.seal(fields.access_note, bookingId) };
 }
 
@@ -40,7 +50,7 @@ async function upkeep() {
     for (const row of data) {
       const copy = row.access_note_sealed;
       if (row.access_note ? copy && seals.open(copy, row.id) === row.access_note : !copy) continue;
-      if (row.access_note && !seals.configured()) continue;
+      if (row.access_note && !hasKey()) continue;
       const { data: put, error: failed } = await supabaseAdmin.from('CrewDayBooking').update({ access_note_sealed: row.access_note ? seals.seal(row.access_note, row.id) : null }).eq('id', row.id).eq('updated_at', row.updated_at).select('id');
       if (failed) throw store.unavailable('access_note_copy', failed);
       if (put.length) found[!row.access_note ? 'notes_left_behind' : copy ? 'notes_differed' : 'notes_sealed'] += 1;
