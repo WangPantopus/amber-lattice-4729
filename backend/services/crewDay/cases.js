@@ -150,6 +150,9 @@ async function propose(bookingId, userId, body = {}) {
     // Stopped work is never charged in full, unless the crew came back and finished it.
     if (caseOf(booking).stopped && caseOf(booking).return?.status !== 'reported' && total >= paysNow(booking)) throw invalid(`The work was stopped before it was finished, so offer less than ${rules.formatReceipt(paysNow(booking))}.`, 'total_cents');
     if (booking.status !== 'paid' && total > 0 && total < MIN_CARD_CENTS) throw invalid('A card can\'t be charged less than $0.50. Offer that or more, or nothing at all.', 'total_cents');
+    const no = booking.status === 'paid' && total < paysNow(booking) ? await giveBack().cannot(booking, paysNow(booking) - total) : null;
+    if (no?.code === 'TOO_LITTLE') throw invalid(`That leaves too little to pay the card's cost. Offer ${no.up_to_cents ? `${rules.formatReceipt(paysNow(booking) - no.up_to_cents)} or more, or ` : ''}${rules.formatReceipt(paysNow(booking) - no.or_cents)}.`, 'total_cents');
+    if (no) throw refuse('REFUND_NOT_NOW', no.code === 'DISPUTED' ? 'A bank is deciding about this payment. Wait for its decision before you offer money back.' : 'Money can\'t go back for this visit just now. Try again in a few minutes.');
     terms = { total_cents: total, tax_cents: rules.taxInside(total, day.tax_rate_bp), back_cents: paysNow(booking) - total };
   }
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: cover ? 'checking' : 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
@@ -300,6 +303,8 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
   const resolution = offer.total_cents === 0 ? 'refunded' : offer.back_cents > 0 ? 'partial_refund' : 'resolved';
   const told = (after) => heard(day, after, who, 'problem_agreed', offer, `The household accepted ${rules.formatReceipt(offer.total_cents)}`, 'The report is closed.', 'The household accepted your offer');
   if (booking.status === 'paid') {
+    // What else went back since the offer, or a bank's dispute, can leave it without a way.
+    if (offer.back_cents > 0 && await giveBack().cannot(booking, offer.back_cents)) throw refuse('OFFER_NOT_POSSIBLE', 'This offer can\'t be carried out as it is. Nothing was changed. Ask the crew for another one, or write to Pantopus.');
     // The yes is written down with the sum that goes back: two taps are one decision, and the rest of a refund goes on by itself.
     const accepted = { ...offer, status: 'accepted', answered_at: nowIso() };
     const refund = giveBack().decided(booking, offer.back_cents, { by: 'offer', offer_id: offer.id, resolution, said_by: who.userId || null });

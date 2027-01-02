@@ -81,25 +81,76 @@ async function notArrived(booking) {
   return [...stands.values()].reduce((sum, one) => sum + one.owed, 0);
 }
 
-/** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
-async function push(booking) {
-  const { id, at, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
-  const payments = [...await paymentsNow(booking)].reverse();
-  if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
+/** What has to go back of each payment until `target` is back in all: [{ payment, part }], the latest extra first and the visit's own payment last. */
+function partsOf(payments, target) {
   let left = target - backSoFar(payments);
   let share = target;
-  for (const payment of payments) {
-    /* eslint-disable no-await-in-loop -- a payment or two */
+  const out = [];
+  for (const payment of [...payments].reverse()) {
     // What should be back of this payment in the end; what a payment has back beyond its share counts for the others.
     const goal = Math.min(share, payment.amount_total);
     share -= goal;
-    const back = payment.refunded_amount || 0;
-    const part = Math.min(left, goal - back);
+    const part = Math.min(left, goal - (payment.refunded_amount || 0));
     if (part <= 0) continue;
-    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
+    out.push({ payment, part });
+    left -= part;
+  }
+  return out;
+}
+
+/** What of a payment would be left for everybody if `part` went back, as the money side says it: null where it works, or its code. Only for a visit whose tax was looked up: of another one nobody has to divide it. */
+function notPossible(payment, part, on) {
+  const { hasVisitTerms, splitVisit } = require('../businessMoney/refunds');
+  const now = payment.amount_total - (payment.refunded_amount || 0);
+  if (!hasVisitTerms(payment.metadata)) return null;
+  const { tax_rate_bp: rate } = payment.metadata;
+  // All of it, or a cent that is tax alone, takes nothing off the work that something is left to pay from.
+  const work = part === now ? splitVisit(now, rate).work : splitVisit(now, rate).work - splitVisit(now - part, rate).work;
+  if (!work) return null;
+  const said = require('../businessMoney/chargePosition').afterReduction(payment, work, on);
+  return said.ok ? null : said.code;
+}
+
+// What is left couldn't pay the card's cost, or can't be told apart any more.
+const TOO_LITTLE = ['TOO_MUCH', 'NEEDS_RECONCILIATION'];
+/**
+ * Whether `amount` more can go back of a paid visit, asked before anybody decides it: null, or { code, up_to_cents, or_cents }. Too little left to pay the card's cost is `TOO_LITTLE`: then the
+ * highest sum below it that works, 0 where none does, and the next one above it, which gives that payment back whole. Any other code is the money side's: a dispute, a refund that is still open.
+ */
+async function cannot(booking, amount) {
+  const payments = await paymentsNow(booking);
+  if (!payments.some((payment) => require('../businessMoney/refunds').hasVisitTerms(payment.metadata))) return null;
+  const ids = payments.map((payment) => payment.id);
+  const [requests, receipts] = await Promise.all([['PaymentRefundRequest', 'refund_requests'], ['PaymentRefundReceipt', 'refund_receipts']].map(async ([table, what]) => {
+    const { data, error } = await supabaseAdmin.from(table).select('*').in('payment_id', ids).limit(1000);
+    if (error) throw store.unavailable(what, error);
+    return data;
+  }));
+  let before = 0;
+  for (const { payment, part } of partsOf(payments, backSoFar(payments) + amount)) {
+    const on = { requests: requests.filter((one) => one.payment_id === payment.id), receipts: receipts.filter((one) => one.payment_id === payment.id) };
+    const code = notPossible(payment, part, on);
+    if (code && !TOO_LITTLE.includes(code)) return { code };
+    if (code) {
+      let [works, fails] = [0, part];
+      while (fails - works > 1) { const half = Math.floor((works + fails) / 2); if (notPossible(payment, half, on)) fails = half; else works = half; }
+      return { code: 'TOO_LITTLE', up_to_cents: before + works, or_cents: before + payment.amount_total - (payment.refunded_amount || 0) };
+    }
+    before += part;
+  }
+  return null;
+}
+
+/** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
+async function push(booking) {
+  const { id, at, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
+  const payments = await paymentsNow(booking);
+  if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
+  for (const { payment, part } of partsOf(payments, target)) {
+    /* eslint-disable no-await-in-loop -- a payment or two */
+    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - (payment.refunded_amount || 0) ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
       requestId: await requestId(id, payment.id, at), description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
     if (!result?.success) return false;
-    left -= part;
     /* eslint-enable no-await-in-loop */
   }
   return backSoFar(await paymentsNow(booking)) >= target;
@@ -171,4 +222,4 @@ function text(booking, side) {
   return back ? `${rules.formatReceipt(back)} went back to ${whose}. We're still sending the other ${rules.formatReceipt(rest)}, and keep trying.` : `${rules.formatReceipt(rest)} is on its way back to ${whose}. We keep trying until it is there.`;
 }
 
-module.exports = { notArrived, decided, pending, looked, begun, refundOf, goOn, run, text };
+module.exports = { notArrived, cannot, decided, pending, looked, begun, refundOf, goOn, run, text };

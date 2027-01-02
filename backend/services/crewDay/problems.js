@@ -266,6 +266,9 @@ async function act(bookingId, operatorId, body) {
   const decision = { by: operatorId, amount_cents: amount, note, at: nowIso(), price_cents: booking.price_cents - (booking.status === 'paid' ? 0 : amount), back_cents: backOf(booking) + (booking.status === 'paid' ? amount : 0) };
   if (booking.status === 'paid') {
     if (await giveBack().begun(booking)) throw new CrewDayError(409, 'REFUND_PENDING', 'An earlier refund for this visit is still on its way. Refresh in a few minutes to see what went back, then decide.');
+    const no = await giveBack().cannot(booking, amount);
+    if (no?.code === 'TOO_LITTLE') throw invalid(`After that, too little is left to pay the card's cost. Give back ${no.up_to_cents ? `up to ${rules.formatReceipt(no.up_to_cents)}, or ` : ''}${rules.formatReceipt(no.or_cents)}${no.or_cents === left ? ', which is all of it' : ''}.`, 'amount_cents');
+    if (no) throw new CrewDayError(409, 'REFUND_NOT_NOW', no.code === 'DISPUTED' ? 'A bank is deciding about this payment. Nothing can be given back beside that.' : 'This payment can\'t be given back in part just now. Refresh in a few minutes and look again.');
     // Written down first, with the crew's open offer closed, so nobody accepts it while this money goes back.
     const now = booking.proposal?.case || {};
     const refund = giveBack().decided(booking, amount, { by: 'support', resolution: amount === left ? 'refunded' : 'partial_refund', note, operator_id: operatorId });
