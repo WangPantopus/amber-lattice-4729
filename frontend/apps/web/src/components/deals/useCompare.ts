@@ -6,6 +6,8 @@ import { deals, getAuthToken } from '@pantopus/api';
 import { useBadges } from '@/contexts/BadgeContext';
 import { COMPARE_KEY } from './keys';
 
+/** The one Pantopus is booking at this moment. */
+export const askedBid = (page: deals.Compare | undefined): string | null => (page?.before_booking ? page.bids.find((bid) => bid.badge?.key === 'checking')?.id ?? null : null);
 /**
  * Compare bids for one task (contract, section 6): read when it opens, when the window comes back, when a bid changes, and
  * once the next time in it has passed. Both sides of a wide page are drawn from this one answer.
@@ -20,6 +22,8 @@ export function useCompare(gigId: string, enabled: boolean, join = true) {
     enabled: enabled && typeof window !== 'undefined' && !!getAuthToken(),
     staleTime: 0,
     refetchOnWindowFocus: true,
+    // While Pantopus asks the poster's bank for one of them: that takes seconds, and nothing else can be done meanwhile.
+    refetchInterval: (now) => (now.state.data && askedBid(now.state.data) ? 5000 : false),
     retry: (count, error) => count < 1 && ((error as { statusCode?: number }).statusCode ?? 500) >= 500,
   });
   const again = useCallback(() => { void client.invalidateQueries({ queryKey: [...COMPARE_KEY, gigId] }); }, [client, gigId]);

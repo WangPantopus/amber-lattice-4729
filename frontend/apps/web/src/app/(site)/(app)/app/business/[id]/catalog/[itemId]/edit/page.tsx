@@ -8,7 +8,7 @@ import * as api from '@pantopus/api';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import type { CatalogCategory } from '@pantopus/api';
 import CatalogItemFields from '@/components/business/shared/CatalogItemFields';
-import { catalogItemFields, catalogItemForm, countNow } from '@/components/business/shared/catalogItemForm';
+import { catalogItemFields, catalogItemForm, countNow, sizesNow, withCountNow, withCountsOf, withSizesNow } from '@/components/business/shared/catalogItemForm';
 import { readCatalogItem } from '@/components/business/shared/useBusinessCatalog';
 
 export default function BusinessCatalogEditPage() {
@@ -64,9 +64,15 @@ export default function BusinessCatalogEditPage() {
       router.push(catalogHref);
     } catch (e: unknown) {
       // What was typed stays; saving again is over the count it is now.
-      const stock_was = countNow(e);
-      if (stock_was !== null) setForm((now) => ({ ...now, stock_was }));
+      const count = countNow(e);
+      if (count !== null) setForm((now) => withCountNow(now, count));
+      const sizes = sizesNow(e);
+      if (sizes.length) setForm((now) => withSizesNow(now, sizes));
       setError(e instanceof Error ? e.message : 'Failed to update item');
+      // Somebody started counting it by size meanwhile: its sizes are read, so that they can be changed here.
+      if ((e as { code?: string } | null)?.code === 'COUNTED_BY_OPTION') {
+        void readCatalogItem(businessId, itemId).then((item) => setForm((now) => withCountsOf(now, item))).catch(() => undefined);
+      }
     } finally {
       setSaving(false);
     }

@@ -53,6 +53,9 @@ import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
+import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
+import app.pantopus.android.ui.screens.trades.TradeListRoutes
+import app.pantopus.android.ui.screens.trades.rememberTradeList
 import app.pantopus.android.ui.screens.transaction_reviews.TransactionReviewSheetContent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusTextStyle
@@ -78,6 +81,8 @@ fun ListingOffersScreen(
     /** "Message buyer" on an accepted or completed offer: the host opens the chat with that buyer. */
     onMessageBuyer: (ListingOfferDto) -> Unit = {},
     onEditPrice: () -> Unit = {},
+    /** Where the cards of trades about this item lead. */
+    tradeRoutes: TradeListRoutes? = null,
     viewModel: ListingOffersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -100,15 +105,24 @@ fun ListingOffersScreen(
         viewModel.load()
     }
 
+    val trades =
+        tradeRoutes?.let { routes ->
+            rememberTradeList(viewModel.listingId, routes) { toastController.show(it) }
+        }
+    LaunchedEffect(trades?.keptFor) { viewModel.keptByTrade(trades?.keptFor) }
+
     Box(modifier = Modifier.fillMaxSize().testTag(LISTING_OFFERS_TAG)) {
         ListOfRowsScreen(
             title = "Listing offers",
-            state = state,
+            // With a trade to show, the list is not empty, though no money is offered.
+            state = if (trades?.cards != null && state is ListOfRowsUiState.Empty) ListOfRowsUiState.Loaded(emptyList(), false) else state,
+            beforeSections = if (trades?.keptFor != null) trades.cards else null,
+            tail = if (trades?.keptFor == null) trades?.cards else null,
             onRefresh = { viewModel.refresh() },
             onEndReached = { viewModel.loadMoreIfNeeded() },
             topBarAction = topBarAction,
             onBack = onBack,
-            listingContext = listingContext,
+            listingContext = listingContext?.let { it.copy(offerCount = it.offerCount?.plus(trades?.count ?: 0)) },
             subtitle = subtitle,
         )
 

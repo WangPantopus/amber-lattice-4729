@@ -389,16 +389,30 @@ router.post('/:businessId/invoices/quote', verifyToken, validate(quoteSchema), a
     if (subtotal + taxCents > invoicePayments.MAX_INVOICE_CENTS) {
       return res.status(400).json({ error: "An invoice can't come to more than $999,999.99.", code: 'INVOICE_TOO_LARGE' });
     }
+    const { booking_id: bookingId, recipient_user_id: recipientUserId, gig_id: gigId, pay_link: payLink } = req.body;
+    let bill = null;
+    let depositBasis = null;
+    if (bookingId) {
+      if (gigId) return res.status(400).json({ error: 'Choose a booking or a Task for this bill.', code: 'BILL_SOURCE_CONFLICT' });
+      const { billPreview } = require('../services/scheduling/bookingMoney');
+      if (!billPreview) throw shared.paymentCheckFailed();
+      bill = await billPreview({
+        businessId, bookingId, recipientUserId: recipientUserId || null, payLink, lineItems: req.body.line_items,
+      });
+      depositBasis = shared.bookingBillBasis(bill);
+    }
     const [basis, ready] = await Promise.all([
-      req.body.pay_link ? 'own'
-        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: req.body.recipient_user_id || null, gigId: req.body.gig_id }),
+      depositBasis || (payLink ? 'own'
+        : shared.feeBasisFor({ businessUserId: businessId, customerUserId: recipientUserId || null, gigId })),
       shared.payoutAccountReady(businessId).then(Boolean),
     ]);
-    const [quote, bookingText] = await Promise.all([
-      senderQuote.senderQuote({ payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink: req.body.pay_link }),
-      req.body.booking_id ? require('../services/scheduling/bookingMoney').billPayoutText(businessId, req.body.booking_id) : null,
-    ]);
-    res.json({ quote: { ...quote, payout_text: bookingText || quote.payout_text, payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.' } });
+    const quote = await senderQuote.senderQuote({
+      payeeUserId: businessId, amountCents: subtotal, taxCents, basis, payLink, soldType: bill?.soldType,
+    });
+    res.json({ quote: {
+      ...quote, ...(bill ? { booking_id: bookingId } : {}), payout_text: bill?.payoutText || quote.payout_text,
+      payouts_ready: ready, payouts_text: ready ? null : 'Set up payouts first.',
+    } });
   } catch (err) {
     sendError(res, err, 'Failed to price this invoice', 'Invoice sender quote error');
   }
@@ -644,7 +658,7 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
     const acting = await actingFor(req, res, 'finance.manage', { needsVerified: true });
     if (!acting) return;
     const bill = req.body.booking_id
-      ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id }) : null;
+      ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id, lineItems: req.body.line_items }) : null;
     if (bill?.standing) {
       const [standing] = await businessRows([bill.standing]);
       return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });

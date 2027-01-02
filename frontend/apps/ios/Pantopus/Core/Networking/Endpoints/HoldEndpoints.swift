@@ -58,7 +58,8 @@ public extension DealEndpoints {
         return endpoint
     }
 
-    /// `GET /api/ai/hold-receipts/:offerId`: "See permission and receipt", for the buyer alone.
+    /// `GET /api/ai/hold-receipts/:id`: "See permission and receipt", for the buyer or the poster alone.
+    /// `offerId`: a listing's offer, or a bid.
     static func holdReceipt(offerId: String) -> Endpoint {
         Endpoint(method: .get, path: "/api/ai/hold-receipts/\(offerId)", cachePolicy: .reloadIgnoringLocalCacheData)
     }

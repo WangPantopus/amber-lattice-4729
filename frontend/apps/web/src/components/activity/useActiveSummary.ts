@@ -103,7 +103,9 @@ export function useActiveSummary(enabled = true): ActiveSummary {
 
   const open = (orders.data?.orders ?? []).filter((order) => !CLOSED.has(order.status) && order.status !== 'pending_payment');
   const orderCount = orders.data ? Math.max(open.length, orders.data.active_count ?? 0) : 0;
-  const ordersReady = open.filter((order) => order.status === 'ready').length;
+  // One the shop brings is packed, not waiting for them.
+  const toPickUp = open.filter((order) => order.status === 'ready' && !order.delivery);
+  const ordersReady = toPickUp.length;
   const now = new Date();
   const waitingItems = waiting.data?.items ?? [];
   const ofRequests = requestQuoteIds(requests.list);
@@ -131,7 +133,7 @@ export function useActiveSummary(enabled = true): ActiveSummary {
     total: Object.values(parts).reduce((sum, count) => sum + count, 0),
     settled,
     failed: signedIn && (toPay.failed || orders.isError || waiting.isError || upcoming.isError || requests.failed),
-    readyOrders: open.filter((order) => order.status === 'ready').map((order) => ({ id: order.id, number: order.order_number ?? null, business: order.business.name })),
+    readyOrders: toPickUp.map((order) => ({ id: order.id, number: order.order_number ?? null, business: order.business.name })),
     owed: {
       total: bills.length > 0 && bills.length === toPay.count ? formatCents(bills.reduce((sum, item) => sum + (item.due_cents || item.amount_cents), 0)) : null,
       asker: bills[0]?.business.name ?? null,

@@ -67,8 +67,9 @@ extension GigDetailViewModel {
         viewerCanEditBid && viewerBid?.isSuggestedPrice == true && viewerReservation == nil
     }
 
+    /// Also while Pantopus asks the poster's bank: the server says so.
     var canTakeBackOffer: Bool {
-        viewerBid?.status?.lowercased() == "pending"
+        viewerBid?.status?.lowercased() == "pending" || viewerBid?.canWithdrawWhilePaidFor == true
     }
 
     /// "Thu 9:40 PM"

@@ -67,7 +67,8 @@ extension ListingDetailViewModel {
         checkoutButton: ContentDetailDockButton? = nil,
         myOffer: ListingOfferDTO? = nil,
         deal: ListingDealLook = ListingDealLook(),
-        isPuttingBack: Bool = false
+        isPuttingBack: Bool = false,
+        tradeDock: ContentDetailDock? = nil
     ) -> ContentDetailContent {
         let isViewerOwner: Bool = {
             guard let owner = listing.userId, !owner.isEmpty,
@@ -79,13 +80,15 @@ extension ListingDetailViewModel {
         // An accepted offer or trade holds the listing for that buyer until the handoff.
         let onHold = !sold && listing.status == "pending_pickup"
         let isGone = isOffSale(listing)
-        let buttons = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
+        let usual = isViewerOwner && isGone ? offSaleDock(isPuttingBack: isPuttingBack, deal: deal) : dock(
             isViewerOwner: isViewerOwner,
             instead: insteadOfAnOffer(on: listing, myOffer: myOffer),
             checkoutButton: checkoutButton,
             myOffer: myOffer,
             deal: deal.given(away: listing.isFree == true)
         )
+        // The two of an accepted trade message each other; the card above says the rest.
+        let buttons = tradeDock ?? usual
         return ContentDetailContent(
             kind: .listing,
             cover: cover(for: listing, sold: sold),
@@ -138,6 +141,9 @@ extension ListingDetailViewModel {
             let handoff = listing.item?.handoff
             if handoff == nil || handoff?.pickup != nil { pills.append(ContentDetailPill(label: "Pickup", icon: .hand, tone: .neutral)) }
             if handoff?.delivery != nil { pills.append(ContentDetailPill(label: "Delivery", icon: .truck, tone: .neutral)) }
+        }
+        if listing.takesTrades {
+            pills.append(ContentDetailPill(label: "Open to trades", icon: .arrowRightLeft, tone: .info))
         }
         if let distance = distanceLabel(listing.distanceMeters) {
             pills.append(ContentDetailPill(label: distance, icon: nil, tone: .neutral))
@@ -244,7 +250,8 @@ extension ListingDetailViewModel {
     /// looked for. Their own offer that isn't over keeps its button.
     private static func insteadOfAnOffer(on listing: ListingDTO, myOffer: ListingOfferDTO?) -> ContentDetailDock? {
         let message = ContentDetailDockButton(label: "Message", icon: .send)
-        if listing.status == "pending_pickup" {
+        // Whoever has an offer of money waiting keeps the way to it, so that they can take it back.
+        if listing.status == "pending_pickup", myOffer == nil {
             return ContentDetailDock(
                 secondary: message,
                 primary: ContentDetailDockButton(label: "Pickup pending", icon: .clock, enabled: false)

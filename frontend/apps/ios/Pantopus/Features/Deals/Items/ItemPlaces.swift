@@ -210,7 +210,13 @@ struct ItemPlaceView: View {
             onOpenInbox: { tabs?.selected = .messages },
             onViewOffers: { next = .offers(listingId: $0.id, offer: nil) },
             onEditListing: { next = .edit($0.id) },
-            onFindSimilar: { next = .marketplace }
+            onFindSimilar: { next = .marketplace },
+            // For the two of a trade: the other one's chat, and their thing.
+            onOpenChat: { chat in
+                guard case let .person(otherUserId) = chat.mode else { return }
+                next = .person(id: otherUserId, name: chat.displayName, topic: chat.initialTopic)
+            },
+            onOpenItem: { next = .listing($0) }
         )
     }
 

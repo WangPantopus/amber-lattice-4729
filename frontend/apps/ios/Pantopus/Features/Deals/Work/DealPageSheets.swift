@@ -31,6 +31,7 @@ struct DealPageSheets: ViewModifier {
                 LetPantopusSheet(
                     model: model,
                     onUse: { _ in
+                        if model.asksToBook, let id = model.ruleId { HoldAsk.after(id) }
                         instructing = nil
                         onDone()
                     },

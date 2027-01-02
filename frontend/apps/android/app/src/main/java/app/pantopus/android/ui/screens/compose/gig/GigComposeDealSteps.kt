@@ -5,6 +5,7 @@ package app.pantopus.android.ui.screens.compose.gig
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,7 +17,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.SuggestionActionDto
+import app.pantopus.android.ui.components.CareButton
 import app.pantopus.android.ui.components.CareTextAction
 import app.pantopus.android.ui.components.TimeOnlyPickerDialog
 import app.pantopus.android.ui.screens.deals.AT_THE_SAME_PRICE
@@ -57,6 +60,7 @@ import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.shared.wizard.blocks.HeadlineBlock
 import app.pantopus.android.ui.screens.shared.wizard.blocks.SubcopyBlock
 import app.pantopus.android.ui.theme.PantopusColors
+import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -433,6 +437,7 @@ private fun negotiateLines(
 internal fun PostedInstructionsNote(
     state: GigComposeUiState,
     vm: GigComposeViewModel,
+    onPermission: (dealId: String, gigId: String) -> Unit,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.checkPostedInstructions() }
     when (state.instructions) {
@@ -447,6 +452,7 @@ internal fun PostedInstructionsNote(
                 tone = DealTone.Good,
                 live = true,
             )
+            NextPermission(state, vm, onPermission)
         }
         PostedInstructions.Changed ->
             DealCard(
@@ -466,6 +472,38 @@ internal fun PostedInstructionsNote(
             ) { CareTextAction(DealWords.TRY_AGAIN, vm::saveInstructions, Modifier.testTag("gigCompose.instructions.again")) }
     }
 }
+
+/** Booking by itself is allowed on a page of its own. It is offered once the post can't be undone any more. */
+@Composable
+private fun NextPermission(
+    state: GigComposeUiState,
+    vm: GigComposeViewModel,
+    onPermission: (dealId: String, gigId: String) -> Unit,
+) {
+    val chosen = state.form.handleIt?.takeIf(state::counts)?.negotiate?.level
+    val next = state.levels.firstOrNull { it.id == chosen }?.then?.takeIf { it.kind == DealLevelThenDto.HOLD_PERMISSION }
+    val gigId = state.createdGigId
+    val dealId = vm.postedDeal
+    if (next == null || gigId == null || dealId == null) return
+    val ends = state.postResult?.undoDeadlineEpochMs ?: 0L
+    var isFinal by remember(gigId) { mutableStateOf(System.currentTimeMillis() >= ends) }
+    LaunchedEffect(gigId, ends) {
+        delay((ends - System.currentTimeMillis()).coerceAtLeast(0))
+        isFinal = true
+    }
+    if (!isFinal) return
+    DealGroup {
+        DealNote(next.line, Modifier.testTag("gigCompose.permission.line"))
+        CareButton(
+            BOOKING_PERMISSION,
+            { onPermission(dealId, gigId) },
+            Modifier.fillMaxWidth().testTag("gigCompose.permission"),
+        )
+    }
+}
+
+/** What the page it opens is called. */
+private const val BOOKING_PERMISSION = "Booking permission"
 
 /** What Pantopus does from now on, by the level that counts. */
 private fun whatStarts(
