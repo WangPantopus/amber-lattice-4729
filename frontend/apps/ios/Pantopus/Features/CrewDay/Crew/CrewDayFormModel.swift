@@ -405,10 +405,11 @@ extension CrewDayFormModel {
         do {
             _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)
             let list: CrewDayListDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.list(businessId: businessId))
+            guard teamRead.current else { return }
             phase = .loaded(list)
             usualSaid = said
         } catch {
-            problem = CrewDayErrors.message(error)
+            if !closes(after: error) { problem = CrewDayErrors.message(error) }
         }
     }
 
@@ -419,8 +420,7 @@ extension CrewDayFormModel {
     }
 
     func denyTeamAccess() {
-        // The question can name somebody of the team.
-        calendarReview.answer(false)
+        calendarReview.answer(false) // it can name somebody of the team
         phase = .gone
     }
 

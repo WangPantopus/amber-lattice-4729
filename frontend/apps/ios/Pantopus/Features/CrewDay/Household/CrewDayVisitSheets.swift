@@ -150,6 +150,7 @@ private struct CrewDayReserveSheet: View {
     }
 
     @ViewBuilder private var payment: some View {
+        if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
         CrewDayProblemNote(text: pressed && !agrees ? "Tick the box above first. It says how your card is used." : model.card.problem)
         if let paying = walk?.text ?? quote.payText, !paying.isEmpty {
             Text(paying)
@@ -324,6 +325,13 @@ private struct CrewDayPickDateSheet: View {
                 }
                 .accessibilityIdentifier("crewDay.dates.book")
             }
+            if !model.otherDays.isEmpty {
+                GhostButton(title: "See \(visit.day.crew?.name ?? "the crew")'s other days", isEnabled: model.isFree) {
+                    model.close()
+                    model.moving.led += 1
+                }
+                .accessibilityIdentifier("crewDay.dates.instead")
+            }
         }
     }
 }
@@ -429,8 +437,8 @@ private struct CrewDayLeaveSheet: View {
             onClose: model.close
         ) {
             CrewDayWords(text: reserved
-                ? "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
-                : "You pay nothing. You can ask again while booking is open.")
+                ? "Canceling is free. Your spot is released, any hold still on your card is let go, and nobody else's price changes."
+                : "Closing it is free. You can ask again while booking is open.")
             CrewDayProblemNote(text: model.problem)
             PrimaryButton(title: reserved ? "Yes, cancel free" : "Yes, close it", isLoading: model.busy == "leave") {
                 await model.run("leave", leaves)

@@ -358,7 +358,7 @@ private fun AiCardWarning(text: String) {
 
 private fun actionCardIcon(card: String): PantopusIcon =
     when {
-        card == "plan_message" || card == "post_reply" -> PantopusIcon.MessageSquare
+        card in setOf("plan_message", "post_reply", "review_reply") -> PantopusIcon.MessageSquare
         card == "plan_requests" -> PantopusIcon.Users
         card.startsWith("plan_") -> PantopusIcon.CalendarCheck
         card == "post_solve" -> PantopusIcon.CheckCircle
@@ -392,6 +392,7 @@ private fun actionCardLabel(card: String): String =
         "plan_ask" -> "Ask to join"
         "plan_message" -> "Message"
         "post_reply" -> "Reply"
+        "review_reply" -> "Reply to a review"
         "post_solve" -> "Mark solved"
         "home_task" -> "Reminder"
         "home_task_update" -> "Task update"
@@ -478,9 +479,15 @@ internal fun AiLinkButtons(
     }
 }
 
-/** "About: Pickup game" under the assistant thread's header, when it was opened from a screen. */
+/**
+ * "About: Pickup game" under the assistant thread's header, when it was opened from a screen. Inside a business
+ * ([isBusiness]): "Asking for: Practice Garden", which stays in view for as long as the thread does.
+ */
 @Composable
-internal fun AiContextStrip(label: String) {
+internal fun AiContextStrip(
+    label: String,
+    isBusiness: Boolean = false,
+) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -497,7 +504,9 @@ internal fun AiContextStrip(label: String) {
             Text(
                 text =
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = PantopusColors.appTextSecondary)) { append("About: ") }
+                        withStyle(SpanStyle(color = PantopusColors.appTextSecondary)) {
+                            append(if (isBusiness) "Asking for: " else "About: ")
+                        }
                         append(label)
                     },
                 fontSize = 12.5.sp,
@@ -505,7 +514,9 @@ internal fun AiContextStrip(label: String) {
                 color = PantopusColors.appText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (isBusiness) Text("Only this business", fontSize = 11.5.sp, color = PantopusColors.appTextSecondary, maxLines = 1)
         }
         Spacer(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
     }

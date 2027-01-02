@@ -185,6 +185,7 @@ import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailTotalsScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
+import app.pantopus.android.ui.screens.businesses.mode.BusinessAskViewModel
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHome
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHomeRoutes
@@ -203,6 +204,7 @@ import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ORDER_KEY
@@ -4426,6 +4428,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOwner -> {
+                // `?tab=money&payment=`: Money opens that payment once it has loaded.
+                if (pending.section == "money") pending.opens?.let { BusinessPaymentWanted.want(pending.businessId, it) }
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.
@@ -4873,6 +4877,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // again once the phone is back online if that read failed.
     LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
     LaunchedEffect(online) { if (online && bizContext != null && switcherState.contextAccessFailed) switcher.loadAccess() }
+    // It may have changed while the app was away: the tabs follow the read.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (bizContext != null) switcher.loadAccess() }
     // That later read brings the tabs up to date; it never opens the business over what the person does by then.
     LaunchedEffect(switcherState.contextAccessFailed) { if (bizContext != null && switcherState.contextAccessFailed) bizReopened = true }
     // No longer on that business's team: back to Personal.
@@ -11032,6 +11038,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         refusal = "You don't have permission to see this business's money.",
                         allows = { access -> access.canOpenMoney },
                         onBack = { navController.popBackStack() },
+                        onRefused = BusinessPaymentWanted::clear,
                     ) { access ->
                         BusinessMoneyScreen(
                             canOpenPayouts = access.canOpenPayments,
@@ -12746,7 +12753,7 @@ private fun BusinessModeTab(
         if (tab == BusinessTab.Home) {
             Column {
                 kept()
-                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+                BusinessModeHome(navController, businessId, business?.title, access, pending, waiting, moments, onOpenTab)
             }
             return@BusinessTabScaffold
         }
@@ -12834,6 +12841,7 @@ private fun BusinessModeTab(
                     refusal = "You don't have permission to see this business's money.",
                     allows = { it.canOpenMoney },
                     onBack = home,
+                    onRefused = BusinessPaymentWanted::clear,
                 ) { gate ->
                     BusinessMoneyScreen(
                         canOpenPayouts = gate.canOpenPayments,
@@ -12938,12 +12946,15 @@ private fun BusinessModeTab(
 private fun BusinessModeHome(
     navController: NavHostController,
     businessId: String,
+    businessName: String?,
     access: NavigationDrawerAccess?,
     pending: Int,
     waiting: BusinessWaiting,
     moments: Boolean,
     onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
 ) {
+    val asks: BusinessAskViewModel = hiltViewModel()
+    val canAsk by asks.canAsk.collectAsStateWithLifecycle()
     // "Post a Moment" shows where the dashboard's own "Share a Business Moment" does: a storefront the person may post for.
     val momentOptions: app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerMomentEntryViewModel = hiltViewModel()
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
@@ -12959,6 +12970,10 @@ private fun BusinessModeHome(
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
             onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
             onOpenTables = { navController.navigate(TablePages.cafe(businessId, it)) },
+            onAsk =
+                businessName?.takeIf { canAsk }?.let { name ->
+                    { navController.navigate(ChildRoutes.askPantopus(AIScreenContext.business(businessId, name))) }
+                },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)
