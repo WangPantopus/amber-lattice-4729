@@ -2,13 +2,14 @@
 -- The money is held on the card that the poster chose when they asked, at the yes, by the functions that hold it for any accepted
 -- offer (begin_paid_gig_acceptance, finalize_paid_gig_acceptance). Nobody is booked before it is held, unless the visit is too far
 -- ahead for any hold to last: then it is booked with nothing held, and both read that. Two more states:
---   holding   both said yes, and the bank is being asked. For that moment the task is `open` and private, with one offer: the
---             helper's. gigRequests' clock finishes what a stopped server left.
+--   holding   both said yes, and the bank is being asked. The request stays a draft, which no list, search, map or count of open
+--             tasks can show, and has one offer: the helper's. gigRequests' clock finishes what a stopped server left.
 --   unpaid    both said yes, and nothing is held: the card was declined, has expired or is gone. The poster has a day to pay.
 -- direct_invite_details also keeps fee (the rate the helper was shown, services/taskFee.js), unpaid (what was wrong) and permission:
 -- what the poster said yes to, exactly this card and this sum, with the version of the request that it is for. Nothing is asked of
 -- the bank without it. A price that the helper changed has none until the poster says yes to it.
--- No function of anybody else is replaced, and no stored row is changed.
+-- The functions that hold the money take such a draft as they take an open task (the block after answer_gig_request); nothing else in
+-- them changes. No stored row is changed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -240,7 +241,7 @@ BEGIN
    RETURN jsonb_build_object('request', to_jsonb(r), 'first', true);
   END IF;
   UPDATE public."Gig" SET scheduled_start = begins, estimated_duration = minutes / 60.0, price = cost, hold_payment_method_id = card, updated_at = at_time,
-   status = CASE WHEN wrong IS NULL THEN 'open' ELSE 'draft' END, direct_invite_status = CASE WHEN wrong IS NULL THEN 'holding' ELSE 'unpaid' END,
+   direct_invite_status = CASE WHEN wrong IS NULL THEN 'holding' ELSE 'unpaid' END,
    direct_invite_expires_at = least(at_time + interval '24 hours', begins), direct_invite_version = direct_invite_version + 1,
    direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step)
     || CASE WHEN helper OR unpaid THEN '{}'::jsonb ELSE jsonb_build_object('asked', jsonb_build_object('start', r.scheduled_start, 'minutes', round(r.estimated_duration * 60)::integer, 'price', r.price)) END
@@ -269,7 +270,8 @@ BEGIN
    direct_invite_counter = jsonb_strip_nulls(jsonb_build_object('start', begins, 'minutes', minutes, 'price', cost, 'note', note, 'asked_until', r.direct_invite_expires_at)),
    direct_invite_version = direct_invite_version + 1, updated_at = at_time,
    direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step) WHERE id = r.id RETURNING * INTO r;
- ELSIF p_answer = 'take_back' AND helper AND (change->>'asked_until')::timestamptz > at_time THEN
+ -- (Once both said yes, whoever takes it back calls it off.)
+ ELSIF p_answer = 'take_back' AND NOT unpaid AND helper AND (change->>'asked_until')::timestamptz > at_time THEN
   -- What the poster asked still waits for them, for as long as it did. Their one change is used.
   UPDATE public."Gig" SET direct_invite_status = 'pending', direct_invite_expires_at = (change->>'asked_until')::timestamptz,
    direct_invite_counter = change || '{"taken_back": true}'::jsonb, direct_invite_version = direct_invite_version + 1, updated_at = at_time,
@@ -285,6 +287,28 @@ BEGIN
  RETURN jsonb_build_object('request', to_jsonb(r), 'first', true);
 END $$;
 
+-- Where a task must be open to have money held for an offer, or an offer at all, a private visit whose money is being held will do: it is a draft until it is booked.
+-- Only that condition is added to each function as it stands, and for every other task it says what it did. In order: the hold itself (as for any accepted offer), the
+-- guard on new offers, for the helper who was asked alone, and the helper's calendar, where such a hold has its hours.
+DO $migration$
+DECLARE
+ change record; definition text;
+BEGIN
+ FOR change IN SELECT * FROM (VALUES
+  ('begin_paid_gig_acceptance', 2, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
+  ('bind_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
+  ('finalize_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
+  ('cancel_paid_gig_acceptance', 1, $a$g.status IS DISTINCT FROM 'open'$a$, $b$(g.status IS DISTINCT FROM 'open' AND g.direct_invite_status IS DISTINCT FROM 'holding')$b$),
+  ('guard_gig_bid_admission', 1, $a$g.status<>'open'$a$, $b$(g.status<>'open' AND (g.direct_invite_status IS DISTINCT FROM 'holding' OR NEW.user_id IS DISTINCT FROM g.preferred_helper_id))$b$),
+  ('helper_work_commitments', 1, $a$x.status = 'open'$a$, $b$(x.status = 'open' OR x.direct_invite_status = 'holding')$b$)
+ ) AS one(name, times, before, after) LOOP
+  definition := pg_get_functiondef(('public.' || change.name)::regproc);
+  IF cardinality(string_to_array(definition, change.before)) IS DISTINCT FROM change.times + 1 THEN RAISE EXCEPTION 'Review % before letting it take a private visit', change.name; END IF;
+  EXECUTE replace(definition, change.before, change.after);
+ END LOOP;
+END
+$migration$;
+
 -- Nothing is held after all, and the bank holds nothing any more (the checkout is closed first): back to waiting for the poster.
 CREATE FUNCTION public.gig_request_not_held(p_id uuid, p_why text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -296,19 +320,19 @@ BEGIN
   PERFORM public.lock_hiring_people(people.poster, people.asked);
   PERFORM pg_advisory_xact_lock(public.direct_message_block_lock_key(people.poster, people.asked));
  END IF;
- SELECT * INTO r FROM public."Gig" WHERE id = p_id AND direct_invite_status = 'holding' AND status = 'open' FOR UPDATE;
+ SELECT * INTO r FROM public."Gig" WHERE id = p_id AND direct_invite_status = 'holding' FOR UPDATE;
  IF NOT FOUND OR EXISTS (SELECT FROM public."GigPaymentAcceptance" WHERE gig_id = p_id AND state IN ('initializing', 'pending', 'canceling')) THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  at_time := clock_timestamp();
- stands := people.asked IS NOT NULL AND public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS TRUE;
+ stands := people.asked IS NOT NULL AND public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS TRUE AND public.gig_visit_home_stands(people.poster, r.origin_home_id);
  UPDATE public."GigBid" SET status = 'withdrawn', withdrawn_at = at_time, updated_at = at_time WHERE gig_id = p_id AND status = 'pending';
- UPDATE public."Gig" SET status = 'draft', direct_invite_status = CASE WHEN stands THEN 'unpaid' ELSE 'ended' END,
+ UPDATE public."Gig" SET direct_invite_status = CASE WHEN stands THEN 'unpaid' ELSE 'ended' END,
   direct_invite_expires_at = CASE WHEN stands THEN least(at_time + interval '24 hours', r.scheduled_start) ELSE at_time END,
   direct_invite_version = direct_invite_version + 1, updated_at = at_time,
   direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('unpaid', p_why) WHERE id = p_id RETURNING * INTO r;
  RETURN jsonb_build_object('request', to_jsonb(r));
 END $$;
 
--- As before, and the moment of the hold: `open` and private, for this helper alone.
+-- As before, and a request whose money was just held (finalize_paid_gig_acceptance) is the booked visit of these two.
 CREATE OR REPLACE FUNCTION public.keep_private_visit_private() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE stop public."GigStopRequest"%ROWTYPE;
@@ -316,17 +340,13 @@ BEGIN
  IF OLD.direct_invite_status IS NOT NULL AND NEW.direct_invite_status IS NULL THEN
   RAISE EXCEPTION 'A private request stays private' USING ERRCODE = '23514';
  END IF;
+ IF OLD.status = 'draft' AND OLD.direct_invite_status = 'holding' AND NEW.status = 'assigned' AND NEW.accepted_by = OLD.preferred_helper_id THEN
+  NEW.direct_invite_status := 'accepted'; NEW.direct_invite_expires_at := NULL; NEW.direct_invite_version := OLD.direct_invite_version + 1;
+ END IF;
  IF OLD.status = 'draft' AND OLD.direct_invite_status IS NOT NULL THEN
-  IF (NEW.status IS DISTINCT FROM 'draft' AND NOT (NEW.status = 'open' AND NEW.direct_invite_status = 'holding' AND NEW.direct_invite_version > OLD.direct_invite_version) AND (NEW.status IS DISTINCT FROM 'assigned' OR NEW.direct_invite_status <> 'accepted' OR NEW.accepted_by IS NULL OR NEW.accepted_by IS DISTINCT FROM OLD.preferred_helper_id))
+  IF (NEW.status IS DISTINCT FROM 'draft' AND (NEW.status IS DISTINCT FROM 'assigned' OR NEW.direct_invite_status <> 'accepted' OR NEW.accepted_by IS NULL OR NEW.accepted_by IS DISTINCT FROM OLD.preferred_helper_id))
    OR (NEW.direct_invite_version = OLD.direct_invite_version AND ROW(NEW.user_id, NEW.title, NEW.description, NEW.category, NEW.price, NEW.scheduled_start, NEW.estimated_duration, NEW.requirements, NEW.accepted_by, NEW.direct_invite_status)
     IS DISTINCT FROM ROW(OLD.user_id, OLD.title, OLD.description, OLD.category, OLD.price, OLD.scheduled_start, OLD.estimated_duration, OLD.requirements, OLD.accepted_by, OLD.direct_invite_status)) THEN
-   RAISE EXCEPTION 'A private request is changed by its own steps only' USING ERRCODE = '23514';
-  END IF;
- ELSIF OLD.status = 'open' AND OLD.direct_invite_status = 'holding' THEN
-  -- While the bank is asked: held, and it is the booked visit of these two (finalize_paid_gig_acceptance), or back to waiting.
-  IF NEW.status = 'assigned' AND NEW.accepted_by = OLD.preferred_helper_id THEN
-   NEW.direct_invite_status := 'accepted'; NEW.direct_invite_expires_at := NULL; NEW.direct_invite_version := OLD.direct_invite_version + 1;
-  ELSIF NOT (NEW.status = 'open' AND NEW.direct_invite_status = 'holding') AND NOT (NEW.status = 'draft' AND NEW.direct_invite_status IN ('unpaid', 'ended')) THEN
    RAISE EXCEPTION 'A private request is changed by its own steps only' USING ERRCODE = '23514';
   END IF;
  ELSIF OLD.status IN ('assigned', 'in_progress') AND NEW.status = 'open' AND (NEW.direct_invite_status IS NOT NULL OR NEW.series_occurrence_index IS NOT NULL) THEN

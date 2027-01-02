@@ -745,7 +745,8 @@ async function taskIntervals(memberIds, fromMs, toMs, requireComplete = false) {
   const held = await calendarRows(() => supabaseAdmin.from('GigPaymentAcceptance')
     .select(`id, payee_id, gig_id, gig:Gig${join}(${TASK_TIME}), bid:GigBid${join}(gig_id, user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('payee_id', memberIds).in('state', ['initializing', 'pending', 'canceling'])
-    .eq('gig.status', 'open').eq('bid.status', 'pending_payment'));
+    // A private visit is a draft while its money is being held; no other draft has a payment.
+    .in('gig.status', ['open', 'draft']).eq('bid.status', 'pending_payment'));
   const assigned = await calendarRows(() => supabaseAdmin.from('Gig')
     .select(`id, accepted_by, ${TASK_TIME}, bids:GigBid(user_id, starts_at, ends_at)`, { count: 'exact' })
     .in('accepted_by', memberIds).in('status', ['assigned', 'in_progress'])

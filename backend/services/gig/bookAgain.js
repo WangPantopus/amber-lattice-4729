@@ -349,7 +349,7 @@ async function letGo(gig, bid, refused) {
     if (lost) throw unread('payment', lost);
     if (!saved && !(await stripeService.recoverGigPayment(open)) && await rpc('close_task_checkout', { p_acceptance_id: open.id }) === true) return;
   }
-  await acceptance.abort(gig, bid, gig.user_id);
+  await acceptance.abort(gig, bid || { id: open.bid_id }, gig.user_id);
 }
 /**
  * Asks the bank, and books when it holds the money. Each step is one that a payment by hand has too, and can be taken again: a
@@ -357,7 +357,7 @@ async function letGo(gig, bid, refused) {
  * answer isn't known, and then nobody hears of anything.
  */
 async function hold(gig) {
-  const { data: bid, error } = await db.from('GigBid').select('*').eq('gig_id', gig.id).eq('user_id', gig.preferred_helper_id)
+  const { data: bid, error } = await db.from('GigBid').select('*').eq('gig_id', gig.id)
     .in('status', ['pending', 'pending_payment']).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw unread('offer', error);
   let why = 'declined';
@@ -393,12 +393,13 @@ async function hold(gig) {
       // answer of ours: these two can't be booked any more, or the time for asking is over.
       if (!bank && !refused && err.statusCode !== 409 && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
     }
-    try {
-      await letGo(gig, bid, refused);
-    } catch (err) {
-      logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
-      return load(gig.id, gig.user_id);
-    }
+  }
+  // Also when the offer is gone, as with the account of whoever made it.
+  try {
+    await letGo(gig, bid, refused);
+  } catch (err) {
+    logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
+    return load(gig.id, gig.user_id);
   }
   await rpc('gig_request_not_held', { p_id: gig.id, p_why: why });
   return load(gig.id, gig.user_id);
@@ -527,7 +528,7 @@ async function sweep() {
   if (error) throw unread('holds', error);
   for (const gig of stuck || []) {
     // One bank question after the other.
-    await pay(gig, 'helper').catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
+    await pay(gig, gig.direct_invite_details?.last?.by || 'helper').catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
   }
   return { ended: rows?.length || 0, held: stuck?.length || 0 };
 }
