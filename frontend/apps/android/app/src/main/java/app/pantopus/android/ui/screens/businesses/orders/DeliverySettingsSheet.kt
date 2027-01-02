@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,6 +67,17 @@ internal fun DeliverySettingsWayIn(
     onOpen: () -> Unit,
 ) {
     val words = ui.wayIn ?: return
+    SettingWayIn("Your own delivery", words, "businessOrders.settings.delivery", onOpen)
+}
+
+/** One line among the ordering settings that opens a page of its own. */
+@Composable
+internal fun SettingWayIn(
+    title: String,
+    words: String,
+    tag: String,
+    onOpen: () -> Unit,
+) {
     val palette = commercePalette
     CommerceCard {
         Row(
@@ -74,12 +86,12 @@ internal fun DeliverySettingsWayIn(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClick = onOpen)
-                    .testTag("businessOrders.settings.delivery"),
+                    .testTag(tag),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Your own delivery", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(words, color = palette.textSecondary, fontSize = 12.5.sp, lineHeight = 17.sp)
             }
             PantopusIconImage(PantopusIcon.ChevronRight, contentDescription = null, size = 18.dp, tint = palette.textSecondary)
@@ -87,26 +99,72 @@ internal fun DeliverySettingsWayIn(
     }
 }
 
-/** While something isn't saved, dragging the page down, tapping outside it or going back asks first. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DeliverySettingsSheet(
     ui: DeliverySettingsUi,
     viewModel: DeliverySettingsViewModel,
+) {
+    SettingPage(
+        page =
+            SettingPageUi(
+                title = "Delivery",
+                tag = "deliverySettings",
+                ready = ui.ready,
+                failed = ui.failed,
+                saving = ui.saving,
+                changed = ui.changed,
+                refusals = ui.refusals,
+                firstProblem = ui.problems.firstOrNull()?.text,
+                done = ui.done,
+            ),
+        onRetry = viewModel::open,
+        onClose = viewModel::close,
+        foot = { modifier -> Foot(ui, viewModel::save, modifier) },
+    ) {
+        DeliverySettingsForm(ui, viewModel)
+        DeliveryExampleCard(ui, viewModel)
+        WhatCounts("deliverySettings.counts", "Tax, tips and the delivery fee don’t count")
+    }
+    ui.bringing?.let { BroughtItemsSheet(it, viewModel) }
+}
+
+/** What a settings page is doing. [tag] starts the test tags of its frame. */
+internal data class SettingPageUi(
+    val title: String,
+    val tag: String,
+    /** The page has its answers, and they can be typed in. */
+    val ready: Boolean,
+    val failed: String?,
+    val saving: Boolean,
+    val changed: Boolean,
+    val refusals: Int,
+    val firstProblem: String?,
+    val done: String?,
+)
+
+/** A page over the ordering settings. While something isn't saved, dragging it down, tapping outside it or going back asks first. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingPage(
+    page: SettingPageUi,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+    foot: @Composable (Modifier) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val palette = commercePalette
     var asksToClose by rememberSaveable { mutableStateOf(false) }
     // On a phone held sideways the keyboard takes the room a pinned foot would leave: there it is the page's own end.
     val low = LocalConfiguration.current.screenHeightDp < LOW_SCREEN_DP
     val view = LocalView.current
-    LaunchedEffect(ui.refusals) { ui.problems.firstOrNull()?.let { view.announceForAccessibility(it.text) } }
-    LaunchedEffect(ui.done) { ui.done?.let { view.announceForAccessibility(it) } }
-    val leave = { if (ui.changed) asksToClose = true else viewModel.close() }
+    LaunchedEffect(page.refusals) { page.firstProblem?.let { view.announceForAccessibility(it) } }
+    LaunchedEffect(page.done) { page.done?.let { view.announceForAccessibility(it) } }
+    val leave = { if (page.changed) asksToClose = true else onClose() }
     val sheet =
         rememberWaitingSheet(
-            busy = ui.saving || ui.changed,
-            onHeld = { if (!ui.saving) asksToClose = true },
-            onDismiss = viewModel::close,
+            busy = page.saving || page.changed,
+            onHeld = { if (!page.saving) asksToClose = true },
+            onDismiss = onClose,
         )
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
@@ -114,34 +172,32 @@ internal fun DeliverySettingsSheet(
         sheetState = sheet.state,
         containerColor = palette.background,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(PAGE_HEIGHT).imePadding().testTag("deliverySettings")) {
-            Title(enabled = !ui.saving, onBack = leave)
+        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(PAGE_HEIGHT).imePadding().testTag(page.tag)) {
+            Title(page.title, page.tag, enabled = !page.saving, onBack = leave)
             Column(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .then(if (low || !ui.ready) Modifier.navigationBarsPadding() else Modifier)
+                        .then(if (low || !page.ready) Modifier.navigationBarsPadding() else Modifier)
                         .verticalScroll(rememberScrollState())
                         .padding(Spacing.s4),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s4),
             ) {
                 when {
-                    ui.ready -> {
-                        DeliverySettingsForm(ui, viewModel)
-                        DeliveryExampleCard(ui, viewModel)
-                        WhatCounts()
-                        if (low) Foot(ui, viewModel::save)
+                    page.ready -> {
+                        content()
+                        if (low) foot(Modifier)
                     }
-                    ui.failed != null -> Failed(ui.failed, viewModel::open)
+                    page.failed != null -> Failed(page.failed, page.tag, onRetry)
                     else ->
                         repeat(2) {
                             Shimmer(width = 328.dp, height = 300.dp, cornerRadius = Radii.xl, modifier = Modifier.fillMaxWidth())
                         }
                 }
             }
-            if (ui.ready && !low) {
+            if (page.ready && !low) {
                 HorizontalDivider(color = palette.border)
-                Foot(ui, viewModel::save, Modifier.background(palette.surface).navigationBarsPadding().padding(FOOT))
+                foot(Modifier.background(palette.surface).navigationBarsPadding().padding(FOOT))
             }
         }
     }
@@ -153,17 +209,18 @@ internal fun DeliverySettingsSheet(
             confirmButton = {
                 TextButton(onClick = {
                     asksToClose = false
-                    viewModel.close()
+                    onClose()
                 }) { Text("Discard", color = palette.down) }
             },
             dismissButton = { TextButton(onClick = { asksToClose = false }) { Text("Keep editing") } },
         )
     }
-    ui.bringing?.let { BroughtItemsSheet(it, viewModel) }
 }
 
 @Composable
 private fun Title(
+    title: String,
+    tag: String,
     enabled: Boolean,
     onBack: () -> Unit,
 ) {
@@ -175,11 +232,11 @@ private fun Title(
                     .size(48.dp)
                     .clickable(enabled = enabled, role = Role.Button, onClick = onBack)
                     .semantics { contentDescription = "Back" }
-                    .testTag("deliverySettings.back"),
+                    .testTag("$tag.back"),
             contentAlignment = Alignment.Center,
         ) { PantopusIconImage(PantopusIcon.ChevronLeft, contentDescription = null, size = 22.dp, tint = palette.text) }
         Text(
-            "Delivery",
+            title,
             color = palette.text,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -192,6 +249,7 @@ private fun Title(
 @Composable
 private fun Failed(
     words: String,
+    tag: String,
     onRetry: () -> Unit,
 ) {
     CommerceCard {
@@ -200,56 +258,94 @@ private fun Failed(
             title = "Try again",
             onClick = onRetry,
             style = CommerceButtonStyle.Outline,
-            modifier = Modifier.fillMaxWidth().testTag("deliverySettings.retry"),
+            modifier = Modifier.fillMaxWidth().testTag("$tag.retry"),
         )
     }
 }
 
-/** What it counts for, what became of the last Save, and Save. */
 @Composable
 private fun Foot(
     ui: DeliverySettingsUi,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    SettingFoot(
+        foot =
+            SettingFootUi(
+                tag = "deliverySettings",
+                problem = ui.barProblem,
+                note =
+                    when {
+                        !ui.canEdit -> ROLE_CAN_SEE
+                        ui.done != null -> ui.done
+                        // The seal counts at once, also for orders that haven't left.
+                        ui.knowsSeal -> "Except for the seal, changes count for new orders only."
+                        else -> NEW_ORDERS_ONLY
+                    },
+                isDone = ui.done != null,
+                canSave = ui.canEdit,
+                saving = ui.saving,
+            ),
+        onSave = onSave,
+        modifier = modifier,
+    )
+}
+
+internal const val ROLE_CAN_SEE = "Your role can see these. Ask the owner or an admin to change them."
+internal const val NEW_ORDERS_ONLY = "Changes count for new orders only."
+
+/** What stands under a settings page: [problem] over Save, and [note] on what it counts for or what became of the last Save. */
+internal data class SettingFootUi(
+    val tag: String,
+    val problem: String?,
+    val note: String,
+    val isDone: Boolean,
+    val canSave: Boolean,
+    val saving: Boolean,
+)
+
+@Composable
+internal fun SettingFoot(
+    foot: SettingFootUi,
+    onSave: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val palette = commercePalette
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        ui.barProblem?.let {
-            Text(it, color = palette.down, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.testTag("deliverySettings.problem"))
+        foot.problem?.let {
+            Text(it, color = palette.down, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.testTag("${foot.tag}.problem"))
         }
         Text(
-            when {
-                !ui.canEdit -> "Your role can see these. Ask the owner or an admin to change them."
-                ui.done != null -> ui.done
-                // The seal counts at once, also for orders that haven't left.
-                ui.knowsSeal -> "Except for the seal, changes count for new orders only."
-                else -> "Changes count for new orders only."
-            },
-            color = if (ui.done != null) palette.up else palette.textSecondary,
+            foot.note,
+            color = if (foot.isDone) palette.up else palette.textSecondary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
-            modifier = Modifier.testTag("deliverySettings.note"),
+            modifier = Modifier.testTag("${foot.tag}.note"),
         )
-        if (ui.canEdit) {
+        if (foot.canSave) {
             CommerceButton(
                 title = "Save",
                 onClick = onSave,
-                loading = ui.saving,
-                modifier = Modifier.fillMaxWidth().testTag("deliverySettings.save"),
+                loading = foot.saving,
+                modifier = Modifier.fillMaxWidth().testTag("${foot.tag}.save"),
             )
         }
     }
 }
 
+/** What counts toward free; [fees]: which of Pantopus's own amounts don't. */
 @Composable
-private fun WhatCounts() {
+internal fun WhatCounts(
+    tag: String,
+    fees: String,
+) {
     val palette = commercePalette
-    CommerceCard(modifier = Modifier.testTag("deliverySettings.counts")) {
+    CommerceCard(modifier = Modifier.testTag(tag)) {
         SettingTitle("What counts toward free")
         listOf(
             true to "Your items at the price people see, after your specials",
             false to "Coupons and rewards never take it away",
-            false to "Tax, tips and the delivery fee don’t count",
+            false to fees,
             false to "A gift card is a way to pay, so it changes nothing",
         ).forEach { (counts, words) ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {

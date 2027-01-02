@@ -346,8 +346,8 @@ private fun declineWords(
             "The customer's card hold is let go, and what their gift card paid goes back to it. They see the reason you pick."
         isNew && order.isPrepaid -> "The customer's card hold is let go and nothing is charged. They see the reason you pick."
         isNew -> "Nothing has been paid. The customer sees the reason you pick."
-        // One the shop brings: what was left out is back already, and whoever is on the way with it hears of it.
-        order.isPrepaid && order.delivery != null -> {
+        // One the shop brings or ships: what was left out is back already, and whoever is on the way with it hears of it.
+        order.isPrepaid && order.isSent -> {
             val rest = MoneyText.money(order.totalCents - (order.refundedCents ?: 0))
             val money = if ((order.refundedCents ?: 0) > 0) "the rest of their money back, $rest" else "all of their money back"
             "The customer gets $money. They see the reason you pick.${order.toldToBringItBack}"
@@ -433,13 +433,13 @@ private fun refundWords(order: BusinessOrderDto): String {
     }
 }
 
-/** All that is left of one still to be brought, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
+/** All that is left of one still to be brought or shipped, also typed as a part, ends it. What a gift card's part comes to only the server knows. */
 private fun endsDelivery(
     order: BusinessOrderDto,
     cents: Int?,
     left: Int,
 ): String? {
-    if (order.delivery == null || order.status in OrderStatus.CLOSED || cents == null) return null
+    if (!order.isSent || order.status in OrderStatus.CLOSED || cents == null) return null
     return when {
         cents == left -> "This cancels the order."
         order.giftCard != null -> "If nothing more can go back after this, it cancels the order."

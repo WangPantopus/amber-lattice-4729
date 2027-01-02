@@ -131,7 +131,7 @@ fun OrderTrackerScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             val order = ui.order
-            val isPickup = order != null && order.delivery == null
+            val isPickup = order != null && !order.isSent
             ContentDetailTopBar(title = if (isPickup) "Your pickup pass" else "Your order", onBack = onBack)
             val failed = ui.failed
             when {
@@ -157,6 +157,17 @@ fun OrderTrackerScreen(
                                         if (order.status == OrderStatus.COMPLETED) OrderReminderCard(reminder, onOpenOrder, onOpenTakenCare)
                                     },
                                     car = { OrderCarSide(order, ui, viewModel::draftHere, viewModel::sayHere) },
+                                    parcel = {
+                                        OrderShippingCard(
+                                            order = order,
+                                            arriving = ui.arriving,
+                                            onArrived = viewModel::arrived,
+                                            // "It didn't arrive" opens what "Something was wrong" opens.
+                                            onMissing =
+                                                order.help?.takeIf { it.isChoosing && it.reasons.isNotEmpty() }?.let { { help.open() } },
+                                            onCopied = { toast.success("Tracking number copied.") },
+                                        )
+                                    },
                                     place = { OrderDeliveryCard(order, goesTo, address, help::pickItems) },
                                 ),
                             actions =
@@ -226,7 +237,9 @@ private class OrderTrackerParts(
     val reminder: @Composable () -> Unit,
     /** An order that is brought out to the car. */
     val car: @Composable () -> Unit,
-    /** Where one goes that the shop brings. */
+    /** The carrier, the tracking number and whether it arrived, for one that is shipped. */
+    val parcel: @Composable () -> Unit,
+    /** Where one goes that the shop brings or ships. */
     val place: @Composable () -> Unit,
 )
 
@@ -249,16 +262,17 @@ private fun Tracker(
         Pass(order)
         Standing(order)
         // What they can do comes before where it goes, once something is wrong with it.
-        val wants = order.delivery?.line != null
+        parts.parcel()
+        val wants = order.sentLine != null
         if (!wants) parts.place()
         parts.car()
         PickupCode(order, renewingCode, actions.newCode)
         if (order.asksHow) PickedUp(order, actions)
         order.business?.let { business ->
             // At the car all there is to know stands above.
-            if (order.isOpen && order.carSide == null && order.delivery == null) PickupNote(business)
+            if (order.isOpen && order.carSide == null && !order.isSent) PickupNote(business)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                if (order.isOpen && business.routable && order.delivery == null) {
+                if (order.isOpen && business.routable && !order.isSent) {
                     CommerceButton(
                         title = "Directions",
                         icon = PantopusIcon.Navigation,
@@ -423,6 +437,7 @@ private fun Pass(order: BuyerOrderDto) {
                 when {
                     order.carSide != null -> "They bring it to your car"
                     order.delivery != null -> "Delivery"
+                    order.shipping != null -> "Shipping"
                     toShow -> "Show at the counter"
                     else -> "Pickup order"
                 },
@@ -439,7 +454,7 @@ private fun Pass(order: BuyerOrderDto) {
             )
             Text(order.businessName, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             order.scheduledPickupText?.takeIf { order.delivery?.state != DeliveryState.BACK }?.let {
-                val word = if (order.delivery == null) "Pickup" else "Planned for"
+                val word = if (order.isSent) "Planned for" else "Pickup"
                 Text("$word $it", color = palette.text, fontSize = 14.sp, modifier = Modifier.testTag("orderTracker.pickupTime"))
                 // Somebody away from the store's own clock is told whose time that is.
                 storeClockNote(order.pickupTimezone)?.let { note ->
@@ -566,7 +581,7 @@ private val BuyerOrderDto.arrivedWords: String
     get() =
         when {
             isUnconfirmed -> ""
-            delivery == null -> "Picked up! "
+            !isSent -> "Picked up! "
             else -> "$statusLine! "
         }
 
