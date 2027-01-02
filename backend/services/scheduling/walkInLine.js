@@ -26,6 +26,7 @@ const DAY_STARTS_AT = 4; // o'clock
 const MAX_WAITING = 100;
 const NAME = 'Walk-in';
 const KEPT_MS = 0; // after the end of the line's day
+const LATE_MS = 24 * 60 * MIN_MS; // names still here after this: a daily run was missed
 
 const walkInLineOn = (env = process.env) => String(env.WALK_IN_LINE || '').trim() === '1';
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
@@ -275,26 +276,30 @@ async function setLine(businessId, { locationId, open, waitMin }) {
 
 /**
  * Deletes the rows of every line whose day is over, on the place's clock (desired_to), with the names in them: whether the
- * line is switched on or not. Runs daily in sweepOverdueInvoices, at 17:05 UTC, a batch at a time. Never throws.
+ * line is switched on or not. Runs daily in sweepOverdueInvoices, at 17:05 UTC, a batch at a time, and says how many a missed run had left. Never throws.
  */
 async function forgetNames({ now = Date.now(), batch = 200, batches = 50 } = {}) {
   const before = new Date(now - KEPT_MS).toISOString();
   const old = (query) => query.not('line_at', 'is', null).lt('desired_to', before);
+  const lateBefore = now - KEPT_MS - LATE_MS;
   let gone = 0;
+  let late = 0;
   try {
     for (let i = 0; i < batches; i += 1) {
       const { data, error } = await old(supabaseAdmin.from('SchedulingWaitlist').select('id')).order('desired_to').limit(batch);
       if (error) throw error;
       if (!data.length) break;
-      const done = await old(supabaseAdmin.from('SchedulingWaitlist').delete().in('id', data.map((row) => row.id))).select('id');
+      const done = await old(supabaseAdmin.from('SchedulingWaitlist').delete().in('id', data.map((row) => row.id))).select('id, desired_to');
       if (done.error) throw done.error;
       gone += done.data.length;
+      late += done.data.filter((row) => Date.parse(row.desired_to) < lateBefore).length;
       if (data.length < batch) break;
     }
     if (gone) logger.info('[walkInLine] old rows deleted', { count: gone });
   } catch {
     logger.error('[walkInLine] old rows not deleted', { deletedBefore: gone });
   }
+  if (late) logger.warn('[walkInLine] names stayed more than a day too long: a daily run was missed', { count: late });
   return gone;
 }
 
