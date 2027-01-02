@@ -134,7 +134,12 @@ async function shareOfHome(day, b, paid) {
  * Whether nothing of a home's payments comes to its crew: a bank gave it back in a dispute that is lost as it stands now, and nothing had been paid out. Read each time and never kept, because a bank can
  * still turn it round. A payment that Pantopus closes as not to be collected belongs here too, once there is such a thing. Never by a clock or by how often a card was asked.
  */
-const notComing = (paid) => paid.some((p) => p.dispute_status === 'lost') && paid.every((p) => p.payment_status !== 'transferred' && !p.transfer_completed_at && !p.stripe_transfer_id && keptOf(p).net <= 0);
+const notComing = (paid) => paid.some((p) => p.dispute_status === 'lost') && paid.every((p) => {
+  if (p.payment_status === 'transferred' || p.transfer_completed_at || p.stripe_transfer_id) return false;
+  const { net } = keptOf(p);
+  // A share that nobody can name yet is not nothing.
+  return net !== null && net <= 0;
+});
 /** The same for every home of these that has a price, by booking id, with what it was read from. */
 async function sharesOf(day, rows) {
   const payments = await paymentsOf(rows);
