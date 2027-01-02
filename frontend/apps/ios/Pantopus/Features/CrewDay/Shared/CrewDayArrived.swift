@@ -179,7 +179,7 @@ struct CrewDayPress {
     let said: String
     var at = Date()
     /// What the page said of each home that waited then.
-    var waiting: [String: CrewDayStateDTO] = [:]
+    var waiting: [String: CrewDayHomeDTO.State] = [:]
 
     /// After a while without an answer the same words, or minutes, are meant anew. The homes' times stand on the page by then.
     func isOver(_ key: String) -> Bool {
@@ -193,7 +193,7 @@ struct CrewDayPress {
         return waiting.contains { now[$0.key] != nil } && waiting.allSatisfy { now[$0.key] != $0.value }
     }
 
-    static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayStateDTO] {
+    static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayHomeDTO.State] {
         let stops = day?.routes.first { $0.date == date }?.stops ?? []
         let open = stops.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
         return open.reduce(into: [:]) { $0[$1.id] = $1.state }
