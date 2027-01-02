@@ -12,7 +12,6 @@ import app.pantopus.android.ui.screens.contentdetail.ContentDetailModule
 import app.pantopus.android.ui.screens.contentdetail.TaskFacts
 import app.pantopus.android.ui.screens.deals.DealGroup
 import app.pantopus.android.ui.screens.deals.DealLabel
-import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealRow
 import app.pantopus.android.ui.screens.deals.DealRowsCard
 import java.util.Locale
@@ -22,29 +21,30 @@ import java.util.Locale
  * Both people read it before anybody says yes. The website and the iPhone say the same.
  */
 
-internal const val GOES_ALONG = "This list goes along as it was last time."
 private const val GOOD_TO_KNOW = "Good to know"
 private const val CENTS = 100
 private const val HIGHEST = 1_000_000_000.0
 private val THOUSANDS = Regex(",(?=[0-9]{3}([^0-9]|$))")
 private val PLAIN_SUM = Regex("[0-9]+(\\.[0-9]+)?")
 
-/** [note]: under the list. */
+/** The finished task's own list, and [below] it. Nothing where there is none. */
 @Composable
-internal fun VisitWork(
+internal fun VisitItems(
     items: List<GigItemDto>?,
-    answers: List<GigAnswerDto>?,
-    note: String? = null,
+    below: @Composable () -> Unit = {},
 ) {
     val lines = items.orEmpty().mapNotNull(::visitItemLine)
-    if (lines.isNotEmpty()) {
-        DealGroup {
-            DealLabel("Items")
-            DealRowsCard(rows = lines.map { line -> { DealRow(line, "", Modifier.testTag("visit.item")) } })
-            note?.let { DealNote(it, Modifier.testTag("visit.items.note")) }
-        }
+    if (lines.isEmpty()) return
+    DealGroup {
+        DealLabel("Items")
+        DealRowsCard(rows = lines.map { line -> { DealRow(line, "", Modifier.testTag("visit.item")) } })
+        below()
     }
-    // As on the task's own page. The list stands above already, and what the picked helper alone may read has no place here.
+}
+
+/** As on the task's own page. The list stands above it already, and what the picked helper alone may read has no place here. */
+@Composable
+internal fun VisitAnswers(answers: List<GigAnswerDto>?) {
     val facts =
         answers.orEmpty()
             .filter { it.key != "items" && !it.helperOnly }

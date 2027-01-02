@@ -43,6 +43,8 @@ data class VisitEarlierTaskDto(
 data class VisitIncludedDto(
     val key: String,
     val label: String,
+    /** `helper` or `poster`, for what the job includes. */
+    val by: String? = null,
 )
 
 /** What a price comes to, as the server worked it out: nobody else does. In dollars. */

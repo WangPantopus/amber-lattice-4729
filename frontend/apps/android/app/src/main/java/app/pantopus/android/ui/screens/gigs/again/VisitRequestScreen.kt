@@ -132,7 +132,7 @@ private fun Visit(
     request.other?.let { VisitPersonRow(it, request.source?.let(VisitWords::earlier)) }
     DealHeading(request.title)
     request.description?.takeIf { it.isNotBlank() }?.let { DealNote(it) }
-    if (request.showsWork) VisitWork(request.items, request.answers)
+    if (request.showsWork) VisitItems(request.items)
     // The server's own words, and they end once it is held.
     if (request.state == "booked") {
         request.notHeld?.line?.let { DealCard(it, null, Modifier.testTag("visitRequest.notHeld"), tone = DealTone.Info) }
@@ -152,6 +152,7 @@ private fun Visit(
         DealCard(it, null, Modifier.testTag("visitRequest.yourTime"), tone = tone)
     }
     VisitIncludes(request.includes.orEmpty())
+    if (request.showsWork) VisitAnswers(request.answers)
 }
 
 /** Words of the two, and what follows. */
@@ -212,8 +213,16 @@ private fun Next(
         "You review a new public task first",
         Modifier.testTag("visitRequest.post"),
         onClick = {
-            val start = PublicTaskStart.ahead(request.asked.start)
-            ways.onPost(PublicTaskStart(request.title, request.description, request.category, request.asked.minutes, start))
+            ways.onPost(
+                PublicTaskStart(
+                    request.title,
+                    request.description,
+                    request.category,
+                    request.includes,
+                    request.asked.minutes,
+                    PublicTaskStart.ahead(request.asked.start),
+                ),
+            )
         },
     )
     DealCard("Leave it for now", "Nothing is charged", Modifier.testTag("visitRequest.leave"), onClick = ways.onBack)
