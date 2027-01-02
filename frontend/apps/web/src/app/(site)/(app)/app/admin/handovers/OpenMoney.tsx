@@ -81,7 +81,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm text-app-text sm:grid-cols-2">
         {row.sold ? <div><dt className="inline text-app-text-secondary">For: </dt><dd className="inline">{row.gig_id ? <Link href={`/app/gigs/${encodeURIComponent(row.gig_id)}`} className={LINK}>{row.sold}</Link> : row.sold}</dd></div> : null}
         {row.payer ? <div><dt className="inline text-app-text-secondary">Paid by: </dt><dd className="inline break-words">{row.payer}</dd></div> : null}
-        {row.payee ? <div><dt className="inline text-app-text-secondary">{row.kind === 'withdrawal_unknown' ? 'Whose wallet: ' : 'Goes to: '}</dt><dd className="inline break-words">{row.payee}</dd></div> : null}
+        {row.payee ? <div><dt className="inline text-app-text-secondary">{['withdrawal_unknown', 'account_gone'].includes(row.kind) ? 'Whose wallet: ' : 'Goes to: '}</dt><dd className="inline break-words">{row.payee}</dd></div> : null}
         {open ? <div><dt className="inline text-app-text-secondary">Who has it: </dt><dd className="inline font-semibold" data-testid="admin-money-owner">{row.owner ? (row.owner.you ? 'You' : row.owner.name) : 'Nobody yet'}</dd></div> : null}
       </dl>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-app-text" aria-live="polite">
