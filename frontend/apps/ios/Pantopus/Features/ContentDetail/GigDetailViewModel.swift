@@ -1264,7 +1264,7 @@ public final class GigDetailViewModel {
 
     /// "Replace worker" overflow gate for the current viewer.
     public var canReplaceWorker: Bool {
-        guard let gig = rawGig else { return false }
+        guard let gig = rawGig, gig.words?.privateVisit != true else { return false }
         return Self.ownerCanReplaceWorker(gig: gig, currentUserId: currentUserId)
     }
 

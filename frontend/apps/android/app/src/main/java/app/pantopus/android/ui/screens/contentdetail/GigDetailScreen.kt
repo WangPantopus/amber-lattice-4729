@@ -197,6 +197,7 @@ fun GigDetailScreen(
         viewModel.taskStop,
         onReschedule = if (viewModel.canSuggestNewTime()) ({ showRescheduleSheet = true }) else null,
         priceStyle = viewModel.gigSnapshot()?.priceStyle,
+        privateVisit = viewModel.gigSnapshot()?.privateVisit == true,
     )
 
     androidx.lifecycle.compose.LifecycleResumeEffect(viewModel) {
