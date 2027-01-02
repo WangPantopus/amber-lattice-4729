@@ -1,0 +1,8 @@
+[
+{"home": "farmhouse", "sky": "sunset", "far": "field", "name": "Brick farmhouse, Ohio", "photo": "https://commons.wikimedia.org/wiki/File:Umsted_House_%E2%80%94_Seneca_County,_Ohio.jpg", "by": "Christopher L. Riley", "license": "CC BY-SA 4.0"},
+{"home": "rowhouse", "sky": "drizzle", "far": "city", "name": "Rowhouse, Baltimore", "photo": "https://commons.wikimedia.org/wiki/File:Rowhouses,_Harlem_Avenue,_Baltimore,_MD_(40351208591).jpg", "by": "Baltimore Heritage from Baltimore, MD, USA", "license": "CC0"},
+{"home": "office", "sky": "overcast", "far": "city", "name": "Office building, Ohio", "photo": "https://commons.wikimedia.org/wiki/File:Ohio_Moline_Plow_Company_Building_from_southeast.jpg", "by": "Nyttend", "license": "Public domain"},
+{"home": "apartment", "sky": "windy", "far": "", "name": "Apartment building, Maryland", "photo": "https://commons.wikimedia.org/wiki/File:Spring_Garden_Apartments_-_Silver_Spring,_Maryland.jpg", "by": "Farragutful", "license": "CC BY-SA 4.0"},
+{"home": "trailer", "sky": "clear-night", "far": "palms", "name": "Mobile home, California", "photo": "https://commons.wikimedia.org/wiki/File:Mobile_home_park,_Orange_County.jpg", "by": "Downtowngal", "license": "CC BY-SA 3.0"},
+{"home": "ranch", "sky": "sun-after-rain", "far": "", "name": "Ranch house, North Carolina", "photo": "https://commons.wikimedia.org/wiki/File:Ranch_House_in_Oak_Forest_Asheville_15.jpg", "by": "Stilfehler", "license": "CC BY-SA 4.0"}
+]
