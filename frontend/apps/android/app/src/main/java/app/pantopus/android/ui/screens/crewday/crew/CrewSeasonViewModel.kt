@@ -16,6 +16,7 @@ import app.pantopus.android.data.api.models.crewday.CrewSeasonLineDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementDto
 import app.pantopus.android.data.api.models.crewday.CrewSeasonTargetDto
+import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.crewday.CrewDayCrewRepository
@@ -215,7 +216,7 @@ internal class CrewSeasonViewModel
             ask {
                 if (page.loaded?.hasMonth(id) != true) return@ask
                 statement = null
-                val month = value(repository.seasonStatement(business, id)) ?: return@ask
+                val month = part(repository.seasonStatement(business, id)) ?: return@ask
                 if (month.id == id) statement = month else problem = "The statement changed. Open the month again."
             }
 
@@ -224,7 +225,7 @@ internal class CrewSeasonViewModel
             save: suspend (String) -> Unit,
         ) = ask {
             if (showing(month)) {
-                value(repository.seasonCsv(business, month.id))?.let { if (showing(month)) save(it) }
+                part(repository.seasonCsv(business, month.id))?.let { if (showing(month)) save(it) }
             }
         }
 
@@ -269,7 +270,7 @@ internal class CrewSeasonViewModel
                             requireNotNull(choice.pause),
                         )
                     }
-                val updated = value(answer)
+                val updated = part(answer)
                 if (updated != null) {
                     page = CrewDayUiState.Loaded(updated)
                 } else if (present && page.loaded != null) {
@@ -297,6 +298,18 @@ internal class CrewSeasonViewModel
                         null
                     }
                 }
+            }
+
+            /** One month or day that isn't there says nothing about the page: that is read anew, and its own answer decides. */
+            suspend fun <T> part(answer: NetworkResult<T>): T? {
+                val error = (answer as? NetworkResult.Failure)?.error
+                if (error?.code != NetworkError.NotFound.code) return value(answer)
+                if (!present) return null
+                statement = null
+                review = null
+                problem = error?.crewDayMessage
+                load()
+                return null
             }
 
             suspend fun load(dayId: String? = null): CrewSeasonPlanDto? {
