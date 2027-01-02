@@ -204,6 +204,8 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
 async function closeWithoutShare(paymentId) {
   const { data, error } = await supabaseAdmin.rpc('business_payment_close_without_share', { p_payment_id: paymentId });
   if (error) throw new Error('An order without a share could not be ended');
+  // A share is the usual answer, and no news.
+  if (data?.error && data.error !== 'HAS_A_SHARE') logger.warn('processPendingTransfers: an order without a share is not ended', { paymentId, reason: data.error });
   return data?.changed === true;
 }
 
