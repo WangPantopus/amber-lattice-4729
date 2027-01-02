@@ -1145,6 +1145,24 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     desired_to: to || null,
   };
   res.set('Cache-Control', 'private, no-store');
+  // Somebody who already has every booking this service allows them would wait for nothing: no opening can be booked. Said
+  // only to the account itself; for an email alone it would tell a stranger about somebody's booking. A request that was
+  // saved before gets its receipt below.
+  if (inviteeUserId) {
+    const { data: saved, error: savedError } = id
+      ? await supabaseAdmin.from('SchedulingWaitlist').select('id').eq('id', id).maybeSingle() : { data: null };
+    if (savedError) throw savedError;
+    try {
+      if (!saved) await bookingService.assertWaitlistInvitee(eventType, { user_id: inviteeUserId, email });
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      const full = err.code === 'PER_BOOKER_CAP_REACHED';
+      return res.status(full ? 422 : err.statusCode).json({
+        error: err.code,
+        message: full ? 'You already have as many bookings as this service allows at a time. See them in My bookings.' : err.message,
+      });
+    }
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
     .insert(id ? { ...entry, id } : entry).select('id, status').single();
   if (!error) return res.status(201).json({ waitlist: data });

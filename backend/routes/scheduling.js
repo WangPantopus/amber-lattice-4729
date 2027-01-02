@@ -1015,17 +1015,24 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   if (!booking.event_type_id) return res.json({ slots: [] }); // resource bookings have no event-type grid
   const et = await bookingService.getEventTypeById(booking.event_type_id);
   if (!et) return res.json({ slots: [] });
+  const eventType = bookingService.eventTypeFor(booking, et);
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: bookingService.eventTypeFor(booking, et),
+    eventType,
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  // No time at all, on any day, until hours are set: said as what is missing, where "try a later month" never helps.
+  const missing = !slots.length && booking.owner_type === 'business'
+    ? await availabilityService.missingHours(booking.owner_id, eventType, booking.host_user_id) : null;
+  res.json({
+    slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })),
+    ...(missing ? { hours_missing: missing } : {}),
+  });
 }));
 
 const manualBookingSchema = Joi.object({
