@@ -62,6 +62,8 @@ data class BusinessHomeRoutes(
     val onOpenOrder: (orderId: String?) -> Unit = {},
     /** Tables asked for: the one there is, or the list. */
     val onOpenTables: (requestId: String?) -> Unit = {},
+    /** Ask Pantopus about this business; null while the server can't keep that apart. */
+    val onAsk: (() -> Unit)? = null,
 )
 
 /** The sheet a Home button opened. */
@@ -136,6 +138,7 @@ fun BusinessHome(
             BusinessHomeTop(
                 waiting = waitingLines(current, newOrders, waiting, routes),
                 quick = quickActions(current, routes, openSheet),
+                onAsk = routes.onAsk,
             )
         },
     ) {
