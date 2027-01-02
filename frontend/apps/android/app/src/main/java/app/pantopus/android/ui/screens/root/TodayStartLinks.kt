@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** Whether the person has a home to search from: "Buy something" and "Find work" start there. */
+/** Whether the person has a home to search from: Pantopus's own searches start there. */
 @HiltViewModel
 class TodayStartsViewModel
     @Inject
@@ -35,15 +35,18 @@ class TodayStartsViewModel
         /** Null until their homes are read. */
         val hasHome: StateFlow<Boolean?> = _hasHome.asStateFlow()
 
-        /** The screens' shared copy. A read that failed doesn't take the links away: their pages say what is missing. */
+        /** The screens' shared copy. */
         fun read() {
-            viewModelScope.launch { _hasHome.value = homes.myHomesStored().data?.hasOne() ?: _hasHome.value ?: true }
+            viewModelScope.launch { _hasHome.value = homes.myHomesStored().data?.hasOne() ?: _hasHome.value }
         }
 
         private fun MyHomesResponse.hasOne(): Boolean = homes.any { it.hasValidListContext }
     }
 
-/** Today's four links: Buy with Pantopus, a new listing, posting a task and Find work with Pantopus, each while it is on. */
+/**
+ * Today's four links, for everybody while the Marketplace and Tasks are on: Buy with Pantopus, a new listing, posting a task
+ * and Find work with Pantopus. Who can't start one of the two searches yet comes to the Marketplace and the list of tasks.
+ */
 @Composable
 internal fun TodayStartLinks(
     nav: NavHostController,
@@ -54,16 +57,23 @@ internal fun TodayStartLinks(
         viewModel.read()
         onStopOrDispose { }
     }
+    // Homes that couldn't be read don't stand in the way: the search's page says what is missing.
     val buy = rememberFindItemOpener(nav)?.takeIf { hasHome != false }
     val work = rememberFindWorkOpener(nav)?.takeIf { hasHome != false }
-    val waiting = hasHome == null
     TodayStarts(
-        listOfNotNull(
-            buy?.let { open -> TodayStart("buy", PantopusIcon.ShoppingBag, "Buy something", waiting) { open("", null) } },
-            TodayStart("sell", PantopusIcon.Tag, "Sell something") { nav.openOnce(composeListingRoute()) }
-                .takeIf { LaunchFeatures.marketplace },
-            TodayStart("help", PantopusIcon.Hand, "Find help") { nav.openOnce(postTaskRoute()) }.takeIf { LaunchFeatures.openGigs },
-            work?.let { open -> TodayStart("work", PantopusIcon.Briefcase, "Find work", waiting, open) },
-        ),
+        buildList {
+            if (LaunchFeatures.marketplace) {
+                add(
+                    TodayStart("buy", PantopusIcon.ShoppingBag, "Buy something") {
+                        buy?.invoke("", null) ?: nav.openOnce(marketplaceRoute())
+                    },
+                )
+                add(TodayStart("sell", PantopusIcon.Tag, "Sell something") { nav.openOnce(composeListingRoute()) })
+            }
+            if (LaunchFeatures.openGigs) {
+                add(TodayStart("help", PantopusIcon.Hand, "Find help") { nav.openOnce(postTaskRoute()) })
+                add(TodayStart("work", PantopusIcon.Briefcase, "Find work") { work?.invoke() ?: nav.openOnce(tasksRoute()) })
+            }
+        },
     )
 }
