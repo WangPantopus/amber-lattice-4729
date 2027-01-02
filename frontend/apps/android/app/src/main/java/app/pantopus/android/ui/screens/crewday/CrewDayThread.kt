@@ -2,15 +2,20 @@
 
 package app.pantopus.android.ui.screens.crewday
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,11 +23,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -190,6 +200,7 @@ private fun Bubble(
 
 private val BUBBLE = 440.dp
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(
     other: String,
@@ -203,11 +214,23 @@ private fun Composer(
         if (writing.sent > seen) typed = ""
         seen = writing.sent
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+    // "Send" stays in sight over the keyboard, also when the words take another line.
+    val send = remember { BringIntoViewRequester() }
+    var typing by remember { mutableStateOf(false) }
+    var tall by remember { mutableIntStateOf(0) }
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(typing, keyboard, tall) {
+        if (!typing || keyboard == 0) return@LaunchedEffect
+        // The page takes its new size first.
+        withFrameNanos { }
+        send.bringIntoView()
+    }
+    Column(modifier = Modifier.onSizeChanged { tall = it.height }, verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
         CrewDayField(
             label = "Message $other",
             value = typed,
             onValue = { typed = it },
+            modifier = Modifier.onFocusChanged { typing = it.hasFocus },
             hint = "Private. Only an approved quote can change the price.",
             lines = 2,
             max = 1000,
@@ -221,7 +244,7 @@ private fun Composer(
             style = CrewDayButtonStyle.Secondary,
             busy = writing.sending,
             enabled = typed.isNotBlank(),
-            modifier = Modifier.keepsKeyboard().testTag("crewDay.thread.send"),
+            modifier = Modifier.bringIntoViewRequester(send).keepsKeyboard().testTag("crewDay.thread.send"),
         )
     }
 }

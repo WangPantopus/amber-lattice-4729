@@ -7,13 +7,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -46,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.crewday.CrewDayPaidRoutesDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStepDto
 import app.pantopus.android.data.api.models.crewday.CrewDayWhoSeesDto
+import app.pantopus.android.ui.components.KeyboardResizeEffect
 import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -59,7 +64,12 @@ import app.pantopus.android.ui.theme.Spacing
 private const val STACK_TEXT = 1.3f
 private val BAR_WIDTH = 640.dp
 
-/** The one step a page is about, kept at its foot over whatever scrolls: at 48 dp or taller, above the keyboard. */
+/**
+ * The one step a page is about, kept at its foot over whatever scrolls, at 48 dp or taller. It can pay, and a tap outside a
+ * text box counts at once: so it isn't there while somebody types, and comes back only once the keyboard is all gone. Until
+ * then only the keyboard's own room stays here.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrewDayBottomBar(
     modifier: Modifier = Modifier,
@@ -69,6 +79,9 @@ fun CrewDayBottomBar(
     val density = LocalDensity.current
     val window = LocalView.current.rootView
     var below by remember { mutableStateOf(0.dp) }
+    // The target is there from the first moment the keyboard comes, and the rest until it has left.
+    val typing = WindowInsets.ime.getBottom(density) > 0 || WindowInsets.imeAnimationTarget.getBottom(density) > 0
+    KeyboardResizeEffect()
     Column(
         modifier =
             modifier
@@ -81,6 +94,7 @@ fun CrewDayBottomBar(
                 .imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (typing) return@Column
         HorizontalDivider(color = PantopusColors.appBorder)
         Column(
             modifier = Modifier.widthIn(max = BAR_WIDTH).fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s3),
