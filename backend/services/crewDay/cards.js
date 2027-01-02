@@ -24,14 +24,18 @@ async function customerOf(booking) {
 
 /** POST /bookings/:id/card-setup: what the card form opens with. */
 async function setup(booking) {
-  return setupFor(await customerOf(booking), { crew_day_booking_id: booking.id });
+  const about = { crew_day_booking_id: booking.id };
+  return paysAsGuest(booking) ? setupFor({ customer: await customerOf(booking) }, about) : openFor(booking.household_user_id, about);
 }
 /** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
-async function setupFor(customer, about) {
+async function setupFor({ customer, userId }, about) {
   let intent;
+  const open = (id) => {
+    customer = id;
+    return stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'], metadata: { type: 'crew_day_card', ...about } });
+  };
   try {
-    intent = await stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'],
-      metadata: { type: 'crew_day_card', ...about } });
+    intent = userId ? await stripeService().withCustomer(userId, open) : await open(customer);
   } catch (err) {
     require('../../utils/logger').error('crewDay.card_setup_failed', { ...about, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
@@ -107,7 +111,7 @@ async function chosenFor(userId, about, body = {}) {
   return { payment_method_id: saved.stripe_payment_method_id, card_customer_id: null, card_brand: saved.card_brand || 'card', card_last4: saved.card_last4 || null };
 }
 /** The form for it. */
-const openFor = async (userId, about) => setupFor(await stripeService().getOrCreateCustomer(userId), about);
+const openFor = (userId, about) => setupFor({ userId }, about);
 /**
  * What a paid visit was charged and to which card, the visit's own payment first: [{ card, label, what, cents }], joined where it was the very same card. Extra work is paid by itself, and after a
  * charge that was refused another card may have paid either: only the payment itself knows its card. `label` is null where that isn't on record; nobody guesses one.
@@ -240,11 +244,16 @@ function payText(day, booking) {
  */
 async function check(booking, card) {
   let intent;
+  let customer;
   try {
-    intent = await stripe().setupIntents.create({ customer: await customerOf(booking), payment_method: card.payment_method_id, payment_method_types: ['card'], usage: 'off_session', confirm: true,
+    customer = await customerOf(booking);
+    intent = await stripe().setupIntents.create({ customer, payment_method: card.payment_method_id, payment_method_types: ['card'], usage: 'off_session', confirm: true,
       metadata: { type: 'crew_day_card_check', crew_day_booking_id: booking.id } });
   } catch (err) {
-    if (err.type === 'StripeCardError' && err.code !== 'authentication_required') throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
+    // Or the card went with a customer that Stripe has deleted.
+    const gone = customer && err.type === 'StripeInvalidRequestError'
+      && (err.param === 'payment_method' || await stripeService().replaceGoneCustomer(customer, paysAsGuest(booking) ? null : booking.household_user_id));
+    if (gone || (err.type === 'StripeCardError' && err.code !== 'authentication_required')) throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
     if (err.code !== 'authentication_required') {
       require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });
       throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your card just now, so nothing changed. Please try again.');
