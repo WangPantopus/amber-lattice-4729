@@ -11,7 +11,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { PAYMENT_STATES, transitionPaymentStatus, matchPaymentSnapshot } = require('./paymentStateMachine');
 const { createNotification } = require('../services/notificationService');
-const { conflict, providerId, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent } = require('./gigPaymentProof');
+const { NEVER_PAID, conflict, providerId, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent } = require('./gigPaymentProof');
 const { readGigAuthorizationDeadline, requireLiveAuthorization } = require('./gigAuthorizationDeadline');
 const { expectedTipLiveMode, readTipProof, verifyTipCustomer, originalTipRequest, projectTipOriginal,
   tipProviderParams, discoverOriginalTip } = require('./gigTipProof');
@@ -2013,6 +2013,8 @@ class StripeService {
    *   bookingId: string, paymentIntentId: string, payerId: string, redemptionId: string, reservedUntil: string
    * }, expectedRefusedBooking?: { bookingId: string, paymentIntentId: string, attempt: string, refused: string } }} [options]
    * An unpaid booking always requires provider confirmation, even after a local cancellation.
+   * `neverPaid: true`: only a checkout that its payer left (gigPaymentAcceptance.endLeft). Once Stripe says that it was paid, or is being, it is refused.
+   * `newAnswer: true`: a clock asks, again and again. Without it Stripe answers a refusal with the same refusal for a day.
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
@@ -2062,6 +2064,7 @@ class StripeService {
         let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
         assertIntentBinding(payment, intent);
         if (unpaidOnly) checkIntent(payment, intent);
+        if (options.neverPaid && !NEVER_PAID.has(intent.status)) throw conflict('This payment was made meanwhile');
         if (unpaidOnly && intent.status !== 'canceled') {
           // The lookup can outlive a booking confirmation or replacement card.
           const { data: current, error } = await matchPaymentSnapshot(supabaseAdmin.from('Payment').select('*'), payment).maybeSingle();
@@ -2078,7 +2081,7 @@ class StripeService {
         }
         if (intent.status !== 'canceled') {
           try {
-            intent = await stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` });
+            intent = await stripe.paymentIntents.cancel(intent.id, {}, ...(options.newAnswer ? [] : [{ idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` }]));
           } catch (error) {
             intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
             if (intent.status !== 'canceled') throw error;

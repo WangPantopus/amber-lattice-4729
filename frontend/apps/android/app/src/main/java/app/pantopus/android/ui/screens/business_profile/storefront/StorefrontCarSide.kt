@@ -78,7 +78,7 @@ internal val StorefrontCheckoutUi.payAtPickupWhen: String get() = if (goesToCar)
 internal val StorefrontCheckoutUi.fulfillmentMode: String
     get() =
         when {
-            delivery.isOn -> BY_DELIVERY
+            delivery.how != null -> delivery.how
             goesToCar -> "curbside"
             else -> BY_PICKUP
         }

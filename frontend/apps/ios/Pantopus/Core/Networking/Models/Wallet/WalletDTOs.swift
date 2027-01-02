@@ -36,6 +36,9 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
         /// Still owed for a payment refunded or disputed after it reached the
         /// wallet; the next earnings pay it, and withdrawals wait until then.
         public var owedCents: Int?
+        /// Mail rewards that stay in the wallet until there is a tax ID on the
+        /// payout account. Not in `balance`; everything else can be withdrawn.
+        public var waitingForTaxIdCents: Int?
 
         private enum CodingKeys: String, CodingKey {
             case id
@@ -45,6 +48,7 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
             case lifetimeWithdrawals = "lifetime_withdrawals"
             case lifetimeReceived = "lifetime_received"
             case owedCents = "owed_cents"
+            case waitingForTaxIdCents = "waiting_for_tax_id_cents"
         }
     }
 }

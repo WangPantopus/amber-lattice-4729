@@ -126,7 +126,7 @@ private fun Items(
 ) {
     order.items.orEmpty().forEach { item ->
         val id = item.id ?: return@forEach
-        val brought = order.delivery?.left(item) ?: item.quantity
+        val brought = order.left(item)
         if (brought == 0) return@forEach
         OrderCountRow(
             item = item,

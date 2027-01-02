@@ -55,6 +55,14 @@ function ScopedPaymentSection({ gigId, isOwner, isWorker, paymentStatusFromGig, 
   const toHold = Boolean(gigPayment?.hold_again) || (gigStatus === 'assigned'
     && ['authorization_failed', 'authorize_pending', 'ready_to_authorize'].includes(gigPayment?.payment_status ?? ''));
   const returned = Boolean(gigPayment?.refund_note);
+  // A Need now task's money that isn't held: the words change at that minute, and again once the task has been called off.
+  const ends = gigPayment?.hold_ends_at;
+  useEffect(() => {
+    if (!ends) return undefined;
+    const left = Date.parse(ends) - Date.now();
+    const timer = setTimeout(() => { setRefresh((value) => value + 1); if (left <= 0) onChanged?.(); }, left > 0 ? left + 1000 : 65_000);
+    return () => clearTimeout(timer);
+  }, [ends, gigPayment, onChanged]);
   useEffect(() => { onRefundReturned?.(returned); }, [returned, onRefundReturned]);
 
   return (
