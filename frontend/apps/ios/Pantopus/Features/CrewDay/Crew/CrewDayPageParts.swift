@@ -355,6 +355,8 @@ struct CrewDayMoneyCard: View {
             if let working = money.working, working.all {
                 CrewDayWords(text: working.text)
                 if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
+                // What came in from the other homes is known all the same.
+                if !real.isEmpty { CrewDayRows(rows: real) }
             } else {
                 sums
             }
@@ -387,11 +389,14 @@ struct CrewDayMoneyCard: View {
         // Each rate in the server's words: who pays the card's fee goes with it.
         ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
         ForEach([money.moved?.text, money.working?.text].compactMap { $0 }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
-        Divider().overlay(Theme.Color.appBorder)
-        if real.isEmpty {
-            CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
-        } else {
-            CrewDayRows(rows: real)
+        // Money that is being worked out was paid: nothing says then that homes still have to.
+        if !real.isEmpty || money.working == nil {
+            Divider().overlay(Theme.Color.appBorder)
+            if real.isEmpty {
+                CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
+            } else {
+                CrewDayRows(rows: real)
+            }
         }
     }
 }
