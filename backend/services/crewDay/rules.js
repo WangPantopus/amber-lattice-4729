@@ -62,7 +62,7 @@ const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'o
 const ON_ROUTE = ['booked', 'on_the_way'];
 /** Its card was refused and isn't fixed yet: off the route until it is, and nobody counts on it. */
 const cardRefused = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'failed';
-/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. crew_day_confirm_early counts again when the crew confirms. It knows nothing of a change of cards and counts such a home, so it never finds fewer than this, and an app that sends no number can confirm with it. */
+/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. crew_day_confirm_early counts again when the crew confirms, and from 20261231130397 on in this very way: before it, a home that is changing its card still counted there. */
 const sure = (b) => COMMITTED.includes(b.status) && !notHeld(b);
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
