@@ -13,10 +13,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraBody
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraNoteBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
+import app.pantopus.android.data.api.models.crewday.CrewDayHomeProblemDto
 import app.pantopus.android.data.api.models.crewday.CrewDayPhotoOutDto
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayProblemDoneBody
-import app.pantopus.android.data.api.models.crewday.CrewDayProblemDto
 import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayStopReportBody
 import app.pantopus.android.data.api.net.NetworkError
@@ -590,16 +590,16 @@ class CrewDayHomeViewModel
     }
 
 /** Whether the case has this very answer and hadn't in [before]: an offer of its kind and sum with another id, or its words. */
-private fun CrewDayProblemDto.has(
+private fun CrewDayHomeProblemDto.has(
     sent: CrewDayProblemAnswerBody,
-    before: CrewDayProblemDto?,
+    before: CrewDayHomeProblemDto?,
 ): Boolean {
     if (sent.kind == "explain") return timesSaid(sent.note) > (before?.timesSaid(sent.note) ?: 0)
     val now = offer ?: return false
     return now.id != before?.offer?.id && now.kind == sent.kind && (sent.totalCents == null || now.totalCents == sent.totalCents)
 }
 
-private fun CrewDayProblemDto.timesSaid(note: String): Int = history.count { it.who == "you" && it.text.trim() == note.trim() }
+private fun CrewDayHomeProblemDto.timesSaid(note: String): Int = history.count { it.who == "you" && it.text.trim() == note.trim() }
 
 /** Steps of a stop that are done with the tap, and what is said after them. */
 internal val SIMPLE_STEPS =
