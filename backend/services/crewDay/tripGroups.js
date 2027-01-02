@@ -157,6 +157,8 @@ async function send(offer, asked, members, now) {
     await offers().move(chosen, ['chosen'], { status: 'pending', pooled: false, chosen_at: null, confirm_by: null });
     return false;
   }
+  // A yes that the crew gave beforehand opens the day now, and the homes hear what they hear after its tap. Else it is asked.
+  if (await require('./yesAhead').press(chosen, asked)) return true;
   await store.addEvent({ day: asked, actorRole: 'system', kind: KINDS.sent, data: { offer_id: offer.id, business_user_id: offer.business_user_id, homes: inIt.length }, visibleTo: 'operator' });
   await notices().groupForCrew(asked, chosen, 'ready', { homes: inIt.length }).catch(() => {});
   const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew';
@@ -355,4 +357,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, isGroup, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

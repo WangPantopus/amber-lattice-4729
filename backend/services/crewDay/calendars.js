@@ -40,6 +40,8 @@ const MINUTE = 60 * 1000;
 const EVERY_MS = 5 * MINUTE;
 const FRESH_MS = 10 * MINUTE;
 const NOW_MS = MINUTE;
+// How long a reading may take that nobody waits for at a screen (readAnew).
+const ANEW_MS = 8 * 1000;
 const TELL_MS = 24 * 60 * MINUTE;
 // A Crew Day is at most 30 days ahead, and its rain date or another date after that.
 const AHEAD_DAYS = 62;
@@ -272,6 +274,20 @@ async function mustRead(day, { people, team, checked = false, userId = null } = 
     throw refuse(unread.length ? 'CALENDAR_STALE' : 'CALENDAR_SAME', asks.join(' '), { field: 'calendar_checked', tick_text: tick.join(' '), calendars: lines([...new Set([...unread, ...exactly])], names) });
   }
   if (day.id) await store.addEvent({ day, actorUserId: userId, actorRole: 'crew', kind: 'calendar_checked', data: { calendars: unread.length, ...(exactly.length ? { same_hours: exactly.length } : {}) }, visibleTo: 'operator' });
+}
+
+/** The calendars that say something about this day, as they are kept. */
+const saying = async (day) => (on() ? about(day, await rowsOf(day.business_user_id)) : []);
+/** Reads every one of them anew, once, for a yes that nobody taps now. False when there is none, or one doesn't answer in time: whoever it is about is asked then. Nothing is locked meanwhile. */
+async function readAnew(day) {
+  const rows = await saying(day);
+  if (!rows.length) return false;
+  const began = Date.now();
+  const zone = await days().homeZone(day.business_user_id);
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ANEW_MS); });
+  const now = await Promise.race([Promise.all(rows.map((row) => read(row, zone))), late]).finally(() => clearTimeout(timer));
+  return Boolean(now) && now.every((row) => row && row.link.status === 'active' && Date.parse(row.read_at) >= began);
 }
 
 /** Refuses when somebody or a team that comes onto this day, or any of it on other `dates`, is busy then. The crew's own other jobs of that day are its own affair. */
@@ -693,4 +709,4 @@ async function goodbye(userId) {
   return () => Promise.all([...keys.map(([provider, key]) => giveBack(provider, key, userId, { all: true })), ...[...new Set(rows.map((row) => row.business_user_id))].map((id) => cleaned(id))]);
 }
 
-module.exports = { on, lacks, jobs, others, mustRead, mustBeFree, look, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, left, goodbye, rowsOf, spansOf };
+module.exports = { on, lacks, jobs, others, mustRead, saying, readAnew, mustBeFree, look, known, settle, run, context, needsOf, page, begin, finish, refresh, disconnect, left, goodbye, rowsOf, spansOf };
