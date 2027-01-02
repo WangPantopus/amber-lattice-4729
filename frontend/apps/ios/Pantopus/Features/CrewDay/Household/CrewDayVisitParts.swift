@@ -30,9 +30,9 @@ enum CrewDayPriceRows {
         guard price.isExact, let before = price.beforeTaxCents else { return [] }
         let work = work.filter { !$0.isEmpty }.joined(separator: ", ")
         return [
-            .init(label: "Price before tax", value: CrewDayMoney.text(before), under: work.isEmpty ? nil : work),
-            .init(label: "Sales tax", value: CrewDayMoney.text(price.taxCents)),
-            .init(label: "Total", value: CrewDayMoney.text(price.totalCents), isStrong: true)
+            .init(label: "Price before tax", value: CrewDayMoney.text(before, hasCents: true), under: work.isEmpty ? nil : work),
+            .init(label: "Sales tax", value: CrewDayMoney.text(price.taxCents, hasCents: true)),
+            .init(label: "Total", value: CrewDayMoney.text(price.totalCents, hasCents: true), isStrong: true)
         ]
     }
 

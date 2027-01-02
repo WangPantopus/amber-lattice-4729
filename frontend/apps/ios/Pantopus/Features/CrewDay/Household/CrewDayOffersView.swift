@@ -232,7 +232,8 @@ private struct CrewDayOfferCard: View {
     /// that one stays.
     private var isSaid: Bool {
         guard saysOwnPrice, offer.priceOptions.count == 1, let only = offer.priceOptions.first else { return false }
-        return (only.priceCents != nil) == (offer.priceText?.hasPrefix("$") == true)
+        let isSum = ["$", "About $"].contains { offer.priceText?.hasPrefix($0) == true }
+        return (only.priceCents != nil) == isSum
     }
 
     private var name: String {
@@ -286,6 +287,7 @@ private struct CrewDayOfferCard: View {
 
     /// That there is none is the crew's word to give. Without it only this is sure: the prices hold none.
     private var tax: String {
+        if (offer.priceOptions + offer.addOns).contains(where: \.addsTax) { return "Depends on your address" }
         if offer.taxIncluded { return "Included in these prices" }
         guard let notTaxed = offer.notTaxed else { return "Not in these prices" }
         return notTaxed ? "The crew says this work isn't taxed" : "The crew hasn't said yet"
@@ -295,7 +297,7 @@ private struct CrewDayOfferCard: View {
     private var rows: [CrewDayRows.Row] {
         let prices = isReserved ? [] : (isSaid ? [] : offer.priceOptions) + offer.addOns.map(extra)
         var rows = prices.map { price in
-            CrewDayRows.Row(label: price.label, value: price.priceCents.map(CrewDayMoney.text) ?? "Private price", isStrong: false)
+            CrewDayRows.Row(label: price.label, value: price.priceText ?? "Private price", isStrong: false)
         }
         if !isReserved, !isSaid || !offer.addOns.isEmpty, offer.priceOptions.contains(where: { $0.priceCents != nil }) {
             rows.append(.init(label: "Tax", value: tax))

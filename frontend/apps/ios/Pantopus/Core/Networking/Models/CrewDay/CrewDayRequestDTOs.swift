@@ -163,11 +163,22 @@ struct CrewDayProposalDTO: Decodable, Hashable, Identifiable {
         @Kept var label: String
         @Kept var needsLook: Bool
         @KeptPart var priceCents: Int?
+        /// `tax_added`: an estimate. Looked at before `tax_included`, which is true for such an offer too.
+        @KeptPart var priceConvention: String?
 
         private enum CodingKeys: String, CodingKey {
             case id, label
             case needsLook = "needs_look"
             case priceCents = "price_cents"
+            case priceConvention = "price_convention"
+        }
+
+        var addsTax: Bool {
+            priceConvention == "tax_added"
+        }
+
+        var priceText: String? {
+            priceCents.map { addsTax ? CrewDayEstimate.text($0) : CrewDayMoney.text($0) }
         }
     }
 
