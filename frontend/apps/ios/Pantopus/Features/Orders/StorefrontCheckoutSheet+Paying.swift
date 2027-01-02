@@ -129,7 +129,9 @@ extension StorefrontCheckoutSheet {
     }
 
     func paymentWords(_ modes: StorefrontPreviewDTO.Modes) -> String? {
-        if model.isBringing, modes.payAtPickup { return "Pay at pickup isn\u{2019}t offered for delivery. You pay by card." }
+        if model.isBringing, modes.payAtPickup {
+            return "Pay at pickup isn\u{2019}t offered for \(model.isShipping ? "shipping" : "delivery"). You pay by card."
+        }
         // What happens with the money stands beside the button.
         if model.preview?.beforeYouPay != nil {
             return model.mode == .payAtPickup ? modes.capText.map { "Up to \($0)." } : nil
@@ -324,7 +326,7 @@ extension StorefrontCheckoutSheet {
                         ink: Theme.Color.success
                     )
                 }
-                if let fee = preview.fulfillment?.feeText { amount("Delivery", fee) }
+                feeLines(preview)
                 if isTaxOpen {
                     amount("Tax", "Once we know the address")
                 } else if preview.taxCents > 0, let text = preview.taxText {
@@ -389,8 +391,7 @@ extension StorefrontCheckoutSheet {
                     StorefrontNotice(
                         icon: .info,
                         text: model.bag?.setAside != nil
-                            ? "Your coupon can\u{2019}t be used for \(model.isBringing ? "a delivery yet" : "this pickup time"). "
-                            + "You\u{2019}d pay \(total). Your coupon stays saved."
+                            ? "Your coupon can\u{2019}t be used for \(couponNotFor). You\u{2019}d pay \(total). Your coupon stays saved."
                             : "Your coupon doesn\u{2019}t come off this order. You\u{2019}d pay \(total).",
                         tone: .warning
                     )
@@ -463,12 +464,6 @@ extension StorefrontCheckoutSheet {
         }
     }
 
-    /// The home is chosen, and the time for it is the next step.
-    private var asksDeliveryTime: Bool {
-        model.isBringing && model.delivery.address != nil && !model.delivery.isTyping && model.delivery.time == nil
-            && !model.delivery.times.isEmpty && model.linesNotHere.isEmpty && !model.hasMarkedLine
-    }
-
     /// Choosing a time is the next step.
     private var asksTime: Bool {
         model.needsTime && model.linesNotHere.isEmpty && !model.hasMarkedLine
@@ -487,14 +482,5 @@ extension StorefrontCheckoutSheet {
         // With a card to pay by, the order is placed on the next sheet.
         let forPickup = !model.delivery.ways.isEmpty && !model.isBringing ? " for pickup" : ""
         return preview.needsCard ? "Continue to payment\(forPickup) \u{00B7} \(due)" : "Place order \u{00B7} \(due) due"
-    }
-
-    /// What is still to be said of a bag that is brought.
-    private var deliveryTitle: String? {
-        let delivery = model.delivery
-        if delivery.refused != nil { return "Fix what\u{2019}s marked above to go on" }
-        if delivery.isTyping { return "Finish who it\u{2019}s for to go on" }
-        if delivery.address == nil { return "Choose where it goes" }
-        return delivery.time == nil ? "Choose a delivery time" : nil
     }
 }

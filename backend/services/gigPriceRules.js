@@ -41,12 +41,12 @@ async function notOvernight(at, userId) {
 }
 
 /**
- * When an offer made now lapses: on a set price after 12 hours but never overnight for the poster, elsewhere after 48,
+ * When an offer made now (or at `from`) lapses: on a set price after 12 hours but never overnight for the poster, elsewhere after 48,
  * and never past the task's deadline.
  */
-async function offerExpiry(gig) {
+async function offerExpiry(gig, from = Date.now()) {
   const setPrice = priceStyle(gig) === 'set_price';
-  let at = new Date(Date.now() + (setPrice ? PICK_HOURS : 48) * HOUR_MS);
+  let at = new Date(from + (setPrice ? PICK_HOURS : 48) * HOUR_MS);
   if (setPrice) at = new Date(await notOvernight(at, gig.user_id));
   const deadline = gig.deadline ? Date.parse(gig.deadline) : NaN;
   return new Date(Number.isFinite(deadline) ? Math.min(at.getTime(), deadline) : at.getTime()).toISOString();

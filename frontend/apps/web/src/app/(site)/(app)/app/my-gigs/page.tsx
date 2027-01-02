@@ -11,6 +11,7 @@ import { ArrowRight, Inbox } from 'lucide-react';
 import ErrorState from '@/components/ui/ErrorState';
 import { queryKeys } from '@/lib/query-keys';
 import { ListArchetype } from '@/components/archetypes';
+import { untilText } from '@/components/gig-detail/NeedNowEnd';
 import { ProBadge } from '@/components/ProBadge';
 import { useGigListSession } from '@/hooks/useGigListSession';
 import { launchFeatures } from '@/lib/featureFlags';
@@ -232,7 +233,8 @@ function TaskDashboardCard({
 
           <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-app-text-secondary">
             <span>Posted {formatDate(gig.created_at) || 'recently'}</span>
-            {gig.deadline ? <span>Deadline {formatDate(gig.deadline)}</span> : null}
+            {gig.price_style === 'need_now' ? (gig.status === 'open' && gig.deadline ? <span>Open until {untilText(gig.deadline)}</span> : null)
+              : gig.deadline ? <span>Deadline {formatDate(gig.deadline)}</span> : null}
             {gig.category ? <span>{gig.category}</span> : null}
           </div>
 

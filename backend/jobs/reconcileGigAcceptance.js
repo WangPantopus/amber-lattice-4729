@@ -1,6 +1,18 @@
 const db = require('../config/supabaseAdmin');
+const logger = require('../utils/logger');
 const stripeService = require('../stripe/stripeService');
 const { assertPaymentTerms } = require('../stripe/gigPaymentProof');
+
+// Stripe has an intent in its list within seconds. After this nobody can expect it to turn up by itself.
+const SILENT_MS = 30 * 60_000;
+/** Until it is found, neither its poster nor its helper can end it, and the task can't be stopped: staff hear of it, each once. */
+async function tellStaff(attempt) {
+  for (const { id } of await require('../services/crewDay/caseFile').staff()) {
+    await require('../services/notificationService').createNotification({ userId: id, type: 'gig_ending', icon: '⚠️', link: `/gigs/${attempt.gig_id}`,
+      title: 'A task’s payment can’t be found', body: `Task ${attempt.gig_id}: for half an hour Stripe hasn’t shown us the payment that was begun for it (attempt ${attempt.id}). Until it’s settled, the task, the offer and the helper’s hours stay taken. Look for the attempt at Stripe.`,
+      metadata: { gig_id: attempt.gig_id }, idempotencyKey: `checkout-not-found:${attempt.id}:${id}` });
+  }
+}
 
 // Discover existing provider objects only. Neither list absence nor this job
 // can create/cancel/confirm an authorization or assign a worker.
@@ -39,6 +51,7 @@ async function reconcileGigAcceptance() {
       const { error: saveError } = await db.from('GigPaymentAcceptance').update({ recovery_error: reason })
         .eq('id', attempt.id).eq('state', 'initializing').is('payment_id', null);
       if (saveError) throw new Error('Payment recovery outcome unavailable');
+      if (now.getTime() - Date.parse(attempt.created_at) > SILENT_MS) await tellStaff(attempt).catch((err) => logger.error('Staff were not told of a payment that is not found', { attemptId: attempt.id, error: err.message }));
     }
   }
   return { recovered };

@@ -22,6 +22,12 @@ import kotlinx.coroutines.launch
 /** How a bag can be had, as the server names it. */
 internal const val BY_PICKUP = "pickup"
 internal const val BY_DELIVERY = "local_delivery"
+internal const val BY_SHIPPING = "shipping"
+
+/** How the bag was kept: brought by the shop, sent by a carrier, or neither. Only that is ever kept on the phone. */
+internal val StorefrontBag.sentHow: String? get() = if (ships) BY_SHIPPING else BY_DELIVERY.takeIf { delivers }
+
+private fun StorefrontBag.sentBy(how: String?): StorefrontBag = copy(delivers = how == BY_DELIVERY, ships = how == BY_SHIPPING)
 
 /** One of their homes, as it is on Pantopus. */
 data class BagHome(
@@ -55,7 +61,7 @@ data class RefusedAddress(
     val text: String,
 )
 
-/** Why a bag isn't brought. */
+/** Why a bag isn't brought or shipped. */
 enum class NotBroughtFor(
     val key: String,
 ) {
@@ -67,6 +73,11 @@ enum class NotBroughtFor(
     TaxUndecided("tax_undecided"),
     Closed("closed"),
 
+    /** Shipping only: something in it isn't sent by a carrier, or the home is in another state, or its state isn't known. */
+    NotShippable("item_not_shippable"),
+    OtherState("other_state"),
+    StateUnknown("state_unknown"),
+
     /** They have no home it could go to. */
     NeedsHome("needsHome"),
 
@@ -75,10 +86,11 @@ enum class NotBroughtFor(
     ;
 
     /** About the home, not the bag: another home might do. */
-    val isAboutHome: Boolean get() = this == TooFar || this == DistanceUnknown || this == TaxUndecided
+    val isAboutHome: Boolean
+        get() = this == TooFar || this == DistanceUnknown || this == TaxUndecided || this == OtherState || this == StateUnknown
 
     /** About the bag: it goes with what is in it. */
-    val isAboutBag: Boolean get() = this == BelowMinimum || this == NotDeliverable
+    val isAboutBag: Boolean get() = this == BelowMinimum || this == NotDeliverable || this == NotShippable
 
     companion object {
         fun of(key: String?): NotBroughtFor? = entries.firstOrNull { it.key == key }
@@ -89,17 +101,19 @@ data class NotBrought(
     /** Null: a reason this app doesn't know yet, said in the server's words. */
     val reason: NotBroughtFor?,
     val words: String? = null,
-    /** What the server said of the shop's delivery with it. */
+    /** What the server said of the shop's delivery or shipping with it. */
     val said: BagFulfillmentDto? = null,
+    /** Which of the two it is about. */
+    val how: String = BY_DELIVERY,
 )
 
 /**
- * Whether a bag is picked up or brought by the shop, to which of their homes, and when. Where it goes lives only here, while the bag is
- * open: never in the phone's storage, nor in what Android keeps of a screen. The bag keeps that it is to be brought.
+ * Whether a bag is picked up, brought by the shop or sent by a carrier, to which of their homes, and when. Where it goes lives only here,
+ * while the bag is open: never in the phone's storage, nor in what Android keeps of a screen. The bag keeps how it is to come.
  */
 data class BagDeliveryUi(
-    /** It is to be brought. */
-    val isOn: Boolean = false,
+    /** How it is to come to them: [BY_DELIVERY] or [BY_SHIPPING]; null while it is picked up. */
+    val how: String? = null,
     /** What the shop offers for this bag, kept while the next answer is on its way. Empty at a shop that brings nothing. */
     val ways: List<FulfillmentOptionDto> = emptyList(),
     /** Null until they are read. */
@@ -125,7 +139,16 @@ data class BagDeliveryUi(
     /** Theirs, as on their account. */
     val name: String = "",
 ) {
-    override fun toString(): String = "BagDeliveryUi(isOn=$isOn)"
+    override fun toString(): String = "BagDeliveryUi(how=$how)"
+
+    /** It comes to them, brought or sent: it is paid by card and needs an address. */
+    val isOn: Boolean get() = how != null
+
+    /** Sent by a carrier: no time is chosen, and nobody says when it arrives. */
+    val isShipped: Boolean get() = how == BY_SHIPPING
+
+    /** The way they want it to come, or wanted when it couldn't. */
+    val wanted: String get() = how ?: not?.how ?: BY_DELIVERY
 
     fun way(mode: String): FulfillmentOptionDto? = ways.firstOrNull { it.mode == mode }
 
@@ -149,10 +172,10 @@ data class BagDeliveryUi(
             )
         }
 
-    /** Nothing is missing for a bag that is brought: where to, when, and its tax. And what is on screen was priced for the way it goes. */
+    /** Nothing is missing: where to, when for one that is brought, and its tax. And what is on screen was priced for the way it goes. */
     fun isReady(preview: OrderPreviewDto): Boolean =
         if (isOn) {
-            address != null && !typing && refused == null && time != null && preview.fulfillment?.taxKnown == true
+            address != null && !typing && refused == null && (isShipped || time != null) && preview.fulfillment?.taxKnown == true
         } else {
             preview.fulfillment == null
         }
@@ -198,10 +221,10 @@ data class BagDeliveryUi(
     }
 }
 
-/** What of the bag the shop doesn't bring. */
+/** What of the bag the shop doesn't bring, or ship. */
 internal val StorefrontCheckoutUi.notBrought: List<BagLine>
     get() {
-        val ids = delivery.way(BY_DELIVERY)?.blockedItemIds ?: delivery.not?.said?.blockedItemIds ?: return emptyList()
+        val ids = delivery.way(delivery.wanted)?.blockedItemIds ?: delivery.not?.said?.blockedItemIds ?: return emptyList()
         return bag.lines.filter { it.itemId in ids }
     }
 
@@ -220,13 +243,16 @@ private fun MyHome.asBagHome(): BagHome? {
     )
 }
 
+private val KNOWN_WAYS = setOf(BY_PICKUP, BY_DELIVERY, BY_SHIPPING)
+private val UNAVAILABLE = setOf(CommerceCode.DELIVERY_UNAVAILABLE, CommerceCode.SHIPPING_UNAVAILABLE)
 private const val TIME_FULL = "That delivery time just filled up. Choose another time."
 private const val TIME_GONE = "That delivery time is no longer available. Choose another time."
 private val ADDRESS_KEYS = setOf("address", "recipient", "street", "unit", "city", "state", "zip", "phone", "way_in")
 
 /**
- * Picked up, or brought by the shop. The server says with every price whether this bag can be brought, to that home and when; where it
- * can't, the bag is for pickup again and says why, with a way on. A shop that brings nothing says nothing of it, and nothing shows.
+ * Picked up, brought by the shop, or sent by a carrier. The server says with every price whether this bag can be brought or shipped, to
+ * that home and when; where it can't, the bag is for pickup again and says why, with a way on. A shop that does neither says nothing of it,
+ * and nothing shows.
  */
 class BagDelivery internal constructor(
     private val ui: MutableStateFlow<StorefrontCheckoutUi>,
@@ -250,46 +276,50 @@ class BagDelivery internal constructor(
         if (ui.value.placing) return
         // What was said when it was refused isn't so any more.
         ui.update { it.copy(notice = null) }
+        if (mode != BY_DELIVERY && mode != BY_SHIPPING) return bring(null)
         // A home that didn't do is no reason against the bag: another one is theirs to choose.
-        val reason = now.way(BY_DELIVERY)?.reason?.let { NotBroughtFor.of(it) ?: NotBroughtFor.Closed }?.takeUnless { it.isAboutHome }
+        val reason = now.way(mode)?.reason?.let { NotBroughtFor.of(it) ?: NotBroughtFor.Closed }?.takeUnless { it.isAboutHome }
         when {
-            mode != BY_DELIVERY -> bring(false)
             // What stands in the way of this very bag is known already: said at once, and the bag stays as it is.
-            reason != null -> cannot(NotBrought(reason))
-            now.homes?.isEmpty() == true -> cannot(NotBrought(NotBroughtFor.NeedsHome))
-            else -> bring(true)
+            reason != null -> cannot(NotBrought(reason, how = mode))
+            now.homes?.isEmpty() == true -> cannot(NotBrought(NotBroughtFor.NeedsHome, how = mode))
+            else -> bring(mode)
         }
     }
 
-    private fun bring(on: Boolean) {
-        val another = now.isOn != on
-        set { it.copy(isOn = on, not = null) }
-        keep { it.copy(delivers = on) }
-        if (on) readHomes()
+    private fun bring(how: String?) {
+        val another = now.how != how
+        set { it.copy(how = how, not = null) }
+        keep { it.sentBy(how) }
+        if (how != null) readHomes()
         if (another) ask()
     }
 
-    /** It can't be brought after all: the bag is for pickup, and says why. */
+    /** It can't be brought or shipped after all: the bag is for pickup, and says why. */
     private fun cannot(not: NotBrought) {
         val wasOn = now.isOn
         set {
-            val next = it.copy(isOn = false, not = not)
+            val next = it.copy(how = null, not = not)
             if (not.reason?.isAboutHome == true) next.goingTo(null) else next
         }
-        // Adding a home brings them back to a delivery.
-        keep { it.copy(delivers = not.reason == NotBroughtFor.NeedsHome) }
+        // Adding a home brings them back to it.
+        keep { it.sentBy(not.how.takeIf { not.reason == NotBroughtFor.NeedsHome }) }
         if (wasOn) ask()
     }
 
-    /** "Add something small", or a home first: opened again, the bag is to be brought. */
-    fun nextTime() = keep { it.copy(delivers = true) }
+    /** "Add something small", or a home first: opened again, the bag is to come to them. */
+    fun nextTime() {
+        val how = now.wanted
+        keep { it.sentBy(how) }
+    }
 
-    /** What the shop doesn't bring goes, and the rest is brought. */
+    /** What the shop doesn't bring or ship goes, and the rest comes. */
     fun takeOutNotBrought() {
         val keys = ui.value.notBrought.map { it.key }.toSet()
-        set { it.copy(isOn = true, not = null) }
+        val how = now.wanted
+        set { it.copy(how = how, not = null) }
         // The bag without them is another one, and is asked about by itself.
-        keep { bag -> keys.fold(bag) { left, key -> left.stepping(key, -StorefrontBag.MAX_QUANTITY) }.copy(delivers = true) }
+        keep { bag -> keys.fold(bag) { left, key -> left.stepping(key, -StorefrontBag.MAX_QUANTITY) }.sentBy(how) }
         readHomes()
     }
 
@@ -331,9 +361,9 @@ class BagDelivery internal constructor(
                 val usable = list.mapNotNull { it.asBagHome() }
                 set { it.copy(homes = usable, hasWaitingHome = list.any { home -> home.accessKind == "verification" }) }
                 if (usable.isEmpty()) {
-                    if (now.isOn) cannot(NotBrought(NotBroughtFor.NeedsHome))
+                    now.how?.let { cannot(NotBrought(NotBroughtFor.NeedsHome, how = it)) }
                 } else if (now.not?.reason == NotBroughtFor.NeedsHome) {
-                    bring(true)
+                    bring(now.wanted)
                 }
             }
     }
@@ -347,30 +377,32 @@ class BagDelivery internal constructor(
 
     // ---- what the server says ----
 
-    /** Both ways as the server just priced them. False when this answer isn't shown: the bag is for pickup again, or is asked about anew. */
+    /** The ways as the server just priced them. False when this answer isn't shown: the bag is for pickup again, or is asked about anew. */
     fun take(preview: OrderPreviewDto): Boolean {
-        set { it.copy(ways = preview.ways.orEmpty().filter { way -> way.mode == BY_PICKUP || way.mode == BY_DELIVERY }) }
+        set { it.copy(ways = preview.ways.orEmpty().filter { way -> way.mode in KNOWN_WAYS }) }
         if (now.ways.isNotEmpty() || now.isOn) readHomes()
-        if (!now.isOn) {
+        val how = now.how
+        if (how == null) {
             followBag()
             return true
         }
         if (now.homes?.isEmpty() == true) {
-            cannot(NotBrought(NotBroughtFor.NeedsHome))
+            cannot(NotBrought(NotBroughtFor.NeedsHome, how = how))
             return false
         }
         val said = preview.fulfillment ?: return true
         val reason = NotBroughtFor.of(said.reason)
         return when {
-            said.reason == null -> takeTimes(said, preview)
+            // Shipping has no time to choose.
+            said.reason == null -> now.isShipped || takeTimes(said, preview)
             reason?.isAboutHome == true && preview.paymentModesAvailable?.payAtPickupIneligibleReason == "guest_sign_in_required" -> {
                 // Taken for nobody, who has no home: that is no word on theirs.
                 ui.update { it.copy(preview = null, pricing = false, failed = "We couldn't check your account. Please try again.") }
                 false
             }
             else -> {
-                val words = preview.warnings.orEmpty().firstOrNull { it.code == CommerceCode.DELIVERY_UNAVAILABLE }?.message
-                cannot(NotBrought(reason, words, said))
+                val words = preview.warnings.orEmpty().firstOrNull { it.code in UNAVAILABLE }?.message
+                cannot(NotBrought(reason, words, said, how))
                 false
             }
         }
@@ -403,23 +435,24 @@ class BagDelivery internal constructor(
 
     /** What was said of the bag follows the bag: over once it can go, another reason once that is the one. */
     private fun followBag() {
-        val before = now.not?.reason?.takeIf { it.isAboutBag } ?: return
-        val reason = now.way(BY_DELIVERY)?.reason
+        val before = now.not?.takeIf { it.reason?.isAboutBag == true } ?: return
+        val reason = now.way(before.how)?.reason
         when {
             reason == null -> set { it.copy(not = null) }
-            reason != before.key -> set { it.copy(not = NotBrought(NotBroughtFor.of(reason) ?: NotBroughtFor.Closed)) }
+            reason != before.reason?.key ->
+                set { it.copy(not = NotBrought(NotBroughtFor.of(reason) ?: NotBroughtFor.Closed, how = before.how)) }
         }
     }
 
-    /** A refusal that is about the delivery itself: said where it is put right. */
+    /** A refusal that is about the delivery or shipping itself: said where it is put right. */
     fun takes(problem: CommerceProblem): Boolean {
-        if (!now.isOn) return false
+        val how = now.how ?: return false
         val ordering = ui.value.placing
         when {
-            problem.code == CommerceCode.DELIVERY_UNAVAILABLE -> {
+            problem.code in UNAVAILABLE -> {
                 over()
                 val reason = problem.reason ?: NotBroughtFor.Closed.key
-                cannot(NotBrought(NotBroughtFor.of(reason), problem.message, ui.value.preview?.fulfillment))
+                cannot(NotBrought(NotBroughtFor.of(reason), problem.message, ui.value.preview?.fulfillment, how))
             }
             problem.code == CommerceCode.SLOT_FULL || problem.code == CommerceCode.SLOT_UNAVAILABLE -> {
                 over()
