@@ -117,6 +117,12 @@ const broadcastChannelsRouter = require('../../routes/broadcastChannels');
 // Each of these walks a whole flow. GitHub's slower runners need more than the usual five seconds.
 jest.setTimeout(20000);
 
+// The period of a subscription, on its item, as Stripe's 2025 API has it.
+const period = () => ({
+  current_period_start: Math.floor(Date.now() / 1000) - 5 * 86400,
+  current_period_end: Math.floor(Date.now() / 1000) + 25 * 86400,
+});
+
 // ---------------------------------------------------------------------------
 // Constants — fixture UUIDs
 // ---------------------------------------------------------------------------
@@ -476,8 +482,7 @@ describe('D. Paid Member: handshake → Checkout → webhook → membership', ()
       id: 'sub_e2e_paid',
       status: 'active',
       customer: STRIPE_CUSTOMER,
-      current_period_start: nowSec,
-      current_period_end: nowSec + 30 * 86400,
+      items: { data: [{ id: 'si_e2e', current_period_start: nowSec, current_period_end: nowSec + 30 * 86400 }] },
       cancel_at_period_end: false,
       metadata: {
         persona_id: PERSONA_ID,
@@ -579,11 +584,10 @@ describe('E. Reply-policy SLA missed → refund-request', () => {
       id: 'sub_e2e_insider',
       latest_invoice: 'in_e2e',
       schedule: null,
-      items: { data: [{ id: 'si_e2e', price: { id: 'price_insider_e2e' } }] },
-      current_period_end: Math.floor(Date.now() / 1000) + 25 * 86400,
+      items: { data: [{ id: 'si_e2e', price: { id: 'price_insider_e2e' }, ...period() }] },
     });
     stripe.invoices.retrieve.mockResolvedValue({
-      id: 'in_e2e', subscription: 'sub_e2e_insider', charge: 'ch_e2e',
+      id: 'in_e2e', parent: { subscription_details: { subscription: 'sub_e2e_insider' } },
     });
 
     const res = await asUser(
@@ -617,13 +621,12 @@ describe('F. Personal block of fan cascades to audience expiration + refund', ()
     // Stripe lookups for the cascade refund + cancel.
     stripe.subscriptions.retrieve.mockResolvedValue({
       id: 'sub_e2e_paid_block',
-      items: { data: [{ id: 'si_e2e', price: { id: 'price_member_e2e' } }] },
+      items: { data: [{ id: 'si_e2e', price: { id: 'price_member_e2e' }, ...period() }] },
       latest_invoice: 'in_e2e_block',
       schedule: null,
-      current_period_end: Math.floor(Date.now() / 1000) + 25 * 86400,
     });
     stripe.invoices.retrieve.mockResolvedValue({
-      id: 'in_e2e_block', subscription: 'sub_e2e_paid_block', charge: 'ch_e2e_block',
+      id: 'in_e2e_block', parent: { subscription_details: { subscription: 'sub_e2e_paid_block' } },
     });
 
     const res = await asUser(
@@ -774,10 +777,10 @@ describe('H. Chargeback → status=expired + PersonaBlock(source=chargeback)', (
     seedActivePaidMembership({ tierId: TIER_2_ID, subId: 'sub_e2e_chargeback' });
 
     stripe.charges.retrieve.mockResolvedValue({
-      id: 'ch_e2e_disputed', invoice: 'in_e2e_disputed',
+      id: 'ch_e2e_disputed', payment_intent: 'pi_e2e',
     });
     stripe.invoices.retrieve.mockResolvedValue({
-      id: 'in_e2e_disputed', subscription: 'sub_e2e_chargeback',
+      id: 'in_e2e_disputed', parent: { subscription_details: { subscription: 'sub_e2e_chargeback' } },
     });
     stripe.subscriptions.retrieve.mockResolvedValue({
       id: 'sub_e2e_chargeback',
@@ -824,8 +827,7 @@ describe('I. Audit log — handshake → refund → block → exact action set',
     const nowSec = Math.floor(Date.now() / 1000);
     await handlePersonaSubscriptionCreated({
       id: 'sub_e2e_audit', status: 'active', customer: STRIPE_CUSTOMER,
-      current_period_start: nowSec - 5 * 86400,
-      current_period_end: nowSec + 25 * 86400,
+      items: { data: [{ id: 'si_e2e', current_period_start: nowSec - 5 * 86400, current_period_end: nowSec + 25 * 86400 }] },
       cancel_at_period_end: false,
       metadata: {
         persona_id: PERSONA_ID, persona_tier_id: TIER_3_ID, fan_user_id: FAN_ID,
@@ -852,11 +854,10 @@ describe('I. Audit log — handshake → refund → block → exact action set',
     stripe.subscriptions.retrieve.mockResolvedValue({
       id: 'sub_e2e_audit', latest_invoice: 'in_e2e_audit',
       schedule: null,
-      items: { data: [{ id: 'si_e2e', price: { id: 'price_insider_e2e' } }] },
-      current_period_end: nowSec + 25 * 86400,
+      items: { data: [{ id: 'si_e2e', price: { id: 'price_insider_e2e' }, ...period() }] },
     });
     stripe.invoices.retrieve.mockResolvedValue({
-      id: 'in_e2e_audit', subscription: 'sub_e2e_audit', charge: 'ch_e2e_audit',
+      id: 'in_e2e_audit', parent: { subscription_details: { subscription: 'sub_e2e_audit' } },
     });
     const refundRes = await asUser(
       request(buildApp()).post(`/api/personas/${PERSONA_ID}/membership/refund-request`),
