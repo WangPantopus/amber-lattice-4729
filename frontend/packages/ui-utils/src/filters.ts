@@ -3,6 +3,7 @@
 // Kept for backward compatibility — flag for eventual API migration
 // ============================================================
 
+import { GIG_CATEGORIES } from './gig-constants';
 import { getGigPrice } from './price';
 
 export type PriceFilterKey = 'all' | 'under_50' | '50_to_150' | 'over_150';
@@ -21,13 +22,19 @@ export function matchesPriceFilter(
   return true; // 'all'
 }
 
+const ON_THE_LIST: readonly string[] = GIG_CATEGORIES;
+
+/** "Other" is also every task with no category, or with one that isn't on the list, as the server has it. */
+const inCategory = (category: string | undefined, selected: string) =>
+  selected === 'All' || category === selected || (selected === 'Other' && !ON_THE_LIST.includes(category || ''));
+
 /** Check whether a gig matches the selected category and search query. */
 export function gigMatchesFilters(
   gig: { title?: string; description?: string; category?: string },
   selectedCategory: string,
   query: string,
 ): boolean {
-  if (selectedCategory !== 'All' && gig.category !== selectedCategory) return false;
+  if (!inCategory(gig.category, selectedCategory)) return false;
   if (!query.trim()) return true;
   const q = query.trim().toLowerCase();
   return (

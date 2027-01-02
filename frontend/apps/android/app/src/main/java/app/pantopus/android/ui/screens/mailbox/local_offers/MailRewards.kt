@@ -248,9 +248,9 @@ fun MailRewardsWalletSection(
             }
             Text(
                 when {
-                    tax.taxInfoRequired -> "Add your tax details to your payout account to keep cashing out this year."
-                    tax.thresholdReached -> "You've passed ${MoneyText.money(tax.thresholdCents)} this year, so a 1099 will be filed."
-                    else -> "A 1099 is filed only past ${MoneyText.money(tax.thresholdCents)} in a year."
+                    tax.taxInfoRequired -> "Add your tax ID to your payout account to cash out your mail rewards."
+                    tax.thresholdReached -> "You've passed ${MoneyText.money(tax.thresholdCents)} this year. It can count for your taxes."
+                    else -> "Past ${MoneyText.money(tax.thresholdCents)} in a year, cashing out needs your tax ID."
                 },
                 color = if (tax.taxInfoRequired) PantopusColors.warningStrong else PantopusColors.appTextMuted,
                 fontSize = 12.sp,

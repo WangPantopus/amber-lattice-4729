@@ -275,6 +275,7 @@ internal object BusinessActivityWords {
             "business_file.respond" to "Answered a line in the business file",
             "business_file.unrespond" to "Removed an answer in the business file",
             "claim_founding_offer" to "Claimed the founding offer",
+            "assistant.visit_moved" to "Approved a new time for a visit",
         )
 
     /** Where an action without words of its own happened, by what its code contains; the first that fits. */

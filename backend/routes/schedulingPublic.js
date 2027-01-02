@@ -30,6 +30,7 @@ const availabilityService = require('../services/scheduling/availabilityService'
 const bookingService = require('../services/scheduling/bookingService');
 const payments = require('../services/scheduling/schedulingPaymentsService');
 const { chosenHost, withHosts, hostChoices } = require('../services/scheduling/hostChoice');
+const { otherWays } = require('../services/scheduling/serviceWays');
 const guestCheckout = require('../services/guestCheckout');
 const { couponFrom } = require('../services/coupons/savedCoupons');
 const { buildIcs } = require('../services/scheduling/icsService');
@@ -308,14 +309,21 @@ async function loadPageEventType(slug, eventTypeSlug) {
 
 router.get('/book/:slug/:eventTypeSlug/slots', requireSchedulingOn, previewLimiter, optionalAuth, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
-  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
+  // Switched off or paused: the answer older apps know, with what else the business offers for this service, if anything.
+  const instead = async () => {
+    const other = isValidSlug(req.params.slug) && isValidSlug(req.params.eventTypeSlug)
+      ? await otherWays({ slug: req.params.slug, eventTypeSlug: req.params.eventTypeSlug, viewerId: req.user?.id }) : null;
+    if (other) res.set('Cache-Control', 'private, no-store');
+    return other ? { other_ways: other } : {};
+  };
+  if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND', ...await instead() });
   const from = req.query.from;
   const to = req.query.to;
   if (!from || !to) return res.status(400).json({ error: 'MISSING_RANGE', message: 'from and to are required.' });
   const tz = req.query.tz || page.timezone;
   // Paused page: no bookable times, surface the paused state instead of an empty grid.
   if (page.is_paused) {
-    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [] });
+    return res.json({ eventType: await publicEventType(eventType), timezone: tz, status: 'paused', slots: [], ...await instead() });
   }
   // Multi-duration event types: the grid must be generated at the length the invitee picked,
   // otherwise the slots offered here can't be booked. Ignored unless it is one of
@@ -977,6 +985,12 @@ router.get('/booking/:token/ics', previewLimiter, asyncHandler(async (req, res) 
   res.send(ics);
 }));
 
+/** Its checkout ended this booking: the same request sent again books afresh, and isn't given the old booking's answer. */
+function forgetBooking(req, res, booking) {
+  forgetPresses(req, res, () => {});
+  if (booking.invitee_user_id) forgetPressesOf(booking.invitee_user_id);
+}
+
 // The guest's payment sheet closed: only Stripe says whether it was paid. A business's booking is charged and confirmed
 // here (or by the webhook, or the sweep, whichever is first); asking again is harmless.
 router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(async (req, res) => {
@@ -992,6 +1006,7 @@ router.post('/booking/:token/confirm-payment', previewLimiter, asyncHandler(asyn
   const booking = { id: ctx.booking.id, status: (settled ? settled.booking : ctx.booking).status };
   if (settled ? !settled.paid : ctx.booking.owner_type === 'business' || bookingService.hasNoPayment(ctx.booking)) {
     const open = ['pending', 'confirmed'].includes(booking.status);
+    if (!open) forgetBooking(req, res, ctx.booking);
     return res.status(409).json({ error: open ? 'PAYMENT_NOT_COMPLETE' : 'BOOKING_CLOSED', booking,
       message: open ? "This payment hasn't gone through yet." : 'This booking was cancelled.' });
   }
@@ -1014,6 +1029,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
     if (err.code === 'BOOKING_IN_PROGRESS') {
       return res.status(409).json({ error: 'PAYMENT_IN_PROGRESS', message: 'Your payment is still going through. Please try again in a moment.' });
     }
+    if (err.code === 'BOOKING_CLOSED') forgetBooking(req, res, ctx.booking);
     if (err instanceof bookingService.BookingError && err.statusCode < 500) return res.status(err.statusCode).json({ error: err.code, message: err.message });
     logger.warn('[schedulingPublic] way to pay unchecked', { bookingId: ctx.booking.id, error: err.message });
     return res.status(503).json(unchecked);

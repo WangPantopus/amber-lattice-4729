@@ -117,6 +117,24 @@ struct DispatchCancelDialog: ViewModifier {
     }
 }
 
+/// The requester's finished job in the record of the home it was done at: while it can go there, and once it is there.
+struct DispatchHomeSave: View {
+    let dispatch: DispatchDTO
+    let onSaved: @MainActor () async -> Void
+
+    var body: some View {
+        if dispatch.role == "requester", let home {
+            FinishedJobHomeSave(job: .request(id: dispatch.id, home: home), isSaved: dispatch.homeLogId != nil, onSaved: onSaved)
+        }
+    }
+
+    private var home: FinishedJobHomeDTO? {
+        guard dispatch.actions.reviewHomeSave || dispatch.homeLogId != nil, let id = dispatch.homeId else { return nil }
+        let place = dispatch.address?.shown?.replacingOccurrences(of: "\n", with: ", ")
+        return FinishedJobHomeDTO(id: id, name: dispatch.address?.line1 ?? "your home", address: place)
+    }
+}
+
 extension DispatchDTO {
     /// The pill: the requester's and the doer's from the dispatch's status; a business's from its own invite.
     var statusWords: String? {
