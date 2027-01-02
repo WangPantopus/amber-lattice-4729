@@ -104,7 +104,7 @@ fun CrewDayResultsScreen(
                 )
             } else {
                 Sum(day)
-                if (day.unknown == null) MadeOf(day) else Said(day)
+                MadeOf(day)
                 if (!costs) CrewDayProblem(problem)
                 Next(day, busy, { viewModel.openCosts(day.id) }) { onStatement(day.id) }
                 if (day.unknown == null) Compared(day)
@@ -223,6 +223,7 @@ private val CrewDayResultDto.taxTaken: Int?
 /** What the number is made of, each part as the server has it. */
 @Composable
 private fun MadeOf(day: CrewDayResultDto) {
+    if (day.unknown != null) return Said(day)
     val costs = day.ownCosts
     val left =
         when {
