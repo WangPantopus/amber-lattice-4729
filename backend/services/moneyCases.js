@@ -81,6 +81,10 @@ const ofPayment = (kind, payment, { since, turned, cents = feeToCome(payment) ??
   gig_id: payment.gig_id, payment_id: payment.id, intent_id: payment.stripe_payment_intent_id,
 });
 
+/** A refund of which the bank gave the customer a part: what was asked for, what the bank took, and what is missing. */
+const partWords = (asked, { tookCents, missingCents }) => `Asked for: ${money(asked)}. Taken by the bank in a dispute: ${money(tookCents)}${tookCents ? '' : ', as the bank gave it back to us'}. Still missing: ${money(missingCents)}. Nothing more is sent by itself. ${
+  missingCents ? `Give the ${money(missingCents)} back at Stripe and then close this here.` : 'Close this here.'} Until then nobody is paid what is left of the payment.`;
+
 /** A share that wasn't paid out, with the sum from whatever pays it. Null when nothing is left for anybody. */
 function ofPayout(payment, since) {
   const { cents, none } = require('../jobs/processPendingTransfers').shareOf(payment);
@@ -168,8 +172,11 @@ async function problems(only = null, now = Date.now()) {
       // Also a newer one that the admins were told of: the email links to it.
       .or(`created_at.lte."${ago(HOUR)}",and(operation.eq.refund,provider_refund_id.is.null,provider_status.match."${refunds.ADMINS_TOLD}")`).order('created_at'), async (list) => {
       const tasks = new Set((await inParts(list.map((r) => r.id), (ids) => db.from('GigStopRequest').select('id').in('id', ids), 'called-off tasks')).map((stop) => stop.id));
+      const missing = await refunds.missingByRequest(list);
       return list.map((r) => ({ ...(r.payment ? ofPayment('refund_open', r.payment, {}) : {}), subject: `refund:${r.id}`, kind: r.operation === 'release' ? 'release_open' : 'refund_open', cents: r.amount_cents, currency: r.currency, since: r.created_at, refund_id: r.provider_refund_id,
-        ...(r.operation === 'refund' && r.status === 'pending' && !r.provider_refund_id ? (tasks.has(r.id) ? { task: true } : r.payment && refunds.inDispute(r.payment) ? { disputed: true } : { closes: true }) : {}), ...(refunds.waitsForPerson(r) ? { stopped: true } : {}) }));
+        ...(r.operation === 'refund' && r.status === 'pending' && !r.provider_refund_id ? (tasks.has(r.id) ? { task: true } : r.payment && refunds.inDispute(r.payment) ? { disputed: true } : { closes: true }) : {}), ...(refunds.waitsForPerson(r) ? { stopped: true } : {}),
+        // It comes up again when a dispute of it ends, whatever somebody wrote about it before.
+        ...(missing.has(r.id) ? { part: missing.get(r.id), turned: latest(r.created_at, ...require('./disputeDesk').entriesOf(r.payment.dispute).map((one) => one.closed_at)) } : {}) }));
     });
   }
   if (wants('event')) {
@@ -254,7 +261,7 @@ async function list({ adminId, find = null }, now = Date.now()) {
     const owner = row?.status === 'open' ? row.owner_user_id : null;
     const kind = KINDS[what.kind] || { title: 'Money that nobody could place', next: '' };
     return {
-      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.stopped && kind.stopped) || kind.next : null,
+      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || kind.next : null,
       /** Open, and nothing is wrong any more; resolved, and our records still say the same. */
       cleared: open && !problem, still: !open && still, sold: what.sold || null, amount_cents: what.cents ?? null, currency: String(what.currency || 'usd').toLowerCase(), since: what.since || row?.created_at || null,
       payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null,
@@ -367,7 +374,9 @@ async function close({ subject, adminId }) {
   const refunds = require('./paymentRefundService');
   const request = await refunds.closeByHand(key.id, adminId);
   const { at, by, givenCents } = refunds.settledBy(request);
-  const note = `Stripe shows ${money(givenCents)} given back since it was asked for. Our own refund of ${money(request.amount_cents)} isn’t sent any more.`;
+  const payment = (await byId('Payment', 'id, dispute', [request.payment_id])).get(request.payment_id);
+  const took = refunds.tookOf(payment, request).since;
+  const note = `Stripe shows ${money(givenCents)} given back since it was asked for.${took ? ` The bank gave the customer ${money(took)} after a dispute.` : ''} Our own refund of ${money(request.amount_cents)} isn’t sent any more.`;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const row = await rowOf(subject) || await ensure(subject, description || JSON.stringify({ kind: 'refund_open', cents: request.amount_cents, currency: request.currency, since: request.created_at, payment_id: request.payment_id }));
     if (logOf(row).some((one) => one.did === 'closed')) return row;
@@ -429,7 +438,7 @@ async function bank(subject) {
     if (item.refund_id) parts.push(REFUND[(await stripe.refunds.retrieve(item.refund_id)).status] || 'Stripe knows the refund.');
     else if (key.table === 'refund' && item.kind !== 'release_open') {
       const stands = await require('./paymentRefundService').openAtStripe(key.id);
-      parts.push(!stands || stands.own ? 'Our refund is there.' : `Our refund isn’t there. ${stands.givenCents ? `${money(stands.givenCents)} of this payment was given back there since it was asked for.` : 'Nothing was given back there since it was asked for.'}`);
+      parts.push(!stands || stands.own ? 'Our refund is there.' : `Our refund isn’t there. ${stands.givenCents ? `${money(stands.givenCents)} of this payment was given back there since it was asked for.` : 'Nothing was given back there since it was asked for.'}${stands.tookCents ? ` The bank gave the customer ${money(stands.tookCents)} of it after a dispute. Still missing: ${money(stands.missingCents)}.` : ''}`);
     }
     if (item.intent_id) {
       const intent = await stripe.paymentIntents.retrieve(item.intent_id, { expand: ['latest_charge'] });

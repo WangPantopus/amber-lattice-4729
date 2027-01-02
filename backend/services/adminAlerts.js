@@ -749,6 +749,35 @@ async function notifyTaskCase({ caseId, caseNo, dueText }) {
     html: `<p>${escapeHtml(say)}</p><ul><li>Answer by: ${escapeHtml(dueText)}</li></ul><p><a href="${escapeHtml(url)}">Open it</a></p>`, label: 'task-case', meta: { caseId } });
 }
 
+/**
+ * A cardholder disputed a payment with their bank, or (`again`) the bank's deadline is near and nothing was sent (services/disputeDesk.js).
+ * What was sold in two words, the amount, the reason and the deadline: never who, and nothing of the sale itself.
+ */
+async function notifyBankDispute({ id, kind, amount, reason, due, again, inquiry, answer, owed }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const subject = owed ? "[Pantopus] Won after a loss: the payee's money needs a person" : again ? '[Pantopus] Answer soon: a bank dispute' : `[Pantopus] ${inquiry ? 'A bank asks about a payment' : 'A customer disputed a payment with their bank'}`;
+  const say = owed ? `We lost this dispute, and now the bank decided for us and gave the money back to Pantopus. ${kind === 'Mail campaign' ? 'The campaign stays stopped. The business must get this much of its budget back' : 'The helper or shop must get this much back: their share'}. A person has to do that, and then say so on the page.`
+    : again ? "The bank's deadline is less than two days away, and nothing was sent. Without an answer we lose this money."
+    : answer ? 'Read what we have about this sale, and send it to the bank before the deadline. Pantopus sends nothing by itself.' : 'The bank is deciding. There is nothing to send now.';
+  const facts = [['What was sold', kind], [owed ? 'To give back' : 'Amount', amount], ['Reason', reason], ...(answer ? [['Answer before', due || 'not known yet: look at the page']] : [])];
+  return deliver({ to, subject, text: [say, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `<p>${escapeHtml(say)}</p><ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'bank-dispute', meta: { id, again: Boolean(again) } });
+}
+
+/** A dispute was won after we had lost it, and something that ended with the loss needs a look (`words`, services/disputeDesk.js). Never who it was. */
+async function notifyLateWin({ id, kind, words }) {
+  const to = await recipients();
+  if (!to.length) return false;
+  const url = `${appBaseUrl()}/app/admin/disputes?dispute=${encodeURIComponent(id)}`;
+  const facts = [['What was sold', kind], ['Payment in Pantopus', id]];
+  return deliver({ to, subject: '[Pantopus] Won after a loss: look at what ended with it', text: [...words, facts.map(([name, value]) => `${name}: ${value}`).join('\n'), url].join('\n\n'),
+    html: `${words.map((one) => `<p>${escapeHtml(one)}</p>`).join('')}<ul>${facts.map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`).join('')}</ul><p><a href="${escapeHtml(url)}">Open it</a></p>`,
+    label: 'late-win', meta: { id } });
+}
+
 const GUEST_CARD_REPORT_EVERY_MS = 60 * 60 * 1000;
 let guestCardReportToldAt = 0;
 /**
@@ -1103,6 +1132,8 @@ module.exports = {
   notifyHandoverProblem, notifyHoldsStopped,
   notifyTaskFee,
   notifyTaskCase,
+  notifyBankDispute,
+  notifyLateWin,
   notifyGuestCardReported,
   notifyListingToReview,
   notifyRemovalVoteToReview,
