@@ -52,9 +52,10 @@ function assertCapturedIntent(payment, intent) {
 }
 // This private transaction field is never part of any existing client DTO. Neither is the tip relay's state
 // (metadata.gig_tip_delivery_v1): its device receipts are the payee's push registrations, and the payer reads this row.
+// What the bank said and what staff did about a dispute (services/disputeDesk.js) is for staff.
 function publicPayment(payment) {
   if (!payment) return payment;
-  const { gig_completion_original: _original, ...visible } = payment;
+  const { gig_completion_original: _original, dispute: _dispute, ...visible } = payment;
   // That a late fee is looked at, or was waived for a private reason, is told to whoever canceled, in the answer to their own request, and to nobody by a payment.
   if (isFeeOpen(visible) || visible.metadata?.gig_fee?.reason === 'WAIVED') {
     const { gig_fee: _lateFee, ...metadata } = visible.metadata;
