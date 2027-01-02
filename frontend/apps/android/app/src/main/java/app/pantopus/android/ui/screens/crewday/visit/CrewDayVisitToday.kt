@@ -58,7 +58,7 @@ internal fun TodayState(
             "price" ->
                 CrewDaySaid(
                     "good",
-                    visit.quote?.knownTotalCents?.let { "A visit fits today for ${crewDollars(it)}" } ?: visit.state.title,
+                    visit.quote?.total?.let { "A visit fits today for ${crewDollars(it)}" } ?: visit.state.title,
                     listOfNotNull(visit.arrives(now), "There's no visit until your card is held."),
                     visit.state.deadlineLine,
                 )

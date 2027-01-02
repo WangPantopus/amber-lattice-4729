@@ -378,8 +378,6 @@ data class CrewDayTermsDto(
 
     /** Every sum of this price is known: only then is it shown, and only then can it be agreed to. */
     val priced: Boolean get() = total != null && (!taxAdded || (tax != null && priceBeforeTaxCents != null))
-
-    val knownTotalCents: Int? get() = total.takeIf { priced }
 }
 
 @JsonClass(generateAdapter = true)

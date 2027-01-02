@@ -607,6 +607,8 @@ private fun PricePhotos(
     viewModel: CrewDayVisitViewModel,
 ) {
     val request = visit.request?.takeIf { visit.status == "price_pending" || visit.status == "waitlisted" } ?: return
+    // With the tax on top every price is listed: only the tax is missing, and no photo helps with that.
+    if (visit.day.priceOptions.any { it.taxAdded }) return
     val sending by viewModel.pricePhotos.photos.collectAsStateWithLifecycle()
     CrewDayCard(title = "Photos for your price") {
         CrewDayQuiet("Optional. They help the crew price your home. Only the crew and Pantopus see them.")

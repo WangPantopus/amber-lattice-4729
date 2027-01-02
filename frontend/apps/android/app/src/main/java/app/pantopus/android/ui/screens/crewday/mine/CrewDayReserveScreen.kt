@@ -407,7 +407,7 @@ private fun AgreedDay(
         day.stateText?.let { Text(it, style = smallBold, color = PantopusColors.appText) }
         CrewDayQuiet(day.whenText)
         val work = day.workText ?: day.lineItems.joinToString(", ") { it.label }
-        val total = day.priceCents.takeUnless { day.taxAdded }
+        val total = (if (day.taxAdded) day.totalCents else day.priceCents).takeIf { day.priced || !asked }
         val rows = if (day.taxAdded) day.exactRows(work) else emptyList()
         if (rows.isEmpty()) {
             Text(work + total?.let { ", ${crewDollars(it)} including tax" }.orEmpty(), style = smallBold, color = PantopusColors.appText)

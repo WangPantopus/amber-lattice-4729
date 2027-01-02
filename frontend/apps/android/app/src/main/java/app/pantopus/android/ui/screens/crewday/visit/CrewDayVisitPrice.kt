@@ -31,7 +31,10 @@ internal fun priceRows(
     terms: CrewDayTermsDto,
     total: String = "Total",
 ): List<CrewDayRowText> {
-    if (terms.taxAdded || !terms.priced) return terms.exactRows(total)
+    if (terms.taxAdded || !terms.priced) {
+        // What was agreed stays readable, also where its parts aren't known. A price without all of them never gets here before the yes.
+        return terms.exactRows(total).ifEmpty { listOfNotNull(terms.total?.let { CrewDayRowText(total, exactDollars(it), strong = true) }) }
+    }
     val lines =
         if (terms.taxApart) {
             listOf(
@@ -72,7 +75,7 @@ internal fun CrewDayVisitDto.priceTrouble(
 }
 
 /** Null where only the revision is new: the total is the same, and nothing says that it changed. */
-private fun CrewDayVisitDto.totalChanged(was: Int): CrewDayPriceTrouble? =
+internal fun CrewDayVisitDto.totalChanged(was: Int): CrewDayPriceTrouble? =
     quote?.takeIf { it.taxAdded && it.priced && it.totalCents != was }?.let { now ->
         CrewDayPriceTrouble(
             "Your total changed",

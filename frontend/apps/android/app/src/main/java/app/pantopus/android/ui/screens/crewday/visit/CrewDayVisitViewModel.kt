@@ -1548,9 +1548,9 @@ class CrewDayVisitViewModel
             if (review?.revised == true) {
                 val current = visit
                 val hold = review.walkUp?.takeIf { it.state == "price" }?.consentText ?: quote?.consentText
-                if (hold.isNullOrBlank()) return reviewPackage()
+                if (hold.isNullOrBlank()) return reviewPackage(quote?.total)
                 val changed = current?.quote != quote || current?.address != review.address || current?.pack != review.pack
-                if (revision.isNullOrBlank() || changed || current?.canReserve() != true) return reviewPackage()
+                if (revision.isNullOrBlank() || changed || current?.canReserve() != true) return reviewPackage(quote?.total)
                 if (kept.get<String>(PACKAGE_REVISION) != revision) forgetCard()
             }
             _priceTrouble.value = null
@@ -1561,11 +1561,14 @@ class CrewDayVisitViewModel
             openForm(button)
         }
 
-        private fun reviewPackage() {
+        /** Nothing went out. [was]: the total they said yes to; where it is another one now the page names both. */
+        private fun reviewPackage(was: Int? = kept[TOTAL]) {
             forgetCard()
             working(null)
+            val changed = was?.let { visit?.totalChanged(it) }
+            _priceTrouble.value = changed
             val what = if (visit?.packagePrice == false) "price" else "package and its price"
-            say("Check the $what again before reserving.")
+            if (changed == null) say("Check the $what again before reserving.")
             finish(CARD)
             load()
         }

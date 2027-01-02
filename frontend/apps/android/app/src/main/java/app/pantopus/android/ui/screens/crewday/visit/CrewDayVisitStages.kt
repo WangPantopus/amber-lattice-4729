@@ -218,7 +218,7 @@ internal fun ExtraWork(
         val more = extra.additionalCents ?: extra.amountCents
         CrewDayRows(
             listOfNotNull(
-                visit.agreement?.knownTotalCents?.let { CrewDayRowText("Agreed total", crewDollars(it)) },
+                visit.agreement?.total?.let { CrewDayRowText("Agreed total", crewDollars(it)) },
                 CrewDayRowText(extra.description ?: "Extra work", crewDollars(more)),
                 CrewDayRowText("New total", crewDollars(extra.totalCents), strong = true),
                 extra.minutes?.let { CrewDayRowText("Extra time", "$it minutes") },
@@ -228,6 +228,6 @@ internal fun ExtraWork(
         listOfNotNull(extra.expiresText, left?.said).takeIf { it.isNotEmpty() }?.let {
             CrewDayIconLine(PantopusIcon.Clock, it.joinToString(". "), style = smallBold, color = PantopusColors.appText)
         }
-        visit.agreement?.knownTotalCents?.let { CrewDayQuiet("If you don't answer, the crew does the agreed work for ${crewDollars(it)}.") }
+        visit.agreement?.total?.let { CrewDayQuiet("If you don't answer, the crew does the agreed work for ${crewDollars(it)}.") }
     }
 }
