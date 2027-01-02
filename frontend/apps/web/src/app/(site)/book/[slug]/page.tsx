@@ -41,6 +41,10 @@ export async function generateMetadata({
   const result = await fetchPublicBooking(slug);
   const data = result.data as PublicBookingPage | null;
 
+  // Couldn't be read: the page says so and can be tried again. It isn't called gone.
+  if (!data && readFailed(result.status)) {
+    return { title: "Book a time | Pantopus" };
+  }
   if (!data) {
     return {
       title: "Booking page not available | Pantopus",

@@ -21,6 +21,8 @@
  * (`tax_from`), whoever says yes to a price is charged by a payment that says who collects: one that says nothing can't be compared.
  */
 
+const fees = require('../businessMoney/feeCorrection');
+
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 /** What our own side has time for before it counts as missing: a message of the bank, the jobs of every hour. */
@@ -199,7 +201,12 @@ function crewsPart(one, terms, shareCents, find) {
   if (!sent && !disputed && !full) find.waits('transfer_mark', Number(credit.amount), credit.created_at, USUAL.job, 'The crew has its credit, and the payment doesn\'t say so yet.');
   if (Number(credit.amount) !== shareCents) find.unexplained('credit', Number(credit.amount) - shareCents, credit.created_at, `The crew was credited ${m(Number(credit.amount))} and its share is ${m(shareCents)}.`);
   const before = Number(credit.metadata?.refunded_cents) || 0;
-  const due = (gone) => owedBack(terms, Number(credit.amount), gone, before);
+  // What a corrected fee brought after the payout is a credit of its own, and a refund takes its part of it back too (businessMoney/feeCorrection.js).
+  const corrected = fees.walletCents(payment);
+  const due = (gone) => {
+    const cents = owedBack(terms, Number(credit.amount), gone, before);
+    return cents === null || !corrected ? cents : cents + corrected - fees.correctedCents({ ...payment, refunded_amount: gone });
+  };
   const target = due(back);
   const backAt = newest((one.receipts || []).map((r) => r.provider_created_at), payment.dispute_status === 'lost' ? payment.updated_at : null, credit.created_at);
   const [asked, got, owes] = [recovery?.target_amount || 0, recovery?.recovered_amount || 0, recovery?.debt_amount || 0];
@@ -213,7 +220,7 @@ function crewsPart(one, terms, shareCents, find) {
   if (debited !== got && recovery?.kind !== 'stripe_transfer') find.unexplained('taken_back', debited - got, newest(debits.map((tx) => tx.created_at), recovery?.updated_at), `${m(got)} is said to have come back from the crew, and its wallet shows ${m(debited)}.`);
   if (owes) find.known('crew_owes', owes, recovery.updated_at, `The crew owes ${m(owes)} of a refund or a dispute. It comes out of its next income.`);
   if (inWallet && Number(credit.amount) > debited) find.waits('to_account', Number(credit.amount) - debited, credit.created_at, USUAL.transfer, refusedAt ? 'The last transfer to the crew\'s account was refused, and the money is back in its wallet. It is tried again.' : 'The crew\'s money hasn\'t gone on to its account yet.');
-  return { crew: Number(credit.amount) - asked, credited: Number(credit.amount), taken_back: got, owes };
+  return { crew: Number(credit.amount) + corrected - asked, credited: Number(credit.amount) + corrected, taken_back: got, owes };
 }
 
 /** Against the bank's own record. `bank`: null when it has none. */
@@ -281,7 +288,8 @@ function transaction(one) {
   const half = terms.collector === null && ['tax_collected_by', 'tax_rate_bp', 'pretax_cents'].some((key) => Object.hasOwn(meta, key));
   const unclear = silent || half || !['crew', 'pantopus', null].includes(terms.collector);
   if (unclear) find.uncompared('collector', whole, payment.captured_at, silent ? 'The payment doesn\'t say who collects the tax, and since the tax is Pantopus\'s to collect it has to.' : 'It isn\'t clear who collects the tax.');
-  if (invoice && payment.fee_basis && invoice.fee_basis && payment.fee_basis !== invoice.fee_basis) find.always('basis', payment.amount_platform_fee, payment.captured_at, 'The payment has other terms than the ones agreed.');
+  // (What was agreed stays on the invoice when Pantopus corrects the fee afterwards.)
+  if (invoice && payment.fee_basis && invoice.fee_basis && fees.asSold(payment).fee_basis !== invoice.fee_basis) find.always('basis', payment.amount_platform_fee, payment.captured_at, 'The payment has other terms than the ones agreed.');
 
   // The share as it stands on the payment, for what had gone back when it was worked out.
   const priced = Number(meta.repriced_refunded_amount) || 0;
