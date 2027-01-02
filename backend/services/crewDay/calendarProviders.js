@@ -154,13 +154,13 @@ function authorizeUrl(key, { state, challenge, redirectUri }) {
   const { at, client, its } = of(key);
   return `${at.authorize}?${new URLSearchParams({ client_id: client.client_id, response_type: 'code', redirect_uri: redirectUri, scope: its.scope, state, code_challenge: challenge, code_challenge_method: 'S256', ...its.extra })}`;
 }
-/** { access, refresh, expiresAt } for the code they came back with. */
+/** { access, refresh, expiresAt, ticked } for the code they came back with. `ticked`: whether they allowed the busy times. */
 async function exchange(key, { code, verifier, redirectUri }) {
   const { at, client, its } = of(key);
   const body = await ask(at.token, { form: { ...client, grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri } });
   const keys = keysFrom(body);
   if (!keys.refresh) throw failed('no lasting key');
-  return keys;
+  return { ...keys, ticked: ticked(its, body.scope) };
 }
 async function refresh(key, refreshToken) {
   const { at, client } = of(key);
@@ -171,10 +171,15 @@ async function busy(key, accessToken, range) {
   const { at, its } = of(key);
   return its.busy(at.api, accessToken, range);
 }
-/** Gives the grant back where the other side has a way to. */
+/**
+ * Gives the grant back where the other side has a way to. That takes the key alone, so a server people use also does it once our own settings there are gone. Any other machine without
+ * them has only made-up keys, and asks nobody.
+ */
 async function revoke(key, refreshToken) {
-  const { at } = of(key);
-  if (at.revoke) await ask(at.revoke, { form: { token: refreshToken } });
+  const { revoke: url } = open(key) ? of(key).at : PROVIDERS[key].real;
+  if (!url) return;
+  if (!open(key) && process.env.NODE_ENV !== 'production') throw failed('not open');
+  await ask(url, { form: { token: refreshToken } });
 }
 
 /** Whether ending it here ends it there too. */

@@ -12,7 +12,9 @@ Staging needs its own registration with its own address and keys: `https://stagi
 
 ## Google
 
-In the [Google Cloud console](https://console.cloud.google.com/), in a project of Pantopus:
+In the [Google Cloud console](https://console.cloud.google.com/), in a **project of its own, for these calendars alone**. Google
+keeps one permission per person and project. When somebody disconnects their last calendar, Pantopus gives that permission
+back, and with a shared project they would be signed out of everything else in it too.
 
 1. Enable the **Google Calendar API**.
 2. Consent screen: external, the name Pantopus, a support address, the homepage and the privacy policy on pantopus.com,
@@ -36,13 +38,15 @@ In the [Microsoft Entra admin center](https://entra.microsoft.com/), under App r
 
 Microsoft's permission would also show titles. Google's wouldn't. Pantopus asks Outlook for four fields alone (start, end,
 how the time is marked, whether it is the whole day) and whether it was called off, and keeps only from when to when.
+Both are asked about the account's main calendar and no other.
 
 ## The privacy policy
 
-It has to say, before either is opened: Pantopus reads only from when to when a person who connects a calendar is busy, to
-keep Crew Day visits out of that time. It keeps those times while the calendar is connected, and never what an entry is,
-where or with whom. It writes nothing into a calendar. Disconnecting, leaving the business or deleting the account removes
-the times and the keys.
+It has to say, before either is opened: Pantopus reads the main calendar of a person who connects one, and only from when to
+when they are busy, to keep Crew Day visits out of that time. It keeps those times while the calendar is connected, and never
+what an entry is, where or with whom. It writes nothing into a calendar. Disconnecting here, taking Pantopus off in the Google
+or Microsoft account, leaving the business, the end of the team it was connected for, or deleting the account removes the
+times and the keys.
 
 ## Settings on the server
 
@@ -55,6 +59,19 @@ the times and the keys.
 | `CREW_DAY_CALENDAR_SYNC`, `CREW_DAY_ROUTES_AT_ONCE` | the two switches, last |
 
 Staff's list of switches names whatever is still missing.
+
+## When a calendar ends
+
+- **The person's yes is over** (they disconnect it here, take Pantopus off over there, leave, or their team ends): keys and times
+  go at once. Taken off over there, they hear once that it isn't counted any more and how to connect it again. Google and
+  Microsoft also say this of a key that ran out, and it counts the same.
+- **It can't be read for now** (no answer, a time limit, an error on their side): everything stays and it is tried again.
+- **Something of ours is wrong** (the client id, its secret, or the key that seals people's access): nothing is deleted, and
+  staff hear once a day.
+- An open day that took fewer homes because of it takes no more than before until its crew sets the number again.
+
+**Switching `CREW_DAY_CALENDAR_SYNC` off again:** open days then no longer look at the calendars and may take more homes
+within a minute. Tell the crews first. Nothing is read any more, and whoever connected a calendar can still disconnect it.
 
 ## Before it is opened for everybody
 

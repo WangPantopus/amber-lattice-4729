@@ -46,7 +46,7 @@ const PARTS = {
   package_yards: { setting: 'CREW_DAY_PACKAGE_YARDS', name: 'Packages for yard work', pilot: false, needs: ['packages'], text: 'Only once every app in use can say which photo shows what: one that can\'t is refused its report. No day opens before its sales tax is looked up.' },
   least_proceeds: { setting: 'CREW_DAY_LEAST_PROCEEDS', name: 'A trip that needs a sum instead of a number of homes', pilot: false, built: false, held: true },
   accepts_itself: { setting: 'CREW_DAY_ACCEPTS_ITSELF', name: 'A crew\'s yes given beforehand', pilot: false, built: false, held: true },
-  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, along: ['routes_at_once'] },
+  calendar_sync: { setting: 'CREW_DAY_CALENDAR_SYNC', name: 'Calendars that keep themselves up to date', pilot: false, text: 'Switched off again, open days no longer look at anybody\'s calendar and may take more homes within a minute. Tell the crews first.', along: ['routes_at_once'] },
   instant: { setting: 'CREW_DAY_INSTANT', name: 'Reserving without asking the crew again', pilot: false, needs: ['calendar_sync'], built: false, held: true },
   season_plan: { setting: 'CREW_DAY_SEASON_PLAN', name: 'A crew\'s plan for the season', pilot: false, text: 'Its months, statements and credits for homes. To end credits, stop their budget: with this off, promised ones wait too.' },
   sponsor: { setting: 'CREW_DAY_SPONSOR', name: 'A sponsor who pays credits', pilot: false, paid: true, text: 'To end one, stop its budget: with this off, promised credits wait too.' },

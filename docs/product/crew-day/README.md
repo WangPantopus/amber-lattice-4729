@@ -181,11 +181,14 @@ allow it too.
 26. **A calendar outside Pantopus says only when somebody is busy.** Off (`calendar_sync`), and only together with teams. A person
     connects their own Google or Outlook calendar, an owner or editor one for a team. Kept is from when to when, never what, where or
     with whom, and nothing is written there. Those hours take no new visit and no new date; they cancel nothing. Before a day opens, an
-    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When that fails, the last known
-    hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
+    offer is confirmed, another date is offered or somebody comes onto an open day, it is read again. When it
+    can't be read for now, the last known hours still count, and the crew says that it looked itself, which stays on record. A busy time of exactly the day's hours is asked
     about too, until the day is open: it may be the crew's own note of it. On an open day it is. A home from the waitlist whose offer doesn't fit
     any more goes back to its place in the line without a price, and is asked again when a spot is there; only after a whole, fresh
-    reading. Homes never hear whose calendar it was. Whoever leaves the business takes the calendar along. Google and
+    reading. Homes never hear whose calendar it was. When the person's yes is over, here or at Google or Microsoft, when they leave, when
+    their team ends or with their account, keys and hours go at once, also while the switch is off; taken back over there, they
+    hear it once. An open day keeps only numbers of it, never hours, a name or an id, and takes no more homes than before until
+    its crew sets the number again. Google and
     Outlook are each closed until the founder has registered Pantopus there and set its keys
     ([what to register](calendars-setup.md)). For tests it speaks to a stand-in on the same machine alone
     (`calendars.js`, `calendarProviders.js`).

@@ -610,12 +610,17 @@ async function edit(dayId, userId, body = {}) {
   }
   // On a day that takes homes: no more than fit beside what came onto the calendar since. The number that stands already is no change.
   const relength = Boolean(lengths.kept(day)) && lengths.changed(day, { ...day, ...changes });
+  // Some apps send the whole form with any change. Where homes take different times the same number could let in others than before, so among other fields it says nothing.
+  const said = changes.capacity !== undefined && (changes.capacity !== day.capacity || asked.length === 1 || !lengths.kept(day));
   if ((changes.capacity !== undefined || changes.minutes_per_home > (day.minutes_per_home || 0) || relength) && ['open', 'in_progress'].includes(day.status)) {
-    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options);
+    // A number goes by the crew's calendars as they are now.
+    if (changes.capacity !== undefined) await calendars.look(day);
+    const { capacity, pilot: kept } = await places.change(day, changes.capacity ?? day.capacity, changes.minutes_per_home, changes.price_options, { said });
     if (changes.capacity !== undefined) changes = { ...changes, capacity, ...(kept ? { pilot: { ...kept, ...(changes.pilot || {}), places: kept.places } } : {}) };
   }
   // Its kinds or their minutes changed: which mixes fit is worked out anew, in the same save.
-  if ((changes.price_options || changes.minutes_per_home) && ['open', 'in_progress'].includes(day.status) && (lengths.kept(day) || await lengths.ready())) {
+  const freed = places.isHeld(day) && said && Boolean(lengths.kept(day));
+  if ((changes.price_options || changes.minutes_per_home || freed) && ['open', 'in_progress'].includes(day.status) && (lengths.kept(day) || await lengths.ready())) {
     changes.pilot = await places.recount(day, { ...day, ...changes }, (await store.bookingsByDay([day.id])).get(String(day.id)));
   }
   // On a day that is open whoever comes on has to be free then. A draft asks when it opens.
@@ -638,7 +643,7 @@ async function edit(dayId, userId, body = {}) {
   const updated = await require('./oneRoute').taking(its ? after : day, comesOn, () => update(day, { ...changes, ...team }), things);
   if (team.assigned_user_ids) await require('./people').teamChanged(updated, day.assigned_user_ids, updated.assigned_user_ids, userId).catch((err) => logger.warn('crewDay.team_unsaved', { crewDayId: day.id, error: err.message }));
   await store.addEvent({ day: updated, actorUserId: userId, actorRole: 'crew', kind: 'day_edited', data: { fields: [...asked, ...Object.keys(team)] }, visibleTo: 'crew' });
-  if (changes.capacity > day.capacity || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
+  if (changes.capacity > day.capacity || freed || (lengths.kept(updated) && changes.price_options)) await require('./bookings').offerSpots(day.id).catch(() => {});
   return updated;
 }
 
