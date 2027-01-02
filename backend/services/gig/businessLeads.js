@@ -50,8 +50,11 @@ async function matchTask(gigId, posterId) {
   const { data, error: unwritten } = await db.rpc('reserve_task_leads', {
     p_gig_id: gigId, p_scope_version: task.scopeVersion, p_updated_at: task.updatedAt,
     p_businesses: chosen.map((one) => one.business_user_id), p_revs: chosen.map((one) => one.rev),
-    // Kept together on the line: the location the distance was measured from, and the distance as it is said.
-    p_locations: chosen.map((one) => one.location_id), p_miles: chosen.map((one) => distanceOf(one.distance_m).miles),
+    // Kept together on the line: the location the distance was measured from, and the distance as it is said. A database
+    // that doesn't name the location yet (before 20261231130730) doesn't take them either.
+    ...(chosen.every((one) => one.location_id) && {
+      p_locations: chosen.map((one) => one.location_id), p_miles: chosen.map((one) => distanceOf(one.distance_m).miles),
+    }),
   });
   if (unwritten) throw unwritten;
   return data || [];
