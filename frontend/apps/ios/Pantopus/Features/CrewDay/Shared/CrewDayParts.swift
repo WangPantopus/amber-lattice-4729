@@ -41,10 +41,17 @@ enum CrewDayTone {
 
 enum CrewDayMoney {
     /// "$176", "$176.50": whole dollars without cents, as the server writes them.
-    /// `hasCents`: also "$176.00", in the three rows of a price with its tax, which are read as an addition.
-    static func text(_ cents: Int, hasCents: Bool = false) -> String {
+    static func text(_ cents: Int) -> String {
+        text(cents, digits: abs(cents) % 100 == 0 ? 0 : 2)
+    }
+
+    /// "$176.00": in the three rows of a price with its tax, which are read as an addition.
+    static func withCents(_ cents: Int) -> String {
+        text(cents, digits: 2)
+    }
+
+    private static func text(_ cents: Int, digits: Int) -> String {
         let amount = Decimal(abs(cents)) / 100
-        let digits = !hasCents && abs(cents) % 100 == 0 ? 0 : 2
         let number = amount.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US")))
         return (cents < 0 ? "\u{2212}$" : "$") + number
     }
