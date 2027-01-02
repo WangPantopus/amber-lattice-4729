@@ -136,7 +136,7 @@ async function holdTheCharge(bookingId, reason) {
     if (!['done', 'payment_failed'].includes(booking?.status)) return false;
     if (booking.problem_status === 'open') return true;
     const kept = await supabaseAdmin.from('CrewDayBooking').update({ problem_status: 'open', problem_kind: REASONS[reason].kind, problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: urgentDue(),
-      problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { incident: reason, after_report: true, original_total_cents: booking.price_cents } }, updated_at: nowIso() })
+      problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { incident: reason, after_report: true, original_total_cents: rules.workCents(booking) } }, updated_at: nowIso() })
       .eq('id', booking.id).eq('updated_at', booking.updated_at).or(`charge_claimed_at.is.null,charge_claimed_at.lt.${new Date(Date.now() - 15 * 60 * 1000).toISOString()}`).select('id').maybeSingle();
     if (kept.error) throw store.unavailable('late_stop_hold', kept.error);
     if (kept.data) return true;

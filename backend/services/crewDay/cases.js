@@ -155,7 +155,7 @@ async function propose(bookingId, userId, body = {}) {
   const offer = { id: crypto.randomUUID(), kind: body.kind, status: cover ? 'checking' : 'open', ...terms, note, photo_paths: paths, sent_at: nowIso() };
   // A price for stopped work: from here on the visit counts as reported, and its case ends like any other.
   const base = partial ? await require('./stops').asReported(booking, userId) : booking;
-  const offered = await bookings.transition(base, [base.status], { proposal: { ...(base.proposal || {}), case: { ...require('./caseFile').withoutReturn(base), offer, original_total_cents: caseOf(booking).original_total_cents ?? booking.price_cents } } }, (q) => unchanged(base)(q.eq('problem_status', 'open')));
+  const offered = await bookings.transition(base, [base.status], { proposal: { ...(base.proposal || {}), case: { ...require('./caseFile').withoutReturn(base), offer, original_total_cents: caseOf(booking).original_total_cents ?? rules.workCents(booking) } } }, (q) => unchanged(base)(q.eq('problem_status', 'open')));
   if (cover) {
     await store.addEvent({ day, booking: offered, actorUserId: userId, actorRole: 'crew', kind: 'return_cover_asked', data: { date: offer.date, window_start: offer.window_start, window_end: offer.window_end }, visibleTo: 'crew' });
     await notices.caseNeedsSupport(day, offered, 'A crew wants to come back outside the usual hours').catch(() => {});
@@ -363,7 +363,7 @@ async function appealByCrew(bookingId, userId, body) {
 function lateCase(booking, day) {
   if (isOpen(booking)) return {};
   return { problem_status: 'open', problem_kind: 'other', problem_note: null, problem_photo_paths: [], problem_opened_at: nowIso(), problem_due_at: problems.dueAt(booking, day),
-    problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { late: true, original_total_cents: booking.price_cents } } };
+    problem_resolved_at: null, problem_resolution: null, proposal: { ...(booking.proposal || {}), case: { late: true, original_total_cents: rules.workCents(booking) } } };
 }
 
 /** Its household looked and says the late work is fine: the case is closed, and the charge goes on. */
@@ -528,7 +528,7 @@ async function view(booking, day, side, events, reader = {}) {
     },
     ...(works ? { return_days: returnDays(day) } : {}),
     with_support: Boolean(now.with_support_at || now.appeals), money_text: showMoney || open ? moneyText(booking, side, showMoney) : null,
-    original_total_cents: showMoney ? now.original_total_cents ?? booking.price_cents : null,
+    original_total_cents: showMoney ? now.original_total_cents ?? rules.workCents(booking) : null,
   };
 }
 

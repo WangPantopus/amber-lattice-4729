@@ -92,7 +92,7 @@ async function reportAsRead(bookingId, who, body) {
   const updated = await onlyAsRead(booking, { problem_status: 'open', problem_kind: kind, problem_note: note, problem_photo_paths: all,
     problem_opened_at: nowIso(), problem_due_at: dueAt(booking, day), problem_resolved_at: null, problem_resolution: null,
     // A refund support decided on that isn't all back yet stays written down, so it is finished and never made twice.
-    proposal: { ...(booking.proposal || {}), case: { original_total_cents: booking.price_cents, ...(giveBack().pending(booking) ? { refund: giveBack().refundOf(booking) } : {}) } } });
+    proposal: { ...(booking.proposal || {}), case: { original_total_cents: rules.workCents(booking), ...(giveBack().pending(booking) ? { refund: giveBack().refundOf(booking) } : {}) } } });
   const payoutPaused = updated.status === 'paid' ? await money.pausePayout(updated) : null;
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'problem_opened', data: { kind, note, photos: all.length,
     ...(payoutPaused === null ? {} : { payout_paused: payoutPaused }) }, visibleTo: 'both' });
@@ -118,7 +118,7 @@ async function settle(booking, day, operatorId, resolution, note, { pay = null, 
   const own = await require('./caseFile').ownAppeal(booking, operatorId);
   // A return visit agreed or made before this decision is over with it: an appeal starts anew, and nobody accepts the old one.
   const now = require('./caseFile').withoutReturn(booking);
-  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, closed_by: 'support', decided: { by: operatorId, at: nowIso() }, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) }, ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}), ...(off ? { staff_money: staffMoney(booking, off) } : {}) };
+  const proposal = { ...(booking.proposal || {}), case: { ...now, original_total_cents: now.original_total_cents ?? rules.workCents(booking), closed_by: 'support', decided: { by: operatorId, at: nowIso() }, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) }, ...(pay ? { pay: { ...again.payOf(booking), ...pay } } : {}), ...(off ? { staff_money: staffMoney(booking, off) } : {}) };
   const updated = await bookings.transition(booking, [booking.status], { proposal, problem_status: 'resolved', problem_resolution: resolution, problem_resolved_at: nowIso(), ...fields },
   (q) => asRead(booking)(['done', 'payment_failed'].includes(booking.status) ? money.unclaimed('charge_claimed_at')(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: operatorId, actorRole: 'operator', kind: 'problem_resolved', data: { resolution, ...(note ? { note } : {}) }, visibleTo: 'both' });
@@ -269,7 +269,7 @@ async function act(bookingId, operatorId, body) {
     // Written down first, with the crew's open offer closed, so nobody accepts it while this money goes back.
     const now = booking.proposal?.case || {};
     const refund = giveBack().decided(booking, amount, { by: 'support', resolution: amount === left ? 'refunded' : 'partial_refund', note, operator_id: operatorId });
-    const taken = await bookings.transition(booking, ['paid'], { proposal: { ...(booking.proposal || {}), staff_money: staffMoney(booking, { ...decision, at: refund.at, refund_id: refund.id, to_cents: refund.to_cents }), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, refund, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } } }, asRead(booking));
+    const taken = await bookings.transition(booking, ['paid'], { proposal: { ...(booking.proposal || {}), staff_money: staffMoney(booking, { ...decision, at: refund.at, refund_id: refund.id, to_cents: refund.to_cents }), case: { ...now, original_total_cents: now.original_total_cents ?? rules.workCents(booking), refund, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } } }, asRead(booking));
     await money.pausePayout(taken).catch((err) => logger.warn('crewDay.payout_not_paused', { bookingId: booking.id, error: err.message }));
     return backOrSay(await giveBack().goOn(taken.id, { pressed: true }));
   }

@@ -1543,7 +1543,7 @@ async function asTaken(b, price = b.price_cents) {
   const more = of.size === ids.length && over > 0 && over <= back ? over : 0;
   return { price_cents: price + more, refunded_cents: back, ...(back > 0 && back >= taken ? { status: 'refunded' } : {}),
     ...(more ? { extra: { ...b.extra, holds: rules.extraHolds(b).map((hold) => (hold.paid ? { ...hold, amount_cents: cents(of.get(hold.invoice_id)) } : hold)) },
-      line_items: [...b.line_items, { kind: 'given_back', id: rail().uuidFrom(`crew-day-given-back:${b.id}`), label: 'Charged and given back', price_cents: more }] } : {}) };
+      line_items: [...b.line_items, { kind: 'given_back', id: rail().uuidFrom(`crew-day-given-back:${b.id}`), label: 'Charged and given back, with its sales tax', price_cents: more }] } : {}) };
 }
 
 /**
