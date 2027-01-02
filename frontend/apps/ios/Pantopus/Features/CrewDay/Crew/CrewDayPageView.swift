@@ -79,9 +79,11 @@ struct CrewDayPageView: View {
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearPage() }
         .onChange(of: CrewDayReports.shared.account) { _, _ in model.clearPage() }
         .crewDayToast($model.toast)
+        .calendarReview(model.calendarReview, enabled: model.sheet == nil)
         .sheet(item: $model.sheet) { sheet in
             if let day = model.day {
                 CrewDayPageSheet(sheet: sheet, day: day, model: model, open: open)
+                    .calendarReview(model.calendarReview)
                     .environment(\.mainButtonKind, .business)
             }
         }
@@ -211,6 +213,14 @@ struct CrewDayPageView: View {
         }
         .crewDaySection(.trailing, 21)
         }
+        if !day.credits.isEmpty {
+            CrewDayPanel(title: "Credits for homes") {
+                ForEach(Array(day.credits.enumerated()), id: \.offset) { _, credit in
+                    CrewDayCreditNotice(credit: credit, showsBonus: day.money != nil)
+                }
+            }
+            .crewDaySection(.trailing, 21)
+        }
         facts(day).crewDaySection(.trailing, 22)
         if let team = day.team { CrewDayDayTeam(team: team).crewDaySection(.trailing, 22) }
         if let walkUps = day.walkUps, day.card.state.key != "called_off", walkUps.canChange || (day.canEdit && walkUps.why != nil) {
@@ -305,7 +315,9 @@ struct CrewDayPageView: View {
             PrimaryButton(title: "Share or print") { model.open(.share) }
         }
     }
+}
 
+extension CrewDayPageView {
     /// Only a day that waits for enough homes says how many; a guaranteed one goes ahead even before it opens.
     private func goesAhead(_ offer: CrewDayOfferDTO) -> String {
         guard !offer.confirmed, let needed = offer.minHomes, needed > 0 else { return "Yes" }
@@ -317,6 +329,7 @@ extension CrewDayPageView {
     private func facts(_ day: CrewDayDetailDTO) -> some View {
         CrewDayPanel(title: "This day") {
             CrewDayRows(rows: factRows(day))
+            if let mix = day.form.mix?.text { CrewDayWords(text: mix, isQuiet: true) }
             if day.canEdit { CrewDaySavingsWaiting(prices: day.offer.priceOptions) }
             if day.canEdit, !day.can.open, let tax = day.form.taxText { CrewDayWords(text: tax, isQuiet: true) }
             if let note = day.addressNoteText { CrewDayQuietLine(icon: .info, text: note) }

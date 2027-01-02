@@ -2054,7 +2054,7 @@ async function pickupSlots(businessUserId, { locationId = null, days = null, pre
 const WAITING_PAGE = 500;
 
 /**
- * The accepted orders to hand over today or earlier: { count, line }, or null for none. An order for a chosen time is due on
+ * The accepted orders to hand over today or earlier: { count, line, late, until }, or null for none. `until`: when the first pickup time ends. An order for a chosen time is due on
  * that time's day where it is picked up; one for now is due today. Late is what a no-show counts from (views.noShowFromMs):
  * 30 minutes past the end of its pickup time, or past when it was ready. Throws when it can't be told.
  */
@@ -2082,7 +2082,8 @@ async function pickupsWaiting(businessUserId, now = Date.now()) {
   if (!due.length) return null;
   const late = due.filter((order) => (views.noShowFromMs(order) ?? Infinity) <= now).length;
   const pickups = `${due.length} ${due.length === 1 ? 'pickup' : 'pickups'}`;
-  return { count: due.length, line: !late ? `${pickups} today` : late === due.length ? `${pickups} late` : `${pickups} to hand over, ${late} late` };
+  const ends = due.map((order) => Date.parse(order.pickup_window_end_at)).filter(Number.isFinite);
+  return { count: due.length, line: !late ? `${pickups} today` : late === due.length ? `${pickups} late` : `${pickups} to hand over, ${late} late`, late, until: ends.length ? new Date(Math.min(...ends)).toISOString() : null };
 }
 
 /** The dashboard's Wave D keys (wire contract 3.2). `perms`: { orders, settings: { manage, money, pause } }. */
@@ -2418,6 +2419,6 @@ module.exports = {
   sweepUntoldEnds,
   preview, create, markAuthorized, confirmAuth, accept, finishAccept, updateStatus, handOver, counterPayment, newPickupCode, sayHere, takeBackHere, decline, buyerCancel, expire, cancelRefunded, refund,
   quickStockToggle, listForBusiness, viewForBusiness, orderOfBusiness, listMine, orderOfBuyer, orderOfReceipt, viewForBuyer, outlineForGuest, readOrder,
-  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, context, lowStock,
+  dashboardKeys, insightsFor, sweepUnpaid, sweepReminders, sweepExpired, sweepUnsettled, sweepCoupons, sweepScheduledPrep, sweepStale, pickupSlots, pickupsWaiting, context, lowStock,
   pickupReason, DECLINE_WORDS, refundedSince, countVisitAgain, refundIt,
 };

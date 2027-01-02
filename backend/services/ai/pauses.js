@@ -3,7 +3,8 @@
 /**
  * "Pause all" on Taken care of (docs/product/autopilot-v2/10-first-part-contract.md, section 5): one time on the person's
  * preferences row (`autopilot_paused_at`). While it is set, nothing Pantopus does for them on its own runs: weekly plans,
- * plans set to repeat, pickup reminders they set for someone at home, reminders to order again, check-backs and plan alerts. Briefings and
+ * plans set to repeat, pickup reminders they set for someone at home, reminders to order again, check-backs, plan alerts and
+ * alerts for new tasks (savedSearchAlertService.js, which keeps nothing to send later). Briefings and
  * suggestions have their own switches and go on.
  *
  * The jobs leave paused people out in their own query of what is due (`dueRows`), so a paused person's rows never fill a

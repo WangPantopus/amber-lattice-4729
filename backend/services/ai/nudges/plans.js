@@ -297,7 +297,8 @@ async function conditionsNow(plan, now, checkpoint = checkpointFor(Date.parse(pl
   }
   if (!found.covered) return null;
   const present = CONDITIONS.filter((condition) => found[condition]);
-  return { found, present, better: present.length ? betterTime(forecast, plan, tz, { hourly, now }) : null };
+  // `read_at`: when this forecast came in, which for a copy is a while ago.
+  return { found, present, better: present.length ? betterTime(forecast, plan, tz, { hourly, now }) : null, read_at: forecast.weather.fetchedAt || null };
 }
 
 /** The weather nudges already sent for this plan at this start: checkpoint → the conditions named. */

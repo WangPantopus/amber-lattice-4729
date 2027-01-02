@@ -18,7 +18,7 @@ struct CrewDayDamageSheet: View {
     init(page: CrewDayHomePageDTO, model: CrewDayHomeModel) {
         self.page = page
         self.model = model
-        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8))
+        _tray = State(initialValue: CrewDayPhotoTray(place: .answer(homeId: page.id), most: 8) { await model.heardNo($0) })
     }
 
     var body: some View {
