@@ -40,13 +40,14 @@ async function paymentOf(stripe, invoice, opts) {
 }
 
 /**
- * The subscription a charge paid for, or null. By its payment intent only on a connected account: memberships are billed there,
- * and the platform's own charges have no invoice.
+ * The subscription a charge paid for, or null. Only for a connected account, where memberships are billed: for the platform's own
+ * charges (tasks, orders) Stripe isn't asked at all.
  */
 async function subscriptionOfCharge(stripe, charge, opts) {
+  if (!opts?.stripeAccount) return null;
   let invoiceId = idOf(charge?.invoice);
   const intent = idOf(charge?.payment_intent);
-  if (!invoiceId && intent && opts?.stripeAccount) {
+  if (!invoiceId && intent) {
     const { data } = await stripe.invoicePayments.list({ payment: { type: 'payment_intent', payment_intent: intent }, limit: 10 }, opts);
     invoiceId = idOf(data.find((one) => one.invoice)?.invoice);
   }

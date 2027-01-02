@@ -2895,6 +2895,22 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   }
 }
 
+// The membership's subscription behind a charge an event names, or null. No
+// answer from Stripe throws, so that the event comes again; what Stripe doesn't
+// know is logged and passed over. The platform's own charges aren't looked up.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata) {
+  if (!stripeAccountId) return null;
+  const opts = stripeAccountOpts(stripeAccountId);
+  try {
+    return await shapes.subscriptionOfCharge(stripe,
+      typeof charge === 'string' ? await stripe.charges.retrieve(charge, opts) : charge, opts);
+  } catch (err) {
+    logger.warn(operation, { ...metadata, error: err.message });
+    if (err?.code === 'resource_missing') return null;
+    throw err;
+  }
+}
+
 // charge.refunded — co-called from the existing case branch. The
 // branch chases charge → invoice → subscription to find a persona
 // membership; if none, this is a gig/marketplace refund and we leave
@@ -2903,15 +2919,8 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
 // access they paid for, and the subscription says when it ends.
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
-  let subscription = null;
-  try {
-    subscription = await shapes.subscriptionOfCharge(stripe, charge, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.charge_refunded.subscription_lookup_failed', {
-      chargeId: charge.id, error: err.message,
-    });
-    return;
-  }
+  const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
+    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
   if (!subscription?.metadata?.persona_id) return;
 
   const refundedResult = assertSupabaseOk(await supabaseAdmin
@@ -2933,6 +2942,13 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
       'persona.charge_refunded.update_error', { chargeId: charge.id, subscriptionId: subscription.id });
     return;
+  }
+
+  // Stripe would go on billing, and the next paid invoice would make the
+  // membership active again. A failure throws, so the event comes again:
+  // unlike after a chargeback, no block catches it later.
+  if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
+    await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id);
   }
 
   logger.info('persona.charge_refunded', {
@@ -2976,16 +2992,8 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
 // refunds: charge → invoice → subscription.
 async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null) {
   if (!dispute?.charge) return;
-  let subscription = null;
-  try {
-    const charge = await stripe.charges.retrieve(dispute.charge, stripeAccountOpts(stripeAccountId));
-    subscription = await shapes.subscriptionOfCharge(stripe, charge, stripeAccountOpts(stripeAccountId));
-  } catch (err) {
-    logger.warn('persona.dispute.subscription_lookup_failed', {
-      disputeId: dispute.id, error: err.message,
-    });
-    return;
-  }
+  const subscription = await subscriptionOfEventCharge(dispute.charge, stripeAccountId,
+    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id });
   let personaId = subscription?.metadata?.persona_id;
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;

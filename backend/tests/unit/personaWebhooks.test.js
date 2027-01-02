@@ -53,6 +53,7 @@ const mockStripe = {
   subscriptions: {
     retrieve: jest.fn(),
     update: jest.fn(),
+    cancel: jest.fn(),
   },
   invoices: {
     retrieve: jest.fn(),
@@ -473,6 +474,8 @@ describe('handlePersonaChargeRefunded', () => {
 
     const stored = getTable('PersonaMembership').find((m) => m.id === 'mem-1');
     expect(stored.status).toBe('expired');
+    // Stripe stops billing it too.
+    expect(mockStripe.subscriptions.cancel).toHaveBeenCalledWith('sub_test_123', {}, { stripeAccount: 'acct_mock' });
   });
 
   test('is a no-op when the subscription has no persona metadata', async () => {
