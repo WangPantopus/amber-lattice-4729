@@ -16,7 +16,7 @@ const levels = require('../levels');
 const words = require('../words');
 const badges = require('../badge');
 const progress = require('../progress');
-const { DEAL_AUTO_HOLD, DEAL_LEARNING, DEAL_PRIVATE, itemsOn, itemDealsOn, privateOn, privateOnOrThrow, onNow } = require('../switches');
+const { DEAL_AUTO_HOLD, DEAL_LEARNING, DEAL_PRIVATE, DISPATCH, itemsOn, itemDealsOn, privateOn, privateOnOrThrow, onNow } = require('../switches');
 const { hadSince } = require('../../featureFlagService');
 const facts = require('./facts');
 const offers = require('./offers');
@@ -517,7 +517,7 @@ async function askFor(row, found, { runRecord, stillOn }) {
     if (left <= 0 || !(await stillOn(row))) return;
     try {
       if (!item.private && !(await questions.reachable(item.listing, row.user_id))) continue;
-      const allowed = () => onNow(asker, item.private ? [...names, DEAL_PRIVATE] : names, { item: true });
+      const allowed = () => onNow(asker, item.private ? [...names, DEAL_PRIVATE, DISPATCH] : names, { item: true });
       if (!(await (item.private ? asks() : questions).ask(item.private ? asker : { id: row.user_id }, item.listing.id, item.open, { allowed }))) return;
       await runRecord(row, 'deal_item_asked', 'Asked a seller', { about: item.listing.title, ...(item.private ? { private_id: item.listing.id } : { listing_id: item.listing.id }), keys: item.open });
       left -= 1;

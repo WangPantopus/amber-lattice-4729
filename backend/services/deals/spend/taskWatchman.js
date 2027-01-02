@@ -373,14 +373,16 @@ const finish = async (attempt) => (isFinished(attempt) ? undefined : withJobLock
   await sayStuck(attempt.id).catch((failure) => logger.error('Nobody was told that a stopped booking isn’t undone', { attemptId: attempt.id, error: failure.message }));
   throw err;
 })));
-/** It is tried again every two minutes, whatever stands in its way. After an hour of that somebody at Pantopus hears of it, once: kept with its turn, and only when an email went out. */
+/** It is tried again every two minutes, whatever stands in its way. After an hour of that somebody at Pantopus hears of it, once: kept with its turn before the email goes out, or a failing save would send it every time. Not where none went out. */
 async function sayStuck(attemptId) {
   const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
   const since = when(attempt, 'stopped');
   // (With a person already: then only the poster's notice is missing.)
   if (unsaid(attempt) || !(Date.now() - since > STOP_TAKES) || (await readStateOrThrow(turnOf(attemptId)))?.said_stuck_at) return;
   if (attempt.payment_id) await require('../../moneyCases').report(`payment:${attempt.payment_id}`, { kind: 'hold_unclear', cents: attempt.reserved_cents, payment_id: attempt.payment_id, since: new Date(since).toISOString() });
-  if (await require('../../adminAlerts').notifyBookingNotUndone({ attemptId, gigId: attempt.terms_snapshot.gig_id, since: new Date(since).toISOString() })) await writeState(turnOf(attemptId), { said_stuck_at: new Date().toISOString() });
+  if (!(await writeState(turnOf(attemptId), { said_stuck_at: new Date().toISOString() }))) throw new Error('It couldn’t be kept that an email goes out');
+  const sent = await require('../../adminAlerts').notifyBookingNotUndone({ attemptId, gigId: attempt.terms_snapshot.gig_id, since: new Date(since).toISOString() }).catch((err) => { logger.error('The email about a stopped booking failed', { attemptId, error: err.message }); return false; });
+  if (!sent && !(await writeState(turnOf(attemptId), {}))) throw new Error('No email went out, and it couldn’t be kept that one still has to');
 }
 async function finishAlone(attemptId) {
   const [attempt] = await rows(read().eq('id', attemptId), 'The booking');
