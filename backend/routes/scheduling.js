@@ -1015,17 +1015,24 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   if (!booking.event_type_id) return res.json({ slots: [] }); // resource bookings have no event-type grid
   const et = await bookingService.getEventTypeById(booking.event_type_id);
   if (!et) return res.json({ slots: [] });
+  const eventType = bookingService.eventTypeFor(booking, et);
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: bookingService.eventTypeFor(booking, et),
+    eventType,
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  // No time at all, on any day, until hours are set: said as what is missing, where "try a later month" never helps.
+  const missing = !slots.length && booking.owner_type === 'business'
+    ? await availabilityService.missingHours(booking.owner_id, eventType, booking.host_user_id) : null;
+  res.json({
+    slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })),
+    ...(missing ? { hours_missing: missing } : {}),
+  });
 }));
 
 const manualBookingSchema = Joi.object({
@@ -1182,6 +1189,8 @@ const collectSchema = Joi.object({
   tax_cents: Joi.number().integer().min(0),
   tips_on: Joi.boolean(),
   due_date: Joi.date().iso().allow(null),
+  // What the sender was shown as left to pay. Another sum by now is refused with the new one; left out, as before.
+  expected_balance_cents: Joi.number().integer().min(0),
   client_request_id: Joi.string().uuid(), // accepted and not needed: a booking has one standing bill
 });
 router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(collectSchema), asyncHandler(async (req, res) => {
@@ -1192,7 +1201,7 @@ router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(colle
     const money = await moneyFor([{ ...booking, balance_invoice_id: invoiceId }], 'business');
     res.status(made ? 201 : 200).json({ invoice_id: invoiceId, money: money.get(booking.id) || null });
   } catch (err) {
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(err.money ? { money: err.money } : {}) });
     throw err;
   }
 }));

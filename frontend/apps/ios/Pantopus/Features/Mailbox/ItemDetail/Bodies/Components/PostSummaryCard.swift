@@ -21,6 +21,10 @@ public struct PostSummaryCard: View {
         self.onOpenGig = onOpenGig
     }
 
+    private var bids: String {
+        "\(post.bidCount) \(post.bidCount == 1 ? "bid" : "bids") received"
+    }
+
     public var body: some View {
         Button(action: { onOpenGig() }) {
             GigCard(padded: false) {
@@ -42,7 +46,7 @@ public struct PostSummaryCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPostSummaryCard")
-        .accessibilityLabel("Your gig: \(post.title). \(post.bidCount) bids received. Opens the gig thread.")
+        .accessibilityLabel("Your gig: \(post.title). \(bids). Opens the gig thread.")
     }
 
     private var header: some View {
@@ -131,7 +135,7 @@ public struct PostSummaryCard: View {
     private var footer: some View {
         HStack(spacing: Spacing.s2) {
             Icon(.users, size: 13, color: Theme.Color.appTextSecondary)
-            Text("\(post.bidCount) bids received")
+            Text(bids)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appText)
             Spacer(minLength: Spacing.s0)
