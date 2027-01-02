@@ -22,12 +22,13 @@ struct NeedsChoice: Equatable {
 
     /// The person chose something else. Of a service that moved, any choice is one, "nothing" too, and only theirs.
     var isNew: Bool {
-        needs.available && changed != nil && (needs.moved || Set(value) != Set(needs.needs))
+        guard needs.available, changed != nil else { return false }
+        return needs.moved ? isNothing || !value.isEmpty : Set(value) != Set(needs.needs)
     }
 
     /// Of a service that moved: the person said that it needs nothing at its new place.
     var isNothing: Bool {
-        changed != nil && value.isEmpty
+        needs.moved && changed?.isEmpty == true
     }
 
     private var place: String? {
@@ -57,7 +58,8 @@ struct NeedsChoice: Equatable {
         case let (nil, at?): next.remove(at: at)
         case (nil, nil): return
         }
-        changed = next
+        // Of one that moved, the last one taken out again is no choice: "nothing" is a row of its own.
+        changed = needs.moved && next.isEmpty ? nil : next
     }
 
     /// How many visits fit at once, when what there is limits them.
@@ -95,7 +97,10 @@ struct ServiceNeedsPicker: View {
             if needs.available {
                 if needs.moved {
                     words(
-                        "This service is done at another place now. Choose what it needs there. Until you save, customers see no times.",
+                        """
+                        This service is done at another place now. Choose what it needs there, or “Nothing at this place”, \
+                        and save. Until then customers see no times.
+                        """,
                         color: Theme.Color.warning
                     )
                 }
