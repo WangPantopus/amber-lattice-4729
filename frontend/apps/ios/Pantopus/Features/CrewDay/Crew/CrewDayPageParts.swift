@@ -352,36 +352,46 @@ struct CrewDayMoneyCard: View {
 
     var body: some View {
         CrewDayPanel(title: "Projected for you", identifier: "crewDay.money") {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(CrewDayMoney.text(money.projectedNetCents))
-                    .scaledFont(32, weight: .bold)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Color.appText)
-                    .wholePrice()
-                let priced = CrewDayCount.homes(money.homes - money.stoppedHomes)
-                CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
-                if money.stoppedHomes > 0 {
-                    CrewDayWords(
-                        text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
-                        isQuiet: true
-                    )
-                }
-            }
-            .accessibilityElement(children: .combine)
-            CrewDayRows(
-                rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))]
-                    + CrewDayFees.rows(money) + CrewDayRows.Row.collectedTax(money.taxWithheldCents)
-            )
-            // Each rate in the server's words: who pays the card's fee goes with it.
-            ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
-            ForEach([money.moved?.text, money.working?.text].compactMap { $0 }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
-            Divider().overlay(Theme.Color.appBorder)
-            if real.isEmpty {
-                CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
+            if let working = money.working, working.all {
+                CrewDayWords(text: working.text)
+                if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
             } else {
-                CrewDayRows(rows: real)
+                sums
             }
             CrewDayQuietButton(title: "See every dollar", perform: onStatement).accessibilityIdentifier("crewDay.money.statement")
+        }
+    }
+
+    @ViewBuilder private var sums: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(CrewDayMoney.text(money.projectedNetCents))
+                .scaledFont(32, weight: .bold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Color.appText)
+                .wholePrice()
+            // Counted as homes, and in no sum.
+            let priced = CrewDayCount.homes(money.homes - money.stoppedHomes - (money.working?.homes ?? 0))
+            CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
+            if money.stoppedHomes > 0 {
+                CrewDayWords(
+                    text: "Without \(CrewDayCount.homes(money.stoppedHomes)) where work stopped, until a price is agreed.",
+                    isQuiet: true
+                )
+            }
+        }
+        .accessibilityElement(children: .combine)
+        CrewDayRows(
+            rows: [.init(label: "Homes pay", value: CrewDayMoney.text(money.customerTotalCents))]
+                + CrewDayFees.rows(money) + CrewDayRows.Row.collectedTax(money.taxWithheldCents)
+        )
+        // Each rate in the server's words: who pays the card's fee goes with it.
+        ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
+        ForEach([money.moved?.text, money.working?.text].compactMap { $0 }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
+        Divider().overlay(Theme.Color.appBorder)
+        if real.isEmpty {
+            CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
+        } else {
+            CrewDayRows(rows: real)
         }
     }
 }
@@ -389,8 +399,8 @@ struct CrewDayMoneyCard: View {
 extension CrewDayMoneyDTO {
     /// A called-off day still shows what was paid, paused or given back on it.
     var hasMoved: Bool {
-        projectedNetCents != 0 || [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents]
-            .contains { $0 > 0 }
+        if projectedNetCents != 0 || working != nil { return true }
+        return [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents].contains { $0 > 0 }
     }
 }
 

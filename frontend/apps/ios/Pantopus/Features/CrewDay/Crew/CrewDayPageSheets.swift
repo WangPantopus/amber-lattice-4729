@@ -56,7 +56,7 @@ struct CrewDayPageSheet: View {
         let title = day.confirmHomes.map { "Go ahead with \(CrewDayCount.homes($0))?" } ?? "Go ahead early?"
         return page(day.confirmWith?.title ?? title) {
             CrewDayWords(text: "Each home keeps its agreed price. The day stays on even if a home cancels.")
-            if let money = day.money {
+            if let money = day.money, money.working?.all != true {
                 CrewDayPanel {
                     let projected = CrewDayMoney.text(money.projectedNetCents)
                     CrewDayRows(rows: [.init(label: "Projected for you", value: projected, isStrong: true)])

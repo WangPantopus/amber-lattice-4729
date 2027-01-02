@@ -59,16 +59,13 @@ struct CrewDayStatementView: View {
             CrewDayStateCard(tone: "neutral", title: "No homes to show for this day", words: "Once a home reserves, its amounts are here.")
                 .crewDaySection(.leading, 1)
         } else {
-            sum(statement).crewDaySection(.leading, 1)
-            if let delayed = statement.delayed { waiting(delayed, statement).crewDaySection(.leading, 2) }
-            CrewDayPanel(title: "Every dollar", identifier: "crewDay.statement.lines") {
-                CrewDayRows(rows: statement.lines.map {
-                    .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
-                })
-                if let tax = statement.tax { CrewDayWords(text: tax.text, isQuiet: true) }
-                if let open = statement.open { CrewDayWords(text: open.text, isQuiet: true) }
+            if let working = statement.working, working.all {
+                unknown(working, statement).crewDaySection(.leading, 1)
+            } else {
+                sum(statement).crewDaySection(.leading, 1)
             }
-            .crewDaySection(.leading, 3)
+            if let delayed = statement.delayed { waiting(delayed, statement).crewDaySection(.leading, 2) }
+            if statement.working?.all != true { lines(statement).crewDaySection(.leading, 3) }
             CrewDayPanel(title: "By home", identifier: "crewDay.statement.homes") {
                 ForEach(statement.homes) { home in
                     if home.id != statement.homes.first?.id { Divider().overlay(Theme.Color.appBorder) }
@@ -77,6 +74,25 @@ struct CrewDayStatementView: View {
             }
             .crewDaySection(.trailing, 4)
             more.crewDaySection(.trailing, 5)
+        }
+    }
+
+    private func lines(_ statement: CrewDayStatementDTO) -> some View {
+        CrewDayPanel(title: "Every dollar", identifier: "crewDay.statement.lines") {
+            CrewDayRows(rows: statement.lines.map {
+                .init(label: $0.label, value: CrewDayMoney.text($0.amountCents), isStrong: $0.key == "net")
+            })
+            if let tax = statement.tax { CrewDayWords(text: tax.text, isQuiet: true) }
+            if let open = statement.open { CrewDayWords(text: open.text, isQuiet: true) }
+        }
+    }
+
+    /// Without one known share there is no sum: only what is open, in the server's words.
+    private func unknown(_ working: CrewDayWorkingDTO, _ statement: CrewDayStatementDTO) -> some View {
+        CrewDayPanel(identifier: "crewDay.statement.sum") {
+            CrewDayWords(text: statement.state.title, isQuiet: true)
+            CrewDayWords(text: statement.open?.text ?? working.text)
+            if let note = statement.payoutNote, !note.isEmpty { CrewDayWords(text: note) }
         }
     }
 
@@ -123,7 +139,8 @@ struct CrewDayStatementView: View {
                 CrewDayWords(text: moved).accessibilityIdentifier("crewDay.statement.moved")
             }
             if let rows = Self.rows(home) { CrewDayRows(rows: rows) }
-            CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true)
+            // Its payout would only say the same once more.
+            if !home.working { CrewDayWords(text: "Payout: \(home.payout.text)", isQuiet: true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.statement.home")

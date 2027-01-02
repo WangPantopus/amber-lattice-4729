@@ -36,11 +36,10 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     /// Counted in `homes` and in no sum: their work stopped, and no price for it is agreed yet.
     @Kept var stoppedHomes: Int
     /// Homes that moved to another date are in no sum until their work is done; nil where there is none.
-    @KeptPart var moved: Words?
-    /// Homes whose share is being worked out are in no sum either.
-    @KeptPart var working: Words?
+    @KeptPart var moved: Moved?
+    @KeptPart var working: CrewDayWorkingDTO?
 
-    struct Words: Decodable, Hashable {
+    struct Moved: Decodable, Hashable {
         @KeptPart var text: String?
     }
 

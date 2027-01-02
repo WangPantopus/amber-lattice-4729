@@ -84,7 +84,7 @@ enum CrewDayErrors {
     static func leavesOpen(_ error: any Error) -> Bool {
         // An answer that came and couldn't be read is none either.
         switch error as? APIError {
-        case .server, .decoding, .invalidResponse, .retriesExhausted: true
+        case .server, .decoding, .invalidResponse, .retriesExhausted, .clientError(status: 408, _): true
         case let .transport(underlying): ![.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost].contains(underlying.code)
         default: error is CancellationError
         }

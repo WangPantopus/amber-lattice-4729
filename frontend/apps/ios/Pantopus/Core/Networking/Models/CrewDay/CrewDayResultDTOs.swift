@@ -70,6 +70,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @KeptPart var minutesText: String?
     @KeptPart var perHourCents: Int?
     @Kept var notes: [String]
+    @KeptPart var working: CrewDayWorkingDTO?
     // What the day was worth beside its sums (`CrewDayWorthDTOs.swift`); an older server sends none of it.
     @KeptPart var tries: Fact?
     @KeptPart var between: Fact?
@@ -81,7 +82,7 @@ struct CrewDayResultDTO: Decodable, Hashable, Identifiable {
     @Kept var assumed: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, estimate, settled, notes, tries, between, given, fees, compare, assumed
+        case id, estimate, settled, notes, working, tries, between, given, fees, compare, assumed
         case compareText = "compare_text"
         case businessUserId = "business_user_id"
         case streetText = "street_text"
@@ -201,6 +202,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var tax: Words?
     @KeptPart var delayed: Delayed?
     @KeptPart var open: Words?
+    @KeptPart var working: CrewDayWorkingDTO?
     @KeptList var homes: [Home]
     /// False for whoever sees the money only: no home opens from here. Missing means yes, as before.
     @KeptPart var homesOpen: Bool?
@@ -208,7 +210,7 @@ struct CrewDayStatementDTO: Decodable, Hashable {
     @KeptPart var payoutNote: String?
 
     private enum CodingKeys: String, CodingKey {
-        case title, state, lines, tax, delayed, open, homes
+        case title, state, lines, tax, delayed, open, working, homes
         case visitText = "visit_text"
         case homesOpen = "homes_open"
         case payoutNote = "payout_note"

@@ -23,3 +23,12 @@ struct CrewDayFeeDTO: Decodable, Hashable {
         case taxInside = "tax_inside"
     }
 }
+
+/// Homes whose money went back, and nobody can say yet what the crew gets of them. The day's money, its statement and its result
+/// each have one of their own: it speaks for the sums of that page alone.
+struct CrewDayWorkingDTO: Decodable, Hashable {
+    @Kept var homes: Int
+    @Kept var text: String
+    /// No home's share is known: the sums are 0 there, and mean nothing.
+    @Kept var all: Bool
+}

@@ -151,6 +151,8 @@ final class CrewDayVisitModel {
         guard identity.isCurrent, visit.id == id else { return clearVisit() }
         // Whatever kept it from being paid is over.
         if visit.status == "paid", self.visit?.status != "paid" { (problem, caseProblem) = (nil, nil) }
+        // The bank has said yes since: what was said of the press before is old.
+        if visit.paymentApproved == true, self.visit?.paymentApproved != true { problem = nil }
         // What was said about moving is over once the visit is on another day.
         if let before = self.visit?.visit.date, before != visit.visit.date { moving.problem = nil }
         // The extra work is closed: nothing offers another card for it, nor says so.
