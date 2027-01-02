@@ -30,6 +30,8 @@ import java.util.UUID
 import javax.inject.Inject
 
 internal const val MAX_QUESTION = 1000
+internal const val SOMEBODY_OFFERED =
+    "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
 
 /** One's own open task at one version: another person or a changed task is another source. */
 data class TaskInquirySource(
@@ -38,11 +40,14 @@ data class TaskInquirySource(
     val updatedAt: String,
     val scopeVersion: Int?,
 ) {
-    /** The answer is about this task as it stands, for this person. */
-    fun matches(answer: TaskBusinessChoicesDto): Boolean =
+    /** The answer is about this task as it stands, for this person, and for the sign-in [session] once one is known. */
+    fun matches(
+        answer: TaskBusinessChoicesDto,
+        session: String?,
+    ): Boolean =
         answer.actorId == actorId && answer.gigId == gigId && answer.updatedAt == updatedAt &&
             answer.scopeVersion > 0 && (scopeVersion == null || scopeVersion == answer.scopeVersion) &&
-            answer.sessionScope.matches(SESSION_SCOPE) &&
+            answer.sessionScope.matches(SESSION_SCOPE) && (session == null || session == answer.sessionScope) &&
             answer.businesses.distinctBy { it.businessId }.size == answer.businesses.size &&
             answer.businesses.all { isUuid(it.businessId) && it.name.isNotEmpty() }
 
@@ -91,6 +96,8 @@ data class TaskInquiryUi(
     val busy: Boolean = false,
     /** The task or the business isn't what it was: nothing is sent before the task is opened again. */
     val changed: Boolean = false,
+    /** Somebody offered while a question was being written: the businesses are read again once its sheet has closed. */
+    val offered: Boolean = false,
     val drafts: Map<String, TaskInquiryDraft> = emptyMap(),
     val selectedId: String? = null,
     val text: String = "",
@@ -155,9 +162,9 @@ class TaskInquiryViewModel
             reading?.cancel()
             reading =
                 viewModelScope.launch {
-                    _ui.update { it.copy(failed = false, changed = false) }
+                    _ui.update { it.copy(failed = false, changed = false, offered = false) }
                     val answer = repo.businesses(asked.gigId)
-                    val choices = (answer as? NetworkResult.Success)?.data?.takeIf { fits(asked, it) }
+                    val choices = (answer as? NetworkResult.Success)?.data?.takeIf { asked.matches(it, sessionScope) }
                     val drafts = choices?.let { runCatching { draftsFor(asked, it) }.getOrNull() }
                     if (!isCurrent(asked)) return@launch
                     if (choices != null && drafts != null) {
@@ -170,11 +177,6 @@ class TaskInquiryViewModel
                     }
                 }
         }
-
-        private fun fits(
-            asked: TaskInquirySource,
-            answer: TaskBusinessChoicesDto,
-        ) = asked.matches(answer) && (sessionScope == null || sessionScope == answer.sessionScope)
 
         private suspend fun draftsFor(
             asked: TaskInquirySource,
@@ -205,7 +207,12 @@ class TaskInquiryViewModel
         fun say(cleaning: CleaningWords) =
             _ui.update { if (it.asksCleaning) it.copy(cleaning = cleaning, text = cleaning.question(CLEANING)) else it }
 
-        fun close() = _ui.update { if (it.busy) it else it.copy(selectedId = null, text = "", notice = "") }
+        fun close() {
+            val isStale = _ui.value.offered
+            if (_ui.value.busy) return
+            _ui.update { it.copy(selectedId = null, text = "", notice = "") }
+            if (isStale) load()
+        }
 
         fun save(discard: Boolean) {
             val asked = source ?: return
@@ -219,6 +226,7 @@ class TaskInquiryViewModel
                 if (!isCurrent(asked)) return@work
                 if (kept) {
                     _ui.update { it.copy(selectedId = null, text = "", notice = if (discard) "" else "Draft saved on this device.") }
+                    if (_ui.value.offered) load()
                 } else {
                     _ui.update { it.copy(notice = "Couldn’t change the draft. Reopen the task to check it.") }
                 }
@@ -269,16 +277,16 @@ class TaskInquiryViewModel
                         true
                     } catch (refusal: QuestionRefused) {
                         runCatching { keep(slot, _ui.value.drafts[slot.businessId]?.copy(attempt = null)) }
-                            .onSuccess { say(asked, refusal.words) }
+                            .onSuccess { explain(asked, refusal.words) }
                             .onFailure { say(asked, UNCONFIRMED) }
                         false
                     } catch (_: IOException) {
                         val isOut = _ui.value.drafts[slot.businessId]?.attempt != null
-                        say(
-                            asked,
-                            if (isOut) UNCONFIRMED else "Couldn’t confirm this business or task. Reopen the task to check it.",
-                            !isOut,
-                        )
+                        if (isOut) {
+                            say(asked, UNCONFIRMED)
+                        } else {
+                            explain(asked, "Couldn’t confirm this business or task. Reopen the task to check it.", changed = true)
+                        }
                         false
                     }
                 if (sent && isCurrent(asked)) {
@@ -286,6 +294,18 @@ class TaskInquiryViewModel
                     load()
                 }
             }
+        }
+
+        /** Nothing was sent. An offer that came meanwhile is the reason, when the list says so now; else [words]. */
+        private suspend fun explain(
+            asked: TaskInquirySource,
+            words: String,
+            changed: Boolean = false,
+        ) {
+            val list = (repo.businesses(asked.gigId) as? NetworkResult.Success)?.data?.takeIf { asked.matches(it, sessionScope) }
+            val isClosed = list?.asking == false
+            say(asked, if (isClosed) SOMEBODY_OFFERED else words, changed || isClosed)
+            if (isClosed && isCurrent(asked)) _ui.update { it.copy(offered = true) }
         }
 
         private fun say(
@@ -304,7 +324,8 @@ class TaskInquiryViewModel
             message: String,
         ) {
             val fresh = repo.businesses(asked.gigId).orThrow()
-            need(isCurrent(asked) && fits(asked, fresh) && fresh.scopeVersion == slot.scopeVersion && business in fresh.businesses)
+            need(isCurrent(asked) && asked.matches(fresh, sessionScope))
+            need(fresh.scopeVersion == slot.scopeVersion && business in fresh.businesses)
             val room = repo.room(business.businessId).orThrow().roomId
             need(isCurrent(asked) && isUuid(room))
             keep(slot, TaskInquiryDraft(asked.updatedAt, message, TaskInquiryAttempt(room, UUID.randomUUID().toString())))

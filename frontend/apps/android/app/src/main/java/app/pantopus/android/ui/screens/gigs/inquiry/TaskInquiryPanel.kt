@@ -120,7 +120,7 @@ private fun ColumnScope.Businesses(
     }
     Text(
         if (isClosed) {
-            "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+            SOMEBODY_OFFERED
         } else {
             "These businesses list ${choices.service.lowercase(Locale.US)}. Ask about availability and the full price."
         },
