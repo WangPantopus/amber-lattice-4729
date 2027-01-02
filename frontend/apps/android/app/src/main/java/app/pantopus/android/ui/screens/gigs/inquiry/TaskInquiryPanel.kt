@@ -95,10 +95,15 @@ private fun ColumnScope.Businesses(
     onEdit: (TaskBusinessDto) -> Unit,
 ) {
     val choices = ui.choices ?: return
+    val isClosed = choices.asking == false
     var expanded by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (expanded) "Who to ask" else "Local businesses you can ask",
+            when {
+                isClosed -> "Businesses you asked"
+                expanded -> "Who to ask"
+                else -> "Local businesses you can ask"
+            },
             fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
             color = PantopusColors.appText,
@@ -114,7 +119,11 @@ private fun ColumnScope.Businesses(
         return
     }
     Text(
-        "These businesses list ${choices.service.lowercase(Locale.US)}. Ask about availability and the full price.",
+        if (isClosed) {
+            "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+        } else {
+            "These businesses list ${choices.service.lowercase(Locale.US)}. Ask about availability and the full price."
+        },
         fontSize = 14.sp,
         color = PantopusColors.appTextSecondary,
     )

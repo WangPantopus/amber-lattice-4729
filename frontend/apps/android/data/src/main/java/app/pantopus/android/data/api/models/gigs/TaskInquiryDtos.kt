@@ -17,6 +17,8 @@ data class TaskBusinessChoicesDto(
     /** What they list, in words ("Cleaning"). */
     val service: String,
     val businesses: List<TaskBusinessDto>,
+    /** False once somebody has offered: only the businesses already asked are listed. An older server doesn't say. */
+    val asking: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
