@@ -90,6 +90,7 @@ public struct DispatchPaymentDTO: Decodable, Sendable, Hashable {
         case "authorized": return "\(amount) held on your card until it's done."
         case "captured": return "Paid \(amount)."
         case "released": return "The \(amount) hold was released."
+        case "refund_pending": return "The refund of \(amount) was asked for and isn't confirmed yet."
         case "refunded": return "\(amount) refunded."
         case "frozen": return "\(amount) is on hold while Pantopus looks into it."
         case "pending": return "Waiting for your card for \(amount)."

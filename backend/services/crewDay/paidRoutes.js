@@ -40,8 +40,10 @@ const ASKED_OPEN = ['scheduled', 'changed', 'in_motion', 'reported_done', 'needs
 const ASKED_SETTLED = ['confirmed', 'recorded'];
 const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 const TEXT = {
-  household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.' },
-  crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.' },
+  household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.',
+    unpriced: 'The crew has to add a price to this offer first. Nothing was reserved, and no card was used.' },
+  crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.',
+    unpriced: 'Give at least one option a price first. A day where every price comes after a look can\'t open yet.' },
 };
 const money = () => require('./money');
 
@@ -248,6 +250,45 @@ async function mustBeOpen(reader, { cents = 0, charges = cents ? 1 : 0, about = 
 }
 
 /**
+ * What a day needs room for before it is promised to anybody: { cents, charges }, its least number of homes at its dearest price, tax or its estimate included. A day that
+ * comes in any case needs `visits`: one, or both of Trial A (./trials.js, visitsToHold). An option that gets its own price after a look has none yet, and nobody knows who takes paid
+ * add-ons: such a home asks for its own room when it reserves, so a day with either can still fill up before its minimum, as it can when something else is reserved first. Where no
+ * option has a price that can be read there is no sum, and nothing that is unknown fits.
+ */
+function leastOf({ commitment: kind, min_homes: least, price_options: options }, visits = 1) {
+  const homes = kind === 'conditional' ? Math.max(1, least || 1) : visits;
+  const prices = (options || []).filter((one) => !one.needs_look).map((one) => one.price_cents);
+  const known = prices.length > 0 && prices.every((cents) => Number.isSafeInteger(cents) && cents > 0);
+  return { cents: known ? homes * Math.max(...prices) : Infinity, charges: homes };
+}
+/** Nothing that waiting changes: a price is missing, and that is what whoever asks reads. */
+const unpriced = (reader) => (reader === 'crew' ? new CrewDayError(422, 'VALIDATION', TEXT.crew.unpriced, { field: 'price_options' }) : new CrewDayError(409, 'NEEDS_PRICE', TEXT.household.unpriced));
+/** Before an offer is sent: one without any price could never be chosen, and can't be changed any more. */
+function mustHavePrice(offer) {
+  if (!Number.isFinite(leastOf(offer).cents)) throw unpriced('crew');
+}
+/** Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. */
+async function mustHoldLeast(reader, day, how) {
+  const least = leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const known = Number.isFinite(least.cents);
+  await mustBeOpen(reader, { ...(known ? least : {}), ...how });
+  if (!known) throw unpriced(reader);
+}
+/**
+ * For staff, whether the next route finds room: { needs_cents, room_cents, fits, from }. `from`: the first day on which there is room if nothing else is taken, or null
+ * where nobody knows: something that counts has no end yet, or the limit itself is too small.
+ */
+function roomAhead(now, { cents, charges }, business = null) {
+  const limit = business ? commitment.businessCeiling(now.config, business) : { own: false };
+  const left = (list, most) => Math.max(0, most - riskOf(list));
+  const fits = (counted) => roomFor({ ...now, counted }, null, cents, charges, business);
+  const ends = [...new Set(now.counted.map((one) => one.until).filter(Boolean))].sort((a, b) => Date.parse(a) - Date.parse(b));
+  const fitsNow = fits(now.counted);
+  return { needs_cents: cents + charges * now.config.extra_cents, fits: fitsNow, room_cents: Math.min(left(now.counted, now.ceiling_cents), limit.own ? left(ofBusiness(now, business), limit.cents) : Infinity),
+    from: fitsNow ? null : ends.find((end) => fits(now.counted.filter((one) => !one.until || Date.parse(one.until) > Date.parse(end)))) || null };
+}
+
+/**
  * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
  * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
  */
@@ -373,4 +414,4 @@ async function review(userId, body = {}) {
   return exposure();
 }
 
-module.exports = { standing, take, mustBeOpen, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run, gatesFor };
+module.exports = { TEXT, standing, take, mustBeOpen, mustHoldLeast, mustHavePrice, leastOf, roomAhead, olderWay, mustNotBeStopped, mayMove, view, exposure, review, run, gatesFor };

@@ -185,6 +185,8 @@ async function propose(bookingId, userId, body = {}) {
   const found = foundFrom(booking, body);
   const amount = Number(body.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || booking.price_cents + amount > 1000000) throw invalid('Set a price from $1.', 'amount_cents');
+  // Only of a card that nobody has asked yet. Whatever else is missing stays between the home and Pantopus.
+  if (rules.offRoute(booking) || (booking.hold_state !== 'placed' && (booking.hold_state || booking.started_at))) throw require('./sure').notOnRouteYet(booking);
   if (booking.hold_state !== 'placed') throw new CrewDayError(409, 'EXTRA_TOO_EARLY', `Extra work can be proposed once this home's card is holding its total, from ${rules.holdHours(day)} hours before the visit.`);
   await paidRoutes.mustBeOpen('crew', { cents: amount, about: { day, booking } });
   pilot.mustAllowExtras(day);
