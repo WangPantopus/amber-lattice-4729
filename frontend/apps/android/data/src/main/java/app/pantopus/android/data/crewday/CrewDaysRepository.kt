@@ -78,7 +78,8 @@ open class CrewDaysRepository
         open suspend fun quote(
             code: String,
             body: CrewDayQuoteBody,
-        ): NetworkResult<CrewDayQuoteResponse> = crewDayCall { api.quote(code, body) }
+        ): NetworkResult<CrewDayQuoteResponse> =
+            crewDayCall { body.answers?.let { api.quoteAnswered(code, body.answered(it).body()) } ?: api.quote(code, body) }
 
         open suspend fun forBusiness(businessId: String): NetworkResult<List<CrewDayPublicDto>> =
             crewDayCall { api.forBusiness(businessId).days }
@@ -86,7 +87,8 @@ open class CrewDaysRepository
         open suspend fun start(
             code: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.start(code, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.startAnswered(code, body.answered(it).body()) } ?: api.start(code, body) }
 
         open suspend fun mine(): NetworkResult<MyCrewDaysResponse> = crewDayCall { api.mine() }
 
@@ -146,7 +148,8 @@ open class CrewDaysRepository
         open suspend fun setDetails(
             id: String,
             body: CrewDayDetailsBody,
-        ): NetworkResult<CrewDayVisitDto> = visitOf { api.setDetails(id, body) }
+        ): NetworkResult<CrewDayVisitDto> =
+            visitOf { body.answers?.let { api.setDetailsAnswered(id, body.answered(it).body()) } ?: api.setDetails(id, body) }
 
         open suspend fun sendMessage(
             id: String,

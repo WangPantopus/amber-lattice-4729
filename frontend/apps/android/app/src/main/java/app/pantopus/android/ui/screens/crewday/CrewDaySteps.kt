@@ -118,9 +118,15 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** Whether a page that was open goes away once the server says that it isn't for this person any more. */
     protected open val leavesWhenClosed: Boolean get() = false
 
+    /** It went away like that: what a page keeps beside [state] goes with it. */
+    protected open fun hasLeft() = Unit
+
     /** Reads and steps in the order they were asked: an answer older than the page is dropped. */
     private var asked = 0
     private var shown = 0
+
+    /** How often the page went away: a step that began before doesn't bring it back. */
+    private var exits = 0
 
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
@@ -138,7 +144,15 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
             is NetworkResult.Failure -> {
                 _unread.value = result.error.code.let { it == null || it > REFUSALS.last }
                 val refused = CrewDayUiState.Error(result.error)
-                if (_state.value !is CrewDayUiState.Loaded || (leavesWhenClosed && refused.closed)) _state.value = refused
+                // Asked before what the page shows now: a later answer has let this person in since.
+                val leaves = leavesWhenClosed && refused.closed && turn > shown
+                if (_state.value !is CrewDayUiState.Loaded || leaves) _state.value = refused
+                if (leaves) {
+                    // A read that began before this one can't bring it back either.
+                    shown = turn
+                    exits++
+                    hasLeft()
+                }
             }
         }
     }
@@ -192,13 +206,14 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         if (!mayStep() || _busy.value != null) return
         _busy.value = key
         _problem.value = null
+        val here = exits
         viewModelScope.launch {
             val result = call()
             if (result is NetworkResult.Failure) heardNo(result.error)
             if (!mayStep()) return@launch
             when (result) {
                 is NetworkResult.Success -> {
-                    show(result.data)
+                    if (here == exits) show(result.data)
                     _busy.value = null
                     finish(key, notice(result.data))
                 }
@@ -220,6 +235,16 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected companion object {
         val REFUSALS = 400..499
     }
+}
+
+/** What stood over a page goes when the server closes it, and doesn't come up again with it. Without an answer everything stays. */
+@Composable
+fun CrewDayWhenClosed(
+    state: CrewDayUiState<*>,
+    away: () -> Unit,
+) {
+    val closed = (state as? CrewDayUiState.Error)?.closed == true
+    LaunchedEffect(closed) { if (closed) away() }
 }
 
 /** Reads a page when it comes on screen and every [everyMs] while it stays there. */
