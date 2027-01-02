@@ -123,7 +123,7 @@ const compareOffers = named('compare_offers', async (userId, id) => {
     kind: 'crew_day_offers', id: request.id, service: request.service_label || rules.SERVICES[request.service]?.label || null, state: { key: request.status },
     offers: offers.map((o) => ({
       id: o.id, crew: typed(o.crew?.name), rating: o.crew?.rating || null, state: o.status, date: o.service_date, date_text: o.date_text, window_text: o.window_text, goes_text: o.needs_text, for_my_home: Boolean(o.fits_my_home),
-      prices: o.price_options.map((p) => ({ label: typed(p.label), total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : m(p.price_cents) })),
+      prices: o.price_options.map((p) => ({ label: typed(p.label), total_cents: p.needs_look ? null : p.price_cents, text: p.needs_look ? 'The crew sets this price itself.' : p.price_convention ? `About ${m(p.price_cents)} with tax` : m(p.price_cents) })),
       tax_included: o.tax_included, included: allTyped(o.included), excluded: allTyped(o.excluded), rain_date_text: o.rain_date?.date_text || null, until: o.status === 'pending' ? until(o.expires_at, o.expires_text) : null, why: o.choose_text || null,
     })),
     beside: sideBySide(beside),

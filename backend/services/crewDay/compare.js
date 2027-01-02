@@ -68,6 +68,7 @@ async function itemsOf(ids) {
   return new Map((data || []).map((item) => [String(item.id), item]));
 }
 
+const { isAdded } = require('./taxAdded');
 const isFixed = (item) => item.price_cents > 0 && !(item.price_max_cents > item.price_cents) && String(item.currency || 'USD').toUpperCase() === 'USD' && ONE_AMOUNT.test(String(item.price_unit || '').trim());
 const isPublished = (item, businessUserId) => Boolean(item) && item.kind === 'service' && item.status === 'active' && String(item.business_user_id) === String(businessUserId);
 
@@ -138,7 +139,8 @@ const totalKnown = (item, tax, day) => !(day.tax_rate_bp > 0 && tax === 'added')
 
 /** Where the comparison of one price stands: { state, item, cents, with_tax }, or null when the crew picked no catalog service. */
 function stateOf(option, day, items, rows = []) {
-  if (option.needs_look || !option.price_cents || !option.usual_item_id) return null;
+  // A price before tax is an estimate until a home's address is looked up: nobody reads a saving from it.
+  if (option.needs_look || !option.price_cents || !option.usual_item_id || isAdded(option)) return null;
   const item = items.get(String(option.usual_item_id));
   if (!isPublished(item, day.business_user_id)) return { state: 'gone' };
   if (!isFixed(item)) return { state: 'not_fixed', item };
@@ -315,7 +317,7 @@ async function totalsFor(day) {
   const items = await known(servicesOf([day]));
   return (option) => {
     const item = items.get(String(option.usual_item_id));
-    if (option.needs_look || !option.price_cents || !isPublished(item, day.business_user_id) || !isFixed(item)) return null;
+    if (option.needs_look || !option.price_cents || isAdded(option) || !isPublished(item, day.business_user_id) || !isFixed(item)) return null;
     // Without its word on the tax the lower total counts: the one it is charged as.
     const tax = option.same_work?.tax || option.same?.tax;
     return { ...alone(item, tax || 'inside', day), unsaid: !tax && day.tax_rate_bp > 0, assumed: Boolean(tax) && !totalKnown(item, tax, day) };

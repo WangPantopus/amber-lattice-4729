@@ -121,7 +121,7 @@ async function onStreet(yeses) {
 function mine(row, offer) {
   if (!row) return null;
   const option = (offer.price_options || []).find((one) => one.id === row.option_id);
-  return { yes: true, first: row.first_choice, price_state: row.price_state, price_cents: row.price_cents, option_label: option?.label || null, since: row.updated_at,
+  return { yes: true, first: row.first_choice, price_state: row.price_state, price_cents: row.price_cents, ...require('./taxAdded').shown(option), option_label: option?.label || null, since: row.updated_at,
     text: row.price_state === 'asked' ? 'You said that this day works. The crew prices homes like yours in private, once its day is open.' : 'You said that this works for you. Nothing is booked.' };
 }
 
@@ -132,7 +132,7 @@ function mine(row, offer) {
 /** What an offer costs this home, before it says anything: { cents, label }, or null when the crew prices it. */
 function priceForMe(offer, home, service) {
   const option = home && priceFor(offer, home, service);
-  return option ? { cents: option.price_cents, label: option.label } : null;
+  return option ? { cents: option.price_cents, label: option.label, ...require('./taxAdded').shown(option) } : null;
 }
 /** For a crew's form: how long an offer to a street of a pool may last. */
 const forOffers = () => ({ days: { ...OFFER_DAYS }, text: `Your offer stands ${OFFER_DAYS.least} to ${OFFER_DAYS.usual} days. Homes say which days work for them, and you open your day yourself.` });
