@@ -64,6 +64,9 @@ class BookingsInboxViewModel
         /** The search with filters looks through everyone's, so one business's bookings don't offer it. */
         val hasFilters: Boolean get() = business == null
 
+        /** The person's own day at that business, for everybody on its team; null over everyone's bookings. */
+        val myDayRoute: String? = business?.let { SchedulingRoutes.myDay(it.businessUserId) }
+
         /** The businesses whose bookings the person may approve and decline, by id: the server refuses anyone else. */
         private val runsBookings = mutableMapOf<String, Boolean>()
 

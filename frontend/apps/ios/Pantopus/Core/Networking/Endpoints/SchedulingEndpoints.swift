@@ -461,6 +461,19 @@ public enum SchedulingEndpoints {
         )
     }
 
+    /// `GET /my-day?date&tz&visit_id` — the signed-in person's own confirmed visits and busy time at a business, on one
+    /// local day. `visitId` asks for that one visit's place too, which the server gives until it ends. Never cached.
+    /// Route `backend/routes/scheduling.js:1966`.
+    public static func myDay(businessId: String, date: String, tz: String, visitId: String? = nil) -> Endpoint {
+        let owner = SchedulingOwner.business(id: businessId)
+        return Endpoint(
+            method: .get,
+            path: "\(owner.pathPrefix)/my-day",
+            query: query(owner, ["date": date, "tz": tz, "visit_id": visitId]),
+            cachePolicy: .reloadIgnoringLocalCacheData
+        )
+    }
+
     /// `GET /bookings/:id/available-slots?from&to&tz` — reschedule/reassign
     /// slots (excludes the current booking).
     public static func getBookingAvailableSlots(

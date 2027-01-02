@@ -61,8 +61,8 @@ enum SchedulingRouter {
                 fromWorkingHours: fromWorkingHours,
                 push: push
             ))
-        case .blockOffTime:
-            BlockOffTimeStubView(viewModel: BlockOffTimeStubViewModel(push: push))
+        case let .blockOffTime(day):
+            BlockOffTimeStubView(viewModel: BlockOffTimeStubViewModel(push: push, day: day))
         // I4 — Booking Page & Sharing
         case let .bookingPageManagement(owner):
             BookingPageManagementStubView(viewModel: BookingPageManagementStubViewModel(owner: owner, push: push))
@@ -134,6 +134,10 @@ enum SchedulingRouter {
             // approval controls belong to one owner and booking, even mid-fetch.
             BookingDetailStubView(viewModel: BookingDetailStubViewModel(owner: owner, bookingId: bookingId, push: push))
                 .id(route)
+        case let .myDay(businessId):
+            MyDayView(businessId: businessId, push: push)
+        case let .myDayVisit(businessId, stop):
+            MyDayVisitView(businessId: businessId, stop: stop)
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))
