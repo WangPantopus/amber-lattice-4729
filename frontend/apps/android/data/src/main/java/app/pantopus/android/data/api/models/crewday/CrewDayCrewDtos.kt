@@ -49,6 +49,8 @@ data class CrewDayServiceDto(
     val key: String = "",
     val label: String = "",
     val included: List<String> = emptyList(),
+    /** Why no day of this kind can open now; null: it can. */
+    @Json(name = "closed_text") val closedText: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -80,6 +82,8 @@ data class CrewDayPilotDto(
 @JsonClass(generateAdapter = true)
 data class CrewDayPlacesDto(
     val text: String = "",
+    /** The number the crew set. The day's own number goes up and down by itself, with the crew's calendars. */
+    val wanted: Int? = null,
 )
 
 /** Only what isn't null is asked for. Not [open]: such a day can be saved, and not opened yet. */
@@ -706,6 +710,8 @@ data class CrewDayDetailDto(
     @Json(name = "min_homes") val minHomes: Int? = null,
     @Json(name = "decide_by") val decideBy: String? = null,
     @Json(name = "decide_by_text") val decideByText: String? = null,
+    /** Held cards decide, at a time the server sets itself, whatever a form says. */
+    @Json(name = "decided_by_cards") val decidedByCards: Boolean = false,
     val worth: CrewDayTripTermsDto? = absentTerms,
     @Json(name = "worth_text") val worthText: List<String>? = absentText,
     /** What homes read of how the day is doing; null while it isn't open. */

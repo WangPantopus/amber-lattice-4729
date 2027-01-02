@@ -91,7 +91,8 @@ private fun WorkAndTime(
     if (ui.can("service") && !viewModel.offering) {
         CrewDayCard(title = "The work") {
             CrewDaySelect("Service", ui.list.services.map { it.key to it.label }, ui.form.service, viewModel::pickService)
-            ui.otherService?.let { CrewDayCaution(it) }
+            val closed = ui.list.services.firstOrNull { it.key == ui.form.service }?.closedText?.takeIf(String::isNotBlank)
+            (closed ?: ui.otherService)?.let { CrewDayCaution(it) }
         }
     }
     if (ui.can("service_date")) {

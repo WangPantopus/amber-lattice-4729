@@ -7,6 +7,10 @@ import app.pantopus.android.data.crewday.CrewDayForm
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** These parts of a day as [day] was read: with the number of homes its crew set, not how many fit right now, which moves by itself. */
+private fun Map<CrewDayFormPart, String>.asRead(day: CrewDayEditorUi): Map<CrewDayFormPart, String> =
+    this + (CrewDayFormPart.Homes to "${day.wantedHomes ?: day.form.capacity}")
+
 /** What of the form belongs together: it is compared, sent and taken over as one. [keys]: the server's names; [words]: for a sentence. */
 internal enum class CrewDayFormPart(
     val keys: List<String>,
@@ -34,7 +38,7 @@ internal enum class CrewDayFormPart(
 }
 
 /** Each part as it stands, to compare. Prices as they are typed, so that none counts as changed only because it can't be read yet. */
-private fun CrewDayEditorUi.parts(): Map<CrewDayFormPart, String> {
+internal fun CrewDayEditorUi.parts(): Map<CrewDayFormPart, String> {
     val sent = form.json()
     return CrewDayFormPart.entries.associateWith { part ->
         when (part) {
@@ -113,7 +117,7 @@ private fun List<CrewDayPriceLine>.named(options: List<CrewDayOptionDto>?): List
 /** The form after somebody else changed the day, and what there is to say about it. */
 internal class CrewDayFormMet(
     val ui: CrewDayEditorUi,
-    val text: String,
+    val text: String?,
 )
 
 /**
@@ -129,9 +133,64 @@ internal class CrewDayFormRead(
     fun begin(
         theirs: CrewDayEditorUi,
         mine: CrewDayEditorUi = theirs,
+        version: String? = null,
     ) {
-        kept[THEIRS] = theirs.parts().keep()
+        kept[THEIRS] = theirs.parts().asRead(theirs).keep()
         kept[MINE] = mine.parts().keep()
+        kept[VERSION] = version
+        kept.remove<String>(SENT)
+        kept.remove<String>(SENT_AS)
+    }
+
+    /**
+     * The form as it opens. [typed]: what stood in it when the app was closed behind it; the day may have been changed since, by somebody
+     * else or by a save of this page whose answer never came.
+     */
+    fun opened(
+        fresh: CrewDayEditorUi,
+        proposed: CrewDayEditorUi,
+        typed: CrewDayEditorUi?,
+        version: String?,
+        saved: Boolean,
+    ): CrewDayFormMet {
+        if (typed == null || !known) {
+            begin(fresh, version = version)
+            return CrewDayFormMet(typed ?: proposed, null)
+        }
+        if (!saved) return CrewDayFormMet(typed, null)
+        val mine = typed.knowing(fresh, heard(fresh, typed))
+        return meet(fresh, proposed, mine, version) ?: CrewDayFormMet(mine, null)
+    }
+
+    /** What is about to be sent. Its answer may never come, and then only this tells the person's own save from somebody else's. */
+    fun sending(
+        ui: CrewDayEditorUi,
+        changed: Set<CrewDayFormPart>,
+    ) {
+        kept[SENT] = ui.parts().filterKeys { it in changed }.keep()
+        kept[SENT_AS] = ui.saidParts().filterKeys { it in changed }.keep()
+    }
+
+    /**
+     * What of a save without an answer the day has now: it got there, so it is nobody else's change, and it isn't sent again unless it was
+     * changed since. Gives those parts.
+     */
+    fun heard(
+        theirs: CrewDayEditorUi,
+        mine: CrewDayEditorUi,
+    ): Set<CrewDayFormPart> {
+        val sent = read(SENT_AS) ?: return emptySet()
+        val now = theirs.saidParts().asRead(theirs)
+        val stands = theirs.parts().asRead(theirs)
+        val own = stands.unlike(THEIRS).filter { sent.has(it.name) && sameSaid(sent.getString(it.name), now.getValue(it)) }.toSet()
+        if (own.isEmpty()) return own
+        val typed = mine.parts()
+        val named = mine.knowing(theirs, own).parts()
+        val asSent = read(SENT)
+        kept.remove<String>(VERSION)
+        take(THEIRS, own.associateWith { stands.getValue(it) })
+        take(MINE, own.associateWith { if (typed[it] == asSent?.optString(it.name)) named.getValue(it) else SINCE })
+        return own
     }
 
     /** What this person changed since. */
@@ -145,8 +204,11 @@ internal class CrewDayFormRead(
         theirs: CrewDayEditorUi,
         proposed: CrewDayEditorUi,
         mine: CrewDayEditorUi,
+        version: String?,
     ): CrewDayFormMet? {
-        val moved = theirs.parts().unlike(THEIRS)
+        val unlike = theirs.parts().asRead(theirs).unlike(THEIRS)
+        // The same version: nobody saved the form since, whatever looks different. Only whether it opened isn't in it.
+        val moved = if (version != null && version == kept.get<String>(VERSION)) unlike intersect setOf(CrewDayFormPart.Open) else unlike
         if (moved.isEmpty()) return null
         val own = changed(mine)
         val (stays, goes) = own.partition(theirs::may)
@@ -160,7 +222,7 @@ internal class CrewDayFormRead(
                 look = mine.look,
                 rainLook = mine.rainLook,
             )
-        begin(theirs)
+        begin(theirs, version = version)
         return CrewDayFormMet(stays.fold(page) { ui, part -> ui.with(part, mine) }, said(stays.filter { it in moved }, goes))
     }
 
@@ -182,11 +244,28 @@ internal class CrewDayFormRead(
         JSONObject().also { all -> forEach { (part, text) -> all.put(part.name, text) } }.toString()
 
     private fun Map<CrewDayFormPart, String>.unlike(key: String): Set<CrewDayFormPart> {
-        val before = JSONObject(kept.get<String>(key) ?: return emptySet())
+        val before = read(key) ?: return emptySet()
         return filter { (part, text) -> before.optString(part.name) != text }.keys
     }
 
+    private fun read(key: String): JSONObject? = kept.get<String>(key)?.let(::JSONObject)
+
+    private fun take(
+        key: String,
+        parts: Map<CrewDayFormPart, String>,
+    ) {
+        kept[key] = (read(key) ?: JSONObject()).also { all -> parts.forEach { (part, text) -> all.put(part.name, text) } }.toString()
+    }
+
     private companion object {
+        const val VERSION = "crewDay.formVersion"
+
+        /** What was sent last: as it was typed, and as the server can be compared with. */
+        const val SENT = "crewDay.formSent"
+        const val SENT_AS = "crewDay.formSentAs"
+
+        /** No part reads like this: it was changed after it was sent. */
+        const val SINCE = "\u0000"
         const val THEIRS = "crewDay.formTheirs"
         const val MINE = "crewDay.formMine"
     }
