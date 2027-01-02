@@ -59,6 +59,7 @@ const ACTION_WORDS: Record<string, string> = {
   catalog_booking_request: 'Asked to book a service',
   'catalog.booking_on': 'Turned on online booking for a service',
   'catalog.booking_off': 'Turned off online booking for a service',
+  'catalog.ways_changed': 'Changed what customers can do with a service',
   'catalog.import_published': 'Published an imported catalog',
   'catalog.sold_out': 'Marked an item sold out',
   'catalog.back_in_stock': 'Put an item back in stock',
