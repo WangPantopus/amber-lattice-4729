@@ -194,8 +194,8 @@ const dueFor = (b, total) => (total === b.price_cents ? rules.dueCents(b) : tota
 
 /** The card that pays for extra work once its own hold is gone: after a refused payment the visit's, before that the one the home approved it with, if it was another one. Null: the visit's. */
 const askedAnew = (b, hold) => (b.status === 'payment_failed' ? null : hold.card || null);
-/** Whether its hold may stand: its time isn't over, and its bank hasn't said that it ended (`holds_gone`: what this page just heard, ./money.js, openPayment). */
-const mayHold = (b, hold) => Date.parse(hold.expires_at) > Date.now() && !(b.holds_gone || []).includes(hold.invoice_id);
+/** Whether its hold may stand: its time isn't over, and its bank hasn't said that it ended (`extras_gone`: what this page just heard, ./money.js, openPayment). */
+const mayHold = (b, hold) => Date.parse(hold.expires_at) > Date.now() && !(b.extras_gone || []).includes(hold.invoice_id);
 /** The card its hold stands on, for as long as it may; then the one that is asked anew. */
 const extraOn = (b, hold) => (mayHold(b, hold) ? hold.on || hold.card || null : askedAnew(b, hold));
 /** " with Visa ending 4242: $217.60 for the visit and $54.40 for the extra work.", or each part with its own card. Only the bank knows whether a hold still stands, so it also says what pays if it doesn't. */

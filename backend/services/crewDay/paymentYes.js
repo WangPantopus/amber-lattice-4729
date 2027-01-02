@@ -73,7 +73,7 @@ const WAYS = {
     if (b.status === 'payment_failed') {
       const cents = rules.dueCents(b);
       const stay = apartOn(b);
-      const on = stay.filter((one) => !(b.holds_gone || []).includes(one.bill));
+      const on = stay.filter((one) => !(b.extras_gone || []).includes(one.bill));
       const rest = cents - on.reduce((sum, one) => sum + one.cents, 0);
       return b.problem_status === 'open' || again.checking(b) ? null : { does: 'pay', cents, stay, text: on.length && rest > 0 ? `Pay ${m(cents)} now: ${m(rest)} with this card, and ${on.map((one) => `${m(one.cents)} for extra work with ${one.label}, where it is on hold`).join(', and ')}. If ${on.length > 1 ? 'one of those holds' : 'that hold'} has ended, that part goes on this card too.` : `Pay ${m(cents)} with this card now.` };
     }

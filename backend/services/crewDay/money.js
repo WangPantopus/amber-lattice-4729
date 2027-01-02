@@ -1802,7 +1802,7 @@ async function openPayment(booking) {
       if (!own || ![...TO_APPROVE, 'requires_capture'].includes(said) || (said === 'requires_capture' && found === 'approval')) return null;
       found = said === 'requires_capture' ? 'approved' : 'approval';
     }
-    booking.holds_gone = [...gone]; // eslint-disable-line no-param-reassign -- for this page alone, as `payment_unknown` is
+    booking.extras_gone = [...gone]; // eslint-disable-line no-param-reassign -- for this page alone, as `payment_unknown` is
     // The visit after them: nothing was begun meanwhile.
     const now = await readBooking(booking.id);
     return quiet(now) && ['invoice_id', 'charge_attempts', 'hold_attempts', 'price_cents', 'payment_method_id'].every((key) => (now[key] ?? null) === (booking[key] ?? null)) ? found : null;

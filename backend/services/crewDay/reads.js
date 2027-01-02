@@ -296,6 +296,9 @@ async function householdPage(booking, given = null, who = null) {
   const openNow = !hidden && booking.status === 'payment_failed' ? await money.openPayment(booking) : null;
   // Nothing to pay with is offered while nobody knows: an app that was signed out, or on a second phone, has no note of a tap whose answer got lost.
   if (booking.status === 'payment_failed' && !hidden && !bankWait && booking.problem_status !== 'open') [booking.payment_unknown, booking.payment_approved] = [openNow === null, openNow === 'approved']; // eslint-disable-line no-param-reassign
+  // Paid in parts: which card paid what, as its button said it before.
+  const parts = !hidden && booking.status === 'paid' && !booking.refunded_cents ? await cards.partsText(booking) : null;
+  const state = words.household(booking, day, crewName, { closing: !open, paid });
   return {
     id: booking.id, status: booking.status, is_guest: !booking.household_user_id, contact: booking.household_user_id ? null : { name: booking.contact_name, email: booking.contact_email, email_text: links.masked(booking.contact_email),
       verified_text: booking.contact_verified_at ? `Verified ${rules.formatDay(DateTime.fromISO(booking.contact_verified_at, { zone: day.timezone }).toISODate())}` : null,
@@ -305,7 +308,7 @@ async function householdPage(booking, given = null, who = null) {
       card: forming ? commitmentCard(day, rowsOf.get(String(day.id)) || []) : null, standing: forming ? publicly.standing(day, rowsOf.get(String(day.id)) || []) : null },
     // Other open days of this crew it could take in place of this one: [] mostly, and always while that is off.
     instead: hidden ? [] : await anotherDay.offered({ booking, day }).catch((err) => { logger.warn('crewDay.other_days_unread', { bookingId: booking.id, error: err.message }); return []; }),
-    state: words.household(booking, day, crewName, { closing: !open, paid }),
+    state: parts && state.key === 'paid' ? { ...state, body: `${parts} ${state.body}` } : state,
     paid_routes: paid,
     ...await inLine(booking, day, crewName),
     actions: words.householdActions(booking, day, { near, taking: open, reserving: paid.open, reportable: problems.reportable(booking, day) }),

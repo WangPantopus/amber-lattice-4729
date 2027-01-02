@@ -145,6 +145,16 @@ async function paidWith(booking) {
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
 }
+/** Of a visit that was paid in parts, in the words its Pay button had (./again.js, onCards): "$217.60 for the visit with Visa ending 4242, and $54.40 for the extra work with Visa ending 1881." Null for one payment. */
+async function partsText(booking) {
+  const extras = rules.extraHolds(booking);
+  if (!extras.length) return null;
+  const parts = await paidParts(booking).catch(() => []);
+  const visit = `${rules.formatReceipt(rules.basePart(booking).price_cents)} for the visit`;
+  if (parts.length === 1) return `${visit} and ${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
+  return all.length ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+}
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
   const parts = await paidParts(booking).catch(() => []);
@@ -259,4 +269,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, partsText, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
