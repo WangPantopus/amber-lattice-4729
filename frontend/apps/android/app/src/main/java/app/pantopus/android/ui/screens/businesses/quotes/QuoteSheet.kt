@@ -125,7 +125,10 @@ private fun QuoteForm(
             )
         }
         if (QuoteExtra.Deposit in draft.shown) DepositField(viewModel, ui)
-        if (QuoteExtra.When in draft.shown) WhenField(viewModel, draft, ui.timeZone)
+        if (QuoteExtra.When in draft.shown) {
+            ui.asked?.whenText?.let { Text("They asked for: $it", color = PantopusColors.appTextSecondary, fontSize = 14.sp) }
+            WhenField(viewModel, draft, ui.timeZone)
+        }
         draft.visits?.let { VisitFields(it, viewModel::setVisits) }
         if (QuoteExtra.Note in draft.shown) NoteField(viewModel, draft)
         if (QuoteExtra.GoodUntil in draft.shown) GoodUntilField(viewModel, draft)

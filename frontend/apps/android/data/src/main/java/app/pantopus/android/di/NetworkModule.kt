@@ -120,6 +120,7 @@ import app.pantopus.android.data.api.services.ListingTradesApi
 import app.pantopus.android.data.api.services.ListingsMutationApi
 import app.pantopus.android.data.api.services.ListingsReadApi
 import app.pantopus.android.data.api.services.LocalProfilesApi
+import app.pantopus.android.data.api.services.LocalRequestsApi
 import app.pantopus.android.data.api.services.MailComposeApi
 import app.pantopus.android.data.api.services.MailDayApi
 import app.pantopus.android.data.api.services.MailOffersApi
@@ -253,6 +254,7 @@ object NetworkModule {
             // C2 catalog item write: a full-form editor body whose cleared
             // fields must reach the backend as explicit JSON null.
             .add(app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequestJsonAdapter())
+            .add(app.pantopus.android.data.api.models.localrequests.LocalRequestNullsJsonAdapter())
             .add(app.pantopus.android.data.api.models.homes.BillDecimalAdapter())
             .add(app.pantopus.android.data.api.models.homes.MaintenanceCostJsonAdapter())
             .add(app.pantopus.android.data.api.models.homes.UpdateMaintenanceRequestJsonAdapter())
@@ -636,6 +638,10 @@ object NetworkModule {
     /** Wave C: a business's quotes in chat. */
     @Provides @Singleton
     fun provideBusinessQuotesApi(retrofit: Retrofit): BusinessQuotesApi = retrofit.create(BusinessQuotesApi::class.java)
+
+    /** New public tasks shown to a business that asked for such work. */
+    @Provides @Singleton
+    fun provideLocalRequestsApi(retrofit: Retrofit): LocalRequestsApi = retrofit.create(LocalRequestsApi::class.java)
 
     /** "What do you need?" (Track A, Real-World Dispatch Stage 2): private quotes and rebooks. */
     @Provides @Singleton

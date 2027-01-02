@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.RefundNote
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.sheetKeyboardRules
+import app.pantopus.android.ui.screens.businesses.localrequests.BusinessesMayAnswer
 import app.pantopus.android.ui.screens.deals.DealBadge
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
@@ -146,6 +147,9 @@ fun GigLifecycleSections(
                 else -> viewModel.openTaskStop("cancel")
             }
         }
+    }
+    if (viewModel.viewerIsOwner() && gig?.status?.lowercase() == "open") {
+        BusinessesMayAnswer(Modifier.padding(horizontal = Spacing.s4))
     }
     gig?.automaticBooking?.let { AutomaticBookingSection(it, gig, bids, viewModel, deals) }
     // Single source of truth with the projection: whenever this panel

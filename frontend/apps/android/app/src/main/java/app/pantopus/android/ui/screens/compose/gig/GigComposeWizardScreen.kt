@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.ListKeptAboveKeyboard
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.rememberAddressSearchArea
+import app.pantopus.android.ui.screens.businesses.localrequests.BusinessesMayAnswer
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.shared.wizard.WizardShell
@@ -768,6 +769,7 @@ private fun ReviewStep(
     )
     // E.1 — optional composer fields backed by the picker sheets.
     GigComposeOptionsBlock(form = form, vm = vm)
+    BusinessesMayAnswer()
 }
 
 @Composable
