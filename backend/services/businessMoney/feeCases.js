@@ -226,7 +226,7 @@ async function list({ adminId, find = null }) {
   ])).flat();
   if (!found.length) return [];
   const payments = new Map((await shared.readByIds(found.map((row) => row.subject.slice(8)), (ids) => db.from('Payment').select('*').in('id', ids))).map((p) => [p.id, p]));
-  const people = new Map((await shared.readByIds([...new Set([...payments.values()].flatMap((p) => [p.payer_id, refunds.businessOf(p)]).filter(Boolean))], (ids) => db.from('User').select('id, name, username').in('id', ids))).map((u) => [u.id, u.name || u.username || 'No name']));
+  const people = new Map((await shared.readByIds([...new Set([...payments.values()].flatMap((p) => [p.payer_id, refunds.businessOf(p)]).filter(Boolean))], (ids) => db.from('User').select('id, name, username').in('id', ids))).map((person) => [person.id, person.name || person.username || 'No name']));
   const team = await staff();
   const member = (id) => team.find((one) => same(one.id, id))?.name || 'Former staff';
   return Promise.all(found.filter((row) => payments.has(row.subject.slice(8))).map(async (row) => {
