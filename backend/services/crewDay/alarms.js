@@ -61,9 +61,8 @@ const linkOf = (no) => rules.webUrl(`/app/admin/crew-days?find=${no}`);
 
 // ── Whether it works ───────────────────────────────────────────
 
-/** Why nobody could be woken as things are set, or null. */
-function offBecause() {
-  if (String(process.env.CREW_DAY_ALARMS || '').trim() !== 'on') return 'The founder hasn\'t switched the alarms on.';
+/** What the alarms lack besides their switch, or null. */
+function lacks() {
   const without = Object.keys(SERVICES).filter((service) => !keyFor(service));
   if (without.length) return `There is no key for the paging service: ${without.map((service) => SERVICES[service].name).join(' and ')}.`;
   if (keyFor('emergency') === keyFor('money')) return 'Emergencies and urgent money need two different keys.';
@@ -72,6 +71,8 @@ function offBecause() {
   if (process.env.ALERTS_ENABLED === 'false' || (process.env.NODE_ENV !== 'production' && process.env.ALERTS_ENABLED !== 'true')) return 'Alerts are switched off on this server.';
   return null;
 }
+/** Why nobody could be woken as things are set, or null. */
+const offBecause = () => (String(process.env.CREW_DAY_ALARMS || '').trim() !== 'on' ? 'The founder hasn\'t switched the alarms on.' : lacks());
 const isOpen = (row) => !row.data.closed_at;
 async function rowsOf(filter) {
   const { data, error } = await filter(supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, booking_id, actor_user_id, data, created_at').eq('kind', RECORD)).order('created_at', { ascending: false }).limit(200);
@@ -322,4 +323,4 @@ async function take(id, userId) {
   return page();
 }
 
-module.exports = { RULES, KINDS, readiness, mustBeTested, holdLimit, found, run, soon, page, test, take };
+module.exports = { RULES, KINDS, lacks, readiness, mustBeTested, holdLimit, found, run, soon, page, test, take };

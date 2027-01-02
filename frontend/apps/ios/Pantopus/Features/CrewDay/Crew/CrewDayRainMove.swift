@@ -47,7 +47,7 @@ struct CrewDayNoRainDate: View {
     var body: some View {
         CrewDayWords(
             text: "This day was opened without a rain date, so it can't move as a whole. Open a home on this page to offer it another "
-                + "day, one at a time.\(canCancel ? " Or call off the day: every home hears at once, and nobody pays." : "")"
+                + "day, one at a time.\(canCancel ? " Or call off the day: every home hears at once, and it's free for them." : "")"
         )
         if canCancel { GhostButton(title: "Call off this day") { onCancel() }.accessibilityIdentifier("crewDay.move.cancel") }
     }

@@ -21,6 +21,8 @@ enum BusinessActivityWords {
         "delete_location": "Removed a location",
         "create_mailing_address": "Saved the mailing address",
         "set_hours": "Changed the weekly hours",
+        "assistant.paused": "Paused Pantopus\u{2019}s help",
+        "assistant.resumed": "Resumed Pantopus\u{2019}s help",
         "create_special_hours": "Added holiday hours",
         "update_special_hours": "Changed holiday hours",
         "delete_special_hours": "Removed holiday hours",
@@ -118,7 +120,8 @@ enum BusinessActivityWords {
         "business_file.unhide": "Showed a line in the business file again",
         "business_file.respond": "Answered a line in the business file",
         "business_file.unrespond": "Removed an answer in the business file",
-        "claim_founding_offer": "Claimed the founding offer"
+        "claim_founding_offer": "Claimed the founding offer",
+        "assistant.visit_moved": "Approved a new time for a visit"
     ]
 
     /// Where an action without words of its own happened, by what its code contains; the first that fits.

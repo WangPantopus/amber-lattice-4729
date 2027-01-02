@@ -19,9 +19,12 @@ const askSchema = Joi.object({
   request_id: Joi.string().uuid().required(),
   title: Joi.string().trim().min(5).max(255), description: Joi.string().trim().min(10).max(5000), requirements: Joi.array().items(Joi.object().unknown(true)).max(6),
   start: Joi.date().iso().required(), minutes: minutes.required(), price: price.required(), note,
+  card_id: Joi.string().uuid().allow(null),
 });
 const answerSchema = Joi.object({
-  version: Joi.number().integer().min(1).required(), answer: Joi.string().valid('yes', 'no', 'suggest', 'take_back').required(),
+  version: Joi.number().integer().min(1).required(), answer: Joi.string().valid('yes', 'no', 'suggest', 'take_back', 'pay').required(),
+  // The poster's: another card than the one they chose when they asked.
+  card_id: Joi.string().uuid().allow(null),
   reason: Joi.string().valid('busy', 'break', 'private').when('answer', { not: 'no', then: Joi.forbidden() }),
   note,
   ...Object.fromEntries(Object.entries({ start: Joi.date().iso(), minutes, price }).map(([key, rule]) => [key, rule.when('answer', { is: 'suggest', then: Joi.required(), otherwise: Joi.forbidden() })])),
@@ -42,7 +45,10 @@ const HIDE = ['title', 'description', 'note', 'requirements'];
 router.get('/requests', verifyToken, route((req) => again.list(req.user)));
 router.get('/requests/:requestId', verifyToken, route(async (req) => ({ request: await again.read(req.user, req.params.requestId) })));
 router.post('/requests/:requestId/answer', verifyToken, validate(answerSchema, { hide: HIDE }), route((req) => again.answer(req.user, req.params.requestId, req.body)));
-router.get('/:gigId/book-again', verifyToken, route((req) => again.page(req.user, req.params.gigId)));
+router.get('/:gigId/book-again', verifyToken, route((req) => {
+  const asked = price.validate(req.query.price === undefined ? undefined : Number(req.query.price));
+  return again.page(req.user, req.params.gigId, asked.error ? null : asked.value);
+}));
 router.post('/:gigId/book-again', verifyToken, validate(askSchema, { hide: HIDE }), route((req) => again.ask(req.user, req.params.gigId, req.body)));
 router.use('/:gigId', again.guard);
 

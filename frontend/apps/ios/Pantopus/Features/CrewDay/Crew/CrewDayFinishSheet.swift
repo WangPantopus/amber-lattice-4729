@@ -157,7 +157,7 @@ struct CrewDayFinishSheet: View {
                         tone: "warn",
                         title: "Don't climb for a photo",
                         words: "Photograph what you can see from the ground: the bags, a downspout, the cleared side. If nothing is safe "
-                            + "to take, close this and tell your manager. Nothing is charged until a report is in."
+                            + "to take, close this and tell your manager. The charge waits for your report."
                     )
                 } else {
                     CrewDayQuietButton(title: "It isn't safe to take a photo", fills: false) { isUnsafe = true }

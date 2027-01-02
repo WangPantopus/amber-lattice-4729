@@ -35,7 +35,8 @@ async function runReminders({ now = new Date() } = {}) {
   let sent = 0;
   for (const b of rows) {
     const day = dayOf.get(String(b.crew_day_id));
-    if (!day?.confirmed_at || !['open', 'in_progress'].includes(day.status)) continue;
+    // While nobody knows whether its card holds, nobody tells it that the crew comes: once it does, this goes out.
+    if (!day?.confirmed_at || !['open', 'in_progress'].includes(day.status) || rules.waitsForBank(b)) continue;
     const from = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 17, minute: 0 });
     const at = DateTime.fromJSDate(now);
     if (at < from || at >= rules.localInstant(b.service_date, b.window_start, day.timezone)) continue;
@@ -69,8 +70,8 @@ async function runDeadlines({ now = new Date() } = {}) {
       }
     }
   };
-  const endFor = (reason, guard) => async (b, day) => {
-    const ended = await bookings.end(day, b, { by: 'system', reason, guard });
+  const endFor = (reason, guard, note = null) => async (b, day) => {
+    const ended = await bookings.end(day, b, { by: 'system', reason, note, guard });
     await notices.ended(day, ended, reason).catch(() => {});
     return true;
   };
@@ -96,7 +97,7 @@ async function runDeadlines({ now = new Date() } = {}) {
   });
   // The morning a trip is decided: a home whose card still can't is reminded, once and alone.
   const undecided = new Map(forming.filter((day) => Date.parse(day.decide_by) > now.getTime() + 30 * 60 * 1000 && isMorningOf(day, now)).map((day) => [String(day.id), day]));
-  const unrepaired = undecided.size ? await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards') : [];
+  const unrepaired = undecided.size ? (await read(homes().in('crew_day_id', [...undecided.keys()]).in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null), 'unrepaired_cards')).filter((b) => !rules.waitsForBank(b)) : [];
   await step('cards_reminded', unrepaired, async (b) => {
     const { data: events, error } = await supabaseAdmin.from('CrewDayEvent').select('kind, created_at').eq('booking_id', b.id).in('kind', ['hold_failed', 'card_reminded']).order('created_at', { ascending: false });
     if (error) throw store.unavailable('card_events', error);
@@ -128,14 +129,36 @@ async function runDeadlines({ now = new Date() } = {}) {
   await step('late_asks_ended', (await read(homes().in('status', rules.ON_ROUTE).eq('proposal->late_ask->>state', 'offered'), 'late_asks')).filter((b) => Date.parse(b.proposal.late_ask.due_at) <= now.getTime()), (b, day) => require('./late').endUnanswered(b, day));
   await step('dates_unanswered', (await read(homes().eq('status', 'new_dates'), 'open_dates')).filter((b) => Date.parse(b.proposal?.deadline_at) <= now.getTime()),
     (b, day) => endFor(b.proposal.dates?.length ? 'no_new_date' : 'no_day_offered', (q) => q.eq('proposal->>id', b.proposal.id).eq('status', 'new_dates'))(b, day));
-  await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b)),
+  await step('cards_not_fixed', (await read(homes().in('status', rules.ON_ROUTE).eq('hold_state', 'failed').is('started_at', null).lte('hold_fix_by', at), 'unfixed_cards')).filter((b) => !rules.asking(b) && !rules.waitsForBank(b)),
     async (b, day) => {
-      const after = await money.checkCard(b.id); // the bank may have said yes with nobody told
-      if (after?.hold_state !== 'failed') return false;
+      // The bank may have said yes with nobody told.
+      const after = await money.checkCard(b.id);
+      if (!after || !rules.cardRefused(after) || rules.waitsForBank(after)) return false;
       await endFor('card_not_fixed', (q) => q.eq('hold_state', 'failed').is('started_at', null))(after, day);
       await notices.homeReleasedForCard(day, after).catch(() => {});
       return true;
     });
+  // Its bank says nothing about a change of cards: it is asked at every run (money.runHolds, askDate.finishMoves), and the place waits until the crew's route is made.
+  const silent = (await read(homes().eq('status', 'booked').is('started_at', null).or('and(hold_state.is.null,hold_fix_by.not.is.null),proposal->letting_go.not.is.null')
+    .lte('service_date', DateTime.fromJSDate(now).plus({ days: 3 }).toISODate()), 'banks_silent')).filter((b) => !rules.asking(b) && rules.waitsForBank(b) && !money.claimLive(b.hold_claimed_at));
+  await step('banks_silent', silent, async (b, day) => {
+    // Its new card can't be held yet after all, for one that there are fewer homes again. Once nothing of it stands it waits for its own time like any other.
+    if (rules.betweenCards(b) && !await money.holdsNow(b, day)) {
+      if (await money.allKnown(b)) await money.patch(b.id, { hold_fix_by: null }, money.asRead(b));
+      return false;
+    }
+    if (Date.parse(rules.bankUntil(b, day)) > now.getTime()) return false;
+    // Asked a last time before its place goes.
+    await (rules.betweenCards(b) ? money.placeHold(b, day) : money.letGoForSure(b)).catch(() => null);
+    const after = await money.readBooking(b.id);
+    // One whose bank has taken the money isn't silent: its visit waits for somebody at Pantopus.
+    if (!after || !rules.waitsForBank(after) || require('./again').bankTook(after) || money.claimLive(after.hold_claimed_at)) return false;
+    await endFor('card_not_fixed', (q) => money.asRead(after)(q.is('started_at', null)), 'Your bank hadn\'t answered by then. If it still allows a hold, we let that go and never charge it.')(after, day);
+    await notices.homeReleasedForCard(day, after, { silent: true }).catch(() => {});
+    // What the bank has by now goes at once, and what it allows later within about half an hour (money.releaseStrays).
+    await money.allKnown(await money.readBooking(b.id)).catch(() => false);
+    return true;
+  });
 
   // An open case whose hold ends within a day, weekends too: support hears once, while there is time to answer.
   const cases = await read(homes().eq('problem_status', 'open').eq('hold_state', 'placed').gt('hold_expires_at', at).lte('hold_expires_at', new Date(now.getTime() + 24 * HOUR).toISOString()), 'cases_holds');
@@ -146,7 +169,7 @@ async function runDeadlines({ now = new Date() } = {}) {
     return true;
   });
   // A payment that waits: its household is reminded once, the morning after it was asked. Support hears after a day, and every day.
-  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at);
+  const unpaid = (await read(homes().eq('status', 'payment_failed').in('charge_failure', Object.values(again.WHY)), 'payments_waiting')).filter((b) => b.problem_status !== 'open' && again.payOf(b)?.asked_at && again.dueNow(b).state === 'amount');
   const marked = async (b, fields) => money.patch(b.id, { proposal: again.withPay(b, fields) }, (q) => q.eq('updated_at', b.updated_at).eq('status', 'payment_failed'));
   const since = (iso) => now.getTime() - Date.parse(iso);
   await step('payments_reminded', unpaid.filter((b) => !again.payOf(b).reminded_at), async (b, day) => {
@@ -231,6 +254,8 @@ async function runDeadlines({ now = new Date() } = {}) {
       return true;
     }
     if (now - Date.parse(b.missed_at) < MISSED_KEPT_DAYS * 24 * HOUR) return false;
+    // Its bank took the money of its hold: nobody tells it "You owe nothing" before somebody at Pantopus has settled that.
+    if (require('./again').bankTook(b)) return false;
     return endFor('missed')(b, day);
   });
 

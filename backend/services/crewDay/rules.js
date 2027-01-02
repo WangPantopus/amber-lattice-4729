@@ -62,8 +62,8 @@ const LEAVABLE = ['question', 'waitlisted', ...ASKING, 'booked', 'new_dates', 'o
 const ON_ROUTE = ['booked', 'on_the_way'];
 /** Its card was refused and isn't fixed yet: off the route until it is, and nobody counts on it. */
 const cardRefused = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'failed';
-/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. The same as in crew_day_confirm_early. */
-const sure = (b) => COMMITTED.includes(b.status) && !cardRefused(b);
+/** A home that a crew can count on: it reserved, and its card holds or isn't due yet. crew_day_confirm_early counts again when the crew confirms, and from 20261231130397 on in this very way: before it, a home that is changing its card still counted there. */
+const sure = (b) => COMMITTED.includes(b.status) && !notHeld(b);
 const WORK_DONE = ['done', 'paid', 'payment_failed', 'refunded'];
 /** The work was done and then nothing is owed: the crew took the whole price off, or support did. Its row is closed as `cancelled`. */
 const doneFree = (b) => b.status === 'cancelled' && Boolean(b.done_at) && ['price_dropped', 'waived'].includes(b.cancel_reason);
@@ -102,6 +102,25 @@ const holdRule = (commitment) => ({ hold_hours: HOLD_HOURS[commitment], ...(comm
 const byHeldCards = (day) => day.commitment === 'conditional' && day.pilot?.minimum === 'held';
 /** How many hours before a visit its card is asked. A crew that chose to go anyway holds as for any trip that does. */
 const holdHours = (day) => (byHeldCards(day) && day.confirmed_by === 'crew' ? HOLD_HOURS.guaranteed : day.pilot?.hold_hours || HOLD_WITHIN_HOURS);
+/** Until when a visit that changed cards was told that it keeps its place, for the date it has now (./money.js, swapped). */
+const swapTime = (b) => b.proposal?.swap?.[b.service_date] || null;
+/** Its earlier hold ended for another card, and that one doesn't hold yet: nobody has refused it, and nobody can say that it holds. `hold_fix_by` and `proposal.swap` of this very date stand beside no hold at all only then (./money.js, swapped). */
+const betweenCards = (b) => ON_ROUTE.includes(b.status) && !b.started_at && !b.hold_state && Boolean(b.hold_fix_by && swapTime(b));
+/** Another card waits until the bank has let the first hold go, and it hasn't said so yet. */
+const changingCard = (b) => ON_ROUTE.includes(b.status) && b.hold_state === 'placed' && Boolean(b.proposal?.letting_go && b.proposal.new_card);
+/** Its place is kept, and its card doesn't hold: in no number and no sum that somebody counts on. */
+const notHeld = (b) => cardRefused(b) || betweenCards(b) || changingCard(b);
+/** Its bank owes an answer about a change of cards: whether the earlier hold is gone, or whether the new card is held. Nothing of it is the home's fault, and no other card is offered or taken. */
+const waitsForBank = (b) => betweenCards(b) || changingCard(b) || (cardRefused(b) && Boolean(b.proposal?.letting_go));
+/**
+ * How long it keeps its place while its bank says nothing (the owner of payments, January 1): until the crew's route is made, 6 PM the evening before. A change made later than that has an hour. Only
+ * for silence: once a card was refused, `hold_fix_by` counts.
+ */
+function bankUntil(b, day) {
+  const route = DateTime.fromISO(b.service_date, { zone: day.timezone }).minus({ days: 1 }).set({ hour: 18, minute: 0 });
+  const since = b.proposal?.letting_go?.since || b.proposal?.swap_at;
+  return (since ? DateTime.max(route, DateTime.fromISO(since).plus({ hours: 1 })) : route).toUTC().toISO();
+}
 /** Cards may be asked: the day goes ahead, or its minimum is counted in them. */
 const holdsCards = (day) => Boolean(day.confirmed_at) || byHeldCards(day);
 /** "24 hours", or as before the "24 to 48 hours", for a sentence that goes on with "before". */
@@ -204,6 +223,8 @@ function basePart(b) {
   return { ...b, price_cents: b.price_cents - sum('amount_cents'), tax_cents: b.tax_cents - sum('tax_cents'), line_items: b.line_items.filter((item) => !apart.has(item.id)) };
 }
 
+/** What was charged for extra work and had gone back before the visit was paid, in cents: a line of its own, so that the lines still add up to all that was taken (./money.js, asTaken). */
+const givenBackBefore = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'given_back' ? item.price_cents : 0), 0);
 /** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
 const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
 
@@ -343,6 +364,8 @@ module.exports = { backTo, bankPaid,
   LEAVABLE,
   ON_ROUTE,
   cardRefused,
+  changingCard,
+  notHeld,
   sure,
   WORK_DONE,
   doneFree,
@@ -359,7 +382,7 @@ module.exports = { backTo, bankPaid,
   HOLD_WITHIN_HOURS,
   DECIDE_HELD_HOURS,
   holdRule,
-  byHeldCards,
+  byHeldCards, betweenCards, swapTime, waitsForBank, bankUntil,
   holdHours,
   holdsCards,
   holdWords,
@@ -384,7 +407,7 @@ module.exports = { backTo, bankPaid,
   extraHolds,
   withoutAmounts,
   basePart,
-  dueCents,
+  dueCents, givenBackBefore,
   inLine,
   whose,
   todayIn,

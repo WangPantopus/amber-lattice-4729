@@ -118,7 +118,7 @@ async function onTheWay(bookingId, userId, body = {}) {
   if (!moved) booking = await require('./bankCheck').mustStand(booking);
   if (!moved && booking.started_at) return booking;
   const updated = await bookings.transition(booking, ON_ROUTE, { status: 'on_the_way', eta_start: start.toISO(), eta_end: end.toISO(), eta_updated_at: nowIso(),
-    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, holdStays);
+    ...(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? { proposal: require('./late').inTime(booking) } : {}) }, (q) => holdStays(bound && (booking.proposal?.cant_reach || booking.proposal?.late_ask) ? asRead(booking)(q) : q));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: moved ? 'eta_changed' : 'on_the_way',
     data: { eta_start: updated.eta_start, eta_end: updated.eta_end }, visibleTo: 'both' });
@@ -205,7 +205,7 @@ async function startWork(bookingId, userId) {
   return updated;
 }
 
-/** POST /:id/running-late { minutes, date }: every home still waiting that date moves back and is told. */
+/** POST /:id/running-late { minutes, date, client_request_id? }: every home still waiting that date moves back and is told. With the app's own number, once however often it's sent. */
 async function runningLate(dayId, userId, body = {}) {
   const day = await store.getDay(dayId, { kind: 'offer' });
   await days.requireRoute(day, userId);
@@ -215,14 +215,27 @@ async function runningLate(dayId, userId, body = {}) {
   const { data: rows, error } = await supabaseAdmin.from('CrewDayBooking').select('*').eq('crew_day_id', day.id)
     .eq('service_date', date).in('status', ON_ROUTE).is('started_at', null);
   if (error) throw store.unavailable('running_late', error);
-  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date });
+  const press = store.pressOf(body);
+  if (require('./pilot').binds(day)) return require('./late').runningLate(day, rows || [], { userId, minutes, date, press });
+  const move = (mark = null, since = null) => moveBack(day, (rows || []).filter((b) => !since || Date.parse(b.created_at) <= since), { userId, minutes, date, mark });
+  return press ? require('./late').once(day, date, minutes, userId, move, { press, near: false }) : move();
+}
+
+/** `mark`: the press, when the app gave it a number. It is written on the visit with the new time, so the same press never moves a home twice and its repeat finishes what a stopped server left. */
+async function moveBack(day, rows, { userId, minutes, date, mark }) {
+  const did = (b) => Boolean(mark) && b.proposal?.late_press?.id === mark;
+  const tell = async (b) => {
+    const first = await store.addEvent({ id: mark && store.idOfPress(mark, b.id), day, booking: b, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed', data: { minutes, window_start: b.window_start, window_end: b.window_end }, visibleTo: 'both' });
+    if (first) await notices.etaChanged(day, b).catch(() => {});
+  };
   const shift = (time) => DateTime.fromISO(`${date}T${rules.hhmm(time)}`).plus({ minutes });
-  if ((rows || []).some((b) => shift(b.window_end).toISODate() !== date)) {
+  if (rows.some((b) => !did(b) && shift(b.window_end).toISODate() !== date)) {
     throw new CrewDayError(409, 'TOO_LATE', 'That would run past midnight. Message the households instead.');
   }
   const moved = [];
-  for (const b of rows || []) {
-    const fields = { window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
+  let missed = 0;
+  const moveOne = async (b) => {
+    const fields = { ...(mark ? { proposal: { ...b.proposal, late_press: { id: mark, kind: 'told' } } } : {}), window_start: shift(b.window_start).toFormat('HH:mm'), window_end: shift(b.window_end).toFormat('HH:mm') };
     if (b.eta_start) {
       Object.assign(fields, {
         eta_start: DateTime.fromISO(b.eta_start).plus({ minutes }).toUTC().toISO(),
@@ -230,13 +243,28 @@ async function runningLate(dayId, userId, body = {}) {
         eta_updated_at: new Date().toISOString(),
       });
     }
-    const updated = await bookings.transition(b, ON_ROUTE, fields).catch(() => null);
+    return bookings.transition(b, ON_ROUTE, fields, mark ? asRead(b) : undefined);
+  };
+  for (const row of rows) {
+    let [b, updated, over] = [row, null, false];
+    for (let left = 4; left > 0 && !updated; left -= 1) {
+      /* eslint-disable no-await-in-loop -- a few homes; again only when a home changed in between */
+      try {
+        if (left < 4) b = await bookings.loadBooking(row.id);
+        if (left < 4 && (!ON_ROUTE.includes(b.status) || b.started_at || b.service_date !== date)) { over = true; break; }
+        updated = did(b) ? b : await moveOne(b);
+      } catch (err) {
+        over = err.code !== 'CHANGED' && err.status < 500;
+        if (!mark || err.code !== 'CHANGED') break;
+      }
+      /* eslint-enable no-await-in-loop */
+    }
+    if (!updated && !over) missed += 1;
     if (!updated) continue;
     moved.push(updated.id);
-    await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'eta_changed',
-      data: { minutes, window_start: updated.window_start, window_end: updated.window_end }, visibleTo: 'both' });
-    await notices.etaChanged(day, updated).catch(() => {});
+    await tell(updated); // eslint-disable-line no-await-in-loop -- one home after the other
   }
+  if (mark && missed) throw require('./late').NOT_ALL();
   return { date, moved: moved.length };
 }
 
@@ -252,7 +280,7 @@ async function gateReady(bookingId, who) {
   if (!ON_ROUTE.includes(booking.status)) throw new CrewDayError(409, 'NOT_ON_ROUTE', "The crew isn't coming to your home right now.");
   if (!nearVisit(booking, day)) throw new CrewDayError(409, 'TOO_EARLY', 'You can say so from the evening before your visit.');
   if (booking.gate_ready_at) return booking;
-  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null, ...(rules.skipped(booking) ? onRoute(booking, { restored_at: nowIso() }) : {}) });
+  const updated = await bookings.transition(booking, ON_ROUTE, { gate_ready_at: nowIso(), cant_get_in_at: null, ...(rules.skipped(booking) ? onRoute(booking, { restored_at: nowIso() }) : {}) }, (q) => (rules.skipped(booking) ? asRead(booking)(q) : q));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'gate_ready', visibleTo: 'both' });
   await notices.gateReady(day, updated).catch(() => {});
   return updated;
@@ -309,7 +337,8 @@ async function markDone(bookingId, userId, body = {}) {
     ...(late ? require('./cases').lateCase(booking, day) : {}),
     done_note: require('./extras').inReport(booking, summary), photo_paths: paths, // The household's 24 hours start once it was told (./review.js). A late report has its own rule.
     charge_due_at: late ? doneAt.plus({ hours: rules.CHARGE_DELAY_HOURS }).toISO() : null, access_note: null, cant_get_in_at: null },
-  (q) => notStopped(q).eq('price_cents', booking.price_cents));
+  // After midnight a case is opened with it: never over a report that its household made since this visit was read.
+  (q) => (late ? asRead(booking) : (same) => same)(notStopped(q).eq('price_cents', booking.price_cents)));
   await startDay(day);
   await store.addEvent({ day, booking: updated, actorUserId: userId, actorRole: 'crew', kind: 'work_reported', data: { photos: paths.length, ...(late ? { late } : {}), ...(capturedAt ? { captured_at: capturedAt } : {}), ...shown }, visibleTo: 'both' });
   if (rules.lateReport(updated)) {

@@ -120,7 +120,7 @@ async function paidParts(booking) {
   booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
   if (!booking) return [];
   const extras = rules.extraHolds(booking);
-  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
+  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))].filter((one) => one.cents > 0);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
   const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
@@ -149,12 +149,26 @@ async function paidWith(booking) {
   const alike = new Set(parts.map((one) => one.label)).size < parts.length;
   return parts.map((one) => `${one.label || 'Card not on record'}: ${rules.formatReceipt(one.cents)}${alike ? ` for ${one.what}` : ''}.`).join(' ');
 }
+/** Of a visit that was paid in parts, in the words its Pay button had (./again.js, onCards): "$217.60 for the visit with Visa ending 4242, and $54.40 for the extra work with Visa ending 1881." Null for one payment. */
+async function partsText(booking) {
+  const extras = rules.extraHolds(booking);
+  if (!extras.length) return null;
+  const parts = await paidParts(booking).catch(() => []);
+  // Extra work that stays paid can be all of a lower price: nothing was charged for the visit beside it then.
+  const own = rules.basePart(booking).price_cents;
+  const visit = own > 0 ? `${rules.formatReceipt(own)} for the visit and ` : '';
+  if (parts.length === 1) return `${visit}${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+}
+/** Beside what a visit was charged, where a part of it is back already: what its home paid in the end. Null otherwise. */
+const wentBack = (b) => (b.refunded_cents > 0 ? `${rules.formatReceipt(b.refunded_cents)} of it went back, so you paid ${rules.formatReceipt(b.price_cents - b.refunded_cents)}.` : null);
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
   const parts = await paidParts(booking).catch(() => []);
   const sums = parts.map((one) => `${rules.formatReceipt(one.cents)} ${one.label ? `to ${one.label}` : `for ${one.what}`}`);
   const last = sums.pop();
-  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.`;
+  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.${wentBack(booking) ? ` ${wentBack(booking)}` : ''}`;
 }
 /** Where a refund goes: to the card, or, of a visit that two cards paid, each part to its own. */
 async function refundedText(booking, cents) {
@@ -191,10 +205,16 @@ function holdText(totalCents, commitment) {
 }
 
 /** The hold of a visit that is booked, told to its household: that it stands, when it comes on this very day, or what is wrong with it, in the words of the visit's own page (./words.js). */
-function heldLine(day, booking) {
+const heldLine = (day, booking) => require('./again').truly(booking, lineOfHold(day, booking));
+function lineOfHold(day, booking) {
   const sum = rules.formatMoney(booking.price_cents);
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
+  if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
+  if (rules.waitsForBank(booking)) {
+    return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
+      + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
+  }
   if (booking.hold_state === 'failed') {
     const { LOST, CONFIRM } = require('./again');
     const by = booking.hold_fix_by ? ` by ${rules.formatDeadline(booking.hold_fix_by, day.timezone)}` : '';
@@ -262,4 +282,4 @@ async function check(booking, card) {
   if (intent?.status !== 'succeeded') throw new CrewDayError(409, 'CARD_NEEDS_BANK', `Your bank wants to ask you about ${label(card)} first. Add it once more as a new card. Until then ${label(booking)} still holds your spot.`);
 }
 
-module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
+module.exports = { MOVES, WHEN, check, paysAsGuest, setup, openFor, chosen, chosenFor, label, paidWith, partsText, chargedText, refundedText, consentText, holdText, heldLine, holdFrom, extraConsent, payText, heldWhen, heldWhenTexts };
