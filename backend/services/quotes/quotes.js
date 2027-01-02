@@ -28,6 +28,7 @@ const shared = require('../businessMoney/shared');
 const invoicePayments = require('../businessMoney/invoicePayments');
 const invoiceSending = require('../businessMoney/invoices');
 const { refundableOf } = require('../businessMoney/refunds');
+const { correctionOf } = require('../businessMoney/feeCorrection');
 const { senderQuote, PAYOUT_TEXT } = require('../businessMoney/senderQuote');
 const quoteCards = require('./quoteCards');
 const quoteNotices = require('./quoteNotices');
@@ -1715,6 +1716,17 @@ async function onInvoicePaid(invoice) {
     const quote = rows?.[0] || await readQuote(invoice.quote_id);
     if (!quote) return true;
     if (['accepted', 'done'].includes(quote.status)) {
+      // The deposit's fee was corrected before this could be saved (fee_case_decide): the invoice still says what it was sold at, and the quote is an own one.
+      // Read after the save, so that of this and a yes at the same moment the later one always sees the other.
+      if (quote.fee_basis === 'pantopus') {
+        const { data: payment, error: unread } = await supabaseAdmin.from('Payment').select('metadata').eq('id', invoice.payment_id).maybeSingle();
+        if (unread) throw unread;
+        if (correctionOf(payment)) {
+          const { error: unsaved } = await supabaseAdmin.from('BusinessQuote').update({ fee_basis: 'own', updated_at: now }).eq('id', quote.id);
+          if (unsaved) throw unsaved;
+          quote.fee_basis = 'own';
+        }
+      }
       // Told again on a second run too (the first may have died here): each notice is sent once, by its key.
       await afterAccepted(quote, { depositCents: invoice.total_cents });
       return true;

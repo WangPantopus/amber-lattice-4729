@@ -138,9 +138,11 @@ function tally({ days, visits, wishes = [], later = [], payments = [], refusals 
   const byDay = visits.reduce((map, v) => map.set(v.day_id, [...(map.get(v.day_id) || []), v]), new Map());
   const tried = days.map((day) => {
     const mine = byDay.get(day.id) || [];
+    const paidHere = mine.flatMap((v) => paidOf.get(v.id) || []);
     const ran = mine.some((v) => v.done_at);
     const isOver = ran || day.status === 'cancelled' || day.status === 'done' || time(`${day.service_date}T23:59:59Z`) + 12 * HOUR < now;
-    return { day, ran, failed: isOver && !ran ? whyFailed(day, mine) : null, crew_cents: ran ? add(mine.flatMap((v) => paidOf.get(v.id) || []), (p) => p.crew_cents) : null };
+    return { day, ran, failed: isOver && !ran ? whyFailed(day, mine) : null, // A route with a share that nobody can say yet has no sum.
+      crew_cents: ran && paidHere.every((p) => p.crew_cents !== null) ? add(paidHere, (p) => p.crew_cents) : null };
   });
   const earned = tried.filter((one) => one.crew_cents).map((one) => one.crew_cents);
   const failed = tried.filter((one) => one.failed);

@@ -6,6 +6,7 @@ import { businessMoney } from '@pantopus/api';
 import QuoteLines from '@/components/money/QuoteLines';
 import { apiError, formatCents, parseDollars, requestId } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
+import FeeQuestionCard from './FeeQuestionCard';
 import SidePanel from './SidePanel';
 
 const PAYOUT_TONE: Record<string, string> = {
@@ -96,6 +97,7 @@ export default function PaymentPanel({ businessId, paymentId, canRefund, onClose
             </span>
           </div>
           <QuoteLines lines={payment.lines} />
+          {payment.fee_question && <FeeQuestionCard key={payment.id} businessId={businessId} paymentId={payment.id} fee={payment.fee_question} onPayment={(next) => { setPayment(next); onChanged?.(); }} />}
           <p className="text-sm text-app-text-secondary">{payment.payout_text}</p>
 
           {canRefund && refundable && (
