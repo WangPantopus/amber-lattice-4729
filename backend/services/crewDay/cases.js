@@ -39,7 +39,7 @@ const isOpen = (booking) => booking.problem_status === 'open';
 /** What the home pays as things stand: the agreed total, less what already came back. */
 const paysNow = (booking) => (booking.price_cents || 0) - (booking.refunded_cents || 0);
 /** Its own sales tax was confirmed for it, and no card has paid yet: a lower price changes that decision in one move (./workTax.js, loweredTo). */
-const ownTax = (booking) => booking.status !== 'paid' && require('./workTax').staysOnDate(booking);
+const ownTax = (booking) => booking.status !== 'paid' && require('./workTax').hasOwn(booking);
 const settledWork = (booking) => ['done', 'paid', 'payment_failed'].includes(booking.status);
 const visitText = (visit) => `${rules.formatDay(visit.date, { long: true })}, ${rules.formatWindow(visit.window_start, visit.window_end)}`;
 const unchanged = (booking) => (q) => q.eq('updated_at', booking.updated_at);

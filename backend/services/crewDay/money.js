@@ -287,6 +287,8 @@ async function asAgreedNow(day, booking) {
   const [item, ...others] = whole.line_items;
   const said = begun(whole) ? null : await require('./workTax').forHome(today, whole);
   if (said && !said.ok && !STANDS.includes(said.code)) throw notSure(said.code);
+  // It moved, and its tax there is another one: what it agreed to was for the earlier date, and nothing of it stands here.
+  if (said && !said.ok && whole.service_date !== item.tax_basis.tax.service_date) throw unsaid();
   if (said?.ok && said.terms_ref !== item.tax_basis.terms_ref) throw termsGone({ new_total: true });
   let { fees, tax } = item.tax_basis;
   if (said?.ok) ({ fees, tax } = require('./workTax').basisOf(said));
@@ -363,6 +365,12 @@ async function hasRoomFor(day, booking, cents) {
     if (err.code !== 'PAID_ROUTES_PAUSED') throw unsaid();
     return false;
   }
+}
+/** A visit that moved to a date with another tax: its home is asked about the new total now, and not only when its card would be. What its bank is still asked about goes first; then the clock does it. */
+async function askAnew(row, day) {
+  if (row.proposal?.letting_go || row.proposal?.late_holds || row.hold_state) return row;
+  const claimed = await claimHold(row);
+  return claimed ? newTotal(day, claimed) : readBooking(row.id);
 }
 /** The clock asks again for a home whose higher total had no room (./schedule.js): at most once an hour, whatever comes of it. True where its home heard something. */
 async function roomAgain(booking, day) {
@@ -598,7 +606,7 @@ function covers(booking, day, { spare = 0 } = {}) {
  * Whether the hold goes along when its visit has another time (`next`: the visit with it). One rule for what the page says and for what is done (./paymentYes.js, moves). Never one that its bank is
  * asked to let go, however long it would last, and never beside extra work with a hold of its own.
  */
-const goesAlong = (next, day) => !rules.extraHolds(next).length && !(next.proposal?.letting_go && next.proposal.letting_go.invoice_id === next.invoice_id) && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
+const goesAlong = (next, day) => !require('./workTax').hasOwn(next) && !rules.extraHolds(next).length && !(next.proposal?.letting_go && next.proposal.letting_go.invoice_id === next.invoice_id) && covers(next, day, { spare: rules.MOVED_SPARE_HOURS });
 
 /** When a failed card has to be fixed: in good time before the visit, and never sooner than an hour from now. `least` false: where its home can do nothing, that hour isn't added. */
 function fixBy(booking, day, now = new Date(), { least = true } = {}) {
@@ -1119,8 +1127,10 @@ async function letGoForSure(given, { card = null, lost = false, all = false, qui
  * `covered(visit)`: whether a yes from before still allows it (./paymentYes.js, stillCovers); else `failure` is 'yes', and nothing has moved.
  */
 async function moveVisit(booking, day, fields, { agreed = null, covered = null } = {}) {
-  // Every way to another date asks this first. Here for a tap that was on its way: its hold would be for the tax of the old date.
-  if (fields.service_date !== booking.service_date && require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('household');
+  // Its own sales tax is asked for that date first, and goes into the write that moves it. Its hold never goes along: that bill is for the earlier date for good.
+  const tax = await require('./workTax').onDate(day, booking, fields);
+  const own = require('./workTax').hasOwn(booking);
+  fields = { ...fields, ...tax.fields }; // eslint-disable-line no-param-reassign
   const next = { ...booking, ...fields };
   const apart = rules.extraHolds(booking).length > 0;
   const keeps = goesAlong(next, day);
@@ -1135,6 +1145,7 @@ async function moveVisit(booking, day, fields, { agreed = null, covered = null }
     if (!moved) return { failure: 'busy' };
     if (!keeps && booking.hold_state) await finishRelease(booking, moved);
     const now = keeps ? moved : await readBooking(moved.id);
+    if (!tax.same) return { booking: (await askAnew(now, day).catch(() => null)) || now };
     return { booking: apart && soon ? (await placeHold(now, day, { yes: agreed }).catch(() => null)) || now : now };
   }
   // Never two holds: the one that stands goes first, and nothing moves before the bank has said that it is gone.
@@ -1143,12 +1154,14 @@ async function moveVisit(booking, day, fields, { agreed = null, covered = null }
   if (!free.gone) return { failure: 'bank', booking: free.booking };
   // The bank took its time: whether the home's yes from then still allows this is asked now, right before anything moves or a card is asked.
   if (covered && !await covered(free.booking)) return { failure: 'yes', booking: free.booking };
-  if (booking.hold_state === 'placed') {
+  // With its own sales tax the visit moves first also where no card was asked yet: a bill is written for the date the visit has.
+  if (booking.hold_state === 'placed' || own) {
     const { letting_go: _gone, late_holds: _late, new_card: _card, ...kept } = fields.proposal || {};
     const moved = await patch(booking.id, { ...fields, proposal: { ...kept, ...(free.booking.proposal?.gave_back ? { gave_back: free.booking.proposal.gave_back } : {}) }, hold_attempts: (free.booking.hold_attempts || 0) + 1 }, (q) => asRead(free.booking)(q.eq('status', 'booked').is('started_at', null)));
     // It has its new time from here on, whatever its card says: one that is refused is repaired as after any refused hold.
     // Changed by then: the visit has its new time all the same, and its home confirms the card.
-    return moved ? { booking: await placeHold(moved, day, { yes: agreed }).catch((err) => { if (err.code !== 'QUOTE_CHANGED') throw err; return readBooking(moved.id); }) || moved } : { failure: 'busy' };
+    // One with its own sales tax keeps its new time also where nothing could be asked: the clock does it then.
+    return moved ? { booking: await placeHold(moved, day, { yes: agreed }).catch((err) => { if (!own && err.code !== 'QUOTE_CHANGED') throw err; return readBooking(moved.id); }) || moved } : { failure: 'busy' };
   }
   const claimed = await patch(booking.id, { hold_claimed_at: nowIso(), hold_attempts: (booking.hold_attempts || 0) + 1 }, (q) => asRead(booking)(unclaimed('hold_claimed_at')(q.eq('status', 'booked').is('started_at', null))));
   if (!claimed) return { failure: 'busy' };
@@ -2771,3 +2784,5 @@ Object.assign(module.exports, { makeInvoice, paidByBank });
 Object.assign(module.exports, { backAfterWin, owedAfterWin });
 // For ./admin.js.
 Object.assign(module.exports, { howBack, wonForStaff, roomAgain, withoutRoom });
+// For ./changes.js.
+Object.assign(module.exports, { askAnew });

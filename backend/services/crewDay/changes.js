@@ -134,7 +134,7 @@ async function proposeDates(dayId, userId, body = {}) {
   const apart = (b) => b.service_date !== day.service_date && (bound || require('./askDate').movedByItself(b) || require('./moved').left(b, day));
   const homes = (await store.bookingsByDay([day.id])).get(String(day.id)).filter((b) => !apart(b) && ['booked', 'new_dates', 'on_the_way'].includes(b.status) && !b.started_at);
   // Before the rain date takes its place in the pilot's week.
-  if (homes.some(require('./workTax').staysOnDate)) throw require('./workTax').cantMove('day');
+  await require('./workTax').mustKnowDates(day, homes, dates);
   if (alone) {
     pilot.mustFit(day, dates[0], { field: 'dates.0.date' });
     await require('./insured').mustToMove(day, dates[0].date);
@@ -161,7 +161,6 @@ async function proposeDates(dayId, userId, body = {}) {
 async function proposeForHome(bookingId, userId, body = {}) {
   const { booking, day } = await bookings().crewBooking(bookingId, userId);
   if (!['booked', 'new_dates', 'on_the_way'].includes(booking.status) || booking.started_at) throw new CrewDayError(409, 'NOT_ON_ROUTE', "This home's visit can't be moved now.");
-  if (require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('crew');
   const reason = booking.missed_at ? 'missed' : booking.cant_get_in_at ? 'blocked' : 'crew';
   const dates = parseDates(day, body, 1);
   dates.forEach((to, i) => pilot.mustFit(day, to, { field: `dates.${i}.date` }));
@@ -175,6 +174,7 @@ async function proposeForHome(bookingId, userId, body = {}) {
   for (const [i, to] of dates.entries()) { // eslint-disable-line no-restricted-syntax
     if (!await lengths.hasRoom(day, booking, to)) throw new CrewDayError(409, 'TIME_TAKEN', `There is no room left for this home on ${rules.formatDay(to.date)}. Offer another date.`, { field: `dates.${i}.date` }); // eslint-disable-line no-await-in-loop -- three at most
   }
+  await require('./workTax').mustKnowDates(day, [booking], dates);
   const moved = await offerHome(day, booking, proposalOf(day, dates, body, reason));
   if (!moved) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   return moved;
@@ -201,7 +201,6 @@ async function answerDate(bookingId, who, body = {}) {
   }
   const pick = proposal.dates.find((d) => d.date === body.choice);
   if (!pick) throw invalid('Pick one of the dates, or cancel free.', 'choice');
-  if (require('./workTax').staysOnDate(booking)) throw require('./workTax').cantMove('household');
   pilot.mustFit(day, pick, { field: 'choice' });
   if (proposal.reason !== 'rain') await require('./pilotWeek').mayMoveTo(day, booking, pick.date, 'choice', { offered: !proposal.dates.some((d) => pilot.isFirstWeekday(d.date)) });
   if (!await require('./moved').hasPlace(day, booking, pick.date)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
@@ -209,6 +208,7 @@ async function answerDate(bookingId, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('picking');
   await require('./insured').mustStillReach(day, pick.date, proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.');
   if (!await lengths.hasRoom(day, booking, pick)) throw new CrewDayError(409, 'TIME_TAKEN', `${rules.formatDay(pick.date)} just filled up. ${proposal.dates.length > 1 ? 'Pick another of the dates, or cancel free.' : 'You can cancel free, or ask the crew for another date.'}`, { field: 'choice' });
+  const tax = await require('./workTax').onDate(day, booking, pick, { field: 'choice' });
   answer.left_day = require('./moved').leaves(booking, day, pick.date);
   // The pick is also the yes to hold the card for that date.
   // Other dates, another answer or out of time when the visit is read again: that is said, and not that a sum changed.
@@ -216,7 +216,7 @@ async function answerDate(bookingId, who, body = {}) {
   // An offer lets the hold go by itself (offerHome). One from an older server that stopped halfway may still have it: where the home agreed that it goes first, it goes with this answer.
   const goes = agreed.does === 'replace';
   const answered = { status: 'booked', service_date: pick.date, window_start: pick.window_start, window_end: pick.window_end,
-    hold_attempts: agreed.booking.hold_attempts + 1, new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null };
+    hold_attempts: agreed.booking.hold_attempts + 1, new_date_choice: answer, reminder_sent_at: null, route_position: null, missed_at: null, cant_get_in_at: null, ...tax.fields };
   let updated = await bookings().transition(agreed.booking, ['new_dates'], goes ? money.withoutHold(agreed.booking, answered) : answered, (q) => money.asRead(agreed.booking)(q.eq('proposal->>id', proposal.id)));
   await store.addEvent({ day, booking: updated, actorUserId: who.userId, actorRole: 'household', kind: 'date_picked', data: { id: proposal.id, ...pick }, visibleTo: 'both' });
   await require('./moved').placeOpened(day, updated);
@@ -227,6 +227,8 @@ async function answerDate(bookingId, who, body = {}) {
   }
   // A date that is near enough is held for now, as at any reservation, once enough homes are in (./money.js, holdsNow). Else the clock does it.
   if (await money.holdsNow(updated, day).catch(() => false)) return (await money.placeHold(updated, day, { yes: agreed }).catch(() => null)) || updated;
+  // Another tax there: its home reads the new total at once, also for a date that is far ahead.
+  if (!tax.same) return (await money.askAnew(updated, day).catch(() => null)) || updated;
   return updated;
 }
 

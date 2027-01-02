@@ -104,17 +104,38 @@ async function mustKnowHome(day, booking) {
 const basisOf = ({ terms, terms_ref: ref, position, binding }) => ({ quote_no: binding.quote_no, package_revision: binding.package_revision, location_revision: binding.location_revision, terms_ref: ref,
   fees: { fee_basis: position.fee_basis, fee_pct: position.fee_pct, card_fee_by: position.card_fee_by }, tax: terms });
 
+/** A visit whose own tax was looked up: that decision is for its date, its place and its price. */
+const hasOwn = (booking) => Boolean(booking?.line_items?.[0]?.tax_basis?.tax);
+// What its home agreed to, beside the date it picks itself.
+const SAME = ['total_cents', 'pretax_cents', 'tax_cents', 'tax_rate_bp', 'treatment', 'tax_collected_by', 'jurisdiction_code'];
+const noDate = (date, field) => new CrewDayError(409, 'TAX_DATE', `We can't confirm the sales tax for ${rules.formatDay(date)} yet, so the visit can't move there. Pick another date.`, field ? { field } : {});
 /**
- * A visit whose own tax was looked up stays on its date for now: the tax was asked for that date, and its hold is for it. Until the money side has the terms of another date every way there is
- * closed, for its home, for its crew and for rain.
+ * Such a visit on another date: its tax is asked for that date before anything moves. { same: true, fields } where nothing but the date is different: a home that picked the date with this total in
+ * sight has agreed to it, and `fields` go into the very write that moves the visit. { same: false } where it is another tax: it moves as it is, and its home agrees to the new total before any card is
+ * asked (./money.js, newTotal). Throws where the date can't be had. A visit without a tax of its own: { same: true, fields: {} }.
  */
-const staysOnDate = (booking) => Boolean(booking?.line_items?.[0]?.tax_basis?.tax);
-const STAYS = {
-  household: 'This visit can\'t move to another day yet, because its sales tax was confirmed for this date. It stays as it is. You can cancel free, or write to the crew.',
-  crew: 'This visit can\'t move to another date yet, because its sales tax was confirmed for this one. It stays as it is. Write to the home, or release it. It pays nothing then.',
-  day: 'This day can\'t move to another date yet, because the sales tax of its homes was confirmed for this one. You can still cancel the day. Nobody pays then.',
-};
-const cantMove = (reader) => new CrewDayError(409, 'DATE_STAYS', STAYS[reader]);
+async function onDate(day, booking, to, { field = null } = {}) {
+  const date = to.date || to.service_date || booking.service_date;
+  if (!hasOwn(booking) || date === booking.line_items[0].tax_basis.tax.service_date) return { same: true, fields: {} };
+  const visit = { ...booking, service_date: date, window_start: to.window_start || booking.window_start, window_end: to.window_end || booking.window_end };
+  const said = await forHome(day, visit, { next: true });
+  if (!said.ok) {
+    if (said.code === 'DATE_NOT_COVERED') throw noDate(date, field);
+    if (['UNAVAILABLE', 'NOT_SET_UP'].includes(said.code)) throw new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check the sales tax for that date just now, so nothing changed. Please try again in a few minutes.');
+    throw new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax for that date right now, so the visit can\'t move there.', { reason: said.code });
+  }
+  const [{ again: _again, ...item }] = booking.line_items;
+  if (!SAME.every((key) => said.terms[key] === item.tax_basis.tax[key])) return { same: false, fields: {} };
+  const line = { ...item, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) };
+  const quote = said.binding.quote_no;
+  return { same: true, fields: { quote_no: quote, line_items: [{ ...line, tax_basis: { ...basisOf(said), agreement: require('./packages').agreement({ ...visit, quote_no: quote, line_items: [line] }, day) } }] } };
+}
+/** Before such dates are asked for or offered: one that no rate is known for yet is none. A lookup that doesn't answer holds nobody up here: the date is asked once more when it is picked. */
+async function mustKnowDates(day, bookings, dates, field = (i) => `dates.${i}.date`) {
+  for (const booking of bookings.filter(hasOwn)) {
+    for (const [i, to] of dates.entries()) await onDate(day, booking, to, { field: field(i) }).catch((err) => { if (err.code !== 'UNAVAILABLE') throw err; }); // eslint-disable-line no-await-in-loop -- eight homes and three dates at most
+  }
+}
 
 /** Who collects the sales tax, for a crew: one sentence, `tax_note` in its list, its day's form and each result. Nobody says that Pantopus reports or pays it before that is set up and was checked. */
 const NOTES = {
@@ -126,4 +147,4 @@ const NOTES = {
 /** `by`: who collects it for each home that paid, as its payment says ('crew' or 'pantopus'). Of nobody yet: what is true either way. */
 const note = (by = []) => { const all = new Set(by.filter(Boolean)); return all.size > 1 ? NOTES.both : NOTES[[...all][0]] || NOTES.open; };
 
-module.exports = { NOTES, note, source, canPrice, answer, forDay, forHome, lowered, loweredTo, basisOf, mustKnowDay, mustKnowHome, notKnownFor, staysOnDate, cantMove };
+module.exports = { NOTES, note, source, canPrice, answer, forDay, forHome, lowered, loweredTo, basisOf, mustKnowDay, mustKnowHome, notKnownFor, hasOwn, onDate, mustKnowDates };

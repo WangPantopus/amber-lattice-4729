@@ -71,7 +71,7 @@ const itemsOf = (b) => crypto.createHash('sha256').update(JSON.stringify((b.line
 
 /** Whether this visit can ask to move now. */
 function mayAsk(b, day, now = DateTime.now()) {
-  return b.status === 'booked' && Boolean(day.confirmed_at) && !require('./workTax').staysOnDate(b) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
+  return b.status === 'booked' && Boolean(day.confirmed_at) && !b.started_at && !b.missed_at && !b.cant_get_in_at && b.hold_state !== 'failed' && b.problem_status !== 'open' && !rules.extraOpen(b)
     && !rules.stopped(b) && !live(b) && !moving(b) && !b.proposal?.letting_go && !b.proposal?.late_holds && !rules.betweenCards(b) && (askOf(b)?.count || 0) < TIMES && now < lastMoment(b, day);
 }
 /** What the page needs to ask: { until_text, first_date, last_date, card_text, total_cents, card_last4 } or null. */
@@ -120,7 +120,6 @@ const over = () => new CrewDayError(409, 'ASK_CLOSED', 'This is over. The visit 
 /** Whether its home may ask now, or why not. */
 function mustAsk(b, day) {
   if (live(b)) throw new CrewDayError(409, 'ALREADY_ASKED', 'You already asked for another day. Take that back first.');
-  if (require('./workTax').staysOnDate(b)) throw require('./workTax').cantMove('household');
   if (!mayAsk(b, day)) throw new CrewDayError(409, 'NOT_ASKABLE', (askOf(b)?.count || 0) >= TIMES ? 'You asked three times. Write to the crew instead.' : 'This visit can\'t move now. You can still cancel free, or write to the crew.');
 }
 
@@ -131,6 +130,7 @@ async function ask(booking, day, who, body = {}) {
   await require('./paidRoutes').mustNotBeStopped('household');
   const dates = datesFrom(booking, day, body.dates);
   for (const [i, { date }] of dates.entries()) await require('./pilotWeek').mayMoveTo(day, booking, date, `dates.${i}.date`); // eslint-disable-line no-restricted-syntax, no-await-in-loop -- three at most
+  await require('./workTax').mustKnowDates(day, [booking], dates);
   const paymentYes = require('./paymentYes');
   // Asked meanwhile from another device, or nothing to ask for any more: that is said, and not that a sum changed.
   const agreed = body.yes ? await paymentYes.take('date', { booking, day, who, body }).catch((err) => { if (err.now) mustAsk(err.now, day); throw err; }) : null;

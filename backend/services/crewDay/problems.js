@@ -292,7 +292,7 @@ async function act(bookingId, operatorId, body) {
     return after;
   }
   const workTax = require('./workTax');
-  const own = workTax.staysOnDate(booking);
+  const own = workTax.hasOwn(booking);
   // A payment that nobody knows the end of is for the old sum: first its bank answers.
   if (own && (again.silent(booking) || again.checking(booking))) throw new CrewDayError(409, 'CHANGED', 'We\'re still finding out what its bank did with the last payment. Try again in a few minutes.');
   const said = own && booking.price_cents - amount >= 50 ? await workTax.lowered(day, booking, booking.price_cents - amount) : null;
