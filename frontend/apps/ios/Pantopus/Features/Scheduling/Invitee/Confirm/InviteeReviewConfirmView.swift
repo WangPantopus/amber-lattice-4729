@@ -29,6 +29,7 @@ struct InviteeReviewConfirmView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(sending)
             .interactiveDismissDisabled(sending)
+            .bookingPaymentScreen(viewModel.paymentScreen) { Task { viewModel.showReceiptOnReturn() } }
             .task { await viewModel.load() }
             .onChange(of: viewModel.attempt.current) { _, current in
                 if !current {

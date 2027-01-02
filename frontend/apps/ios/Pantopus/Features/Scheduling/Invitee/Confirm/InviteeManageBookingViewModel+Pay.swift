@@ -12,29 +12,43 @@ import Foundation
 extension InviteeManageBookingViewModel {
     /// "Pay $60.00", while their own booking waits to be paid for; "Check again" while its payment settles.
     var payNow: BookingPayNow? {
-        guard let amount = response?.money?.payNow else { return nil }
-        let title = checksAgain ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"
-        return BookingPayNow(title: title, isPaying: isPaying) { [weak self] in
-            guard let self else { return }
-            if checksAgain { await checkAgain() } else { await pay() }
+        guard !paymentClosed, let visit = paymentScreen.visit, let booking = response?.booking, let amount = response?.money?.payNow,
+              let session = paymentSession, session == AuthManager.shared.requestSessionGeneration else { return nil }
+        let payment = BookingPayment(manageToken: token, client: client, bookingId: booking.id) { [weak self] in
+            guard let self else { return false }
+            return paymentScreen.visit == visit && !paymentClosed && state == .loaded && session == paymentSession &&
+                response?.booking == booking && response?.money?.payNow == amount
+        }
+        let accepted = AcceptedBookingPayments.shared.contains(booking.id)
+        let onlyAsks = checksAgain || accepted
+        let title = onlyAsks ? "Check again" : paysAgain ? "Try again" : "Pay \(amount)"
+        return BookingPayNow(
+            title: title,
+            isPaying: isPaying,
+            words: accepted ? "Checking your payment" : nil
+        ) { [weak self] in
+            guard let self, !isPaying, payment.current else { return }
+            if onlyAsks { await checkAgain(payment) } else { await pay(payment) }
         }
     }
 
-    private func pay() async {
-        guard !isPaying else { return }
+    private func pay(_ payment: BookingPayment) async {
         isPaying = true
         payError = nil
         paysAgain = false
         defer { isPaying = false }
-        let payment = BookingPayment(manageToken: token, client: client)
-        switch await payment.finish() {
-        case .paid:
+        let outcome = await payment.finish()
+        guard payment.current else { return }
+        switch outcome {
+        case .paid, .accepted:
             await reread()
             await waitUntilHeard(payment)
             return
         case .left:
             break
-        case let .declined(message), let .closed(message), let .refused(message):
+        case let .closed(message):
+            closePayment(message)
+        case let .declined(message), let .refused(message):
             payError = message
         case let .tryAgain(message):
             payError = message
@@ -45,16 +59,39 @@ extension InviteeManageBookingViewModel {
         await reread()
     }
 
+    /// Even if the next read fails, never offer this released time for payment again.
+    private func closePayment(_ message: String) {
+        paymentClosed = true
+        checksAgain = false
+        paysAgain = false
+        payError = message
+    }
+
     /// While a payment settles, Pay only asks the server again: the card sheet never opens, so nothing is paid twice.
-    private func checkAgain() async {
-        guard !isPaying else { return }
+    private func checkAgain(_ payment: BookingPayment) async {
         isPaying = true
         defer { isPaying = false }
-        await BookingPayment(manageToken: token, client: client).askAgain()
+        await checkPayment(payment)
+    }
+
+    /// False once there is nothing more to wait for.
+    @discardableResult
+    private func checkPayment(_ payment: BookingPayment) async -> Bool {
+        let answer = await payment.askAgain()
+        guard payment.current else { return false }
+        switch answer {
+        case .heard:
+            break
+        case .unpaid:
+            // Stripe has no payment after all: Pay is offered again.
+            checksAgain = false
+            paysAgain = true
+            payError = "Your payment didn't go through. This time can expire, so pay again to keep it."
+        case let .closed(message):
+            closePayment(message)
+        }
         await reread()
-        guard response?.money?.payNow == nil else { return }
-        payError = nil
-        checksAgain = false
+        return answer == .heard
     }
 
     /// After a read: paid since, or nothing to pay any more, a wait and its words go (any other sentence, such as the
@@ -76,14 +113,11 @@ extension InviteeManageBookingViewModel {
     /// with Pay still busy. After that it says so, and Pay is "Check again", which only asks.
     private func waitUntilHeard(_ payment: BookingPayment) async {
         for pause in [2, 3, 5] {
-            guard response?.money?.payNow != nil else { return }
+            guard payment.current else { return }
             try? await Task.sleep(for: .seconds(pause))
-            guard !Task.isCancelled else { return }
-            await payment.askAgain()
-            await reread()
+            guard payment.current, await checkPayment(payment) else { return }
         }
-        guard response?.money?.payNow != nil else { return }
-        settles()
+        if payment.current { settles() }
     }
 }
 

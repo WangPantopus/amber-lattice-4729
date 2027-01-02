@@ -34,10 +34,12 @@ final class MyBookingsViewModel {
 
     private let push: @MainActor (SchedulingRoute) -> Void
     private let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
 
     private(set) var state: State = .loading
     /// It or its bill waits to be paid: above both lists, wherever the visit is.
     private(set) var toPay: [BookingDTO] = []
+    private var paymentSession: Int?
     /// A business suggested another time: answered before anything else is looked at.
     private(set) var newTimes: [BookingDTO] = []
     /// The one that was tapped in "Needs you": first, before the others.
@@ -62,6 +64,8 @@ final class MyBookingsViewModel {
     /// The row being opened.
     private(set) var openingId: String?
     private var didLoad = false
+    /// The last answer, as the server sent it.
+    private var listed: [BookingDTO] = []
     /// Counts the reads: only the latest is shown.
     private var reads = 0
 
@@ -150,25 +154,52 @@ final class MyBookingsViewModel {
 
     /// Pays for a booking that was left unpaid, and keeps its time. One at a time.
     func payNow(_ booking: BookingDTO) async {
-        guard openingId == nil else { return }
+        guard openingId == nil, let visit = paymentScreen.visit,
+              let session = paymentSession, booking.money?.payNow != nil else { return }
+        let current: @MainActor @Sendable () -> Bool = { [weak self] in
+            guard let self else { return false }
+            return !Task.isCancelled && paymentScreen.visit == visit && session == AuthManager.shared.requestSessionGeneration &&
+                paymentSession == session && openingId == booking.id && toPay.contains(booking)
+        }
         openingId = booking.id
-        defer { openingId = nil }
+        defer {
+            openingId = nil
+            // Its card was accepted: it leaves To pay at once, also when the list can't be read again.
+            if AcceptedBookingPayments.shared.contains(booking.id), paymentSession == session { apply(listed) }
+        }
         do {
-            let mine: MyBookingManageResponse = try await client.request(ServiceBookingEndpoints.manageMine(bookingId: booking.id))
-            switch await BookingPayment(manageToken: mine.manageToken, client: client).finish() {
-            case .paid:
-                push(.inviteeConfirmed(manageToken: mine.manageToken))
-            case .left:
-                toastMessage = "Nothing was charged."
-            case let .declined(message), let .closed(message), let .refused(message), let .tryAgain(message):
-                toastMessage = message
-            case .settling:
-                toastMessage = BookingPayment.settlingWords
-            }
+            guard current() else { return }
+            let mine: MyBookingManageResponse = try await client.request(
+                ServiceBookingEndpoints.manageMine(bookingId: booking.id) {
+                    guard current() else { throw CancellationError() }
+                }
+            )
+            guard current() else { return }
+            let payment = BookingPayment(manageToken: mine.manageToken, client: client, bookingId: booking.id, stillShown: current)
+            let outcome = await payment.finish()
+            guard payment.current else { return }
+            showPayment(outcome, bookingId: booking.id, token: mine.manageToken)
             if opened?.id == booking.id { opened?.changes += 1 }
             await reread()
         } catch {
+            guard current() else { return }
             toastMessage = (error as? SchedulingError)?.userMessage ?? "Couldn't start your payment. Try again."
+        }
+    }
+
+    private func showPayment(_ outcome: BookingPayment.Outcome, bookingId: String, token: String) {
+        switch outcome {
+        case .paid, .accepted:
+            push(.inviteeConfirmed(manageToken: token))
+        case .left:
+            toastMessage = "This booking is still unpaid."
+        case let .closed(message):
+            toPay.removeAll { $0.id == bookingId }
+            toastMessage = message
+        case let .declined(message), let .refused(message), let .tryAgain(message):
+            toastMessage = message
+        case .settling:
+            toastMessage = BookingPayment.settlingWords
         }
     }
 
@@ -232,10 +263,12 @@ final class MyBookingsViewModel {
     private func fetch(quietly: Bool = false) async {
         reads += 1
         let read = reads
+        let session = AuthManager.shared.requestSessionGeneration
         if !quietly { state = .loading }
         do {
             let response: BookingsResponse = try await client.request(SchedulingEndpoints.getMyBookings())
-            guard read == reads else { return }
+            guard read == reads, session == AuthManager.shared.requestSessionGeneration else { return }
+            paymentSession = session
             apply(response.bookings)
         } catch {
             guard read == reads, !quietly else { return }
@@ -252,6 +285,7 @@ final class MyBookingsViewModel {
     }
 
     private func apply(_ bookings: [BookingDTO]) {
+        listed = bookings
         // Dedupe by id (the backend dedupes too; this is defense in depth).
         var seen = Set<String>()
         let unique = bookings.filter { seen.insert($0.id).inserted }
@@ -264,8 +298,8 @@ final class MyBookingsViewModel {
                 if isOneFirst != (two.id.lowercased() == newTimeFirst) { return isOneFirst }
                 return (startDate(one) ?? .distantFuture) < (startDate(two) ?? .distantFuture)
             }
-        toPay = unique.filter { $0.money?.waitsToBePaid == true }
-        let rest = unique.filter { $0.money?.waitsToBePaid != true }
+        toPay = unique.filter { waitsToBePaid($0) }
+        let rest = unique.filter { !waitsToBePaid($0) }
         let now = Date()
         let isPast = { [self] (booking: BookingDTO) in isOver(booking) || startDate(booking).map { $0 < now } ?? false }
         let upcoming = rest
@@ -280,68 +314,10 @@ final class MyBookingsViewModel {
         state = (toPay.isEmpty && upcomingGroups.isEmpty && pastGroups.isEmpty) ? .empty : .loaded
     }
 
-    // MARK: - Grouping
-
-    private func groupUpcoming(_ bookings: [BookingDTO], now: Date) -> [BookingGroup] {
-        let needsAttention = bookings.filter { isPending($0) }
-        let scheduled = bookings.filter { !isPending($0) }
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: now)
-
-        var thisWeek: [BookingDTO] = []
-        var nextWeek: [BookingDTO] = []
-        var later: [BookingDTO] = []
-        for booking in scheduled {
-            let days = dayOffset(startDate(booking), from: today, calendar: calendar)
-            switch days {
-            case ..<7: thisWeek.append(booking)
-            case 7..<14: nextWeek.append(booking)
-            default: later.append(booking)
-            }
-        }
-
-        var groups: [BookingGroup] = []
-        if !needsAttention.isEmpty {
-            groups.append(BookingGroup(id: "attention", title: "Needs attention", attention: true, bookings: needsAttention))
-        }
-        if !thisWeek.isEmpty { groups.append(BookingGroup(id: "this-week", title: "This week", bookings: thisWeek)) }
-        if !nextWeek.isEmpty { groups.append(BookingGroup(id: "next-week", title: "Next week", bookings: nextWeek)) }
-        if !later.isEmpty { groups.append(BookingGroup(id: "later", title: "Later", bookings: later)) }
-        return groups
-    }
-
-    private func groupPast(_ bookings: [BookingDTO], now: Date) -> [BookingGroup] {
-        let calendar = Calendar(identifier: .gregorian)
-        let today = calendar.startOfDay(for: now)
-        var thisMonth: [BookingDTO] = []
-        var earlier: [BookingDTO] = []
-        for booking in bookings {
-            let daysAgo = -dayOffset(startDate(booking), from: today, calendar: calendar)
-            if daysAgo <= 30 { thisMonth.append(booking) } else { earlier.append(booking) }
-        }
-        var groups: [BookingGroup] = []
-        if !thisMonth.isEmpty { groups.append(BookingGroup(id: "this-month", title: "This month", bookings: thisMonth)) }
-        if !earlier.isEmpty { groups.append(BookingGroup(id: "earlier", title: "Earlier", bookings: earlier)) }
-        return groups
-    }
-
-    private func isPending(_ booking: BookingDTO) -> Bool {
-        booking.status.lowercased() == "pending"
-    }
-
-    /// Canceled, turned down or done: nothing of it is still to come, whatever its day.
-    private func isOver(_ booking: BookingDTO) -> Bool {
-        [.cancelled, .declined, .noShow, .completed].contains(SchedulingPillStatus(backend: booking.status))
-    }
-
-    private func startDate(_ booking: BookingDTO) -> Date? {
-        booking.startAt.flatMap(SchedulingTime.parseUTC)
-    }
-
-    private func dayOffset(_ date: Date?, from origin: Date, calendar: Calendar) -> Int {
-        guard let date else { return Int.max }
-        let day = calendar.startOfDay(for: date)
-        return calendar.dateComponents([.day], from: origin, to: day).day ?? Int.max
+    /// One whose card was accepted isn't among them while the server hasn't heard: its own page asks.
+    private func waitsToBePaid(_ booking: BookingDTO) -> Bool {
+        guard let money = booking.money, money.waitsToBePaid else { return false }
+        return money.payNow == nil || !AcceptedBookingPayments.shared.contains(booking.id)
     }
 }
 

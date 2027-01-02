@@ -29,6 +29,7 @@ struct InviteeManageBookingView: View {
         return content
             .background(Theme.Color.appBg)
             .navigationBarTitleDisplayMode(.inline)
+            .bookingPaymentScreen(viewModel.paymentScreen)
             .task { await viewModel.load() }
             .onMoneyChanged { await viewModel.load() }
             .refreshesBookingsOnClose()

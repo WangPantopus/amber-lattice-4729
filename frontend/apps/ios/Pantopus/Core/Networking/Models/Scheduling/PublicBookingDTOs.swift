@@ -291,18 +291,6 @@ public struct PublicCreatePage: Decodable, Sendable, Hashable {
     }
 }
 
-/// `POST /api/public/book/:slug/:eventTypeSlug` (and one-off) → 201. Carries
-/// the one-time `manageToken` (PERSIST it) and `clientSecret` if priced.
-public struct PublicBookingCreateResponse: Decodable, Sendable, Hashable {
-    public let booking: PublicBookingDTO
-    public let eventType: PublicEventTypeView?
-    public let page: PublicCreatePage?
-    /// The invitee's only handle for manage/reschedule/cancel/.ics — PERSIST it.
-    public let manageToken: String
-    /// Stripe payment-intent secret when the event type is priced.
-    public let clientSecret: String?
-}
-
 /// The manage-token actions bundle (computed server-side).
 public struct ManageActions: Decodable, Sendable, Hashable {
     public let canCancel: Bool?

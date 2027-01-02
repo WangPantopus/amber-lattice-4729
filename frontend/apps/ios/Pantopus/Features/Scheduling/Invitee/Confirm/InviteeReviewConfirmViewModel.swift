@@ -47,10 +47,16 @@ final class InviteeReviewConfirmViewModel {
 
     let push: @MainActor (SchedulingRoute) -> Void
     let client: SchedulingClient
+    let paymentScreen = BookingPaymentScreen()
 
     var state: State = .loading
     /// Made and waiting to be paid for (`InviteeReviewConfirmViewModel+Pay.swift`).
     var unpaidToken: String?
+    var unpaidBookingId: String?
+    /// What a person's or a home's booking is paid with: the server says it again only for a business's.
+    var unpaidSecret: String?
+    /// Booked, with nothing to pay, while another tab was open: its receipt is shown on return.
+    var receiptToken: String?
     /// Its payment is still going through (`PAYMENT_IN_PROGRESS`): the button is Check again.
     var settles = false
     private(set) var eventType: PublicEventTypeView?
@@ -121,7 +127,7 @@ final class InviteeReviewConfirmViewModel {
         return eventType?.payNowText != nil || (!isBusiness && (eventType?.priceCents ?? 0) > 0)
     }
 
-    private var isBusiness: Bool {
+    var isBusiness: Bool {
         page?.ownerType?.lowercased() == "business"
     }
 
@@ -280,7 +286,7 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Confirm
 
     func confirm() async {
-        guard attempt.current, state == .ready, !slotTakenActive, let event = eventType,
+        guard attempt.current, let visit = paymentScreen.visit, state == .ready, !slotTakenActive, let event = eventType,
               !needsDetails, canSubmit(event) else { return }
         inlineBanner = nil
         asksAgain = false
@@ -319,16 +325,12 @@ final class InviteeReviewConfirmViewModel {
                     eventTypeSlug: eventTypeSlug,
                     request,
                     signedIn: attempt.signedIn
-                ) { [attempt] in try attempt.checkDispatch() }
+                ) { [attempt, paymentScreen] in
+                    guard paymentScreen.visit == visit else { throw CancellationError() }
+                    try attempt.checkDispatch()
+                }
             )
-            guard attempt.current else { return }
-            guard matchesReview(response, event: event) else { return stopForReview(.checkOriginal) }
-            if SchedulingFeatureFlags.paidEnabled, let secret = response.clientSecret, !secret.isEmpty {
-                unpaidToken = response.manageToken
-                await pay(manageToken: response.manageToken, clientSecret: secret)
-            } else {
-                finish(manageToken: response.manageToken)
-            }
+            await receive(response, event: event, visit: visit)
         } catch let error as SchedulingError {
             if attempt.current { handle(error) }
         } catch {
