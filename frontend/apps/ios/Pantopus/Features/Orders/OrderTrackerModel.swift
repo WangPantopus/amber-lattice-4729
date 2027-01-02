@@ -116,7 +116,8 @@ final class OrderTrackerModel {
             return answer.order
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled, mine == reads else { return nil }
-            if failure.refusal?.status == 404 {
+            if let status = failure.refusal?.status, status == 404 || status == 403 {
+                // Not theirs to see any more: its address and tracking number leave the screen too.
                 state = .gone
             } else if order == nil {
                 // One already on screen stays there.

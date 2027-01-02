@@ -77,7 +77,7 @@ struct OrderShippingCard: View {
                     .accessibilityIdentifier("orderTracker.shipping.track")
             }
             GhostButton(title: "Copy number") {
-                UIPasteboard.general.string = number
+                SensitivePasteboard.copy(number)
                 model.numberCopied()
             }
             .accessibilityIdentifier("orderTracker.shipping.copy")
