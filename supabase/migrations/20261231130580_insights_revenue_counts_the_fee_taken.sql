@@ -78,16 +78,10 @@ AS $function$
         WHEN p.sold_type IN ('plan_tip', 'invoice_tip', 'booking_tip') THEN COALESCE(p.amount_total, 0)::bigint
         ELSE COALESCE(p.tip_cents, 0)::bigint
       END AS tip,
-      -- Sales tax that Pantopus collects on a shop order or a Crew Day visit and sends in (businessMoney/shared.taxHeld): not the business's.
-      CASE
-        WHEN p.payment_status = 'refunded_full' OR p.metadata->>'tax_collected_by' IS DISTINCT FROM 'pantopus'
-             OR (p.sold_type IS DISTINCT FROM 'catalog_order' AND p.metadata->>'crew_day_booking_id' IS NULL) THEN 0::bigint
-        WHEN p.refunded_amount > 0 AND p.metadata->>'repriced_refunded_amount' = p.refunded_amount::text
-             AND (p.metadata->>'repriced_withheld_tax_cents') ~ '^[0-9]{1,9}$'
-          THEN (p.metadata->>'repriced_withheld_tax_cents')::bigint
-        WHEN (p.metadata->>'tax_cents') ~ '^[0-9]{1,9}$' THEN (p.metadata->>'tax_cents')::bigint
-        ELSE 0::bigint
-      END AS held
+      -- Sales tax that Pantopus collects on a shop order or a Crew Day visit and sends in: not the business's.
+      CASE WHEN p.metadata->>'tax_collected_by' = 'pantopus'
+           THEN (public.payment_held_tax(p.sold_type, p.payment_status, p.amount_total, p.tip_cents, p.refunded_amount, p.metadata)->>'held_cents')::bigint
+           ELSE 0::bigint END AS held
     FROM paid p
   )
   SELECT json_build_object(
