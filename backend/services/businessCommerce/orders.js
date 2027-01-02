@@ -376,7 +376,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
-      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || timed), slot, ships: isShipped(body), asksFirst: priced.stockCheck === stockCheck.ASK }),
+      giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || timed), slot, ships: isShipped(body), taxKnown: !bring || priced.bring.taxKnown, asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
   };
 }

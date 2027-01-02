@@ -16,7 +16,8 @@ extension StorefrontCheckoutModel {
         let gift = preview.giftCard?.applied == true ? preview.giftCard?.appliedText : nil
         let pickup = isBringing ? nil : bag?.pickup
         // Which home it is, only by its number: this is kept with the bag.
-        let brought = isBringing ? "delivery \(delivery.version) \(delivery.time?.startAt ?? "")" : nil
+        let sent = isShipping ? "shipping" : "delivery"
+        let brought = isBringing ? "\(sent) \(delivery.version) \(deliveryTime?.startAt ?? "")" : nil
         let parts: [String] = [
             "\(card)",
             "\(preview.totalCents)",
