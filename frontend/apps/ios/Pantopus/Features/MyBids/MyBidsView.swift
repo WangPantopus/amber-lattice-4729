@@ -32,7 +32,10 @@ public struct MyBidsView: View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel) {
             if LaunchFeatures.openGigs {
-                InsightsRow(line: "What you earned, and the offers people took") { insights = InsightsPath(path: "tasks?view=did") }
+                VStack(spacing: Spacing.s0) {
+                    VisitRequestCards(side: .received)
+                    InsightsRow(line: "What you earned, and the offers people took") { insights = InsightsPath(path: "tasks?view=did") }
+                }
             }
         }
         .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.", icon: .gavel) { row in

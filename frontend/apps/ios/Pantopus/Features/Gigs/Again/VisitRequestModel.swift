@@ -1,0 +1,146 @@
+//
+//  VisitRequestModel.swift
+//  Pantopus
+//
+//  One private request, for the one of its two people who is signed in. What can be done comes from the server's `can` alone, and
+//  every answer names the version that was read.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class VisitRequestModel {
+    enum Stage: Equatable {
+        case reading, ready, gone
+        case unread(String)
+    }
+
+    enum Answer: String {
+        case yes, no, suggest
+        case takeBack = "take_back"
+    }
+
+    let id: String
+    private(set) var stage = Stage.reading
+    private(set) var request: VisitRequest?
+    private(set) var busy: Answer?
+    /// Why the last answer didn't go.
+    private(set) var refusal: String?
+    /// The last read failed: what stands here may have changed.
+    private(set) var isStale = false
+    @ObservationIgnored private var reads = 0
+    @ObservationIgnored private let session = AuthManager.shared.requestSessionGeneration
+    @ObservationIgnored private let api: APIClient
+
+    init(id: String, api: APIClient = .shared) {
+        self.id = id
+        self.api = api
+    }
+
+    private var isCurrent: Bool {
+        session == AuthManager.shared.requestSessionGeneration
+    }
+
+    func can(_ answer: Answer) -> Bool {
+        request?.isKnown == true && request?.can.contains(answer.rawValue) == true
+    }
+
+    func read() async {
+        reads += 1
+        let mine = reads
+        if request == nil { stage = .reading }
+        do {
+            let reply: VisitRequestReply = try await api.request(VisitRequestEndpoints.request(id: id))
+            guard isCurrent else { return retire() }
+            // An answer that was sent meanwhile knows more.
+            guard mine == reads else { return }
+            show(reply.request)
+        } catch {
+            guard isCurrent else { return retire() }
+            guard mine == reads else { return }
+            if case APIError.notFound = error {
+                request = nil
+                stage = .gone
+            } else if request == nil {
+                stage = .unread(DealWords.reading(error))
+            } else {
+                isStale = true
+            }
+        }
+    }
+
+    /// True once the server has it.
+    func send(_ answer: Answer, reason: String? = nil, note: String? = nil, change: VisitTerms? = nil) async -> Bool {
+        guard busy == nil, isCurrent, let request, can(answer) else { return false }
+        busy = answer
+        refusal = nil
+        reads += 1
+        defer { busy = nil }
+        let words = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = VisitAnswerBody(
+            version: request.version,
+            answer: answer.rawValue,
+            reason: reason,
+            note: words?.isEmpty == false ? words : nil,
+            start: change?.start,
+            minutes: change?.minutes,
+            price: change?.price
+        )
+        do {
+            let endpoint = VisitRequestEndpoints.answer(id: id, body: body)
+            let reply = try await GigAdultAsk.send(endpoint, api: api, as: VisitRequestReply.self)
+            guard isCurrent else {
+                retire()
+                return false
+            }
+            show(reply.request)
+            return true
+        } catch {
+            guard isCurrent else {
+                retire()
+                return false
+            }
+            refusal = VisitWords.refusal(error)
+            if let newest = Self.newest(error) {
+                show(newest)
+            } else if case APIError.notFound = error {
+                self.request = nil
+                stage = .gone
+            }
+            return false
+        }
+    }
+
+    func forgetRefusal() {
+        refusal = nil
+    }
+
+    /// Its time runs out while the page is open: what that came to is read then.
+    func readWhenTimeIsUp() async {
+        guard request?.isWaiting == true, let until = DealTimes.date(request?.answerBy) else { return }
+        let left = until.timeIntervalSinceNow
+        guard left > 0, left < 86400 * 2 else { return }
+        try? await Task.sleep(for: .seconds(left + 1))
+        if !Task.isCancelled { await read() }
+    }
+
+    private func show(_ newest: VisitRequest) {
+        request = newest
+        isStale = false
+        stage = .ready
+    }
+
+    private func retire() {
+        request = nil
+        refusal = nil
+        stage = .gone
+    }
+
+    /// A refused answer brings the request as it stands now.
+    private static func newest(_ error: any Error) -> VisitRequest? {
+        guard case let APIError.clientError(_, body) = error, let data = body?.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(VisitRequestReply.self, from: data).request
+    }
+}

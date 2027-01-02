@@ -597,6 +597,7 @@ public enum HubRoute: Hashable {
     /// work for me".
     case compareBids(gigId: String, bidId: String?)
     case gigTalk(gigId: String, talkId: String)
+    case visitRequest(id: String)
     case deal(id: String)
     case homeSearch(id: String)
     case dealRecap(DealRecapPeriod)
@@ -1563,7 +1564,7 @@ public struct HubTabRoot: View {
              .packageGig, .earn, .businessOwner, .businessOwnerAt, .businessCatalog, .businessInbox, .businessMailOffers, .viewAs,
              .businessOrders, .order, .businessPunchCard, .dispatchDetail, .table, .businessTables, .crewDay,
              .compareBids, .gigTalk, .deal, .homeSearch, .dealRecap, .findWork, .dealStart, .selling, .findItem, .listingPart,
-             .cancelClaim, .propertyCorrection,
+             .visitRequest, .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
              .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
             true
@@ -2424,6 +2425,9 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .gigTalk(gigId, talkId):
             path.append(.gigTalk(gigId: gigId, talkId: talkId))
+            _ = router.consume()
+        case let .visitRequest(id):
+            path.append(.visitRequest(id: id))
             _ = router.consume()
         case let .homeSearch(id):
             path.append(.homeSearch(id: id))
@@ -5041,6 +5045,8 @@ public struct HubTabRoot: View {
             GigTalkScreen(gigId: gigId, talkId: talkId, onBack: { pop() }, onOpenProfile: { push(.publicProfile(userId: $0)) })
                 .id(talkId)
                 .pushedPage(talkId)
+        case let .visitRequest(id):
+            VisitRequestView(id: id) { pop() }.id(id).pushedPage(id)
         case let .deal(id):
             DealPageView(id: id) { pop() }.id(id).pushedPage(id)
         case let .homeSearch(id):
@@ -5654,7 +5660,7 @@ extension HubRoute {
         // Launch cut #4 (Open gigs): browse, post, bids and gig offers. A
         // task's own detail (`.gigDetail`) and My tasks stay.
         case .gigsFeed, .gigSearch, .nearbyMapForGigs, .tasksMap, .composeGig, .quickPostGig, .editGig,
-             .myBids, .offers, .compareBids, .gigTalk, .findWork:
+             .myBids, .offers, .compareBids, .gigTalk, .visitRequest, .findWork:
             LaunchFeatures.openGigs
         case let .dealStart(start):
             start.isAboutItems ? LaunchFeatures.marketplace : LaunchFeatures.openGigs
