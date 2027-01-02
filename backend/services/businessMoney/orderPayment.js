@@ -100,21 +100,29 @@ const moneyOf = (own = [], at = null) => own.find((one) => one.state === 'paid')
 
 // So long a refund is sent to Stripe, and sent again (paymentRefundService.create). After that only a person can finish it.
 const SENT_WITHIN_MS = 10 * 60 * 1000;
-/** Of these payments (paymentsOf) that are on their way back, the ones whose refund never reached Stripe and isn't sent any more: a Set of payment ids. */
+/**
+ * Of these payments (paymentsOf) that are on their way back, the ones whose refund Stripe doesn't have: payment id → 'support', never answered and not sent
+ * any more, or 'again', refused or ended by Stripe's own error, and tried again by itself (`provider_status`, paymentRefundService.countTry).
+ */
 async function unsent(own, states = ['going_back']) {
   const ids = own.filter((one) => states.includes(one.state) && one.paid_at).map((one) => one.payment_id);
-  if (!ids.length) return new Set();
-  const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('payment_id').in('payment_id', some).eq('operation', 'refund')
-    .eq('status', 'pending').is('provider_refund_id', null).lt('provider_started_at', new Date(Date.now() - SENT_WITHIN_MS).toISOString()));
-  return new Set(rows.map((row) => row.payment_id));
+  const out = new Map();
+  if (!ids.length) return out;
+  const rows = await shared.readByIds(ids, (some) => supabaseAdmin.from('PaymentRefundRequest').select('payment_id, provider_status, provider_started_at')
+    .in('payment_id', some).eq('operation', 'refund').eq('status', 'pending').is('provider_refund_id', null));
+  for (const row of rows) {
+    if (Date.parse(row.provider_started_at) < Date.now() - SENT_WITHIN_MS) out.set(row.payment_id, 'support');
+    else if (/^(refused|unknown):/.test(row.provider_status || '')) out.set(row.payment_id, 'again');
+  }
+  return out;
 }
 
 /** The orders, each with `app_payment`: standingOf its payments. Never throws: what can't be read is left out, and every step asks the database again. */
 async function withPayments(orders) {
   try {
     const own = await paymentsOf(orders);
-    const late = await unsent([...own.values()].flat()).catch(() => new Set());
-    for (const one of [...own.values()].flat()) if (late.has(one.payment_id)) one.refund_unsent = true;
+    const late = await unsent([...own.values()].flat()).catch(() => new Map());
+    for (const one of [...own.values()].flat()) if (late.has(one.payment_id)) one.refund_unsent = late.get(one.payment_id);
     return own.size ? orders.map((order) => (own.has(order.id) ? { ...order, app_payment: standingOf(own.get(order.id)) } : order)) : orders;
   } catch (err) {
     logger.warn('orderPayment.unread', { error: err.message });
@@ -140,8 +148,11 @@ function refusalOf(answer, { first = null } = {}) {
 async function refundRefusal(orderId) {
   const own = await rowsOf(orderId);
   const going = own.filter((one) => one.state === 'going_back');
-  if ((await unsent(going).catch(() => new Set())).size) {
-    return fail(409, 'REFUND_IN_PROGRESS', "The refund didn't reach the customer's bank, and it isn't sent again by itself. Contact Pantopus support to finish it. After that this order can be paid again or closed.");
+  const why = [...(await unsent(going).catch(() => new Map())).values()];
+  if (why.length) {
+    return fail(409, 'REFUND_IN_PROGRESS', !why.includes('support')
+      ? "Stripe hasn't taken this refund yet. It is tried again by itself. If this doesn't change, contact Pantopus support. Once it went back, this order can be paid again or closed."
+      : "The refund didn't reach the customer's bank, and it isn't sent again by itself. Contact Pantopus support to finish it. After that this order can be paid again or closed.");
   }
   return fail(409, 'REFUND_IN_PROGRESS', going.length && going.every((one) => !one.paid_at) ? "The hold on the customer's card is still being released. Try again in a moment."
     : 'The refund is still going through. Try again once it is done.');
@@ -152,8 +163,10 @@ async function endingRefusal(answer) {
   if (answer.error === 'REFUND_IN_PROGRESS') return refundRefusal(answer.order.id);
   if (answer.error !== 'PAID_IN_APP') return refusalOf(answer);
   // A refund of a part of it.
-  if ((await unsent([answer.app_payment], ['paid']).catch(() => new Set())).size) {
-    return refusalOf(answer, { first: "A refund of it didn't reach their bank. Contact Pantopus support to finish it. Then refund the rest, and this order can be closed." });
+  const [part] = (await unsent([answer.app_payment], ['paid']).catch(() => new Map())).values();
+  if (part) {
+    return refusalOf(answer, { first: part === 'again' ? "Stripe hasn't taken a refund of it yet. It is tried again by itself. If this doesn't change, contact Pantopus support."
+      : "A refund of it didn't reach their bank. Contact Pantopus support to finish it. Then refund the rest, and this order can be closed." });
   }
   const { data: payment } = await supabaseAdmin.from('Payment').select('*').eq('id', answer.app_payment.payment_id).maybeSingle();
   const can = payment ? require('./refunds').refundableOf(payment) : null;
@@ -170,7 +183,7 @@ const rowsOf = async (orderId) => (await paymentsOf([{ id: orderId, payment_mode
  */
 async function finish(orderId) {
   const own = await rowsOf(orderId);
-  const late = await unsent(own).catch(() => new Set());
+  const late = await unsent(own).catch(() => new Map());
   for (const one of own) {
     const step = one.state === 'moving' ? () => require('./invoicePayments').finalize(one.invoice_id, { source: 'order' })
       : one.state === 'going_back' && !one.paid_at ? () => releaseHold(one.payment_id)
@@ -192,7 +205,7 @@ async function releaseHold(paymentId) {
   if (!request) return;
   const refunds = require('../paymentRefundService');
   // Any other error: it isn't this payment at Stripe, something of it was charged, or Stripe doesn't answer. Nothing is ended then.
-  const now = await refunds.recoverRequest(request).catch((err) => { if (err.code !== 'refund_reconciliation_required') throw err; });
+  const now = await refunds.recoverRequest(request, { pressed: true }).catch((err) => { if (err.code !== 'refund_reconciliation_required') throw err; });
   if (now && now.refundRequest.status !== 'pending') return;
   // Still sent by itself, or by somebody else this moment.
   if (!(Date.parse(request.provider_started_at) < Date.now() - SENT_WITHIN_MS)) return;

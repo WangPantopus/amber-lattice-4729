@@ -343,9 +343,17 @@ async function emailHeld(email, businessId) {
 }
 
 /**
+ * Who a link is for, as the business wrote it, else the address that was typed for it. It stays when the email didn't go, so a link that was ever made
+ * for one person never reads as one for everybody (moments/businessMoments.js madeForSomeone). Only the business sees it.
+ */
+const labelOf = (name, typed = null) => String(name || '').trim().slice(0, 120) || (typed ? String(typed).slice(0, 120) : null);
+/** The label is an address, not a name somebody gave: another address takes its place. */
+const isAddress = (label) => /^[^\s@]+@[^\s@]+$/.test(label || '');
+
+/**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
- * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ * @param {{ id: string, bookingId: string, guestName?: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  * @param {string} [orderId]  the link asks for a shop order that is paid at pickup (orderPayment.js): the order says what, and a second ask answers the same link
  */
@@ -402,7 +410,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     status: 'sent',
     due_date: dueDate || null,
     memo: memo || null,
-    customer_label: customerLabel ? String(customerLabel).slice(0, 120) : null,
+    customer_label: labelOf(customerLabel, email || bill?.guestName),
     // The address it went to, or is going to now.
     recipient_email: held ? null : email,
     pay_link_token: newToken(),
@@ -468,8 +476,15 @@ async function sendAgain(invoice, typed) {
   const email = typed ? String(typed).trim().toLowerCase() : null;
   if (!email || email === invoice.recipient_email) return { invoice, email: { sent: Boolean(invoice.recipient_email), repeated: true } };
   const held = invoice.recipient_email ? 'sent_elsewhere' : await emailHeld(email, invoice.business_user_id);
-  if (held) return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').update({ recipient_email: email }).eq('id', invoice.id)
+  if (held) {
+    if (!invoice.customer_label) {
+      const { error } = await supabaseAdmin.from('BusinessInvoice').update({ customer_label: labelOf(null, email) }).eq('id', invoice.id).is('customer_label', null);
+      if (error) throw new Error(`Failed to save who the link is for: ${error.message}`);
+    }
+    return { invoice, email: { sent: false, repeated: true, reason: held, text: NOT_EMAILED[held] || NOT_EMAILED.limit } };
+  }
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice')
+    .update({ recipient_email: email, ...(!invoice.customer_label || isAddress(invoice.customer_label) ? { customer_label: labelOf(null, email) } : {}) }).eq('id', invoice.id)
     .in('status', UNPAID_LINK).is('recipient_email', null).select().maybeSingle();
   if (error) throw new Error(`Failed to save the link's address: ${error.message}`);
   if (!data) {
@@ -698,6 +713,6 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
 
 module.exports = {
   PAY_LINK_MIN, PAY_LINK_MAX, COUNTER_MIN, COUNTER_MAX, HOLD_MINUTES, takesPayments,
-  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendAgain, sendPayLinkEmail, stopEmails,
+  payLinkUrl, counterUrl, newToken, publicBusiness, preview, paidScreen, problemMailto, reviewFor, byToken, claim, createPayLink, sendAgain, isAddress, sendPayLinkEmail, stopEmails,
   counterPage, counterOpen, countersOpen, counterQuote, startCounter, payOwnRow, businessByUsername, emailHeld,
 };

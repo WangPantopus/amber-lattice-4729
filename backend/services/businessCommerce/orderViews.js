@@ -326,6 +326,8 @@ function core(order, items, payment, { timeZone = null, gift = null, giftCards =
   };
 }
 
+// Of a refund that Stripe doesn't have (orderPayment.withPayments).
+const REFUND_WORDS = { support: 'Refund not sent. Pantopus support has to finish it', again: 'Refund not through yet. It is tried again by itself' };
 /**
  * An order that is paid at pickup, paid by card at the counter's QR code or by a payment link opened from it (businessMoney/orderPayment.js withPayments):
  * { state, text, view }, or null. Its `payment_state` is the one that every app reads as paid at pickup; the words say how, and `app_payment` which payment.
@@ -336,7 +338,7 @@ function appMoney(order) {
   const view = { payment_id: one.payment_id, state: one.state, amount_cents: one.amount_cents, amount_text: money(one.amount_cents), paid_at: iso(one.paid_at) };
   if (one.state === 'paid') return { state: 'collected_at_pickup', text: one.refunded_cents > 0 ? 'Paid by card, partly refunded' : 'Paid by card', view };
   if (one.state === 'moving') return { state: 'due_at_pickup', text: 'Card payment going through', view };
-  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: one.refund_unsent ? 'Refund not sent. Pantopus support has to finish it' : 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
+  if (one.state === 'going_back') return one.paid_at ? { state: 'collected_at_pickup', text: REFUND_WORDS[one.refund_unsent] || 'Refund going through', view } : { state: 'due_at_pickup', text: 'Card hold being released', view };
   // All of it went back: an open order is to be paid again, and money the shop took after that is its own.
   const took = order.counter_paid_at || (order.status === 'completed' ? order.completed_at : null);
   if (OPEN.includes(order.status) && !took) return null;
