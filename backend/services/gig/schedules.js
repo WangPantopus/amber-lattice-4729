@@ -162,17 +162,17 @@ async function view(series, readerId) {
   const fee = series.fee;
   const endedOn = `ended on ${shortDay(series.updated_at, series.timezone)}`;
   const why = series.state === 'paused' && !series.paused_by ? whyPaused(series.pause_reason, helper, apart) : null;
-  // Whether the page leads to the other one, by a message or by their name. Not across a block, nor in a pause that nobody explains, so that its absence says nothing.
-  const reachable = !apart && (series.state === 'active' || Boolean(series.paused_by || why));
+  // Whether the page leads to the other one, by a message or by their name: always while it goes on, so that a block doesn't show here before the chat itself says no. Not in a
+  // pause that nobody explains.
+  const reachable = series.state === 'active' || Boolean(series.paused_by || why);
   return {
     id: series.id, version: series.terms_version, role: helper ? 'helper' : 'poster', state: series.state, title: series.service_title,
     every: series.cadence, minutes: series.duration_minutes, time_zone: series.timezone, each: Number(series.price),
     sums: fee ? { total: fee.amount / 100, fee: fee.platform / 100, helper_gets: (fee.amount - fee.platform) / 100, repeat: fee.basis === 'own' } : null,
     visits: dates.length, last,
     ends_line: !ended ? `The last visit is on ${shortDay(last, series.timezone)}. It doesn’t renew by itself.`
-      : `${same(series.ended_by, readerId) ? `You ended it on ${shortDay(series.updated_at, series.timezone)}.` : apart || !(series.ended_by || series.notices?.['ended_unheld:0']) ? `It ${endedOn}.`
-        : series.ended_by ? `${other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
-          : `It ${endedOn}: the money for two visits in a row couldn’t be held.`}${stays(waiting(tasks), series.timezone)}`,
+      : `${same(series.ended_by, readerId) ? `You ended it on ${shortDay(series.updated_at, series.timezone)}.` : !apart && series.notices?.['ended_unheld:0'] ? `It ${endedOn}: the money for two visits in a row couldn’t be held.`
+        : `It ${endedOn}.`}${stays(waiting(tasks), series.timezone)}`,
     other, card: card ? cardView(card) : null, card_needed: needed,
     next: ended ? null : ahead.find((visit) => series.state === 'active' || visit.state !== 'planned') || null, list, left,
     can: ended ? [] : ['end', ...(!helper && Number(series.price) > 0 && unmade ? ['card'] : []), ...(reachable ? ['message'] : [])],
@@ -259,7 +259,7 @@ async function end(user, id, { version, booked: said = [] }, sessionScope) {
       logger.warn('schedules.visit_not_canceled', { scheduleId: id, gigId: task.id, code: err.code, error: err.message });
     }
   }
-  await sayUntold(id, { settled: true });
+  await sayUntold(id, { settledBy: user.id });
   // What became of each visit they said something about, as it stands now: also for the same press once more.
   const now = new Map((await tasksOf(series)).map((task) => [String(task.id), task.status]));
   const became = said.filter((one) => now.has(String(one.task_id))).map((one) => ({ task_id: one.task_id,
@@ -288,7 +288,8 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
   const stands = standing(kept, off, ending, zone);
   const reason = event === 'paused' ? whyPaused(why, helper, apart) : null;
   const wasPaused = Boolean(series.pause_reason || series.paused_by);
-  if (apart && ['ended', 'ended_unheld'].includes(event)) return [`Your schedule has ended: ${title}`, stands];
+  // Nobody reads that the other one ended it, here or on the page: then an end without a reason is an ordinary one, and says nothing of a block.
+  const over = [`Your schedule has ended: ${title}`, stands];
   return {
     started: [`Your schedule with ${name} has started: ${title}`, `${visits(left)}, the first on ${date && atOf(date, zone)}, the last on ${end}. It doesn’t renew by itself.${money}`],
     not_booked: [`${day} can’t be booked yet: ${title}`, free],
@@ -296,14 +297,14 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
     old_price: [`The price stays the same: ${title}`, `Nobody answered the new price in time, so ${day} is booked for ${priceOf(series)}.`],
     paused: reason ? [`Your schedule is paused: ${title}`, `${reason}${stays(kept, zone)}`] : [`Your schedule can’t go on: ${title}`, stands],
     two_left: [`Two visits left: ${title}`, `The last is on ${end}. It doesn’t renew by itself.`],
-    ended: [`${name} ended your schedule: ${title}`, stands],
-    ended_unheld: [`Your schedule has ended: ${title}`, `${helper ? `Its money couldn’t be held for two visits in a row, ${listed(missed.map((one) => shortDay(one, zone)))}. Your days are free again.`
+    ended: over,
+    ended_unheld: apart ? over : [`Your schedule has ended: ${title}`, `${helper ? `Its money couldn’t be held for two visits in a row, ${listed(missed.map((one) => shortDay(one, zone)))}. Your days are free again.`
       : `The money for two visits in a row, ${listed(missed.map((one) => shortDay(one, zone)))}, couldn’t be held on your card. Nothing was charged for them.`}${
       off.length ? ` ${listed(off.map((task) => dayOf(task.scheduled_start, zone)))} ${off.length === 1 ? 'is' : 'are'} called off too, and ${off.length === 1 ? 'costs' : 'cost'} nothing.` : ''}${
       stays(kept, zone) || ` ${NO_MORE}`}`],
     not_held: [`Choose another card: ${title}`, `The money for ${day} couldn’t be held on your card. ${NEXT_ENDS} You can change the card in the schedule.`],
     finished: wasPaused ? [`Your schedule is over: ${title}`, 'Its dates have passed.']
-      : [`Your schedule is finished: ${title}`, `${lastDone ? 'That was the last visit.' : 'Its dates have passed.'}${apart ? '' : ' To go on, start a new one from your finished visits.'}`],
+      : [`Your schedule is finished: ${title}`, `${lastDone ? 'That was the last visit.' : 'Its dates have passed.'}`],
   }[event];
 }
 /** `about.n`: the visit it is about, so that the same thing is never said twice. Answers whether they know it. */
@@ -341,14 +342,15 @@ function stillSo(series, event, n, missed) {
 }
 /**
  * Tells the two what the steps of the database wrote down for them (`notices`), and notes that they know. Who is stopped in between is followed by the next hourly
- * round (scheduleRounds.js), and the key of a notice keeps it to one. `settled`: whoever ended it has called off what goes with it. Answers how many things they were told.
+ * round (scheduleRounds.js), and the key of a notice keeps it to one. `settledBy`: who has called off what goes with it. Only whoever ended it can
+ * say so: the other one may press End too while those visits are still being called off. Answers how many things they were told.
  */
-async function sayUntold(id, { settled = false } = {}) {
+async function sayUntold(id, { settledBy = null } = {}) {
   try {
     const { data: series, error } = await db.from('GigSeries').select('*').eq('id', id).maybeSingle();
     if (error) throw unread('schedule', error);
     const open = Object.entries(series?.notices || {}).filter(([, note]) => !note.told).map(([key, note]) => ({ key, event: key.split(':')[0], n: Number(key.split(':')[1]), note }))
-      .filter(({ event }) => event !== 'ended' || settled || Date.parse(series.updated_at) < Date.now() - ENDING_MS).sort((a, b) => a.n - b.n);
+      .filter(({ event }) => event !== 'ended' || (settledBy && same(series.ended_by, settledBy)) || Date.parse(series.updated_at) < Date.now() - ENDING_MS).sort((a, b) => a.n - b.n);
     if (!open.length) return 0;
     const dates = await rpc('gig_series_dates', { p_series: series });
     const tasks = await tasksOf(series);
@@ -379,16 +381,19 @@ async function sayUntold(id, { settled = false } = {}) {
 
 /**
  * Somebody deletes their account, and their schedules go with it. Read before, while they are there; `finish` is for once the account is gone, as a deletion can be
- * refused until its very last step. The other person hears once of each that went on. Never that an account was closed, and with no page to open, as there is none. The words are the same across a block.
+ * refused until its very last step. The other person hears once of each that went on, or whose end they haven't heard of yet. Never that an account was closed, and with no page to open, as there is none. The words are the same across a block.
  */
 async function ofLeaving(userId) {
-  const { data, error } = await db.from('GigSeries').select('id, service_title, poster_id, helper_id').or(`poster_id.eq.${userId},helper_id.eq.${userId}`).in('state', ['active', 'paused']);
+  const { data, error } = await db.from('GigSeries').select('id, service_title, poster_id, helper_id, state, ended_by, notices').or(`poster_id.eq.${userId},helper_id.eq.${userId}`).neq('state', 'proposed');
   if (error) throw unread('schedules', error);
-  const left = (data || []).map((series) => ({ series, other: same(series.poster_id, userId) ? series.helper_id : series.poster_id }));
+  // `key`: as the notice of its end has it (tell), so that they never hear it twice.
+  const left = (data || []).map((series) => ({ series, other: same(series.poster_id, userId) ? series.helper_id : series.poster_id,
+    key: series.state === 'ended' ? Object.keys(series.notices).find((one) => /^(ended|ended_unheld|finished):/.test(one) && !series.notices[one].told) : 'gone:0' }))
+    .filter(({ series, other, key }) => key && !same(series.ended_by, other));
   return {
-    finish: () => Promise.all(left.map(({ series, other }) => require('../notificationService').createNotification({ userId: other, type: 'gig_schedule', icon: '🗓️',
+    finish: () => Promise.all(left.map(({ series, other, key }) => require('../notificationService').createNotification({ userId: other, type: 'gig_schedule', icon: '🗓️',
       title: `Your schedule has ended: “${series.service_title}”`, body: 'It can’t go on any more, so no more visits are booked from it.', link: null, metadata: { event: 'gone' },
-      idempotencyKey: `gig-schedule:${series.id}:gone:0:${other}`, orThrow: true })
+      idempotencyKey: `gig-schedule:${series.id}:${key}:${other}`, orThrow: true })
       .catch((err) => logger.warn('Somebody was not told about a schedule', { scheduleId: series.id, event: 'gone', error: err.message })))),
   };
 }
