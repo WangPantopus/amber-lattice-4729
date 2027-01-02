@@ -95,11 +95,6 @@ struct MyDayReader {
     let client: SchedulingClient
     private let session = AuthManager.shared.requestSessionGeneration
 
-    init(businessId: String, client: SchedulingClient) {
-        self.businessId = businessId
-        self.client = client
-    }
-
     func read(date: String, tz: String, visitId: String? = nil) async -> Answer {
         guard isSamePerson else { return .denied }
         do {
