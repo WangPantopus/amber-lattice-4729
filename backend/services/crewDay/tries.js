@@ -181,6 +181,11 @@ function seen(b, line) {
   }
   // A yes to a lower price that is on record, while what was paid for extra work goes back first: no card is asked for it yet, so the tap itself is over.
   if (way === 'problem-answer' && again.backFirst(b) && Date.parse(again.payOf(b).approved?.at) >= Date.parse(line.at)) return 'done';
+  // The same where no card was ever refused, so the work still reads as done: its yes is on the case, money goes back first or more was paid than it costs now, and no charge began since.
+  const offer = b.proposal?.case?.offer;
+  const due = again.dueNow(b);
+  if (way === 'problem-answer' && b.status === 'done' && b.problem_status !== 'open' && offer?.status === 'accepted' && Date.parse(offer.answered_at) >= Date.parse(line.at) && (due.state === 'back' || due.over_cents > 0)
+    && !b.charge_claimed_at && (b.charge_attempts || 0) === before.charge_attempts) return 'done';
   const [paid, held] = [['paid', 'refunded'].includes(b.status), b.hold_state === 'placed'];
   // The bank may tell us before the app does: then all that its word was for was there when it arrived. Whether it was this card, ./paymentYes.js (mustBeSame) has asked before.
   if (way === 'card-check' && b.invoice_id === before.invoice_id && (['paid', 'refunded'].includes(before.status) || (before.hold_state === 'placed' && held))) return 'done';
