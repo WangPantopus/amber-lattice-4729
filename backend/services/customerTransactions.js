@@ -343,10 +343,7 @@ function withReturned(parts, status, returned) {
 
 function itemOf(row, page, parties, filter) {
   const party = parties.get(partyId(row, page));
-  const booking = row.kind === 'booking' ? page.bookings.get(row.id) : null;
-  // 'UTC' on a quote's visit is a business that hadn't said where it is (schedulingShared.customerZone).
-  const booked = booking?.invitee_timezone === 'UTC' && booking.policy_snapshot?.quote_id ? null : booking?.invitee_timezone;
-  const zone = party?.zone || booked || FALLBACK_TIME_ZONE;
+  const zone = party?.zone || (row.kind === 'booking' && page.bookings.get(row.id)?.invitee_timezone) || FALLBACK_TIME_ZONE;
   let parts = party && PARTS[row.kind](row, page, zone);
   if (!parts) return null; // gone between the two reads
   const one = filter === 'receipts';
