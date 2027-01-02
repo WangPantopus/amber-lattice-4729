@@ -1,12 +1,15 @@
 'use strict';
 
 /**
- * A crew's yes given beforehand to one offer of its own on a street's pool (docs/product/crew-day/README.md). Off (CREW_DAY_ACCEPTS_ITSELF), and never in the pilot.
+ * A crew's yes given beforehand to one offer of its own on a street's pool (docs/product/crew-day/README.md). Two kinds, each off behind its own switch, and never in the pilot:
+ *
+ *   CREW_DAY_ACCEPTS_ITSELF=on   once the homes it needs have reserved, from 8 AM to 6 PM
+ *   CREW_DAY_INSTANT=on          `at_once`: in a home's own tap, at any hour, on a day that comes in any case. The clock never opens one by it
  *
  *  - It only presses the crew's own button, offers.confirm, once for a group, with exactly the homes that stand in it then. Every check of a tap is made there, and nothing is decided, closed, booked or released here.
  *  - It belongs to what was on the screen when it was said (`seen`): another date, work, price, number or crew, whoever changed it, and it is over. It is never carried to another offer.
  *  - Anything that isn't known means that the crew is asked as always: no calendar, one that doesn't answer, a right that can't be read.
- *  - It stands in the offer's own `worth.yes_ahead`: { id, by, at, seen, most_homes, calendars, used }. Homes never read of it.
+ *  - It stands in the offer's own `worth.yes_ahead`: { id, by, at, seen, most_homes, calendars, used, at_once }. Homes never read of it. Of `at_once` they read what their tap does (HOME_TEXT), and it is part of their yes.
  */
 
 const crypto = require('crypto');
@@ -36,10 +39,15 @@ const nowIso = () => new Date().toISOString();
 const refuse = (code, message, extra = {}) => new CrewDayError(409, code, message, extra);
 const count = (n) => (n === 1 ? '1 home' : `${n} homes`);
 
-const on = () => switches.on('accepts_itself') && calendars.on() && tripGroups().isOn();
+const on = (atOnce = false) => switches.on(atOnce ? 'instant' : 'accepts_itself') && calendars.on() && tripGroups().isOn();
 const yesOf = (offer) => offer.worth?.yes_ahead || null;
+const onFor = (yes) => on(Boolean(yes?.at_once));
+/** What a home reads, and agrees to, before it taps. */
+const HOME_TEXT = 'If the crew\'s calendar is free, you\'re booked right away. If it isn\'t, or we can\'t tell, the crew is asked first.';
 const needsOf = (offer) => (offer.commitment === 'conditional' ? offer.min_homes || 1 : 1);
 const versionOf = (offer) => crypto.createHash('sha256').update(JSON.stringify(TERMS.map((key) => offer[key] ?? null))).digest('hex').slice(0, 20);
+/** Whether a home's tap may open this very day at once. */
+const atOnce = (offer) => Boolean(yesOf(offer)?.at_once) && on(true) && offers().standing(offer) === 'pending' && offer.commitment !== 'conditional' && yesOf(offer).seen === versionOf(offer) && !Object.hasOwn(offer.worth, 'min_proceeds_cents');
 const without = ({ yes_ahead: _gone, ...worth }) => worth;
 const pressing = (yes) => Boolean(yes?.used) && Date.now() - Date.parse(yes.used) < PRESS_MS;
 /** The calendars that say something about this trip: their ids, in order. */
@@ -55,7 +63,7 @@ async function mayStill(businessUserId, userId) {
 
 /** Why the yes doesn't count for this offer any more, in a word for our own log, or null. What can't be read throws. */
 async function over(offer, request, yes = yesOf(offer)) {
-  if (!on()) return 'off';
+  if (!onFor(yes)) return 'off';
   if (Object.hasOwn(offer.worth, 'min_proceeds_cents')) return 'least_sum';
   if (yes.seen !== versionOf(offer)) return 'changed';
   if (!(Date.parse(offer.expires_at) > Date.now())) return 'ended';
@@ -66,10 +74,11 @@ async function over(offer, request, yes = yesOf(offer)) {
 
 // ── What the crew reads, says and takes back ───────────────────
 
+const mayAtOnce = (offer) => on(true) && offer.commitment !== 'conditional';
 /** For a crew's list and its calendar page: Map of offer id → { yes_ahead } for each of its offers that has such a yes or could get one. `given`: null, or who said it and for how many homes. */
 async function forCrew(list, requestOf) {
   const out = new Map();
-  const some = list.filter((offer) => pool.isPooled(requestOf.get(String(offer.request_id))) && offers().isLive(offer) && (yesOf(offer) || on()));
+  const some = list.filter((offer) => pool.isPooled(requestOf.get(String(offer.request_id))) && offers().isLive(offer) && (yesOf(offer) || on() || mayAtOnce(offer)));
   if (!some.length) return out;
   const ids = [...new Set(some.map((offer) => yesOf(offer)?.by).filter(Boolean))];
   const { data, error } = ids.length ? await supabaseAdmin.from('User').select('id, first_name, name').in('id', ids) : { data: [] };
@@ -77,38 +86,42 @@ async function forCrew(list, requestOf) {
   const names = new Map(data.map((u) => [String(u.id), u.first_name || u.name]));
   for (const offer of some) {
     const [yes, request] = [yesOf(offer), requestOf.get(String(offer.request_id))];
-    const stands = Boolean(yes) && on() && yes.seen === versionOf(offer);
-    const may = on() && offers().standing(offer) === 'pending';
+    const stands = Boolean(yes) && onFor(yes) && yes.seen === versionOf(offer);
+    const open = offers().standing(offer) === 'pending' && !yes;
+    const opens = on(true) ? { at_once: open && mayAtOnce(offer) } : {};
     out.set(String(offer.id), { yes_ahead: {
       version: versionOf(offer), least_homes: needsOf(offer), most_homes: offer.capacity,
-      given: yes ? { by_name: names.get(String(yes.by)) || 'Somebody on your team', at_text: rules.formatDeadline(yes.at, request.timezone), most_homes: yes.most_homes, stands } : null,
-      text: !yes ? `Say yes now, and this day opens by itself once ${needsOf(offer) > 1 ? `${count(needsOf(offer))} have` : 'a home has'} reserved and your calendar is free. You hear it at once.`
+      given: yes ? { by_name: names.get(String(yes.by)) || 'Somebody on your team', at_text: rules.formatDeadline(yes.at, request.timezone), most_homes: yes.most_homes, stands, ...(yes.at_once ? { at_once: true } : {}) } : null,
+      text: !yes && !on() ? 'Homes can reserve this at once while your calendar is free. You hear it at once.' : !yes ? `Say yes now, and this day opens by itself once ${needsOf(offer) > 1 ? `${count(needsOf(offer))} have` : 'a home has'} reserved and your calendar is free. You hear it at once.`
+        : stands && yes.at_once ? 'A home that reserves this opens the day at once while your calendar is free. Otherwise we ask you.'
         : stands ? `This day opens by itself with ${yes.most_homes === needsOf(offer) ? count(yes.most_homes) : `${needsOf(offer)} to ${count(yes.most_homes)}`} while your calendar is free. Otherwise we ask you.` : 'This yes doesn\'t count any more. We ask you.',
-      can: { say: may && !yes, take_back: Boolean(yes) },
+      can: { say: open && on(), take_back: Boolean(yes), ...opens },
     } });
   }
   return out;
 }
 const viewOf = async (offer, request) => ({ ...offers().forItsCrew(offer, request), ...(await forCrew([offer], new Map([[String(request.id), request]]))).get(String(offer.id)) });
 
-/** POST /offers/:id/yes-ahead { version, most_homes }: an owner's or editor's yes to this very offer, as its page showed it. */
-async function say(offerId, userId, { version, most_homes: most } = {}) {
+/** POST /offers/:id/yes-ahead { version, most_homes }, or { version, at_once: true }: an owner's or editor's yes to this very offer, as its page showed it. */
+async function say(offerId, userId, { version, most_homes: homes, at_once: once = false } = {}) {
   const { offer, request } = await offers().forCrew(offerId, userId);
-  if (!on()) throw new CrewDayError(404, 'NOT_FOUND', 'This isn\'t open yet.');
+  if (!on(once === true)) throw new CrewDayError(404, 'NOT_FOUND', 'This isn\'t open yet.');
   if (!pool.isPooled(request)) throw refuse('NOT_POOLED', 'Here one home chooses for the street, and then we ask you.');
   if (offers().standing(offer) !== 'pending') throw refuse('OFFER_ENDED', offer.status === 'chosen' ? 'Homes are ready. Answer them now.' : 'This offer has ended. Send a fresh one.');
   if (version !== versionOf(offer)) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   if (Object.hasOwn(offer.worth, 'min_proceeds_cents')) throw refuse('NOT_BY_ITSELF', 'We ask you about this day.');
+  if (once === true && !mayAtOnce(offer)) throw refuse('NEEDS_HOMES', 'This day needs several homes, so one alone can\'t open it.');
+  const most = once === true ? offer.capacity : homes;
   if (!Number.isInteger(most) || most < needsOf(offer) || most > offer.capacity) throw new CrewDayError(422, 'VALIDATION', `Enter ${needsOf(offer)} to ${count(offer.capacity)}.`, { field: 'most_homes' });
   const before = yesOf(offer);
-  if (before?.seen === version && before.most_homes === most && String(before.by) === String(userId)) return viewOf(offer, request);
+  if (before?.seen === version && before.most_homes === most && Boolean(before.at_once) === (once === true) && String(before.by) === String(userId)) return viewOf(offer, request);
   if (before && before.seen === version) throw refuse('SAID_ALREADY', 'Somebody on your team said yes already. Take that back first.');
   const counted = await calendarsOf(offer, request);
   if (!counted.length) throw refuse('NEEDS_CALENDAR', 'Connect the calendar of whoever goes first. Without it we can\'t tell whether that time is free.');
-  const yes = { id: crypto.randomUUID(), by: String(userId), at: nowIso(), seen: version, most_homes: most, calendars: counted, used: null };
+  const yes = { id: crypto.randomUUID(), by: String(userId), at: nowIso(), seen: version, most_homes: most, calendars: counted, used: null, ...(once === true ? { at_once: true } : {}) };
   const said = await offers().move(offer, ['pending'], { worth: { ...offer.worth, yes_ahead: yes } }, (q) => q.eq('updated_at', offer.updated_at));
   if (!said) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
-  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'yes_ahead_said', data: { offer_id: offer.id, yes_id: yes.id, most_homes: most }, visibleTo: 'operator' });
+  await store.addEvent({ day: request, actorUserId: userId, actorRole: 'crew', kind: 'yes_ahead_said', data: { offer_id: offer.id, yes_id: yes.id, most_homes: most, ...(yes.at_once ? { at_once: true } : {}) }, visibleTo: 'operator' });
   // The homes may be there already.
   await tripGroups().form(request).catch((err) => logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }));
   return viewOf(await offers().load(offer.id), request);
@@ -155,9 +168,9 @@ async function unclaim(offerId, yes) {
 
 /**
  * This offer has its group, and nobody has heard of it yet (./tripGroups.js, send). Answers the id of the day when the crew's yes from before opened it, else null: then the crew is asked.
- * It never throws. The calendars are read before anything is claimed, so nothing waits for them.
+ * `tapped`: the reservation a home is making this very moment. It never throws. The calendars are read before anything is claimed, so nothing waits for them.
  */
-async function press(offer, request, now = new Date()) {
+async function press(offer, request, now = new Date(), tapped = null) {
   const yes = yesOf(offer);
   if (!yes) return null;
   const no = (why) => { logger.info('crewDay.yes_ahead_asks', { offerId: offer.id, why }); return null; };
@@ -165,7 +178,8 @@ async function press(offer, request, now = new Date()) {
   try {
     const why = await over(offer, request, yes);
     if (why) { await remove(offer, yes); return no(why); }
-    if (!tripGroups().isStaffed(now, request.timezone)) return no('night');
+    // At once only for a home that read so and agreed to it. Everybody else, and the clock, asks the crew.
+    if (yes.at_once ? tapped?.mode !== 'this_crew' || !String(tapped.consent_text).includes(HOME_TEXT) : !tripGroups().isStaffed(now, request.timezone)) return no(yes.at_once ? 'not_tapped' : 'night');
     if (!await calendars.readAnew(await offers().dayThatGoes(offer, request))) return no('calendar_unread');
     mine = await claim(offer, yes);
     if (!mine) return no('claimed');
@@ -206,4 +220,4 @@ async function run() {
   return { yes_ahead_ended: ended };
 }
 
-module.exports = { on, forCrew, say, takeBack, press, run, versionOf };
+module.exports = { HOME_TEXT, on, atOnce, forCrew, say, takeBack, press, run, versionOf };

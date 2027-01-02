@@ -57,6 +57,7 @@ const offers = () => require('./offers');
 const notices = () => require('./notices');
 const tripGroups = () => require('./tripGroups');
 const tries = () => require('./tries');
+const yesAhead = () => require('./yesAhead');
 const refuse = (code, message, extra) => new CrewDayError(409, code, message, extra);
 const invalid = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
 const notFound = () => new CrewDayError(404, 'NOT_FOUND', "We couldn't find that request.");
@@ -180,7 +181,7 @@ async function view(requestId, userId, homeId = null) {
     const yes = (yeses.get(String(offer.id)) || []).find((row) => row.address_key === home.address_key && String(row.user_id) === String(userId));
     return { offer_id: offer.id, crew: store.publicCrew(facts.get(String(offer.business_user_id))), service_date: offer.service_date, date_text: rules.formatDay(offer.service_date, { long: true }), window_text: rules.formatWindow(offer.window_start, offer.window_end), needs_text: needsText(offer), ...rainFor(offer),
       options: forHome(offer, home, asked.service).map((option) => ({ option_id: option.id, label: option.label, price_cents: option.price_cents, tax_cents: rules.taxInside(option.price_cents, offer.tax_rate_bp), suggested: option.id === suits })), add_ons: offer.add_ons || [],
-      works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why };
+      works: yes ? { yes: true, first: yes.first_choice } : null, can: { reserve: !why }, why, ...(!why && yesAhead().atOnce(offer) ? { at_once_text: yesAhead().HOME_TEXT } : {}) };
   });
   const could = shown.filter((one) => one.can.reserve).length;
   const taken = mine && mine.status !== 'ended';
@@ -239,11 +240,12 @@ function parse(found, body = {}, kept = new Set()) {
     return { offer_id: row.offer.id, crew_name: name, date: row.offer.service_date, when_text: whenText(row.offer), ...rainFor(row.offer), option_id: quote.option_id, add_on_ids: quote.add_on_ids, line_items: quote.line_items, price_cents: quote.price_cents, tax_cents: quote.tax_cents, first: one.first === true, consent_text: wordsFor(row.offer, name, quote) };
   });
   // One yes stands for all of it, as when a home reserves an open day: the card, the frame, and that it may arrange this work there.
-  const consent = `${PERMISSION()} ${FRAME[mode]} ${FREE}`;
+  const atOnce = mode === 'this_crew' && yesAhead().atOnce(found.list.find(({ offer }) => String(offer.id) === String(alternatives[0].offer_id)).offer);
+  const consent = [PERMISSION(), FRAME[mode], ...(atOnce ? [yesAhead().HOME_TEXT] : []), FREE].join(' ');
   const version = crypto.createHash('sha256').update(JSON.stringify([mode, String(home.home_id), consent, alternatives.map((one) => [one.offer_id, one.option_id, one.add_on_ids, one.price_cents, one.first, one.consent_text, one.rain_text])])).digest('hex').slice(0, 16);
-  return { mode, home, consent_text: consent, alternatives, version };
+  return { mode, home, consent_text: consent, alternatives, version, at_once: atOnce };
 }
-const shownOf = ({ mode, consent_text: consent, alternatives, version }) => ({ mode, version, consent_text: consent, permission_text: PERMISSION(), cancel_text: CANCEL_TEXT, alternatives });
+const shownOf = ({ mode, consent_text: consent, alternatives, version, at_once: atOnce }) => ({ mode, version, consent_text: consent, permission_text: PERMISSION(), cancel_text: CANCEL_TEXT, alternatives, ...(atOnce ? { at_once_text: yesAhead().HOME_TEXT } : {}) });
 
 /** POST /requests/:id/reservation/preview: the exact words and totals. Writes nothing. */
 async function preview(requestId, userId, body = {}) {
@@ -266,8 +268,8 @@ function mustAgree(picked, body) {
   if (body.consent !== true) throw invalid('Tick the box to agree.', 'consent');
 }
 
-/** Whether an offer of this street has the homes it needs by now. What goes wrong here never undoes a home's yes: the clock looks again. */
-const lookAgain = (request) => tripGroups().form(request).catch((err) => logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }));
+/** Whether an offer of this street has the homes it needs by now. `tapped`: the reservation that is being made. What goes wrong here never undoes a home's yes: the clock looks again. */
+const lookAgain = (request, tapped = null) => tripGroups().form(request, new Date(), tapped).catch((err) => logger.warn('crewDay.groups_later', { requestId: request.id, error: err.message }));
 /** An assigned home left: its group goes on without it. */
 const groupWithout = (offerId) => tripGroups().homeLeft(offerId).catch((err) => logger.warn('crewDay.group_later', { offerId, error: err.message }));
 const groupOf = (reservation) => (reservation.status === 'assigned' ? reservation.options.find((o) => String(o.id) === String(reservation.assigned_option_id))?.proposal_id : null);
@@ -436,7 +438,7 @@ async function make(requestId, userId, body = {}, tap = NO_TAP) {
     throw err;
   }
   await noteMade({ ...made, options: meant.rows }, found.request.id);
-  await lookAgain(found.request);
+  await lookAgain(found.request, made.id);
   return view(requestId, userId, home.home_id);
 }
 
@@ -465,7 +467,7 @@ async function change(requestId, userId, body = {}, tap = NO_TAP) {
   if (error) throw failed(error, 'reservation_change');
   if (!taken || !await writeRows(meant)) throw refuse('BEING_CHECKED', 'This just changed. Refresh and look again.');
   await tap.keep();
-  await lookAgain(found.request);
+  await lookAgain(found.request, mine.id);
   return view(requestId, userId, mine.home_id);
 }
 
