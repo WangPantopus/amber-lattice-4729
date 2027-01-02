@@ -136,7 +136,7 @@ enum GigDetailSampleData {
                 title: "Dog walk · 45 min",
                 categoryChip: nil,
                 meta: "0.4 mi · Thu Nov 14 · 5:30pm",
-                priceLine: "$22",
+                priceLine: v1AwardedBids.first(where: \.won)?.amount,
                 priceCaption: "winning bid"
             ),
             statStrip: [],
@@ -217,12 +217,12 @@ enum GigDetailSampleData {
 
     private static var v2Bids: [ContentDetailBidRow] {
         [
-            bid("MK", "Marcus K.", "5.0 · 47 jobs", "$55", tag: "fastest reply"),
-            bid("AT", "Aaliyah T.", "4.9 · 28 jobs", "$70"),
-            bid("BV", "Ben V.", "4.8 · 63 jobs", "$75", tag: "has van"),
-            bid("PC", "Priya C.", "4.9 · 12 jobs", "$80"),
-            bid("DN", "Devon N.", "4.7 · 31 jobs", "$85"),
-            bid("IH", "Isla H.", "5.0 · 8 jobs", "$95")
+            bid("MK", "Marcus K.", "$55", paidTaskCount: 47, tag: "fastest reply"),
+            bid("AT", "Aaliyah T.", "$70", paidTaskCount: 28),
+            bid("BV", "Ben V.", "$75", paidTaskCount: 63, tag: "has van"),
+            bid("PC", "Priya C.", "$80", paidTaskCount: 12),
+            bid("DN", "Devon N.", "$85", paidTaskCount: 31),
+            bid("IH", "Isla H.", "$95", paidTaskCount: 8)
         ]
     }
 
@@ -248,25 +248,26 @@ enum GigDetailSampleData {
 
     private static var v1Bids: [ContentDetailBidRow] {
         [
-            bid("TG", "Tomás G.", "4.9 · 21 jobs", "$20"),
-            bid("RN", "Rae N.", "5.0 · 6 jobs", "$22"),
-            bid("CW", "Carla W.", "4.8 · 34 jobs", "$25")
+            bid("TG", "Tomás G.", "$20", paidTaskCount: 21),
+            bid("RN", "Rae N.", "$22", paidTaskCount: 6),
+            bid("CW", "Carla W.", "$25", paidTaskCount: 34)
         ]
     }
 
     private static var v1AwardedBids: [ContentDetailBidRow] {
         [
-            bid("TG", "Tomás G.", "4.9 · 21 jobs", "$20", won: true),
-            bid("RN", "Rae N.", "5.0 · 6 jobs", "$22", dimmed: true),
-            bid("CW", "Carla W.", "4.8 · 34 jobs", "$25", dimmed: true)
+            bid("TG", "Tomás G.", "$20", paidTaskCount: 21, won: true),
+            bid("RN", "Rae N.", "$22", paidTaskCount: 6, dimmed: true),
+            bid("CW", "Carla W.", "$25", paidTaskCount: 34, dimmed: true)
         ]
     }
 
+    /// These sample helpers have paid jobs but no independent review totals.
     private static func bid(
         _ initials: String,
         _ name: String,
-        _ ratingLine: String,
         _ amount: String,
+        paidTaskCount: Int,
         tag: String? = nil,
         won: Bool = false,
         dimmed: Bool = false
@@ -276,12 +277,13 @@ enum GigDetailSampleData {
             initials: initials,
             displayName: name,
             avatarColor: "primary",
-            ratingLine: ratingLine,
+            ratingLine: nil,
             amount: amount,
             verified: true,
             tag: tag,
             won: won,
-            dimmed: dimmed
+            dimmed: dimmed,
+            paidTaskCount: paidTaskCount
         )
     }
 }

@@ -57,6 +57,8 @@ data class GigCreator(
     @Json(name = "gigs_completed") val gigsCompleted: Int? = null,
     /** The identity serializer's kind: `business` when a business posted the task. */
     val type: String? = null,
+    /** Offer history verified against payments. Absent on servers that only report raw completion totals. */
+    @Json(name = "paid_task_count") val paidTaskCount: Int? = null,
 ) {
     fun resolvedDisplayName(): String =
         displayName?.takeIf { it.isNotEmpty() }

@@ -114,12 +114,12 @@ object GigDetailSampleData {
 
     private val v2Bids =
         listOf(
-            bid("MK", "Marcus K.", "5.0 · 47 jobs", "$55", tag = "fastest reply"),
-            bid("AT", "Aaliyah T.", "4.9 · 28 jobs", "$70"),
-            bid("BV", "Ben V.", "4.8 · 63 jobs", "$75", tag = "has van"),
-            bid("PC", "Priya C.", "4.9 · 12 jobs", "$80"),
-            bid("DN", "Devon N.", "4.7 · 31 jobs", "$85"),
-            bid("IH", "Isla H.", "5.0 · 8 jobs", "$95"),
+            bid("MK", "Marcus K.", "$55", paidTaskCount = 47, average = "5.0", reviewCount = 34, tag = "fastest reply"),
+            bid("AT", "Aaliyah T.", "$70", paidTaskCount = 28, average = "4.9", reviewCount = 19),
+            bid("BV", "Ben V.", "$75", paidTaskCount = 63, average = "4.8", reviewCount = 45, tag = "has van"),
+            bid("PC", "Priya C.", "$80", paidTaskCount = 12, average = "4.9", reviewCount = 9),
+            bid("DN", "Devon N.", "$85", paidTaskCount = 31, average = "4.7", reviewCount = 21),
+            bid("IH", "Isla H.", "$95", paidTaskCount = 8, average = "5.0", reviewCount = 5),
         )
 
     // Shared V1 modules
@@ -145,16 +145,16 @@ object GigDetailSampleData {
 
     private val v1Bids =
         listOf(
-            bid("TG", "Tomás G.", "4.9 · 21 jobs", "$20"),
-            bid("RN", "Rae N.", "5.0 · 6 jobs", "$22"),
-            bid("CW", "Carla W.", "4.8 · 34 jobs", "$25"),
+            bid("TG", "Tomás G.", "$20", paidTaskCount = 21, average = "4.9", reviewCount = 17),
+            bid("RN", "Rae N.", "$22", paidTaskCount = 6, average = "5.0", reviewCount = 3),
+            bid("CW", "Carla W.", "$25", paidTaskCount = 34, average = "4.8", reviewCount = 25),
         )
 
     private val v1AwardedBids =
         listOf(
-            bid("TG", "Tomás G.", "4.9 · 21 jobs", "$20", won = true),
-            bid("RN", "Rae N.", "5.0 · 6 jobs", "$22", dimmed = true),
-            bid("CW", "Carla W.", "4.8 · 34 jobs", "$25", dimmed = true),
+            v1Bids[0].copy(won = true),
+            v1Bids[1].copy(dimmed = true),
+            v1Bids[2].copy(dimmed = true),
         )
 
     private val awardedBanner =
@@ -286,7 +286,7 @@ object GigDetailSampleData {
                 ContentDetailHero(
                     title = "Dog walk · 45 min",
                     meta = "0.4 mi · Thu Nov 14 · 5:30pm",
-                    priceLine = "$22",
+                    priceLine = v1AwardedBids.firstOrNull { it.won }?.amount,
                     priceCaption = "winning bid",
                 ),
             modules =
@@ -311,21 +311,21 @@ object GigDetailSampleData {
     private fun bid(
         initials: String,
         name: String,
-        ratingLine: String,
         amount: String,
+        paidTaskCount: Int,
+        average: String,
+        reviewCount: Int,
         tag: String? = null,
-        won: Boolean = false,
-        dimmed: Boolean = false,
     ): ContentDetailBidRow =
         ContentDetailBidRow(
             id = "$initials-$amount",
             initials = initials,
             displayName = name,
-            ratingLine = ratingLine,
+            ratingLine = average,
             amount = amount,
             verified = true,
             tag = tag,
-            won = won,
-            dimmed = dimmed,
+            paidTaskCount = paidTaskCount,
+            reviewCount = reviewCount,
         )
 }

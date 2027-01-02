@@ -80,7 +80,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -1110,18 +1109,7 @@ class GigDetailViewModel
             if (usesScoredOffers(gig)) {
                 val scored = gigsV2Repo.scoredOffers(gigId)
                 if (scored is NetworkResult.Success) {
-                    _offerRankings.value =
-                        scored.data.offers.associate { offer ->
-                            offer.id to
-                                GigOfferRanking(
-                                    matchScore = offer.matchScore,
-                                    matchRank = offer.matchRank,
-                                    isRecommended = offer.isRecommended == true,
-                                    averageRating = offer.trustCapsule?.averageRating,
-                                    reviewCount = offer.trustCapsule?.reviewCount,
-                                    gigsCompleted = offer.trustCapsule?.gigsCompleted,
-                                )
-                        }
+                    _offerRankings.value = scored.data.offers.offerRankings()
                     _bidsReadError.value = null
                     val offers = scored.data.offers.map { it.asBid() }
                     return if (gig.requirements.isNullOrEmpty()) offers else withBadges(offers)
@@ -3686,7 +3674,9 @@ class GigDetailViewModel
                 bid: GigBidDto,
                 acceptedBy: String? = null,
             ): ContentDetailBidRow {
-                val name = bid.bidderIdentity()?.resolvedDisplayName() ?: "Bidder"
+                val bidder = bid.bidderIdentity()
+                val name = bidder?.resolvedDisplayName() ?: "Bidder"
+                val reviewCount = bidder?.reviewCount?.takeIf { it >= 0 }
                 val initials =
                     name.split(" ").take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase()
                 val amount = bid.bidAmount ?: bid.amount ?: 0.0
@@ -3697,26 +3687,15 @@ class GigDetailViewModel
                     id = bid.id,
                     initials = initials.ifEmpty { "?" },
                     displayName = name,
-                    ratingLine = bidderTrustLine(bid),
+                    ratingLine = formattedBidAverage(bidder?.averageRating, reviewCount),
                     amount = amountLabel,
                     verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
                     userId = bid.userId?.takeIf { it.isNotEmpty() },
+                    paidTaskCount = bid.bidder?.verifiedPaidCount(bid.bidderIsNew),
+                    reviewCount = reviewCount,
                 )
-            }
-
-            /**
-             * A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-             * else their rating ("4.8 · 12 jobs"), else no line.
-             */
-            internal fun bidderTrustLine(bid: GigBidDto): String? {
-                if (bid.hasVerifiedHome()) return "Verified home"
-                val bidder = bid.bidderIdentity()
-                val rating = bidder?.averageRating?.takeIf { it > 0 } ?: return null
-                val base = String.format(Locale.US, "%.1f", rating)
-                val jobs = bidder.gigsCompleted?.takeIf { it > 0 } ?: return base
-                return "$base · $jobs ${if (jobs == 1) "job" else "jobs"}"
             }
 
             private fun priceLabel(
