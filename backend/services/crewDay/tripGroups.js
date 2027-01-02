@@ -158,7 +158,7 @@ async function send(offer, asked, members, now) {
     return false;
   }
   // A yes that the crew gave beforehand opens the day now, and the homes hear what they hear after its tap. Else it is asked.
-  if (await require('./yesAhead').press(chosen, asked)) return true;
+  if (await require('./yesAhead').press(chosen, asked, now)) return true;
   await store.addEvent({ day: asked, actorRole: 'system', kind: KINDS.sent, data: { offer_id: offer.id, business_user_id: offer.business_user_id, homes: inIt.length }, visibleTo: 'operator' });
   await notices().groupForCrew(asked, chosen, 'ready', { homes: inIt.length }).catch(() => {});
   const name = (await store.crewFacts([offer.business_user_id])).get(String(offer.business_user_id))?.name || 'The crew';

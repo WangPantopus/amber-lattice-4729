@@ -157,7 +157,7 @@ async function unclaim(offerId, yes) {
  * This offer has its group, and nobody has heard of it yet (./tripGroups.js, send). Answers the id of the day when the crew's yes from before opened it, else null: then the crew is asked.
  * It never throws. The calendars are read before anything is claimed, so nothing waits for them.
  */
-async function press(offer, request) {
+async function press(offer, request, now = new Date()) {
   const yes = yesOf(offer);
   if (!yes) return null;
   const no = (why) => { logger.info('crewDay.yes_ahead_asks', { offerId: offer.id, why }); return null; };
@@ -165,7 +165,7 @@ async function press(offer, request) {
   try {
     const why = await over(offer, request, yes);
     if (why) { await remove(offer, yes); return no(why); }
-    if (!tripGroups().isStaffed(new Date(), request.timezone)) return no('night');
+    if (!tripGroups().isStaffed(now, request.timezone)) return no('night');
     if (!await calendars.readAnew(await offers().dayThatGoes(offer, request))) return no('calendar_unread');
     mine = await claim(offer, yes);
     if (!mine) return no('claimed');
@@ -176,8 +176,8 @@ async function press(offer, request) {
     return dayId;
   } catch (err) {
     // Its answer got lost, or something after the opening failed: the day is open all the same.
-    const now = mine && await offers().load(offer.id).catch(() => null);
-    if (now?.status === 'opened' && now.crew_day_id) { await told(now, request, now.crew_day_id, yes, null); return now.crew_day_id; }
+    const newest = mine && await offers().load(offer.id).catch(() => null);
+    if (newest?.status === 'opened' && newest.crew_day_id) { await told(newest, request, newest.crew_day_id, yes, null); return newest.crew_day_id; }
     if (mine) await unclaim(offer.id, yes).catch((again) => logger.warn('crewDay.yes_ahead_kept', { offerId: offer.id, error: again.message }));
     return no(err.code || err.message);
   }
