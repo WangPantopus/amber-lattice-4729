@@ -219,6 +219,16 @@ fun slotRangeLabel(
     return "${start.format(DATE_FMT)} · $time"
 }
 
+/** Over the new times of one person in a class; null when nobody else is in it. */
+internal fun classStaysNote(
+    others: Int,
+    startUtc: String,
+): String? {
+    val time = parseUtc(startUtc)?.format(TIME_FMT)?.takeIf { others > 0 } ?: return null
+    val who = if (others == 1) "The other one stays" else "The others stay"
+    return "This moves one person. $who at $time, so times that overlap the class aren’t shown."
+}
+
 private val WEEKDAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE", Locale.US)
 
 /** A slot's local calendar day (parses `startLocal`, falling back to the UTC `start`). */

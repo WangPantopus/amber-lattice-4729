@@ -57,6 +57,8 @@ data class RescheduleSheetUiState(
     val currentHostId: String? = null,
     val conflict: SchedulingError.Conflict? = null,
     val errorMessage: String? = null,
+    /** In a class, each person has a booking of their own: what moving one of them leaves as it is. */
+    val classStays: String? = null,
 ) {
     /** The times the person picked to go can make. */
     val openSlots: List<SlotDto>
@@ -108,6 +110,7 @@ class RescheduleReassignViewModel
         /** The booking the sheet was opened on: the yes is for that one only. */
         private var reviewed: ReviewedBooking? = null
         private var slotsJob: Job? = null
+        private var classJob: Job? = null
 
         /** Everyone the server named for this booking (who it's with, who could take it); null: the team is read for names. */
         private var named: List<MemberOption>? = null
@@ -125,7 +128,10 @@ class RescheduleReassignViewModel
             /** Who it's with now, by the server's name for them. */
             assigned: MemberOption? = null,
             reviewed: ReviewedBooking? = null,
+            /** Its service, when several people share one start. */
+            classId: String? = null,
         ) {
+            classJob?.cancel()
             this.owner = owner
             this.reviewed = reviewed
             named = offered?.let { listOfNotNull(assigned) + it }
@@ -148,10 +154,12 @@ class RescheduleReassignViewModel
             }
             _state.value = sheet
             fetchSlots(tz)
+            if (classId != null && currentStartUtc != null) readClass(classId, currentStartUtc)
         }
 
         fun dismiss() {
             slotsJob?.cancel()
+            classJob?.cancel()
             _state.value = null
         }
 
@@ -161,6 +169,20 @@ class RescheduleReassignViewModel
 
         fun noticeConsumed() {
             _notice.value = null
+        }
+
+        /** Everybody else in the class, counted as its roster counts them. Only a note: a failed read says nothing. */
+        private fun readClass(
+            classId: String,
+            startUtc: String,
+        ) {
+            classJob =
+                viewModelScope.launch {
+                    val answer = repo.getBookings(owner, eventTypeId = classId, from = startUtc, to = startUtc)
+                    val found = (answer as? NetworkResult.Success)?.data?.bookings ?: return@launch
+                    val others = found.count { it.id != bookingId && it.status in STAYS }
+                    _state.update { it?.copy(classStays = classStaysNote(others, startUtc)) }
+                }
         }
 
         /** The times for the sheet that is open: a read for one opened before it can't land on this one. */
@@ -343,5 +365,6 @@ class RescheduleReassignViewModel
 
         private companion object {
             const val WINDOW_SECONDS = 60L * 60 * 24 * 30
+            val STAYS = setOf("confirmed", "pending", "completed")
         }
     }

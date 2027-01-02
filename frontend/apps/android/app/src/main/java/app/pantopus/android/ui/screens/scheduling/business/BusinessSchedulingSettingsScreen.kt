@@ -161,6 +161,9 @@ private fun SettingsBody(
             }
         }
 
+        // The whole team reads these, so they aren't dimmed with the rest.
+        BusinessResourcesRow(onNavigate)
+
         SettingsGroup(title = "Notifications", dim = gated) {
             ToggleRow(
                 icon = PantopusIcon.Bell,

@@ -223,6 +223,7 @@ fun BookingDetailScreen(
                         offered = d.reassignTo,
                         assigned = d.assignedOption,
                         reviewed = d.reviewed,
+                        classId = d.classId,
                     )
                 },
                 onReassign = { d ->
@@ -311,6 +312,7 @@ fun BookingDetailScreen(
                             offered = data.reassignTo,
                             assigned = data.assignedOption,
                             reviewed = data.reviewed,
+                            classId = data.classId,
                         )
                     },
                 )
@@ -555,6 +557,7 @@ private fun DetailContent(
             moneyCard()
             data.location?.let { LocationCard(it, data.pillar.accent) }
             data.assignedName?.let { AssignedMemberCard(it, data.pillar.accent) }
+            data.reserved?.let { LocationCard(it, data.pillar.accent, title = "Reserved") }
             if (data.intakeAnswers.isNotEmpty()) {
                 IntakeCard(data.intakeAnswers)
             }
@@ -1101,9 +1104,10 @@ private fun AssignedMemberCard(
 private fun LocationCard(
     location: LocationInfo,
     accent: Color,
+    title: String = "Location",
 ) {
     DetailCard {
-        CardOverline(location.icon, "Location", accent)
+        CardOverline(location.icon, title, accent)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s3),

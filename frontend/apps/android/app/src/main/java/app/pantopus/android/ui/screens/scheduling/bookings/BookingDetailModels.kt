@@ -59,6 +59,8 @@ data class BookingDetailData(
     /** Who to message, when they have an account and this person may write to them. */
     val requesterUserId: String? = null,
     val location: LocationInfo?,
+    /** "Room 2 and Chair 1": what a business's booking holds, for its own team. */
+    val reserved: LocationInfo? = null,
     val intakeAnswers: List<IntakeAnswer>,
     /** Who on a business's team goes to it. */
     val assignedUserId: String? = null,
@@ -102,6 +104,8 @@ data class BookingDetailData(
     val payLink: BookingPayLink? = null,
     /** The time and person this page shows, sent with every change to it. */
     val reviewed: ReviewedBooking? = null,
+    /** Its service, when several people share one start. */
+    val classId: String? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 
@@ -172,6 +176,12 @@ fun locationInfoFor(mode: String?): LocationInfo? =
         else -> null
     }
 
+/** What it holds of the business's rooms and equipment: for the business's team, never the customer's own booking. */
+private fun BookingDetailResponse.reservedFor(pillar: SchedulingPillar): LocationInfo? =
+    reservedText
+        ?.takeIf { it.isNotBlank() && participant == null && pillar == SchedulingPillar.Business }
+        ?.let { LocationInfo(PantopusIcon.DoorOpen, it, "Held for this visit") }
+
 /** Build the mapped detail data from the host detail response + resolved owner. */
 fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailData {
     val status = BookingStatus.fromRaw(booking.status)
@@ -210,6 +220,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         requesterPhone = booking.inviteePhone?.trim()?.takeIf { it.isNotEmpty() },
         requesterDial = booking.inviteePhone?.let(::dialable),
         location = placeFor(pillar),
+        reserved = reservedFor(pillar),
         requesterUserId = booking.inviteeUserId?.takeIf { it.isNotBlank() },
         intakeAnswers = answers,
         assignedUserId = booking.hostUserId?.takeIf { pillar == SchedulingPillar.Business },
@@ -237,6 +248,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
         canMarkNoShow = participant == null && actions?.noShow == true,
         hasSeats = hasSeats(),
+        classId = booking.eventTypeId.takeIf { hasSeats() },
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },

@@ -657,6 +657,7 @@ import app.pantopus.android.ui.screens.scheduling.bookings_extra.GroupRosterScre
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.ManualBookingScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.PostMeetingFollowupScreen
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistScreen
+import app.pantopus.android.ui.screens.scheduling.business.BusinessResourcesScreen
 import app.pantopus.android.ui.screens.scheduling.business.BusinessSchedulingSettingsScreen
 import app.pantopus.android.ui.screens.scheduling.business.CollectiveEventSetupScreen
 import app.pantopus.android.ui.screens.scheduling.business.MemberWorkingHoursScreen
@@ -7030,6 +7031,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
+                composable(SchedulingRoutes.BUSINESS_RESOURCES, arguments = schedulingOwnerNavArgs()) {
+                    // Launch cut #5 (Public scheduling): hidden for the first launch.
+                    if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
+                    BusinessResourcesScreen(
+                        onBack = { navController.popBackStack() },
+                        onNavigate = { route -> navController.navigate(route) },
+                    )
+                }
                 composable(SchedulingRoutes.TEAM_BOOKING_AVAILABILITY, arguments = schedulingOwnerNavArgs()) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
@@ -11183,6 +11192,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 },
                             )
                         },
+                        onNavigate = { route -> navController.navigate(route) },
                     )
                 }
                 composable(
@@ -12814,6 +12824,7 @@ private fun BusinessModeTab(
                             if (payouts) ChildRoutes.businessPaymentsOwner(businessId) else ChildRoutes.businessLocations(businessId),
                         )
                     },
+                    onNavigate = { route -> navController.navigate(route) },
                 )
             BusinessSub.Hours ->
                 Column(modifier = Modifier.fillMaxSize()) {

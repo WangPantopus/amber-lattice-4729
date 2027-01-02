@@ -45,6 +45,9 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingScreenState
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingStateScaffold
+import app.pantopus.android.ui.screens.scheduling.business.ServiceNeedsSheet
+import app.pantopus.android.ui.screens.scheduling.business.ServiceNeedsViewModel
+import app.pantopus.android.ui.screens.scheduling.business.summary
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.screens.shared.form.FormShellLeading
 import app.pantopus.android.ui.theme.PantopusColors
@@ -64,6 +67,7 @@ fun EventTypeEditorScreen(
     onBack: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     viewModel: EventTypeEditorViewModel = hiltViewModel(),
+    needsViewModel: ServiceNeedsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
@@ -97,7 +101,14 @@ fun EventTypeEditorScreen(
             is EventTypeEditorUiState.Error ->
                 ErrorState(message = s.message, onRetry = viewModel::load)
             is EventTypeEditorUiState.Content ->
-                EditorContent(state = s, viewModel = viewModel, onBack = onBack, onNavigate = onNavigate)
+                EditorContent(state = s, viewModel = viewModel, onBack = onBack, onNavigate = onNavigate) {
+                    val (businessId, serviceId) = viewModel.businessService() ?: return@EditorContent
+                    s.needs?.let { needsViewModel.open(businessId, serviceId, it, isClass = s.form.assignmentMode == "group") }
+                }
+        }
+        (state as? EventTypeEditorUiState.Content)?.needs?.let { needs ->
+            LaunchedEffect(needs) { needsViewModel.refresh(needs) }
+            ServiceNeedsSheet(needsViewModel, onSaved = viewModel::needsSaved, onNavigate = onNavigate)
         }
         toastText?.let { msg ->
             Toast(
@@ -134,6 +145,7 @@ private fun EditorContent(
     viewModel: EventTypeEditorViewModel,
     onBack: () -> Unit,
     onNavigate: (String) -> Unit,
+    onNeeds: () -> Unit,
 ) {
     val form = state.form
     val accent = state.pillar.accent
@@ -401,6 +413,9 @@ private fun EditorContent(
                             } ?: "Add questions",
                         onClick = { onNavigate(viewModel.intakeRoute()) },
                     )
+                    state.needs?.let {
+                        EtLinkRow(icon = PantopusIcon.DoorOpen, label = "What it needs", value = it.summary(), onClick = onNeeds)
+                    }
                     EtLinkRow(icon = PantopusIcon.Gauge, label = "Booking limits", value = bookingLimitsSummary(form), onClick = {
                         onNavigate(viewModel.bookingLimitsRoute())
                     })
