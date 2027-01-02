@@ -78,7 +78,7 @@ struct CreateBusinessInvoiceSheet: View {
                 .padding(Spacing.s4)
             }
             .background(Theme.Color.appBg)
-            .navigationTitle(viewModel.tab == .named ? "New invoice" : viewModel.tab.label)
+            .navigationTitle(viewModel.sheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -101,7 +101,7 @@ struct CreateBusinessInvoiceSheet: View {
             perform: close
         )
         .sendsOnCommandReturn(
-            viewModel.tab == .payLink ? "Make pay-link" : "Send invoice",
+            viewModel.tab == .payLink ? viewModel.makeTitle : "Send invoice",
             enabled: viewModel.canSendTab,
             isSending: viewModel.isSending
         ) { Task { await send() } }
@@ -239,6 +239,21 @@ struct CreateBusinessInvoiceSheet: View {
 // MARK: - What its keys go by
 
 extension BusinessSendViewModel {
+    var sheetTitle: String {
+        if isAtShop { return madePayLink == nil ? "Payment code" : "Scan to pay" }
+        return tab == .named ? "New invoice" : tab.label
+    }
+
+    var payLinkWords: String {
+        isAtShop ? "They scan the code at your shop and pay once, by card."
+            : "Anyone with the link can pay it once, by card. Share it or email it."
+    }
+
+    /// What the pay-link's own button says.
+    var makeTitle: String {
+        isAtShop ? "Show the code" : "Make pay-link"
+    }
+
     /// Everything typed in its tabs: a form as it opened has nothing to lose.
     var typed: [String] {
         // Every line starts at a quantity of 1.

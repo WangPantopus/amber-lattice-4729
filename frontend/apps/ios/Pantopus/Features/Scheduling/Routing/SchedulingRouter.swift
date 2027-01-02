@@ -134,6 +134,8 @@ enum SchedulingRouter {
             // approval controls belong to one owner and booking, even mid-fetch.
             BookingDetailStubView(viewModel: BookingDetailStubViewModel(owner: owner, bookingId: bookingId, push: push))
                 .id(route)
+        case let .walkInLine(owner):
+            WalkInLineView(owner: owner, push: push)
         // I9 — Bookings Extras
         case let .groupRoster(owner, bookingId):
             GroupRosterStubView(viewModel: GroupRosterStubViewModel(owner: owner, bookingId: bookingId, push: push))
