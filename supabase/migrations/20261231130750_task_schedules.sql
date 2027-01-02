@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Five nullable or defaulted columns, new server functions, a trigger that only a request with a schedule reaches, one that only a schedule's own deletion reaches, and one rule of guard_planned_gig_hours made milder. No schedule exists yet; everything of it stays behind `task_schedules`, off.
+-- Backwards compatible: yes. Five nullable or defaulted columns, new server functions, a trigger that only a request with a schedule reaches, one that only a schedule's own deletion reaches, one that only the deletion of a booked visit of a schedule reaches, and one rule of guard_planned_gig_hours made milder. No schedule exists yet; everything of it stays behind `task_schedules`, off.
 --
 -- A standing schedule (GigSeries, 20261229400880): two people agreed once to a number of dated visits at one price, and the poster allowed one card for exactly that
 -- sum each time. Five days before a visit this makes the ordinary task of it, with its own payment and NOTHING held: the same row as a later private visit
@@ -527,6 +527,15 @@ BEGIN
 END $$;
 CREATE TRIGGER unlink_gig_series_visits BEFORE DELETE ON public."GigSeries" FOR EACH ROW EXECUTE FUNCTION public.unlink_gig_series_visits();
 
+-- The same for the visit itself: with the poster's account their tasks go before the schedule does, so the one above would find no visit any more, and the helper's booked visit
+-- would be gone without a word. For every other task not even the function is called.
+CREATE FUNCTION public.keep_booked_gig_series_visit() RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+ RAISE EXCEPTION 'A visit of this schedule is still booked' USING ERRCODE = '23503';
+END $$;
+CREATE TRIGGER keep_booked_gig_series_visit BEFORE DELETE ON public."Gig" FOR EACH ROW
+ WHEN (OLD.series_id IS NOT NULL AND OLD.status IN ('assigned', 'in_progress')) EXECUTE FUNCTION public.keep_booked_gig_series_visit();
+
 -- Schedules with something that the two haven't read yet, and the note that they have.
 CREATE FUNCTION public.gig_series_untold(p_limit integer DEFAULT 100)
 RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -539,7 +548,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
  public.gig_series_unheld(uuid, boolean), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer), public.note_gig_series_unheld(integer),
- public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]), public.start_gig_series(), public.unlink_gig_series_visits(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
+ public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]), public.start_gig_series(), public.unlink_gig_series_visits(), public.keep_booked_gig_series_visit(), public.guard_planned_gig_hours() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid[], uuid[]), public.gig_series_dates(jsonb),
  public.gig_series_unheld(uuid, boolean), public.refuse_gig_series_card(uuid, uuid), public.close_gig_series(uuid, uuid, text, jsonb), public.end_unheld_gig_series(uuid), public.gig_series_to_end(integer), public.note_gig_series_unheld(integer),
  public.gig_people_stand(uuid, uuid), public.gig_series_with(jsonb, jsonb), public.gig_series_times(jsonb, uuid), public.send_gig_schedule_request(uuid, uuid, uuid, jsonb, jsonb), public.answer_gig_schedule_request(uuid, uuid, integer, text, jsonb, integer), public.note_gig_series_two_left(integer), public.finish_gig_series(integer), public.gig_series_untold(integer), public.gig_series_told(uuid, text[]) TO service_role;
