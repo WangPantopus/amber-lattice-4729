@@ -334,9 +334,9 @@ async function loadPageEventType(slug, eventTypeSlug) {
 }
 
 /** The service with the add-ons a customer chose; undefined when it can't have them and the refusal is sent. */
-async function withChosen(service, ids, res) {
+async function withChosen(service, ids, res, options) {
   try {
-    return await addOns.withAddOns(service, ids);
+    return await addOns.withAddOns(service, ids, options);
   } catch (err) {
     if (!err.statusCode) throw err;
     res.status(err.statusCode).json({ error: err.code, message: err.message });
@@ -792,7 +792,8 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   const { page, eventType: service } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !service) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
-  const eventType = await withChosen(service, req.body.add_on_ids, res);
+  // One that isn't offered any more is refused after looking for the booking they may already have with it, too.
+  const eventType = await withChosen(service, req.body.add_on_ids, res, { late: true });
   if (eventType === undefined) return undefined;
   // They send the service's own length. What they added comes on top here.
   const durationMin = addOns.lengthWith(eventType, req.body.duration_min);
@@ -802,7 +803,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
   let host = null;
   try {
     // With add-ons, terms that changed are refused only after looking for the booking they may already have (bookingService.assertSumsShown).
-    const changed = await assertBookingReview(req, eventType).catch((err) => {
+    const changed = eventType.added?.gone ? null : await assertBookingReview(req, eventType).catch((err) => {
       if (!eventType.added || err.code !== 'BOOKING_TERMS_CHANGED') throw err;
       return err;
     });
@@ -845,7 +846,7 @@ router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, boo
         policy_snapshot: result.booking.policy_snapshot || null,
       },
       ...await bookedWhere(result.booking, eventType),
-      eventType: { ...await publicEventType(eventType), ...(eventType.added ? { name: serviceNameOf(result.booking, eventType) } : {}) },
+      eventType: { ...await publicEventType(result.eventType || eventType), ...(eventType.added ? { name: serviceNameOf(result.booking, eventType) } : {}) },
       page: { confirmation_message: page.confirmation_message || null, timezone: page.timezone },
       manageToken: result.manageToken,
       clientSecret: result.clientSecret || null,

@@ -112,14 +112,18 @@ const ownDurations = (eventType) => eventType.durations || [eventType.default_du
  * The same service with what the customer added: every length it has is longer by theirs, and its price is the whole sum. Its
  * `added` ({ list, minutes }) says what is in it. Without any, the service itself. Throws when one isn't offered any more.
  * Call it before the coupon (pricedWithCoupon), which comes off the whole sum.
+ * `late`: that refusal comes back as `added.gone` in place of being thrown, for who looks first for a booking they already
+ * have with these same ones (asKept). Nothing may be booked from that answer.
  */
-async function withAddOns(eventType, ids) {
+async function withAddOns(eventType, ids, { late = false } = {}) {
   const asked = [...new Set((ids || []).map(String))];
   if (!asked.length) return eventType;
   const there = await offeredOn(eventType);
   const chosen = there.filter((one) => asked.includes(one.id));
   if (chosen.length !== asked.length) {
-    throw fail(409, 'ADD_ONS_CHANGED', "Something you added isn't offered any more. Look at the add-ons again before you book.");
+    const gone = fail(409, 'ADD_ONS_CHANGED', "Something you added isn't offered any more. Look at the add-ons again before you book.");
+    if (!late) throw gone;
+    return { ...eventType, added: { list: asked.map((id) => ({ id, name: id, minutes: 0, price_cents: 0 })), minutes: 0, gone } };
   }
   const minutes = chosen.reduce((sum, one) => sum + one.minutes, 0);
   const durations = ownDurations(eventType).map((length) => length + minutes);
@@ -158,6 +162,21 @@ function asAgreed(booking, eventType) {
   const price = policy?.coupon ? policy.coupon.list_price_cents : policy?.total_cents;
   if (!eventType?.added || !sameAddOns(booking, eventType) || !Number.isSafeInteger(price)) return eventType;
   return { ...eventType, price_cents: price, added: { ...eventType.added, list: policy.add_ons } };
+}
+
+/**
+ * The service as their booking has it, when one of the add-ons asked for isn't offered any more (withAddOns' `late`): the
+ * same ones, at their length and price of then. Throws the refusal when there is no such booking.
+ */
+function asKept(booking, eventType) {
+  const { gone } = eventType.added;
+  const policy = booking?.policy_snapshot;
+  const price = policy?.coupon ? policy.coupon.list_price_cents : policy?.total_cents;
+  if (!booking || !sameAddOns(booking, eventType) || !Number.isSafeInteger(price)) throw gone;
+  const list = chosenOf(booking);
+  const minutes = list.reduce((sum, one) => sum + one.minutes, 0);
+  return { ...eventType, durations: ownDurations(eventType).map((length) => length + minutes),
+    default_duration: eventType.default_duration + minutes, price_cents: price, added: { list, minutes } };
 }
 
 // ── The business's list ──────────────────────────────────────
@@ -209,5 +228,5 @@ async function setAddOns({ businessId, itemId, actorUserId, list, seen }) {
 
 module.exports = {
   DETAIL, MOST, MOST_MINUTES, MOST_CENTS, addOnsOn, chosenOf, withNames, namesText, inFull, named, view, priceLines,
-  offeredOn, withAddOns, lengthWith, ownLengths, sameAddOns, asAgreed, inSheet, setAddOns,
+  offeredOn, withAddOns, lengthWith, ownLengths, sameAddOns, asAgreed, asKept, inSheet, setAddOns,
 };

@@ -15,7 +15,7 @@ const notify = require('./bookingNotifyService');
 const payments = require('./schedulingPaymentsService');
 const packages = require('./packageService');
 const bookingMoney = require('./bookingMoney');
-const { asAgreed, sameAddOns, withAddOns } = require('./addOns');
+const { asAgreed, asKept, lengthWith, sameAddOns, withAddOns } = require('./addOns');
 const { whereOf } = require('./bookingPlace');
 const { heldForDeposit, ownerColumns, generateToken, hashToken, normalizeEmail, schedulingOn } = require('./schedulingShared');
 
@@ -878,13 +878,15 @@ const stillBooking = () => new BookingError("We're still booking this. Please tr
  * @returns {Promise<{ booking, manageToken, clientSecret, again?: true }>}
  */
 async function bookOnce(args, user) {
-  const { eventType, invitee } = args;
+  const { invitee } = args;
   const startMs = Date.parse(args.startIso);
-  if (eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
+  if (args.eventType?.owner_type !== 'business' || !schedulingOn() || !invitee?.user_id || invitee.user_id !== user?.id || !Number.isFinite(startMs)) {
     return createBooking(args);
   }
+  if (args.eventType.added?.gone) args = withKept(args, await openBookingOf(args.eventType, startMs, user));
+  const { eventType } = args;
   const made = await alreadyBooked(eventType, startMs, user, () => args);
-  if (made) return made;
+  if (made) return { ...made, eventType };
   try {
     return await createBooking({ ...args, id: await freeBookingId(eventType, startMs, user) });
   } catch (err) {
@@ -901,10 +903,11 @@ async function bookOnce(args, user) {
  * (guestCheckout.receiptToken); the manage link is worked out from it, so it can be answered again too.
  */
 async function bookAsGuest(args, receipt) {
+  if (args.eventType.added?.gone) args = withKept(args, await bookingOfCheckout(args.eventType, receipt));
   const { eventType, guest } = args;
   const startMs = Date.parse(args.startIso);
   const made = await guestBooked(eventType, args, receipt);
-  if (made) return made;
+  if (made) return { ...made, eventType };
   try {
     const id = Number.isFinite(startMs) ? await freeBookingId(eventType, startMs, { id: `guest-${guest.ref}` }) : null;
     const booked = await createBooking({ ...args, id });
@@ -916,10 +919,36 @@ async function bookAsGuest(args, receipt) {
   }
 }
 
+/**
+ * Sent with an add-on that isn't offered any more, by somebody who has this very booking: `args` as that booking was made,
+ * so that it is found as ever. It can't be booked anew (`gone`). Throws the refusal when this booking isn't there.
+ */
+function withKept(args, booking) {
+  const eventType = asKept(booking, args.eventType);
+  return { ...args, eventType, durationMin: lengthWith(eventType, args.durationMin),
+    shown: { ...args.shown, changed: null, gone: args.eventType.added.gone } };
+}
+
 // A used link can resume only the hold made by this particular use of it.
 function sameLinkUse(booking, link) {
   const use = booking.policy_snapshot?.one_off;
   return use?.token_id === link.id && Date.parse(use?.used_at) === Date.parse(link.consumed_at);
+}
+
+/** The open booking this person has of a service at a time. */
+async function openBookingOf(eventType, startMs, user) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
+    .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
+}
+
+/** The last booking a guest's checkout made of a service, open or not. */
+async function bookingOfCheckout(eventType, receipt) {
+  const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('guest_checkout_token_hash', receipt.hash)
+    .eq('event_type_id', eventType.id).is('cohost_of_booking_id', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
+  return data;
 }
 
 // A duplicate submission cannot turn an existing appointment into a named visit.
@@ -952,8 +981,8 @@ async function clockAtPlace(eventType, ms) {
 /**
  * Asked for again with the same add-ons at another price: theirs changed since, or the page shows other sums than this
  * booking was made at. The booking stays at the price they agreed to, and no card request goes to a page that shows another.
- * `state` in the answer: 'held' while its card payment is open (`unpaid`), to finish or to let go (dropUnpaid); 'booked'
- * after. `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
+ * `state` in the answer: 'held' while its card payment is open (`unpaid`), to finish or to let go (dropUnpaid); 'requested'
+ * while the business hasn't said yes to it; 'booked' after. `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
  */
 async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
   const { total_cents: total, price_cents: charged, deposit_cents: deposit } = booking.policy_snapshot;
@@ -961,10 +990,12 @@ async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
   if (asAgreed(booking, eventType).price_cents === eventType.price_cents && (!shown || (shown.now === now && shown.total === total))) return;
   const sum = require('../businessMoney/shared').money(total);
   const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
+  const requested = !unpaid && booking.status === 'pending';
   const err = new BookingError(`The price changed since. ${unpaid
     ? `This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
-    : `This time is already yours at ${sum}, the price you agreed to.`}`, 409, 'BOOKED_AT_AGREED_PRICE');
-  err.theirs = { state: unpaid ? 'held' : 'booked', ...await wayTo() };
+    : requested ? `You already asked for this time at ${sum}, the price you agreed to.`
+      : `This time is already yours at ${sum}, the price you agreed to.`}`, 409, 'BOOKED_AT_AGREED_PRICE');
+  err.theirs = { state: unpaid ? 'held' : requested ? 'requested' : 'booked', ...await wayTo() };
   throw err;
 }
 
@@ -1035,12 +1066,7 @@ async function assertOriginalCheckout(booking, eventType, startMs, requested) {
 
 /** The booking this guest's checkout already made, with the way to pay for it; null when there is none to answer with. */
 async function guestBooked(eventType, args, receipt, usedLink = null) {
-  const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('guest_checkout_token_hash', receipt.hash)
-      .eq('event_type_id', eventType.id).is('cohost_of_booking_id', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-    return data;
-  };
+  const read = () => bookingOfCheckout(eventType, receipt);
   let booking = await read();
   for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1356,12 +1382,7 @@ async function correctGuestPayment(paymentId, { email, name }) {
  * @param {() => Object} [details]  the details they sent this time, kept while it isn't paid (withDetails)
  */
 async function alreadyBooked(eventType, startMs, user, details = null, usedLink = null) {
-  const read = async () => {
-    const { data, error } = await supabaseAdmin.from('Booking').select('*').eq('event_type_id', eventType.id).eq('invitee_user_id', user.id)
-      .eq('start_at', new Date(startMs).toISOString()).in('status', OPEN).is('cohost_of_booking_id', null).order('created_at').limit(1).maybeSingle();
-    if (error) throw new BookingError('Bookings are unavailable right now. Please try again.', 503, 'BOOKING_UNAVAILABLE');
-    return data;
-  };
+  const read = () => openBookingOf(eventType, startMs, user);
   let booking = await read();
   for (const until = Date.now() + STARTING_MS; booking && isUnstarted(booking) && Date.now() < until;) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -1574,9 +1595,11 @@ async function recordBookingContact(booking) {
 
 /**
  * The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing, nor do other
- * terms (`changed`, the refusal for them: it waits until here so that a booking they already have is found first).
+ * terms (`changed`, the refusal for them), nor an add-on that isn't offered any more (`gone`). Both wait until here so that a
+ * booking they already have is found first.
  */
 function assertSumsShown(eventType, shown) {
+  if (eventType.added?.gone || shown?.gone) throw eventType.added?.gone || shown.gone;
   if (shown?.changed) throw shown.changed;
   if (!shown || (shown.now === payments.chargeNowCents(eventType) && shown.total === eventType.price_cents)) return;
   throw new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');

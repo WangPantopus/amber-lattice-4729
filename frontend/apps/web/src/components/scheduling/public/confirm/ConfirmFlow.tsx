@@ -167,7 +167,7 @@ export default function ConfirmFlow({
   const [checkOriginal, setCheckOriginal] = useState<"booking" | "coupon" | null>(null);
   const [termsChanged, setTermsChanged] = useState<string | null>(null);
   // Asked for again after its price changed: the booking they have, at the price they agreed to. `held`, its link, while it isn't paid: to finish or to let go.
-  const [theirs, setTheirs] = useState<{ message: string; path: string; held: string | null } | null>(null);
+  const [theirs, setTheirs] = useState<{ message: string; path: string; held: string | null; requested?: boolean } | null>(null);
   const [lettingGo, setLettingGo] = useState(false);
   const [stillHeld, setStillHeld] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -643,9 +643,9 @@ export default function ConfirmFlow({
         if (decoded.kind === "error" && decoded.code === "BOOKING_SESSION_CHANGED") {
           setChanged(true);
         } else if (decoded.kind === "error" && decoded.code === "BOOKED_AT_AGREED_PRICE") {
-          const way = (err as { data?: { state?: "held" | "booked"; manageToken?: string | null; guest_receipt_token?: string } }).data;
+          const way = (err as { data?: { state?: "held" | "requested" | "booked"; manageToken?: string | null; guest_receipt_token?: string } }).data;
           if (way?.manageToken && way.guest_receipt_token) keepGuestBooking(way.manageToken, way.guest_receipt_token, values.email.trim());
-          setTheirs({ message: decoded.message, held: way?.state === "held" ? way.manageToken ?? null : null, path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
+          setTheirs({ message: decoded.message, held: way?.state === "held" ? way.manageToken ?? null : null, requested: way?.state === "requested", path: way?.manageToken ? confirmedPath(way.manageToken) : "/app/scheduling/my-bookings" });
         } else if (decoded.kind === "error" && decoded.code === "BOOKING_CHANGED") {
           setCheckOriginal("booking");
         } else if (decoded.kind === "error" && (decoded.code === "BOOKING_TERMS_CHANGED" || decoded.code === "ADD_ONS_CHANGED")) {
@@ -766,14 +766,14 @@ export default function ConfirmFlow({
     return (
       <div className="mx-auto w-full max-w-md px-4 py-16 text-center" role="alert" data-testid="already-theirs">
         <CalendarSearch className="mx-auto h-8 w-8 text-app-text-muted" aria-hidden />
-        <h1 className="mt-3 text-sm font-semibold text-app-text">{theirs.held ? "This time is held for you" : "You already have this booking"}</h1>
+        <h1 className="mt-3 text-sm font-semibold text-app-text">{theirs.held ? "This time is held for you" : theirs.requested ? "You already sent this request" : "You already have this booking"}</h1>
         <p className="mt-1 text-xs text-app-text-secondary">{theirs.message}</p>
         <button
           type="button"
           onClick={() => router.push(theirs.path)}
           className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
         >
-          {theirs.held ? "Finish paying" : "See your booking"}
+          {theirs.held ? "Finish paying" : theirs.requested ? "See your request" : "See your booking"}
         </button>
         {theirs.held && (
           <button
