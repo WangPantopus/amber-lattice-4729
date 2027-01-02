@@ -294,6 +294,8 @@ fun GigLifecycleSections(
         }
     }
 
+    GigCases(viewModel)
+
     // One new price before the start, when the job is bigger than described.
     val asksNewPrice = gig?.hasPostedPrice == true && LaunchFeatures.openGigs
     if (asksNewPrice) GigNewPricePanel(viewModel)

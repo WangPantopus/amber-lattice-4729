@@ -1,11 +1,13 @@
 package app.pantopus.android.data.api.services
 
 import app.pantopus.android.data.api.models.gigs.AnswerEndingBody
+import app.pantopus.android.data.api.models.gigs.GigCaseOpenedResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionDeleteResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionMutationResponse
 import app.pantopus.android.data.api.models.gigs.GigQuestionUpvoteResponse
 import app.pantopus.android.data.api.models.gigs.GigStartReminderResponse
 import app.pantopus.android.data.api.models.gigs.GigStepResponse
+import app.pantopus.android.data.api.models.gigs.OpenCaseBody
 import app.pantopus.android.data.api.models.gigs.RebookableGigsResponse
 import app.pantopus.android.data.api.models.gigs.ReportProblemBody
 import app.pantopus.android.data.api.models.gigs.SuggestEndingBody
@@ -96,6 +98,13 @@ interface GigExtrasApi {
         @Path("gigId") gigId: String,
         @Body body: ReportProblemBody,
     ): GigStepResponse
+
+    /** `POST /api/gigs/:gigId/problem/case`: a support case, for either side. The same `request_id` again is the same case. */
+    @POST("api/gigs/{gigId}/problem/case")
+    suspend fun openCase(
+        @Path("gigId") gigId: String,
+        @Body body: OpenCaseBody,
+    ): GigCaseOpenedResponse
 
     /** `POST /api/gigs/:gigId/ending`: suggests ending a started task to the other side. */
     @POST("api/gigs/{gigId}/ending")

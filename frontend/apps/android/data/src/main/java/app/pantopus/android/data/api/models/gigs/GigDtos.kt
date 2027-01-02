@@ -107,6 +107,8 @@ data class GigDto(
     @Json(name = "completion_problem_at") val completionProblemAt: String? = null,
     /** Ending a started task by agreement: where it stands for this reader. */
     val ending: GigEndingDto? = null,
+    /** Something went wrong, and support looks at it: this reader's own cases. */
+    @Json(name = "support_cases") val supportCases: GigCasesDto? = null,
     /** Before the start: a new time that was suggested, or the way to suggest one. */
     @Json(name = "new_time") val newTime: GigNewTimeDto? = null,
     /** The picked helper alone, on a paid task: they can't be paid out yet. */
