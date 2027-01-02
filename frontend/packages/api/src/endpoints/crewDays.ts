@@ -514,7 +514,7 @@ export interface CrewDayHomePage extends CrewDayHome {
   thread: CrewDayThreadItem[]; request_photos: CrewDayPhoto[]; photos: CrewDayPhoto[]; summary: string | null; problem_photos: CrewDayPhoto[]; net_cents: number | null; included: string[]; can_message: boolean;
 }
 /** What of one home's total isn't the crew's, and why it is that much. */
-export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
+export interface CrewDayFee { basis: 'own' | 'pantopus'; fee_pct: number; /** Both together. */ fee_cents: number; /** What Pantopus takes, without the card's fee. Left out by a server that doesn't send it apart yet. */ commission_cents?: number; /** The card's own fee, when the crew bears it. */ card_fee_cents: number; /** Sales tax Pantopus keeps back and sends on itself, in neither fee nor `net_cents`. Left out by an older server. */ tax_withheld_cents?: number; net_cents: number; text: string; /** It paid: no forecast any more. */ final: boolean }
 export interface CrewDayMoney {
   /** Homes that moved to another date, outside the sums until their work is done. */ moved?: { homes: number; text: string } | null;
   /** One line for each rate its homes pay, adding up to the sums below. */ rates?: { basis: 'own' | 'pantopus'; fee_pct: number; text: string; homes: number; customer_total_cents: number; fee_cents: number; net_cents: number }[];

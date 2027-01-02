@@ -19,7 +19,7 @@ import PackageWork, { NameProof, proofFor } from './PackageWork';
 import PhotoPicker, { type PickedPhoto } from '../PhotoPicker';
 import Thread from '../Thread';
 import { useShown } from '../newest';
-import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton } from '../parts';
+import { Busy, Card, Checks, Chip, DollarInput, Field, Photos, Problem, Rows, StateCard, TextArea, TextInput, crewButton, dollars, quietButton, secondaryButton, TAX_WITHHELD } from '../parts';
 import { NamedDays } from '../AnotherDay';
 import AgreeToDay, { type AgreeTyped } from './AgreeToDay';
 import DatesForm from './DatesForm';
@@ -320,6 +320,8 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
   /** Not one of the usual times: somebody at Pantopus says first that they are there. */
   const back = returnOn(when.date);
   const checked = Boolean(step === 'finish' && back && (!back.at_once || when.from < back.window_start || when.to > back.window_end));
+  // Pantopus keeps it back, so it isn't inside what the crew keeps.
+  const taxWithheld = home.fee?.tax_withheld_cents ?? 0;
   // No extra work can be proposed now: the sentence stands in place of the form. What somebody had begun stays below it, without the button to send it.
   const noExtra = step === 'extra' ? home.extra_not_now_text || null : null;
   const begun = Boolean(text.trim() || cents || minutes || photos.length);
@@ -422,7 +424,7 @@ export default function HomePanel({ homeId, board, dayId, first = null, known = 
       {home.photos.length > 0 && <ProofLabels report={home} />}
       {home.price_cents !== null && home.state.group !== 'ended' && <Card title="Price"><Rows rows={[{ label: <>Home pays{home.day.tax_included && <span className="block text-[0.8125rem]">Tax included</span>}</>, value: dollars(home.price_cents) },
         ...(home.extras ?? []).filter((one) => one.amount_cents !== null).map((one) => ({ label: <>{one.state === 'released' ? '' : 'Of that, '}{one.label}<span className="block text-[0.8125rem]">{one.state_text}</span></>, value: dollars(one.amount_cents ?? 0) })),
-        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside.{home.tax_note ? ` ${home.tax_note}` : ''}</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
+        ...(home.refunded_cents && typeof home.pays_now_cents === 'number' ? [{ label: 'Went back to them', value: `−${dollars(home.refunded_cents)}` }, { label: 'They pay now', value: dollars(home.pays_now_cents) }] : []), ...(home.fee ? [{ label: 'Pantopus fee', value: `−${dollars(home.fee.commission_cents ?? home.fee.fee_cents - home.fee.card_fee_cents)}` }, ...(home.fee.card_fee_cents > 0 ? [{ label: 'Card fee', value: `−${dollars(home.fee.card_fee_cents)}` }] : []), ...(taxWithheld > 0 ? [{ label: TAX_WITHHELD, value: `−${dollars(taxWithheld)}` }] : [])] : []), ...(home.net_cents !== null ? [{ label: <>You keep{home.fee && <span className="block text-[0.8125rem] font-normal leading-5">{home.fee.text}</span>}{home.day.tax_included && taxWithheld <= 0 && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Sales tax is still inside.{home.tax_note ? ` ${home.tax_note}` : ''}</span>}</>, value: dollars(home.net_cents), strong: true }] : [])]} /></Card>}
       {home.photos.length > 0 && <Card title="Your report"><div className="space-y-3"><SentPhotos photos={home.photos} label="Photo of the finished work" takeOut={takeOut} /><p className="text-sm leading-5 text-app-text-strong">{home.summary}</p></div></Card>}
       <Card title={`Messages with ${home.label}`}><Thread items={home.thread} side="crew" other="the household" canWrite={home.can_message} onSend={async (words2) => { const next = await ask(() => crewDays.messageHome(home.id, words2)); if (next.home?.id !== homeId || next.home.day?.id !== dayId) { revoke(); return; } setHome(next.home); onChanged(); }} /></Card>
       {changes.length > 0 && <div className="space-y-1">{changes.map(button)}</div>}
