@@ -413,7 +413,7 @@ async function reportDue(day, booking) {
 }
 /** The itemized receipt goes from the payment rail's own email (receipts/receiptEmails); this is the notice in the app. */
 async function charged(day, booking) {
-  if (booking.household_user_id) await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents)} to ${await crewName(day)}`, body: [await require('./cards').partsText(booking), 'Your receipt is ready.'].filter(Boolean).join(' '), mail: false, push: false });
+  if (booking.household_user_id && booking.status === 'paid') await household(day, booking, { type: visit('charged'), title: `Paid ${rules.formatReceipt(booking.price_cents - (booking.refunded_cents || 0))} to ${await crewName(day)}`, body: [booking.refunded_cents ? await require('./cards').chargedText(booking) : await require('./cards').partsText(booking), 'Your receipt is ready.'].filter(Boolean).join(' '), mail: false, push: false });
 }
 /** All of a crew's new payments wait, or go on again (./payouts.js). To the people who see its money, without the reason Pantopus wrote down. */
 async function payoutHold(day, { on, next_review: next, at }) {

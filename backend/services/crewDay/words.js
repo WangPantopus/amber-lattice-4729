@@ -585,7 +585,7 @@ function threadLine(event, day, side, { money = true } = {}) {
     case 'work_reported': return `${the} reported the work done.`;
     case 'photo_out': return `${event.actor_role === 'operator' ? 'Pantopus' : the} took a photo out of the report.${d.replaced ? ' Another one is in its place.' : ''}`;
     case 'household_confirmed': return `${them} said it looks good.`;
-    case 'charged': return money ? `${m(d.amount_cents)} was charged.` : null;
+    case 'charged': return money ? `${m(d.amount_cents)} was charged${d.back_cents ? `, and ${m(d.back_cents)} of it went back` : ''}.` : null;
     case 'refunded': return money ? `${m(d.amount_cents)} was refunded.` : null;
     case 'problem_opened': return `${them} reported a problem${d.note ? `: ${d.note}` : '.'}`;
     case 'review_not_told': return 'The home couldn\'t be told that the work is done.';

@@ -199,7 +199,7 @@ const mayGoOn = (line, booking) => !pending(booking, line) && !allPaid(booking);
  * For the app: { id, outcome, known, again, text }. `again`, for every tap that has ended, however it did: nothing of this visit is being asked any more, so its page, read anew in the
  * same answer, may offer payments again. Until then the app keeps its note of the tap, and no button.
  * `bank_answered`: true, and there only then: this tap hasn't ended, but its bank has said that nothing was taken for it. What it held, or its yes, stands until the report is closed, so the home may
- * accept another price meanwhile, also on the phone that tapped.
+ * accept another price meanwhile, also on the phone that tapped. Not for a number that no line knows (`unseen`): its tap may still be on its way.
  */
 function view(line, booking) {
   if (unturnedSetup(line)) {
@@ -215,7 +215,7 @@ function view(line, booking) {
   }
   const outcome = ENDED.includes(line.state) ? line.state : 'asked';
   return { id: line.try_id, outcome, known: outcome !== 'asked', again: outcome !== 'asked' && mayGoOn(line, booking), text: (formRefused(line) ? line.error.message : TEXT[outcome]) || null,
-    ...(outcome === 'asked' && again.answered(booking) && !began(booking, line) ? { bank_answered: true } : {}) };
+    ...(outcome === 'asked' && !line.unseen && again.answered(booking) && !began(booking, line) ? { bank_answered: true } : {}) };
 }
 // For a tap that has ended without anything of its own, while the visit has been taken care of since: by another yes that had its turn after this one. "Nothing of it stands" beside a hold on the
 // very same card would read as if there were none, and there is nothing left to approve once another card holds.
@@ -337,7 +337,7 @@ async function settle(bookingId, who, raw) {
   let line = await read(booking.id, id);
   if (!line) {
     // Something of this visit is being asked, perhaps by a server from before this, which writes no line: that ends first.
-    if (pending(booking, { try_id: id })) return { booking, try: view({ try_id: id, state: 'asked' }, booking) };
+    if (pending(booking, { try_id: id })) return { booking, try: view({ try_id: id, state: 'asked', unseen: true }, booking) };
     const never = { try_id: id, state: 'void', at: nowIso() };
     line = await insert(booking, who, never) ? never : await read(booking.id, id);
   }

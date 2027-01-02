@@ -542,7 +542,7 @@ async function shareAddress(bookingId, who, body = {}) {
 
 function detailsLabel(booking) {
   const lower = (label) => label.charAt(0).toLowerCase() + label.slice(1);
-  return (booking.line_items || []).filter((item) => item.kind !== 'credit').map((item, i) => (i ? lower(item.label) : item.label)).join(', ') || 'This visit';
+  return (booking.line_items || []).filter((item) => !['credit', 'given_back'].includes(item.kind)).map((item, i) => (i ? lower(item.label) : item.label)).join(', ') || 'This visit';
 }
 
 /** POST /bookings/:id/quote { total_cents, scope, minutes? }: the crew's own price for one home, tax included. `minutes`: what it takes, for the crew alone. */
