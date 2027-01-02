@@ -10,6 +10,7 @@ const rateLimit = require('express-rate-limit');
 const { clientIpKey } = require('../utils/clientIpKey');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
+const { openToAll } = require('../services/gigSides');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
@@ -4164,7 +4165,7 @@ async function sendPublicProfile(req, res, userData, localProfileRouteMatch) {
 
   // Compute live gig counts + fetch skills in parallel
   const [postedRes, skillsRes] = await Promise.allSettled([
-    supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true }).eq('user_id', userData.id),
+    openToAll(supabaseAdmin.from('Gig').select('id', { count: 'exact', head: true })).eq('user_id', userData.id),
     supabaseAdmin.from('UserSkill').select('skill_name').eq('user_id', userData.id).order('display_order', { ascending: true }),
   ]);
 

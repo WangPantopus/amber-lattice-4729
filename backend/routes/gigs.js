@@ -57,7 +57,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, withoutInviteAndSeries } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -3761,19 +3761,6 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
     return res.status(503).json({ error: 'Could not check for local businesses. Try again.' });
   }
 });
-
-// An unreleased task can still be read by its own participants. Check the
-// current assignment and posting rights before any look or discussion read.
-async function gigForViewer(id, columns, viewerId) {
-  const released = await releasedGig(id, columns);
-  if (released.error || !viewerId) return released;
-  const { data, error } = released.data ? released
-    : await supabaseAdmin.from('Gig').select(columns).eq('id', id).maybeSingle();
-  if (error || !data) return { data: null, error };
-  const { isPoster, isWorker } = await sideOf(data, viewerId);
-  const isParticipant = isPoster || isWorker;
-  return { data: isParticipant ? data : released.data, isParticipant };
-}
 
 /**
  * GET /api/gigs/:id
