@@ -6584,6 +6584,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
+    // Visits they agreed to for the coming weeks: whoever counts on them hears it.
+    await require('../services/gig/schedules').forgetPerson(userId);
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
