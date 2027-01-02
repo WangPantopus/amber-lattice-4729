@@ -145,7 +145,8 @@ async function besideThem() {
 }
 const standsAt = async () => next(...await Promise.all([routes(), written(), besideThem()]));
 /** How many visits a day that comes in any case needs room for before it opens (./paidRoutes.js, mustHoldLeast): both of Trial A, which proves nothing with one, else the one it comes for. */
-const visitsToHold = async () => (binds() && (await standsAt()).trial === 'trial_a' ? RULES.trial_a.paid : 1);
+const visitsOf = (where) => (where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+const visitsToHold = async () => (binds() ? visitsOf(await standsAt()) : 1);
 
 /** Why a day of this shape can't be the next route, { message, field }, or null: in the words of its crew. */
 function misfit(where, day) {
@@ -167,10 +168,12 @@ function misfit(where, day) {
  * route's unless it is said.
  */
 function roomNext(where, list, money, business = null) {
+  // While something else is missing nobody knows yet which route is next, and with the pilot's limits ended every day is asked for its own number.
+  if (where.needs.length || !binds()) return null;
   const last = where.trial === 'trial_b' ? where.a : list.filter((route) => route.state === 'over').pop();
   if (!last || !money?.config.on || money.config.missing.length) return null;
   const { leastOf, roomAhead } = require('./paidRoutes');
-  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, where.trial === 'trial_a' ? RULES.trial_a.paid : 1);
+  const least = leastOf(where.trial === 'trial_b' ? { ...last.day, commitment: 'conditional', min_homes: RULES.trial_b.min_homes } : last.day, visitsOf(where));
   if (!Number.isFinite(least.cents)) return null;
   const room = roomAhead(money, least, business || last.day.business_user_id);
   const m = rules.formatReceipt;

@@ -41,9 +41,9 @@ const ASKED_SETTLED = ['confirmed', 'recorded'];
 const DECIDED = ['won', 'lost', 'warning_closed', 'charge_refunded', 'prevented'];
 const TEXT = {
   household: { closed: 'Paid Crew Days haven\'t opened yet. You can check your price and ask the crew. No card is needed.', paused: 'New reservations are paused right now. Your price and your questions stay open. No card was used.',
-    unpriced: 'The crew has to add a price to this offer first. Nothing was reserved, and no card was used.' },
+    unpriced: 'This offer has no price you can choose yet. The crew can send a new one. Nothing was reserved, and no card was used.' },
   crew: { closed: 'Pantopus hasn\'t opened paid Crew Days yet. You can save a draft, answer questions and send prices.', paused: 'New paid reservations are paused while Pantopus reviews them. Homes that already reserved carry on.',
-    unpriced: 'Give at least one option a price first. A day where every price comes after a look can\'t open yet.' },
+    unpriced: 'Give at least one option a price first. A day where every price comes after a look can\'t open yet.', sent: 'This offer has no price a home can choose. Send a new one with at least one price.' },
 };
 const money = () => require('./money');
 
@@ -260,8 +260,8 @@ function leastOf({ commitment: kind, min_homes: least, price_options: options },
   const known = prices.length > 0 && prices.every((cents) => Number.isSafeInteger(cents) && cents > 0);
   return { cents: known ? homes * Math.max(...prices) : Infinity, charges: homes };
 }
-/** Nothing that waiting changes: a price is missing, and that is what whoever asks reads. */
-const unpriced = (reader) => (reader === 'crew' ? new CrewDayError(422, 'VALIDATION', TEXT.crew.unpriced, { field: 'price_options' }) : new CrewDayError(409, 'NEEDS_PRICE', TEXT.household.unpriced));
+/** Nothing that waiting changes: a price is missing, and that is what whoever asks reads. `sent`: in an offer that went out already, which nobody can change. */
+const unpriced = (reader, sent = false) => (reader === 'crew' && sent ? new CrewDayError(409, 'NEEDS_PRICE', TEXT.crew.sent) : reader === 'crew' ? new CrewDayError(422, 'VALIDATION', TEXT.crew.unpriced, { field: 'price_options' }) : new CrewDayError(409, 'NEEDS_PRICE', TEXT.household.unpriced));
 /** Before an offer is sent: one without any price could never be chosen, and can't be changed any more. */
 function mustHavePrice(offer) {
   if (!Number.isFinite(leastOf(offer).cents)) throw unpriced('crew');
@@ -270,11 +270,11 @@ function mustHavePrice(offer) {
  * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
  * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
  */
-async function mustHoldLeast(reader, day, { homes = null, ...how } = {}) {
+async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how } = {}) {
   const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
-  if (!known) throw unpriced(reader);
+  if (!known) throw unpriced(reader, sent);
 }
 /**
  * For staff, whether the next route finds room: { needs_cents, room_cents, fits, from }. `from`: the first day on which there is room if nothing else is taken, or null
