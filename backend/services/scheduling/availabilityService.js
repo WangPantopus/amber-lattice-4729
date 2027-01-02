@@ -653,7 +653,11 @@ async function resolveBusinessMembers(businessId, eventType, hostUserId, dates) 
  */
 async function missingHours(businessId, eventType, hostUserId) {
   const { memberIds, schedules, openingHours } = await resolveBusinessMembers(businessId, eventType, hostUserId, null);
-  if (!memberIds.length || memberIds.some((id) => schedules[id])) return null;
+  // Whose times count, as where the times are worked out: anyone's, everybody's, or the first one's alone.
+  const mode = eventType.assignment_mode || 'one_on_one';
+  const set = (id) => Boolean(schedules[id]);
+  const bookable = mode === 'round_robin' ? memberIds.some(set) : mode === 'collective' ? memberIds.every(set) : set(memberIds[0]);
+  if (!memberIds.length || bookable) return null;
   if (eventType.availability_source === 'staff_schedules') return 'staff';
   return openingHours ? 'location' : 'hours';
 }
