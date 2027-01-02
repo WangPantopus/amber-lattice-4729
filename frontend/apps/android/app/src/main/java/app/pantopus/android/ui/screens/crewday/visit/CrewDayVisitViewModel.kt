@@ -1746,8 +1746,8 @@ class CrewDayVisitViewModel
                         forgetCard()
                         finish(CARD)
                     }
-                    val answered = result.error.code != null
-                    if (answered && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
+                    // Silence, 408, 429 or a fault of the server is no refusal: the card that is saved goes out again on the next press.
+                    if (!result.error.missingCardReply && result.error.crewDayCode != QUOTE_CHANGED) forgetCard()
                     working(null)
                     reservationRefused(result.error)
                 }
@@ -1781,8 +1781,10 @@ class CrewDayVisitViewModel
                     askBank(result.data.approve)
                 }
                 is NetworkResult.Failure -> {
-                    if (result.error.code != null) forgetCard()
-                    if (!result.error.missingCardReply) cardTerms.plainAnswered()
+                    if (!result.error.missingCardReply) {
+                        forgetCard()
+                        cardTerms.plainAnswered()
+                    }
                     working(null)
                     wallet.refused(result.error.crewDayCode)
                     say(result.error.crewDayMessage)
@@ -1849,14 +1851,25 @@ class CrewDayVisitViewModel
                 val cut = asked != null && withTimeoutOrNull(CLOSED_MS) { isClosed(asked) } == true
                 if (free) working(null)
                 val no = (result as? CrewDayCardResult.Refused)?.message ?: "Your bank didn't approve this. Try another card."
-                val said = if (cut) CLOSED_BEFORE else no
-                // That nothing was taken is only said once the visit was asked.
-                if (!cut) sayOf(null, said)
-                // Its word never goes out: the number is closed, so that a new tap may follow.
-                val closed = own?.tryId?.let { settled(own, repository.settleTry(id, it)) } == true
-                if (!closed) refresh()
+                // That nothing was taken, or that another card may follow, is only said once the visit was asked.
+                if (!cut) sayOf(null, NO_AND_CHECKING)
+                val known = knownWithoutYes(own) ?: return@launch
+                val said = if (cut) CLOSED_BEFORE else no.takeIf { known } ?: NO_AND_UNKNOWN
                 if (visit?.isPaid != true && own.isLast()) sayOf(null, said)
             }
+        }
+
+        /**
+         * The bank's page closed without a yes. Its word never goes out: the number in [own] is closed, so that a new tap may follow. Whether the
+         * visit says by now how that ended; null where it went through all the same, approved elsewhere: then the page has said so.
+         */
+        private suspend fun knownWithoutYes(own: CrewDayPayNote?): Boolean? {
+            val answer = own?.tryId?.let { repository.settleTry(id, it) }
+            val before = reads
+            val closed = own != null && answer != null && settled(own, answer)
+            if (!closed) refresh()
+            if (answer != null && own?.ofMine(answer)?.outcome in WENT_THROUGH) return null
+            return (closed || reads != before) && _payNote.value?.known != false
         }
 
         /**
@@ -2049,6 +2062,9 @@ class CrewDayVisitViewModel
             private const val CHANGED_SINCE = "Your visit changed since you looked, so nothing was sent. Look at it before you pay."
             private const val CLOSED_BEFORE = "That approval was closed before it was finished, so nothing was taken with it."
             private const val CLOSED_MS = 5_000L
+            private const val NO_AND_CHECKING = "Your bank didn't approve this. We're checking your visit."
+            private const val NO_AND_UNKNOWN =
+                "Your bank didn't approve this, but we couldn't check your visit. Check it before you use another card."
             private const val NOT_SENT = "We couldn't read your visit, so nothing was sent. Please try again."
 
             /** The website's words for the same. */

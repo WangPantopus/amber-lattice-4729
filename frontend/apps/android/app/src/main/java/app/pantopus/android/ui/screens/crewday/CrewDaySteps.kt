@@ -151,6 +151,10 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     /** How often the page went away: a step that began before doesn't bring it back. */
     private var exits = 0
 
+    /** How many readings have come back with this page's content: one that failed, or wasn't asked, doesn't count. */
+    protected var reads = 0
+        private set
+
     /** Reads again; [quiet]: a failure leaves the page as it is. */
     suspend fun refresh(quiet: Boolean = true) {
         if (accessLost || (quiet && !mayAsk)) return
@@ -163,6 +167,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 // A read that began before a step can't put back the page from before it, nor cut in while one runs.
                 val first = _state.value !is CrewDayUiState.Loaded
                 if (turn > shown && (first || mayRefresh)) {
+                    reads++
                     put(turn, result.data)
                     unheard.late(result.data)?.let {
                         clearProblem()
