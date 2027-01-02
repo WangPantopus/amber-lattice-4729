@@ -848,7 +848,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     request = claim.request;
     if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (Date.now() - Date.parse(request.provider_started_at) > TEN_MINUTES) {
-      throw forAPerson(OUTCOME_UNKNOWN);
+      throw forAPerson(release ? 'The previous provider outcome is unknown. The same request is retained for reconciliation.' : OUTCOME_UNKNOWN);
     }
     const sent = (promise) => promise.catch(async (error) => {
       throw await countTry(payment, request, lease, intent, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message })) || error;
@@ -890,7 +890,8 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     }
     return response(paymentId, request.id, { id: actorId, mode: actorMode });
   } catch (error) {
-    if (error.code === 'refund_reconciliation_required' && request) {
+    // Letting a hold go waits for nobody: only a refund is told of here.
+    if (error.code === 'refund_reconciliation_required' && request?.operation === 'refund') {
       request = await paymentById(paymentId).then(payment => waitForPerson(request, payment, error.message === MADE_SINCE ? 'made_since' : 'unknown'))
         .catch((err) => { logger.warn('A refund that waits for a person was not noted', { requestId: request.id, error: err.message }); return request; });
     }
@@ -1019,6 +1020,8 @@ async function openAtStripe(requestId) {
   const request = await requestById(requestId);
   return request.status === 'pending' && request.operation === 'refund' ? { ...await atStripe(request, await paymentById(request.payment_id)), amountCents: request.amount_cents } : null;
 }
+// A dispute that was won keeps its number, and took nothing (stripeWebhooks also saves an inquiry that ended as won).
+const inDispute = payment => payment.payment_status === 'disputed' || Boolean(payment.dispute_id && payment.dispute_status !== 'won');
 /** Records what stands at Stripe now that the request is closed: what is left is paid out again. Done again by the recovery job. */
 const finishClosing = request => reconcile(request.payment_id);
 /**
@@ -1038,8 +1041,7 @@ async function closeByHand(requestId, adminId) {
   await reconcile(request.payment_id).catch((err) => { if (err.dbCode !== 'PT409') throw err; });
   request = await requestById(requestId);
   const payment = await paymentById(request.payment_id);
-  // A dispute that was won keeps its number, and took nothing (stripeWebhooks also saves an inquiry that ended as won).
-  if (payment.payment_status === 'disputed' || (payment.dispute_id && payment.dispute_status !== 'won')) throw fail('The bank has a dispute on this payment. It is settled there first.', 409, 'DISPUTED');
+  if (inDispute(payment)) throw fail('The bank has a dispute on this payment. It is settled there first.', 409, 'DISPUTED');
   if (request.status !== 'pending') throw fail(request.status === 'succeeded' ? 'This refund went through by itself meanwhile.' : 'Stripe has this refund, and it isn’t over yet. Look at it there.', 409, 'CHANGED');
   const stands = await atStripe(request, payment);
   if (stands.own) throw fail('Stripe has this refund itself. It ends here by itself.', 409, 'CHANGED');
@@ -1080,6 +1082,6 @@ async function halfClosed(limit = 50) {
   if (error) throw new Error(`Closed refunds read failed: ${error.message}`);
   return data || [];
 }
-module.exports = { ADMINS_TOLD, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
+module.exports = { ADMINS_TOLD, inDispute, create, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };
