@@ -77,7 +77,7 @@ extension BusinessOrdersViewModel {
     /// It was open, and a list read since has it no more: a colleague finished it while nothing was heard.
     func hasGone(_ order: BusinessOrderDTO) -> Bool {
         state == .loaded && order.status.isOpen && !busy.contains(order.id)
-            && ![open, finished, refundAsks ?? []].contains { $0.contains { $0.id == order.id } }
+            && ![open, finished, refundAsks ?? [], returnAsks ?? []].contains { $0.contains { $0.id == order.id } }
     }
 }
 

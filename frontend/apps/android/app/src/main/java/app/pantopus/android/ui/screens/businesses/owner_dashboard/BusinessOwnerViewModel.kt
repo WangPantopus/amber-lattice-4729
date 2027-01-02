@@ -266,6 +266,7 @@ class BusinessOwnerViewModel
                 val access = dashboard.access ?: BusinessAccessDto()
                 waiting?.notePickups(businessId, dashboard.pickupWaiting.takeIf { access.allows(BusinessPermission.ORDERS_MANAGE) })
                 waiting?.noteRefunds(businessId, dashboard.refundAsks)
+                waiting?.noteReturns(businessId, dashboard.returnAsks)
                 waiting?.noteTables(businessId, dashboard.tableRequests)
                 waiting?.noteCrewDays(businessId, dashboard.crewDayRequests)
                 val publicData = publicRead.await()

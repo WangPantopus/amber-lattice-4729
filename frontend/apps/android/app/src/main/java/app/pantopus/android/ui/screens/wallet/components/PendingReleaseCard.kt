@@ -110,6 +110,14 @@ fun PendingReleaseCard(
                 amountColor = PantopusColors.warning,
             )
         }
+        breakdown.keptForReturns?.let {
+            Text(
+                text = "$it is kept for a return until it is refunded.",
+                color = PantopusColors.appTextSecondary,
+                fontSize = 12.5.sp,
+                modifier = Modifier.testTag("walletKeptForReturns"),
+            )
+        }
     }
 }
 

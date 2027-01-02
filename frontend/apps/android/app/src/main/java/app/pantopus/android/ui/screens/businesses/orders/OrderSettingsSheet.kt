@@ -185,6 +185,7 @@ private const val MAX_INSTRUCTIONS = 300
 /** How the business takes orders: what is on, how it is paid, how long it needs, and where the customer goes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+@Suppress("LongParameterList") // the form's own, and one view model for each page it leads to
 internal fun OrderSettingsSheet(
     saved: CommerceSettingsDto,
     saving: Boolean,
@@ -194,12 +195,15 @@ internal fun OrderSettingsSheet(
     onDismiss: () -> Unit,
     deliverySettings: DeliverySettingsViewModel = hiltViewModel(),
     shippingSettings: ShippingSettingsViewModel = hiltViewModel(),
+    returnSettings: ReturnSettingsViewModel = hiltViewModel(),
 ) {
     val delivery by deliverySettings.ui.collectAsStateWithLifecycle()
     val shipping by shippingSettings.ui.collectAsStateWithLifecycle()
+    val returns by returnSettings.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         deliverySettings.look()
         shippingSettings.look()
+        returnSettings.look()
     }
     var form by remember(saved) { mutableStateOf(OrderSettingsForm(saved)) }
     val canEdit = saved.canEdit == true
@@ -335,6 +339,7 @@ internal fun OrderSettingsSheet(
         if (saved.carSideEnabled != null) CarSideSetting(form, canEdit) { form = it }
         DeliverySettingsWayIn(delivery, onOpen = deliverySettings::open)
         ShippingSettingsWayIn(shipping, onOpen = shippingSettings::open)
+        ReturnSettingsWayIn(returns, onOpen = returnSettings::open)
         // Here once somebody has turned them off (contract 15, section 6.4).
         if (saved.tableRequestsOff != null) {
             CommerceCard {
@@ -382,6 +387,7 @@ internal fun OrderSettingsSheet(
     }
     if (delivery.open) DeliverySettingsSheet(delivery, deliverySettings)
     if (shipping.open) ShippingSettingsSheet(shipping, shippingSettings)
+    if (returns.open) ReturnSettingsSheet(returns, returnSettings)
 }
 
 /** Pickup on a later day: how far ahead, how much notice, how long each window is and how many orders it takes. */

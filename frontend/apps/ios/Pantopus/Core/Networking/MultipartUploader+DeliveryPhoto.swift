@@ -48,6 +48,17 @@ extension MultipartUploader {
         )
     }
 
+    /// A photo of what came back, for the customer to see: `POST …/orders/:orderId/return/photo` with the return's `id`, same route file.
+    @MainActor
+    func uploadReturnPhoto(_ jpeg: Data, businessId: String, orderId: String, returnId: String) async throws -> BusinessOrderDTO {
+        try await uploadOrderPhoto(
+            jpeg,
+            to: "\(StorefrontEndpoints.shopReturnPath(businessId: businessId, orderId: orderId))/photo",
+            fields: ["id": returnId],
+            session: AuthManager.shared.requestSessionGeneration
+        )
+    }
+
     @MainActor
     private func uploadOrderPhoto(_ jpeg: Data, to path: String, fields: [String: String], session: Int) async throws -> BusinessOrderDTO {
         let boundary = "PantopusBoundary-\(UUID().uuidString)"

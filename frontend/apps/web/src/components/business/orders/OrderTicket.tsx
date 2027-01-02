@@ -13,6 +13,7 @@ import ShippingSteps from './ShippingSteps';
 import DeliverySteps, { leftOf, type OpenAddresses } from './DeliverySteps';
 import HandOver from './HandOver';
 import RefundAsk from '@/components/orderHelp/RefundAsk';
+import ReturnAsk from './ReturnAsk';
 import { refundedOf } from '@/components/money/money';
 
 const PREP = [10, 15, 20, 30];
@@ -173,6 +174,7 @@ export default function OrderTicket({ businessId, order, now, defaultPrep, addre
       )}
 
       <RefundAsk businessId={businessId} order={order} onRefund={() => onRefund(order, order.refund_ask?.actions.find(({ kind }) => kind === 'refund')?.ask_id)} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
+      <ReturnAsk businessId={businessId} order={order} onAnswered={(next) => onChanged({ order: next })} onStale={onStale} />
 
       <div className="mt-auto pt-4">
         {may('accept') && (

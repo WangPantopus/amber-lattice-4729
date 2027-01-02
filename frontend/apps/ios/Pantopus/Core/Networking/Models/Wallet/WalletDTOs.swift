@@ -39,6 +39,8 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
         /// Mail rewards that stay in the wallet until there is a tax ID on the
         /// payout account. Not in `balance`; everything else can be withdrawn.
         public var waitingForTaxIdCents: Int?
+        /// Kept for a return until it is refunded.
+        public var keptForReturnsCents: Int?
 
         private enum CodingKeys: String, CodingKey {
             case id
@@ -49,6 +51,7 @@ public struct WalletBalanceResponse: Decodable, Sendable, Hashable {
             case lifetimeReceived = "lifetime_received"
             case owedCents = "owed_cents"
             case waitingForTaxIdCents = "waiting_for_tax_id_cents"
+            case keptForReturnsCents = "kept_for_returns_cents"
         }
     }
 }

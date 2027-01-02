@@ -327,6 +327,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup' && reason) warnings.push(pickupRefusal(ctx, reason));
   const coupon = priced.coupon;
+  const returns = await require('./returnRules').bagWords(businessUserId, ctx.profile.commerce_settings, priced.lines.map((line) => line.catalog_item_id), { sent: Boolean(bring) }).catch(() => null);
   const loyaltyKey = require('./loyalty').previewKey(priced.loyalty, { viewer, paymentMode: mode, saleCents: priced.saleCents });
   return {
     valid: warnings.length === 0,
@@ -375,6 +376,8 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     amount_due_cents: priced.dueCents, amount_due_text: shared.money(priced.dueCents),
     payment_required: mode === 'prepaid' && priced.dueCents > 0,
     fee_note: 'No fee is added.',
+    // Whether it can be sent back, said above the total (returnRules.js).
+    ...(returns ? { returns } : {}),
     before_you_pay: payWords({ name: ctx.business.name, mode, settings: ctx.settings, dueCents: priced.dueCents,
       giftCard: priced.giftCard ? tender.tenderPreview(priced.giftCard) : null, wantsSlot: Boolean(want || timed), slot, ships: isShipped(body), taxKnown: !bring || priced.bring.taxKnown, asksFirst: priced.stockCheck === stockCheck.ASK }),
     warnings: warnings.map((w) => ({ code: w.code, message: w.message, ...(w.details ? { details: w.details } : {}) })),
@@ -1479,6 +1482,13 @@ async function refund(order, { askId = null, ...asked }) {
   if (!UUID.test(String(asked.clientRequestId || ''))) throw invalid('client_request_id', 'This refund could not be started. Reload and try again.');
   const seen = asked.expectedRefundedCents ?? null;
   if (seen !== null && !(Number.isSafeInteger(seen) && seen >= 0)) throw invalid('expected_refunded_cents', 'This refund could not be started. Reload and try again.');
+  // One of them at a time: while something comes back, its refund is made there (orderReturns.js). What they asked for under "Something was wrong" is
+  // answered first, and a refund that was begun before is only finished.
+  const back = await require('./orderReturns').openStateOf(order);
+  if (back === 'refunding') throw fail(409, 'RETURN_BEING_REFUNDED', 'A return of this order is being refunded right now. Look again in a moment.');
+  if (back && !askId && !(await steps.isKnownRefund(order, order.payment_id ? await payments.readPayment(order.payment_id) : null, String(asked.clientRequestId).toLowerCase()))) {
+    throw fail(409, 'RETURN_OPEN', 'The customer is sending something back. Refund it there, once you have it.');
+  }
   if (!askId) return refundOnce(order, asked);
   // Started from what the customer asked for (orderHelp.js): only while they still ask for it.
   const key = String(asked.clientRequestId).toLowerCase();
@@ -1566,12 +1576,12 @@ async function rewardAfterCard(order, payment, ticked) {
   return chosen ? tender.giveRewardBack(order) : 'stays';
 }
 
-async function refundIt(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false }) {
+async function refundIt(order, { amountCents = null, reason = null, note = null, clientRequestId, actorId, giftCards = false, expectedRefundedCents = null, giveRewardBack = false, afterPayout = false }) {
   // A tick that doesn't fit this order is no error: the reward stays used.
   const rewardBack = giveRewardBack === true && tender.rewardMayComeBack(order);
   // Paid in part or in full with a gift card, and accepted (until then the gift card's money is only held).
   if (order.payment_mode === 'prepaid' && order.accepted_at && order.gift_card_id && order.gift_card_applied_cents > 0) {
-    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents, rewardBack });
+    return refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents, rewardBack, afterPayout });
   }
   const payment = order.payment_mode === 'prepaid' ? await payments.readPayment(order.payment_id) : null;
   if (!payment || !payments.wasTaken(payment.payment_status)) {
@@ -1582,7 +1592,7 @@ async function refundIt(order, { amountCents = null, reason = null, note = null,
   const result = await require('../businessMoney/refunds').refundBusinessPayment({
     businessId: order.business_user_id, paymentId: payment.id, amountCents: amountCents ?? null,
     reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
-    note, clientRequestId, actorId, expectedRefundedCents, rewardBack,
+    note, clientRequestId, actorId, expectedRefundedCents, rewardBack, afterPayout,
   });
   const after = result.payment;
   const amount = result.refund?.amountCents ?? amountCents ?? payment.amount_total - (payment.refunded_amount || 0);
@@ -1620,7 +1630,7 @@ function refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small = 
  * refunded is asked before anything goes back on the gift card, and each part is keyed by the request, so trying again
  * finishes the same refund and never makes a second one. `giftCards`: whether the caller may read gift-card keys.
  */
-async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null, rewardBack = false }) {
+async function refundWithGiftCard(order, { amountCents, reason, note, clientRequestId, actorId, giftCards, expectedRefundedCents = null, rewardBack = false, afterPayout = false }) {
   const refunds = require('../businessMoney/refunds');
   const all = amountCents === null || amountCents === undefined;
   if (!all && !(Number.isSafeInteger(amountCents) && amountCents > 0)) throw invalid('amount_cents', 'Enter the amount to refund.');
@@ -1695,8 +1705,10 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
   if (refundCard && !prior.data) {
     // Everything the engine would refuse the card's part for is asked before the gift card's part goes back, never
     // after: whether the payment can be refunded at all, and this amount of it.
-    await refunds.assertRefundable(payment.id, clientRequestId);
-    const refundable = refunds.refundableOf(payment);
+    await refunds.assertRefundable(payment.id, clientRequestId, { afterPayout });
+    const refundable = refunds.refundableOf(payment, null, { afterPayout });
+    // Nothing goes back on the gift card while the rest would have to wait.
+    if (afterPayout && require('../businessMoney/afterPayout').isPaidOut(payment)) await require('../businessMoney/afterPayout').assertCovered(payment, cardPart, { returnId: afterPayout });
     if (refunds.amountRefusal(refundable, cardAmount, { small: taxHeld })) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small: taxHeld });
   }
   const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })
@@ -1736,7 +1748,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
         businessId: order.business_user_id, paymentId: payment.id, amountCents: cardAmount, small: taxHeld,
         reason: ['requested_by_customer', 'duplicate', 'other'].includes(reason) ? reason : 'requested_by_customer',
         note, clientRequestId, actorId, expectedRefundedCents: expectedRefundedCents === null ? null : payment.refunded_amount || 0,
-        rewardBack: rewardBack && (voided || giftBack + (earlier.data ? 0 : giftPart) >= order.gift_card_applied_cents),
+        afterPayout, rewardBack: rewardBack && (voided || giftBack + (earlier.data ? 0 : giftPart) >= order.gift_card_applied_cents),
       });
     } catch (err) {
       // It was refundable a moment ago (a payout, a dispute or another refund came in between): the business is told
@@ -1968,6 +1980,11 @@ async function queueCounts(businessUserId) {
 }
 
 /** The refund requests that wait at this business: [{ request, order }], the first to end first. Says so in the log when it can't be read. */
+/** The returns that wait for this business: to be answered, or looked for as they were sent. */
+async function returnsAt(businessUserId) {
+  const back = require('./orderReturns');
+  return (await back.waitingAt(businessUserId)).filter(({ state }) => back.NEEDS_SHOP.includes(state));
+}
 async function askingAt(businessUserId) {
   try {
     return (await require('./orderHelp').waitingAt([businessUserId])).get(businessUserId) || [];
@@ -1979,7 +1996,8 @@ async function askingAt(businessUserId) {
 
 /** The business's queue (addendum O7). `perms`: { manage, refund, finance, settings: { manage, money, pause } }. */
 async function listForBusiness(businessUserId, { status = 'active', cursor = null, limit = null } = {}, perms = {}, { giftCards = false } = {}) {
-  const asking = status === 'refund_asks';
+  const returning = status === 'return_asks';
+  const asking = status === 'refund_asks' || returning;
   if (asking && !perms.refund) throw fail(403, 'FORBIDDEN', "You don't have permission to refund orders.");
   const statuses = asking ? [] : QUEUE_FILTERS[status];
   if (!statuses) throw invalid('status', 'Choose which orders to show.');
@@ -1988,15 +2006,19 @@ async function listForBusiness(businessUserId, { status = 'active', cursor = nul
   // Only orders that reached the business: an unpaid checkout that ran out of time was never one.
   let query = supabaseAdmin.from('BusinessOrder').select('*').eq('business_user_id', businessUserId).in('status', statuses).not('placed_at', 'is', null);
   if (scheduled) query = query.gt('scheduled_for_at', new Date().toISOString());
-  const [listed, counts, asked, read] = await Promise.all([
+  const [listed, counts, asks, returns, read] = await Promise.all([
     asking ? null : page(query, { column: scheduled ? 'scheduled_for_at' : history ? 'closed_at' : 'placed_at', ascending: !history, cursor, limit: limitOf(limit, 50, 100) }),
     queueCounts(businessUserId),
     // Whose refund request waits, the first to end first (orderHelp.js), for staff who may refund. Unread, only its count is missing.
     perms.refund ? askingAt(businessUserId).catch(() => null) : null,
+    // The same of things that are sent back (orderReturns.js).
+    perms.refund ? returnsAt(businessUserId).catch(() => null) : null,
     settingsOf.read(businessUserId),
   ]);
+  const asked = returning ? returns : asks;
   if (asking && !asked) throw unavailable();
-  if (asked) counts.refund_asks = asked.length;
+  if (asks) counts.refund_asks = asks.length;
+  if (returns) counts.return_asks = returns.length;
   const found = listed || { rows: asked.map(({ order }) => order).slice(0, MOST_ASKING), next_cursor: null };
   const { rows } = found;
   return {
@@ -2056,8 +2078,9 @@ async function outlineForGuest(order) {
 }
 
 async function viewForBuyer(order, { giftCards = false, viewerId = null } = {}) {
-  const [view] = await views.buyerViews([order], { withReview: true, giftCards, viewerId, withCode: true });
-  return view;
+  // What can be sent back stands on the order's own page alone, never in a list or in what Ask reads.
+  const [[view], returns] = await Promise.all([views.buyerViews([order], { withReview: true, giftCards, viewerId, withCode: true }), require('./orderReturns').forBuyer(order, { viewerId })]);
+  return returns ? { ...view, returns } : view;
 }
 
 // ── Pickup times ─────────────────────────────────────────────
@@ -2148,6 +2171,9 @@ async function dashboardKeys(businessUserId, perms = {}) {
   if (perms.orders && perms.settings?.money) {
     const help = require('./orderHelp');
     const asked = await askingAt(businessUserId).catch(() => []);
+    const back = require('./orderReturns');
+    const returned = await returnsAt(businessUserId).catch(() => []);
+    if (returned.length) out.return_asks = { count: returned.length, line: back.countWords(returned.length), order_id: returned.length === 1 ? returned[0].order.id : null };
     if (asked.length) out.refund_asks = { count: asked.length, line: help.countWords(asked.length), order_id: asked.length === 1 ? asked[0].order.id : null };
   }
   // "A table for 7 on Saturday?", for staff who run orders or bookings (services/tables); nothing while none waits.

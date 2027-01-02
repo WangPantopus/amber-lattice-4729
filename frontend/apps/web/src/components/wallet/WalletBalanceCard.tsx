@@ -14,6 +14,7 @@ interface WalletData {
   owed_cents?: number;
   /** Mail rewards that wait for a tax ID on the payout account; not in the balance. */
   waiting_for_tax_id_cents?: number;
+  kept_for_returns_cents?: number;
 }
 
 interface WalletBalanceCardProps {
@@ -121,6 +122,11 @@ export default function WalletBalanceCard({
             <p className="text-white text-xs font-medium mt-1" data-testid="wallet-tax-id">
               ${((walletData?.waiting_for_tax_id_cents ?? 0) / 100).toFixed(2)} of mail rewards is waiting for your tax ID on your
               payout account. Your other money doesn’t wait for it.
+            </p>
+          )}
+          {(walletData?.kept_for_returns_cents ?? 0) > 0 && (
+            <p className="text-white text-xs font-medium mt-1" data-testid="wallet-returns">
+              ${((walletData?.kept_for_returns_cents ?? 0) / 100).toFixed(2)} is kept for a return until it is refunded.
             </p>
           )}
           {walletData?.frozen && (

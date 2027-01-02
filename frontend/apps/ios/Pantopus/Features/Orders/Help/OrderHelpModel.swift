@@ -123,10 +123,11 @@ final class OrderHelpModel {
         go(to: nil)
     }
 
-    func write(about order: StorefrontOrderDTO, from reason: String? = nil) {
+    /// `subject`: what it is about where that isn't the order as such, "Return of order P-324".
+    func write(about order: StorefrontOrderDTO, from reason: String? = nil, subject: String? = nil) {
         guard !hasJustMoved else { return }
-        if letter.isEmpty {
-            opening = "About order \(order.orderNumber) from \(order.business.name): "
+        if letter.isEmpty || letter == opening {
+            opening = "\(subject ?? "About order \(order.orderNumber)") from \(order.business.name): "
             letter = opening
         }
         go(to: .team(from: reason))

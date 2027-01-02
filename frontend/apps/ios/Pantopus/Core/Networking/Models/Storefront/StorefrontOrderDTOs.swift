@@ -299,6 +299,8 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let card: LiveCardDTO<OrderActivityAttributes.ContentState>?
     /// "Something was wrong": what can be done and how it stands; nil when there is nothing (`order_help`).
     public let help: OrderHelpDTO?
+    /// Sending something back: the shop's rule and how a return stands; nil while the shop said nothing.
+    public let returns: OrderReturnsDTO?
     /// "Paid with Visa ending 4242", once the card was charged.
     public let paidWith: String?
     /// "Picked up at 7:42 AM · $6.25", or that nobody marked it.
@@ -349,7 +351,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case business, review, card, help, refund
+        case business, review, card, help, refund, returns
         case carSide = "car_side"
         case pickupCode = "pickup_code"
         case paidWith = "paid_with"
@@ -366,6 +368,7 @@ public struct StorefrontOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         review = c.lenient(Bool.self, forKey: .canReview) == true ? c.lenient(EligibleReviewDTO.self, forKey: .review) : nil
         card = c.lenient(LiveCardDTO<OrderActivityAttributes.ContentState>.self, forKey: .card)
         help = c.lenient(OrderHelpDTO.self, forKey: .help)
+        returns = c.lenient(OrderReturnsDTO.self, forKey: .returns)
         paidWith = c.lenient(String.self, forKey: .paidWith)
         receiptLine = c.lenient(String.self, forKey: .receiptLine)
         refund = c.lenient(ReturnedRefundDTO.self, forKey: .refund)

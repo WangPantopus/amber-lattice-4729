@@ -1006,7 +1006,7 @@ function CatalogTab({ catalog, businessName, locations, hours, specialHours, lef
   return (
     <div className={shop ? 'space-y-4' : 'space-y-6'}>
       {first && renderItem(first)}
-      <ShopWays ways={store?.commerce.ways} />
+      <ShopWays ways={store?.commerce.ways} returns={store?.commerce.returns_text} />
       <MenuFilters menu={menu} />
       {menu.shown.length === 0 && <p role="status" className="py-8 text-center text-sm text-app-text-secondary">{menu.words.trim() ? `Nothing here matches “${menu.words.trim()}”.` : 'Nothing is for sale here right now.'}</p>}
       {/* What has no group of its own comes after those that have one. */}

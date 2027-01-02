@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.orders.ItemOptionRef
 import app.pantopus.android.data.api.models.orders.ItemStockDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundOrderRequest
+import app.pantopus.android.data.api.models.orders.ReturnState
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessCatalogRepository
@@ -59,6 +60,9 @@ const val BUSINESS_ORDERS_ORDER_KEY = "orderId"
 /** In an order's place: the orders whose customer asks for the money back. */
 const val REFUND_ASKS = "refund_asks"
 
+/** The same of things that wait to be sent back. */
+const val RETURN_ASKS = "return_asks"
+
 /** Where an order stands at the counter. */
 enum class OrdersQueueTab(
     val label: String,
@@ -66,6 +70,9 @@ enum class OrdersQueueTab(
 ) {
     /** Whose customer asks for the money back, the first to run out first; there while somebody does. */
     Refunds("Refunds asked for", "refund_asks"),
+
+    /** Whose customer wants to send something back; there while a return waits for the shop. */
+    Returns("Returns", "return_asks"),
     New("New", "new"),
 
     /** Orders for later still to come, the soonest first; a new one waits under [New] too until it is answered. */
@@ -171,6 +178,8 @@ data class BusinessOrdersUi(
     val closed: List<BusinessOrderDto> = emptyList(),
     /** The orders of [OrdersQueueTab.Refunds], whatever their state. */
     val asking: List<BusinessOrderDto> = emptyList(),
+    /** The orders of [OrdersQueueTab.Returns]. */
+    val returning: List<BusinessOrderDto> = emptyList(),
     val closedLoaded: Boolean = false,
     val closedMore: Boolean = false,
     val counts: BusinessOrderCountsDto = BusinessOrderCountsDto(),
@@ -208,6 +217,7 @@ data class BusinessOrdersUi(
                     OrdersQueueTab.Scheduled -> counts.scheduled != null
                     // It stays while it is looked at, also when the last one was just answered.
                     OrdersQueueTab.Refunds -> (counts.refundAsks ?: 0) > 0 || tab == it
+                    OrdersQueueTab.Returns -> (counts.returnAsks ?: 0) > 0 || tab == it
                     OrdersQueueTab.OnTheWay -> tab == it || active.any(BusinessOrderDto::hasLeft)
                     else -> true
                 }
@@ -217,6 +227,7 @@ data class BusinessOrdersUi(
         when (tab) {
             OrdersQueueTab.Completed -> closed
             OrdersQueueTab.Refunds -> asking
+            OrdersQueueTab.Returns -> returning
             OrdersQueueTab.Scheduled -> active.filter(::isToCome).sortedBy { commerceInstant(it.scheduledForAt) }
             // Accepted for later with nothing to do yet: it waits under Scheduled, not among what is being made.
             OrdersQueueTab.InProgress -> active.filter { OrdersQueueTab.of(it.status) == tab && it.scheduledHold != true }
@@ -242,12 +253,13 @@ data class BusinessOrdersUi(
             OrdersQueueTab.Scheduled -> counts.scheduled ?: 0
             OrdersQueueTab.Completed -> 0
             OrdersQueueTab.Refunds -> counts.refundAsks ?: 0
+            OrdersQueueTab.Returns -> counts.returnAsks ?: 0
         }
 
     /** Whether they may choose what people can order: by their right to the items, else by the settings'. */
     val mayChoose: Boolean get() = editsItems ?: (settings?.canEdit == true)
 
-    fun order(id: String): BusinessOrderDto? = (active + asking + closed).firstOrNull { it.id == id }
+    fun order(id: String): BusinessOrderDto? = (active + asking + returning + closed).firstOrNull { it.id == id }
 
     /** Somebody else refunded while this one was still deciding: what happened, in words; null while the sheet is as it was. */
     val refundedMeanwhile: String?
@@ -415,6 +427,7 @@ class BusinessOrdersViewModel
                     }
                     closeGone(before)
                     readAsking()
+                    readReturning()
                     openFocused()
                 }
         }
@@ -435,7 +448,7 @@ class BusinessOrdersViewModel
         }
 
         private fun BusinessOrderCountsDto.after(active: List<BusinessOrderDto>) =
-            countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsks)
+            countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsks, returnAsks = returnAsks)
 
         /** A colleague finished it while nothing was heard: a sheet about its money doesn't come back with it later. */
         private fun closeGone(before: BusinessOrdersUi) {
@@ -455,6 +468,12 @@ class BusinessOrdersViewModel
             if ((_ui.value.counts.refundAsks ?: 0) == 0) return _ui.update { it.copy(asking = emptyList()) }
             val read = orders.queue(businessId, OrdersQueueTab.Refunds.key) as? NetworkResult.Success ?: return
             _ui.update { it.copy(asking = read.data.orders.orEmpty()) }
+        }
+
+        private suspend fun readReturning() {
+            if ((_ui.value.counts.returnAsks ?: 0) == 0) return _ui.update { it.copy(returning = emptyList()) }
+            val read = orders.queue(businessId, OrdersQueueTab.Returns.key) as? NetworkResult.Success ?: return
+            _ui.update { it.copy(returning = read.data.orders.orEmpty()) }
         }
 
         private fun readFailed(error: NetworkError) {
@@ -515,7 +534,9 @@ class BusinessOrdersViewModel
             val id = opensOrder ?: return
             if (focusDone) return
             focusDone = true
-            if (id == REFUND_ASKS) return select(OrdersQueueTab.Refunds)
+            // A list, named in place of an order.
+            val list = OrdersQueueTab.entries.firstOrNull { it.key == id && (id == REFUND_ASKS || id == RETURN_ASKS) }
+            if (list != null) return select(list)
             val order =
                 _ui.value.order(id)
                     ?: (orders.businessOrder(businessId, id) as? NetworkResult.Success)?.data?.order?.also(::put)
@@ -556,6 +577,7 @@ class BusinessOrdersViewModel
                 refundedText = known.refundedText,
                 returnedNote = known.returnedNote,
                 giftCard = giftCard ?: known.giftCard,
+                orderReturn = orderReturn ?: known.orderReturn,
             )
         }
 
@@ -581,10 +603,12 @@ class BusinessOrdersViewModel
                         else -> listOf(order) + ui.closed
                     }
                 val asking = ui.asking.map { if (it.id == order.id) order else it }
-                val next = ui.copy(active = active, closed = closed, asking = asking)
+                val returning = ui.returning.map { if (it.id == order.id) order else it }
+                val next = ui.copy(active = active, closed = closed, asking = asking, returning = returning)
                 // Only a server that counts orders for later has a tab for them.
                 val scheduled = ui.counts.scheduled?.let { next.orders(OrdersQueueTab.Scheduled).size }
-                next.copy(counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order)))
+                val counts = countsOf(active).copy(scheduled = scheduled, refundAsks = refundAsksAfter(ui, order))
+                next.copy(counts = counts.copy(returnAsks = returnAsksAfter(ui, order)))
             }
             // Before the first read this phone knows only the one order.
             if (!_ui.value.loading) orders.noteNewOrders(businessId, _ui.value.counts.placed)
@@ -598,6 +622,16 @@ class BusinessOrdersViewModel
             val before = ui.counts.refundAsks ?: return null
             val waited = ui.order(order.id)?.refundAsk?.state == ASKED
             val waits = order.refundAsk?.state == ASKED
+            return (before + (if (waits) 1 else 0) - (if (waited) 1 else 0)).coerceAtLeast(0)
+        }
+
+        private fun returnAsksAfter(
+            ui: BusinessOrdersUi,
+            order: BusinessOrderDto,
+        ): Int? {
+            val before = ui.counts.returnAsks ?: return null
+            val waited = ui.order(order.id)?.orderReturn?.state in RETURN_WAITS
+            val waits = order.orderReturn?.state in RETURN_WAITS
             return (before + (if (waits) 1 else 0) - (if (waited) 1 else 0)).coerceAtLeast(0)
         }
 
@@ -644,7 +678,8 @@ class BusinessOrdersViewModel
             val tab = _ui.value.tab
             val next = OrdersQueueTab.of(order)
             val follows = next == OrdersQueueTab.OnTheWay || next == OrdersQueueTab.Ready && tab == OrdersQueueTab.OnTheWay
-            if (follows && tab != OrdersQueueTab.Refunds && tab != OrdersQueueTab.Completed) select(next)
+            val looking = tab == OrdersQueueTab.Refunds || tab == OrdersQueueTab.Returns || tab == OrdersQueueTab.Completed
+            if (follows && !looking) select(next)
         }
 
         /** What an open sheet about [order] says isn't true any more. */
@@ -1164,6 +1199,9 @@ class BusinessOrdersViewModel
             const val TIMED_OUT = 408
             const val SAID_NO = "said_no"
             const val ASKED = "asked"
+
+            /** A return the shop has something to do about. */
+            val RETURN_WAITS = setOf(ReturnState.ASKED, ReturnState.SENT)
             val NOT_ABOUT_IT = setOf(401, 403, 429)
             val REFUSALS = 400..499
             const val ACTION_FAILED = "That didn't go through. Try again."

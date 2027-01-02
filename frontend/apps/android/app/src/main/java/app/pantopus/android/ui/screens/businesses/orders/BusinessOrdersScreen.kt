@@ -79,10 +79,12 @@ fun BusinessOrdersScreen(
     deliveries: BusinessOrderDeliveryViewModel = hiltViewModel(),
     /** Orders the shop sends by a carrier. */
     ships: BusinessOrderShippingViewModel = hiltViewModel(),
+    returns: BusinessOrderReturnViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val brought by deliveries.ui.collectAsStateWithLifecycle()
     val shipped by ships.ui.collectAsStateWithLifecycle()
+    val returned by returns.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     val context = LocalContext.current
     LifecycleResumeEffect(Unit) {
@@ -98,6 +100,8 @@ fun BusinessOrdersScreen(
     LaunchedEffect(Unit) { deliveries.changed.collect(viewModel::took) }
     LaunchedEffect(Unit) { deliveries.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
     LaunchedEffect(Unit) { ships.changed.collect(viewModel::took) }
+    LaunchedEffect(Unit) { returns.changed.collect(viewModel::took) }
+    LaunchedEffect(Unit) { returns.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
     LaunchedEffect(Unit) { ships.notices.collect { if (it.bad) toast.error(it.text) else toast.success(it.text) } }
     // Put away, or another page over it: a tap shows an address again, and is written down again.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { deliveries.leaveAddresses() }
@@ -150,7 +154,7 @@ fun BusinessOrdersScreen(
                         onRefresh = viewModel::refresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments, brought, deliveries, ships)
+                        Queue(ui, now + ui.clockAheadMs, viewModel, onOpenPayments, brought, deliveries, ships, returns)
                     }
                 }
             }
@@ -161,6 +165,7 @@ fun BusinessOrdersScreen(
     BusinessOrdersSheets(ui, viewModel)
     BusinessOrderDeliverySheets(ui, brought, deliveries)
     BusinessOrderShippingSheets(ui, shipped, ships)
+    BusinessOrderReturnSheets(ui, returned, returns)
 }
 
 /** The phone's own notification sound, once, for an order that came in while the queue is open. */
@@ -217,8 +222,10 @@ private fun Queue(
     brought: OrderDeliveryUi,
     deliveries: BusinessOrderDeliveryViewModel,
     ships: BusinessOrderShippingViewModel,
+    returns: BusinessOrderReturnViewModel,
 ) {
     val shipped by ships.ui.collectAsStateWithLifecycle()
+    val returned by returns.ui.collectAsStateWithLifecycle()
     val rows = ui.orders(ui.tab)
     val list = rememberLazyListState()
     // The order a notice or a link named is kept in view while the queue comes in, until a finger moves the list.
@@ -252,7 +259,9 @@ private fun Queue(
                 order = order,
                 now = now,
                 prepMinutes = ui.prepFor(order),
-                working = order.id in ui.working || order.id in brought.working || order.id in shipped.working,
+                working =
+                    order.id in ui.working || order.id in brought.working || order.id in shipped.working ||
+                        order.id in returned.working,
                 focused = order.id == ui.focusId,
                 actions =
                     OrderTicketActions(
@@ -267,6 +276,7 @@ private fun Queue(
                         codeProblem = ui.codeProblems[order.id],
                         delivery = deliveries.ticketActions(order, brought),
                         shipping = ships.ticketActions(order),
+                        returns = returns.ticketActions(order),
                     ),
             )
         }
@@ -411,6 +421,7 @@ private fun QueueEmpty(ui: BusinessOrdersUi) {
                 "Nothing is on its way" to "Orders you deliver or ship show here from when they leave until they arrive."
             OrdersQueueTab.Scheduled -> "Nothing scheduled" to "Orders for a later time wait here, the soonest first."
             OrdersQueueTab.Refunds -> "Nobody is waiting for a refund" to "When a customer asks for their money back, it shows here."
+            OrdersQueueTab.Returns -> "No returns are waiting" to "When a customer wants to send something back, it shows here."
             OrdersQueueTab.Completed -> "No finished orders yet" to "Picked up, declined and cancelled orders are kept here."
         }
     Column(

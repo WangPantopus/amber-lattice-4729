@@ -900,6 +900,13 @@ export default function BagSheet({ onClose }: { onClose: () => void }) {
 
               {priced ? (
                 <>
+                  {priced.returns && (
+                    <div className="rounded-xl border border-app-border p-3 text-sm" data-testid="bag-returns">
+                      <p className="font-semibold text-app-text">{priced.returns.title}</p>
+                      <p className="mt-0.5 text-app-text-secondary">{priced.returns.line}</p>
+                      {priced.returns.cant_line && <p className="mt-0.5 text-app-text-secondary">{priced.returns.cant_line}</p>}
+                    </div>
+                  )}
                   <PriceLines priced={priced} couponLabel={priced.coupon?.applied ? priced.coupon.label : null} reward={priced.loyalty?.applied} feeLine className={settled ? '' : 'opacity-60'}
                     giftCard={priced.gift_card?.applied ? { last4: priced.gift_card.last4, appliedText: priced.gift_card.applied_text, dueLabel: 'Left to pay', dueText: priced.amount_due_text ?? priced.total_text } : null} />
                   {!guest && <EarnsLine loyalty={priced.loyalty} />}

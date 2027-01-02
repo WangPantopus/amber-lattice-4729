@@ -66,12 +66,14 @@ router.get('/', verifyToken, async (req, res) => {
     // `balance` is what can be withdrawn: money held for an open payment dispute is not in it, nor what is still owed
     // for a refunded or disputed payment (the next withdrawal or income pays that first).
     // Nor are mail rewards that wait for a tax ID.
-    const [hold, owedCents, rewards] = await Promise.all([
+    // Nor what a returned order is to be refunded from (businessMoney/afterPayout.js).
+    const [hold, owedCents, rewards, returns] = await Promise.all([
       walletService.getDisputeHold(userId),
       walletService.getOpenDebt(userId),
       require('../services/campaignMoney/earn').rewardHold(userId),
+      require('../services/businessMoney/afterPayout').heldForReturns(userId),
     ]);
-    const balance = Math.max(0, wallet.balance - hold.cents - owedCents - rewards.cents);
+    const balance = Math.max(0, wallet.balance - hold.cents - owedCents - rewards.cents - returns.cents);
     // With money waiting or a paid task ahead and no bank account yet: what to do, in one sentence and a button. The
     // wallet opens without it when it can't be read.
     const setup = await payoutSetup.forWallet(userId, balance).catch((err) => {
@@ -86,6 +88,7 @@ router.get('/', verifyToken, async (req, res) => {
         held_by_dispute: hold.cents,
         owed_cents: owedCents,
         waiting_for_tax_id_cents: rewards.cents,
+        kept_for_returns_cents: returns.cents,
         currency: wallet.currency,
         frozen: wallet.frozen,
         lifetime_withdrawals: wallet.lifetime_withdrawals,
@@ -129,12 +132,13 @@ router.post('/withdraw', verifyToken, validate(withdrawSchema), async (req, res)
       });
     }
     // Past a yearly amount, mail rewards wait for a tax ID on the payout account. The rest of the wallet doesn't.
-    if (err.code === 'FUNDS_ON_HOLD' || err.code === 'TAX_INFO_REQUIRED') {
+    if (err.code === 'FUNDS_ON_HOLD' || err.code === 'TAX_INFO_REQUIRED' || err.code === 'RETURN_ON_HOLD') {
       const dollars = (cents) => `$${(cents / 100).toFixed(2)}`;
       return res.status(400).json({
         error: [
           err.holdCents > 0 ? `${dollars(err.holdCents)} of your balance is on hold while a payment dispute is open.` : null,
           err.waitingCents > 0 ? `${dollars(err.waitingCents)} from local mail waits until your tax ID is on your payout account.` : null,
+          err.returnCents > 0 ? `${dollars(err.returnCents)} is kept for a return you have back, until it is refunded.` : null,
           `You can withdraw up to ${dollars(err.availableCents)}.`,
         ].filter(Boolean).join(' '),
         code: err.code.toLowerCase(),

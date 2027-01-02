@@ -635,7 +635,7 @@ router.post('/item-problems/:offerId', async (req, res) => {
 // Money whose owner or outcome nobody knows (services/moneyCases.js): what, how much, since when, who has it, and how it ended. No money moves from here.
 // GET  /open-money?subject=…       all of them, or one
 // GET  /open-money/bank?subject=…  what Stripe says about one, asked at this moment
-// POST /open-money                 { subject, action: 'take', from } | { subject, action: 'resolve', note, kind, charges } | { subject, action: 'close' } | { subject, action: 'reopen' }
+// POST /open-money                 { subject, action: 'take', from } | { subject, action: 'resolve', note, kind, charges } | { subject, action: 'close' } | { subject, action: 'settle', note } | { subject, action: 'reopen' }
 // In the same list, as `fees`: a business that says a sale's customer was its own already (services/businessMoney/feeCases.js), subject fee:<payment>.
 // Somebody answers it: { subject, action: 'take', from } | { subject, action: 'decide', round, yes, note }. Here a yes does move money: it corrects the fee, once.
 // ============================================================
@@ -665,7 +665,7 @@ router.post('/open-money', openMoney(async (req, cases) => {
     auditLog(`fee_case_${action}`, req.user.id, { subject, case_id: answered.id, ...(action === 'decide' ? { yes } : {}) });
     return { fee: await feeCases.oneOf(subject, req.user.id) };
   }
-  if (!['take', 'resolve', 'close', 'reopen'].includes(action) || typeof subject !== 'string') throw Object.assign(new Error('Look at this again.'), { statusCode: 400, code: 'INVALID_REQUEST' });
+  if (!['take', 'resolve', 'close', 'settle', 'reopen'].includes(action) || typeof subject !== 'string') throw Object.assign(new Error('Look at this again.'), { statusCode: 400, code: 'INVALID_REQUEST' });
   const row = await cases[action]({ subject, adminId: req.user.id, from: typeof from === 'string' ? from : null, note, kind, charges });
   auditLog(`open_money_${action}`, req.user.id, { subject, case_id: row.id });
   return { item: await cases.oneOf(subject, req.user.id) };

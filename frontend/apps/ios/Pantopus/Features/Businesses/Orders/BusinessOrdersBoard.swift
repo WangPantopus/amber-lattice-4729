@@ -310,6 +310,12 @@ extension BusinessOrdersTab {
             EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
         case .refundAsks:
             EmptyBlock(icon: .receiptText, title: "No refunds asked for", message: "When a customer asks for one, their order waits here.")
+        case .returnAsks:
+            EmptyBlock(
+                icon: .package,
+                title: "No returns are waiting",
+                message: "When a customer wants to send something back, it shows here."
+            )
         }
     }
 }
@@ -325,6 +331,7 @@ extension BusinessOrdersView {
         case .onTheWay: "On its way"
         case .completed: "Completed"
         case .refundAsks: "Refunds asked for"
+        case .returnAsks: "Returns"
         }
     }
 }

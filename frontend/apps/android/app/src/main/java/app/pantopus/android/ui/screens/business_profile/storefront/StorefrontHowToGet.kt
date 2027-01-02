@@ -40,6 +40,7 @@ import app.pantopus.android.ui.screens.business_profile.BusinessProfileUiState
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileViewModel
 import app.pantopus.android.ui.screens.orders.CommerceBanner
 import app.pantopus.android.ui.screens.orders.CommerceTone
+import app.pantopus.android.ui.screens.orders.ReturnRuleWords
 import app.pantopus.android.ui.screens.orders.commercePalette
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -242,6 +243,10 @@ internal fun StorefrontHowToGet(
             delivery?.let { SentRow(PantopusIcon.Truck, "Delivery", it.isFree, it.feeText, broughtWords(it, saysTime = inTime)) }
             item.shownShipping(commerce.isPaused)?.let { SentRow(PantopusIcon.Package, "Shipping", it.isFree, it.feeText, it.text) }
             HowRow(PantopusIcon.Clock, aheadWords(commerce, later, delivery != null), listOf(cancelWords(shop, item)))
+        }
+        // Whether it can be sent back, said before it is bought.
+        item.returns?.let {
+            ReturnRuleWords(it, modifier = Modifier.padding(top = Spacing.s2).testTag("storefront.itemSheet.returns"))
         }
     }
 }

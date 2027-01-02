@@ -292,8 +292,11 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         }
     }
 
+    /// The shop's rule for sending this bag back; nil while it hasn't chosen.
+    public let returns: ReturnRuleDTO?
+
     private enum CodingKeys: String, CodingKey {
-        case valid, items, coupon, warnings
+        case valid, items, coupon, warnings, returns
         case storeOpenNow = "store_open_now"
         case estimatedPrepMinutes = "estimated_prep_minutes"
         case pickupInstructions = "pickup_instructions"
@@ -355,6 +358,7 @@ public struct StorefrontPreviewDTO: Decodable, Sendable, Hashable {
         pickupWindow = c.lenient(PickupWindowDTO.self, forKey: .pickupWindow)
         fulfillment = c.lenient(BagFulfillmentDTO.self, forKey: .fulfillment)
         ways = c.lossyList(FulfillmentOptionDTO.self, forKey: .ways)
+        returns = c.lenient(ReturnRuleDTO.self, forKey: .returns)
     }
 
     /// Why the bag can't be ordered as it is, as `POST …/orders` would refuse it (contract §2's codes).

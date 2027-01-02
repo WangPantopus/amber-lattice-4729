@@ -471,7 +471,11 @@ public final class WalletViewModel {
             available: centsToPlain(balance.wallet.balance),
             pending: centsToCurrency(pendingCents),
             pendingMeta: pendingMeta(count: pendingCount, cents: pendingCents),
-            pendingBreakdown: pendingBreakdown(from: pending, waitingForTaxIdCents: balance.wallet.waitingForTaxIdCents ?? 0),
+            pendingBreakdown: pendingBreakdown(
+                from: pending,
+                waitingForTaxIdCents: balance.wallet.waitingForTaxIdCents ?? 0,
+                keptForReturnsCents: balance.wallet.keptForReturnsCents ?? 0
+            ),
             monthValue: centsToCurrency(monthIncomeCents(transactions, calendar: calendar, now: now)),
             monthMeta: monthMeta(count: monthIncomeCount(transactions, calendar: calendar, now: now)),
             activity: activity,
@@ -690,10 +694,12 @@ public final class WalletViewModel {
     /// client-side.
     static func pendingBreakdown(
         from pending: WalletPendingReleaseResponse?,
-        waitingForTaxIdCents: Int = 0
+        waitingForTaxIdCents: Int = 0,
+        keptForReturnsCents: Int = 0
     ) -> WalletPendingBreakdown? {
         let disputeCount = pending?.inDisputeCount ?? 0
-        guard (pending?.totalPendingCents ?? 0) > 0 || disputeCount > 0 || waitingForTaxIdCents > 0 else { return nil }
+        guard (pending?.totalPendingCents ?? 0) > 0 || disputeCount > 0 || waitingForTaxIdCents > 0
+            || keptForReturnsCents > 0 else { return nil }
         return WalletPendingBreakdown(
             inReview: centsToCurrency(pending?.inReviewCents ?? 0),
             releasingSoon: centsToCurrency(pending?.releasingSoonCents ?? 0),
@@ -701,7 +707,8 @@ public final class WalletViewModel {
             releasingSoonCount: pending?.releasingSoonCount ?? 0,
             inDispute: disputeCount > 0 ? centsToCurrency(pending?.inDisputeCents ?? 0) : nil,
             inDisputeCount: disputeCount,
-            waitingForTaxId: waitingForTaxIdCents > 0 ? centsToCurrency(waitingForTaxIdCents) : nil
+            waitingForTaxId: waitingForTaxIdCents > 0 ? centsToCurrency(waitingForTaxIdCents) : nil,
+            keptForReturns: keptForReturnsCents > 0 ? centsToCurrency(keptForReturnsCents) : nil
         )
     }
 

@@ -31,6 +31,8 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
     public let rewardBack: RewardBack?
     /// The customer asked for the money back, or left a note; for a member who may refund.
     public let refundAsk: OrderRefundAskDTO?
+    /// Something the customer sends back, for a member who may refund.
+    public let orderReturn: ShopOrderReturnDTO?
     /// "The bank sent back $3.00 of Maya's refund. Pantopus is repaying it, so don't refund it again."
     public let returnedNote: String?
     /// Until when it can't be handed over, after five wrong codes.
@@ -136,6 +138,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case isHeldForLater = "scheduled_hold"
         case rewardBack = "reward_back"
         case refundAsk = "refund_ask"
+        case orderReturn = "order_return"
         case returnedNote = "returned_note"
         case pickupCodeLockedUntil = "pickup_code_locked_until"
         case carSide = "car_side"
@@ -154,6 +157,7 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         isHeldForLater = c.lenient(Bool.self, forKey: .isHeldForLater) ?? false
         rewardBack = c.lenient(RewardBack.self, forKey: .rewardBack)
         refundAsk = c.lenient(OrderRefundAskDTO.self, forKey: .refundAsk)
+        orderReturn = c.lenient(ShopOrderReturnDTO.self, forKey: .orderReturn)
         returnedNote = c.lenient(String.self, forKey: .returnedNote)
         pickupCodeLockedUntil = c.lenient(String.self, forKey: .pickupCodeLockedUntil)
         carSide = c.lenient(TicketCarSideDTO.self, forKey: .carSide)
@@ -172,10 +176,12 @@ public enum BusinessOrdersTab: String, CaseIterable, Sendable, Hashable {
     case completed
     /// What waits for the shop's answer about money, whatever stage the order is in (`order_help`).
     case refundAsks = "refund_asks"
+    /// Returns the shop has something to do for.
+    case returnAsks = "return_asks"
 
     /// Not one of the stages an order goes through.
     var isApart: Bool {
-        self == .completed || self == .refundAsks
+        self == .completed || self == .refundAsks || self == .returnAsks
     }
 }
 
@@ -195,10 +201,12 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
         public let scheduled: Int?
         /// Nil for someone who may not refund, and with the switch off.
         public let refundAsks: Int?
+        public let returnAsks: Int?
 
         private enum CodingKeys: String, CodingKey {
             case placed, ready, scheduled
             case refundAsks = "refund_asks"
+            case returnAsks = "return_asks"
             case inProgress = "in_progress"
         }
 
@@ -209,6 +217,7 @@ public struct BusinessOrdersResponse: Decodable, Sendable, Hashable {
             ready = c.lenientCount(forKey: .ready) ?? 0
             scheduled = c.lenientCount(forKey: .scheduled)
             refundAsks = c.lenientCount(forKey: .refundAsks)
+            returnAsks = c.lenientCount(forKey: .returnAsks)
         }
     }
 

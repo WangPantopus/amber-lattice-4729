@@ -16,8 +16,8 @@ const APP_ONLY_TYPES = new Set(['assistant_brief', 'assistant_nudge']);
 const TAKEN_CARE_OF_TYPES = new Set(['assistant_memory_review', 'assistant_rule']);
 // A table at a café (contract 15): the same address opens it on the phones and here.
 const TABLE_TYPES = new Set(['table_request', 'table_answer', 'table_let_go']);
-// About a refund (contract 14): the order, for whoever asked and for the shop's team.
-const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked']);
+// About a refund (contract 14) or a return: the order, for whoever asked and for the shop's team.
+const REFUND_TYPES = new Set(['order_refund_answer', 'order_refund_asked', 'order_return_answer', 'order_return_asked']);
 // About a reservation (docs/product/deal-agent/09-commitment-contract.md, section 7): the bids for the poster, the task for the helper.
 const RESERVED_TYPES = new Set(['bid_reserved']);
 // How somebody's identity check ended (docs/product/deal-agent/21-hiring-hold-contract.md): the instruction or the search for work it was for.

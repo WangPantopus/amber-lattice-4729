@@ -2,7 +2,7 @@
 
 // Money whose owner or outcome nobody knows (backend/services/moneyCases.js): charges, holds, payouts, refunds and withdrawals that stand still, and payments at
 // Stripe that we have no record of. Somebody here has each one, asks the bank, and writes how it ended. Nothing on this page
-// charges a card or gives money back. A refund that somebody made at Stripe in place of ours is closed here, and then the rest of that payment is paid out.
+// charges a card or gives money back. A return whose refund was settled another way is ended here, and nothing more is sent for it. A refund that somebody made at Stripe in place of ours is closed here, and then the rest of that payment is paid out.
 // Beside them stand the questions of businesses about a fee (./FeeQuestions.tsx), where a yes corrects the fee.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -20,7 +20,7 @@ type Bank = Awaited<ReturnType<typeof api.admin.askBankAboutMoney>>;
 const PATH = '/app/admin/handovers';
 const statusOf = (err: unknown) => (err as { statusCode?: number } | null)?.statusCode;
 const when = (at: string) => new Date(at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-const DID: Record<string, string> = { taken: 'took it', resolved: 'resolved it', reopened: 'opened it again', closed: 'closed it, given back at Stripe' };
+const DID: Record<string, string> = { taken: 'took it', resolved: 'resolved it', reopened: 'opened it again', closed: 'closed it, given back at Stripe', settled: 'settled it another way' };
 const BUTTON = 'min-h-[44px] rounded-lg border border-app-border px-4 text-sm font-semibold text-app-text transition hover:bg-app-hover disabled:opacity-50';
 const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50';
 const QUIET = 'min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50';
@@ -43,7 +43,8 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   const [refused, setRefused] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const open = row.state === 'open';
-  const numbers = [row.payment_id ? `Payment ${row.payment_id}` : null, row.intent_id ? `Stripe ${row.intent_id}` : null, row.event ? `Message ${row.event}` : null, row.subject.startsWith('withdrawal:') ? `Withdrawal ${row.subject.slice(11)}` : null, row.subject.startsWith('refund:') ? `Refund request ${row.subject.slice(7)}` : null].filter(Boolean);
+  const settles = row.can.includes('settle');
+  const numbers = [row.payment_id ? `Payment ${row.payment_id}` : null, row.intent_id ? `Stripe ${row.intent_id}` : null, row.event ? `Message ${row.event}` : null, row.subject.startsWith('withdrawal:') ? `Withdrawal ${row.subject.slice(11)}` : null, row.subject.startsWith('refund:') ? `Refund request ${row.subject.slice(7)}` : null, row.subject.startsWith('return:') ? `Return ${row.subject.slice(7)}` : null].filter(Boolean);
 
   const send = async (step: Step, said: string) => {
     if (busy) return;
@@ -108,15 +109,15 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
       </div>
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-app-text-secondary">{numbers.map((one) => <span key={one} className="min-w-0 break-words">{one}</span>)}</p>
       {row.log.length ? <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-money-log">{row.log.map((one) => <li key={`${one.at}${one.did}`} className="break-words">{one.by} {DID[one.did] ?? one.did}{one.note ? `: “${one.note}”` : ''} <span className="text-app-text-secondary">{when(one.at)}</span></li>)}</ul> : null}
-      {writing && row.can.includes('resolve') ? (
-        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send({ action: 'resolve', note: note.trim(), kind: row.kind, charges: row.charges?.length ?? 0 }, 'Saved. It’s with the resolved ones.'); }}>
+      {writing && (settles || row.can.includes('resolve')) ? (
+        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send(settles ? { action: 'settle', note: note.trim() } : { action: 'resolve', note: note.trim(), kind: row.kind, charges: row.charges?.length ?? 0 }, 'Saved. It’s with the resolved ones.'); }}>
           <div>
-            <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">How did it end?</label>
+            <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">{settles ? 'How was it settled?' : 'How did it end?'}</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" data-testid="admin-money-note" />
-            <p className="mt-1 text-xs text-app-text-secondary">{row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{settles ? 'If you still have to pay them outside Stripe, press this first, then pay. At Stripe, give it back first. Pay only for this return. Only admins read this. Our refund isn’t sent any more, and the return is over for the customer and the shop. This can’t be undone.' : row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || note.trim().length < 5} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : 'It’s resolved'}</button>
+            <button type="submit" disabled={busy || note.trim().length < 5} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : settles ? 'It’s settled' : 'It’s resolved'}</button>
             <button type="button" disabled={busy} onClick={() => { setWriting(false); setRefused(''); }} className={QUIET}>Not now</button>
           </div>
         </form>
@@ -124,6 +125,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
         <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
           {row.can.includes('take') ? <button type="button" disabled={busy} onClick={() => void take()} className={row.owner ? BUTTON : MAIN} data-testid="admin-money-take">{row.owner ? `Take it from ${row.owner.name}` : 'Take it'}</button> : null}
           {row.can.includes('close') ? <button type="button" disabled={busy} onClick={() => void close()} className={BUTTON} data-testid="admin-money-close">{closing ? 'Looking at Stripe…' : 'I gave it back at Stripe'}</button> : null}
+          {settles ? <button type="button" disabled={busy} onClick={() => { setRefused(''); setWriting(true); }} className={row.owner ? MAIN : BUTTON} data-testid="admin-money-settle">I settled it another way</button> : null}
           {row.can.includes('resolve') ? <button type="button" disabled={busy} onClick={() => { setRefused(''); setWriting(true); }} className={row.owner ? MAIN : BUTTON} data-testid="admin-money-resolve">It’s resolved</button> : null}
           {row.can.includes('reopen') ? <button type="button" disabled={busy} onClick={() => void send({ action: 'reopen' }, 'It’s open again, and you have it.')} className={BUTTON} data-testid="admin-money-reopen">Open it again</button> : null}
         </div>

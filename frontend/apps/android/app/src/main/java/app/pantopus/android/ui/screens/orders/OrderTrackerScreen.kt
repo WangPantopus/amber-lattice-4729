@@ -91,6 +91,8 @@ fun OrderTrackerScreen(
     onOpenTakenCare: () -> Unit = {},
     /** Where it goes, for one the shop brings. */
     address: OrderAddressViewModel = hiltViewModel(),
+    /** "Send something back". */
+    returns: OrderReturnViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val goesTo by address.ui.collectAsStateWithLifecycle()
@@ -106,6 +108,7 @@ fun OrderTrackerScreen(
     LaunchedEffect(Unit) { review.notices.collect { toast.success(it) } }
     LaunchedEffect(Unit) { review.posted.collect { viewModel.refresh() } }
     LaunchedEffect(Unit) { help.changed.collect(viewModel::take) }
+    LaunchedEffect(Unit) { returns.changed.collect(viewModel::take) }
     // Read once the order is picked up, and again when the page comes back: then there is something to remind about.
     val pickedUp = ui.order?.takeIf { it.status == OrderStatus.COMPLETED }
     LifecycleResumeEffect(pickedUp != null) {
@@ -153,6 +156,7 @@ fun OrderTrackerScreen(
                             parts =
                                 OrderTrackerParts(
                                     help = { OrderHelp(order, help, onWrite) },
+                                    returns = { OrderReturn(order, returns, onWrite) { toast.success("Address copied.") } },
                                     reminder = {
                                         if (order.status == OrderStatus.COMPLETED) OrderReminderCard(reminder, onOpenOrder, onOpenTakenCare)
                                     },
@@ -231,9 +235,23 @@ internal data class OrderTrackerActions(
     val newCode: () -> Unit,
 )
 
+/** Help with what arrived, and under it in the same group the way to send something back. */
+@Composable
+private fun AfterItCame(
+    order: BuyerOrderDto,
+    parts: OrderTrackerParts,
+) {
+    if (order.help == null && order.returns == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+        if (order.help != null) parts.help()
+        parts.returns()
+    }
+}
+
 /** What stands on the page only for some orders, each with a model of its own. */
 private class OrderTrackerParts(
     val help: @Composable () -> Unit,
+    val returns: @Composable () -> Unit,
     val reminder: @Composable () -> Unit,
     /** An order that is brought out to the car. */
     val car: @Composable () -> Unit,
@@ -300,7 +318,7 @@ private fun Tracker(
             }
         }
         parts.reminder()
-        if (order.help != null) parts.help()
+        AfterItCame(order, parts)
         if (wants) parts.place()
         ReceiptCard(order)
         if (!order.isOpen && !order.asksHow) {

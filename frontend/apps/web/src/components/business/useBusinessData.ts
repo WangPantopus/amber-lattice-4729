@@ -54,6 +54,7 @@ export interface UseBusinessDataReturn {
   tableRequests: BusinessDashboardResponse['table_requests'];
   crewDayRequests: BusinessDashboardResponse['crew_day_requests'];
   refundAsks: BusinessDashboardResponse['refund_asks'];
+  returnAsks: BusinessDashboardResponse['return_asks'];
   /** The registers it is kept in step with (catalog.edit); null from a server that connects none. */
   posConnections: PosConnectionSummary[] | null;
   loading: boolean;
@@ -86,6 +87,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [tableRequests, setTableRequests] = useState<BusinessDashboardResponse['table_requests']>(null);
   const [crewDayRequests, setCrewDayRequests] = useState<BusinessDashboardResponse['crew_day_requests']>(null);
   const [refundAsks, setRefundAsks] = useState<BusinessDashboardResponse['refund_asks']>(null);
+  const [returnAsks, setReturnAsks] = useState<BusinessDashboardResponse['return_asks']>(null);
   const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
   // The menu around the page asks for this person's access again when they come back to the tab. The page follows that
@@ -133,6 +135,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
       setTableRequests(res.table_requests ?? null);
       setCrewDayRequests(res.crew_day_requests ?? null);
       setRefundAsks(res.refund_asks ?? null);
+      setReturnAsks(res.return_asks ?? null);
       setPosConnections(res.pos_connections_summary || null);
       // This owner-only banner must not hold up the dashboard or any of its tabs.
       // A reply from before another refresh, business or account cannot restore it.
@@ -181,6 +184,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     tableRequests,
     crewDayRequests,
     refundAsks,
+    returnAsks,
     posConnections,
     loading,
     error: error || (refused ? seat.error?.message || 'No access to this business' : ''),

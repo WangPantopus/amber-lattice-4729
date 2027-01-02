@@ -38,7 +38,9 @@ struct OrderHelpSection: View {
                 GhostButton(title: write.label) { model.write(about: order) }
                     .accessibilityIdentifier("orderHelp.write")
             }
-            if let told = help.toldLine {
+            // Beside "Send something back" it says which of the two is meant.
+            let isBeside = !help.reasons.isEmpty && order.returns?.action(.start) != nil
+            if let told = help.toldLine ?? (isBeside ? "Broken, missing or not what you ordered." : nil) {
                 Text(told)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
