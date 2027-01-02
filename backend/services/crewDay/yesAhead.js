@@ -128,9 +128,9 @@ async function say(offerId, userId, { version, most_homes: homes, at_once: once 
   if (!on(once === true)) throw new CrewDayError(404, 'NOT_FOUND', 'This isn\'t open yet.');
   if (!pool.isPooled(request)) throw refuse('NOT_POOLED', 'Here one home chooses for the street, and then we ask you.');
   if (offers().standing(offer) !== 'pending') throw refuse('OFFER_ENDED', offer.status === 'chosen' ? 'Homes are ready. Answer them now.' : 'This offer has ended. Send a fresh one.');
+  if (once === true && !mayAtOnce(offer)) throw refuse('NEEDS_HOMES', 'This day needs several homes, so one alone can\'t open it.');
   if (version !== versionOf(offer, request)) throw refuse('CHANGED', 'This offer just changed. Refresh and look again.');
   if (Object.hasOwn(offer.worth, 'min_proceeds_cents')) throw refuse('NOT_BY_ITSELF', 'We ask you about this day.');
-  if (once === true && !mayAtOnce(offer)) throw refuse('NEEDS_HOMES', 'This day needs several homes, so one alone can\'t open it.');
   const most = once === true ? offer.capacity : homes;
   if (!Number.isInteger(most) || most < needsOf(offer) || most > offer.capacity) throw new CrewDayError(422, 'VALIDATION', `Enter ${needsOf(offer)} to ${count(offer.capacity)}.`, { field: 'most_homes' });
   const before = yesOf(offer);
