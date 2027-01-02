@@ -128,6 +128,7 @@ public struct BusinessProfileView: View {
         .sheet(isPresented: $showsReportSheet) { reportSheet }
         .modifier(BusinessReviewSheets(presenter: reviewing, viewModel: viewModel))
         .modifier(StorefrontSheets(presenter: shopping, viewModel: viewModel) { bookingStart = .service($0) })
+        .modifier(OpensServiceWays(viewModel: viewModel, onBook: book, onAskQuote: askForQuote, onOpen: onOpenWebsite))
         // Over an item's own sheet, the sheet says what its bookmark did.
         .modifier(SavesProducts(businessId: shownBusinessId, isQuiet: shopping.item != nil))
         .fullScreenCover(item: $bookingStart) { start in
@@ -267,14 +268,8 @@ public struct BusinessProfileView: View {
                     callBusiness()
                 },
                 onReport: openReport,
-                onAskQuote: { service in
-                    viewModel.beacon(.quote)
-                    Task { await askQuote(service) }
-                },
-                onBookService: {
-                    viewModel.beacon(.book)
-                    bookingStart = .service($0)
-                },
+                onAskQuote: askForQuote,
+                onBookService: book,
                 onBookPage: {
                     viewModel.beacon(.book)
                     bookingStart = .page(slug: $0)
@@ -344,6 +339,16 @@ public struct BusinessProfileView: View {
 // MARK: - What its buttons do
 
 private extension BusinessProfileView {
+    func askForQuote(_ service: BusinessServiceRow?) {
+        viewModel.beacon(.quote)
+        Task { await askQuote(service) }
+    }
+
+    func book(_ service: BusinessServiceBooking) {
+        viewModel.beacon(.book)
+        bookingStart = .service(service)
+    }
+
     func openReport() {
         showsReportSheet = true
     }
@@ -1129,7 +1134,7 @@ private struct JustOpenedNote: View {
 /// One more place the business is at: its name, then the cards its main place has (where it is, its hours, its
 /// holidays). Hours nobody set aren't mentioned.
 @MainActor
-private struct OtherLocationCards: View {
+struct OtherLocationCards: View {
     let location: BusinessOtherLocation
 
     var body: some View {

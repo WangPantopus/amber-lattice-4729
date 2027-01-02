@@ -5022,7 +5022,8 @@ public struct HubTabRoot: View {
                 itemId: itemId,
                 onBack: { pop() },
                 onOpenLocations: { push(.businessLocations(businessId: businessId)) },
-                onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) }
+                onOpenPayments: { push(.businessPaymentsOwner(businessId: businessId)) },
+                onEditPage: { push(.editBusinessPage(businessId: businessId)) }
             )
         case let .businessOrders(businessId, orderId):
             BusinessOrdersView(

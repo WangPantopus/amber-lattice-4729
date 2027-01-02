@@ -186,6 +186,8 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
     public let asksQuote: Bool
     /// "Book" shows on it instead: a time can be picked online.
     public let booking: BusinessServiceBooking?
+    /// What its business lets customers do with it, in place of both buttons; empty where it chose nothing more.
+    public let ways: [ServiceWay]
     /// Its photo, where the business gave it one.
     public let imageURL: String?
 
@@ -198,9 +200,11 @@ public struct BusinessServiceRow: Sendable, Hashable, Identifiable {
         icon: PantopusIcon = .tag,
         asksQuote: Bool = false,
         booking: BusinessServiceBooking? = nil,
+        ways: [ServiceWay] = [],
         imageURL: String? = nil
     ) {
         self.imageURL = imageURL
+        self.ways = ways
         self.id = id
         self.name = name
         self.detail = detail
@@ -372,6 +376,8 @@ public struct BusinessProfileContent: Sendable, Hashable {
     public let serviceArea: BusinessServiceArea?
     /// Where else it is, under its main place; empty with one location.
     public let otherLocations: [BusinessOtherLocation]
+    /// Where its services can be had by walking in, each with its hours; its main place too.
+    public let walkInPlaces: [BusinessOtherLocation]
     public let services: [BusinessServiceRow]
     public let gallery: [BusinessGalleryItem]
     public let reviewSummary: BusinessReviewSummary?
@@ -424,6 +430,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         holidayHours: [BusinessHolidayRow] = [],
         serviceArea: BusinessServiceArea?,
         otherLocations: [BusinessOtherLocation] = [],
+        walkInPlaces: [BusinessOtherLocation] = [],
         services: [BusinessServiceRow],
         gallery: [BusinessGalleryItem],
         reviewSummary: BusinessReviewSummary?,
@@ -458,6 +465,7 @@ public struct BusinessProfileContent: Sendable, Hashable {
         self.holidayHours = holidayHours
         self.serviceArea = serviceArea
         self.otherLocations = otherLocations
+        self.walkInPlaces = walkInPlaces
         self.services = services
         self.gallery = gallery
         self.reviewSummary = reviewSummary

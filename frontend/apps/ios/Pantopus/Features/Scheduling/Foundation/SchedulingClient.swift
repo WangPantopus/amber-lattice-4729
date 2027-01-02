@@ -54,6 +54,30 @@ struct SchedulingClient {
         }
     }
 
+    /// What a booking link answers: its times, or what else its business offers for the service while it can't be booked.
+    enum LinkAnswer {
+        case times(PublicSlotsResponse)
+        case otherWays(OtherWays)
+    }
+
+    /// A link's times. Switched off (404) or paused, the server says beside the answer older apps know what else can be
+    /// done; without that, or with nothing this build can open, it reads as it always has.
+    @MainActor
+    func link(_ endpoint: Endpoint) async throws -> LinkAnswer {
+        do {
+            let answer = try await client.requestDataResponse(endpoint, includingNotFound: true)
+            let decoder = JSONDecoder()
+            if let said = (try? decoder.decode(OtherWaysAnswer.self, from: answer.data))?.otherWays, let other = OtherWays(said) {
+                return .otherWays(other)
+            }
+            guard answer.response.statusCode != 404 else { throw SchedulingError.from(.notFound, data: answer.data) }
+            guard let times = try? decoder.decode(PublicSlotsResponse.self, from: answer.data) else { throw SchedulingError.decoding }
+            return .times(times)
+        } catch let error as APIError {
+            throw SchedulingError.from(error)
+        }
+    }
+
     /// Perform a no-body request, re-mapping failures to `SchedulingError`.
     @discardableResult
     func send(_ endpoint: Endpoint) async throws -> EmptyResponse {

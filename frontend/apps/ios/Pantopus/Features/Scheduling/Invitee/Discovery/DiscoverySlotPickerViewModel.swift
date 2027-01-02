@@ -15,6 +15,7 @@ final class DiscoverySlotPickerViewModel {
         case loading
         case ready
         case paused
+        case otherWays(OtherWays)
         case expiredOpening
         case error(message: String)
     }
@@ -126,7 +127,7 @@ final class DiscoverySlotPickerViewModel {
         switch phase {
         case .loading:
             return .loading
-        case .error, .paused, .expiredOpening:
+        case .error, .paused, .otherWays, .expiredOpening:
             return .noAvailability
         case .ready:
             if availableDays.isEmpty { return .noAvailability }
@@ -251,7 +252,7 @@ final class DiscoverySlotPickerViewModel {
             } else {
                 let asked = opened ? nil : "page"
                 opened = true
-                let response: PublicSlotsResponse = try await client.request(
+                let answer = try await client.link(
                     SchedulingPublicEndpoints.slots(
                         slug: slug,
                         eventTypeSlug: eventTypeSlug,
@@ -263,35 +264,35 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
-                guard let slots = BookingSlotAsk.offered(
-                    response,
-                    minutes: openingMinutes,
-                    slug: eventTypeSlug,
-                    eventID: eventType?.id,
-                    host: host
-                )
-                else {
-                    phase = .error(message: "This opening changed. Go back to check the service again.")
-                    return
-                }
-                eventType = response.eventType
-                InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = slots
-                offer(response.hosts)
-                switch response.status {
-                case .paused:
-                    phase = .paused
-                case .unavailable, .expired:
-                    phase = .error(message: "This link isn't available")
-                case .active, .secret, .unknown:
-                    phase = .ready
+                switch answer {
+                // Nobody was counted: the next read asks as the page opening again.
+                case let .otherWays(other): (phase, opened) = (.otherWays(other), false)
+                case let .times(response): take(response)
                 }
             }
             if phase == .ready, !preserveDay { selectFirstAvailableDayIfNeeded() }
         } catch {
             guard generation == fetchGeneration else { return }
-            let words = (error as? SchedulingError).map { message(for: $0) }
+            let words = (error as? SchedulingError).map { Self.message(for: $0) }
             phase = .error(message: words ?? "Something went wrong. Try again.")
+        }
+    }
+
+    /// The times a booking link answered.
+    private func take(_ response: PublicSlotsResponse) {
+        let minutes = openingMinutes
+        guard let slots = BookingSlotAsk.offered(response, minutes: minutes, slug: eventTypeSlug, eventID: eventType?.id, host: host) else {
+            phase = .error(message: "This opening changed. Go back to check the service again.")
+            return
+        }
+        eventType = response.eventType
+        InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
+        rangeSlots = slots
+        offer(response.hosts)
+        switch response.status {
+        case .paused: phase = .paused
+        case .unavailable, .expired: phase = .error(message: "This link isn't available")
+        case .active, .secret, .unknown: phase = .ready
         }
     }
 }
@@ -439,11 +440,6 @@ extension DiscoverySlotPickerViewModel {
             $0 >= todayStart && (oneOffToken == nil || cal.isDate($0, equalTo: monthAnchor, toGranularity: .month))
         }
         if let first = days.min() { selectedDate = first }
-    }
-
-    private func message(for error: SchedulingError) -> String {
-        if case .notFound = error { return "This link isn't available" }
-        return error.userMessage ?? "Something went wrong. Try again."
     }
 }
 

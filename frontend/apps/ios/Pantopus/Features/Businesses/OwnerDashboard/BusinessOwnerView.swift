@@ -447,7 +447,8 @@ private extension BusinessOwnerView {
             businessId: payload.businessId,
             onBack: backToDashboard,
             onOpenLocations: onOpenLocations,
-            onOpenPayments: openPayments(payload)
+            onOpenPayments: openPayments(payload),
+            onEditPage: onEditPage
         )
     }
 
