@@ -459,13 +459,12 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// Confirm copy for Accept. Paid offers authorize a hold first, so
     /// the dialog quotes the exact amount (RN `handleAcceptBid`).
     public static func acceptConfirmTitle(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Hold the money for this offer?" : "Accept offer"
+        agreedAmount(dto) > 0 ? "Hold the money for this offer?" : "Accept offer"
     }
 
     public static func acceptConfirmMessage(for dto: BidDTO) -> String {
-        guard let amount = dto.bidAmount, amount > 0 else {
-            return "Accept this offer?"
-        }
+        let amount = agreedAmount(dto)
+        guard amount > 0 else { return "Accept this offer?" }
         return formatUSD(amount)
             + " is held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within "
             + "three days after it’s marked done, it counts as confirmed. If you call the task off before it starts, the hold is "
@@ -473,7 +472,12 @@ public final class OffersViewModel: ListOfRowsDataSource {
     }
 
     public static func acceptConfirmCTA(for dto: BidDTO) -> String {
-        (dto.bidAmount ?? 0) > 0 ? "Go on" : "Accept"
+        agreedAmount(dto) > 0 ? "Go on" : "Accept"
+    }
+
+    /// What is held: the other price, once both said yes to it.
+    static func agreedAmount(_ dto: BidDTO) -> Double {
+        (dto.counterStatus == "accepted" ? dto.counterAmount : nil) ?? dto.bidAmount ?? 0
     }
 
     /// `$120.00` — the accept dialog quotes cents, unlike the row's

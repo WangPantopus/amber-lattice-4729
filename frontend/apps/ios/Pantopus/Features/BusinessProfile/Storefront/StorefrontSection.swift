@@ -330,6 +330,7 @@ struct StorefrontItemControl: View {
     let actions: StorefrontActions
     /// As wide as the tile it ends.
     var fillsWidth = false
+    @Environment(\.serviceWayOpener) private var wayOpener
 
     var body: some View {
         if let why = item.whyNot {
@@ -343,6 +344,8 @@ struct StorefrontItemControl: View {
                 // "Not offered right now" takes two lines before it takes the name's room.
                 .fixedSize(horizontal: !fillsWidth && why == .soldOut, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
+        } else if !item.canOrder, !item.service.ways.isEmpty {
+            waysButton(item.service)
         } else if !actions.canBuy {
             EmptyView()
         } else if item.canOrder {
@@ -359,6 +362,20 @@ struct StorefrontItemControl: View {
             outlined("Ask for a quote") { actions.onAskQuote(item.service) }
                 .accessibilityLabel("Ask for a quote for \(item.name)")
                 .accessibilityIdentifier("businessProfile.service.askQuote")
+        }
+    }
+
+    /// One way is its own button; several open in a sheet.
+    @ViewBuilder
+    private func waysButton(_ service: BusinessServiceRow) -> some View {
+        if service.ways.count == 1, let way = service.ways.first {
+            outlined(way.label) { wayOpener?.open(service, way) }
+                .accessibilityLabel("\(way.label), \(item.name)")
+                .accessibilityIdentifier("serviceWay.\(way.key)")
+        } else {
+            outlined("Choose how") { wayOpener?.choose(service) }
+                .accessibilityLabel("Choose how to get \(item.name)")
+                .accessibilityIdentifier("storefront.item.ways")
         }
     }
 

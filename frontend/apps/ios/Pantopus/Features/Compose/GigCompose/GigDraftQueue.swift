@@ -29,6 +29,10 @@ public struct GigPendingDraft: Codable, Sendable, Equatable, Identifiable {
         self.form = form
         self.owner = owner
     }
+
+    func with(_ form: GigComposeFormState) -> GigPendingDraft {
+        GigPendingDraft(id: id, savedAt: savedAt, form: form, owner: owner)
+    }
 }
 
 /// A small file that stays on this phone: no backup holds it, and it is closed until the phone was unlocked once.
@@ -156,6 +160,8 @@ public protocol GigDraftQueueing: AnyObject {
     @discardableResult
     func enqueue(_ form: GigComposeFormState, replacing replacedId: String?) -> String
     func remove(id: String)
+    /// Changes one where it stands, with its own date.
+    func update(_ form: GigComposeFormState, id: String)
 }
 
 /// The queue on this phone. `@Observable` so the feed banner re-renders
@@ -218,8 +224,9 @@ public final class GigDraftQueue: GigDraftQueueing {
         if let data = shelf.read(),
            let stored = try? Self.decoder.decode([GigPendingDraft].self, from: data) {
             // One that doesn't say whose it is could be anybody's: it goes, from the phone too.
-            all = stored.filter { $0.owner != nil }
-            if all.count < stored.count { persist() }
+            // One from before forms had an id of their own gets it now, before it can be sent.
+            all = stored.filter { $0.owner != nil }.map(Self.withRequestId)
+            if all != stored { persist() }
         } else {
             all = []
         }
@@ -243,12 +250,25 @@ public final class GigDraftQueue: GigDraftQueueing {
         persist()
     }
 
+    public func update(_ form: GigComposeFormState, id: String) {
+        guard let index = all.firstIndex(where: { $0.id == id }), all[index].form != form else { return }
+        all[index] = all[index].with(form)
+        persist()
+    }
+
     /// Drops the drafts of accounts that don't stay, and those older than a month.
     func keepOnly(_ stays: (String) -> Bool) {
         let kept = all.filter { draft in draft.owner.map(stays) == true && !SavedDrafts.isOver(draft.savedAt) }
         guard kept.count < all.count else { return }
         all = kept
         persist()
+    }
+
+    private static func withRequestId(_ draft: GigPendingDraft) -> GigPendingDraft {
+        guard draft.form.requestId == nil else { return draft }
+        var form = draft.form
+        form.requestId = UUID().uuidString
+        return draft.with(form)
     }
 
     private func persist() {
@@ -371,7 +391,8 @@ enum GigMagicPostBuilder {
             holdPaymentMethodId: style == .needNow ? form.pricing.cardId : nil,
             taskFormat: isVirtual ? "remote" : nil,
             aiConfidence: form.composeMode == .magic ? aiConfidence : nil,
-            aiDraftJson: form.composeMode == .magic ? aiDraft : nil
+            aiDraftJson: form.composeMode == .magic ? aiDraft : nil,
+            clientRequestId: form.requestId
         )
     }
 

@@ -15,6 +15,7 @@ final class DiscoverySlotPickerViewModel {
         case loading
         case ready
         case paused
+        case otherWays(OtherWays)
         case expiredOpening
         case error(message: String)
     }
@@ -210,7 +211,7 @@ final class DiscoverySlotPickerViewModel {
             } else {
                 let asked = opened ? nil : "page"
                 opened = true
-                let response: PublicSlotsResponse = try await client.request(
+                let answer = try await client.link(
                     SchedulingPublicEndpoints.slots(
                         slug: slug,
                         eventTypeSlug: eventTypeSlug,
@@ -222,38 +223,48 @@ final class DiscoverySlotPickerViewModel {
                     )
                 )
                 guard generation == fetchGeneration else { return }
-                // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
-                let chosen = eventType == nil ? linkedOpening?.hostID : host?.id
-                let listed = matchesListing(response)
-                guard linkedOpening?.hostID == nil || listed, let choice = BookingSlotAsk.offered(
-                    response,
-                    minutes: openingMinutes,
-                    slug: eventTypeSlug,
-                    eventID: eventType?.id,
-                    hostID: chosen
-                )
-                else { return await openingRefused() }
-                eventType = response.eventType
-                activeService = listed
-                host = choice.host ?? host
-                InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
-                rangeSlots = choice.slots
-                offer(response.hosts)
-                switch response.status {
-                case .paused:
-                    phase = .paused
-                case .unavailable, .expired:
-                    phase = .error(message: "This link isn't available")
-                case .active, .secret, .unknown:
-                    phase = .ready
+                switch answer {
+                // Nobody was counted: the next read asks as the page opening again.
+                case let .otherWays(other): (phase, opened) = (.otherWays(other), false)
+                case let .times(response): guard await take(response) else { return }
                 }
             }
             if phase == .ready, !preserveDay { selectFirstAvailableDayIfNeeded() }
         } catch {
             guard generation == fetchGeneration else { return }
-            let words = (error as? SchedulingError).map { message(for: $0) }
+            let words = (error as? SchedulingError).map { Self.message(for: $0) }
             phase = .error(message: words ?? "Something went wrong. Try again.")
         }
+    }
+
+    /// The times a booking link answered; false when the linked opening no longer fits.
+    private func take(_ response: PublicSlotsResponse) async -> Bool {
+        // Use the linked provider until the first successful read. Later reads respect an explicit switch to Anyone.
+        let chosen = eventType == nil ? linkedOpening?.hostID : host?.id
+        let listed = matchesListing(response)
+        guard linkedOpening?.hostID == nil || listed, let choice = BookingSlotAsk.offered(
+            response,
+            minutes: openingMinutes,
+            slug: eventTypeSlug,
+            eventID: eventType?.id,
+            hostID: chosen
+        )
+        else {
+            await openingRefused()
+            return false
+        }
+        eventType = response.eventType
+        activeService = listed
+        host = choice.host ?? host
+        InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
+        rangeSlots = choice.slots
+        offer(response.hosts)
+        switch response.status {
+        case .paused: phase = .paused
+        case .unavailable, .expired: phase = .error(message: "This link isn't available")
+        case .active, .secret, .unknown: phase = .ready
+        }
+        return true
     }
 }
 
@@ -440,11 +451,6 @@ extension DiscoverySlotPickerViewModel {
             $0 >= todayStart && (oneOffToken == nil || cal.isDate($0, equalTo: monthAnchor, toGranularity: .month))
         }
         if let first = days.min() { selectedDate = first }
-    }
-
-    private func message(for error: SchedulingError) -> String {
-        if case .notFound = error { return "This link isn't available" }
-        return error.userMessage ?? "Something went wrong. Try again."
     }
 }
 

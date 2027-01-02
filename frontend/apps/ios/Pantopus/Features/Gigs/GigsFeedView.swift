@@ -22,6 +22,9 @@ import SwiftUI
 public struct GigsFeedView: View {
     @State private var viewModel: GigsFeedViewModel
     @State private var showFilterSheet = false
+    /// The task a draft had been posted as before, in its editor.
+    @State private var edited: String?
+    @State private var isEditing = false
     /// What the filter sheet was left with while the open task holds a question that wasn't sent: asked about once the
     /// sheet is gone, since both can't be up at once.
     @State private var pickedFilters: GigFilterCriteria?
@@ -169,6 +172,10 @@ public struct GigsFeedView: View {
         }
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { undoOverlay } }
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { toastOverlay } }
+        .changesTask($isEditing, gigId: edited) { await viewModel.refresh() }
+        .asksAboutDraft($viewModel.draftMaybeThere, onOpenMyTasks: onOpenMyTasks) { draft in
+            Task { await viewModel.postPendingDraft(id: draft, evenIfThere: true) }
+        }
         .accessibilityIdentifier("gigsFeed")
         .offersKeys(
             search: AppCommandAction(title: "Search Gigs") { onOpenSearch() },
@@ -415,9 +422,25 @@ public struct GigsFeedView: View {
         }
     }
 
+    private func draftAction(_ toast: ToastMessage) -> ToastAction? {
+        guard let button = viewModel.draftToast, button.toastId == toast.id else { return nil }
+        switch button.act {
+        case let .open(gigId, canEdit):
+            return ToastAction(title: canEdit ? "Edit task" : "View task", accessibilityIdentifier: "gigsFeed.toast.open") {
+                viewModel.toast = nil
+                if canEdit { (edited, isEditing) = (gigId, true) } else { onOpenGig(gigId) }
+            }
+        case let .tryAgain(draftId):
+            return ToastAction(title: "Try again", accessibilityIdentifier: "gigsFeed.toast.tryAgain") {
+                viewModel.toast = nil
+                Task { await viewModel.postPendingDraft(id: draftId) }
+            }
+        }
+    }
+
     @ViewBuilder private var toastOverlay: some View {
         if let toast = viewModel.toast {
-            ToastView(message: toast)
+            ToastView(message: toast, action: draftAction(toast))
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .dismissToast(after: toast, minimum: 2.5) {

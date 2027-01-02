@@ -21,7 +21,7 @@ final class ServiceBookingModel {
     }
 
     private(set) var phase: Phase = .loading
-    private(set) var saved: ServiceBookingDTO?
+    var saved: ServiceBookingDTO?
     var isOn = false
     var pay: String?
     var depositText = ""
@@ -32,16 +32,20 @@ final class ServiceBookingModel {
     var cancel: String?
     /// What was changed in what it needs; nil while nothing was.
     private var changedNeeds: [ServiceNeedDTO]?
-    private(set) var isSaving = false
-    private(set) var error: String?
+    /// What else customers can do with it; nil without that part of the sheet.
+    var ways: ServiceWaysDraft?
+    var isSaving = false
+    var error: String?
     /// The visits `error` is about: each opens that booking.
-    private var visits: [VisitInTheWayDTO] = []
+    var visits: [VisitInTheWayDTO] = []
     /// The server's sentence after a save, shown once.
     var note: String?
+    /// That sentence, while the ways saved after it aren't yet.
+    var heldNote: String?
 
     let businessId: String
-    private let itemId: String
-    private let api: APIClient
+    let itemId: String
+    let api: APIClient
 
     init(businessId: String, itemId: String, api: APIClient = .shared) {
         self.businessId = businessId
@@ -72,6 +76,7 @@ final class ServiceBookingModel {
         place = booking.place
         cancel = booking.cancel
         changedNeeds = nil
+        ways = booking.ways.map { ServiceWaysDraft($0, keeping: ways) }
     }
 
     /// What it needs of the business's rooms and equipment; nil from a server that doesn't know them.
@@ -101,6 +106,10 @@ final class ServiceBookingModel {
 
     /// Nothing here differs from what is saved: closing loses nothing.
     var isUntouched: Bool {
+        bookingIsUntouched && ways?.isNew != true
+    }
+
+    var bookingIsUntouched: Bool {
         guard let saved else { return true }
         return isOn == saved.on && pay == saved.pay && depositText == saved.depositCents.map(QuoteDraft.typed) ?? ""
             && requiresApproval == saved.requiresApproval && place == saved.place && cancel == saved.cancel
@@ -157,6 +166,7 @@ final class ServiceBookingModel {
             )
             // Only what opening changes; whatever else was picked here stays.
             saved = answer.booking
+            ways = answer.booking.ways.map { ServiceWaysDraft($0, keeping: ways) }
         } catch {
             self.error = MoneyErrorBody.message(for: error, fallback: "Couldn't open bookings. Try again.")
         }
@@ -172,8 +182,8 @@ final class ServiceBookingModel {
         return saved.cancelChoices
     }
 
-    /// True when it is saved (the sheet closes).
-    func save() async -> Bool {
+    /// The booking's own part of `save`.
+    func saveBooking() async -> Bool {
         guard !isSaving, canChange else { return false }
         error = nil
         visits = []
@@ -217,6 +227,9 @@ final class ServiceBookingModel {
 struct ServiceBookingSheet: View {
     let serviceName: String
     let onClose: @MainActor () -> Void
+    /// Where what one of its ways lacks is mended, and whether the service under this has changes of its own.
+    let fixes: ServiceWayFixes
+    let hasUnsavedService: Bool
 
     @State private var model: ServiceBookingModel
     /// What was opened from the sheet, over it: a booking, or the business's rooms and equipment.
@@ -225,7 +238,16 @@ struct ServiceBookingSheet: View {
     /// The sheet's width, for the settings in two columns on a wide sheet.
     @State private var width: CGFloat = 0
 
-    init(businessId: String, itemId: String, serviceName: String, onClose: @escaping @MainActor () -> Void) {
+    init(
+        businessId: String,
+        itemId: String,
+        serviceName: String,
+        fixes: ServiceWayFixes = ServiceWayFixes(),
+        hasUnsavedService: Bool = false,
+        onClose: @escaping @MainActor () -> Void
+    ) {
+        self.fixes = fixes
+        self.hasUnsavedService = hasUnsavedService
         self.serviceName = serviceName
         self.onClose = onClose
         _model = State(initialValue: ServiceBookingModel(businessId: businessId, itemId: itemId))
@@ -306,6 +328,14 @@ struct ServiceBookingSheet: View {
                     if model.isOn, let choices = model.saved?.placeChoices, !choices.isEmpty {
                         list("Where it's done", choices, picked: $model.place, group: "where")
                     }
+                    if let ways = Binding($model.ways) {
+                        ServiceWaysPanels(
+                            draft: ways,
+                            isSaving: model.isSaving,
+                            hasUnsaved: hasUnsavedService || !model.isUntouched,
+                            fixes: fixes
+                        )
+                    }
                 }
                 .placeColumn(.leading, order: 0)
                 if model.isOn {
@@ -375,7 +405,7 @@ struct ServiceBookingSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(model.saved?.payChoices ?? []) { choice in
-                row(choice, isPicked: model.pay == choice.key, group: "pay") { model.pay = choice.key }
+                ServiceBookingChoiceRow(choice: choice, isPicked: model.pay == choice.key, group: "pay") { model.pay = choice.key }
                 if choice.key == "deposit", model.asksDeposit {
                     PantopusTextField(
                         "Deposit",
@@ -403,7 +433,9 @@ struct ServiceBookingSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(choices) { choice in
-                row(choice, isPicked: picked.wrappedValue == choice.key, group: group) { picked.wrappedValue = choice.key }
+                ServiceBookingChoiceRow(choice: choice, isPicked: picked.wrappedValue == choice.key, group: group) {
+                    picked.wrappedValue = choice.key
+                }
             }
         }
         .quotePanel()
@@ -433,43 +465,6 @@ struct ServiceBookingSheet: View {
         .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("serviceBookingSheet.blocked")
-    }
-
-    private func row(
-        _ choice: ServiceBookingDTO.PayChoice,
-        isPicked: Bool,
-        group: String,
-        pick: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button { pick() } label: {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.s3) {
-                Icon(
-                    isPicked ? .checkCircle : .circle,
-                    size: 18,
-                    color: isPicked ? Theme.Color.business : Theme.Color.appTextMuted
-                )
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(choice.label)
-                        .scaledFont(15)
-                        .foregroundStyle(choice.available ? Theme.Color.appText : Theme.Color.appTextMuted)
-                    if let words = choice.available ? choice.detail : choice.whyNot {
-                        Text(words)
-                            .scaledFont(13)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .pointerRowHover(outset: Spacing.s2)
-        }
-        .buttonStyle(.plain)
-        .disabled(!choice.available)
-        .accessibilityAddTraits(isPicked ? .isSelected : [])
-        .accessibilityIdentifier("serviceBookingSheet.\(group).\(choice.key)")
     }
 
     private func needsPanel(_ needs: NeedsChoice) -> some View {

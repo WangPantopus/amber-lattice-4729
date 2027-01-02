@@ -22,6 +22,8 @@ public enum GigComposeOutboundEvent: Sendable, Equatable {
     case dismiss
     /// Pop the wizard and navigate to the newly-created gig's detail.
     case openGigDetail(gigId: String)
+    /// Open the editor of the task this form was posted as before.
+    case editGig(gigId: String)
 }
 
 /// One Fill-gaps-step photo riding the real upload pipeline
@@ -108,6 +110,8 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
     /// Holds the new gig's id once `submit()` succeeds so the success
     /// step's primary CTA can route to the detail.
     private(set) var createdGigId: String?
+    /// This form had been posted before, and its answer never came: nothing new was posted.
+    private(set) var alreadyPosted: AlreadyPostedDTO?
 
     /// Counts returned by magic-post. They do not establish delivery.
     private(set) var notifiedCount: Int = 0
@@ -213,6 +217,8 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     /// Success-step undo countdown ticker.
     private var undoCountdownTask: Task<Void, Never>?
+    /// The person was told that this form's task may be there already: the next press sends it all the same.
+    private var saidMaybeThere = false
 
     /// One-shot guard around the templates fetch.
     private var templatesLoaded = false
@@ -831,7 +837,7 @@ extension GigComposeViewModel {
             await submit()
         case .success:
             if let gigId = createdGigId {
-                pendingEvent = .openGigDetail(gigId: gigId)
+                pendingEvent = alreadyPosted?.canEdit == true ? .editGig(gigId: gigId) : .openGigDetail(gigId: gigId)
             }
         }
     }
@@ -1087,7 +1093,9 @@ extension GigComposeViewModel {
         }
         return GigPriceFields.Job(category: form.category?.rawValue, latitude: address?.latitude, longitude: address?.longitude)
     }
+}
 
+extension GigComposeViewModel {
     // MARK: - API
 
     private func submit() async {
@@ -1100,39 +1108,102 @@ extension GigComposeViewModel {
             errorMessage = "You're offline. Reconnect to post your task."
             return
         }
+        keepRequestId()
         guard let body = buildMagicPostBody() else {
             errorMessage = "Please complete each step before posting."
             return
         }
         isSubmitting = true
+        defer { isSubmitting = false }
+        if await holdsBack() { return }
+        // Kept before it goes out: the app may be closed before the answer is here.
+        let before = form.reply
+        form.reply = before ?? .waiting
         let requestedAt = Date()
         do {
             let response: MagicPostResponse = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api)
-            isSubmitting = false
-            // A draft stashed by an earlier offline attempt just shipped.
-            if let queuedDraftId {
-                draftQueue.remove(id: queuedDraftId)
-                self.queuedDraftId = nil
-            }
-            createdGigId = response.gig.id
             notifiedCount = response.notifiedCount ?? 0
             nearbyHelpers = response.nearbyHelpers ?? 0
-            transition(to: .success)
+            isThere(response.gig, before: response.alreadyPosted)
             startUndoCountdown(for: response.gig, requestedAt: requestedAt)
-            // The task is up; only now do the poster's instructions start, and its success doesn't wait for them.
-            Task { await startInstructions() }
-            if let checklistLink {
-                await linkChecklistItem(checklistLink, gigId: response.gig.id)
-            }
+            await followPost(of: response.gig)
+        } catch let refusal as APIError where refusal.isPlainNo {
+            form.reply = before
+            errorMessage = refusal.errorDescription
         } catch {
-            isSubmitting = false
-            if Self.isConnectivityError(error) { stashOfflineDraft() }
-            if let refusal = error as? APIError, refusal.isPlainNo {
-                errorMessage = refusal.errorDescription
-            } else {
-                errorMessage = "We couldn't confirm your post. Check My Tasks before posting again."
+            await gotNoAnswer(error)
+        }
+    }
+
+    /// True when it mustn't simply be sent: it got no answer before, and its task is there, or might be and wasn't said yet.
+    private func holdsBack() async -> Bool {
+        guard let reply = form.reply, reply != .notThere else { return false }
+        if reply == .waiting {
+            let (found, known) = await GigPostedCheck.ask(about: form, api: api)
+            form.reply = known
+            switch found {
+            case let .posted(gig, before):
+                isThere(gig, before: before)
+                await followPost(of: gig)
+                return true
+            case .safeToSend: return false
+            case .unknown: break
             }
         }
+        guard !saidMaybeThere else { return false }
+        saidMaybeThere = true
+        errorMessage = "This task may already be posted. Check My Tasks before posting again."
+        return true
+    }
+
+    private func gotNoAnswer(_ error: any Error) async {
+        if Self.isConnectivityError(error) { stashOfflineDraft() }
+        let (found, known) = await GigPostedCheck.ask(about: form, api: api)
+        form.reply = known
+        if let queuedDraftId { draftQueue.update(form, id: queuedDraftId) }
+        switch found {
+        case let .posted(gig, before):
+            isThere(gig, before: before)
+            await followPost(of: gig)
+        case .safeToSend:
+            errorMessage = "We couldn't confirm your post."
+        case .unknown:
+            saidMaybeThere = true
+            errorMessage = "We couldn't confirm your post. Check My Tasks before posting again."
+        }
+    }
+
+    private func isThere(_ gig: MagicPostGigDTO, before: AlreadyPostedDTO?) {
+        isSubmitting = false
+        forgetQueuedDraft()
+        form.reply = nil
+        saidMaybeThere = false
+        createdGigId = gig.id
+        alreadyPosted = before
+        transition(to: .success)
+    }
+
+    /// What comes after a post. For a task that was up already: only what is still missing, and only while it is open.
+    private func followPost(of gig: MagicPostGigDTO) async {
+        if alreadyPosted != nil, gig.status != "open" { return }
+        // The task is up; only now do the poster's instructions start, and its success doesn't wait for them.
+        Task { await startInstructions() }
+        // The server leaves an item that is linked to this task as it is.
+        if let checklistLink { await linkChecklistItem(checklistLink, gigId: gig.id) }
+    }
+
+    /// The form's own id, before it is sent or put aside: the one its draft already has, else a new one.
+    private func keepRequestId() {
+        guard form.requestId == nil else { return }
+        form.requestId = draftQueue.drafts.first { $0.id == queuedDraftId }?.form.requestId ?? UUID().uuidString
+    }
+
+    /// Posted, or posted before: the copies of this form that waited here are done.
+    private func forgetQueuedDraft() {
+        for draft in draftQueue.drafts where draft.id == queuedDraftId || draft.form.requestId == form.requestId {
+            draftQueue.remove(id: draft.id)
+        }
+        queuedDraftId = nil
     }
 
     /// A checklist "Hire": link the posted task to its item once. The task
@@ -1153,6 +1224,7 @@ extension GigComposeViewModel {
     /// Persist the live form into the pending-drafts queue, replacing
     /// this wizard's earlier stash so repeat failures never duplicate.
     private func stashOfflineDraft() {
+        keepRequestId()
         queuedDraftId = draftQueue.enqueue(form, replacing: queuedDraftId)
     }
 
@@ -1247,6 +1319,7 @@ extension GigComposeViewModel {
             let receipt: GigUndoResponse = try await api.request(GigsEndpoints.undoGig(gigId: gigId))
             guard receipt.gigId == gigId else { throw APIError.invalidResponse }
             createdGigId = nil
+            alreadyPosted = nil
             Task { await instructionSaver.forget() }
             transition(to: .review)
             infoMessage = "Task undone"
@@ -1307,8 +1380,8 @@ extension GigComposeViewModel {
         case .includes: "Next"
         case .budget where usesScope: "Review task"
         case .fillGaps, .budget: "Continue"
-        case .review: "Post task"
-        case .success: "View task"
+        case .review: form.reply == .notThere && errorMessage != nil ? "Try again" : "Post task"
+        case .success: alreadyPosted?.canEdit == true ? "Edit task" : "View task"
         }
     }
 

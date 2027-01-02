@@ -27,6 +27,7 @@ public struct MyTasksView: View {
             // Past helpers collapse when the server has no matching tasks.
             VStack(spacing: Spacing.s0) {
                 if LaunchFeatures.openGigs {
+                    VisitRequestCards(side: .sent)
                     InsightsRow(line: "Who looked, and what they offered") { insights = InsightsPath(path: "tasks") }
                 }
                 RebookRailView { gig in

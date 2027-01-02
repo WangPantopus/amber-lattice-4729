@@ -262,6 +262,12 @@ extension GigComposeViewModel {
     /// The task is up: the instructions are read back and turned on. Never before.
     func startInstructions() async {
         guard canHandle, var terms = instructions, let gigId = createdGigId else { return }
+        // This form was posted before: instructions that are on already stay as they are.
+        if alreadyPosted != nil {
+            let page: GigCompareResponse? = try? await api.request(GigScopeEndpoints.compare(gigId: gigId))
+            guard let page else { return instructionSaver.couldNotRead() }
+            if let live = page.liveDeal { return instructionSaver.leaveOn(ruleId: live.id) }
+        }
         // The end that stood under "Only you see this".
         terms.until = terms.until ?? instructionTime?.until.map(DealTimes.iso)
         await instructionSaver.save(terms, gigId: gigId, read: form.instructionsRead)
@@ -331,6 +337,17 @@ final class DealInstructionSaver {
             // The server's own reason where it gave one ("Everything is paused. Resume first, …").
             stage = .failed(DealWords.code(of: error) == nil ? nil : DealWords.words(for: error))
         }
+    }
+
+    /// Whether the task has instructions couldn't be read: they are tried again by hand, never twice by themselves.
+    func couldNotRead() {
+        stage = .failed(nil)
+    }
+
+    /// They were turned on before. An undo of the post still takes them along.
+    func leaveOn(ruleId: String) {
+        self.ruleId = ruleId
+        stage = .idle
     }
 
     /// More than comparing, which writes to nobody.

@@ -803,7 +803,7 @@ extension RootTabView {
         case .supportTrain, .supportTrainManage, .user, .beaconProfile, .mailCards,
              .connections, .beacons, .discoverHub,
              .homeDetail, .homeDashboard, .homeTask, .homeTasks, .homeMemberRequests, .homeResidency,
-             .homeMembers, .homeOwners, .homeClaimReview, .homeOwnersTransfer, .gigTalk,
+             .homeMembers, .homeOwners, .homeClaimReview, .homeOwnersTransfer, .gigTalk, .visitRequest,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
              .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
              .editBusinessPage, .taxAppeal, .findItem, .listingPart, .homeSearch, .dealRecap, .wallet, .paymentsSettings, .securityDevices,

@@ -280,6 +280,8 @@ final class DeepLinkRouter {
         /// `/gigs/:id/talks/:talkId` (`pantopus://gigs/:id/talks/:talkId`): the terms of a task two people discuss. It opens for
         /// them whatever its switch says.
         case gigTalk(gigId: String, talkId: String)
+        /// `/gigs/requests/:id` (`pantopus://gigs/requests/:id`): one more visit, asked of a helper in private. For its two people.
+        case visitRequest(id: String)
         /// `/deals/:id` (`pantopus://deals/:id`): what Pantopus does for the person about one task or search.
         case deal(id: String)
         /// A search of the home that this person joined.
@@ -862,6 +864,9 @@ final class DeepLinkRouter {
             if let id = segments.dropFirst().first { return .post(id: id) }
             return .unknown(url)
         case "gig", "gigs":
+            if LaunchFeatures.openGigs, segments.count >= 3, segments[1] == "requests", UUID(uuidString: segments[2]) != nil {
+                return .visitRequest(id: segments[2].lowercased())
+            }
             if LaunchFeatures.openGigs, segments.count >= 3, segments[2] == "bids" {
                 return .gigBids(gigId: segments[1], bidId: segments.count > 3 ? segments[3] : nil)
             }
@@ -1657,7 +1662,7 @@ extension DeepLinkRouter.Destination {
         // task's own detail stays (the lifecycle of a task you are part of).
         case let .gig(id):
             id != "new" || LaunchFeatures.openGigs
-        case .gigBids, .gigTalk, .findWork:
+        case .gigBids, .gigTalk, .visitRequest, .findWork:
             LaunchFeatures.openGigs
         case let .dealStart(start):
             start.isAboutItems ? LaunchFeatures.marketplace : LaunchFeatures.openGigs

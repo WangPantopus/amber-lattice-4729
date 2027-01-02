@@ -37,7 +37,7 @@ struct DiscoverySlotPickerView: View {
             WaitlistJoinSheet(viewModel: model, accent: viewModel.accent) { waitlist = nil }
         }
         .background(Theme.Color.appBg)
-        .navigationTitle("Pick a time")
+        .navigationTitle(viewModel.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -99,6 +99,8 @@ struct DiscoverySlotPickerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .paused:
             pausedScroll
+        case let .otherWays(other):
+            OtherWaysPage(other: other)
         case .loading, .ready:
             pickerScroll
         }
@@ -394,7 +396,7 @@ extension DiscoverySlotPickerViewModel {
         switch phase {
         case .loading:
             return .loading
-        case .error, .paused, .expiredOpening:
+        case .error, .paused, .otherWays, .expiredOpening:
             return .noAvailability
         case .ready:
             if availableDays.isEmpty { return .noAvailability }

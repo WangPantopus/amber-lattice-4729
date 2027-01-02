@@ -20,6 +20,12 @@ public enum ServiceBookingEndpoints {
         Endpoint(method: .post, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/booking", body: body)
     }
 
+    /// `POST /api/businesses/:businessId/catalog/items/:itemId/ways` — route `backend/routes/businesses.js`: what else
+    /// customers can do with the service. Answers as `booking` does; the same press twice changes nothing.
+    public static func setWays(businessId: String, itemId: String, body: ServiceWaysRequest) -> Endpoint {
+        Endpoint(method: .post, path: "/api/businesses/\(businessId)/catalog/items/\(itemId)/ways", body: body)
+    }
+
     /// `POST /api/public/booking/:manageToken/confirm-payment` — route `backend/routes/schedulingPublic.js`. Safe to repeat.
     public static func confirmPayment(
         manageToken: String,
