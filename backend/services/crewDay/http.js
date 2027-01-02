@@ -16,6 +16,11 @@ function fail(res, err, where, req) {
   // What became of a tap with a number (./tries.js).
   const tap = err?.try ? { try: err.try } : {};
   if (err instanceof CrewDayError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.extra, ...tap });
+  // Stripe's own sentence can name a customer or a payment: it is for the log, never for a page.
+  if (/^Stripe/.test(err?.type || '') && err.statusCode && err.statusCode < 500) {
+    logger.error('crewDay.stripe_refused', { where, error: err.message, type: err.type, code: err.code, userId: req.user?.id });
+    return res.status(409).json({ error: 'The payment company didn\'t take this, so nothing changed. Please try again in a few minutes.', code: 'PAYMENT_REFUSED', ...tap });
+  }
   if (err?.statusCode && err.statusCode < 500 && err.code) return res.status(err.statusCode).json({ error: err.message, code: err.code, ...tap });
   logger.error('crewDay.route_failed', { where, error: err?.message, stack: err?.stack?.split('\n').slice(1, 4).join(' ').trim(), userId: req.user?.id });
   return res.status(err?.statusCode === 503 ? 503 : 500).json({ error: 'Something went wrong on our side. Please try again.', code: err?.code || 'SERVER_ERROR', ...tap });
