@@ -185,6 +185,7 @@ import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersAccess
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailOffersScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.MailTotalsScreen
 import app.pantopus.android.ui.screens.businesses.mail_offers.ScanCouponSheet
+import app.pantopus.android.ui.screens.businesses.mode.BusinessAskViewModel
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHeaderAction
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHome
 import app.pantopus.android.ui.screens.businesses.mode.BusinessHomeRoutes
@@ -12757,7 +12758,7 @@ private fun BusinessModeTab(
         if (tab == BusinessTab.Home) {
             Column {
                 kept()
-                BusinessModeHome(navController, businessId, access, pending, waiting, moments, onOpenTab)
+                BusinessModeHome(navController, businessId, business?.title, access, pending, waiting, moments, onOpenTab)
             }
             return@BusinessTabScaffold
         }
@@ -12950,12 +12951,15 @@ private fun BusinessModeTab(
 private fun BusinessModeHome(
     navController: NavHostController,
     businessId: String,
+    businessName: String?,
     access: NavigationDrawerAccess?,
     pending: Int,
     waiting: BusinessWaiting,
     moments: Boolean,
     onOpenTab: (BusinessTab, BusinessSub?) -> Unit,
 ) {
+    val asks: BusinessAskViewModel = hiltViewModel()
+    val canAsk by asks.canAsk.collectAsStateWithLifecycle()
     // "Post a Moment" shows where the dashboard's own "Share a Business Moment" does: a storefront the person may post for.
     val momentOptions: app.pantopus.android.ui.screens.businesses.owner_dashboard.OwnerMomentEntryViewModel = hiltViewModel()
     val storefronts by momentOptions.storefronts.collectAsStateWithLifecycle()
@@ -12971,6 +12975,10 @@ private fun BusinessModeHome(
             onOpenPayouts = { navController.navigate(ChildRoutes.businessPaymentsOwner(businessId)) },
             onOpenOrder = { navController.openBizTab(businessId, BusinessTab.Orders, BusinessSub.Orders, orderId = it) },
             onOpenTables = { navController.navigate(TablePages.cafe(businessId, it)) },
+            onAsk =
+                businessName?.takeIf { canAsk }?.let { name ->
+                    { navController.navigate(ChildRoutes.askPantopus(AIScreenContext.business(businessId, name))) }
+                },
         )
     BusinessHome(businessId = businessId, access = access, newOrders = pending, waiting = waiting, routes = routes) {
         BusinessOwnerRoute(navController, businessId, onBack = {}, tabs = onOpenTab)

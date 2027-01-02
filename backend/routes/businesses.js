@@ -123,6 +123,7 @@ const { publicServiceArea } = require('../utils/publicServiceArea');
 const insightSources = require('../services/businessInsights/sources');
 const { notEndedYet } = require('../utils/homeAccessPolicy');
 const ownerLetter = require('../services/businessInsights/ownerLetter');
+const businessPause = require('../services/ai/businessPause');
 
 
 // ============ CONSTANTS ============
@@ -1391,7 +1392,8 @@ const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_
   'followers_count', 'gigs_completed', 'created_at'];
 // What only the server uses of a profile row: the business's own team doesn't get it either.
 const INTERNAL_PROFILE_FIELDS = ['personal_user_id', 'mailing_address_id', 'fee_override_pct', 'verified_by',
-  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct'];
+  'reminder_count', 'avg_response_calc_at', 'founding_benefit_expires_at', 'default_margin_pct',
+  'assistant_paused_at', 'assistant_resumed_at'];
 const PRIVATE_PROFILE_FIELDS = [...INTERNAL_PROFILE_FIELDS, 'commerce_settings'];
 
 function publicBusinessUser(user) {
@@ -4612,7 +4614,33 @@ const saveReply = (editing) => async (req, res) => {
     res.status(500).json({ error: 'Failed to save response' });
   }
 };
-router.post('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(false));
+/** The yes to a reply Ask got ready (`card_id`, services/ai/reviewReply.js): posts what that card holds, once. */
+async function postReplyCard(req, res) {
+  try {
+    const { businessId, reviewId } = req.params;
+    const review = await reviewToAnswer(req, res);
+    if (!review) return;
+    const done = await require('../services/ai/reviewReply').post({
+      user: { id: req.user.id, role: req.user.role || null }, cardId: req.body.card_id, businessId, reviewId,
+    });
+    if (done.refused) {
+      const [status, code, error] = done.refused;
+      return res.status(status).json({ error, code });
+    }
+    const { state, ...saved } = done;
+    if (state === 'posted') {
+      await writeAuditLog(businessId, req.user.id, 'review.responded', 'review', reviewId, { response_preview: saved.owner_response.substring(0, 100), from: 'ask' });
+      logger.info('Review response saved', { businessId, reviewId, responderId: req.user.id });
+    }
+    res.json({ message: 'Response saved successfully', ...saved });
+    if (state === 'posted') businessReviews.notifyReplied({ reviewId, reviewerId: review.reviewer_id, businessUserId: businessId });
+  } catch (err) {
+    if (err.code && err.status) return res.status(err.status).json({ error: err.message, code: err.code });
+    logger.error('Review reply card error', { error: err.message });
+    res.status(500).json({ error: 'We couldn’t tell whether the reply was posted. Look at the review on the Reviews page.' });
+  }
+}
+router.post('/:businessId/reviews/:reviewId/respond', verifyToken, (req, res) => (req.body?.card_id ? postReplyCard : saveReply(false))(req, res));
 router.patch('/:businessId/reviews/:reviewId/respond', verifyToken, saveReply(true));
 
 router.delete('/:businessId/reviews/:reviewId/respond', verifyToken, async (req, res) => {
@@ -5233,6 +5261,27 @@ router.patch('/:businessId/owner-letter', verifyToken, validate(Joi.object({ own
     return res.status(500).json({ error: "We couldn't save this right now. Please try again." });
   }
 });
+
+/**
+ * GET and PATCH /:businessId/assistant-pause — the business's own pause of what Pantopus does for it (services/ai/businessPause.js):
+ * { paused: { since, line } | null, line, question: { title, text } }. Both for whoever may edit the business's page, asked
+ * again at each press. PATCH { paused } answers how it is afterwards, also when a colleague was first.
+ */
+const pauseRoute = (change) => async (req, res) => {
+  const businessId = String(req.params.businessId).toLowerCase();
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const acting = await actingForBusiness({ businessUserId: businessId, actorUserId: req.user.id, permission: businessPause.PAUSE_PERMISSION });
+    if (!acting.ok) return res.status(acting.status).json({ error: acting.error, code: acting.code });
+    if (change) await businessPause.setPaused(businessId, req.user.id, req.body.paused);
+    return res.json(await businessPause.setting(businessId, req.user));
+  } catch (err) {
+    logger.error('Business pause failed', { businessId, error: err.message });
+    return res.status(503).json({ error: change ? "We couldn't save this right now. Please try again." : "We couldn't load this right now. Please try again." });
+  }
+};
+router.get('/:businessId/assistant-pause', verifyToken, pauseRoute(false));
+router.patch('/:businessId/assistant-pause', verifyToken, validate(Joi.object({ paused: Joi.boolean().strict().required() })), pauseRoute(true));
 
 /**
  * Rate limiter for public events: 60 a minute per network address and signed-in person (they are fire-and-forget
