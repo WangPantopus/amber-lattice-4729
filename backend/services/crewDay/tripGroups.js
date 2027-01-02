@@ -55,8 +55,15 @@ const isOn = () => switches.on('groups') && switches.on('reserve_first');
 const isGroup = (offer) => offer.pooled === true && offers().standing(offer) === 'chosen';
 const needsOf = (offer) => (offer.commitment === 'conditional' ? offer.min_homes || 1 : 1);
 const membersOf = async (offer) => (await reservations().waitingFor(offer.id)).filter(({ reservation }) => reservation.status === 'assigned');
-/** What the homes of this group come to, at their own prices: { cents, charges }, as the group was asked for (send). */
-const sumOf = async (offer) => { const members = await membersOf(offer); return { cents: sum(members, ({ option }) => option.price_cents), charges: members.length }; };
+/** What the homes of a group come to, at their own prices: { cents, charges }, as the group was asked for (send). */
+const sumOf = (members) => ({ cents: sum(members, ({ option }) => option.price_cents), charges: members.length });
+/** The same of the group that a day waiting for Pantopus's check came of, or null for any other day: its homes are kept for it until it opens. */
+async function homesOf(day) {
+  const { data, error } = await supabaseAdmin.from('CrewDayProposal').select('id').eq('crew_day_id', day.id).eq('pooled', true).eq('status', 'opened').limit(1).maybeSingle();
+  if (error) throw store.unavailable('groups_homes', error);
+  const members = data ? await membersOf(data) : [];
+  return members.length ? sumOf(members) : null;
+}
 const isStaffed = (now, timezone) => { const { hour } = DateTime.fromJSDate(now).setZone(timezone); return hour >= ASKED.from && hour < ASKED.to; };
 
 /** What the crew read, in a few letters: another home, another work or another sum is another group. */
@@ -312,7 +319,7 @@ async function forCrew(list, requestOf) {
   return out;
 }
 
-/** The crew's yes is to exactly the group it read. Answers whether it comes for fewer than it said. */
+/** The crew's yes is to exactly the group it read. Answers { fewer, homes }: whether it comes for fewer than it said, and what these very homes come to (sumOf). */
 async function mustBeRead(offer, request, body = {}) {
   await withoutBlocked(offer);
   const members = await membersOf(offer);
@@ -320,7 +327,7 @@ async function mustBeRead(offer, request, body = {}) {
   const now = await view(offer, request, { known: members });
   if (body.version !== now.version || body.stops !== now.stops || body.total_cents !== now.total_cents) throw refuse('GROUP_CHANGED', 'Look at the homes once more before you say yes.', { group: now });
   if (now.state === 'short' && body.guarantee !== true) throw refuse('GROUP_SHORT', now.text, { group: now });
-  return now.state === 'short';
+  return { fewer: now.state === 'short', homes: sumOf(members) };
 }
 
 // ── The clock ──────────────────────────────────────────────────
@@ -357,4 +364,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isGroup, sumOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, view, forCrew, mustBeRead, run };

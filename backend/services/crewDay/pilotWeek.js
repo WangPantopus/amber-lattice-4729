@@ -22,6 +22,7 @@ const store = require('./store');
 
 const { CrewDayError } = rules;
 const KIND = 'pilot_week';
+const FIRST = 'The very first Crew Day of the pilot is on a Wednesday. Pick one.';
 // A day that took its place and isn't open yet belongs to an opening under way, or to one that died.
 const OPENING_MS = 2 * 60 * 1000;
 // A day opens within 30 days, and its rain date comes soon after.
@@ -147,7 +148,20 @@ async function whyNotFirst(date, except = null) {
   if (except) query = query.neq('id', except);
   const { data, error } = await query;
   if (error) throw store.unavailable('pilot_first', error);
-  return data.length ? null : 'The very first Crew Day of the pilot is on a Wednesday. Pick one.';
+  return data.length ? null : FIRST;
+}
+
+/**
+ * The same for another date that a home or its crew picks or proposes for one visit of `day`: refused where that would be the pilot's first visit and no Wednesday. Its own day counts as an
+ * earlier one only for another home whose work is done, or who stays on a Wednesday or on the day's rain date: not for one that left the Wednesday itself, nor for one that is picking a new date.
+ * Not asked when rain moves a day, nor where Pantopus called this visit's date off: those homes need a way on.
+ */
+async function mayMoveTo(day, booking, date, field) {
+  if (!pilot.binds(day) || day.pilot.no_limits || pilot.calledOff(day, booking.service_date) || !await whyNotFirst(date, day.id)) return;
+  const homes = (await store.bookingsByDay([day.id])).get(String(day.id)) || [];
+  const stays = (b) => (b.status !== 'new_dates' || b.proposal?.reason === 'rain') && (DateTime.fromISO(b.service_date).weekday === pilot.RULES.first_weekday || b.service_date === day.pilot.rain_date?.date);
+  if (homes.some((b) => String(b.id) !== String(booking.id) && rules.COMMITTED.includes(b.status) && b.service_date <= date && (rules.workDone(b) || stays(b)))) return;
+  throw new CrewDayError(409, 'PILOT_FIRST', FIRST, { field });
 }
 
 /**
@@ -166,4 +180,4 @@ async function forDate(date, { day = null, rainFor = null, zone = rules.DEFAULT_
   return { ok: !why, ...hours, why, note: !why && pilot.needsDuty(date, day) && !(rainFor ? pilot.mayMoveTo(day ?? { timezone: zone }, date) : pilot.dutyStands(day, date)) ? pilot.dutyText(rainFor ? 'rain' : day?.pilot?.duty?.[date] ? 'looking' : 'day', date) : null };
 }
 
-module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, forDate };
+module.exports = { weekOf, isFree, takenWeeks, take, takeForRain, whyNotFirst, mayMoveTo, forDate };

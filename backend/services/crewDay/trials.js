@@ -177,7 +177,7 @@ function roomNext(where, list, money, business = null) {
   if (!Number.isFinite(least.cents)) return null;
   const room = roomAhead(money, least, business || last.day.business_user_id);
   const m = rules.formatReceipt;
-  const back = room.most_cents !== null ? `That is more than the whole limit of ${m(room.most_cents)}, so waiting doesn't help. A smaller minimum or lower prices would.` : room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
+  const back = room.most_cents !== null ? `That is more than the whole limit of ${m(room.most_cents)}, so waiting doesn't help. ${where.trial || last.day.commitment !== 'conditional' ? 'Lower prices would, or a higher limit, which the founder decides.' : 'A smaller minimum or lower prices would.'}` : room.from ? `There is room from ${rules.formatDay(require('luxon').DateTime.fromISO(room.from, { zone: last.day.timezone }).toISODate(), { long: true })}, if nothing else is taken by then.` : 'Nobody can say yet when there is room.';
   return { ...room, text: room.fits ? null : `At the prices of route ${last.number}, ${count(least.charges, 'home')} ${least.charges === 1 ? 'needs' : 'need'} ${m(room.needs_cents)} of room, and there is ${m(room.room_cents)}. ${back}` };
 }
 const WAIT = 'The pilot has one Crew Day at a time, and the next one isn\'t open yet. Save this day as a draft. Nothing is lost.';
