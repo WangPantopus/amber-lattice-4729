@@ -286,7 +286,7 @@ extension LocalOfferDetailViewModel {
             return
         }
         if let service = target?.booking, target?.kind != "business_page" {
-            openBooking(service, target: target, redemption: redemption, offer: offer)
+            openBooking(service, target: target, redemption: redemption)
             return
         }
         checkout = CounterPayTarget(
@@ -319,8 +319,7 @@ extension LocalOfferDetailViewModel {
     private func openBooking(
         _ service: LocalOfferOrderTargetDTO.Booking,
         target: LocalOfferOrderTargetDTO?,
-        redemption: LocalOfferRedemptionDTO,
-        offer: LocalOfferDTO
+        redemption: LocalOfferRedemptionDTO
     ) {
         if LaunchFeatures.publicScheduling, SchedulingFeatureFlags.paidEnabled {
             bookingCoupon = BookingCoupon.shared.attachWhileKept(BookingCoupon.Attached(
