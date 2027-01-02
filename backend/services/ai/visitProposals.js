@@ -454,4 +454,4 @@ async function dismiss(user, id, businessId) {
   return answerOf(user, await lookUp(now), businessId);
 }
 
-module.exports = { SWITCH, KIND, ProposalError, times, propose, read, approve, dismiss };
+module.exports = { SWITCH, KIND, ProposalError, personOf, times, propose, read, approve, dismiss };

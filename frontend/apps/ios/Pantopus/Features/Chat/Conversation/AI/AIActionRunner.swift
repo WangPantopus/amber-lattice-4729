@@ -53,13 +53,13 @@ enum AIActionAllowlist {
         // approved on the card. Picking a quote, the access note, confirming and cancelling stay on the screens.
         (.post, "/api/dispatch/draft"),
         (.post, "/api/dispatch/:id/route"),
-        // 2C (addendum `ta-ai`, 2C entry): a want and its watch, and the owner's one-tap answer to an offer.
+        // 2C: a want and its watch, and the owner's one-tap answer to an offer.
         (.post, "/api/dispatch/goods/wants"),
         (.post, "/api/dispatch/goods/wants/:id/watch"),
         (.post, "/api/dispatch/goods/:id/offers/:id/approve"),
         (.post, "/api/dispatch/goods/:id/offers/:id/decline"),
-        // Asked inside a business: a reply to one of its reviews, for a member who may answer them.
-        (.post, "/api/businesses/:id/reviews/:id/respond")
+        (.post, "/api/businesses/:id/reviews/:id/respond"), // Asked inside a business, as is a new time for its customers.
+        (.post, "/api/ai/business/visit-moves/:id/ask")
     ]
 
     /// The request as an endpoint, or nil when the app never sends it: a
@@ -217,7 +217,7 @@ enum AIActionRunner {
         }
         let label = action.done?.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Done"
         let link = action.done?.link.flatMap { AIActionPlaceholders.fill($0, from: reply) }
-        return .done(ChatAIActionDone(label: label, link: link, note: note))
+        return .done(ChatAIActionDone(label: label, link: link, note: note ?? AIActionPlaceholders.scalar(at: "card_note", in: reply)))
     }
 
     private static func send(_ endpoint: Endpoint, api: APIClient) async -> Sent {

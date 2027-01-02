@@ -74,6 +74,8 @@ internal object AIActionAllowlist {
             "POST" to "/api/dispatch/goods/:id/offers/:id/decline",
             // Asked inside a business: a reply to one of its reviews, for a member who may answer them.
             "POST" to "/api/businesses/:id/reviews/:id/respond",
+            // And asking the customers of several visits about a new time.
+            "POST" to "/api/ai/business/visit-moves/:id/ask",
         ).map { (method, path) -> method to Regex("^" + path.replace(":id", UUID).replace(":system", SYSTEM_KEY) + "$") }
 
     fun allows(request: ChatAICardRequest): Boolean =
@@ -315,7 +317,8 @@ class AIActionRunner
                     }
                 // Turned on while everything is paused (`taken_care_of`): saved, and the app asks whether to resume.
                 pausedAsk?.turnedOn(first.optBoolean("paused") || second?.optBoolean("paused") == true)
-                Outcome.Done(link = link, note = note)
+                // What the server says beside "done": whoever wasn't asked, and why.
+                Outcome.Done(link = link, note = note ?: (first.opt("card_note") as? String)?.ifEmpty { null })
             }
 
         private fun send(request: ChatAICardRequest): Sent {

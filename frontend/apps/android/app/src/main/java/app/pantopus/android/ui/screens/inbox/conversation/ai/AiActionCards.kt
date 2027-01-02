@@ -93,7 +93,9 @@ internal fun AiActionCard(
         card.warnings.forEach { AiCardWarning(it) }
         card.items.forEach { item ->
             AiActionCardItem(item = item) {
-                AiCardButtons(card, item.id, item.actions, expired, onAction, onOpenLink, canOpen)
+                if (!card.allAsked || card.runs[item.id] is ChatAICardRun.Done) {
+                    AiCardButtons(card, item.id, item.actions, expired, onAction, onOpenLink, canOpen)
+                }
             }
         }
         // "Fewer like this" sits with the card's buttons until it's used, they went through or the card expired.
@@ -102,7 +104,7 @@ internal fun AiActionCard(
                 card.runs[ChatAIActionCard.CARD_SCOPE] is ChatAICardRun.Done ||
                 card.runs[ChatAIActionCard.FEWER_SCOPE] is ChatAICardRun.Done
         val ownActions = if (fewerApart) card.otherActions else card.actions
-        AiCardButtons(card, ChatAIActionCard.CARD_SCOPE, ownActions, expired, onAction, onOpenLink, canOpen)
+        if (!card.eachAsked) AiCardButtons(card, ChatAIActionCard.CARD_SCOPE, ownActions, expired, onAction, onOpenLink, canOpen)
         if (fewerApart && !expired) AiFewerLikeThis(card, onAction, onOpenLink, canOpen)
         AiActionCardFooter(card = card, expired = expired, onDismiss = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally))
         // Under the expired line: it still works.
@@ -368,7 +370,7 @@ private fun actionCardIcon(card: String): PantopusIcon =
         card.startsWith("home_") -> PantopusIcon.Home
         card == "notification_settings" -> PantopusIcon.Bell
         card == "memory_save" -> PantopusIcon.Bookmark
-        card == "follow_up" || card == "follow_up_cancel" -> PantopusIcon.CalendarClock
+        card in setOf("follow_up", "follow_up_cancel", "visit_moves") -> PantopusIcon.CalendarClock
         card == "rule_save" || card == "rule_change" -> PantopusIcon.ArrowsRepeat
         else -> PantopusIcon.Sparkles
     }
@@ -393,6 +395,7 @@ private fun actionCardLabel(card: String): String =
         "plan_message" -> "Message"
         "post_reply" -> "Reply"
         "review_reply" -> "Reply to a review"
+        "visit_moves" -> "Move visits"
         "post_solve" -> "Mark solved"
         "home_task" -> "Reminder"
         "home_task_update" -> "Task update"

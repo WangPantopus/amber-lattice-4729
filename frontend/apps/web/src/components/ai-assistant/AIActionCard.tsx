@@ -51,6 +51,7 @@ const CARD_LABELS: Record<string, string> = {
   plan_message: 'Message',
   post_reply: 'Reply',
   review_reply: 'Reply to a review',
+  visit_moves: 'Move visits',
   post_solve: 'Mark solved',
   home_task: 'Reminder',
   home_task_update: 'Task update',
@@ -82,7 +83,7 @@ function CardIcon({ card }: { card: string }) {
   if (card.startsWith('home_')) return <Home className={cls} />;
   if (card === 'notification_settings') return <Bell className={cls} />;
   if (card === 'memory_save') return <Bookmark className={cls} />;
-  if (card.startsWith('follow_up')) return <CalendarClock className={cls} />;
+  if (card.startsWith('follow_up') || card === 'visit_moves') return <CalendarClock className={cls} />;
   if (card.startsWith('rule_')) return <Repeat className={cls} />;
   if (card.startsWith('dispatch')) return <MessageSquareQuote className={cls} />;
   return <Sparkles className={cls} />;
@@ -150,7 +151,10 @@ export function AIActionCard({ card, state }: { card: AIActionCardDraft; state?:
 
   // "Fewer like this" sits with the card's buttons until it's used, they went through or the card expired.
   const fewerApart = expired || isDone(CARD_SCOPE) || isDone(FEWER_SCOPE);
-  const ownActions = fewerApart ? otherActions : actions;
+  // Several visits: "Ask all" and each row's own button do the same, so one that is used up puts the other away.
+  const eitherOr = card.card === 'visit_moves';
+  const allAsked = eitherOr && isDone(CARD_SCOPE);
+  const ownActions = eitherOr && !allAsked && finished ? [] : fewerApart ? otherActions : actions;
 
   return (
     <div
@@ -182,7 +186,7 @@ export function AIActionCard({ card, state }: { card: AIActionCardDraft; state?:
           <div key={item.id} className="rounded-lg bg-app-surface-sunken px-3 py-2.5 space-y-2" data-testid={`aiActionItem-${item.id}`}>
             {item.title && <p className="text-sm font-semibold text-app-text">{item.title}</p>}
             {item.lines && item.lines.length > 0 && <Lines lines={item.lines} />}
-            <Buttons scope={item.id} actions={item.actions ?? []} runs={runs} expired={expired} running={running} scopeOf={scopeOf} onAction={onAction} />
+            <Buttons scope={item.id} actions={allAsked && !isDone(item.id) ? [] : item.actions ?? []} runs={runs} expired={expired} running={running} scopeOf={scopeOf} onAction={onAction} />
           </div>
         ))}
         <Buttons scope={CARD_SCOPE} actions={ownActions} runs={runs} expired={expired} running={running} scopeOf={scopeOf} onAction={onAction} />

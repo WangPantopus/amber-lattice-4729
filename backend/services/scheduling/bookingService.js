@@ -75,7 +75,7 @@ function versionReviewed(booking, reviewed) {
   if (!reviewed) return undefined;
   const sameTime = Date.parse(reviewed.start_at) === Date.parse(booking.start_at);
   const samePerson = reviewed.host_user_id === undefined || (reviewed.host_user_id || null) === (booking.host_user_id || null);
-  if (!sameTime || !samePerson) throw changedSince();
+  if (!sameTime || !samePerson || (reviewed.updated_at && reviewed.updated_at !== booking.updated_at)) throw changedSince();
   return booking.updated_at;
 }
 

@@ -48,6 +48,8 @@ const ALLOWED: [string, RegExp][] = ([
   ['POST', '/api/dispatch/goods/:id/offers/:id/decline'],
   // Ask inside a business: the first reply to a review.
   ['POST', '/api/businesses/:id/reviews/:id/respond'],
+  // And asking the customers of several visits about a new time.
+  ['POST', '/api/ai/business/visit-moves/:id/ask'],
 ] as [string, string][]).map(([method, path]) => [
   method,
   new RegExp(`^${path.replace(/:id/g, UUID).replace(':system', SYSTEM_KEY)}$`),
@@ -260,7 +262,9 @@ export async function runAction(action: AIActionCardAction): Promise<ActionOutco
   // The link comes from the first reply; a placeholder only the follow-up's reply holds is read there.
   const template = action.done?.link || null;
   const link = template ? fillText(template, first.json) ?? (second ? fillText(template, second) : null) : null;
-  return { kind: 'done', link, note };
+  // What the server says beside "done": whoever wasn't asked, and why.
+  const said = valueAt(first.json, 'card_note');
+  return { kind: 'done', link, note: note ?? (typeof said === 'string' ? said : null) };
 }
 
 // ─── What was done, on this browser and the person's other devices ───

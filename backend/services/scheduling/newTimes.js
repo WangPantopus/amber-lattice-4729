@@ -133,10 +133,11 @@ async function alreadyOffered(ownerId, exceptIds) {
  * @param {string} input.ownerId  the business, already checked for this person
  * @param {{ id: string, start_at: string, host_user_id?: string|null }[]} input.visits  as the page showed them
  * @param {string} input.date  the day that can't happen ("2027-01-08"), in `tz`
+ * @param {string} [input.after]  only later that same day, from this moment on
  */
-async function suggest({ ownerId, actorUserId, visits, date, tz }) {
-  const from = DateTime.max(DateTime.fromISO(date, { zone: tz }).plus({ days: 1 }).startOf('day'), DateTime.now().setZone(tz));
-  const to = from.plus({ days: DAYS_AHEAD }).endOf('day');
+async function suggest({ ownerId, actorUserId, visits, date, tz, after = null }) {
+  const from = DateTime.max(after ? DateTime.fromISO(after, { zone: tz }) : DateTime.fromISO(date, { zone: tz }).plus({ days: 1 }).startOf('day'), DateTime.now().setZone(tz));
+  const to = after ? DateTime.fromISO(date, { zone: tz }).endOf('day') : from.plus({ days: DAYS_AHEAD }).endOf('day');
   const read = async (shown) => {
     const ctx = await bookingService.getBookingContext(shown.id, { strict: true });
     const reason = await refusal(ctx, shown, ownerId, actorUserId);
@@ -176,7 +177,7 @@ async function suggest({ ownerId, actorUserId, visits, date, tz }) {
     const slot = found.get(shown.id);
     return {
       id: shown.id, start_at: shown.start_at, new_start_at: slot?.start ?? null, new_end_at: slot?.end ?? null,
-      reason: slot ? null : reason || `No free time in the ${DAYS_AHEAD} days after. Pick one yourself, or call them.`,
+      reason: slot ? null : reason || (after ? `No free time that day from ${from.toFormat('h:mm a')} on.` : `No free time in the ${DAYS_AHEAD} days after. Pick one yourself, or call them.`),
       can_ask: !reason,
     };
   });

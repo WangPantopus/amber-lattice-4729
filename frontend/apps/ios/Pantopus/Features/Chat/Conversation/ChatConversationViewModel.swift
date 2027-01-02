@@ -110,7 +110,7 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     public let businessId: String?
 
     /// Inside a business: its one-tap cards and what became of them. Nothing of the person's own is offered there.
-    private static let businessCards = ["action", "state"]
+    private static let businessCards = ["action", "state", "visit_moves"]
 
     static func cards(identityChecked: Bool = false, businessId: String?) -> [String] {
         businessId == nil ? cardsForRequest(identityChecked: identityChecked) : businessCards

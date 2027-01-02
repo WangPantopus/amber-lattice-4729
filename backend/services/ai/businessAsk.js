@@ -25,7 +25,9 @@ const { inZone } = require('./plainTimes');
 const { OTHERS_WORDS, isUuid, clip, whenLabel } = require('./assistantKit');
 const { outOfScopeDefinition, runOutOfScope, pantopusOnly, OUT_OF_SCOPE } = require('./scope');
 const reviewReply = require('./reviewReply');
+const visitMoves = require('./visitMoves');
 const { businessPaused, pausedWords } = require('./businessPause');
+const { BOOKINGS_PERMISSION, schedulingOn } = require('../scheduling/schedulingShared');
 
 const LOOKUP_MS = 8000;
 const MOST = 40;
@@ -275,6 +277,11 @@ const TOOLS = {
     definition: tool('draft_review_reply', 'Get the reply they asked for ready as a card, for the review they mean. Nothing is posted until the person taps. Use the review_id from business_reviews.', { review_id: { type: 'string', description: 'From business_reviews.' }, reply: { type: 'string', description: 'The whole reply, in the business’s voice: short, kind, no promise of money or a discount the person didn’t name.' } }),
     status: 'Writing the reply…', needs: ['reviews.view', 'reviews.respond'], card: true, on: (_seat, user) => isFeatureEnabled(reviewReply.SWITCH, user), run: reviewReply.draft,
   },
+  // Its words and its card name customers, so it is for whoever runs the bookings. A tap of theirs asks the customers, nothing said here.
+  plan_visit_moves: {
+    definition: visitMoves.definition,
+    status: 'Looking for new times…', needs: [BOOKINGS_PERMISSION], ms: 25000, on: async (_seat, user) => schedulingOn() && isFeatureEnabled(visitMoves.SWITCH, user), run: visitMoves.plan,
+  },
 };
 
 const scopeTool = {
@@ -303,9 +310,12 @@ async function repliesFor(turn) {
   return (await mayUse(TOOLS.draft_review_reply, { ...turn, asksReply: true }).catch(() => false)) ? (turn.asksReply ? 'ready' : 'ask') : null;
 }
 
-function inTime(promise) {
+/** Whether they have what plans several visits at once (visitMoves.js). */
+const movesFor = (turn) => mayUse(TOOLS.plan_visit_moves, turn).catch(() => false);
+
+function inTime(promise, limit = LOOKUP_MS) {
   let timer;
-  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), LOOKUP_MS); timer.unref?.(); });
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), limit); timer.unref?.(); });
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
 }
 
@@ -326,20 +336,25 @@ async function run(name, args, turn) {
   if (!(await mayUse(entry, turn))) return { error: 'Their role at this business doesn’t show this. Say so in one sentence.' };
   let result;
   try {
-    result = await inTime(entry.run(args || {}, { seat, zone: turn.zone, user: turn.user, userId: turn.userId }));
+    result = await inTime(entry.run(args || {}, { seat, zone: turn.zone, user: turn.user, userId: turn.userId, moves: turn.moves, pages: turn.pages }), entry.ms);
   } catch (err) {
     logger.warn('business_ask.lookup_failed', { tool: name, userId: turn.userId, businessId: seat.business.id, error: err.message });
     result = { error: `That couldn’t be read just now (${name}).` };
   }
   await again(turn);
+  if (turn.pages) for (const link of linksOf(name, result, seat.business.id)) turn.links.set(link.url, link);
   if (result.error || result.draftType) return result;
-  if (turn.pages && entry.page) turn.links.set(entry.page[0], pageLink(seat.business.id, entry.page));
   return { business_text: seat.business.name, times: `Local time at the business (${turn.zone}).`, note: OTHERS_WORDS, ...result };
 }
 
-/** The page buttons of a stored turn, for an app that opens them: the same ones, in order. */
-function linkOf(name, result, businessId) {
-  return !result || result.error || !businessId ? null : pageLink(lower(businessId), TOOLS[name]?.page) || null;
+// Pages a result can point to beside its lookup's own (visitMoves.js).
+const MORE_PAGES = { 'waiting-list': 'See the waiting list', quotes: 'See open requests' };
+/** The page buttons under an answer, for an app that opens them: the same ones for a stored turn, in order. */
+function linksOf(name, result, businessId) {
+  if (!result || result.error || !businessId) return [];
+  const own = result.draftType ? null : TOOLS[name]?.page;
+  const more = (Array.isArray(result.pages) ? result.pages : []).filter((page) => Object.hasOwn(MORE_PAGES, page)).map((page) => [page, MORE_PAGES[page]]);
+  return [...(own ? [own] : []), ...more].map((page) => pageLink(lower(businessId), page));
 }
 
 /** Who asks and for which business: a message of the system's own, written again only when it changes. */
@@ -359,6 +374,7 @@ async function openTurn({ userId, user, businessId, message, shown }) {
   return {
     userId, user, seat, zone,
     // A reply only for who asks for one themself: what a customer wrote in a review never brings up a card.
+    moves: shown.has('action') && shown.has(visitMoves.CARD),
     cards: shown.has('action'), asksReply: reviewReply.asksFor(message),
     pages: shown.has('link') && shown.has('business_page'), links: new Map(),
   };
@@ -367,6 +383,6 @@ async function openTurn({ userId, user, businessId, message, shown }) {
 const shownBusiness = (seat) => ({ id: seat.business.id, name: seat.business.name, role: seat.role, role_text: ROLE_WORDS[seat.role] || seat.role });
 
 module.exports = {
-  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, assertNotPaused, again, openTurn, toolsFor, repliesFor, run, linkOf, contextText, shownBusiness,
+  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, assertNotPaused, again, openTurn, toolsFor, repliesFor, movesFor, run, linksOf, contextText, shownBusiness,
   statusOf: (name) => TOOLS[name]?.status,
 };
