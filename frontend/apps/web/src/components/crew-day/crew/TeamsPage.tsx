@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { crewDays } from '@pantopus/api';
@@ -15,17 +15,29 @@ type Item = { kind: crewDays.CrewResource; id: string; name?: string; remove?: b
 const titles = { teams: 'team', equipment: 'vehicle or equipment', barriers: 'barrier' };
 
 export default function TeamsPage({ businessId }: { businessId: string }) {
-  const { page, error, loading, refresh } = useCrewTeams(businessId);
+  const { page, error, loading, refresh, recheck } = useCrewTeams(businessId);
   const [selected, setSelected] = useState<Item | null>(null);
   const [problem, setProblem] = useState('');
   const [used, setUsed] = useState<crewDays.CrewTeamDay[]>([]);
   const [busy, setBusy] = useState(false);
+  // Back on the page. A form or a sheet that is open stands as it is, and goes only with the right to see it.
+  const open = useRef(false);
+  const stands = useRef(page);
+  useLayoutEffect(() => { open.current = selected !== null; stands.current = page; }, [selected, page]);
+  // Another version came meanwhile and was left out: it is read as the form closes, before the next one can begin.
+  const old = useRef(false);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') void recheck((fresh) => { old.current = open.current && JSON.stringify(fresh) !== JSON.stringify(stands.current); return open.current; }).then((refused) => { if (refused) { old.current = false; setSelected(null); setUsed([]); setProblem(''); } }); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [recheck]);
   const path = `/app/businesses/${businessId}/crew-days`;
   const choose = (next: Item | null) => {
     if (busy) return;
     setProblem('');
     setUsed([]);
     setSelected(next);
+    if (!next && old.current) { old.current = false; refresh(); }
     if (!next?.remove) window.scrollTo({ top: 0 });
   };
   const submit = async (write: () => Promise<crewDays.CrewTeams>) => {
@@ -36,13 +48,14 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
     try {
       await write();
       setSelected(null);
+      old.current = false;
       refresh();
       window.scrollTo({ top: 0 });
     } catch (failure) {
       const { code, status, message } = apiError(failure);
       setProblem(message);
       if (code === 'IN_USE') setUsed((failure as { data?: { days?: crewDays.CrewTeamDay[] } }).data?.days ?? []);
-      if (code === 'CHANGED' || status === 403 || status === 404) { setSelected(null); refresh(); }
+      if (code === 'CHANGED' || [401, 403, 404, 410].includes(status ?? 0)) { setSelected(null); old.current = false; refresh(); }
       // The same editor keeps its creation ID. A retry cannot create another item.
     } finally { setBusy(false); }
   };
@@ -95,8 +108,8 @@ export default function TeamsPage({ businessId }: { businessId: string }) {
         {add('barriers')}
       </Card>
     </>}
-    <BottomSheet open={Boolean(selected?.remove)} onClose={() => choose(null)} title={'Remove ' + (selected?.name ?? 'this item') + '?'}>
-      {selected?.remove && <div className="space-y-3 pb-4">
+    <BottomSheet open={Boolean(page && selected?.remove)} onClose={() => choose(null)} title={'Remove ' + (selected?.name ?? 'this item') + '?'}>
+      {page && selected?.remove && <div className="space-y-3 pb-4">
         <Problem>{problem}</Problem>{links(used)}
         <button className={secondaryButton} disabled={busy} onClick={() => choose(null)}>Keep it</button>
         <button className={secondaryButton + ' !text-app-error'} disabled={busy} onClick={() => void submit(() => crewDays.removeTeamResource(businessId, selected.kind, selected.id))}><Busy on={busy}>Remove</Busy></button>

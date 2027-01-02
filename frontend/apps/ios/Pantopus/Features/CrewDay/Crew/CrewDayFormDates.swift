@@ -81,8 +81,9 @@ extension CrewDayFormModel {
     func readDate() async {
         onDate = nil
         guard let date = draft.date, !isOpenDay else { return }
+        let picked = teamKey
         let read = await read(date)
-        guard !Task.isCancelled, draft.date == date else { return }
+        guard !Task.isCancelled, teamKey == picked, draft.date == date else { return }
         onDate = read ?? CrewDayJobsDTO.none
         if let rule = read?.rule { keepInside(rule, from: \.from, until: \.until) }
         if draft.hasOtherWork, can("busy"), draft.busy.isEmpty {
@@ -93,8 +94,9 @@ extension CrewDayFormModel {
     func readRainDate() async {
         onRainDate = nil
         guard draft.hasRainDate, can("rain_date"), let date = draft.rainDate else { return }
+        let picked = teamKey
         let read = await read(date, rainFor: draft.date)
-        guard !Task.isCancelled, draft.rainDate == date else { return }
+        guard !Task.isCancelled, teamKey == picked, draft.rainDate == date else { return }
         onRainDate = read
         if let rule = read?.rule { keepInside(rule, from: \.rainFrom, until: \.rainUntil) }
     }
@@ -122,7 +124,8 @@ extension CrewDayFormModel {
     }
 
     private func read(_ date: Date, rainFor visit: Date? = nil, start: String? = nil, end: String? = nil) async -> CrewDayJobsDTO? {
-        try? await APIClient.shared.request(CrewDayCrewEndpoints.jobs(
+        guard teamRead.current, !teamRead.replacing || team != nil else { return nil }
+        return try? await APIClient.shared.request(CrewDayCrewEndpoints.jobs(
             businessId: businessId,
             date: CrewDayClock.day(date),
             day: editing,

@@ -37,6 +37,7 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
     var isPast: Bool?
     /// Known only from the list of this worker's stops: nobody opened its day here. It goes when its day ends.
     var isComing: Bool?
+    var proofNeeded: [CrewDayProofKey]?
 
     struct OnDay: Codable, Hashable {
         /// Midnight where the visit is, and the next one.
@@ -136,7 +137,8 @@ struct CrewDayWork: Codable, Hashable, Identifiable {
             mayReport: mayReport,
             onDay: onDay?.afterwards,
             codes: codes,
-            isPast: true
+            isPast: true,
+            proofNeeded: proofNeeded
         )
     }
 
@@ -216,7 +218,8 @@ struct CrewDayKeptRoute: Codable, Hashable {
                 mayReport: Self.canReport(home),
                 onDay: CrewDayWork.OnDay(home.onDay),
                 isSkipped: home.skipped,
-                codes: [day.offer.service]
+                codes: [day.offer.service],
+                proofNeeded: home.proofNeeded
             )
         }
     }
@@ -232,6 +235,7 @@ struct CrewDayKeptRoute: Codable, Hashable {
             stop.mayReport = Self.canReport(home)
             stop.isSkipped = home.skipped
             stop.onDay = CrewDayWork.OnDay(home.onDay)
+            stop.proofNeeded = home.proofNeeded
             return stop
         }
         return with(stops, manager: manager)

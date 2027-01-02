@@ -359,33 +359,6 @@ final class CrewDayVisitModel {
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
     }
 
-    /// Accepts the quote on the page, for the total it shows, with a card saved for it.
-    func reserve(_ quote: CrewDayVisitDTO.Quote, mayArrange: Bool?) async {
-        let visitId = id
-        let booking = await card.run(visitId: visitId) { setupId in
-            try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
-                quoteNo: quote.no,
-                totalCents: quote.totalCents,
-                consent: true,
-                setupIntentId: setupId,
-                mayArrange: mayArrange
-            )))
-        }
-        if let error = card.lastError, denied(error) { return }
-        if let booking {
-            stepped += 1
-            took(booking, done: nil)
-        } else if card.problem != nil {
-            await readAgain()
-            // Nothing is left to reserve (the last spot went, nothing fits today, or the crew answered): the page says why.
-            if visit?.canReserve != true {
-                sheet = nil
-                problem = card.problem
-            }
-        }
-        if booking != nil { problem = card.problem }
-    }
-
     /// Answers what went wrong, or nil.
     func send(_ text: String) async -> String? {
         guard visit != nil, isFree, identity.isCurrent else { return "Check the visit again." }
@@ -414,6 +387,7 @@ extension CrewDayVisitModel {
             "check_price": .details, "edit_details": .details, "reserve": .reserve, "fix_card": .card, "access": .access,
             "pick_date": .dates, "add_to_report": .report, "leave": .leave, "cancel_dates": .dropDates
         ]
+        if key == "reserve", termsAreOld || visit?.canReserve != true { return nil }
         if key == "fix_card", visit?.mayChangeCard != true { return nil }
         if unsure != nil, CrewDayUnsure.buttons.contains(key) { return nil }
         if let sheet = sheets[key] { return { self.open(sheet) } }
