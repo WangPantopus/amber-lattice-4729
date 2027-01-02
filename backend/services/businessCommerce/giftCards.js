@@ -335,7 +335,7 @@ async function purchase(businessUserId, body, user, { again = false } = {}) {
   let receipt = null;
   if (user?.id) {
     if (await shared.isBusinessInsider(businessUserId, user.id)) throw fail(400, 'OWN_BUSINESS', "You can't buy a gift card from your own business.");
-    if (await require('../blockService').isBlocked(user.id, businessUserId)) throw fail(403, 'BLOCKED', "You can't buy from this business right now.");
+    if (await require('../blockService').isBlockedWithBusiness(user.id, businessUserId)) throw fail(403, 'BLOCKED', "You can't buy from this business right now.");
   } else {
     try {
       guest = guestCheckout.guestFrom(body, { nameRequired: true });

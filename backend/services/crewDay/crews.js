@@ -12,7 +12,7 @@
 const { createHash } = require('crypto');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
-const { blockedUserIds } = require('../blockService');
+const { blockedUserIds, blockedBusinesses } = require('../blockService');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
 const candidates = require('../dispatch/candidates');
 const trades = require('../dispatch/trades');
@@ -88,8 +88,8 @@ async function forRequest(request, { limit = TOLD_AT_ONCE } = {}) {
   const near = await candidates.nearby({ lat: request.center_latitude, lon: request.center_longitude }, RADIUS_MILES);
   if (!near.length) return [];
   const ids = near.map((row) => String(row.business_user_id));
-  const [blocked, own, services] = await Promise.all([blockedUserIds(request.created_by), candidates.ownBusinesses(request.created_by, ids), servicesOf(ids)]);
-  const hidden = new Set([...[...blocked].map((id) => String(id).toLowerCase()), ...own]);
+  const [blocked, own, services] = await Promise.all([blockedBusinesses(request.created_by, ids), candidates.ownBusinesses(request.created_by, ids), servicesOf(ids)]);
+  const hidden = new Set([...blocked, ...own]);
   // Half-mile bands, so the better rated of two that are about as near comes first.
   const order = (a, b) => b.fit - a.fit || Math.round(a.meters / MILE * 2) - Math.round(b.meters / MILE * 2) || b.rating - a.rating;
   const best = (await inTurn(near.map((row) => ({ id: String(row.business_user_id), meters: Number(row.distance_meters) || 0, rating: Number(row.average_rating) || 0,

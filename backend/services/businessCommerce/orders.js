@@ -161,14 +161,14 @@ function dayIn(timeZone) {
   }
 }
 
-/** The refusals of who is ordering: the business's own team, or a block either way. */
+/** The refusals of who is ordering: the business's own team, or a block either way, with the business or an owner of it. */
 async function buyerRefusals(ctx, viewer) {
   if (!viewer?.id) return [];
   if (await shared.isBusinessInsider(ctx.business.id, viewer.id)) {
     return [{ status: 400, code: 'OWN_BUSINESS', message: "You can't place an order with your own business." }];
   }
-  const { isBlocked } = require('../blockService');
-  if (await isBlocked(viewer.id, ctx.business.id)) {
+  const { isBlockedWithBusiness } = require('../blockService');
+  if (await isBlockedWithBusiness(viewer.id, ctx.business.id)) {
     return [{ status: 403, code: 'BLOCKED', message: "You can't order from this business right now." }];
   }
   return [];

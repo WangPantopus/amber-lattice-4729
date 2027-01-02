@@ -350,7 +350,7 @@ async function start(code, user, sent = {}) {
     if ((await require('./days').crewAccess(day.business_user_id, user.id)).hasAccess) {
       throw new CrewDayError(409, 'OWN_CREW', "This is your own Crew Day, so you can't book it.");
     }
-    if (await blockService.isBlocked(user.id, day.business_user_id)) throw new CrewDayError(422, 'CANNOT_BOOK', "You can't book this Crew Day.");
+    if (await blockService.isBlockedWithBusiness(user.id, day.business_user_id)) throw new CrewDayError(422, 'CANNOT_BOOK', "You can't book this Crew Day.");
   } else {
     await guests.checkStarts(contact.email);
   }

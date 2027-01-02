@@ -74,7 +74,7 @@ async function create(userId, body = {}) {
   const crewId = body.business_id ? String(body.business_id) : null;
   if (crewId) {
     const facts = /^[0-9a-f-]{36}$/i.test(crewId) ? (await store.crewFacts([crewId])).get(crewId) : null;
-    if (!facts?.published || await blockService.isBlocked(userId, crewId)) throw invalid("That crew isn't taking requests right now.", 'business_id');
+    if (!facts?.published || await blockService.isBlockedWithBusiness(userId, crewId)) throw invalid("That crew isn't taking requests right now.", 'business_id');
     if ((await require('./days').crewAccess(crewId, userId)).hasAccess) throw new CrewDayError(409, 'OWN_CREW', 'This is your own business. Create the day instead.');
   }
   // Asked twice (a second tap, or the same thing again): the one that is waiting. "Something else" can be two things.

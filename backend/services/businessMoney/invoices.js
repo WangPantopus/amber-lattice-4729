@@ -155,10 +155,11 @@ async function mayBeSentTo(businessId, senderId, recipient, options = {}) {
  * @returns {Promise<{ allowed: boolean, acrossBlock: boolean }>}
  */
 async function sendingRule(businessId, senderId, recipient, { agreed = false, asking = false, bookedAt = null } = {}) {
-  const { isBlocked } = require('../blockService');
+  const { isBlocked, isBlockedWithBusiness } = require('../blockService');
   const [known, blockedByCrew, blockedBySender, insider] = await Promise.all([
     agreed || knownInvoiceRecipients(businessId, senderId, recipient.id).then((people) => people.size > 0),
-    isBlocked(recipient.id, businessId),
+    // A block with an owner of the business stops a new price or bill. The bill of a job booked before goes as it always did.
+    (bookedAt ? isBlocked : isBlockedWithBusiness)(recipient.id, businessId),
     isBlocked(recipient.id, senderId),
     shared.isBusinessInsider(businessId, recipient.id),
   ]);

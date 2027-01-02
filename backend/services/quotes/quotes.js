@@ -775,11 +775,15 @@ async function decline({ quoteId, customerId, reason, fromDispatch = false }) {
 
 const UNABLE_TO_ACCEPT = () => fail(422, 'UNABLE_TO_QUOTE', "You can't accept this quote.");
 
-/** Whether these two may still deal with each other: no block either way, and the customer isn't on the team. */
+/**
+ * Whether these two may still deal with each other: no block either way, and the customer isn't on the team. A job that was
+ * accepted already goes on across a block with an owner of the business; a quote isn't accepted across one.
+ */
 async function checkCustomer(quote) {
+  const { isBlocked, isBlockedWithBusiness } = require('../blockService');
   const [blocked, insider] = await Promise.all([
     // The invoice rail asks this too, and knows a refusal by its statusCode.
-    require('../blockService').isBlocked(quote.customer_user_id, quote.business_user_id)
+    (quote.status === 'sent' ? isBlockedWithBusiness : isBlocked)(quote.customer_user_id, quote.business_user_id)
       .catch((err) => { throw fail(503, err.code, "Couldn't check this right now. Please try again."); }),
     shared.isBusinessInsider(quote.business_user_id, quote.customer_user_id),
   ]);

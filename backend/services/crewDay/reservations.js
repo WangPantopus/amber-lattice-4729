@@ -20,6 +20,7 @@
 const crypto = require('crypto');
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { blockedBusinesses } = require('../blockService');
 const logger = require('../../utils/logger');
 const cards = require('./cards');
 const fits = require('./fits');
@@ -100,8 +101,9 @@ async function about(requestId, userId) {
   const blocks = await streetBlocks.between([userId], [...rows.values()].flat().map((offer) => offer.business_user_id));
   const askedOf = new Map(street.map((one) => [String(one.id), one]));
   const list = [...rows].flatMap(([id, some]) => some.filter((offer) => !blocks.has(userId, offer.business_user_id)).map((offer) => ({ offer, asked: askedOf.get(String(id)) })));
-  const [facts, paid, places] = await Promise.all([store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household'), placesOf(list.map(({ offer }) => offer))]);
-  return { request, homes, list, facts, paid, places };
+  // With an owner of the crew's business it takes no new yes from this home; one it gave before stays.
+  const [apart, facts, paid, places] = await Promise.all([blockedBusinesses(userId, list.map(({ offer }) => offer.business_user_id)), store.crewFacts(list.map(({ offer }) => offer.business_user_id)), require('./paidRoutes').view('household'), placesOf(list.map(({ offer }) => offer))]);
+  return { request, homes, list, apart, facts, paid, places };
 }
 
 /** The alternatives a home's newest yes is about. One of an older yes, left by a change that was cut in half, is none. */
@@ -228,7 +230,7 @@ function parse(found, body = {}, kept = new Set()) {
   const home = pickHome(found.homes, body.home_id);
   const alternatives = picked.map((one, i) => {
     const row = found.list.find(({ offer }) => String(offer.id) === String(one?.offer_id));
-    if (!row) throw invalid('Pick one of the offers.', `options.${i}.offer_id`);
+    if (!row || (found.apart.has(String(row.offer.business_user_id)) && !kept.has(String(row.offer.id)))) throw invalid('Pick one of the offers.', `options.${i}.offer_id`);
     const why = whyNot(row, home, { ...found, kept });
     if (why) throw refuse(['pending', 'chosen'].includes(offers().standing(row.offer)) ? found.paid.open ? 'NOT_POSSIBLE' : 'PAID_ROUTES_PAUSED' : 'OFFER_ENDED', why, { field: `options.${i}` });
     let quote;
