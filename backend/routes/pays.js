@@ -8,6 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const taskFee = require('../services/taskFee');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
 const verifyToken = require('../middleware/verifyToken');
@@ -288,9 +289,10 @@ function metadataMatches(metadata = {}, expected = {}) {
   return Object.entries(expected).every(([key, value]) => String(metadata?.[key] || '') === String(value));
 }
 
-function checkoutIdempotencyKey({ payerId, checkout, letGo = 0 }) {
+function checkoutIdempotencyKey({ payerId, checkout, letGo = 0, fee = null }) {
   if (checkout.gigId) {
-    return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}`;
+    // Stripe refuses the same key with anything else in it for a day: another fee is another key.
+    return `payment-intent:gig:${checkout.gigId}:${payerId}:${checkout.amount}${fee?.version ? `:${fee.version}:${fee.basis}:${fee.platformFee}` : ''}`;
   }
   // Stripe answers the same key with the same intent: after a hold was let go, the next try needs one of its own.
   return `payment-intent:listing-offer:${checkout.listingId}:${checkout.offerId}:${payerId}:${checkout.amount}:${checkout.itemRate?.pct}+${checkout.itemRate?.fixed_cents}${letGo ? `:${letGo}` : ''}`;
@@ -500,6 +502,7 @@ async function resolveExistingCheckoutIntent({ payerId, checkout }) {
 
   const payment = activePayments.find((candidate) => paymentHasSameTerms(candidate, { payerId, checkout }));
   // One that was begun before keeps the fee it was begun with, also on a new hold for the same offer.
+  if (!payment && checkout.gigId) return { earlier: existingPayments.find((one) => paymentHasSameTerms(one, { payerId, checkout })) || null };
   if (!payment) return checkout.listingId && existingPayments.length ? { letGo: existingPayments.length, feeAsBefore: existingPayments.some((one) => !one.metadata?.fee_rate) } : null;
 
   const status = paymentStatus(payment);
@@ -780,6 +783,9 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
     const existingIntent = await resolveExistingCheckoutIntent({ payerId, checkout });
     assertLeavesSeller({ checkout, existing: existingIntent });
 
+    const begun = existingIntent?.result || existingIntent?.existingPaymentId;
+    const fee = checkout.gigId && !begun ? await taskFee.taskFee({ posterId: payerId, helperId: checkout.payeeId, gigId: checkout.gigId, amountCents: checkout.amount, earlier: existingIntent?.earlier }) : null;
+
     const result = existingIntent?.result || await stripeService.createPaymentIntentForGig({
       payerId,
       payeeId: checkout.payeeId,
@@ -791,7 +797,8 @@ router.post('/intent', verifyToken, validate(createPaymentSchema), async (req, r
       metadata: checkout.metadata,
       description: checkout.description,
       itemRate: checkout.itemRate && !existingIntent?.feeAsBefore ? checkout.itemRate : null,
-      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo }),
+      fee,
+      idempotencyKey: existingIntent?.existingPaymentId ? undefined : checkoutIdempotencyKey({ payerId, checkout, letGo: existingIntent?.letGo, fee }),
     });
 
     await linkGigCheckoutPayment({ checkout, result });

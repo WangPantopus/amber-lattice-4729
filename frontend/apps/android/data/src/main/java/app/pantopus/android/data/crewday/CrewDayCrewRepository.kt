@@ -51,6 +51,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayTeamBody
 import app.pantopus.android.data.api.models.crewday.CrewDayTextBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWalkUpsBody
 import app.pantopus.android.data.api.models.crewday.CrewDayWorthDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonActionBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonCreditBody
+import app.pantopus.android.data.api.models.crewday.CrewSeasonPlanDto
+import app.pantopus.android.data.api.models.crewday.CrewSeasonStatementDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.CrewDayCrewApi
 import app.pantopus.android.data.auth.AuthenticatedDispatchGuard
@@ -217,6 +221,41 @@ open class CrewDayCrewRepository
         open suspend fun statementCsv(dayId: String): NetworkResult<String> =
             crewDayCall {
                 val body = api.statementCsv(dayId)
+                withContext(Dispatchers.IO) { body.use { it.string() } }
+            }
+
+        open suspend fun seasonPlan(
+            businessId: String,
+            dayId: String? = null,
+        ): NetworkResult<CrewSeasonPlanDto> = crewDayCall { api.seasonPlan(businessId, dayId) }
+
+        open suspend fun changeSeason(
+            businessId: String,
+            body: CrewSeasonActionBody,
+            pause: Boolean,
+        ): NetworkResult<CrewSeasonPlanDto> =
+            crewDayCall { if (pause) api.pauseSeason(businessId, body) else api.resumeSeason(businessId, body) }
+
+        open suspend fun seasonCredits(
+            businessId: String,
+            dayId: String,
+            body: CrewSeasonCreditBody,
+        ): NetworkResult<CrewSeasonPlanDto> = crewDayCall { api.seasonCredits(businessId, dayId, body) }
+
+        open suspend fun seasonStatement(
+            businessId: String,
+            cycleId: String,
+        ): NetworkResult<CrewSeasonStatementDto> =
+            crewDayCall {
+                requireNotNull(api.seasonStatement(businessId, cycleId).statement?.takeIf { it.id == cycleId })
+            }
+
+        open suspend fun seasonCsv(
+            businessId: String,
+            cycleId: String,
+        ): NetworkResult<String> =
+            crewDayCall {
+                val body = api.seasonCsv(businessId, cycleId)
                 withContext(Dispatchers.IO) { body.use { it.string() } }
             }
 

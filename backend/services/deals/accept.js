@@ -18,6 +18,7 @@ const notificationService = require('../notificationService');
 const { isFeatureEnabled, isFeatureEnabledOrThrow } = require('../featureFlagService');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { DealError, dealsOn, dealsOnOrThrow } = require('./switches');
+const taskFee = require('../taskFee');
 const dealStore = require('./store');
 const compare = require('./compare');
 const fixedWork = require('./fixedWork');
@@ -142,7 +143,7 @@ const STOPS = ['STOPPED', 'FULL'];
 async function send(row, gig, updatedAt, bid, thread = null) {
   const { data, error } = await supabaseAdmin.rpc('send_bid_by_rule', {
     p_rule_id: row.id, p_rule_revision: row.revision, p_gig_id: gig.id, p_gig_updated_at: updatedAt,
-    p_bid: { ...bid, home_policy: verificationPolicy() },
+    p_bid: { ...bid, ...await taskFee.keepOnBid({ posterId: gig.user_id, helperId: row.user_id, gigId: gig.id }), home_policy: verificationPolicy() },
     p_thread_id: thread?.id || null, p_thread_revision: thread?.agreed_revision ?? null,
   });
   if (error) throw new Error(`Automatic bid failed: ${error.message}`);

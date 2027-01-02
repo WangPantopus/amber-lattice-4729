@@ -33,6 +33,42 @@ extension CrewDayVisitDTO {
 }
 
 extension CrewDayVisitModel {
+    /// Accepts the quote on the page, for the total it shows, with a card saved for it.
+    func reserve(_ terms: CrewDayVisitDTO.ReservationTerms, mayArrange: Bool?) async {
+        guard let quote = terms.quote, isFree, stillOffered(terms) else { return }
+        let visitId = id
+        let wanted: @MainActor () -> Bool = { self.stillOffered(terms) }
+        let booking = await card.run(visitId: visitId, isWanted: wanted) { setupId in
+            guard self.stillOffered(terms) else { throw CancellationError() }
+            return try await APIClient.shared.request(CrewDayEndpoints.reserve(visit: visitId, CrewDayReserveBody(
+                quoteNo: quote.no,
+                packageRevision: quote.packageRevision,
+                totalCents: quote.totalCents,
+                consent: true,
+                setupIntentId: setupId,
+                mayArrange: mayArrange
+            )))
+        }
+        if let error = card.lastError, denied(error) { return }
+        if let booking {
+            stepped += 1
+            took(booking, done: nil)
+        } else if card.problem != nil || card.lastError != nil {
+            let changed = card.refusal == "QUOTE_CHANGED"
+            termsAreOld = await !readAgain()
+            if changed || !stillOffered(terms) {
+                card.forget()
+                sheet = nil
+                problem = card.problem
+            }
+        }
+        if booking != nil { problem = card.problem }
+    }
+
+    private func stillOffered(_ terms: CrewDayVisitDTO.ReservationTerms) -> Bool {
+        sheet == .reserve && !termsAreOld && visit?.id == id && visit?.canReserve == true && visit?.reservationTerms == terms
+    }
+
     /// The refusal may mean that the terms, or the visit, are others by now. None of them asked the bank for a hold that stands.
     private static let refused: Set<String> = [
         "CHANGED", "QUOTE_CHANGED", "REVIEW_PAYMENT", "HOLD_CHANGING", "HOLD_STAYS", "NOT_EDITABLE",
