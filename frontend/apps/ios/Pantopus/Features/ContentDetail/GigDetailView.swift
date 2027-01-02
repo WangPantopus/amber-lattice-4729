@@ -575,6 +575,7 @@ public struct GigDetailView: View {
                 }
             }
             if viewModel.isCompletedOwner {
+                BookAgainEntry(gigId: viewModel.gigId)
                 ownerInviteWorkerCard
                 GigRepeatVisitPreview(detail: viewModel)
             }
