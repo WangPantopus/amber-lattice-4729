@@ -563,7 +563,7 @@ async function endAll(userId, ended) {
     }
     throw notEnded(many ? `${stuck.length} of your members' memberships` : "one of your members' memberships", err);
   } finally {
-    if (over) ended(over === 1 ? "One of your members' memberships has ended." : `${over} of your members' memberships have ended.`);
+    if (over) ended(over === 1 ? "One of your members' memberships has ended." : `${over} of your members' memberships have ended.`, true);
   }
 }
 
