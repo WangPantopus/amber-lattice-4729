@@ -538,22 +538,36 @@ async function confirmedAlready(dispatch) {
     await payments().unfreeze(dispatch.id);
     await captureFor(dispatch);
   }
-  if (dispatch.status === 'confirmed') await tellConfirmed(dispatch);
+  await tellUnrecorded(dispatch);
   return { dispatchId: (await record(dispatch)).id };
 }
 
 /** Whoever did the work hears that it is confirmed: by its requester, or because nobody answered in time. */
-async function tellConfirmed(dispatch, { bySilence = false } = {}) {
+async function tellConfirmed(dispatch, { bySilence = false, late = false, comes = onRail(dispatch) } = {}) {
   const how = bySilence ? 'counts as confirmed: no answer came in time' : 'is confirmed';
   if (dispatch.accepted_fulfiller_type === 'person') {
-    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: bySilence ? 'Your work counts as confirmed' : 'Confirmed. Thank you!',
-      body: `${notices.what(dispatch)} ${how}.${onRail(dispatch) ? ' Your payment is on its way to your wallet.' : ''}`, idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
+    await notices.toPerson(dispatch.accepted_fulfiller_id, dispatch, { type: 'dispatch_status', title: bySilence ? 'Your work counts as confirmed' : late ? 'Your work is confirmed' : 'Confirmed. Thank you!',
+      body: `${notices.what(dispatch)} ${how}.${comes ? ' Your payment is on its way to your wallet.' : ''}`, idempotencyKey: `dispatch-confirmed:${dispatch.id}` });
   } else if (dispatch.accepted_fulfiller_id) {
     await notices.toTeam(dispatch.accepted_fulfiller_id, {
-      type: 'dispatch_status', title: bySilence ? 'The work counts as confirmed' : 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} ${how}.`,
+      type: 'dispatch_status', title: bySilence ? 'The work counts as confirmed' : late ? 'The work is confirmed' : 'The customer confirmed the work', body: `${notices.what(dispatch)}${notices.where(dispatch)} ${how}.`,
       link: notices.businessLink(dispatch.accepted_fulfiller_id, dispatch.id), metadata: { dispatch_id: dispatch.id, business_id: dispatch.accepted_fulfiller_id, status: 'confirmed' },
       idempotencyKeyPrefix: `dispatch-confirmed:${dispatch.id}`,
     });
+  }
+}
+
+/**
+ * Confirmed and not recorded yet: the server may have stopped before whoever did the work was told. Who confirmed it isn't known here any more (the
+ * customer, or the clock), so the words don't say. The notice's key keeps anybody from hearing it twice. What support decided is told by itself (problems.js).
+ */
+async function tellUnrecorded(dispatch) {
+  if (dispatch.status !== 'confirmed' || dispatch.dispatch_kind !== 'service' || dispatch.completion_proof?.decision) return;
+  try {
+    const comes = onRail(dispatch) && (await payments().paymentsOf(dispatch)).every((payment) => payments().CAPTURED_STATES.includes(payment.payment_status) && payment.payout_after !== 'infinity');
+    await tellConfirmed(dispatch, { late: true, comes });
+  } catch (err) {
+    logger.warn('dispatch.late_notice_skipped', { dispatchId: dispatch.id, error: err.message });
   }
 }
 
@@ -878,7 +892,7 @@ async function captureConfirmed(dispatch) {
   if (!waiting.length && !frozen && !untold) return false;
   if (waiting.length) await captureFor(dispatch);
   await payments().unfreeze(dispatch.id);
-  if (untold) await tellConfirmed(dispatch);
+  await tellUnrecorded(dispatch);
   return (await record(dispatch)).status !== dispatch.status || waiting.length > 0 || frozen;
 }
 
@@ -944,6 +958,6 @@ async function payConfirm({ user, dispatchId }) {
 
 module.exports = {
   decline, quote, preview, approve, setAccess, status, complete, completeBySystem, record, releaseAfterConfirm, attention, cancel, endBetween, endForBlock, pauseForSupport, refund, pay, payConfirm, releaseHolds,
-  captureFor, onRail, landConfirm, captureConfirmed, RAIL_MODES,
+  captureFor, onRail, landConfirm, captureConfirmed, tellUnrecorded, RAIL_MODES,
   ACCESS_KINDS, trades,
 };
