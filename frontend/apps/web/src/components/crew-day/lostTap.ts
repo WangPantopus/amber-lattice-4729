@@ -160,14 +160,15 @@ export function endOf(tap: SentTap, visit: crewDays.CrewDayVisit, became: crewDa
   // The bank's yes can still be told: that stays open, also where the page calls the visit something else by now.
   if (tap.approved !== undefined && canFinish(tap, visit)) return 'open';
   // "Pay" without a number, and no answer: it comes back only once no payment can be open, or the bank waits for its approval of that very one or has given it. That the visit asks for the payment says neither.
-  if (tap.way === 'pay' && !tap.numbered && !tap.ended) return byPage && (visit.no_payment_open === true || visit.payment_needs_approval === true || visit.payment_approved === true) ? 'over' : 'open';
+  // A visit that was canceled meanwhile asks for no payment, and has none of these marks.
+  if (tap.way === 'pay' && !tap.numbered && !tap.ended) return byPage && (visit.status === 'cancelled' || visit.no_payment_open === true || visit.payment_needs_approval === true || visit.payment_approved === true) ? 'over' : 'open';
   if (byPage && tap.about === 'pay' && tap.way === 'card' && !tap.numbered && visit.no_payment_open === true) return 'over';
   // A tap without a number that was refused waits only for the page to be read.
   return byPage && ((tap.ended && !tap.numbered) || standing(visit) !== tap.was) ? 'over' : 'open';
 }
-/** What the server says of the visit since a payment without a number went out and nobody knows its end. Null while it says the same as before. */
-export const saidSince = (tap: SentTap, { status, state }: crewDays.CrewDayVisit) => (tap.about === 'pay' && !tap.numbered && ['pay', 'card'].includes(tap.way) && tap.raw === undefined && status === 'payment_failed'
-  && !tap.was.startsWith(`${status}|${state.title}`) ? { title: state.title, body: state.body } : null);
+/** What the server says of the visit since a payment without a number went out and nobody knows its end. Null while it says the same as before, and where it asks for a payment or a card: that would invite a second one. */
+export const saidSince = (tap: SentTap, visit: crewDays.CrewDayVisit) => { const { status, state } = visit; return !asksBank(visit) && tap.about === 'pay' && !tap.numbered && ['pay', 'card'].includes(tap.way) && tap.raw === undefined && status === 'payment_failed'
+  && !tap.was.startsWith(`${status}|${state.title}`) ? { title: state.title, body: state.body } : null; };
 /** The end is known and the note stays, so that a reload brings no button back. A note that went meanwhile isn't written anew. */
 export function endedTap(visitId: string, who: crewDays.CrewDayHousehold, tap: SentTap): SentTap {
   const ended = { ...tap, ended: true };

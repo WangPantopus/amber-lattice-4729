@@ -336,13 +336,13 @@ export default function AdminCrewDays() {
   const alarms = useAlarms();
   // The number in the address, as in the link of an alarm: that case stands here, also after signing in and after a reload.
   const wanted = useSearchParams().get('find')?.trim() ?? '';
-  const load = useCallback((next: Tab, number = '') => {
+  const load = useCallback((next: Tab, number = '', /** Read again for the case that stands open: it stays, with its note, what was said about it and its lock. */ keep = false) => {
     setTab(next);
     setFound(number || null);
     // Only the newest question counts, and what was found before is not there to be decided on by mistake.
     asked.current += 1;
     const mine = asked.current;
-    if (number) { setLooking(true); setList((now) => now && { ...now, items: [] }); } else setLooking(false);
+    if (number) { setLooking(true); if (!keep) setList((now) => now && { ...now, items: [] }); } else setLooking(false);
     const failed = (error: unknown) => { if (asked.current !== mine) return; setLooking(false); setProblem(apiError(error).message); };
     if (next !== 'queue') { crewDays.adminList(next, number || undefined).then((r) => { if (asked.current !== mine) return; setList(r); setLooking(false); setProblem(''); }).catch(failed); return; }
     Promise.all([crewDays.adminList('problems'), crewDays.adminList('waiting'), crewDays.adminList('requests')]).then(async ([problems, waiting, requests]) => {
@@ -383,7 +383,7 @@ export default function AdminCrewDays() {
       {found && list.tab === tab && <AlarmOfCase key={found} number={found} alarms={alarms} onTold={() => load('problems', found)} />}
       {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}{found && !looking && !problem && <Link href="/app/admin/crew-days/alarms" className={`${quietButton} mx-auto mt-1 flex w-fit`}>See the alarms</Link>}</p>}
       {list.tab === tab && list.items.map((item) => {
-        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '')} />;
+        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '', true)} />;
         if (tab === 'requests') {
           const request = item as crewDays.AdminCrewDayRequest;
           return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No crew asked yet.'}{request.next_update ? ` ${request.next_update.text}.` : ''}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>Close: no crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;
