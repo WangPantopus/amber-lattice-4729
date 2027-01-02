@@ -15,6 +15,7 @@ struct ServicesList: View {
     /// How many a page shows before "See all".
     static let shownFirst = 5
     @Environment(\.savedProducts) private var savedProducts
+    @Environment(\.serviceWayOpener) private var wayOpener
 
     let services: [BusinessServiceRow]
     /// "Ask for a quote" on a service; nil where nothing can be asked (the owner's preview).
@@ -33,7 +34,12 @@ struct ServicesList: View {
                         SaveProductButton(id: service.id, name: service.name)
                             .padding(.trailing, savedProducts == nil ? Spacing.s0 : Spacing.s2)
                     }
-                    if let booking = service.booking, let onBook {
+                    if !service.ways.isEmpty {
+                        ServiceWaysList(service: service.name, ways: service.ways) { wayOpener?.open(service, $0) }
+                            .padding(.leading, 14 + 34 + Spacing.s3)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, Spacing.s2)
+                    } else if let booking = service.booking, let onBook {
                         book(service, booking, onBook)
                     } else if service.asksQuote, let onAskQuote {
                         askQuote(service, onAskQuote)

@@ -21,7 +21,19 @@ extension BusinessProfileViewModel {
     /// Where else the business is: each place as the public page gives it, with its own hours, holidays and clock.
     func otherLocations(_ answer: BusinessPublicResponse, mainId: String?, now: Date) -> [BusinessOtherLocation] {
         guard let mainId else { return [] }
-        return answer.locations.filter { $0.id != mainId }.compactMap { location in
+        return places(BusinessPlacesDTO(answer), now: now).filter { $0.id != mainId }
+    }
+
+    /// Where its services can be had by walking in, its main place too.
+    func walkInPlaces(_ answer: BusinessPublicResponse, now: Date) -> [BusinessOtherLocation] {
+        let named = Set(answer.catalog.flatMap { $0.ways?.ways ?? [] }.flatMap(\.locationIds))
+        guard !named.isEmpty else { return [] }
+        return places(BusinessPlacesDTO(answer), now: now).filter { named.contains($0.id) }
+    }
+
+    /// Each place as the public page gives it, with its own hours, holidays and clock.
+    func places(_ answer: BusinessPlacesDTO, now: Date) -> [BusinessOtherLocation] {
+        answer.locations.compactMap { location in
             guard let place = buildServiceArea(location: location, profile: nil) else { return nil }
             var calendar = Calendar.current
             if let timeZone = location.timezone.flatMap(TimeZone.init(identifier:)) { calendar.timeZone = timeZone }

@@ -94,6 +94,7 @@ struct BusinessCatalogTabRoot: View {
                     onBack: {},
                     onOpenLocations: { context.push(.businessLocations(businessId: context.businessId)) },
                     onOpenPayments: { context.push(.businessPaymentsOwner(businessId: context.businessId)) },
+                    onEditPage: { context.push(.editBusinessPage(businessId: context.businessId)) },
                     embedded: true,
                     rights: BusinessCatalogRights(context.access),
                     changes: registers?.catalogChanges ?? 0

@@ -595,11 +595,13 @@ public struct BusinessCatalogItemDTO: Decodable, Sendable, Hashable, Identifiabl
     /// A time can be picked for it online, and where (business Wave C); both or neither.
     public let bookUrl: String?
     public let booking: CatalogItemBookingDTO?
+    /// Everything a customer can do with it, where its business chose more than booking; absent, it shows as without.
+    public var ways: ServiceWayListDTO?
 
     private enum CodingKeys: String, CodingKey {
         case canAskQuote = "can_ask_quote"
         case bookUrl = "book_url"
-        case booking
+        case booking, ways
         case id, name, description, kind
         case priceCents = "price_cents"
         case priceMaxCents = "price_max_cents"

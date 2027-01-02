@@ -361,6 +361,7 @@ struct StorefrontItemControl: View {
     let actions: StorefrontActions
     /// As wide as the tile it ends.
     var fillsWidth = false
+    @Environment(\.serviceWayOpener) var wayOpener
 
     var body: some View {
         if let why = item.whyNot {
@@ -374,6 +375,8 @@ struct StorefrontItemControl: View {
                 // "Not offered right now" takes two lines before it takes the name's room.
                 .fixedSize(horizontal: !fillsWidth && why == .soldOut, vertical: true)
                 .accessibilityIdentifier("storefront.item.soldOut")
+        } else if !item.canOrder, !item.service.ways.isEmpty {
+            waysButton(item.service)
         } else if !actions.canBuy {
             EmptyView()
         } else if item.canOrder {
@@ -411,7 +414,7 @@ struct StorefrontItemControl: View {
         .buttonStyle(.plain)
     }
 
-    private func outlined(_ title: String, action: @escaping () -> Void) -> some View {
+    func outlined(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .scaledFont(12.5, weight: .semibold)

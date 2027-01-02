@@ -115,6 +115,7 @@ struct ServiceBookingFlow: View {
                 .closesOnEscape(start.isBooked ? "Close" : "Cancel", perform: onClose)
                 .navigationDestination(for: SchedulingRoute.self) { screen($0) }
         }
+        .environment(\.leavesServiceBooking, LeavesServiceBooking(close: onClose))
         // A cover over a page that may be open beside a list: its screens aren't, so they keep their Back and title.
         .notBesideList()
         .onChange(of: path) { old, new in

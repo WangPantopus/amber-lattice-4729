@@ -40,6 +40,8 @@ public struct BusinessCatalogView: View {
     /// Where the address and hours are, and payouts: what an import can find still missing.
     private let onOpenLocations: (@MainActor () -> Void)?
     private let onOpenPayments: (@MainActor () -> Void)?
+    /// Where its page's phone and website are.
+    private let onEditPage: (@MainActor () -> Void)?
 
     /// Drawn as Business Mode's Catalog · Items & stock (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
@@ -53,6 +55,7 @@ public struct BusinessCatalogView: View {
         onBack: @escaping @MainActor () -> Void,
         onOpenLocations: (@MainActor () -> Void)? = nil,
         onOpenPayments: (@MainActor () -> Void)? = nil,
+        onEditPage: (@MainActor () -> Void)? = nil,
         embedded: Bool = false,
         rights: BusinessCatalogRights = BusinessCatalogRights(),
         changes: Int = 0
@@ -62,6 +65,7 @@ public struct BusinessCatalogView: View {
         self.onBack = onBack
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
+        self.onEditPage = onEditPage
         self.embedded = embedded
         self.rights = rights
         self.changes = changes
@@ -73,17 +77,10 @@ public struct BusinessCatalogView: View {
         self.onBack = onBack
         onOpenLocations = nil
         onOpenPayments = nil
+        onEditPage = nil
         embedded = false
         rights = BusinessCatalogRights()
         changes = 0
-    }
-
-    /// The categories, for someone who may change them.
-    private var categoriesAction: ContentDetailTopBarAction? {
-        guard rights.manages else { return nil }
-        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
-            Task { @MainActor in showsCategories = true }
-        }
     }
 
     public var body: some View {
@@ -439,6 +436,7 @@ private extension BusinessCatalogView {
             errorMessage: error,
             countNow: viewModel.countNow,
             businessId: viewModel.businessId,
+            wayFixes: ServiceWayFixes(places: onOpenLocations, page: onEditPage, closing: closeEditor),
             offersOrdering: viewModel.importTemplates != nil,
             takesOrders: viewModel.takesOrders,
             isUploadingPhoto: viewModel.isUploadingPhoto,
@@ -446,6 +444,19 @@ private extension BusinessCatalogView {
             onCancel: onCancel,
             onSave: onSave
         )
+    }
+
+    /// The categories, for someone who may change them.
+    var categoriesAction: ContentDetailTopBarAction? {
+        guard rights.manages else { return nil }
+        return ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+            Task { @MainActor in showsCategories = true }
+        }
+    }
+
+    func closeEditor() {
+        editorTarget = nil
+        form.close()
     }
 
     func save(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
