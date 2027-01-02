@@ -261,7 +261,7 @@ fun CrewDayVisitScreen(
             if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
             foot.forEach { StepButton(it, busy, demoted = false, onStep) }
             if (page.status == "done" && foot.any { it.key == "report" }) {
-                CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
+                CrewDayQuiet("Once you report a problem, $CARD_RESTS", Modifier.fillMaxWidth(), TextAlign.Center)
             }
         }
         Column(modifier = Modifier.fillMaxSize()) {

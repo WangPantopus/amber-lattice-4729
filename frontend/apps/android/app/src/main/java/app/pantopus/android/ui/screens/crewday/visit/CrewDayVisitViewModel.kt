@@ -1050,7 +1050,7 @@ class CrewDayVisitViewModel
         /** Only the server's yes is a pause: without one the form says so, unless the visit shows it went through after all. */
         private suspend fun notPaused(error: NetworkError) {
             val refused = !error.missingCardReply
-            say(if (refused) error.crewDayMessage else "We couldn't confirm that the payment is paused. Sending this pauses it.")
+            say(if (refused) error.crewDayMessage else "We don't know whether your report got through. You can send it here.")
             refresh()
             if (visit?.problem?.isOpen == true) clearProblem()
         }

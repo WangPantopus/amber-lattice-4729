@@ -414,6 +414,9 @@ private fun DatesSheet(
     }
 }
 
+/** What a report does to the card, as it was approved: no other words promise more. */
+internal const val CARD_RESTS = "we won't ask your card for anything more until your report is settled."
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -443,16 +446,10 @@ private fun ReportSheet(
         title = if (open != null) "Add to your report" else "What's wrong?",
         onDismiss = onClose,
         tag = "crewDay.report",
-        subhead =
-            if (paid) {
-                "Pantopus support takes it from here."
-            } else if (paused) {
-                null
-            } else {
-                "Sending this pauses the charge while Pantopus support looks into it. Only your home is paused."
-            },
+        subhead = "Pantopus support takes it from here.".takeIf { paid },
         foot = {
             CrewDayProblem(problem ?: missing.takeIf { pressed })
+            if (open == null && !paid && !paused) CrewDayQuiet("Once you send this, $CARD_RESTS")
             CrewDayButton(
                 when {
                     open != null -> "Add to my report"
@@ -468,7 +465,8 @@ private fun ReportSheet(
             )
         },
     ) {
-        if (paused) CrewDayStateCard("good", "Payment is paused", "It stays paused while we look. Take your time with the details.")
+        // How the money stands is the server's to say: a bank may still be to answer a payment from before the report.
+        if (paused) CrewDayStateCard("good", "Your report is open. Take your time with the details.", visit.problem?.moneyText)
         if (open == null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("What happened?", style = smallBold)
