@@ -1199,10 +1199,16 @@ router.post('/booking/:token/new-time', bookingWriteLimiter, validate(Joi.object
   res.status(404).json({ error: 'NOT_FOUND', message: 'This booking link is invalid or expired.' });
 }));
 
-// The two older answers name no time: they are for the one suggested now.
+// The two older answers name no time: they are for the one suggested now, and only while no other was suggested before it.
+async function refuseUnclear(res, ctx) {
+  if (!newTime.isUnclear(ctx.booking)) return false;
+  res.status(409).json({ error: 'NEW_TIME_CHANGED', message: newTime.UNCLEAR, booking: await answeredBooking(ctx.booking.id) });
+  return true;
+}
 router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: true })) return;
   try {
     const updated = await bookingService.acceptProposedReschedule(ctx.booking.id, ctx.booking.invitee_user_id);
@@ -1215,6 +1221,7 @@ router.post('/booking/:token/accept-reschedule', bookingWriteLimiter, asyncHandl
 router.post('/booking/:token/decline-reschedule', bookingWriteLimiter, asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (await refuseUnclear(res, ctx)) return;
   if (await answerNewTime(res, ctx, { accept: false })) return;
   const updated = await bookingService.declineProposedReschedule(ctx.booking.id);
   res.json({ booking: { id: updated.id, status: updated.status } });

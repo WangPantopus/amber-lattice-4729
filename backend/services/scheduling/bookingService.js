@@ -2230,6 +2230,10 @@ async function createRecurringBookings({ eventType, page, sessions, invitee = {}
   return { recurrenceGroupId, created, failed };
 }
 
+/** Whether this visit's customer was asked about another time than this one before: an answer that names none could be to that. */
+const askedBefore = ({ new_time_asked: asked, proposed_start_at: proposed }, startIso) => Boolean(asked?.again)
+  || [asked?.to, proposed].some((at) => at && Date.parse(at) !== Date.parse(startIso));
+
 /** Host proposes a new time (invitee must accept). Stores the proposal without moving the booking. */
 async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { reviewed = null } = {}) {
   const ctx = await getBookingContext(bookingId);
@@ -2264,7 +2268,8 @@ async function proposeReschedule(bookingId, actorUserId, newStartIso, hostId, { 
   }
   const { data: updated, error } = await updateWithChoice(booking, {
     proposed_start_at: newStartIso, proposed_host_id: hostId || null, proposed_by: actorUserId || null, updated_at: new Date().toISOString(),
-    ...(business ? { new_time_asked: { at: new Date().toISOString(), from: new Date(booking.start_at).toISOString(), to: new Date(newStartIso).toISOString(), told: null } } : {}),
+    ...(business ? { new_time_asked: { at: new Date().toISOString(), from: new Date(booking.start_at).toISOString(), to: new Date(newStartIso).toISOString(), told: null,
+      ...(askedBefore(booking, newStartIso) ? { again: true } : {}) } } : {}),
   }, expectedVersion || (business ? booking.updated_at : undefined)).in('status', ['pending', 'confirmed']).select('*').maybeSingle();
   if (error) throw new BookingError('Could not suggest this time.', 500, 'RESCHEDULE_FAILED');
   if (!updated) throw new BookingError('The booking has changed. Please check it again.', 409, 'BAD_STATE');

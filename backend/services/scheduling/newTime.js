@@ -187,6 +187,13 @@ async function answerByLink(booking, page, { startAt = booking.proposed_start_at
   return true;
 }
 
+/**
+ * An answer that names no time (the two older routes) when this is not the first time suggested for the visit: it may have been
+ * read on a page that still showed the earlier one, and an answer to an older question never counts for a newer one.
+ */
+const isUnclear = (booking) => Boolean(booking.proposed_start_at && booking.new_time_asked?.again);
+const UNCLEAR = 'The business has suggested a different time since. Open the newest message about this booking to answer.';
+
 /** Takes the answer of the customer (`userId`, null for a guest) for the time that was on their screen. */
 async function settle(booking, userId, { startAt, accept, page = null }) {
   const version = isOpen(booking, userId, Date.now()) && Date.parse(booking.proposed_start_at) === Date.parse(startAt)
@@ -215,4 +222,4 @@ async function settle(booking, userId, { startAt, accept, page = null }) {
   }
 }
 
-module.exports = { isOnFor, forBookings, forLink, nothingLine, actionsFor, answer, answerByLink };
+module.exports = { isOnFor, forBookings, forLink, nothingLine, actionsFor, answer, answerByLink, isUnclear, UNCLEAR };
