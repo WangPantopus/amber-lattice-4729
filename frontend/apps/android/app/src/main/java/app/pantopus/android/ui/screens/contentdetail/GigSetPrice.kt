@@ -100,7 +100,7 @@ internal fun gigNewPrice(
     if (!mayChange || viewerId == null) return null
     val asks = orders.filter { (it.amountChange ?: 0.0) > 0.0 && it.requestedBy == gig.acceptedBy }
     return when (viewerId) {
-        gig.acceptedBy -> helperNewPrice(price, asks.filter { it.requestedBy == viewerId }, gig.acceptedAt)
+        gig.acceptedBy -> helperNewPrice(price, asks.filter { it.requestedBy == viewerId }, gig)
         gig.userId -> posterNewPrice(price, asks, gig.acceptedAt)
         else -> null
     }
@@ -109,13 +109,14 @@ internal fun gigNewPrice(
 private fun helperNewPrice(
     price: Double,
     asks: List<GigChangeOrderDto>,
-    acceptedAt: String?,
+    gig: GigDto,
 ): GigNewPrice? {
     val waiting = asks.firstOrNull { it.isPending }
     return when {
         waiting != null -> GigNewPrice.Waiting(waiting.id, price + (waiting.amountChange ?: 0.0))
-        asks.isEmpty() -> GigNewPrice.CanAsk
-        asks.first().let { it.status == "rejected" && it.isSince(acceptedAt) } -> GigNewPrice.Kept(price)
+        // A visit two people agreed on in private keeps its price: the server refuses the ask, so it isn't offered.
+        asks.isEmpty() -> GigNewPrice.CanAsk.takeIf { gig.privateVisit != true }
+        asks.first().let { it.status == "rejected" && it.isSince(gig.acceptedAt) } -> GigNewPrice.Kept(price)
         else -> null
     }
 }

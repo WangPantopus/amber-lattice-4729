@@ -95,13 +95,14 @@ extension GigDetailViewModel {
     // MARK: - Bigger than described
 
     /// The one ask on this assignment, for either party, before the work starts. An ask answered before the helper was
-    /// picked again (at the new price) is history, and they can't ask a second time.
+    /// picked again (at the new price) is history, and they can't ask a second time. A visit two people agreed on in private
+    /// keeps its price: the server refuses the ask, so it isn't offered.
     var newPriceStage: GigNewPriceStage? {
         guard hasPostersPrice, viewerIsWorker || viewerIsOwner, let gig = rawGig, let helper = gig.acceptedBy,
               status == "assigned", (gig.startedAt ?? "").isEmpty, (gig.price ?? 0) > 0, changeOrdersAreKnown else { return nil }
         let asks = changeOrders.filter { ($0.amountChange ?? 0) > 0 && $0.requestedBy == helper }
         guard let ask = asks.first(where: { isOnThisAssignment($0, gig) }) else {
-            return viewerIsWorker && asks.isEmpty ? .canAsk : nil
+            return viewerIsWorker && asks.isEmpty && gig.words?.privateVisit != true ? .canAsk : nil
         }
         switch ask.status?.lowercased() {
         case "pending": return .waiting(ask)
