@@ -7,7 +7,7 @@
 // Calling somebody books them through createBooking, with the row's own id: nobody can be called twice.
 // Names are for the team members who manage bookings; the routes ask for that right, for reading too. A first name stands in
 // its row and nowhere else: the booking, and all that is made from it (notices, receipts, bills), says "Walk-in". The row
-// goes a day after its line's day has ended (forgetNames).
+// goes the morning its line's day has ended (forgetNames).
 // ============================================================
 
 const { DateTime } = require('luxon');
@@ -25,7 +25,7 @@ const MIN_MS = 60000;
 const DAY_STARTS_AT = 4; // o'clock
 const MAX_WAITING = 100;
 const NAME = 'Walk-in';
-const KEPT_MS = 24 * 60 * MIN_MS;
+const KEPT_MS = 0; // after the end of the line's day
 
 const walkInLineOn = (env = process.env) => String(env.WALK_IN_LINE || '').trim() === '1';
 const fail = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
@@ -274,8 +274,8 @@ async function setLine(businessId, { locationId, open, waitMin }) {
 }
 
 /**
- * Deletes the rows of every line whose day ended more than a day ago, on the place's clock (desired_to), with the names in
- * them: whether the line is switched on or not. Runs daily in closedReportsCleanup, a batch at a time. Never throws.
+ * Deletes the rows of every line whose day is over, on the place's clock (desired_to), with the names in them: whether the
+ * line is switched on or not. Runs daily in sweepOverdueInvoices, at 17:05 UTC, a batch at a time. Never throws.
  */
 async function forgetNames({ now = Date.now(), batch = 200, batches = 50 } = {}) {
   const before = new Date(now - KEPT_MS).toISOString();

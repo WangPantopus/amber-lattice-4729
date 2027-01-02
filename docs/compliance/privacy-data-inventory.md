@@ -382,9 +382,9 @@ manifests and are **out of scope** for this file.
   rows with `line_at`). No phone, email or account is asked for. Only team members
   who manage the business's bookings read it. Calling the person books "Walk-in":
   the name isn't copied to the booking, notices, receipts or invoices. A line's
-  day ends at 4 AM on the shop's clock; the same daily job (`closedReportsCleanup`)
-  deletes its rows once that is more than 24 hours ago, so within 48 hours, also
-  while the line is switched off. Ordinary waiting-list requests aren't touched.
+  day ends at 4 AM on the shop's clock; a daily job (`sweepOverdueInvoices`, 17:05
+  UTC) deletes the rows of every day that is over, so by about 9 or 10 AM Pacific
+  the day after, also while the line is switched off. Ordinary waiting-list requests aren't touched.
 
 ---
 
