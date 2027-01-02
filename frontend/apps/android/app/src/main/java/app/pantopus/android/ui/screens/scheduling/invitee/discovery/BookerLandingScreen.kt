@@ -73,8 +73,7 @@ fun BookerLandingScreen(
     val interrupted by viewModel.interrupted.collectAsStateWithLifecycle()
     LaunchedEffect(interrupted) {
         interrupted?.let {
-            viewModel.interruptedOpened()
-            onManage(it)
+            if (viewModel.interruptedOpened(it)) onManage(it)
         }
     }
     // A page opened for one service goes straight to its times, and Back from them leaves the page.
@@ -86,6 +85,7 @@ fun BookerLandingScreen(
         InviteeConfirmFlow(
             args = confirming,
             onClose = viewModel::leaveConfirming,
+            onReviewTerms = viewModel::reviewChangedTerms,
             onDone = onBack,
             onManage = onManage,
             onMessage = onMessage,
@@ -107,7 +107,7 @@ fun BookerLandingScreen(
                 (state as? BookerLandingUiState.Landing)?.let { viewModel.pick(viewModel.pickerArgsFor(row, it)) }
             },
             onPickPackage = { onNavigate(viewModel.buyRoute(it)) },
-            onRetry = viewModel::refresh,
+            onRetry = viewModel::load,
             onTerminalBack = onBack,
         )
         // One-off links skip the landing list and go straight to the picker.
