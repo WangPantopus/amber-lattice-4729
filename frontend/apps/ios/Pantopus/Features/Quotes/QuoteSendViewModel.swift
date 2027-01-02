@@ -203,10 +203,7 @@ final class QuoteSendViewModel: Identifiable {
             duration = change.durationMin
             extras.insert(.when)
         }
-        if let words = change.note, !words.isEmpty {
-            note = words
-            extras.insert(.note)
-        }
+        fill(note: change.note)
         if let last = QuoteTime.day(change.expiresAt, in: timeZone) {
             goodUntil = last
             extras.insert(.goodUntil)
