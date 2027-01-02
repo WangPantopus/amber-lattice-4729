@@ -30,6 +30,9 @@ the founder sets them, and neither does the other's:
 | `CREW_DAY_MORE_PARTS` | the parts outside the pilot may be switched on, each by its own setting | every limit of the pilot, and the order of its trials |
 | `CREW_DAY_NO_PILOT_LIMITS` | the pilot's limits end (`pilot.js`): named crews, the one kind of work, 400 meters (then 1,600), Wednesday to Saturday and the pilot's hours (then any day, 7 AM to 8 PM), one day a week, the order of the trials with the founder's stage and the written "every transaction was reconciled" | the three gates with the daily comparison of the money, the limit on what is outstanding, the stops at the loss limit and at a dispute, tax (for everything but gutter cleaning by the lookup, never by the crew's word alone), seven-day payouts, insurance (driveways, windows and yard work open only with the packages, where the crew confirms that it covers them; roof moss and holiday lights stay closed, since they have no packages and nothing asks the crew that yet, and so does "Something else", which names no work), two people on duty (then on every weekday, until 9 PM of the next day), Washington, rain to the day's own rain date alone, and a day that never takes more homes than fit by the minutes |
 
+`CREW_DAY_NEXT_WORD` is one of the parts, and needs neither of these two. With it, homes whose street has no offer yet read by when they hear from us, and the clock
+(`backend/services/crewDay/matching.js`) keeps that time when nobody here did. Without it only staff read such a time.
+
 A day keeps what it was opened with for its homes, whatever the settings say later. That includes its kind of work: if the pilot was set to another kind than
 gutter cleaning, its days that are open when the limits end go on under the pilot's own rules, also for somebody new. Somebody new gets a place only where today's settings
 allow it too.
@@ -70,7 +73,9 @@ allow it too.
    5 PM the next business day.
 9. **Privacy.** The invitation shows the offer, and a count only on a group-minimum day whose crew chose to show it. A home's
    messages, notes and steps are for the people on its route and the business's owners and editors. A crew reads a home's address while it prices that home, then only from 5 PM the evening before to the end of the day, and only the
-   people on the route. Access instructions are asked for after booking, go when the work is done, and can be taken back any
+   people on the route. It is closed while a visit is stopped before its work began. Work that began keeps it until it is reported, for
+   a day after its own at most, and is reported whatever its card does: then only the payment waits, and the crew reads that it is open,
+   never why. Access instructions are asked for after booking, go when the work is done, and can be taken back any
    time. A crew's calendar is used as hours, never whose job it was. Whoever sent a photo can cover a part of it, which is then
    gone from the file, and one that is left out or replaced is deleted from the storage once nothing of the visit uses it
    (`backend/services/crewDay/photoGone.js`).
