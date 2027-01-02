@@ -109,7 +109,10 @@ async function revokeActiveMembership({
     }
   }
   const now = new Date().toISOString();
-  const over = { status: 'expired', canceled_at: now, updated_at: now };
+  // Who had left before and follows for free: the day they left stays. What
+  // they were charged since goes back by it (stripeWebhooks).
+  const leftBefore = membership.tier?.rank === 1 && membership.stripe_subscription_id;
+  const over = { status: 'expired', canceled_at: leftBefore ? membership.canceled_at : now, updated_at: now };
   await supabaseAdmin
     .from('PersonaMembership')
     .update({ ...over, ...level, cancel_at_period_end: false })

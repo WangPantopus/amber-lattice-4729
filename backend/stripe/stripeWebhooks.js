@@ -2361,6 +2361,20 @@ async function endOrLeaveToStaff(membershipId, end) {
   }
 }
 
+// From when on (ms) a payment goes back of somebody who had left on the day
+// `left`; what of their subscription still runs is ended. 0: it ran until now,
+// and that day counts. Else Stripe's end does. What was paid between the two may
+// be for a month they still had (the day can be the one they asked to end on),
+// so staff decide: NaN, as when no day is known.
+async function sinceTheyLeft(invoice, left, { subscriptionId, membershipId, personaId }, stripeAccountId) {
+  const ended = await endOrLeaveToStaff(membershipId, () => endSubscriptionOfNobody(
+    { id: subscriptionId, metadata: { persona_id: personaId } }, stripeAccountId, 'persona.invoice_paid'));
+  const paidAt = (invoice.status_transitions?.paid_at || 0) * 1000;
+  if (ended === 0) return left;
+  if (paidAt > ended) return ended;
+  return paidAt <= left ? left : NaN;
+}
+
 // Payment states before any money was captured.
 const PRE_CAPTURE_STATES = [
   PAYMENT_STATES.NONE,
@@ -2860,7 +2874,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, persona_id, user_id, tier_id, status')
+    .select('id, persona_id, user_id, tier_id, status, canceled_at, tier:PersonaTier!tier_id(rank)')
     .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
@@ -2878,11 +2892,21 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   // subscription is ended so it stops billing.
   const block = await personaBlockOf(membership.persona_id, membership.user_id);
   if (block) {
-    await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id));
+    const blocked = Date.parse(block.created_at);
+    let since = blocked;
+    // They had left before the block: that day counts.
+    const left = Date.parse(membership.canceled_at);
+    const gone = membership.tier?.rank === 1 || ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status);
+    if (stripeAccountId && gone && !(left >= blocked)) {
+      const sinceLeft = await sinceTheyLeft(invoice, left, paidFor, stripeAccountId);
+      if (!((invoice.status_transitions?.paid_at || 0) * 1000 > blocked)) since = sinceLeft;
+    } else {
+      await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id));
+    }
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
-    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), paidFor);
+    await givePaidAfterEndBack(invoice, stripeAccountId, since, paidFor);
     return;
   }
   // Who follows for free pays for nothing: the subscription is ended, and what was paid after they had left goes back whole. An earlier
@@ -2890,18 +2914,8 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   const free = await freeFollowOf(subscriptionId, 'persona.invoice_paid');
   if (free) {
     if (!stripeAccountId) return;
-    const ended = await endOrLeaveToStaff(membership.id, () => endSubscriptionOfNobody(
-      { id: subscriptionId, metadata: { persona_id: membership.persona_id } }, stripeAccountId, 'persona.invoice_paid'));
     // The day they left, as the row says it: NaN without one.
-    const left = Date.parse(free.canceled_at);
-    const paidAt = (invoice.status_transitions?.paid_at || 0) * 1000;
-    // 0: it ran until now, and that day counts. Else Stripe's end does. What was paid between the two may be for a month they still had
-    // (the day can be the one they asked to end on), so staff decide.
-    let since = NaN;
-    if (ended === 0) since = left;
-    else if (paidAt > ended) since = ended;
-    else if (paidAt <= left) since = left;
-    await givePaidAfterEndBack(invoice, stripeAccountId, since, paidFor);
+    await givePaidAfterEndBack(invoice, stripeAccountId, await sinceTheyLeft(invoice, Date.parse(free.canceled_at), paidFor, stripeAccountId), paidFor);
     return;
   }
   // Over here: active again only if the subscription still runs at Stripe.
@@ -3043,7 +3057,16 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   // membership active again. A failure throws, so the event comes again:
   // unlike after a chargeback, no block catches it later.
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
-    await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id);
+    await endOrLeaveToStaff(refundedRows[0].id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id)
+      .catch(async (err) => {
+        // It may charge once more. Without the paid level, that charge doesn't bring the membership back.
+        const level = await require('../services/personaSubscriptionLifecycleService').getTierByRank(subscription.metadata.persona_id, 1);
+        if (level) {
+          assertSupabaseOk(await supabaseAdmin.from('PersonaMembership').update({ tier_id: level.id }).eq('id', refundedRows[0].id),
+            'persona.charge_refunded.level_error', { chargeId: charge.id, subscriptionId: subscription.id });
+        }
+        throw err;
+      }));
   }
 
   logger.info('persona.charge_refunded', {
@@ -3093,11 +3116,13 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
 
+  // Who had left before: that day stays, as at any block.
+  const left = await freeFollowOf(subscription.id, 'persona.dispute');
   const membershipUpdate = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
-      canceled_at: new Date().toISOString(),
+      canceled_at: left ? left.canceled_at : new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_subscription_id', subscription.id)
