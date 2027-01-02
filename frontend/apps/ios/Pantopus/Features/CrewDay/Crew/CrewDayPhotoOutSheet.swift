@@ -75,7 +75,7 @@ struct CrewDayPhotoOutSheet: View {
         _tray = State(initialValue: CrewDayPhotoTray(
             place: review.report.ofReturn ? .answer(homeId: page.id) : .work(homeId: page.id),
             most: 1
-        ))
+        ) { await model.heardNo($0) })
     }
 
     var body: some View {
