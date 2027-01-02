@@ -2155,6 +2155,12 @@ async function tellStaffEndedUnrecorded(subscription, stripeAccountId) {
     .eq('processed', true).eq('event_data->object->>id', subscription.id).limit(1),
   'persona.subscription.ended_unrecorded.lookup_error', { subscriptionId: subscription.id });
   if (recorded?.length) return;
+  // Its message was lost, and it was recorded when they came back from paying (personaCheckoutReturn).
+  const { data: onReturn } = assertSupabaseOk(await supabaseAdmin
+    .from('IdentityAuditLog').select('id').eq('action', 'persona_membership.recorded_on_return')
+    .eq('metadata->>subscription_id', subscription.id).limit(1),
+  'persona.subscription.ended_unrecorded.lookup_error', { subscriptionId: subscription.id });
+  if (onReturn?.length) return;
   await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-ended-unrecorded:${subscription.id}`, {
     type: 'membership_unknown',
     title: 'A member paid and never had a membership',
@@ -2507,12 +2513,18 @@ async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { 
   if (other && stripeAccountId && hasPaidMembership(existing)) {
     const { subscription: first, over } = await personaSubscriptionNow(other, stripeAccountId);
     const theirs = first?.metadata?.persona_id === meta.persona_id && first?.metadata?.fan_user_id === meta.fan_user_id;
-    if (!over && theirs) {
+    // The first was never paid (Stripe still waits for it) and this one is: this one counts, and the first is ended.
+    const firstUnpaid = !over && theirs && first.status === 'incomplete'
+      && ['active', 'trialing'].includes((await personaSubscriptionNow(told.id, stripeAccountId)).subscription?.status);
+    if (firstUnpaid) {
+      // Should its payment arrive at this moment, that goes back.
+      await giveFirstPaymentBack(first, stripeAccountId, await endSubscriptionOfNobody(first, stripeAccountId, 'persona.subscription.created'));
+    } else if (!over && theirs) {
       logger.warn('persona.subscription.created.second_one', { subscriptionId: told.id, membershipId: existing.id });
       await endSecondSubscription(told, stripeAccountId, 'persona.subscription.created');
       return;
     }
-    if (!over) logger.error('persona.subscription.created.row_had_anothers', { subscriptionId: told.id, membershipId: existing.id });
+    if (!over && !theirs) logger.error('persona.subscription.created.row_had_anothers', { subscriptionId: told.id, membershipId: existing.id });
   }
 
   // The message can come days late, so Stripe is asked how it is now. No answer

@@ -16,6 +16,8 @@ const { getStripeClient } = require('../stripe/getStripeClient');
 const shapes = require('../stripe/subscriptionShapes');
 
 const ACTION = 'persona_membership.checkout';
+/** Recorded here and not by Stripe's message: the only trace of it once its row is gone. Read by the webhook (tellStaffEndedUnrecorded). */
+const RECORDED = 'persona_membership.recorded_on_return';
 // More than the month a payment is for: who paid and comes back later than that hasn't paid twice for the same one.
 const LOOK_BACK_MS = 35 * 24 * 60 * 60 * 1000;
 // Stripe keeps an idempotency key for at least a day, and a page lives for a day.
@@ -208,8 +210,13 @@ async function settle(subscription, opts, { personaId, fanUserId }) {
       .catch((again) => { throw unclear('the membership could not be recorded', again); });
   }
   const after = await membershipOf(personaId, fanUserId);
-  // It can have ended between our reading and our writing: then the row says so by now.
-  if (after?.stripe_subscription_id === subscription.id) return ENDED_HERE.includes(after.status) ? { over: 'ended since' } : { member: true };
+  if (after?.stripe_subscription_id === subscription.id) {
+    const { error } = await supabaseAdmin.from('IdentityAuditLog')
+      .insert({ actor_user_id: fanUserId, persona_id: personaId, action: RECORDED, metadata: { subscription_id: subscription.id } });
+    if (error) logger.error('persona.checkout.trace_not_kept', { subscriptionId: subscription.id, error: error.message });
+    // It can have ended between our reading and our writing: then the row says so by now.
+    return ENDED_HERE.includes(after.status) ? { over: 'ended since' } : { member: true };
+  }
   const still = await read(stripe.subscriptions.retrieve(subscription.id, {}, opts), 'the subscription could not be read again');
   // A member by another one meanwhile: this one was ended, and its payment went back.
   if (!still || OVER.includes(still.status)) return isPaid(after) ? { member: true } : { over: 'ended since' };
@@ -222,21 +229,26 @@ async function settle(subscription, opts, { personaId, fanUserId }) {
 /**
  * A subscription of theirs that runs and that no page here leads to: one paid before pages were written down, or longer ago than we look
  * back. Checkout makes a new customer each time, so there is none to ask for. Stripe's search finds it by what we wrote on it. It can be a
- * minute behind: one paid just now is found by its page. Stripe has no search for businesses in India: a creator there sells no paid level.
+ * minute behind: one paid just now is found by its page, and each one found is read again, because it may have ended just now. Stripe has
+ * no search for businesses in India: a creator there sells no paid level.
  */
 async function findRunning(opts, who) {
-  const found = await reader(opts)(getStripeClient().subscriptions.search({
-    query: `metadata['fan_user_id']:'${who.fanUserId}' AND metadata['persona_id']:'${who.personaId}'`, limit: 100, expand: ['data.latest_invoice'],
+  const stripe = getStripeClient();
+  const read = reader(opts);
+  const found = await read(stripe.subscriptions.search({
+    query: `metadata['fan_user_id']:'${who.fanUserId}' AND metadata['persona_id']:'${who.personaId}'`, limit: 100,
   }, opts), 'their subscriptions could not be looked up');
-  for (const one of found?.data || []) {
-    // An incomplete one isn't paid yet. Should it be after all, its message finds the other one.
-    if (![...OVER, 'incomplete'].includes(one.status) && one.metadata?.fan_user_id === who.fanUserId && one.metadata?.persona_id === who.personaId) {
-      // eslint-disable-next-line no-await-in-loop -- the first that runs is the answer
-      const now = await settle(one, opts, who);
+  /* eslint-disable no-await-in-loop -- the first that runs is the answer */
+  for (const hit of found?.data || []) {
+    if (!OVER.includes(hit.status) && hit.metadata?.fan_user_id === who.fanUserId && hit.metadata?.persona_id === who.personaId) {
+      const one = await read(stripe.subscriptions.retrieve(hit.id, { expand: ['latest_invoice'] }, opts), 'a subscription that was found could not be read');
+      // An incomplete one isn't paid yet. Should it be after all, its message finds the other one.
+      const now = one && ![...OVER, 'incomplete'].includes(one.status) ? await settle(one, opts, who) : {};
       if (now.blocked) throw Object.assign(new Error('The person is blocked'), { code: 'persona_block_active' });
       if (now.member) return true;
     }
   }
+  /* eslint-enable no-await-in-loop */
   return false;
 }
 
