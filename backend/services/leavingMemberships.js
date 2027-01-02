@@ -55,6 +55,12 @@ async function endedByStripe(subscriptionId) {
 /** Paid for now. Rank 1 is the free one: who left a paid membership and follows for free still has that subscription's id on the row. */
 const isPaid = (m) => !OVER.includes(m.status) && m.tier?.rank !== 1;
 
+/**
+ * Whether staff's word that it is over still holds: only while the row hasn't changed since. A payment makes an ended one active again,
+ * and a later refund or block ends that here without Stripe's word. The same moment counts as later. (A payment moves only updated_at.)
+ */
+const holds = (said, m) => Boolean(said) && Math.max(Date.parse(m.updated_at), Date.parse(m.canceled_at || 0)) < Date.parse(said.at);
+
 /** The row here says so once Stripe has. Not if it has a newer subscription meanwhile: that one wasn't ended. */
 async function close(membership) {
   if (!isPaid(membership)) return;
@@ -98,21 +104,22 @@ async function noteOn(notice, what) {
 }
 
 /**
- * Trying again can't help. False when it is over after all: Stripe told us so, or staff said so of one that isn't paid for here.
- * Whatever else the row reads, it may still run. So staff hear, once a round, with what Stripe said, and
+ * Trying again can't help. False when it is over after all: Stripe told us so, or staff said so of one that isn't paid for
+ * here and hasn't changed since. Whatever else the row reads, it may still run. So staff hear, once a round, with what Stripe said, and
  * the next try asks Stripe again all the same. It throws when they couldn't be told, so that nobody reads that they know.
  * `err`: Stripe's refusal, or none when the creator's account isn't known here.
  */
 async function leftToStaff(membership, accountId, err = null) {
   const last = await lastNotice(membership.stripe_subscription_id);
   const paid = isPaid(membership);
-  if ((!paid && last?.said) || await endedByStripe(membership.stripe_subscription_id)) return false;
+  if ((!paid && holds(last?.said, membership)) || await endedByStripe(membership.stripe_subscription_id)) return false;
   const closed = Boolean(err && noAccess(err));
   const at = `subscription ${membership.stripe_subscription_id}${accountId ? `, account ${accountId}` : ''}`;
   let why = `Stripe refused to end it${err?.code ? ` (${err.code})` : ''}. End it at Stripe: ${at}.`;
   if (!err) why = `the creator's Stripe account isn't known here. End it at Stripe: ${at}.`;
   if (closed) why = `we have no access to the creator's account at Stripe any more. Through Pantopus it can neither be ended nor paid back: only Stripe's support can, ${at}.`;
-  const round = (last?.round || 1) + (last?.finished ? 1 : 0);
+  const again = last?.finished || (last?.said && !holds(last.said, membership));
+  const round = (last?.round || 1) + (again ? 1 : 0);
   await lifecycle.tellStaff(`membership-not-ended:${membership.stripe_subscription_id}:${round}`, {
     type: NOT_ENDED,
     title: "A membership couldn't be ended",
@@ -170,7 +177,7 @@ async function notEndedOne(id, subscriptionId) {
     ? await readOne('PersonaMembership', '*, tier:PersonaTier!tier_id(rank, price_cents, billing_interval)', 'id', id) : null;
   if (!membership || membership.stripe_subscription_id !== subscriptionId) throw notThere();
   const persona = await readOne('PublicPersona', 'id, user_id, display_name', 'id', membership.persona_id);
-  return { membership, persona, accountId: persona && await accountOf(persona), notice, over: surelyOver(membership) || Boolean(!isPaid(membership) && notice.said) };
+  return { membership, persona, accountId: persona && await accountOf(persona), notice, over: surelyOver(membership) || (!isPaid(membership) && holds(notice.said, membership)) };
 }
 
 /** What staff read of it: never who the member is. */
@@ -207,7 +214,7 @@ async function othersWait(userId, membershipId) {
   for (const other of await withSubscription('user_id', userId)) {
     if (other.id === membershipId || surelyOver(other)) continue;
     const notice = await lastNotice(other.stripe_subscription_id);
-    if (notice && !notice.finished && (isPaid(other) || !notice.said)) return true;
+    if (notice && !notice.finished && (isPaid(other) || !holds(notice.said, other))) return true;
   }
   return false;
 }
