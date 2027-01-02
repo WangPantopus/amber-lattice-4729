@@ -61,6 +61,7 @@ const SAID = {
   CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
   CARD_ENDS_FIRST: [400, 'That card expires before the visit is over and paid. Choose another card, or an earlier day.'],
   CARD_CHANGED: [409, 'That card has changed since you chose it. Choose the card to hold the money on.'],
+  CARD_NEEDS_YOU: [400, 'Your bank wants you to confirm this card yourself, and that can’t be done for this visit. Choose another card.'],
   HOLDING: [409, 'The money is being held right now. Look again in a moment.'],
   SAME: [400, 'Change the time, the length or the price first.'],
   ONCE: [409, 'A change can be suggested only once. You can still say yes or no.'],
@@ -184,13 +185,27 @@ async function notHeld(gig, helper, otherName) {
     line: `Nothing is held yet. ${helper ? `${amount} is held on their card` : `We hold ${amount}${card}`} the day before.` };
 }
 
+const WANTS_PERSON = 'authentication_required';
+// With these the same card can't do it, however often it is asked.
+const OTHER_CARD = [WANTS_PERSON, 'CARD_REQUIRED', 'CARD_EXPIRED'];
+/** Why nothing was held, for the poster alone, in words to show as they are. `another_card`: the same one can't do it. */
+function unpaidView(why, helper) {
+  if (helper) return { why: null, line: null, another_card: null };
+  const line = { [WANTS_PERSON]: SAID.CARD_NEEDS_YOU[1], CARD_REQUIRED: 'That card is gone. Choose another card.', CARD_EXPIRED: SAID.CARD_EXPIRED[1], CARD_CHANGED: SAID.CARD_CHANGED[1],
+    declined: 'Your bank said no. Try again, or choose another card.' }[why] || 'The money couldn’t be held. Try again, or choose another card.';
+  return { why, line, another_card: OTHER_CARD.includes(why) };
+}
+
 function stateOf(gig, blocked, now = Date.now()) {
   const details = gig.direct_invite_details || {};
   const status = gig.direct_invite_status;
   const counter = gig.direct_invite_counter && !gig.direct_invite_counter.taken_back ? gig.direct_invite_counter : null;
   if (status === 'accepted') return { state: 'booked' };
   if (status === 'ended' || (blocked && LIVE.includes(status))) return { state: 'ended' };
-  if (status === 'expired' || (status !== 'holding' && LIVE.includes(status) && !(Date.parse(gig.direct_invite_expires_at) > now))) return { state: 'no_answer', by: counter ? 'poster' : 'helper' };
+  // Both had said yes, and nobody paid in time.
+  const ranOut = status === 'expired' || (status !== 'holding' && LIVE.includes(status) && !(Date.parse(gig.direct_invite_expires_at) > now));
+  if (ranOut && details.unpaid) return { state: 'not_paid', by: 'poster' };
+  if (ranOut) return { state: 'no_answer', by: counter ? 'poster' : 'helper' };
   if (status === 'withdrawn') return { state: 'taken_back', by: details.ended_by };
   if (status === 'declined') return { state: details.ended_by === 'poster' ? 'passed' : 'declined', by: details.ended_by };
   if (status === 'holding') return { state: 'holding' };
@@ -239,9 +254,9 @@ async function view(gig, readerId) {
     task_id: state === 'booked' && (!helper || same(gig.accepted_by, readerId)) ? gig.id : null,
     sums: money, not_held: state === 'booked' ? await notHeld(gig, helper, other?.name) : null,
     // The poster's alone: which card it is held on, and what was wrong with it.
-    card: card ? cardView(card) : null, unpaid: state === 'unpaid' ? { why: helper ? null : details.unpaid || 'declined' } : null,
+    card: card ? cardView(card) : null, unpaid: state === 'unpaid' ? unpaidView(details.unpaid || 'declined', helper) : null,
     other, source, same_place: true, your_time: hours,
-    cancellation_policy: gig.cancellation_policy || 'standard', can_ask_again: !helper && ['declined', 'passed', 'no_answer', 'taken_back'].includes(state), created_at: gig.created_at,
+    cancellation_policy: gig.cancellation_policy || 'standard', can_ask_again: !helper && ['declined', 'passed', 'no_answer', 'not_paid', 'taken_back'].includes(state), created_at: gig.created_at,
   };
 }
 
@@ -331,12 +346,16 @@ async function ask(user, sourceId, body, again = false) {
 
 // ─── The hold ──────────────────────────────────────────────────────────────
 
-const WANTS_PERSON = 'authentication_required';
 // gigPaymentAcceptance asks for a new payment for ten minutes at most, under one key. Two more, and no request of it can be on its way.
 const QUIET_MS = 12 * 60 * 1000;
 /**
+ * Stripe turned the request itself down, so nothing was made by it: it isn't valid (400), or what it names isn't there (404, as a card that is gone). Nothing else
+ * says so. 409 idempotency_key_in_use has the same type and means the opposite: the first request under this key is still at work, and may yet hold the money.
+ */
+const turnedDown = (err) => err.type === 'StripeInvalidRequestError' && [400, 404].includes(err.statusCode) && err.code !== 'idempotency_key_in_use';
+/**
  * Lets go of whatever the bank has for this request, before it waits for the poster again. Throws while that isn't sure. `refused`:
- * Stripe turned the request itself down (a card that is gone there), which makes no payment. Without one there is nothing to cancel,
+ * Stripe turned the request itself down (turnedDown), which makes no payment. Without one there is nothing to cancel,
  * and the checkout is closed as it is; close_task_checkout won't while a payment of it stands.
  */
 async function letGo(gig, bid, refused) {
@@ -351,6 +370,14 @@ async function letGo(gig, bid, refused) {
   }
   await acceptance.abort(gig, bid || { id: open.bid_id }, gig.user_id);
 }
+/** Why these two can't be booked any more, whatever the bank says: its time has come, one blocked the other, an account or the home changed. Null: they can. */
+async function overFor(gig) {
+  if (!(Date.parse(gig.scheduled_start) > Date.now())) return 'passed';
+  const people = { p_poster_id: gig.user_id, p_helper_id: gig.preferred_helper_id };
+  const fine = gig.preferred_helper_id && await rpc('gig_request_allowed', { p_source_id: gig.direct_invite_source_id, ...people }) === true
+    && await rpc('gig_visit_home_stands', { p_poster_id: gig.user_id, p_home_id: gig.origin_home_id }) === true;
+  return fine ? null : 'ended';
+}
 /**
  * Asks the bank, and books when it holds the money. Each step is one that a payment by hand has too, and can be taken again: a
  * server that stopped anywhere in here is followed by `sweep`. Answers the row as it is then; still `holding` when the bank's
@@ -362,17 +389,22 @@ async function hold(gig) {
   if (error) throw unread('offer', error);
   let why = 'declined';
   let refused = false;
+  let over = null;
   if (bid) {
     try {
-      const card = (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
+      over = await overFor(gig);
+      const card = !over && (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
       // Nothing is asked of the bank but what the poster allowed: this card, this sum, for the request as it stands.
       const may = card && await rpc('gig_request_permitted', { p_permission: gig.direct_invite_details?.permission || null, p_poster_id: gig.user_id,
         p_card_id: card.id, p_price: gig.price, p_version: gig.direct_invite_version });
-      if (!card) why = 'CARD_REQUIRED';
+      if (over) why = over;
+      else if (!card) why = 'CARD_REQUIRED';
       else if (!may || expired(card)) why = may ? 'CARD_EXPIRED' : 'CARD_CHANGED';
       else {
         const said = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
-        if (said.authorizationReady) {
+        // The bank may have taken its time.
+        if (said.authorizationReady) over = await overFor(gig);
+        if (said.authorizationReady && !over) {
           const { data: paying, error: lost } = await db.from('GigBid').select('*').eq('id', bid.id).maybeSingle();
           if (lost || !paying) throw unread('offer', lost || new Error('gone'));
           await acceptance.finalize(gig, paying, gig.user_id);
@@ -387,11 +419,15 @@ async function hold(gig) {
       // Booked after all, or changed by another server: what stands there says it.
       const now = await load(gig.id, gig.user_id);
       if (now.direct_invite_status !== 'holding') return now;
-      refused = err.type === 'StripeInvalidRequestError';
+      refused = turnedDown(err);
       if (!bank) why = refused ? 'declined' : 'unknown';
-      // No answer at all: it may be held. It stays as it is, and the clock asks Stripe again under the same key. A conflict is an
-      // answer of ours: these two can't be booked any more, or the time for asking is over.
-      if (!bank && !refused && err.statusCode !== 409 && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
+      // No answer yet: it may be held. It stays as it is, and the clock asks Stripe again under the same key. A conflict of ours is an answer: the time for
+      // asking is over, or the booking was refused. So is a block that came meanwhile: what is held is let go of now.
+      const ours = err.statusCode === 409 && !/^Stripe/.test(err.type || '');
+      if (!bank && !refused && !ours) {
+        over = await overFor(now).catch(() => null);
+        if (!over && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
+      }
     }
   }
   // Also when the offer is gone, as with the account of whoever made it.
@@ -401,7 +437,7 @@ async function hold(gig) {
     logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
     return load(gig.id, gig.user_id);
   }
-  await rpc('gig_request_not_held', { p_id: gig.id, p_why: why });
+  await rpc('gig_request_not_held', { p_id: gig.id, p_why: over || why });
   return load(gig.id, gig.user_id);
 }
 /** After the last yes: the hold, and what the two hear of it. `by`: who said it. */
@@ -452,9 +488,14 @@ async function answer(user, id, body) {
     const licence = await eligibility.licenceRefusal(user.id, before);
     if (licence) throw new DealError(licence.status, licence.body.code, licence.body.error);
   }
+  // The bank wants the person there, and nobody is: the same card would only be refused again.
+  if (body.answer === 'pay' && !helper && before.direct_invite_status === 'unpaid' && before.direct_invite_details?.unpaid === WANTS_PERSON
+    && (!body.card_id || same(body.card_id, before.hold_payment_method_id))) throw fail('CARD_NEEDS_YOU', { request: await view(before, user.id) });
   const fee = await feeFor(before, body, helper);
+  // The first price of a request that was free: from here on its helper keeps the rate they are shown, as when one is asked with a price.
+  const rate = body.answer === 'suggest' && helper && Number(body.price) > 0 && !before.direct_invite_details?.fee ? await taskFee.rateFor({ posterId: before.user_id, helperId: user.id }) : null;
   const done = await rpc('answer_gig_request', { p_id: id, p_actor_id: user.id, p_version: body.version, p_answer: body.answer, p_details: {
-    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null, fee,
+    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null, fee, rate: rate?.version ? rate : null,
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
@@ -498,8 +539,10 @@ function noticeFor(gig, event, name) {
     no_answer_helper: [`${name} didn’t answer in time: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
     no_answer_poster: [`${name} didn’t answer in time: ${title}`, 'This request has ended, and nothing was booked.'],
     held: [`You booked ${name}: ${title}`, `${when}. ${money}`],
-    unpaid: [`${held} couldn’t be held: ${title}`, `You both said yes, but nobody is booked yet. Choose a card by ${until}.`],
+    unpaid: [`${held} couldn’t be held: ${title}`, `You both said yes, but nobody is booked yet. Choose ${OTHER_CARD.includes(gig.direct_invite_details?.unpaid) ? 'another' : 'a'} card by ${until}.`],
     unpaid_helper: [`Not booked yet: ${title}`, `The money for ${when} isn’t held. Don’t set off. We’ll tell you when it is.`],
+    not_paid: [`Nobody is booked: ${title}`, `${held} wasn’t held in time for ${when}. You can ask again, with a card that works.`],
+    not_paid_helper: [`Not booked: ${title}`, `The money wasn’t held in time. ${when} is free again.`],
     ended: [`A request has ended: ${title}`, 'Nothing was booked.'],
   }[event];
 }
@@ -521,7 +564,10 @@ async function tell(gig, side, event) {
 async function sweep() {
   const rows = await rpc('end_gig_requests', { p_limit: 100 });
   for (const { request, waited_for: waited } of rows || []) {
-    await tell(request, waited === 'helper' ? 'poster' : 'helper', request.direct_invite_status === 'ended' ? 'ended' : waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
+    // Somebody's account is gone: whoever is left reads it.
+    if (request.direct_invite_status === 'ended') await tell(request, 'poster', 'ended');
+    else if (waited === 'money') await Promise.all([tell(request, 'poster', 'not_paid'), tell(request, 'helper', 'not_paid_helper')]);
+    else await tell(request, waited === 'helper' ? 'poster' : 'helper', waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
   }
   // A hold that was begun and not finished: the bank's answer decides, as it does for a page that was closed.
   const { data: stuck, error } = await db.from('Gig').select('*').eq('direct_invite_status', 'holding').lt('updated_at', new Date(Date.now() - STALE_MS).toISOString()).limit(20);

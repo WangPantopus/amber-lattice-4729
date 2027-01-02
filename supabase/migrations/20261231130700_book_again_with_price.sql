@@ -269,7 +269,9 @@ BEGIN
   UPDATE public."Gig" SET direct_invite_status = 'countered', direct_invite_expires_at = least(at_time + interval '24 hours', begins),
    direct_invite_counter = jsonb_strip_nulls(jsonb_build_object('start', begins, 'minutes', minutes, 'price', cost, 'note', note, 'asked_until', r.direct_invite_expires_at)),
    direct_invite_version = direct_invite_version + 1, updated_at = at_time,
-   direct_invite_details = coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step) WHERE id = r.id RETURNING * INTO r;
+   -- The rate they were shown with the first price of a free request. One that was kept already stays.
+   direct_invite_details = jsonb_strip_nulls(jsonb_build_object('fee', nullif(p_details->'rate', 'null'::jsonb))) || coalesce(direct_invite_details, '{}'::jsonb) || jsonb_build_object('last', step)
+   WHERE id = r.id RETURNING * INTO r;
  -- (Once both said yes, whoever takes it back calls it off.)
  ELSIF p_answer = 'take_back' AND NOT unpaid AND helper AND (change->>'asked_until')::timestamptz > at_time THEN
   -- What the poster asked still waits for them, for as long as it did. Their one change is used.
@@ -323,7 +325,8 @@ BEGIN
  SELECT * INTO r FROM public."Gig" WHERE id = p_id AND direct_invite_status = 'holding' FOR UPDATE;
  IF NOT FOUND OR EXISTS (SELECT FROM public."GigPaymentAcceptance" WHERE gig_id = p_id AND state IN ('initializing', 'pending', 'canceling')) THEN RETURN jsonb_build_object('error', 'CHANGED'); END IF;
  at_time := clock_timestamp();
- stands := people.asked IS NOT NULL AND public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS TRUE AND public.gig_visit_home_stands(people.poster, r.origin_home_id);
+ -- (Nor is there anything to pay for once its time has come, as after an outage.)
+ stands := people.asked IS NOT NULL AND r.scheduled_start > at_time AND public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS TRUE AND public.gig_visit_home_stands(people.poster, r.origin_home_id);
  UPDATE public."GigBid" SET status = 'withdrawn', withdrawn_at = at_time, updated_at = at_time WHERE gig_id = p_id AND status = 'pending';
  UPDATE public."Gig" SET direct_invite_status = CASE WHEN stands THEN 'unpaid' ELSE 'ended' END,
   direct_invite_expires_at = CASE WHEN stands THEN least(at_time + interval '24 hours', r.scheduled_start) ELSE at_time END,
@@ -361,7 +364,7 @@ BEGIN
  RETURN NEW;
 END $$;
 
--- As before; a yes that was never paid for ends the same way.
+-- As before; a yes that was never paid for ends the same way, and waited for the `money`.
 CREATE OR REPLACE FUNCTION public.end_gig_requests(p_limit integer DEFAULT 100)
 RETURNS TABLE(request jsonb, waited_for text)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
@@ -374,7 +377,7 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp SET loc
  UPDATE public."Gig" g SET direct_invite_status = CASE WHEN g.preferred_helper_id IS NULL THEN 'ended' ELSE 'expired' END,
   direct_invite_version = g.direct_invite_version + 1, updated_at = clock_timestamp()
  FROM due WHERE g.id = due.id
- RETURNING to_jsonb(g), CASE WHEN due.was = 'pending' THEN 'helper' ELSE 'poster' END
+ RETURNING to_jsonb(g), CASE due.was WHEN 'pending' THEN 'helper' WHEN 'unpaid' THEN 'money' ELSE 'poster' END
 $$;
 
 -- As before; while the bank is asked, the booking itself asks about a block.
