@@ -25,9 +25,9 @@ const WHY: { key: DeliveryWhy; label: string }[] = [
 export type OpenAddresses = Map<string, { address: OrderAddress; rev: number }>;
 type Ask = 'who' | 'done' | 'back' | 'missing' | 'door' | 'seal';
 
-const main = 'flex min-h-[48px] flex-1 basis-40 items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
-const second = 'flex min-h-[48px] items-center justify-center rounded-xl border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
-const quiet = 'min-h-11 text-left text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50';
+export const main = 'flex min-h-[48px] flex-1 basis-40 items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-center text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50';
+export const second = 'flex min-h-[48px] items-center justify-center rounded-xl border border-app-border px-4 py-2 text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-50';
+export const quiet = 'min-h-11 text-left text-sm font-semibold text-violet-700 hover:underline disabled:opacity-50';
 
 /** Under an order's number: that it goes to the customer, and where it is now. */
 function About({ order, now }: { order: QueueOrder; now: number }) {
@@ -192,13 +192,13 @@ function DeliverySteps({ businessId, order, seen, onChanged, onStale, onHold, ch
   );
 }
 
-/** How many of a line are still to be brought: all of them in an order that is picked up. */
+/** How many of a line are still to be brought or shipped: all of them in an order that is picked up. */
 export const leftOf = (order: QueueOrder, lineId: string): number => (order.items.find((line) => line.id === lineId)?.quantity ?? 0)
-  - (order.delivery?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === lineId).reduce((sum, item) => sum + item.quantity, 0);
+  - ((order.delivery ?? order.shipping)?.left_out ?? []).flatMap((entry) => entry.items).filter((item) => item.line_id === lineId).reduce((sum, item) => sum + item.quantity, 0);
 
 /** Where it goes: asked for on a tap, and shown on this ticket until it is hidden or the order moves on without this person. */
-function Address({ businessId, order, seen }: { businessId: string; order: QueueOrder; seen: OpenAddresses }) {
-  const rev = order.delivery?.rev ?? 0;
+export function Address({ businessId, order, seen }: { businessId: string; order: QueueOrder; seen: OpenAddresses }) {
+  const rev = (order.delivery ?? order.shipping)?.rev ?? 0;
   const [, redraw] = useState(0);
   const keep = (address: OrderAddress | null) => {
     if (address) seen.set(order.id, { address, rev }); else seen.delete(order.id);
@@ -238,7 +238,7 @@ function Address({ businessId, order, seen }: { businessId: string; order: Queue
   const lines = [address.recipient, [address.street, address.unit].filter(Boolean).join(', '), `${address.city}, ${address.state} ${address.zip}`];
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(lines.slice(1).join(', '));
+      await navigator.clipboard.writeText(order.shipping ? lines.join('\n') : lines.slice(1).join(', '));
       toast.success('Address copied.');
     } catch {
       toast.error('Your browser didn’t copy it. Select the address and copy it.');
@@ -255,7 +255,7 @@ function Address({ businessId, order, seen }: { businessId: string; order: Queue
         {address.phone && <a href={`tel:${address.phone}`} className={`${quiet} inline-flex items-center gap-1.5`}><Phone className="h-4 w-4" aria-hidden /> Call</a>}
         <button type="button" onClick={() => keep(null)} className={quiet}>Hide</button>
       </div>
-      <p className="mt-1 text-xs text-app-text-secondary">Only for bringing this order. Pantopus notes who looked.</p>
+      <p className="mt-1 text-xs text-app-text-secondary">{order.shipping ? 'Only for shipping this order. It closes for you once it’s shipped.' : 'Only for bringing this order.'} Pantopus notes who looked.</p>
     </div>
   );
 }

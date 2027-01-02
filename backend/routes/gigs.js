@@ -7,6 +7,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = verifyToken;
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses } = require('../middleware/samePress');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
@@ -57,7 +58,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -416,6 +417,8 @@ function normalizeGigItems(items) {
 function redactGigTracking(gig, canViewPrivateWork = false, viewerId = null) {
   if (!gig) return null;
   const safe = withoutInviteAndSeries(gig);
+  // Agreed between two people: it never opens for offers, so the apps don't offer that. Only these two are ever sent it.
+  if (gig.direct_invite_status || gig.series_occurrence_index != null) safe.private_visit = true;
   if ('items' in safe) safe.items = normalizeGigItems(safe.items);
   // How its price works, for the apps to go by. Which saved card a hold goes on is the server's to know.
   if ('engagement_mode' in safe) safe.price_style = gigPriceRules.priceStyle(safe);
@@ -1594,9 +1597,9 @@ router.get('/user/me', verifyToken, async (req, res) => {
 
     // The service client: the anon role lost table reads on September 30, so the anon
     // client answered "permission denied" here. The owner filter is this query's own.
-    let query = supabaseAdmin
+    let query = withoutRequests(supabaseAdmin
       .from('Gig')
-      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`))
       .eq('user_id', userId)
       .order('created_at', { ascending: false });
 
@@ -1687,9 +1690,9 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
       'gigs.post',
     ]);
     const ownerIds = Array.from(new Set([userId, ...managedBusinessIds]));
-    let query = supabaseAdmin
+    let query = withoutRequests(supabaseAdmin
       .from('Gig')
-      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`))
       .in('user_id', ownerIds)
       .order('created_at', { ascending: false })
       .limit(parseInt(limit));
@@ -7084,7 +7087,7 @@ router.get('/:gigId/questions', optionalAuth, async (req, res) => {
  * Ask a question on a gig.
  * Body: { question: string }
  */
-router.post('/:gigId/questions', verifyToken, async (req, res) => {
+router.post('/:gigId/questions', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -7180,7 +7183,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
  * Answer a question (poster only).
  * Body: { answer: string }
  */
-router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res) => {
+router.post('/:gigId/questions/:questionId/answer', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
@@ -7363,7 +7366,7 @@ router.post('/:gigId/questions/:questionId/upvote', verifyToken, async (req, res
  * DELETE /api/gigs/:gigId/questions/:questionId
  * Delete own question (or poster can delete any).
  */
-router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => {
+router.delete('/:gigId/questions/:questionId', verifyToken, forgetPresses, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;

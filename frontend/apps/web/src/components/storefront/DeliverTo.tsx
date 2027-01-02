@@ -102,8 +102,10 @@ function Times({ times, delivery, disabled }: { times: DeliverySlot[]; delivery:
 }
 
 /** Which of their homes it goes to, and when. Who it is for and how to find the door go to the server with this bag, and are gone when it closes. */
-export default function DeliverTo({ delivery, times, homes, waitingHome, name, disabled }: {
+export default function DeliverTo({ delivery, ships, times, homes, waitingHome, name, disabled }: {
   delivery: BagDelivery;
+  /** Sent by a carrier: when it leaves, and no time to choose. Null for one the shop brings. */
+  ships: { leaves: string } | null;
   times: DeliverySlot[];
   homes: OwnHome[];
   waitingHome: boolean;
@@ -121,13 +123,13 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
   const mine = address ? homes.find((home) => home.street === address.street && home.zip === address.zip && home.unit === (address.unit ?? '')) : undefined;
   const pick = (home: OwnHome) => { setAddress(to(home, typed)); if (!(typed.recipient?.trim() || name)) setTyping(true); };
   return (
-    <section ref={box} tabIndex={-1} aria-label="Delivery" className="space-y-3 rounded-2xl border border-app-border p-4 outline-none focus-visible:ring-2 focus-visible:ring-violet-600" data-testid="deliver-to">
+    <section ref={box} tabIndex={-1} aria-label={ships ? 'Shipping' : 'Delivery'} className="space-y-3 rounded-2xl border border-app-border p-4 outline-none focus-visible:ring-2 focus-visible:ring-violet-600" data-testid="deliver-to">
       {address ? (
         <>
           <div className="flex items-start gap-3">
             <Truck className="mt-0.5 h-5 w-5 shrink-0 text-violet-700 dark:text-violet-300" aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="break-words font-bold text-app-text">Deliver to {mine?.title ?? 'your home'}</p>
+              <p className="break-words font-bold text-app-text">{ships ? 'Ship' : 'Deliver'} to {mine?.title ?? 'your home'}</p>
               <p className="break-words text-sm text-app-text-secondary">{lineOf({ street: address.street, unit: address.unit ?? '', city: address.city })}</p>
               {!details && <p className="break-words text-sm text-app-text-secondary">For {[address.recipient, prettyPhone(normalizePhoneToE164(address.phone ?? ''))].filter(Boolean).join(', ')}{address.way_in ? `. ${address.way_in}` : ''}</p>}
               {addressProblem && !isTyped(addressProblem.field) && <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400" data-testid="home-refused">{addressProblem.text}</p>}
@@ -140,7 +142,7 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
         </>
       ) : (
         <div>
-          <p className="mb-2 font-bold text-app-text">Where to deliver</p>
+          <p className="mb-2 font-bold text-app-text">{ships ? 'Where to ship' : 'Where to deliver'}</p>
           <div className="space-y-2">
             {homes.map((home) => (
               <button key={home.id} type="button" disabled={disabled} onClick={() => pick(home)} data-testid="deliver-home" className="block min-h-11 w-full rounded-xl border border-app-border px-4 py-2 text-left hover:bg-app-hover">
@@ -149,10 +151,11 @@ export default function DeliverTo({ delivery, times, homes, waitingHome, name, d
               </button>
             ))}
           </div>
-          <p className="mt-2 text-sm text-app-text-secondary">They bring orders to homes you’ve added in Pantopus.{waitingHome ? ' One of yours isn’t confirmed yet.' : ''}</p>
+          <p className="mt-2 text-sm text-app-text-secondary">They {ships ? 'ship' : 'bring'} orders to homes you’ve added in Pantopus.{waitingHome ? ' One of yours isn’t confirmed yet.' : ''}</p>
         </div>
       )}
-      {!details && <Times times={times} delivery={delivery} disabled={disabled} />}
+      {!details && !ships && <Times times={times} delivery={delivery} disabled={disabled} />}
+      {ships && <p className="flex items-start gap-2 text-sm text-app-text" data-testid="ships-leaves"><Clock className="mt-0.5 h-4 w-4 shrink-0 text-violet-700 dark:text-violet-300" aria-hidden /><span>{ships.leaves && <span className="font-semibold">{ships.leaves}. </span>}You’ll get tracking if the shop adds it.</span></p>}
       <p className="text-sm text-app-text-secondary">Only staff filling this order see the address. It’s erased 30 days after delivery.</p>
     </section>
   );

@@ -366,9 +366,9 @@ router.get('/', verifyToken, async (req, res) => {
           .limit(8)
       ).catch(() => ({ data: null })),
       recentGigs: Promise.resolve(
-        supabaseAdmin
+        require('../services/gigSides').withoutRequests(supabaseAdmin
           .from('Gig')
-          .select('id, title, status, created_at')
+          .select('id, title, status, created_at'))
           .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(10)

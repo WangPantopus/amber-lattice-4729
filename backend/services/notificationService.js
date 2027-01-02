@@ -226,7 +226,7 @@ const GIG_TYPES = new Set([
   'bid_received', 'bid_accepted', 'bid_rejected', 'bid_withdrawn',
   'bid_on_standby', 'bid_reopened',
   'bid_countered', 'counter_accepted', 'counter_declined', 'counter_withdrawn', 'bid_reserved',
-  'gig_offer',
+  'gig_offer', 'gig_request',
   // Gig lifecycle
   'gig_started', 'gig_completed', 'gig_confirmed',
   'gig_cancelled', 'gig_auto_cancelled', 'gig_reminder', 'gig_start_reminder',
