@@ -479,6 +479,11 @@ const stillGood = (b) => b.hold_state === 'placed' && (Boolean(b.started_at) || 
 async function placeHold(row, day, { quiet = false, first = false, yes = false, aloud = first } = {}) {
   // A card that was refused, or whose hold is gone, is never asked again by itself: only once its household gave or confirmed one (`yes`).
   if (row.hold_state === 'failed' && !yes) return row;
+  // A card was being asked when that server went away: first what its bank knows of that one, whoever wants the next one asked (a new price, another day).
+  if (!first && leftAsking(row)) {
+    await takeUp(row.id, { quiet: true });
+    return placeHold(await readBooking(row.id), day, { quiet, yes, aloud });
+  }
   // Its hold is being let go, and the bank hasn't said that it is gone.
   if (row.proposal?.letting_go || row.proposal?.late_holds) return row;
   if (covers(row, day)) return row;
@@ -498,8 +503,10 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   if (booking.hold_state === 'placed' || booking.proposal?.letting_go || booking.proposal?.late_holds || (booking.hold_state === 'failed' && !yes)) return await unclaim(booking) || readBooking(booking.id);
   // The visit under its claim is what is asked for. Changed since the yes: that yes was for something else, and the clock doesn't ask the card for the rest either.
   if (yes?.payment_method_id && (rules.basePart(booking).price_cents !== yes.total_cents || booking.payment_method_id !== yes.payment_method_id)) {
-    const asks = booking.hold_state === 'failed' ? await unclaim(booking) : await patch(booking.id, { hold_claimed_at: null, hold_state: 'failed', hold_failure: again.CONFIRM, hold_fix_by: fixBy(booking, day) }, own(booking));
-    if (asks && booking.hold_state !== 'failed') {
+    // Between two cards something may still be open of the one asked before: that is remembered first, and its home is asked once it is known.
+    const open = booking.hold_state !== 'failed' && rules.betweenCards(booking) && (await leftOpen(booking).catch(() => [booking])).length > 0;
+    const asks = open || booking.hold_state === 'failed' ? await unclaim(booking) : await patch(booking.id, { hold_claimed_at: null, hold_state: 'failed', hold_failure: again.CONFIRM, hold_fix_by: fixBy(booking, day) }, own(booking));
+    if (asks && !open && booking.hold_state !== 'failed') {
       await store.addEvent({ day, booking: asks, actorRole: 'system', kind: 'hold_failed', data: { fix_by: asks.hold_fix_by, confirm: true }, visibleTo: 'both' });
       await notices.homeNeedsCard(day, asks).catch(() => {});
     }
