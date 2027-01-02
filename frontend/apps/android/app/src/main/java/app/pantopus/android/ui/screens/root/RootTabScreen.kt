@@ -243,6 +243,7 @@ import app.pantopus.android.ui.screens.compose.pulse.PulseComposeViewModel
 import app.pantopus.android.ui.screens.connections.ConnectionsChatTarget
 import app.pantopus.android.ui.screens.connections.ConnectionsScreen
 import app.pantopus.android.ui.screens.contentdetail.GigDetailScreen
+import app.pantopus.android.ui.screens.contentdetail.GigPersonRoutes
 import app.pantopus.android.ui.screens.contentdetail.GigOpenChatEvent
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailScreen
 import app.pantopus.android.ui.screens.contentdetail.InvoiceDetailViewModel
@@ -9038,9 +9039,14 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     GigDetailScreen(
                         deals = rememberGigDealRoutes(navController, entry.arguments?.getString(ChildRoutes.GIG_DETAIL_ID_KEY).orEmpty()),
                         onBack = { navController.popBackStack() },
-                        onOpenVisit = navController::openVisit,
+                        people =
+                            remember(navController) {
+                                GigPersonRoutes(
+                                    onProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
+                                    onVisit = navController::openVisit,
+                                )
+                            },
                         onOpenPayouts = { navController.navigate(ChildRoutes.SETTINGS_PAYMENTS) },
-                        onOpenProfile = { userId -> navController.navigate(ChildRoutes.publicProfile(userId)) },
                         onCreateBusiness = { navController.navigate(ChildRoutes.CREATE_BUSINESS) },
                         onOpenChat = { roomId, displayName, initials, verified, asBusinessUserId ->
                             navController.navigate(
