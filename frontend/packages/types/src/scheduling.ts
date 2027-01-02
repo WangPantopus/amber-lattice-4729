@@ -466,7 +466,16 @@ export interface BookingAnswer {
   value: string | string[] | boolean | null;
 }
 
+/** The last new time a business suggested for a visit, and what became of it. Until a yes, the old time stands. */
+export interface AskedNewTime {
+  state: "asked" | "not_told" | "agreed" | "moved" | "kept" | "taken" | "unanswered" | "canceled";
+  from: string;
+  to: string;
+}
+
 export interface Booking extends Invitee {
+  /** On a business's list, for whoever runs its bookings. */
+  asked?: AskedNewTime | null;
   /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
   new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string;
     /** `booking_new_time_yes` ("Take Monday") and `booking_new_time_no` ("Keep Thursday"). */

@@ -298,8 +298,10 @@ function customerWords({ kind, name, service, when, proposed, by, back, nothing,
  * @param {string|null} [args.nothing]  reschedule_proposed: what happens when they don't answer
  * @param {string} [args.calledBy]  who called them from the shop's walk-in line: whoever serves them hears (the owners when nobody in
  *   particular does), and never who called
+ * @returns {Promise<boolean>}  whether the customer was written to, in the app or by email (an email may still come back later)
  */
 async function notifyBookingEvent({ booking: given, eventType, page, kind, manageToken, by, back = null, nothing = null, calledBy = null }) {
+  let told = false;
   try {
     const { booking, onTeam } = await withCurrentTeam(given, { orOwners: true });
     const inviteeTz = await customerZone(booking) || (page && page.timezone) || 'UTC';
@@ -387,7 +389,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     }[kind];
     const customerOnly = kind === 'no_show' || kind === 'place_changed';
 
-    if (!copy) return;
+    if (!copy) return told;
 
     // A business's customer reads who it is from; everyone else, and the business's own people, as before.
     const businessName = await businessNameOf(booking);
@@ -417,7 +419,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
 
     // --- Invitee ---
     if (booking.invitee_user_id) {
-      await notifyAppUser(booking.invitee_user_id, {
+      told = Boolean(await notifyAppUser(booking.invitee_user_id, {
         type: copy.invType,
         title: words ? words.title : copy.invSubject,
         body: words ? words.body : whenInvitee,
@@ -425,7 +427,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         // My bookings (same rule as the reminder below).
         link: booking.invitee_user_id === booking.host_user_id ? link : '/app/scheduling/my-bookings',
         metadata: { booking_id: booking.id, kind },
-      });
+      }));
     }
     const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
     const emailTo = accountEmail || guestEmail(booking);
@@ -447,15 +449,16 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
         footerNote: accountEmail ? 'You can turn these emails off in Settings, under email notifications.'
           : "If you didn't make this booking, you can ignore this email.",
       });
-      await emailService.sendEmail({
+      const sent = await emailService.sendEmail({
         to: emailTo,
         subject: words ? words.title : copy.invSubject,
         html,
         attachments,
       });
+      told = told || Boolean(sent?.success);
     }
 
-    if (customerOnly) return;
+    if (customerOnly) return told;
     // --- Required attendees (collective/group members still on the team) — notify those not already notified ---
     const alreadyNotified = new Set([...hostIds, ...ownerIds, booking.host_user_id, booking.owner_user_id, booking.invitee_user_id].filter(Boolean).map(String));
     const { data: attendees } = await supabaseAdmin
@@ -478,6 +481,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
     // Notifications are best-effort; never fail the booking transition because of them.
     logger.error('[bookingNotifyService] notifyBookingEvent failed', { error: err.message, kind, bookingId: given && given.id });
   }
+  return told;
 }
 
 /**
