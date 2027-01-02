@@ -51,6 +51,8 @@ data class FulfillmentOptionDto(
 /** The delivery or shipping of a bag that was priced for one. Shipping has no [times] and no smallest order. */
 @JsonClass(generateAdapter = true)
 data class BagFulfillmentDto(
+    /** `local_delivery` or `shipping`. */
+    val mode: String? = null,
     /** Why it can't be brought; null while nothing stands in the way. */
     val reason: String? = null,
     /** "Free", or "$6.00". */

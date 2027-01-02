@@ -115,13 +115,13 @@ data class StorefrontCheckoutUi(
     /** A bag that is brought is paid by card; how they would pay at pickup stands meanwhile. */
     val mode: String get() = if (delivery.isOn) OrderPaymentMode.PREPAID else payMode
 
-    /** The time the order is sent with, picked up or brought: its start and its end. */
+    /** The time the order is sent with, picked up or brought: its start and its end. A shipped one has none. */
     val sentFor: Pair<String?, String?>
         get() =
-            if (delivery.isOn) {
-                delivery.time?.startAt to delivery.time?.endAt
-            } else {
-                pickup.chosen?.startAt to pickup.chosen?.endAt
+            when {
+                delivery.isShipped -> null to null
+                delivery.isOn -> delivery.time?.startAt to delivery.time?.endAt
+                else -> pickup.chosen?.startAt to pickup.chosen?.endAt
             }
 
     /** Where this bag is picked up. */
@@ -210,7 +210,11 @@ data class StorefrontCheckoutUi(
                 preview?.giftCard?.appliedCents,
                 placeId,
                 // Which home it is, only by its number: this is kept with the bag.
-                sentFor.first?.let { if (delivery.isOn) "delivery ${delivery.version} $it" else it },
+                when {
+                    delivery.isShipped -> "shipping ${delivery.version}"
+                    delivery.isOn -> sentFor.first?.let { "delivery ${delivery.version} $it" }
+                    else -> sentFor.first
+                },
                 sentFor.second,
             ).joinToString("|")
 
@@ -544,11 +548,11 @@ class StorefrontCheckoutViewModel
                     // The note is the one on screen: what comes back from the phone may be a letter behind the typing.
                     val note = if (first) bag.note else ui.bag.note
                     // A link that names a pickup time is for a pickup; what was said of a delivery stands when the phone is turned.
-                    val brings = ui.delivery.isOn || (bag.delivers && heardPickupAt == null && ui.delivery.not == null)
+                    val how = ui.delivery.how ?: bag.sentHow?.takeIf { heardPickupAt == null && ui.delivery.not == null }
                     ui.copy(
                         bag = bag.copy(note = note),
                         soldOut = ui.soldOut.filter { it.itemId in inBag },
-                        delivery = if (first) ui.delivery.copy(isOn = brings) else ui.delivery,
+                        delivery = if (first) ui.delivery.copy(how = how) else ui.delivery,
                     )
                 }
                 if (first) rememberTime(bag.pickupAt, linked)

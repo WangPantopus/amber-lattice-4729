@@ -145,6 +145,7 @@ data class OrderFulfillmentDto(
 
 @JsonClass(generateAdapter = true)
 data class BigItemDto(
+    @Json(name = "catalog_item_id") val itemId: String? = null,
     val name: String? = null,
     /** "Big item: Garden bed kit". */
     val label: String? = null,
