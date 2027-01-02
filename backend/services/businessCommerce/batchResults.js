@@ -145,7 +145,7 @@ async function read(businessUserId, itemId, { finance = false } = {}) {
     // The sheet's own count of this batch, so the two can't differ.
     batches.ordersOf(item, batch),
     finance ? readByIds(rows.map((row) => row.order.payment_id), (ids) => supabaseAdmin.from('Payment')
-      .select('id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, dispute_id, dispute_status, metadata').in('id', ids)) : [],
+      .select('id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, sold_type, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, metadata').in('id', ids)) : [],
     finance ? tender.refundedOf(rows.map((row) => row.order)) : new Map(),
     finance ? Promise.all(rounds.map((round) => mailOf(item, round))) : rounds.map(() => 0),
   ]);

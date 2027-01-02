@@ -12,6 +12,7 @@
 const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { payeeKeeps, KEPT_COLUMNS } = require('../walletSettlementService');
 const { DealError, dealsOn, itemDealsOn, OFF } = require('./switches');
 const badges = require('./badge');
 const facts = require('./items/facts');
@@ -69,14 +70,14 @@ async function recapFor(user, asked, now) {
   // Work that was paid, and is neither given back nor disputed; a favor without a price counts as done.
   const fine = (gig) => !gig.payment_status || gig.payment_status === 'none' || GOOD.includes(gig.payment_status);
   const [services, jobs] = [arranged.filter(fine), worked.filter(fine)];
-  const paid = new Map((jobs.length ? await read(supabaseAdmin.from('Payment').select('id, amount_to_payee, amount_total, payment_status').in('id', jobs.map((gig) => gig.payment_id).filter(Boolean)).limit(MOST), 'Payments') : []).filter((one) => GOOD.includes(one.payment_status)).map((one) => [one.id, one]));
+  const paid = new Map((jobs.length ? await read(supabaseAdmin.from('Payment').select(`id, ${KEPT_COLUMNS}`).in('id', jobs.map((gig) => gig.payment_id).filter(Boolean)).limit(MOST), 'Payments') : []).filter((one) => GOOD.includes(one.payment_status)).map((one) => [one.id, Math.max(0, payeeKeeps(one))]));
   const serviceCost = new Map((services.length ? await read(supabaseAdmin.from('Payment').select('gig_id, amount_total, payment_status').in('gig_id', services.map((gig) => gig.id)).in('payment_status', GOOD).limit(MOST), 'Payments') : []).map((one) => [one.gig_id, Number(one.amount_total)]));
   const names = services.length ? await require('../../utils/identityProfiles').localDisplayNames([...new Set(services.map((gig) => gig.accepted_by).filter(Boolean))]).catch(() => new Map()) : new Map();
   const first = await askedFirst([...buys, ...sales], user.id).catch((err) => { logger.warn('deals.recap_first_unread', { error: err.message }); return new Map(); });
   const total = (offer) => cents(offer.amount);
   // What a sale left them: by card after the fee, paid another way all of it.
   const left = (offer) => (offer.payment_evidence === 'confirmed' && offer.final_fee_cents != null ? total(offer) - offer.final_fee_cents : null);
-  const [received, earned] = [sales.map(left).filter((one) => one != null).reduce((sum, one) => sum + one, 0), jobs.map((gig) => Number(paid.get(gig.payment_id)?.amount_to_payee) || 0).reduce((sum, one) => sum + one, 0)];
+  const [received, earned] = [sales.map(left).filter((one) => one != null).reduce((sum, one) => sum + one, 0), jobs.map((gig) => paid.get(gig.payment_id) || 0).reduce((sum, one) => sum + one, 0)];
   const agreed = (offer, side) => {
     const asked_ = first.get(offer.id);
     if (!asked_ || (side === 'buyer' ? asked_ <= total(offer) : asked_ >= total(offer))) return null;
@@ -88,7 +89,7 @@ async function recapFor(user, asked, now) {
     ...buys.map((offer) => ({ at: offer.completed_at, kind: 'bought', badge, title: `${kindOf(offer)} · ${total(offer) ? words.dollars(total(offer)) : 'Free'}`, line: agreed(offer, 'buyer'), link: `pantopus://listings/${offer.listing_id}` })),
     ...sales.map((offer) => ({ at: offer.completed_at, kind: 'sold', badge, title: `${kindOf(offer)} sold · ${total(offer) ? words.dollars(total(offer)) : 'Free'}`, line: [left(offer) != null ? `You received ${words.dollars(left(offer))}` : null, agreed(offer, 'seller')].filter(Boolean).join('. ') || null, link: `pantopus://listings/${offer.listing_id}/offers` })),
     ...services.map((gig) => ({ at: gig.owner_confirmed_at, kind: 'arranged', badge, title: `${gig.title}${serviceCost.has(gig.id) ? ` · ${words.dollars(serviceCost.get(gig.id))}` : ''}`, line: [names.get(String(gig.accepted_by)) || null, 'Completed'].filter(Boolean).join(' · '), link: `pantopus://gigs/${gig.id}` })),
-    ...jobs.map((gig) => ({ at: gig.owner_confirmed_at, kind: 'worked', badge, title: gig.title, line: paid.has(gig.payment_id) ? `You received ${words.dollars(Number(paid.get(gig.payment_id).amount_to_payee))}` : null, link: `pantopus://gigs/${gig.id}` })),
+    ...jobs.map((gig) => ({ at: gig.owner_confirmed_at, kind: 'worked', badge, title: gig.title, line: paid.has(gig.payment_id) ? `You received ${words.dollars(paid.get(gig.payment_id))}` : null, link: `pantopus://gigs/${gig.id}` })),
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const said = [
     buys.length ? { key: 'bought', text: count(buys.length, 'purchase completed', 'purchases completed') } : null, sales.length ? { key: 'sold', text: count(sales.length, 'thing sold', 'things sold') } : null, received ? { key: 'received', text: `${words.dollars(received)} received from your ${words.plural(sales.length, 'sale')}` } : null,

@@ -8,6 +8,7 @@ const router = express.Router();
 const rateLimit = require('express-rate-limit');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const stripeService = require('../stripe/stripeService');
+const { payeeKeeps } = require('../services/walletSettlementService');
 const taskFee = require('../services/taskFee');
 const { isLaunchFeatureEnabled } = require('../utils/featureFlags');
 const { publicPayment, payerPayment, payeePayment, paymentRowAmounts, publicGigFee, capturedFeeCents, statusForPayee } = require('../stripe/gigPaymentProof');
@@ -918,7 +919,7 @@ router.get('/', verifyToken, paymentHistoryReadLimiter, async (req, res) => {
     const [people, notes] = await Promise.all([paymentPeople(payments, userId), refundNotes(payments, userId)]);
     const enrichedPayments = (payments || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
-      const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
+      const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment, payeeKeeps);
       return {
         ...withNamedParties(isSender ? payerPayment(payment) : payeePayment(payment), people, payment, userId),
         amount_cents: isSender ? payerAmount : payeeAmount,
@@ -981,6 +982,7 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
           payment_type,
           description,
           metadata,
+          sold_type, tip_cents, fee_pct, amount_processing_fee,
           created_at,
           updated_at,
           gig:gig_id(id, title, category),
@@ -1028,10 +1030,10 @@ router.get('/history', verifyToken, paymentHistoryReadLimiter, async (req, res) 
       require('../services/dispatch/payments').titlesFor(paymentsRes.data, userId)]);
     const paymentRows = (paymentsRes.data || []).map((payment) => {
       const isSender = String(payment?.payer_id || '') === String(userId);
-      const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment);
-      // metadata is read only to recognize a charged fee; this stream never returned it.
+      const { payerCents: payerAmount, payeeCents: payeeAmount } = paymentRowAmounts(payment, payeeKeeps);
+      // Read only to recognize a charged fee and to say what its payee keeps after a refund; this stream never returned them.
       const status = isSender ? payment?.payment_status : statusForPayee(payment);
-      const { metadata: _metadata, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
+      const { metadata: _metadata, sold_type: _sold, tip_cents: _tip, fee_pct: _pct, amount_processing_fee: _card, ...visible } = isSender ? payerPayment(payment) : { ...publicPayment(payment), payment_status: status };
       return {
         ...withNamedParties(visible, people, payment, userId),
         id: payment.id,

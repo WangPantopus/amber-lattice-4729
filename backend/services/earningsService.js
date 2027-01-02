@@ -6,7 +6,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { capturedFeeCents } = require('../stripe/gigPaymentProof');
+const { payeeKeeps } = require('./walletSettlementService');
 
 const INCLUDABLE_STATUSES = [
   'captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred',
@@ -62,14 +62,8 @@ function aggregateEarningsRows(rows, startDate = null, endDate = null) {
     const status = String(row?.payment_status || '');
     if (!INCLUDABLE_STATUS_SET.has(status)) continue;
 
-    const amountToPayee = Number(row?.amount_to_payee || 0) || 0;
-    const refunded = Number(row?.refunded_amount || 0) || 0;
-    // A charged poster-fault fee earns only the worker share of the fee.
-    const feeCents = capturedFeeCents(row);
-    const total = Number(row?.amount_total || 0) || 0;
-    const net = feeCents !== null && total > 0
-      ? Math.max(0, Math.floor(feeCents * amountToPayee / total) - Math.floor(refunded * amountToPayee / total))
-      : Math.max(0, amountToPayee - refunded);
+    // What their wallet keeps of it: of a late fee its share, and after a refund what wasn't taken back.
+    const net = Math.max(0, payeeKeeps(row));
     totalPayments += 1;
     totalEarned += net;
     if (PAID_STATUS_SET.has(status)) totalPaid += net;
@@ -125,7 +119,7 @@ async function getEarningsForUser(userId, startDate = null, endDate = null) {
 
   const { data: rows, error } = await supabaseAdmin
     .from('Payment')
-    .select('amount_total, amount_to_payee, refunded_amount, payment_status, is_escrowed, escrow_released_at, created_at, metadata')
+    .select('gig_id, sold_type, tip_cents, fee_pct, amount_processing_fee, amount_total, amount_to_payee, refunded_amount, payment_status, is_escrowed, escrow_released_at, created_at, metadata')
     .eq('payee_id', userId)
     .order('created_at', { ascending: false });
 

@@ -93,16 +93,15 @@ const rateText = (basis, pct, cardFee) => (basis === 'own' ? `Paid you before: $
  * counts it (PaymentRefundRecovery). In the moment before the share is worked out anew, what it will be (refunds.repricedShare).
  */
 function keptOf(payment, recovery) {
-  const { amount_total: total, amount_to_payee: payee, amount_platform_fee: fee } = payment;
+  const { amount_to_payee: payee, amount_platform_fee: fee } = payment;
   const back = payment.refunded_amount || 0;
-  const left = total - back;
+  const left = payment.amount_total - back;
   if (!back || String(payment.metadata?.repriced_refunded_amount ?? '') === String(back)) return { left, net: Math.min(payee, left), platform: Math.min(fee || 0, left) };
   if (!payment.transfer_completed_at) {
     const next = require('../businessMoney/refunds').repricedShare(payment);
     return { left, net: next.toPayeeCents, platform: next.platformFeeCents };
   }
-  const part = (cents) => cents - Math.floor((back * cents) / total);
-  return { left, net: Math.min(left, recovery ? payee - recovery.target_amount : part(payee)), platform: part(fee || 0) };
+  return { left, net: Math.min(left, recovery ? payee - recovery.target_amount : require('../walletSettlementService').payeeKeeps(payment)), platform: require('../businessStatement').lineOf(payment).fee };
 }
 /**
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its

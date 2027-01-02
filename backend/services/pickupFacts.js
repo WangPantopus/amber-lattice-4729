@@ -39,7 +39,7 @@ const DECIDED = new Set(['won', 'lost', 'warning_closed', 'charge_refunded', 'pr
 // Notices about a shop. One about an order of theirs (ready, refunded) isn't among them: they asked for it by ordering.
 const TOLD = ['saved_search_match', 'mail_coupon_expiring', 'mail_coupon_returned', 'review_nudge'];
 const PROMPTED = { none: 'self', pantopus: 'reminder' };
-const PAYMENT_COLUMNS = 'id, payer_id, amount_total, refunded_amount, amount_platform_fee, amount_processing_fee, tip_cents, payment_status, sold_type, fee_basis, dispute_id, dispute_status, captured_at, metadata';
+const PAYMENT_COLUMNS = 'id, payer_id, gig_id, amount_total, refunded_amount, amount_platform_fee, amount_to_payee, amount_processing_fee, fee_pct, tip_cents, payment_status, sold_type, fee_basis, transfer_completed_at, stripe_transfer_id, dispute_id, dispute_status, captured_at, metadata';
 
 /** Every row for these ids, however many each has: `read` answers the query for some of them, with a count and in a fixed order. */
 async function allFor(ids, read) {
