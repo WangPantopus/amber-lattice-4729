@@ -321,12 +321,7 @@ async function preview(businessUserId, body, viewer, { network = null } = {}) {
     const refusal = batches.nowRefusal(priced.window, priced.prepMinutes, { later: settingsOf.scheduleView(ctx.settings).scheduled_pickup_enabled });
     if (refusal) warnings.push(refusal);
   }
-  // Beside a delivery, what the coupon would take off a pickup of the same bag.
-  const pickupCoupon = bring && priced.coupon ? await pricing.couponFor({ body: { ...body, scheduled_for_at: null }, businessUserId, viewer, paymentMode: mode, subtotalCents: priced.subtotalCents,
-    lineItems: priced.lines.map((line) => ({ amount_cents: line.unit_price_cents + line.modifiers_cents, quantity: line.quantity })),
-    // A bag with a batch of a later day is a later pickup, which takes no coupon yet (pricing.price asks the same).
-    forLater: batches.nowRefusal(priced.window, priced.prepMinutes)?.code === 'PICKUP_TIME_NEEDED' }) : null;
-  const ways = location ? delivery.options({ ctx, priced, pickupCouponCents: pickupCoupon?.applied ? pickupCoupon.discountCents : 0 }) : null;
+  const ways = location ? delivery.options({ ctx, priced }) : null;
   const prepaidOpen = ctx.settings.prepaid_enabled && ctx.payoutReady;
   if (mode === 'prepaid' && !prepaidOpen) warnings.push(CANNOT_RECEIVE);
   if (mode === 'pay_at_pickup' && reason) warnings.push(pickupRefusal(ctx, reason));
@@ -487,14 +482,6 @@ async function close(order, to, { from, patch = {}, by }) {
   return moved.order;
 }
 
-/**
- * A checkout for a later pickup time that was started with a coupon, before those were refused (pricing.couponFor). Nobody can keep
- * the coupon until the shop answers, so it goes no further: it ends here, and its card and coupon are settled as for any order that
- * ended (settleClosed; the sweeper goes on with what couldn't be). One that was already sent, or whose money is in, stays as it is.
- */
-const couponForLater = (order) => order.status === 'pending_payment' && Boolean(order.scheduled_for_at && order.coupon_redemption_id);
-const endCouponForLater = (order) => endForCoupon(order, "Your coupon can't be used for a later pickup time yet");
-
 /** A checkout that can't go on with its coupon ends unsent. */
 const endForCoupon = (order, why) => endUnsent(order, why, 'coupon');
 
@@ -507,30 +494,6 @@ async function endUnsent(order, why, over) {
     if (err.code !== 'ORDER_ALREADY_CLOSED') throw err;
     return (await readOrder(order.id)) || order;
   }
-}
-
-/**
- * What a checkout that ended over its coupon answers. The coupon is refused only once the card and the coupon are both known to be
- * settled: the bags drop it then. Until that (no word from the bank, a hold not let go yet) it is a payment in progress, for as often
- * as it is asked: the coupon is still this order's, and nothing in the bag changes.
- */
-async function couponEndedError(order) {
-  const { readRedemption } = require('../coupons/offerRedemptions');
-  const [payment, redemption] = await Promise.all([
-    order.payment_id ? payments.readPayment(order.payment_id).catch(() => undefined) : null,
-    readRedemption(order.coupon_redemption_id).catch(() => null),
-  ]);
-  // No payment was ever started, or its hold is confirmed gone. One that is named and can't be found is not known.
-  const status = order.payment_id ? payment?.payment_status : 'canceled';
-  const settled = ['canceled', 'refunded_full'].includes(status) && redemption && redemption.status !== 'reserved';
-  if (!settled) {
-    return fail(409, 'PAYMENT_IN_PROGRESS', "We're still settling your card for this order, and your coupon with it. Try again in a moment, or open the order to see how it stands.",
-      { details: { order_id: order.id } });
-  }
-  const card = status === 'canceled' ? 'Nothing was charged.' : 'Your payment went back to your card.';
-  const saved = redemption?.status === 'clipped' ? ' Your coupon stays saved.' : '';
-  return fail(409, 'COUPON_INVALID', `Your coupon can't be used for a later pickup time yet. ${card}${saved}`,
-    { details: { reason: 'not_for_later', order_id: order.id } });
 }
 
 // ── Create ───────────────────────────────────────────────────
@@ -642,17 +605,6 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
   if (earlier) {
     // The first try stopped before its address was kept: it is kept now, before any card is asked.
     if (isBrought(body) && earlier.status === 'pending_payment' && !earlier.address_sealed) await keepAddress(earlier, body);
-    if (couponForLater(earlier)) {
-      // Never its card form again. One whose money came in meanwhile is an order, and is answered as one.
-      const now = await markAuthorized(earlier, { source: 'replay' });
-      if (!views.RELEASED.includes(now.status)) return answer(now, 200);
-      throw await couponEndedError(now);
-    }
-    // It ended that way at an earlier try. The ended order is shown once its card and its coupon are settled, never before.
-    if (earlier.scheduled_for_at && earlier.coupon_redemption_id && views.RELEASED.includes(earlier.status)) {
-      const ended = await couponEndedError(earlier);
-      if (ended.code === 'PAYMENT_IN_PROGRESS') throw ended;
-    }
     if (mode === 'prepaid' && earlier.status === 'pending_payment' && earlier.payment_id) return pickUp(earlier, answer);
     if (!(mode === 'prepaid' && earlier.status === 'pending_payment')) return answer(earlier, 200);
     // Its payment was never started (the first try stopped in between): it is started now, for the order as it was
@@ -1012,11 +964,7 @@ async function markAuthorized(order, { source = 'confirm', counted = null } = {}
     if (views.RELEASED.includes(order.status)) await payments.settleClosed(order);
     return order;
   }
-  if (couponForLater(order)) {
-    // Whoever asks (the page, Stripe, the sweeper): it isn't sent, unless its money is in already.
-    const status = order.payment_id ? await payments.authorization(order) : null;
-    if (!payments.isKept(status)) return endCouponForLater(order);
-  } else if (tender.nothingDue(order)) {
+  if (tender.nothingDue(order)) {
     // No card to wait for. It is sent only with its reward taken and its gift card's money set aside: both are
     // asked for again here (a repeat changes nothing), so an order that stopped half-way is never sent short.
     try {
