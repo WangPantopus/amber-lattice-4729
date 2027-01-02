@@ -38,7 +38,8 @@ public enum SchedulingRoute: Hashable, Sendable {
     case weeklyHoursEditor(scheduleId: String) // B5 Weekly Hours
     case dateOverrides(scheduleId: String) // B6 Date Overrides
     case bookingLimits(owner: SchedulingOwner, eventTypeId: String, fromWorkingHours: Bool = false) // B7 Booking Limits
-    case blockOffTime // B9 Block Off Time
+    /// B9 Block Off Time; `day` ("2027-01-05") is the day it starts on, today without one.
+    case blockOffTime(day: String? = nil)
 
     // MARK: I4 — Booking Page & Sharing
 
@@ -74,6 +75,8 @@ public enum SchedulingRoute: Hashable, Sendable {
 
     case bookingsInbox(owner: SchedulingOwner) // E1 Bookings
     case bookingDetail(owner: SchedulingOwner, bookingId: String) // E2 Booking
+    case myDay(businessId: String) // The signed-in person's own day at a business
+    case myDayVisit(businessId: String, stop: MyDayStop) // One of that day's visits
 
     // MARK: I9 — Bookings Extras
 

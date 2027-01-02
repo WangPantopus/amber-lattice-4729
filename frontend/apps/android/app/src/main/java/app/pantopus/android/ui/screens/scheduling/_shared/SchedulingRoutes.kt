@@ -3,6 +3,8 @@
 package app.pantopus.android.ui.screens.scheduling._shared
 
 import android.net.Uri
+import java.time.Instant
+import java.time.LocalDate
 
 /**
  * The canonical Calendarly route paths, nav-arg keys, and path builders —
@@ -32,6 +34,11 @@ object SchedulingRoutes {
     const val ARG_WORKFLOW_ID = "workflowId"
     const val ARG_TEMPLATE_ID = "templateId"
     const val ARG_INVOICE_ID = "invoiceId"
+
+    /** A local day, `YYYY-MM-DD`. */
+    const val ARG_DATE = "date"
+    const val ARG_START = "start"
+    const val ARG_END = "end"
 
     /**
      * Owner context carried as optional query args. Screens that read or MUTATE
@@ -146,6 +153,11 @@ object SchedulingRoutes {
     const val BOOKING_LIMITS_ROUTE = "$BOOKING_LIMITS?$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}&$OWNER_ARGS"
     const val BLOCK_OFF_TIME = "scheduling/availability/blocks"
 
+    /** [BLOCK_OFF_TIME] as the nav graph declares it: on today, or on the day [blockOffTime] names. */
+    const val BLOCK_OFF_TIME_ROUTE = "$BLOCK_OFF_TIME?$ARG_DATE={$ARG_DATE}"
+
+    fun blockOffTime(date: LocalDate) = "$BLOCK_OFF_TIME?$ARG_DATE=$date"
+
     /** One service's limits, saved for its owner; plain [BOOKING_LIMITS] is the person's first service. */
     fun bookingLimits(
         eventTypeId: String,
@@ -243,6 +255,24 @@ object SchedulingRoutes {
         ownerKind: String? = null,
         ownerId: String? = null,
     ) = "scheduling/bookings/$bookingId" + ownerQuery(ownerKind, ownerId)
+
+    /** The signed-in person's own day at one business. */
+    const val MY_DAY = "scheduling/my-day?$OWNER_ARGS"
+
+    fun myDay(businessId: String) = "scheduling/my-day" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
+    /** One of that day's visits, as it stood when it was opened ([ARG_START] and [ARG_END] in milliseconds). */
+    const val MY_DAY_VISIT =
+        "scheduling/my-day/{$ARG_BOOKING_ID}/{$ARG_DATE}/{$ARG_START}/{$ARG_END}?$OWNER_ARGS"
+
+    fun myDayVisit(
+        businessId: String,
+        visitId: String,
+        date: LocalDate,
+        start: Instant,
+        end: Instant,
+    ) = "scheduling/my-day/$visitId/$date/${start.toEpochMilli()}/${end.toEpochMilli()}" +
+        ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
     // ── A9 Bookings extras ────────────────────────────────────────────────────
     const val BOOKING_SEARCH = "scheduling/bookings/search"

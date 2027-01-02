@@ -18,10 +18,15 @@ final class BlockOffTimeStubViewModel {
     /// Pushes a deeper scheduling route onto the host navigation stack.
     let push: @MainActor (SchedulingRoute) -> Void
 
+    /// The day the form starts on; nil for today.
+    let day: String?
+
     init(
-        push: @escaping @MainActor (SchedulingRoute) -> Void
+        push: @escaping @MainActor (SchedulingRoute) -> Void,
+        day: String? = nil
     ) {
         self.push = push
+        self.day = day
     }
 }
 
@@ -33,7 +38,7 @@ struct BlockOffTimeStubView: View {
     }
 
     var body: some View {
-        BlockOffTimeView(viewModel: BlockOffTimeViewModel())
+        BlockOffTimeView(viewModel: BlockOffTimeViewModel(day: viewModel.day))
     }
 }
 

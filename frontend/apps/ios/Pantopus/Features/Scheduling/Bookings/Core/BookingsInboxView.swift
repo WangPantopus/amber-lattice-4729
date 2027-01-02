@@ -137,6 +137,7 @@ struct BookingsInboxView: View {
         @Bindable var viewModel = viewModel
         return HStack(spacing: Spacing.s1) {
             if embedded {
+                myDayButton
                 Spacer(minLength: 0)
             } else {
                 iconButton(.chevronLeft, label: "Back", strong: true) { dismiss() }
@@ -144,6 +145,7 @@ struct BookingsInboxView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity)
+                myDayButton
             }
             iconButton(.search, label: "Search bookings") { viewModel.toggleSearch() }
             iconButton(.slidersHorizontal, label: "Filter bookings") { viewModel.presentFilterSheet() }
