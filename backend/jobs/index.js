@@ -43,7 +43,7 @@
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
 //   - verifyFlaggedListings      → daily at 09:20 UTC, staging 13:20 (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
-//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
+//   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each; walk-in names of days that are over)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
 //   - crewDayExtras              → every minute (reminders and expiry for proposed extra work)
 //   - crewDaySeasons             → hourly (opted-in reminders for next season)
@@ -1152,6 +1152,7 @@ function startJobs(options = {}) {
   // ─── Overdue invoices ───
   // Daily at 17:05 UTC (9:05 AM Pacific, early afternoon Eastern): a business's invoices and pay-links whose due day has
   // passed are marked overdue, and each customer gets one reminder. Never about one more than 14 days late.
+  // Before that, the first names of shops' walk-in lines whose day is over are deleted.
   scheduleCron('5 17 * * *', wrapJob('sweepOverdueInvoices', sweepOverdueInvoices), {
     scheduled: true,
     timezone: 'UTC',
