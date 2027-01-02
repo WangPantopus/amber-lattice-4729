@@ -296,6 +296,10 @@ async function mayCapturePayment(payment) {
   return await crew.mayCaptureVisit(invoice) === true;
 }
 
+// No dispute, or one that is over and leaves the crew something: the same ones the payout takes (processPendingTransfers, NO_OPEN_DISPUTE).
+const noOpenDispute = p => !p.dispute_id || p.dispute_status === 'won'
+  || (p.dispute_status === 'lost' && p.payment_status === 'refunded_partial');
+
 // A visit cannot substitute a processing estimate. Even when Pantopus pays
 // the card cost, a later partial refund needs that original reported amount.
 async function settleVisit(payment, charges) {
@@ -305,7 +309,7 @@ async function settleVisit(payment, charges) {
   const { matchPaymentSnapshot } = require('../../stripe/paymentStateMachine');
   if (payment.sold_type !== 'invoice' || payment.sold_id !== meta.invoice_id || payment.tip_cents
     || !payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.stripe_customer_id
-    || payment.transfer_completed_at || payment.stripe_transfer_id || payment.dispute_id
+    || payment.transfer_completed_at || payment.stripe_transfer_id || !noOpenDispute(payment)
     || !['captured_hold', 'refunded_partial'].includes(payment.payment_status)) return null;
   const { data: invoice, error } = await admin.from('BusinessInvoice')
     .select('crew_visit_terms, fee_cents').eq('id', payment.sold_id).eq('payment_id', payment.id)
@@ -334,12 +338,14 @@ async function settleVisit(payment, charges) {
   });
   if (!share || share.platformFeeCents !== invoice.fee_cents || payment.amount_platform_fee !== invoice.fee_cents
     || meta.repriced_refunded_amount != null) return null;
-  const write = admin.from('Payment').update({
+  let write = admin.from('Payment').update({
     amount_processing_fee: fee, amount_to_payee: share.toPayeeCents,
     metadata: { ...meta, card_fee_cents: fee, business_card_fee_cents: share.businessCardFeeCents,
       tip_card_fee_cents: 0, card_fee_source: 'reported', card_fee_reported_at: new Date().toISOString() },
   }).eq('updated_at', payment.updated_at).eq('sold_id', payment.sold_id).eq('stripe_charge_id', charge.id)
-    .is('metadata->>card_fee_reported_at', null).is('transfer_completed_at', null).is('stripe_transfer_id', null).is('dispute_id', null);
+    .is('metadata->>card_fee_reported_at', null).is('transfer_completed_at', null).is('stripe_transfer_id', null);
+  // A dispute that opens or is decided otherwise meanwhile wins.
+  for (const field of ['dispute_id', 'dispute_status']) write = payment[field] == null ? write.is(field, null) : write.eq(field, payment[field]);
   const saved = await matchPaymentSnapshot(write, payment).select().maybeSingle();
   if (saved.error) throw saved.error;
   // A competing writer won. Require a fresh read before deciding what remains.
