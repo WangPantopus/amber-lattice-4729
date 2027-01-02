@@ -22,7 +22,7 @@ const bank = () => {
   return require('../../stripe/getStripeClient').getStripeClient();
 };
 /** The bank said no, as opposed to saying nothing. */
-const refused = (err) => ['StripeInvalidRequestError', 'StripeCardError'].includes(err?.type);
+const refused = (err) => ['StripeInvalidRequestError', 'StripeCardError'].includes(err?.type) && !require('../../stripe/noAnswer').isNoAnswer(err);
 const mine = (one, credit) => one.metadata?.purpose === PURPOSE && one.metadata?.credit_id === credit.id;
 const about = (credit) => ({ purpose: PURPOSE, credit_id: credit.id, fund_id: credit.fund_id });
 const group = (credit) => `${PURPOSE}_${credit.id}`;
