@@ -33,6 +33,7 @@ struct CrewDayVisitView: View {
 
     @State private var model: CrewDayVisitModel
     @State private var photos: CrewDayPhotoTray?
+    @State private var unsent = CrewDayUnsent()
     @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
@@ -56,13 +57,21 @@ struct CrewDayVisitView: View {
             )
             if let visit = model.visit {
                 ScrollViewReader { proxy in
-                    CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
-                        .onChange(of: model.stepped) { showTop(proxy) }
-                        .onChange(of: model.moving.led) { withAnimation { proxy.scrollTo(CrewDayInstead.id, anchor: .top) } }
-                        // The crew's report, or the payment, made it another page while it was open.
-                        .onChange(of: Stage(visit)) { showTop(proxy) }
+                    CrewDayColumns(onRefresh: model.load) {
+                        sections(visit, proxy: proxy)
+                        if !docked.isEmpty, unsent.movesBar {
+                            CrewDayVisitDock(actions: docked, model: model, endsPage: true, isHeld: unsent.justSent)
+                                .crewDaySection(.trailing, 12)
+                        }
+                    }
+                    .modifier(CrewDayWatchesWriting(unsent: unsent, isCovered: model.sheet != nil))
+                    .onChange(of: unsent.shows) { withAnimation { proxy.scrollTo(CrewDayThread.send) } }
+                    .onChange(of: model.stepped) { showTop(proxy) }
+                    .onChange(of: model.moving.led) { withAnimation { proxy.scrollTo(CrewDayInstead.id, anchor: .top) } }
+                    // The crew's report, or the payment, made it another page while it was open.
+                    .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
-                if !docked.isEmpty { dock(docked) }
+                if !docked.isEmpty, !unsent.movesBar { CrewDayVisitDock(actions: docked, model: model) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This visit isn't available") { await model.load() }
             }
@@ -72,6 +81,7 @@ struct CrewDayVisitView: View {
         .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearVisit() }
         .onChange(of: model.visit == nil) { _, closed in if closed { photos = nil } }
+        .onChange(of: model.phase.isRefused) { _, isRefused in if isRefused { unsent.forget() } }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }
@@ -111,35 +121,6 @@ struct CrewDayVisitView: View {
             return visit.actions.filter { pair.contains($0.key) && model.step(for: $0.key) != nil }
         }
         return []
-    }
-
-    private func dock(_ actions: [CrewDayActionDTO]) -> some View {
-        CrewDayDock {
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            CrewDayExtraCardButton(model: model)
-            if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
-                CrewDayPayWords(pay: pay)
-            }
-            // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
-            let layout = WideLayout.isBigScreen
-                ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
-            layout {
-                ForEach(WideLayout.isBigScreen ? actions.reversed() : actions) { action in
-                    if let perform = model.step(for: action.key) { docked(action, perform) }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func docked(_ action: CrewDayActionDTO, _ perform: @escaping @MainActor () -> Void) -> some View {
-        if action.key == "report" {
-            CrewDayIconButton(title: action.label, icon: .alertCircle, perform: perform)
-                .disabled(model.busy != nil)
-                .accessibilityIdentifier("crewDay.action.report")
-        } else {
-            CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-        }
     }
 
     // MARK: The sections

@@ -379,7 +379,9 @@ final class CrewDayVisitModel {
         await settleQuietly()
         return true
     }
+}
 
+extension CrewDayVisitModel {
     /// One step of another file's: nothing else begins meanwhile.
     func whileBusy(_ key: String, _ step: () async -> Void) async {
         guard mayRun(key), unsure == nil else { return }
