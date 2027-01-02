@@ -738,7 +738,12 @@ router.get('/connect/account', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
     
-    const result = await stripeService.getConnectAccount(userId);
+    const result = await stripeService.getConnectAccount(userId).catch(async (err) => {
+      // Disconnected from us: Stripe says nothing about it any more, and our own record says why. Anything else stays an error.
+      const kept = await payoutSetup.accountOf(userId).catch(() => null);
+      if (!payoutSetup.isDisconnected(kept) || !stripeService.refusedAccount(err)) throw err;
+      return { success: true, account: { ...kept, charges_enabled: false } };
+    });
     
     if (!result.success) {
       return res.status(404).json({ error: result.error });
