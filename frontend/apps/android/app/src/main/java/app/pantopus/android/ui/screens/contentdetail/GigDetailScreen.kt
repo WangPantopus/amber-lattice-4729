@@ -65,6 +65,7 @@ import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.deals.bid.BidPurpose
 import app.pantopus.android.ui.screens.deals.compare.Covering
 import app.pantopus.android.ui.screens.deals.compare.LocalCovering
+import app.pantopus.android.ui.screens.gigs.again.BookAgainEntry
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutHost
 import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.offerWord
@@ -98,8 +99,7 @@ fun GigDetailScreen(
         asBusinessUserId: String?,
     ) -> Unit = { _, _, _, _, _ -> },
     onOpenPayouts: () -> Unit = {},
-    /** The poster's profile, from the Posted by card. */
-    onOpenProfile: ((String) -> Unit)? = null,
+    people: GigPersonRoutes = GigPersonRoutes(),
     /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
     onCreateBusiness: () -> Unit = {},
     /** What a job includes, Compare bids and the one sheet (`gig_scope`); null while it is off. */
@@ -444,7 +444,7 @@ fun GigDetailScreen(
             },
             onRetry = { viewModel.load() },
             onMessageCounterparty = openChat,
-            onOpenCounterparty = onOpenProfile,
+            onOpenCounterparty = people.onProfile,
             overflowItems = overflowItems,
             // P1.C — bookmark toggle in the top bar; optimistic flip with
             // revert + toast on failure.
@@ -478,6 +478,7 @@ fun GigDetailScreen(
                         )
                     }
                     if (viewModel.isCompletedOwner()) {
+                        shownTask?.id?.let { BookAgainEntry(it, people.onVisit, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                         app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
                             workerName = null,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

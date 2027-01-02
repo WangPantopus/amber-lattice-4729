@@ -84,6 +84,7 @@ import app.pantopus.android.ui.screens.compose.gig.Includes
 import app.pantopus.android.ui.screens.compose.gig.IncludesFields
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.gigs.GigsCategory
+import app.pantopus.android.ui.screens.gigs.again.PublicTaskStart
 import app.pantopus.android.ui.screens.shared.form.FormFieldGroup
 import app.pantopus.android.ui.screens.shared.form.FormShell
 import app.pantopus.android.ui.screens.shared.form.FormShellLeading
@@ -182,6 +183,7 @@ fun PostGigV1Screen(
 
     LaunchedEffect(preselectedCategoryKey) {
         viewModel.preselectCategoryIfNeeded(GigsCategory.fromBackendKey(preselectedCategoryKey))
+        PublicTaskStart.take()?.let(viewModel::startFrom)
     }
 
     // A moment after the last letter, the rows the words name are ticked (`gig_scope`).

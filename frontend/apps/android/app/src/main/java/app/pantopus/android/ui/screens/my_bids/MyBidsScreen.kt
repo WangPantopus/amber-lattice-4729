@@ -41,6 +41,9 @@ import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.components.toastDurationMillis
+import app.pantopus.android.ui.screens.gigs.again.VisitPage
+import app.pantopus.android.ui.screens.gigs.again.VisitRequestCards
+import app.pantopus.android.ui.screens.gigs.again.VisitSide
 import app.pantopus.android.ui.screens.insights.InsightsRow
 import app.pantopus.android.ui.screens.shared.activity_filter_sheet.ActivityFilterSheet
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
@@ -73,6 +76,7 @@ fun MyBidsScreen(
     onMessageClient: (BidDto) -> Unit = {},
     /** The bid form with what the task asks for (`gig_scope`), in place of the small sheet; null while it is off. */
     onEditInForm: ((gigId: String) -> Unit)? = null,
+    onOpenVisit: (VisitPage) -> Unit = {},
     viewModel: MyBidsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -117,9 +121,7 @@ fun MyBidsScreen(
             fab = fab,
             banner = banner,
             onBack = onBack,
-            customHeader = {
-                if (LaunchFeatures.openGigs) InsightsRow(line = "What you earned, and the offers people took", path = "tasks?view=did")
-            },
+            customHeader = { MyBidsHeader(onOpenVisit) },
         )
 
         toast?.let { payload -> MyBidsToastOverlay(payload) }
@@ -160,6 +162,12 @@ fun MyBidsScreen(
             onDismiss = { viewModel.dismissFilterSheet() },
         )
     }
+}
+
+@Composable
+private fun MyBidsHeader(onOpenVisit: (VisitPage) -> Unit) {
+    VisitRequestCards(VisitSide.Received, onOpenVisit)
+    if (LaunchFeatures.openGigs) InsightsRow(line = "What you earned, and the offers people took", path = "tasks?view=did")
 }
 
 @Composable
