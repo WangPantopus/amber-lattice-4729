@@ -2344,12 +2344,13 @@ async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
 }
 
 // A payment that came after the membership was over (`sinceMs`) goes back
-// whole: an invoice still a draft at a block, a checkout opened before it. One
-// paid earlier is left: its unused days were decided when the membership ended.
+// whole: an invoice still a draft at a block or at the deletion of an account
+// (the first hour after a renewal), a checkout opened before it. One paid
+// earlier, or just then, is left: that was decided when the membership ended.
 // A failure throws, so the event comes again; staff hear of a refusal once.
 async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null }) {
   const paidAt = invoice.status_transitions?.paid_at;
-  if (!stripeAccountId || !paidAt || !(paidAt * 1000 >= sinceMs)) return;
+  if (!stripeAccountId || !paidAt || !(paidAt * 1000 > sinceMs)) return;
   const lifecycle = require('../services/personaSubscriptionLifecycleService');
   try {
     const refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
@@ -2373,6 +2374,20 @@ async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
   await givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs, { subscriptionId: subscription.id });
 }
 
+/** How long a paid membership may take to be recorded before staff hear of it. */
+const MEMBERSHIP_LATE_MS = 60 * 60 * 1000;
+
+// Somebody pays for a membership Pantopus hasn't got: staff read it once.
+async function tellStaffUnknownMembership(invoice, subscriptionId, stripeAccountId) {
+  logger.error('persona.invoice_paid.membership_unknown', { invoiceId: invoice.id, subscriptionId });
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${subscriptionId}`, {
+    type: 'membership_unknown',
+    title: 'Somebody paid for a membership we don’t have',
+    body: `Nothing was ended or given back. Look at Stripe: subscription ${subscriptionId}, account ${stripeAccountId}.`,
+    metadata: { invoice_id: invoice.id },
+  });
+}
+
 // An invoice was paid on a subscription no membership here has. If nobody can
 // have it, the subscription is ended and this payment goes back. If its fan and
 // Beacon are both there, its created event is still on its way: this throws, so
@@ -2384,20 +2399,22 @@ async function paidForNobody(invoice, stripeAccountId) {
   const meta = subscription?.metadata || {};
   if (!meta.persona_id && !meta.fan_user_id) return; // the creator's own, not a membership
   if (!meta.persona_id || !meta.fan_user_id) {
-    logger.error(`${operation}.metadata_missing`, { invoiceId: invoice.id, subscriptionId: subscription.id });
-    await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${subscription.id}`, {
-      type: 'membership_unknown',
-      title: 'A payment came for a membership we don’t know',
-      body: `Nothing was ended or given back. Look at Stripe: subscription ${subscription.id}, account ${stripeAccountId}.`,
-      metadata: { invoice_id: invoice.id },
-    });
+    await tellStaffUnknownMembership(invoice, subscription.id, stripeAccountId);
     return;
   }
   if (!await personaSubscriptionOrphaned(meta, operation)) {
     const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
-    if (!bound) return;
+    // Its created event never writes a membership: not this Beacon's tier, or not its account.
+    if (!bound) {
+      await tellStaffUnknownMembership(invoice, subscription.id, stripeAccountId);
+      return;
+    }
     if (!blocked) {
       if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) return;
+      // Stripe goes on sending it for about three days, and a later try can still succeed.
+      if (Date.now() - (invoice.status_transitions?.paid_at || 0) * 1000 > MEMBERSHIP_LATE_MS) {
+        await tellStaffUnknownMembership(invoice, subscription.id, stripeAccountId);
+      }
       throw new Error(`${operation}: the membership isn't here yet`);
     }
   }
