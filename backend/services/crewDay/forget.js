@@ -172,7 +172,7 @@ async function clearTries(userId, emails) {
   for (const { id, data: { who: _who, ...rest } } of found) await writeLine(id, rest); // eslint-disable-line no-await-in-loop -- few
 }
 
-/** Everything of this person goes. Throws, with the account as it is, where something has to stay or can't be cleared now; `ended` on the error: how many coming visits were canceled before that. */
+/** Everything of this person goes. Throws, with the account as it is, where something has to stay or can't be cleared now; `ended` on the error: how many coming visits were canceled before that. Answers that number. */
 async function person(userId) {
   const before = await settledVisits(userId);
   // First, so that no place that gets free here goes to a reservation of the same person.
@@ -181,6 +181,7 @@ async function person(userId) {
   try {
     for (const visit of before.filter(leavable)) { await require('./bookings').leaveFor(userId, visit); ended += 1; } // eslint-disable-line no-await-in-loop -- a person's few visits
     await clearAll(userId, before);
+    return ended;
   } catch (err) {
     // The account stays, and a visit that was still to come is canceled all the same: its person reads both.
     throw Object.assign(err, { ended });

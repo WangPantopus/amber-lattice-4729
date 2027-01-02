@@ -6633,8 +6633,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       return res.status(err.status).json(err.reply);
     }
 
-    // The crew hears of the visits, and whatever the person gave for them goes before the account does.
-    try { await require('../services/crewDay/bookings').forgetHousehold(userId); } catch (err) { return visitsStop(err); }
+    // The crew hears of the visits, and whatever the person gave for them goes before the account does. What stops the deletion later says that too.
+    try {
+      const canceled = await require('../services/crewDay/bookings').forgetHousehold(userId);
+      if (canceled) ended.push('Your upcoming street visits were canceled.');
+    } catch (err) { return visitsStop(err); }
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
