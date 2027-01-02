@@ -42,8 +42,9 @@ class ServiceNeedsViewModel
             businessId: String,
             eventTypeId: String,
             needs: ServiceNeedsDto,
+            isClass: Boolean,
         ) {
-            _ui.value = ServiceNeedsUi(businessId, eventTypeId, NeedsChoice(needs))
+            _ui.value = ServiceNeedsUi(businessId, eventTypeId, NeedsChoice(needs, isClass = isClass))
             viewModelScope.launch {
                 // Only a real answer locks it; the server checks the save all the same.
                 val access = (team.access(businessId) as? NetworkResult.Success)?.data ?: return@launch

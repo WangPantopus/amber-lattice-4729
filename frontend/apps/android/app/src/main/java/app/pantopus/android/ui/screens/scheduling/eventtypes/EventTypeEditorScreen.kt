@@ -103,7 +103,7 @@ fun EventTypeEditorScreen(
             is EventTypeEditorUiState.Content ->
                 EditorContent(state = s, viewModel = viewModel, onBack = onBack, onNavigate = onNavigate) {
                     val (businessId, serviceId) = viewModel.businessService() ?: return@EditorContent
-                    s.needs?.let { needsViewModel.open(businessId, serviceId, it) }
+                    s.needs?.let { needsViewModel.open(businessId, serviceId, it, isClass = s.form.assignmentMode == "group") }
                 }
         }
         (state as? EventTypeEditorUiState.Content)?.needs?.let { needs ->

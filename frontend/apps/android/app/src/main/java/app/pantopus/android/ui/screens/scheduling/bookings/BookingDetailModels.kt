@@ -104,6 +104,8 @@ data class BookingDetailData(
     val payLink: BookingPayLink? = null,
     /** The time and person this page shows, sent with every change to it. */
     val reviewed: ReviewedBooking? = null,
+    /** Its service, when several people share one start. */
+    val classId: String? = null,
 ) {
     val isActive: Boolean get() = status == BookingStatus.Pending || status == BookingStatus.Confirmed
 
@@ -246,6 +248,7 @@ fun BookingDetailResponse.toDetailData(owner: SchedulingOwner): BookingDetailDat
         canCancel = (status == BookingStatus.Confirmed && allows { cancel }) || waitsForPayment(),
         canMarkNoShow = participant == null && actions?.noShow == true,
         hasSeats = hasSeats(),
+        classId = booking.eventTypeId.takeIf { hasSeats() },
         participant = participant,
         moneyText = moneyText(),
         cancelText = cancelText?.takeIf { it.isNotBlank() },

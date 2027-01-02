@@ -51,6 +51,8 @@ data class ServiceBookingDto(
     @Json(name = "where_choices") val whereChoices: List<ServiceChoiceDto> = emptyList(),
     /** What it needs of the business's rooms and equipment; absent from an older server. */
     val needs: ServiceNeedsDto? = null,
+    /** Several people share one start; absent from an older server. */
+    @Json(name = "is_class") val isClass: Boolean = false,
     /** After a change: a sentence to show once. */
     val note: String? = null,
 )

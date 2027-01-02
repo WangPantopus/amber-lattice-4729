@@ -10,6 +10,8 @@ import app.pantopus.android.data.api.models.scheduling.ServiceNeedsDto
 data class NeedsChoice(
     val needs: ServiceNeedsDto,
     val changed: List<ServiceNeedDto>? = null,
+    /** Several people share one start: its words say "class". */
+    val isClass: Boolean = false,
 ) {
     /** What is chosen now; a thing that left the list meanwhile isn't. */
     val value: List<ServiceNeedDto>
@@ -52,7 +54,7 @@ data class NeedsChoice(
         count: Int,
     ): NeedsChoice = copy(changed = value.map { if (it.id == thing.id) it.copy(count = count.coerceIn(1, thing.count)) else it })
 
-    /** How many visits fit at once, when what there is limits them. */
+    /** How many visits, or classes, fit at once, when what there is limits them. */
     val atOnce: String?
         get() {
             val most =
@@ -61,8 +63,8 @@ data class NeedsChoice(
                 }
             return when {
                 most == null || most < 1 -> null
-                most == 1 -> "One visit at a time, even when more people are free."
-                else -> "Up to $most visits at the same time, even when more people are free."
+                most == 1 -> "One ${if (isClass) "class" else "visit"} at a time, even when more people are free."
+                else -> "Up to $most ${if (isClass) "classes" else "visits"} at the same time, even when more people are free."
             }
         }
 }

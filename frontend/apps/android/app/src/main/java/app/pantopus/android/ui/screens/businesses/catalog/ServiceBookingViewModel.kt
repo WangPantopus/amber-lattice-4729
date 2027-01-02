@@ -66,7 +66,7 @@ data class ServiceBookingUi(
     val changedNeeds: List<ServiceNeedDto>? = null,
 ) {
     /** What it needs of the business's rooms and equipment; null from a server that doesn't know them. */
-    val needs: NeedsChoice? get() = saved?.needs?.let { NeedsChoice(it, changedNeeds) }
+    val needs: NeedsChoice? get() = saved?.let { now -> now.needs?.let { NeedsChoice(it, changedNeeds, now.isClass) } }
 
     /** The way to pay that is picked, saved or not, takes money that can go back. */
     val asksCancel: Boolean get() = payChoices.any { it.key == pay && it.asksCancel }
