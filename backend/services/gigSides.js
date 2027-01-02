@@ -24,6 +24,17 @@ function releasedGig(id, columns) {
   return releasedGigs(columns).eq('id', id).maybeSingle();
 }
 
+// A task for one helper, by invitation or as a visit of a repeat, is never in a list. That stays so after the invitation
+// has ended or the repeat is gone.
+function withoutPrivateVisits(query) {
+  return query
+    .is('direct_invite_status', null).is('direct_invite_expires_at', null)
+    .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
+}
+
+// What anybody may be shown of somebody's tasks: posted, its undo time over, not meant for one helper.
+const openToAll = (query) => withoutPrivateVisits(onlyReleasedGigs(query));
+
 // Who else was asked to do a task, what was offered back, and the repeat it belongs to. Nobody reads these from the task
 // itself: a page that shows one of them to the poster or to the invited helper asks for it by name and says who may.
 const INVITE_AND_SERIES_FIELDS = ['direct_invite_status', 'direct_invite_expires_at', 'direct_invite_counter',
@@ -109,6 +120,23 @@ async function ringsFor(gig) {
 }
 
 /**
+ * A task as this viewer may read it: anybody one that is open to all; its poster's side and its helper every one of
+ * theirs; whoever it was offered to, that one. isParticipant: the poster's side or the helper.
+ */
+async function gigForViewer(id, columns, viewerId) {
+  const shown = await openToAll(supabaseAdmin.from('Gig').select(columns)).eq('id', id).maybeSingle();
+  if (shown.error || !viewerId) return shown;
+  const { data, error } = shown.data ? shown
+    : await supabaseAdmin.from('Gig').select(columns).eq('id', id).maybeSingle();
+  if (error || !data) return { data: null, error };
+  const { isPoster, isWorker } = await sideOf(data, viewerId);
+  if (isPoster || isWorker) return { data, isParticipant: true };
+  if (shown.data) return { data, isParticipant: false };
+  const offered = await releasedGigs(columns).eq('id', id).eq('preferred_helper_id', viewerId).maybeSingle();
+  return { data: offered.data, error: offered.error, isParticipant: false };
+}
+
+/**
  * One notice for a task's poster. For a business everybody who may post or manage its tasks finds it, because nobody signs in
  * as the business. In a big team that is many people for each offer: offers, questions and the like ring only for whoever
  * posted the task and whoever manages its tasks. `ringsAll`: what keeps the work from going on. Never fails its caller.
@@ -135,4 +163,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, withoutInviteAndSeries };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries };

@@ -57,7 +57,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, withoutInviteAndSeries } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -3762,19 +3762,6 @@ router.get('/:id/outreach', verifyToken, async (req, res) => {
   }
 });
 
-// An unreleased task can still be read by its own participants. Check the
-// current assignment and posting rights before any look or discussion read.
-async function gigForViewer(id, columns, viewerId) {
-  const released = await releasedGig(id, columns);
-  if (released.error || !viewerId) return released;
-  const { data, error } = released.data ? released
-    : await supabaseAdmin.from('Gig').select(columns).eq('id', id).maybeSingle();
-  if (error || !data) return { data: null, error };
-  const { isPoster, isWorker } = await sideOf(data, viewerId);
-  const isParticipant = isPoster || isWorker;
-  return { data: isParticipant ? data : released.data, isParticipant };
-}
-
 /**
  * GET /api/gigs/:id
  * Get a single gig by ID. optionalAuth resolves the viewer from a Bearer token (native) or the web
@@ -3889,6 +3876,12 @@ router.get('/:id', optionalAuth, async (req, res) => {
     if (currentUserId && gig.status === 'open' && !canViewPrivateWork && await taskBooking.asksWhatWasRead()) shown.read_key = await taskBooking.keyOf(gig.id);
     const ending = require('../services/gigEnding');
     if (canViewPrivateWork && ending.hasStarted(gig)) shown.ending = await endingView(gig, currentUserId);
+    // Something went wrong, and support looks at it: each of the two reads their own cases.
+    if (canViewPrivateWork && gig.accepted_by) {
+      const cases = await require('../services/gigCases').forReader(gig, currentUserId)
+        .catch((err) => { logger.warn('A task is shown without its cases', { gigId: gig.id, error: err.message }); return null; });
+      if (cases) shown.support_cases = cases;
+    }
     // Before the start: a new time that was suggested, or the way to suggest one.
     if (canViewPrivateWork && gig.status === 'assigned' && gig.accepted_by) {
       // Without it the page still opens, only without this line.
@@ -6150,12 +6143,13 @@ router.post('/:gigId/home-save', verifyToken, require('../services/gigHomeSave')
 /**
  * POST /api/gigs/:gigId/problem
  * The poster (or whoever manages a business's tasks) says that something is wrong with work marked done: from then on
- * nothing is confirmed or charged by itself, support gets the message with the task in it, and the helper is told.
+ * nothing is confirmed or charged by itself, the message opens their support case (services/gigCases.js), and the helper is told.
  * The clock stops before anything else can hold the report back; only further messages have a limit (taskProblemLimiter).
- * Body: { message: string }
+ * Body: { message: string, evidence_urls?: string[] }. Answers { gig, case }; `case` is null when it couldn't be written and support got the message by email.
  * POST /api/gigs/:gigId/problem/by-support stops the clock without a message, for support.
  */
-const problemSchema = Joi.object({ message: Joi.string().trim().min(5).max(4000).required() });
+const caseFields = { message: Joi.string().trim().min(5).max(4000).required(), evidence_urls: Joi.array().items(Joi.string().max(2000)).max(6) };
+const problemSchema = Joi.object(caseFields);
 const problemStep = (act) => async (req, res, next) => {
   try {
     return await act(req, res, next);
@@ -6171,10 +6165,31 @@ const stopTheClock = (bySupport) => problemStep(async (req, res, next) => {
 });
 const answerProblem = (req, res) => res.json({ gig: savedGigReply(req.taskProblem.gig, true, req.user.id) });
 router.post('/:gigId/problem', verifyToken, validate(problemSchema), stopTheClock(false), taskProblemLimiter, problemStep(async (req, res) => {
-  await require('../services/gigConfirm').sendProblem({ gig: req.taskProblem.gig, actor: req.user, message: req.body.message });
-  return answerProblem(req, res);
+  const { gig } = req.taskProblem;
+  const written = await require('../services/gigCases').openForProblem({ gig, actor: req.user, message: req.body.message, photos: req.body.evidence_urls });
+  // What isn't in a case reaches support by email, as before there were cases.
+  if (!written.holds) await require('../services/gigConfirm').sendProblem({ gig, actor: req.user, message: req.body.message });
+  return res.json({ gig: savedGigReply(gig, true, req.user.id), case: written.case });
 }));
 router.post('/:gigId/problem/by-support', verifyToken, requireAdmin, stopTheClock(true), answerProblem);
+/**
+ * A support case, for the poster and the helper alike, in every state of a task that somebody has (services/gigCases.js):
+ * GET /api/gigs/:gigId/problem/case answers { cases: { items, can_open } } as the reader may read them;
+ * POST /api/gigs/:gigId/problem/case { message, leg?, evidence_urls?, request_id? } opens one: { case, first, cases }.
+ */
+const caseSchema = Joi.object({ ...caseFields, leg: Joi.string().valid('pickup', 'dropoff').allow(null), request_id: Joi.string().uuid() });
+router.get('/:gigId/problem/case', verifyToken, problemStep(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  return res.json({ cases: await require('../services/gigCases').view({ gigId: req.params.gigId, userId: req.user.id }) });
+}));
+router.post('/:gigId/problem/case', verifyToken, validate(caseSchema), problemStep(async (req, res) => {
+  const gigCases = require('../services/gigCases');
+  const { row, gig, first } = await gigCases.open({ gigId: req.params.gigId, actor: req.user, message: req.body.message, leg: req.body.leg, photos: req.body.evidence_urls, requestId: req.body.request_id });
+  // The helper's page reads that the clock stopped. Of a case of the helper the poster's page hears nothing.
+  if (first && row.reported_by === gig.user_id) emitGigUpdate(req, gig.id, 'completion-update');
+  const cases = await gigCases.view({ gigId: req.params.gigId, userId: req.user.id });
+  return res.status(first ? 201 : 200).json({ case: cases.items.find((one) => one.id === row.id) || null, first, cases });
+}));
 
 /**
  * Ending work that has started (services/gigEnding.js):
