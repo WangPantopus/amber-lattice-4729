@@ -468,9 +468,8 @@ extension AuthManager {
             return AccountHintStore.mostRecent(in: store)?.userId
         }()
         let storedUserId = store.get(SecureStoreKey.userId)
-        if let target, storedUserId == target || storedUserId == nil {
-            _ = try? await signOut(scope: .local)
-        }
+        // Forgotten before the session ends: the sign-in screen can open with that and fills in the address of an account
+        // it finds, while the sign-out still waits for the server.
         if let target {
             AccountHintStore.remove(userId: target, from: store)
             if store.get(SecureStoreKey.stepUpKeyEnrolledUserId) == target {
@@ -478,6 +477,9 @@ extension AuthManager {
             }
         } else {
             AccountHintStore.clear(store)
+        }
+        if let target, storedUserId == target || storedUserId == nil {
+            _ = try? await signOut(scope: .local)
         }
         Observability.shared.track("session_hint_removed")
         if case .signedIn = state { return }
