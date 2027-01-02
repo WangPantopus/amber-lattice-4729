@@ -43,7 +43,8 @@ function completionExpected(gig) {
     .map(key => [key, gig[key] ?? null]));
 }
 
-async function begin(gig, bid, actorId = gig.user_id) {
+/** `card`: a saved card (pm_…) that its poster chose for this beforehand. It is asked for at once, with nobody there; without it the poster pays in the sheet. */
+async function begin(gig, bid, actorId = gig.user_id, { card = null } = {}) {
   // Read before anything is written: while it can't be, nothing has begun, and the same tap works later.
   const rate = bid.status === 'pending_payment' ? null : await rateFor({ posterId: gig.user_id, helperId: bid.user_id, gigId: gig.id, strict: true });
   const { attempt, reused } = await rpc('begin_paid_gig_acceptance_as_actor', {
@@ -92,6 +93,7 @@ async function begin(gig, bid, actorId = gig.user_id) {
       payerId: attempt.payer_id, payeeId: attempt.payee_id, gigId: attempt.gig_id,
       amount: attempt.amount, currency: attempt.currency, homeId: gig.origin_home_id || null,
       metadata: { acceptance_attempt_id: attempt.id }, idempotencyKey: `gig-accept:${attempt.id}`,
+      ...(card ? { paymentMethodId: card, offSession: true } : {}),
       // Decided once for this acceptance: a retry asks the bank for exactly the same.
       fee: await agreedFee(attempt, rate),
     });

@@ -7,7 +7,11 @@
  *
  * It stands as a "Gig" in the state `draft` until the yes, which makes it an ordinary task of the two
  * (20261231130560_book_same_helper_again.sql; the database takes every step, one at a time). Off behind `book_again`, which goes
- * by the poster; what was sent can be answered all the same. A visit with a price can't be asked for yet: nothing holds its money.
+ * by the poster; what was sent can be answered all the same.
+ *
+ * A visit with a price is held on the card that the poster chose when they asked, at the last yes, by the same steps as any
+ * accepted offer (gigPaymentAcceptance.js, off the same fee: taskFee.js). Nobody is booked before the money is held. How far ahead
+ * that can be is the card's own (deals/spend/cards.js): the bank must still hold it two days after the visit ends.
  *
  * What is read here says nothing of the street, how to get in, or what stood in the notes of the earlier visit.
  */
@@ -18,7 +22,12 @@ const { isUuid } = require('../../utils/pagingValues');
 const { DealError, scopeOn } = require('../deals/switches');
 const jobScope = require('../deals/scope');
 const places = require('../deals/places');
+const { BRANDS, cardName } = require('../deals/spend/cards');
+const { cardFrom } = require('../deals/spend/taskTimes');
+const taskFee = require('../taskFee');
+const acceptance = require('../gigPaymentAcceptance');
 const eligibility = require('../gigEligibility');
+const gigPriceRules = require('../gigPriceRules');
 const flags = require('../featureFlagService');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
 const { isBlocked } = require('../blockService');
@@ -30,7 +39,9 @@ const RULES = { answer_hours: 24, furthest_days: 180, shortest_minutes: 15, long
 // The list of past helpers looks back as far (GET /gigs/rebookable).
 const RECENT_MS = 180 * 24 * 60 * 60 * 1000;
 const LISTED_MS = 30 * 24 * 60 * 60 * 1000;
-const LIVE = ['pending', 'countered'];
+const LIVE = ['pending', 'countered', 'holding', 'unpaid'];
+// Whoever began a hold is done with it by then, or stopped.
+const STALE_MS = 90 * 1000;
 
 const SAID = {
   NOT_FOUND: [404, 'This request could not be found.'],
@@ -42,7 +53,10 @@ const SAID = {
   TOO_FAR: [400, 'Choose a day within the next six months.'],
   LENGTH: [400, 'Choose a length between 15 minutes and 24 hours.'],
   PRICE: [400, 'Enter a price.'],
-  PAYMENT_REQUIRED: [409, 'A visit with a price can’t be asked for here yet. Nothing was sent, held or charged.'],
+  CARD_REQUIRED: [400, 'Choose the card to hold the money on.'],
+  CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
+  HOLD_TOO_FAR: [400, 'The bank can’t hold the money that long with this card. Choose an earlier day, or another card.'],
+  HOLDING: [409, 'The money is being held right now. Look again in a moment.'],
   SAME: [400, 'Change the time, the length or the price first.'],
   ONCE: [409, 'A change can be suggested only once. You can still say yes or no.'],
   CHANGED: [409, 'This request changed meanwhile. Look at it again.'],
@@ -107,8 +121,32 @@ function leftOut(gig) {
     [gig.attachments, 'photos', 'Photos'],
   ].filter(([value]) => has(value)).map(([, key, label]) => ({ key, label }));
 }
-/** What a price may be today. The page says it before anything is filled in. */
-const paid = () => ({ allowed: false, until: null, line: 'A visit with a price can’t be asked for here yet.' });
+// ─── The money ─────────────────────────────────────────────────────────────
+
+const centsOf = (price) => Math.round(Number(price) * 100);
+/** What both read before a yes: the price, what Pantopus keeps of it and what the helper gets, as it would be charged now. */
+async function sums({ posterId, helperId, gigId = null, price, fee = null }) {
+  if (!(Number(price) > 0) || !posterId || !helperId) return null;
+  const rate = taskFee.withKept(await taskFee.rateFor({ posterId, helperId, gigId }), fee);
+  const { platformFee, amountToPayee, basis } = taskFee.priceTask(centsOf(price), rate);
+  return { total: Number(price), fee: platformFee / 100, helper_gets: amountToPayee / 100, repeat: basis === 'own' };
+}
+async function cardsOf(posterId) {
+  const { data, error } = await db.from('PaymentMethod').select('id, card_brand, card_last4, card_exp_month, card_exp_year, is_default, stripe_payment_method_id')
+    .eq('user_id', posterId).eq('payment_method_type', 'card').order('is_default', { ascending: false }).order('created_at', { ascending: false }).limit(20);
+  if (error) throw unread('cards', error);
+  return data || [];
+}
+const expired = (card) => Boolean(card.card_exp_year && card.card_exp_month) && Date.UTC(card.card_exp_year, card.card_exp_month, 1) <= Date.now();
+/** One of the poster's own cards. `ends_by`: by when a visit has to be over, so that the bank still holds its money long enough. */
+const cardView = (card) => ({ id: card.id, name: cardName(card), brand: BRANDS[String(card.card_brand).toLowerCase()] || null, last4: card.card_last4, is_default: Boolean(card.is_default),
+  expired: expired(card), ends_by: expired(card) ? null : new Date(Date.now() - cardFrom(card.card_brand, 0)).toISOString() });
+/** What the page says about the money before anything is filled in. */
+async function paid(posterId) {
+  const cards = (await cardsOf(posterId)).map(cardView);
+  const last = cards.map((card) => card.ends_by).filter(Boolean).sort().pop() || null;
+  return { allowed: true, until: last, cards, line: last ? 'The money is held on your card when both of you have said yes. How far ahead you can ask depends on the card.' : 'Add a card first: the money is held on it when both of you have said yes.' };
+}
 
 function stateOf(gig, blocked, now = Date.now()) {
   const details = gig.direct_invite_details || {};
@@ -116,14 +154,17 @@ function stateOf(gig, blocked, now = Date.now()) {
   const counter = gig.direct_invite_counter && !gig.direct_invite_counter.taken_back ? gig.direct_invite_counter : null;
   if (status === 'accepted') return { state: 'booked' };
   if (status === 'ended' || (blocked && LIVE.includes(status))) return { state: 'ended' };
-  if (status === 'expired' || (LIVE.includes(status) && !(Date.parse(gig.direct_invite_expires_at) > now))) return { state: 'no_answer', by: counter ? 'poster' : 'helper' };
+  if (status === 'expired' || (status !== 'holding' && LIVE.includes(status) && !(Date.parse(gig.direct_invite_expires_at) > now))) return { state: 'no_answer', by: counter ? 'poster' : 'helper' };
   if (status === 'withdrawn') return { state: 'taken_back', by: details.ended_by };
   if (status === 'declined') return { state: details.ended_by === 'poster' ? 'passed' : 'declined', by: details.ended_by };
+  if (status === 'holding') return { state: 'holding' };
+  if (status === 'unpaid') return { state: 'unpaid' };
   return status === 'countered' ? { state: 'suggested' } : { state: 'asked' };
 }
 function canDo(gig, state, helper) {
   if (state === 'asked') return helper ? ['yes', 'no', ...(gig.direct_invite_counter ? [] : ['suggest'])] : ['take_back'];
   if (state === 'suggested') return helper ? ['take_back'] : ['yes', 'no'];
+  if (state === 'unpaid') return helper ? ['take_back'] : ['pay', 'take_back'];
   return [];
 }
 
@@ -135,11 +176,16 @@ async function view(gig, readerId) {
   const { state, by = null } = stateOf(gig, blocked);
   const details = gig.direct_invite_details || {};
   const change = gig.direct_invite_counter && !gig.direct_invite_counter.taken_back ? gig.direct_invite_counter : null;
-  const live = ['asked', 'suggested'].includes(state);
-  const [other, source, hours] = await Promise.all([
+  const live = ['asked', 'suggested', 'unpaid'].includes(state);
+  // The sums of what is on the table now.
+  const price = state === 'suggested' ? change.price : gig.price;
+  const [other, source, hours, money, cards] = await Promise.all([
     personOf(otherId, readerId, helper ? gig : null), sourceOf(gig.direct_invite_source_id),
     helper && state === 'asked' ? rpc('gig_request_hours', { p_helper_id: readerId, p_gig_id: gig.id, p_start: gig.scheduled_start, p_minutes: minutesOf(gig) }) : null,
+    live || state === 'holding' ? sums({ posterId: gig.user_id, helperId: gig.preferred_helper_id, gigId: gig.id, price, fee: details.fee || null }) : null,
+    !helper && Number(price) > 0 && (live || state === 'holding') ? cardsOf(readerId) : [],
   ]);
+  const card = cards.find((one) => one.id === gig.hold_payment_method_id);
   const asked = details.asked || { start: gig.scheduled_start, minutes: minutesOf(gig), price: Number(gig.price) };
   // Across a block the other's own words stay away, as on a task.
   const words = (text, mine) => (text && (mine || !blocked) ? text : null);
@@ -155,6 +201,9 @@ async function view(gig, readerId) {
     // Booked: the ordinary task, for as long as they are part of it.
     agreed: state === 'booked' ? { start: gig.scheduled_start, minutes: minutesOf(gig), price: Number(gig.price) } : null,
     task_id: state === 'booked' && (!helper || same(gig.accepted_by, readerId)) ? gig.id : null,
+    sums: money,
+    // The poster's alone: which card it is held on, and what was wrong with it.
+    card: card ? cardView(card) : null, unpaid: state === 'unpaid' ? { why: helper ? null : details.unpaid || 'declined' } : null,
     other, source, same_place: true, your_time: hours,
     cancellation_policy: gig.cancellation_policy || 'standard', can_ask_again: !helper && ['declined', 'passed', 'no_answer', 'taken_back'].includes(state), created_at: gig.created_at,
   };
@@ -204,19 +253,20 @@ const allowed = (source) => rpc('gig_request_allowed', { p_source_id: source.id,
 const recent = (source) => Date.parse(source.owner_confirmed_at) > Date.now() - RECENT_MS;
 
 /** The page before asking: who, what it starts from, and what can't be asked. */
-async function page(user, sourceId) {
+async function page(user, sourceId, price = null) {
   const source = await ownFinished(user, sourceId);
   const { data: open, error } = await db.from('Gig').select('id').eq('direct_invite_source_id', source.id).in('direct_invite_status', LIVE)
     .gt('direct_invite_expires_at', new Date().toISOString()).limit(1).maybeSingle();
   if (error) throw unread('open request', error);
   const ok = recent(source) && (await allowed(source)) === true && await stands(source, source);
-  const helper = await personOf(source.accepted_by, user.id);
+  const [helper, money, cards] = await Promise.all([personOf(source.accepted_by, user.id),
+    sums({ posterId: user.id, helperId: source.accepted_by, price: price ?? source.price }), paid(user.id)]);
   return {
     can_ask: ok && !open, request_id: open?.id || null, refusal: ok ? null : { code: 'UNAVAILABLE', line: SAID.UNAVAILABLE[1] },
     helper, source: sourceCard(source),
     start_from: { title: source.title, description: source.description, category: source.category, includes: includes(source), minutes: minutesOf(source), price: Number(source.price) },
     left_out: leftOut(source), same_place: true, time_zone: places.gigZone(source), cancellation_policy: source.cancellation_policy || 'standard',
-    paid: paid(), rules: RULES,
+    sums: money, paid: cards, rules: RULES,
   };
 }
 
@@ -232,15 +282,83 @@ async function ask(user, sourceId, body, again = false) {
     if (!(await stands(source, work))) throw fail('UNAVAILABLE');
   }
   const requirements = body.requirements !== undefined && await scopeOn(user) ? jobScope.cleanRequirements(body.requirements, source.category) : source.requirements;
+  // The rate that the helper is shown is theirs to keep (GigBid.fee_terms), once there is a price.
+  const rate = body.price > 0 && !sent ? await taskFee.rateFor({ posterId: user.id, helperId: source.accepted_by }) : null;
   const done = await rpc('send_gig_request', { p_id: body.request_id, p_source_id: source.id, p_poster_id: user.id, p_terms: {
-    title: work.title, description: work.description, requirements: requirements ?? null, start: body.start, minutes: body.minutes, price: body.price, note: body.note || null } });
+    title: work.title, description: work.description, requirements: requirements ?? null, start: body.start, minutes: body.minutes, price: body.price, note: body.note || null,
+    card_id: body.card_id || null, fee: rate?.version ? rate : null } });
   if (done.error === 'JUST_ENDED' && !again) { await sweep(); return ask(user, sourceId, body, true); }
   if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request_id: done.request.id } : undefined);
   if (done.first) await tell(done.request, 'helper', 'asked');
   return { first: done.first, request: await view(done.request, user.id) };
 }
 
-/** @param {'yes'|'no'|'suggest'|'take_back'} body.answer */
+// ─── The hold ──────────────────────────────────────────────────────────────
+
+const WANTS_PERSON = 'authentication_required';
+/**
+ * Asks the bank, and books when it holds the money. Each step is one that a payment by hand has too, and can be taken again: a
+ * server that stopped anywhere in here is followed by `sweep`. Answers the row as it is then; still `holding` when the bank's
+ * answer isn't known, and then nobody hears of anything.
+ */
+async function hold(gig) {
+  const { data: bid, error } = await db.from('GigBid').select('*').eq('gig_id', gig.id).eq('user_id', gig.preferred_helper_id)
+    .in('status', ['pending', 'pending_payment']).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw unread('offer', error);
+  let why = 'declined';
+  let begun = false;
+  if (bid) {
+    try {
+      const card = (await cardsOf(gig.user_id)).find((one) => one.id === gig.hold_payment_method_id);
+      if (!card) why = 'CARD_REQUIRED';
+      else {
+        begun = true;
+        const said = await acceptance.begin(gig, bid, gig.user_id, { card: card.stripe_payment_method_id });
+        if (said.authorizationReady) {
+          const { data: paying, error: lost } = await db.from('GigBid').select('*').eq('id', bid.id).maybeSingle();
+          if (lost || !paying) throw unread('offer', lost || new Error('gone'));
+          await acceptance.finalize(gig, paying, gig.user_id);
+          return load(gig.id, gig.user_id);
+        }
+        if (said.providerStatus === 'requires_action') why = WANTS_PERSON;
+      }
+    } catch (err) {
+      const bank = err.type === 'StripeCardError' || err.code === WANTS_PERSON;
+      if (err.code === WANTS_PERSON) why = WANTS_PERSON;
+      logger.warn('book_again.not_held', { requestId: gig.id, code: err.code, bank });
+      // Booked after all, or changed by another server: what stands there says it.
+      const now = await load(gig.id, gig.user_id);
+      if (now.direct_invite_status !== 'holding') return now;
+      if (!bank) why = 'unknown';
+    }
+    try {
+      const { data: open, error: lost } = await db.from('GigPaymentAcceptance').select('id').eq('gig_id', gig.id).in('state', ['initializing', 'pending', 'canceling']).limit(1).maybeSingle();
+      if (lost) throw lost;
+      // Whatever the bank has is let go first. While that isn't sure, the request stays where it is.
+      if (open && (begun || bid.status === 'pending_payment')) await acceptance.abort(gig, bid, gig.user_id);
+    } catch (err) {
+      logger.warn('book_again.checkout_open', { requestId: gig.id, code: err.code, error: err.message });
+      return load(gig.id, gig.user_id);
+    }
+  }
+  await rpc('gig_request_not_held', { p_id: gig.id, p_why: why });
+  return load(gig.id, gig.user_id);
+}
+/** After the last yes: the hold, and what the two hear of it. `by`: who said it. */
+async function pay(gig, by) {
+  const now = gig.direct_invite_status === 'holding' ? await hold(gig) : gig;
+  const status = now.direct_invite_status;
+  if (status === 'accepted') {
+    // The helper hears it with the booking itself (materialize_paid_gig_acceptance).
+    await tell(now, 'poster', by === 'helper' ? 'booked' : 'held');
+    require('../liveCards').followTask(now.id, 'status-change');
+  } else if (status === 'unpaid') {
+    await Promise.all([tell(now, 'poster', 'unpaid'), tell(now, 'helper', 'unpaid_helper')]);
+  } else if (status === 'ended') await Promise.all([tell(now, 'poster', 'ended'), tell(now, 'helper', 'ended')]);
+  return now;
+}
+
+/** @param {'yes'|'no'|'suggest'|'take_back'|'pay'} body.answer */
 async function answer(user, id, body) {
   const before = await load(id, user.id);
   const helper = same(before.preferred_helper_id, user.id);
@@ -252,13 +370,14 @@ async function answer(user, id, body) {
     if (licence) throw new DealError(licence.status, licence.body.code, licence.body.error);
   }
   const done = await rpc('answer_gig_request', { p_id: id, p_actor_id: user.id, p_version: body.version, p_answer: body.answer, p_details: {
-    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null,
+    start: body.start ?? null, minutes: body.minutes ?? null, price: body.price ?? null, note: body.note || null, card_id: body.card_id || null,
     // "I'd rather not say" is no reason at all, for the poster and in the row.
     reason: ['busy', 'break'].includes(body.reason) ? body.reason : null } });
   if (done.error) {
     if (done.ended) await tell(done.request, helper ? 'poster' : 'helper', 'ended');
     throw fail(SAID[done.error] ? done.error : 'CHANGED', done.request ? { request: await view(done.request, user.id) } : undefined);
   }
+  if ('hold' in done) return { first: done.first, request: await view(await pay(done.request, helper ? 'helper' : 'poster'), user.id) };
   if (done.first) {
     await tell(done.request, helper ? 'poster' : 'helper', { yes: 'booked', no: helper ? 'declined' : 'passed', suggest: 'suggested', take_back: 'taken_back' }[body.answer]);
     if (body.answer === 'yes') require('../liveCards').followTask(id, 'status-change');
@@ -278,11 +397,12 @@ function noticeFor(gig, event, name) {
   const title = `“${gig.title}”`;
   const when = at(gig.scheduled_start, zone);
   const until = gig.direct_invite_expires_at && at(gig.direct_invite_expires_at, zone);
+  const held = gigPriceRules.money(Number(gig.price));
   const change = gig.direct_invite_counter && at(gig.direct_invite_counter.start, zone);
   return {
     asked: [`${name} asks you again`, `${title} on ${when}. Only you were asked. Answer by ${until}.`],
     suggested: [`${name} suggests a change: ${title}`, `They can do ${change}. Nothing is booked until you say yes. Answer by ${until}.`],
-    booked: [`${name} said yes: ${title}`, `You two agreed on ${when}.`],
+    booked: [`${name} said yes: ${title}`, `You two agreed on ${when}.${Number(gig.price) > 0 ? ` ${held} is held on your card, and you haven’t been charged.` : ''}`],
     declined: [`${name} can’t make it: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
     passed: [`${name} said no to your change: ${title}`, 'This request has ended, and nothing was booked.'],
     taken_back: gig.direct_invite_status === 'pending'
@@ -290,6 +410,9 @@ function noticeFor(gig, event, name) {
       : [`${name} took this request back: ${title}`, 'Nothing was booked.'],
     no_answer_helper: [`${name} didn’t answer in time: ${title}`, `Nobody is booked for ${when}. You can ask for another date, or look for somebody else.`],
     no_answer_poster: [`${name} didn’t answer in time: ${title}`, 'This request has ended, and nothing was booked.'],
+    held: [`You booked ${name}: ${title}`, `${when}. ${held} is held on your card, and you haven’t been charged.`],
+    unpaid: [`${held} couldn’t be held: ${title}`, `You both said yes, but nobody is booked yet. Choose a card by ${until}.`],
+    unpaid_helper: [`Not booked yet: ${title}`, `The money for ${when} isn’t held. Don’t set off. We’ll tell you when it is.`],
     ended: [`A request has ended: ${title}`, 'Nothing was booked.'],
   }[event];
 }
@@ -314,7 +437,14 @@ async function sweep() {
     // eslint-disable-next-line no-await-in-loop -- one after the other: there are few
     await tell(request, waited === 'helper' ? 'poster' : 'helper', request.direct_invite_status === 'ended' ? 'ended' : waited === 'helper' ? 'no_answer_helper' : 'no_answer_poster');
   }
-  return { ended: rows?.length || 0 };
+  // A hold that was begun and not finished: the bank's answer decides, as it does for a page that was closed.
+  const { data: stuck, error } = await db.from('Gig').select('*').eq('direct_invite_status', 'holding').lt('updated_at', new Date(Date.now() - STALE_MS).toISOString()).limit(20);
+  if (error) throw unread('holds', error);
+  for (const gig of stuck || []) {
+    // eslint-disable-next-line no-await-in-loop -- one bank question after the other
+    await pay(gig, 'helper').catch((err) => logger.warn('book_again.hold_left', { requestId: gig.id, error: err.message }));
+  }
+  return { ended: rows?.length || 0, held: stuck?.length || 0 };
 }
 
 // ─── Every other door ──────────────────────────────────────────────────────
