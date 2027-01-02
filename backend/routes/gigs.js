@@ -61,6 +61,7 @@ const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
+const taskFee = require('../services/taskFee');
 const { resolveGigPrecision, applyLocationPrecision } = require('../utils/locationPrivacy');
 const { PAYMENT_STATES, getPaymentStateInfo } = require('../stripe/paymentStateMachine');
 const browseCache = require('../services/gig/browseCacheService');
@@ -747,7 +748,7 @@ const readBy = (body) => ({ read_key: body?.read_key || null, read_at: new Date(
 // A change of it, or a yes to a counter, from a page that didn't show the task leaves both as they are: what they had read is what they had read, and a task that changed since has another key.
 const readAgainBy = (body) => (body?.read_key ? readBy(body) : {});
 /** An offer's row for an answer: what its helper had read is between their app and the server. */
-const withoutRead = ({ read_key: _key, read_at: _at, ...bid } = {}) => bid;
+const withoutRead = ({ read_key: _key, read_at: _at, fee_terms: _fee, ...bid } = {}) => bid;
 const bidFields = {
   read_key: readKey,
   bid_amount: bidAmountSchema,
@@ -4198,6 +4199,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
         expires_at: await gigPriceRules.offerExpiry(gig),
         ...(setPrice ? { posted_price: gig.price } : {}),
         ...readBy(req.body),
+        ...await taskFee.keepOnBid({ posterId: gig.user_id, helperId: userId, gigId }),
       })
       .select()
       .single();
@@ -4306,7 +4308,7 @@ function bidScopeFields(gig, body, totalCents) {
 function ownBid(gig, whole, reader = 'helper', { reserved = false } = {}) {
   return { ...shownBid(gig, whole), ...badges.onBid(gig, whole, reader, { reserved }) };
 }
-function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, read_key: _read, read_at: _readAt, ...bid }) {
+function shownBid(gig, { starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include, sent_by_rule: _rule, by_hand_at: _byHand, read_key: _read, read_at: _readAt, fee_terms: _fee, ...bid }) {
   return { ...bid, ...(_rule && !_byHand ? { by_pantopus: true, by_line: 'Pantopus, for you' } : {}), ...jobScope.bidScope(gig, { ...bid, starts_at: _from, ends_at: _to, scope: _scope, scope_version: _version, counter_include: _include }) };
 }
 
@@ -4450,6 +4452,7 @@ router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async 
         ...edit.fields,
         ...answered,
         ...readAgainBy(req.body),
+        ...await taskFee.keepOnBid({ posterId: gig.user_id, helperId: userId, gigId }),
         bid_amount: bidAmount,
         message: message || null,
         proposed_time: proposed_time || answered.proposed_time || null,
@@ -5162,6 +5165,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
         counter_status: 'accepted',
         status: 'pending', // Back to pending (counter resolved)
         ...readAgainBy(req.body),
+        ...await taskFee.keepOnBid({ posterId: gig.user_id, helperId: userId, gigId }),
         updated_at: nowIso,
       })
       .eq('id', bidId)
@@ -7942,7 +7946,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
     const edit = await gigPriceRules.offerEdit(gig, userId, existing, { amount: bid_amount, message });
     if (edit.refusal) return res.status(edit.refusal.status).json(edit.refusal.body);
 
-    const patch = { ...edit.fields, ...readAgainBy(req.body) };
+    const patch = { ...edit.fields, ...readAgainBy(req.body), ...await taskFee.keepOnBid({ posterId: gig.user_id, helperId: userId, gigId }) };
     if (bid_amount !== undefined) patch.bid_amount = bid_amount;
     if (message !== undefined) patch.message = message;
     if (proposed_time !== undefined) patch.proposed_time = proposed_time;
