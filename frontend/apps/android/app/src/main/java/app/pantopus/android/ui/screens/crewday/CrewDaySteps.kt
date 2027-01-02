@@ -221,7 +221,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
         key: String,
         notice: String? = null,
         call: suspend () -> NetworkResult<T>,
-    ) = stepSaying(key, { notice }, call)
+    ) = stepSaying(key, { notice }, call = call)
 
     protected open fun mayStep(): Boolean = !accessLost
 
@@ -231,6 +231,8 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     protected fun stepSaying(
         key: String,
         notice: (T) -> String?,
+        /** True once this press itself wasn't sent: its sheet stays open with what was typed, and the notice is said there. */
+        stays: () -> Boolean = { false },
         call: suspend () -> NetworkResult<T>,
     ) {
         if (!mayStep() || _busy.value != null) return
@@ -245,7 +247,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
                 is NetworkResult.Success -> {
                     if (here == exits) show(result.data)
                     _busy.value = null
-                    finish(key, notice(result.data))
+                    if (stays()) say(notice(result.data)) else finish(key, notice(result.data))
                 }
                 is NetworkResult.Failure -> {
                     _busy.value = null

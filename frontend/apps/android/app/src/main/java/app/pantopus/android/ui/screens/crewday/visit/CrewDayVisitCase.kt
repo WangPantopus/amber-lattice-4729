@@ -142,9 +142,18 @@ private fun IsItRight(
 /** The words the server wants read before a tap that pays; [tap]: whose they are. */
 internal fun CrewDayVisitDto.payBeside(tap: String): CrewDayPayDto? = pay?.takeIf { it.with == tap && it.text.isNotBlank() }
 
+private const val BANK_ASKS = " Your bank will ask you to approve it."
+
+/** [approved]: the bank has the approval already. Only what is shown changes: a yes is compared with the server's own words. */
 @Composable
-internal fun PayWords(pay: CrewDayPayDto?) {
-    if (pay != null) Text(pay.text, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
+internal fun PayWords(
+    pay: CrewDayPayDto?,
+    approved: Boolean = false,
+) {
+    if (pay == null) return
+    val now = " This may take your payment of ${crewDollars(pay.totalCents)} now."
+    val words = if (approved && pay.text.endsWith(BANK_ASKS)) pay.text.removeSuffix(BANK_ASKS) + now else pay.text
+    Text(words, style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
 }
 
 private fun offerTitle(

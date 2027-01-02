@@ -252,7 +252,8 @@ private fun Street(
     )
     AddressSuggestionList(suggestions, "crewDay.street", keepAboveKeyboard = true) { picked ->
         val line = picked.address.orEmpty()
-        val at = CrewDayPointDto(picked.latitude ?: 0.0, picked.longitude ?: 0.0)
+        // Without its point a street has no middle, and the form asks for one from the list.
+        val at = picked.latitude?.let { latitude -> picked.longitude?.let { CrewDayPointDto(latitude, it) } }
         viewModel.typeStreet(line)
         viewModel.change {
             it.copy(streetLabel = line.streetOnly(), city = picked.city.orEmpty(), state = picked.state.orEmpty(), center = at)

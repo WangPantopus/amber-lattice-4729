@@ -199,7 +199,9 @@ fun CrewDayVisitScreen(
             // A first price from "Check my price" goes straight to the reservation.
             val priced = done.key == CrewDayVisitViewModel.DETAILS && viewModel.state.value.loaded?.quote != null
             if (priced) viewModel.forgetCard()
-            sheet = CrewDayVisitSheet.Reserve.takeIf { priced }
+            // A read found out that it arrived: whatever else is open by now stays.
+            val theirs = !done.late || (done.key == CrewDayVisitViewModel.APPEAL && sheet == CrewDayVisitSheet.Appeal)
+            if (theirs) sheet = CrewDayVisitSheet.Reserve.takeIf { priced }
         }
     }
     CrewDayPage(

@@ -67,11 +67,14 @@ internal fun FinishedWork(
     /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
     payUnknown: Boolean,
 ) {
-    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    // The server's title is still the one from before the approval. Only what is shown changes.
+    val approved = visit.paymentApproved == true && visit.payBeside(CrewDayVisitViewModel.PAY) != null
+    val title = if (approved) "Your bank gave its approval" else visit.state.title
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
-            PayWords(pay)
+            PayWords(pay, approved)
             CrewDayButton(
                 pay.button,
                 { onPay(pay) },

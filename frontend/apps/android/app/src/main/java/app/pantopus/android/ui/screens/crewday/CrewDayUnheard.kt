@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.crewday
 
+import app.pantopus.android.data.api.models.crewday.CrewDayCaseLineDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.ui.screens.crewday.visit.missingCardReply
 
@@ -61,3 +62,11 @@ class CrewDayUnheard<T : Any>(
         return now
     }
 }
+
+private const val APPEALED = "Appealed the decision. "
+
+/** How often this reader's own side said [note] in a case, word for word. */
+internal fun List<CrewDayCaseLineDto>.timesSaid(note: String): Int = count { it.who == "you" && it.text.trim() == note.trim() }
+
+/** How often this reader's own side appealed with [words]: its line in the case, for a server that doesn't say it otherwise. */
+internal fun List<CrewDayCaseLineDto>.timesAppealed(words: String): Int = timesSaid(APPEALED + words.trim())

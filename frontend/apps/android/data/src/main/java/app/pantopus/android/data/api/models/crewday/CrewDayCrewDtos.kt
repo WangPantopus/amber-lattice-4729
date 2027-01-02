@@ -382,6 +382,8 @@ data class CrewDayHomeProblemDto(
     @Json(name = "owner_text") val ownerText: String? = null,
     val history: List<CrewDayCaseLineDto> = emptyList(),
     val can: CrewDayCaseCanDto = CrewDayCaseCanDto(),
+    /** This reader's own side has asked for another look at the decision. Missing before that, and from an older server. */
+    @Json(name = "my_appeal") val myAppeal: Boolean = false,
     /** One line on where the money stands. */
     @Json(name = "money_text") val moneyText: String? = null,
     /** The agreement before anything was taken off. */

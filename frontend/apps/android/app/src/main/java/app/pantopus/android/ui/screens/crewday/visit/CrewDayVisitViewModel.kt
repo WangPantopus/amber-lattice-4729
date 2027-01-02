@@ -35,12 +35,14 @@ import app.pantopus.android.data.crewday.refusedCrewWallet
 import app.pantopus.android.data.crewday.visitAlone
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDraft
+import app.pantopus.android.ui.screens.crewday.CrewDayOnce
 import app.pantopus.android.ui.screens.crewday.CrewDayPhotoTray
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.endsReading
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.timesAppealed
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1095,18 +1097,23 @@ class CrewDayVisitViewModel
             shown: CrewDayPayDto? = null,
         ) {
             val offer = visit?.problem?.offer
-            if (offer == null && answer != HELP) return
-            val body = CrewDaySettleBody(answer, offer?.id, offer?.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
+            if (answer == HELP) {
+                val asked: (CrewDayVisitDto) -> Boolean = { it.problem?.let { case -> case.isOpen && !case.can.help } == true }
+                val help = CrewDaySettleBody(HELP, offer?.id)
+                return stepOnce(CrewDayOnce("$SETTLE$HELP", HELP, { null }, asked)) { repository.settleProblem(id, help).visitAlone() }
+            }
+            if (offer == null) return
+            val body = CrewDaySettleBody(answer, offer.id, offer.totalCents.takeIf { answer == ACCEPT }, shown?.yes())
             // A yes to coming back asks no card: a payment nobody knows the end of doesn't keep it waiting.
-            val free = offer?.isOpen == true && offer.kind == COME_BACK && (_payNote.value != null || bank.approved.value != null)
+            val free = offer.isOpen && offer.kind == COME_BACK && (_payNote.value != null || bank.approved.value != null)
             if (answer == ACCEPT && !free) {
                 val passed =
                     _payNote.value?.takeIf {
-                        offer?.isOpen == true && offer.canAccept == true && it.tryId != null && it.tryId == _bankAnswered.value &&
+                        offer.isOpen && offer.canAccept == true && it.tryId != null && it.tryId == _bankAnswered.value &&
                             visit?.numbers(CrewDayPayTap.Settle) == true && bank.approved.value == null
                     }
                 // A yes to a lower price or to the work put right lets the payment go on.
-                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer?.id, inPlaceOf = passed) {
+                paying("$SETTLE$answer", CrewDayPayTap.Settle, to = offer.id, inPlaceOf = passed) {
                     repository.settleProblem(id, body.copy(tryId = it))
                 }
             } else {
@@ -1117,7 +1124,20 @@ class CrewDayVisitViewModel
         /** Opened with one press, by mistake: the payment goes on as before. */
         fun unpause() = step(UNPAUSE, "Unpaused. Nothing was reported.") { repository.withdrawProblem(id) }
 
-        fun appeal(note: String) = step(APPEAL, "Pantopus support looks again.") { repository.appealProblem(id, note.trim()) }
+        fun appeal(note: String) {
+            val words = note.trim()
+            val before = visit?.problem?.history.orEmpty().timesAppealed(words)
+            val arrived: (CrewDayVisitDto) -> Boolean = {
+                it.problem?.let { case -> case.myAppeal || case.history.timesAppealed(words) > before } == true
+            }
+            stepOnce(CrewDayOnce(APPEAL, words, { "Pantopus support looks again." }, arrived)) { repository.appealProblem(id, words) }
+        }
+
+        /** A step that Pantopus support is told of. Where only its answer got lost the visit says so, and it isn't sent twice. */
+        private fun stepOnce(
+            step: CrewDayOnce<CrewDayVisitDto>,
+            call: suspend () -> NetworkResult<CrewDayVisitDto>,
+        ) = stepSaying(step.key, step.notice) { unheard.send(step, call) {} }
 
         private val _homeSave = MutableStateFlow<CrewDayHomeSaveDto?>(null)
 
