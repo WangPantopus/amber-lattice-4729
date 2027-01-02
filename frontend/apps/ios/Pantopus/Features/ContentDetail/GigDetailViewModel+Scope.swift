@@ -216,6 +216,7 @@ extension BidDTO {
         )
         bid.byLine = byLine ?? other.byLine
         bid.badge = badge ?? other.badge
+        bid.canWithdraw = canWithdraw
         return bid
     }
 }

@@ -48,17 +48,40 @@ struct HoldReceiptRow: View {
     var body: some View {
         if let receipt = offer.receipt {
             HandoverRow(title: receipt.label, rests: false, identifier: "hold.receipt") { isOpen = true }
-                .sheet(isPresented: $isOpen) { HoldReceiptSheet(offer: offer) { isOpen = false } }
+                .sheet(isPresented: $isOpen) { HoldReceiptSheet(about: .init(offer)) { isOpen = false } }
         }
     }
 }
 
 struct HoldReceiptSheet: View {
+    /// What the page that opens it knows, and the receipt doesn't say.
+    struct About {
+        let id: String
+        var isHeld = false
+        var isPaid = false
+        /// "With this one" only while it counts.
+        var counts = false
+        var zone = TimeZone.current
+
+        /// A thing's.
+        init(_ offer: ListingOfferDTO) {
+            id = offer.id
+            (isHeld, isPaid) = (offer.isCardHeld, offer.badge?.key == "paid")
+            (counts, zone) = (offer.receipt?.month != nil, offer.itemZone)
+        }
+
+        /// A task's: only its bid is known, and the receipt says the rest.
+        init(bidId: String, zone: TimeZone) {
+            id = bidId
+            self.zone = zone
+        }
+    }
+
     private enum Stage {
         case reading, unread(String), ready(HoldReceipt)
     }
 
-    let offer: ListingOfferDTO
+    let about: About
     let onClose: () -> Void
     @State private var stage = Stage.reading
 
@@ -90,7 +113,7 @@ struct HoldReceiptSheet: View {
     private func read() async {
         stage = .reading
         do {
-            stage = try await .ready(APIClient.shared.request(DealEndpoints.holdReceipt(offerId: offer.id)))
+            stage = try await .ready(APIClient.shared.request(DealEndpoints.holdReceipt(offerId: about.id)))
         } catch {
             guard !Task.isCancelled else { return }
             stage = .unread(DealWords.reading(error))
@@ -100,6 +123,7 @@ struct HoldReceiptSheet: View {
     private func content(_ receipt: HoldReceipt) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             if let title = receipt.title { DealHeading(text: title) }
+            if receipt.isTask { DealBadgeLabel(badge: receipt.badge) }
             DealRowGroup(rows: rows(receipt), identifier: "hold.receipt.rows")
             DealOverline(text: "What you allowed")
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -116,7 +140,7 @@ struct HoldReceiptSheet: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("hold.receipt.allowed")
             if !receipt.confirmed.isEmpty {
-                DealOverline(text: "What it had to be")
+                DealOverline(text: receipt.headings?.confirmed ?? "What it had to be")
                 DealMarkedList(lines: receipt.confirmed.map(\.label), isNo: false)
             }
             DealOverline(text: "What happened")
@@ -136,16 +160,19 @@ struct HoldReceiptSheet: View {
 
     /// Money that is only held, or was let go, never reads as paid.
     private func rows(_ receipt: HoldReceipt) -> [DealRowDTO] {
-        let isHeld = offer.isCardHeld
-        let price = isHeld ? "Held, not charged" : offer.badge?.key == "paid" ? "Paid" : "Agreed total"
+        // A task's month is there for as long as something is held or was charged for it, and a charge ends the hold.
+        let isHeld = receipt.isTask ? receipt.month != nil && receipt.cardUntil != nil : about.isHeld
+        let ofThing = isHeld ? "Held, not charged" : about.isPaid ? "Paid" : "Agreed total"
+        let price = receipt.isTask ? receipt.headings?.price ?? "Price" : ofThing
         var rows = [DealRowDTO(label: price, value: receipt.price)]
         if let parts = receipt.parts { rows.append(DealRowDTO(label: "Item + delivery", value: parts)) }
-        // "With this one" only while it counts: let go, the link to this page has no month any more.
-        if offer.receipt?.month != nil, let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
+        // Let go, the link to this page has no month any more.
+        if about.counts || receipt.isTask, let month = receipt.month { rows.append(DealRowDTO(label: month.line, value: month.text)) }
         guard isHeld else { return rows }
-        for (label, time) in [("Free to cancel until", receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
-            guard let date = DealTimes.date(time) else { continue }
-            rows.append(DealRowDTO(label: label, value: DealTimes.moment(date, zone: offer.itemZone)))
+        let free = receipt.isTask ? "Canceling the task is free until" : "Free to cancel until"
+        for (label, time) in [(free, receipt.freeUntil), ("The bank holds it until", receipt.cardUntil)] {
+            guard let date = DealTimes.date(time), !receipt.isTask || date > .now else { continue }
+            rows.append(DealRowDTO(label: label, value: DealTimes.moment(date, zone: about.zone)))
         }
         return rows
     }

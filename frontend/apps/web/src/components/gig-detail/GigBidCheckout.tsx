@@ -76,6 +76,8 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
       else if (!requestedBid && pending.length > 1) setError('Payment progress needs review before another bid can be accepted.');
       else if (chosen?.status === 'accepted') setCompleted(true);
       else if (chosen && ['pending', 'countered', 'pending_payment'].includes(chosen.status)) setBid(chosen);
+      // Pantopus asks the poster's bank for it by itself: there is no payment of theirs to go on with.
+      else if (chosen?.status === 'checking') setError('Pantopus is booking this one right now. Look again in a moment.');
       else if (chosen) { setError(seen && chosen.status === 'expired' ? 'This one expired before it was booked.' : 'This bid cannot be accepted. Refresh the offers.'); if (seen) setMoved(true); }
       setLoaded(true);
     }).catch(() => {

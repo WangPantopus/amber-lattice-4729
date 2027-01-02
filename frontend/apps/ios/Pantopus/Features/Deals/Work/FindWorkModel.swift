@@ -360,6 +360,11 @@ final class FindWorkModel: Identifiable {
                 refusal = problem.line
                 continue
             }
+            if problem.code == "NOT_VERIFIED" {
+                // The way to it stands among the levels, in the place of the choice.
+                refusal = problem.line
+                continue
+            }
             if let field = problem.field, Self.rows.contains(field) || field.hasPrefix("repeat.") {
                 problems[field] = problem.line
             } else {

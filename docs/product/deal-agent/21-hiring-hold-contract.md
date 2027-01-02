@@ -221,7 +221,7 @@ Pantopus says "I" to the person it works for, and is named to the other one.
 - While it waits for the hours: "I can book Alex from 8 AM, in your hours. Nobody is booked yet.", with **Change hours** right under it. For the card: "I can book from Wednesday at 5 PM, with this card. Nobody is booked yet."
 - While the bank is asked: badge "Checking payment", "I’m booking Alex. This takes a moment." After ten minutes: "I’ve asked your bank to hold $85, and it hasn’t answered yet. You haven’t been charged, and nobody is booked. I’ll tell you as soon as I know."
 
-**The helper** reads nothing new while their offer waits: it can be accepted without asking them again, as today. While the bank is asked: "Maya is paying now. Wait for confirmation before preparing or leaving." (`reserve.helperReads`, as today.) Never that a search, a limit, hours or a permission is behind it.
+**The helper** reads nothing new while their offer waits: it can be accepted without asking them again, as today. While the bank is asked: "Maya is paying now. Wait for confirmation before preparing or leaving." (`reserve.helperReads`, as today.) Never that a search, a limit, hours or a permission is behind it. **Withdraw** doesn’t tell them either: once anybody can let Pantopus book, it stands at every offer that is being paid. Where the poster pays by hand, the tap answers “The payment is being made right now. If it doesn’t go through, you can withdraw then.”
 
 ### 7.2 At the booking
 
