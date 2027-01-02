@@ -40,8 +40,12 @@ data class NeedsChoice(
     val value: List<ServiceNeedDto>
         get() = (changed ?: needs.needs).filter { need -> needs.resources.any { it.id == need.id } }
 
-    /** There is something to save: another choice, or the one that has to be made again. */
-    val isNew: Boolean get() = needs.available && (needs.moved || value.associate { it.id to it.count } != saved)
+    /** The person chose something else. Of a service that moved, any choice is one, "nothing" too, and only theirs. */
+    val isNew: Boolean
+        get() = needs.available && changed != null && (needs.moved || value.associate { it.id to it.count } != saved)
+
+    /** Of a service that moved: the person said that it needs nothing at its new place. */
+    val isNothing: Boolean get() = changed != null && value.isEmpty()
 
     private val saved get() = needs.needs.associate { it.id to it.count }
 
@@ -56,6 +60,8 @@ data class NeedsChoice(
         thing: BusinessResourceDto,
         on: Boolean,
     ): NeedsChoice = copy(changed = if (on) value + ServiceNeedDto(thing.id, 1) else value.filter { it.id != thing.id })
+
+    fun nothing(on: Boolean): NeedsChoice = copy(changed = if (on) emptyList() else null)
 
     fun counted(
         thing: BusinessResourceDto,
@@ -106,6 +112,14 @@ internal fun ServiceNeedsPicker(
             )
         }
         needs.resources.forEach { thing -> NeedRow(choice, thing, enabled, onChange) }
+        if (needs.moved) {
+            CheckRow(
+                on = choice.isNothing,
+                enabled = enabled,
+                tag = "serviceNeeds.nothing",
+                onChange = { onChange(choice.nothing(it)) },
+            ) { Text(text = "Nothing at this place", color = PantopusColors.appText, fontSize = 14.sp) }
+        }
         NeedsNote(
             when {
                 needs.resources.isNotEmpty() ->
@@ -137,27 +151,15 @@ private fun NeedRow(
     val count = choice.countOf(thing)
     val canChoose = enabled && (count != null || !choice.isElsewhere(thing))
     Column {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .toggleable(
-                        value = count != null,
-                        enabled = canChoose,
-                        role = Role.Checkbox,
-                        onValueChange = { onChange(choice.chosen(thing, it)) },
-                    ).alpha(if (canChoose || count != null) 1f else DIMMED)
-                    .testTag("serviceNeeds.${thing.id}"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        CheckRow(
+            on = count != null,
+            enabled = canChoose,
+            tag = "serviceNeeds.${thing.id}",
+            onChange = { onChange(choice.chosen(thing, it)) },
         ) {
-            BizCheckbox(on = count != null)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = thing.name, color = PantopusColors.appText, fontSize = 14.sp)
-                val about = listOfNotNull(thing.place, "You have ${thing.count}".takeIf { thing.count > 1 }).joinToString(" · ")
-                if (about.isNotEmpty()) NeedsNote(about)
-            }
+            Text(text = thing.name, color = PantopusColors.appText, fontSize = 14.sp)
+            val about = listOfNotNull(thing.place, "You have ${thing.count}".takeIf { thing.count > 1 }).joinToString(" · ")
+            if (about.isNotEmpty()) NeedsNote(about)
         }
         if (count != null && thing.count > 1) {
             Row(
@@ -176,6 +178,30 @@ private fun NeedRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CheckRow(
+    on: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onChange: (Boolean) -> Unit,
+    words: @Composable () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .toggleable(value = on, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+                .alpha(if (enabled || on) 1f else DIMMED)
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+    ) {
+        BizCheckbox(on = on)
+        Column(modifier = Modifier.weight(1f)) { words() }
     }
 }
 
