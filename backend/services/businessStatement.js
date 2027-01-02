@@ -706,7 +706,7 @@ function statementCsv(statement) {
   return `${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-// Insights revenue (services/businessInsights/revenue.js) adds up the same lines in SQL (linePayments), so the two agree to the cent but
-// for a task's late-cancel or no-show fee: the SQL still counts the whole hold there (asCaptured is the statement's).
+// Insights revenue (services/businessInsights/revenue.js) adds up the same lines in SQL (linePayments), a task's late-cancel or no-show fee
+// included (asCaptured), so the two agree to the cent.
 module.exports = { statementFor, statementCsv, monthRange, marketingSpend, monthPayments, markInWallet, linePayments, businessCardFee, lineOf, shareDrift, featureOf, bucketOf, disputeHolds,
-  csvCell, FEATURE_LABELS, CAPTURED };
+  csvCell, FEATURE_LABELS, CAPTURED, PAYMENT_COLUMNS, asCaptured, recordedSales };
