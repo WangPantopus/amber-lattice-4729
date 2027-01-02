@@ -162,7 +162,9 @@ async function releaseCoupon(payment) {
  */
 async function authorization(order) {
   if (!order.payment_id) return null;
-  const synced = await stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  const read = () => stripeService().syncPaymentAuthorizationStatus(order.payment_id);
+  // A phone can send one tap twice: what the other one noted a moment ago is read again, and is no failure.
+  const synced = await read().catch(() => read());
   return synced?.payment_status || null;
 }
 
