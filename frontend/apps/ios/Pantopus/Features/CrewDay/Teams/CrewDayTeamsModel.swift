@@ -89,9 +89,11 @@ final class CrewDayTeamsModel {
             let isLost = CrewDayErrors.leavesOpen(error)
             if isDoubted || isLost || CrewDayErrors.code(error) == "CHANGED" { await load() }
             guard let now = phase.value else { return }
-            // It arrived, and only its answer was lost: pressed again it would be there twice.
+            // It most likely arrived, and only its answer was lost: pressed again it would be there twice. Somebody else may have
+            // changed the teams in the same moment, so nothing claims that it was saved.
             if isLost, now != before {
                 sheet = nil
+                toast = ToastMessage(text: "We didn't hear back. Here's how your teams stand now.", kind: .neutral)
                 NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
                 return
             }

@@ -132,7 +132,9 @@ private struct CrewDayHomeSaveSheet: View {
             // A refusal comes without its code: the names of the home's people go with it, whatever can be read after.
             if CrewDayErrors.deniesAccess(error) { return refused(CrewDayErrors.message(error)) }
             problem = CrewDayErrors.message(error)
-            if ["CHANGED", "OPEN_AGAIN"].contains(CrewDayErrors.code(error) ?? "") { await lookAgain() }
+            // It may be saved already, with only the answer lost: then the sheet closes.
+            let isOld = ["CHANGED", "OPEN_AGAIN"].contains(CrewDayErrors.code(error) ?? "")
+            if isOld || CrewDayErrors.leavesOpen(error) { await lookAgain() }
         }
     }
 
