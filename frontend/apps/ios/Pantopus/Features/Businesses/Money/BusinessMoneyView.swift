@@ -21,6 +21,8 @@ public struct BusinessMoneyView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var voidTarget: BusinessInvoiceRow?
+    /// A sheet can only open from a page that is on screen: another tab may be while a link is on its way here.
+    @State private var isOnScreen = false
 
     private let onOpenInvoices: @MainActor () -> Void
     private let onOpenStatement: @MainActor () -> Void
@@ -68,7 +70,12 @@ public struct BusinessMoneyView: View {
                 default: break
                 }
             }
-            .onChange(of: viewModel.access != nil, initial: true) { _, _ in openWantedPayment() }
+            .onAppear {
+                isOnScreen = true
+                openWantedPayment()
+            }
+            .onDisappear { isOnScreen = false }
+            .onChange(of: viewModel.access != nil) { _, _ in openWantedPayment() }
             .onChange(of: BusinessPaymentWanted.shared.payment) { _, _ in openWantedPayment() }
             .onChange(of: viewModel.currentAccount) { _, current in
                 if !current {
@@ -140,7 +147,7 @@ public struct BusinessMoneyView: View {
 
     /// A link named a payment here (`?tab=money&payment=`): it opens once the server says this person may see it.
     private func openWantedPayment() {
-        guard !hidden, viewModel.access != nil, let wanted = BusinessPaymentWanted.shared.payment,
+        guard isOnScreen, !hidden, viewModel.access != nil, let wanted = BusinessPaymentWanted.shared.payment,
               wanted.businessId == viewModel.businessId.lowercased() else { return }
         BusinessPaymentWanted.shared.payment = nil
         openPaymentAction?(wanted.paymentId)
