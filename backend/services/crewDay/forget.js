@@ -195,4 +195,4 @@ async function clearAll(userId, before) {
   await clearLines(await history((q) => q.eq('actor_user_id', userId).is('booking_id', null), 'forget_history'));
 }
 
-module.exports = { person, lineWithout, proposalWithout };
+module.exports = { person, settled: settledVisits, lineWithout, proposalWithout };

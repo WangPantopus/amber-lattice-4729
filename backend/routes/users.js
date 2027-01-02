@@ -6371,6 +6371,17 @@ const businessOwnershipRequired = {
   code: 'BUSINESS_OWNERSHIP_REQUIRED',
 };
 
+/** What deleting the account ends at once, in sentences for the sheet that asks. Read when it opens. */
+router.get('/account/leaving', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json({ notices: await require('../services/leavingMemberships').notices(req.user.id) });
+  } catch (err) {
+    logger.error('Could not read what an account deletion ends', { userId: req.user.id, error: err.message });
+    res.status(503).json({ error: "We couldn't check what ends with your account. Please try again.", code: 'LEAVING_UNAVAILABLE' });
+  }
+});
+
 router.delete('/account', verifyToken, requireStepUp('delete_account'), requireStrongestStepUpForDeletion, async (req, res) => {
   const userId = req.user.id;
   logger.info('Account deletion requested', { userId, stepUpMethod: req.stepUp?.method || null });
@@ -6596,16 +6607,34 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
-    // Street visits they reserved: the crew hears, and whatever they gave goes before the account does. One that isn't settled, or
-    // that can't be cleared now, ends the deletion here.
-    try {
-      await require('../services/crewDay/bookings').forgetHousehold(userId);
-    } catch (err) {
+    // Street visits they reserved. One that isn't settled, or that can't be cleared now, ends the deletion.
+    const visitsStop = (err) => {
       logger.warn('Account deletion refused: street visits could not be cleared', { userId, errorCode: err.code, status: err.status });
       const still = err.ended ? ' Your account is still here, but your upcoming street visits were canceled.' : '';
       if (err.status === 409) return res.status(409).json({ error: `${err.message}${still}`, code: err.code });
       return res.status(503).json({ ...ACCOUNT_DELETE_UNAVAILABLE_REPLY, error: `${ACCOUNT_DELETE_UNAVAILABLE_REPLY.error}${still}` });
+    };
+    // Looked at before anything ends: nobody loses a membership for an account that has to stay.
+    try { await require('../services/crewDay/forget').settled(userId); } catch (err) { return visitsStop(err); }
+
+    // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
+    // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
+    // Whatever stops it later, the answer also says which have ended.
+    const leavingMemberships = require('../services/leavingMemberships');
+    const ended = [];
+    const answer = res.json.bind(res);
+    res.json = (body) => answer(body.error && ended.length ? { ...body, error: [body.error, ...ended].join(' ') } : body);
+    try {
+      await leavingMemberships.endAll(userId, (sentence) => ended.push(sentence));
+      if (ended.length) logger.info('Account deletion ended memberships', { userId, ended: ended.length });
+    } catch (err) {
+      if (!err.reply) throw err;
+      logger.warn('Account deletion stopped: a membership could not be ended', { userId, error: err.cause?.message, errorCode: err.cause?.code || null });
+      return res.status(err.status).json(err.reply);
     }
+
+    // The crew hears of the visits, and whatever the person gave for them goes before the account does.
+    try { await require('../services/crewDay/bookings').forgetHousehold(userId); } catch (err) { return visitsStop(err); }
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
@@ -6823,6 +6852,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
     const cameSince = await moneyCame();
     if (cameSince) return stopDeletion('bookings', cameSince.table || null, cameSince);
+    const running = await leavingMemberships.anyRunning(userId).catch((error) => error);
+    if (running) return stopDeletion('memberships', 'PersonaMembership', running === true ? { code: 'MEMBERSHIP_BEGUN' } : running);
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;
