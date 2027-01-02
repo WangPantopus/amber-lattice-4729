@@ -44,6 +44,8 @@ final class CancelRefundViewModel {
     private(set) var succeeded = false
     private(set) var refundIssued: Bool?
     private(set) var refundFailed = false
+    /// The booking changed before this was sent: the yes was for the one shown here only, so the sheet closes.
+    private(set) var changed: String?
     /// How giving the money back stands, in the server's answer to the cancel.
     private(set) var outcome: BookingCancellationDTO?
     /// What cancelling gives back is still being read: Cancel waits for it, so it is said before it is done.
@@ -255,17 +257,20 @@ final class CancelRefundViewModel {
     }
 
     func cancel() async {
+        // "Retry refund" is about the money only, whatever the booking's time is by now.
+        let reviewed = refundFailed ? nil : ReviewedBooking(booking)
         submitting = true
         error = nil
         refundFailed = false
         do {
-            let updated = try await actions.cancelKeepingRefusal(id: booking.id, reason: composedReason())
+            let updated = try await actions.cancelKeepingRefusal(id: booking.id, reason: composedReason(), reviewed: reviewed)
             refundIssued = updated.refundIssued
             outcome = updated.cancellation
             succeeded = true
         } catch let refusal as SchedulingRefusal {
+            changed = refusal.error.bookingChanged
             // A quote's visit this sheet didn't know of: its sentence, then its two choices.
-            if !takeQuoteChoices(refusal) { handle(refusal.error) }
+            if changed == nil, !takeQuoteChoices(refusal) { handle(refusal.error) }
         } catch let scheduling as SchedulingError {
             handle(scheduling)
         } catch {
@@ -302,10 +307,16 @@ final class CancelRefundViewModel {
 struct CancelRefundSheet: View {
     @State private var viewModel: CancelRefundViewModel
     let onCompleted: () async -> Void
+    let onSaid: (String) async -> Void
 
-    init(viewModel: CancelRefundViewModel, onCompleted: @escaping () async -> Void) {
+    init(
+        viewModel: CancelRefundViewModel,
+        onCompleted: @escaping () async -> Void,
+        onSaid: @escaping (String) async -> Void
+    ) {
         _viewModel = State(wrappedValue: viewModel)
         self.onCompleted = onCompleted
+        self.onSaid = onSaid
     }
 
     var body: some View {
@@ -544,6 +555,7 @@ struct CancelRefundSheet: View {
             // On success the body re-renders to the cancelled confirmation
             // (which surfaces refund_issued); Done there calls onCompleted.
             await viewModel.cancel()
+            if let changed = viewModel.changed { await onSaid(changed) }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
@@ -690,8 +702,10 @@ private extension CancelRefundViewModel {
                 booking: .preview(status: "confirmed", ownerType: "user"),
                 eventName: "30-min intro call",
                 actions: BookingActions(owner: .personal)
-            )
-        ) {}
+            ),
+            onCompleted: {},
+            onSaid: { _ in }
+        )
     }
 }
 #endif

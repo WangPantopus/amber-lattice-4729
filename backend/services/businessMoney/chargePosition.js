@@ -35,6 +35,8 @@ const STATES = {
   authorized: 'held', capture_pending: 'held', captured_hold: 'taken', transfer_scheduled: 'taken', transfer_pending: 'taken', refund_pending: 'taken',
   refunded_partial: 'taken', transferred: 'paid_out', refunded_full: 'refunded', disputed: 'disputed', canceled: 'void', authorization_failed: 'void', failed: 'void',
 };
+// A hold that is being let go waits in the same state as money that goes back: only the second was ever charged.
+const stateOf = (payment) => (payment.payment_status === 'refund_pending' && !payment.captured_at ? 'held' : STATES[payment.payment_status]);
 const OPEN = ['pending', 'requires_action'];
 // Paid out for their part of what is left (dispatch/payments.partRefundShare).
 const PARTED = ['listing_offer_checkout', 'dispatch'];
@@ -124,11 +126,11 @@ function disputeOf(payment, given) {
 }
 
 /**
- * Each confirmed movement and what was left after it, the oldest first: [{ at, kind: 'refund' | 'dispute', returned_cents, remaining }]. Null where
+ * Each confirmed movement and what was left after it, the oldest first: [{ at, kind: 'refund' | 'dispute', refund_id (a refund's, at Stripe), returned_cents, remaining }]. Null where
  * they don't add up to what the payment says went back: refunds from before they had receipts.
  */
 function stepsOf(payment, receipts, dispute, processing, sold = payment) {
-  const moved = [...receipts.map((one) => ({ at: one.provider_created_at, kind: 'refund', returned_cents: one.amount_cents })),
+  const moved = [...receipts.map((one) => ({ at: one.provider_created_at, kind: 'refund', refund_id: one.provider_refund_id, returned_cents: one.amount_cents })),
     ...(dispute.lost || []).map((one) => ({ at: one.closed_at, kind: 'dispute', returned_cents: one.amount_cents || 0 }))].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (moved.some((one) => Number.isNaN(Date.parse(one.at)))) return null;
   let back = 0;
@@ -158,7 +160,7 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const fixed = fees.correctionOf(payment);
   const sold = fees.asSold(payment);
   const original = splitAt(sold, 0, processing);
-  const gone = STATES[payment.payment_status] === 'void';
+  const gone = stateOf(payment) === 'void';
   let remaining = gone ? nothing(0) : splitAt(sold, back, processing);
   if (!cents(processing.cents) && !gone) unknown.add(UNKNOWN.fee);
   const reported = Boolean(meta.card_fee_reported_at) && meta.card_fee_source === 'reported';
@@ -205,7 +207,7 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   if (back && cardMoves && !gone && (visit ? !reported : processing.source === 'estimate') && !unknown.has(UNKNOWN.settle) && remaining?.gross_cents !== 0) unknown.add(UNKNOWN.cost);
   const kept = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full'].includes(payment.payment_status);
   return {
-    v: VERSION, payment_id: payment.id, currency: payment.currency || 'usd', state: undecided ? 'disputed' : released && payment.payment_status !== 'refunded_full' ? 'paid_out' : STATES[payment.payment_status] || 'asked',
+    v: VERSION, payment_id: payment.id, currency: payment.currency || 'usd', state: undecided ? 'disputed' : released && payment.payment_status !== 'refunded_full' ? 'paid_out' : stateOf(payment) || 'asked',
     terms: visit ? 'visit' : 'legacy', fee_basis: sold.fee_basis || null, fee_pct: sold.fee_pct ?? null, card_fee_by: sold.metadata?.card_fee_by || (payment.sold_type ? 'pantopus' : null),
     tax_collected_by: meta.tax_collected_by || null, processing: processing.source, settled: (kept || gone) && !undecided && !payeeOwed && !open.length && !unknown.size && (visit ? reported || gone || remaining.gross_cents === 0 : !cardMoves || processing.source !== 'estimate'),
     original, remaining: undecided ? null : remaining, ...(undecided ? { if_won: remaining } : {}),
@@ -236,7 +238,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
   const meta = payment.metadata || {};
   if (!refunds.hasVisitTerms(meta)) return no('NO_TERMS');
   if (!cents(workCents) || !workCents) return no('INVALID');
-  if (payment.payment_status === 'refund_pending') return no('REFUND_OPEN');
+  if (payment.payment_status === 'refund_pending' && payment.captured_at) return no('REFUND_OPEN');
   if (!['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial'].includes(payment.payment_status)) return no(payment.payment_status === 'disputed' ? 'DISPUTED' : 'NOT_TAKEN');
   const now = positionOf({ payment, requests, receipts });
   if (['open', 'needs_person'].includes(now.refund.state)) return no('REFUND_OPEN');
@@ -255,7 +257,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
 async function ofPayments(ids) {
   const read = (table, columns = '*', key = 'payment_id') => shared.readByIds(ids, (some) => supabaseAdmin.from(table).select(columns).in(key, some).limit(1000), 50);
   const [payments, recoveries, settlements, requests, receipts] = await Promise.all([read('Payment', '*', 'id'), read('PaymentRefundRecovery'), read('PaymentWalletSettlement', 'payment_id, refund_basis_cents'),
-    read('PaymentRefundRequest', 'id, payment_id, amount_cents, operation, status, provider_status, created_at'), read('PaymentRefundReceipt', 'payment_id, request_id, amount_cents, status, provider_created_at')]);
+    read('PaymentRefundRequest', 'id, payment_id, amount_cents, operation, status, provider_status, created_at'), read('PaymentRefundReceipt', 'provider_refund_id, payment_id, request_id, amount_cents, status, provider_created_at')]);
   const { markInWallet } = require('../businessStatement');
   await Promise.all([...new Set(payments.map((one) => one.payee_id).filter(Boolean))].map(async (payee) => {
     const mine = payments.filter((one) => one.payee_id === payee && isReleased(one));

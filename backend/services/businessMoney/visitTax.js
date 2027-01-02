@@ -18,6 +18,12 @@ const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
 const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && DateTime.fromISO(s, { zone: 'UTC' }).isValid;
 const text = s => typeof s === 'string' && s.length <= 100 && Boolean(s.trim());
 const tax = (base, bp) => Math.floor((base * bp + 5000) / 10000);
+/** The tax on top of a price before tax and the total with it, in cents, or null. Only an estimate where the place isn't known: what a home pays comes from quoteVisit. */
+function addTax(pretaxCents, rateBp) {
+  if (!money(pretaxCents) || !Number.isInteger(rateBp) || rateBp < 0 || rateBp > 10000) return null;
+  const cents = tax(pretaxCents, rateBp);
+  return money(pretaxCents + cents) ? { tax_cents: cents, total_cents: pretaxCents + cents } : null;
+}
 const collector = value => value === 'pantopus' || value === 'crew';
 
 // Where an approved lookup is connected (./waTax.js is made for Washington). Until then it is null and every answer is NOT_SET_UP.
@@ -354,4 +360,4 @@ async function settleVisit(payment, charges) {
   return saved.data;
 }
 
-module.exports = { source, RETRY, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };
+module.exports = { source, RETRY, addTax, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };
