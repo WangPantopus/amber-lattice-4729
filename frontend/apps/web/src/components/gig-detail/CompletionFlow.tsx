@@ -19,6 +19,7 @@ import FileUpload, { CompletionProofImage } from '@/components/FileUpload';
 import TipModal, { tipId, tipRecoverySlot, verifyTipPreview } from '@/components/payments/TipModal';
 import { toast } from '@/components/ui/toast-store';
 import GigBusinessPrompts from './GigBusinessPrompts';
+import SaveTaskToHome from './SaveTaskToHome';
 import { WorkerAckBanner, type WorkerAcknowledgement } from './CompletionActionCards';
 import GigStopDialog from './GigStopDialog';
 import NoShowModal from './NoShowModal';
@@ -606,6 +607,8 @@ export default forwardRef<CompletionFlowHandle, CompletionFlowProps>(function Co
         </div>
       )}
 
+      {/* The poster's own choice: the finished task in their home's record. */}
+      {isOwner && !asBusiness && isCompleted && Boolean(gig?.owner_confirmed_at) && <SaveTaskToHome key={`${currentUserId}:${gigId}`} gigId={gigId} />}
       {isCompleted && <GigBusinessPrompts gig={gig} isOwner={isOwner} isWorker={isWorker} />}
 
       {/* Not open notice */}
