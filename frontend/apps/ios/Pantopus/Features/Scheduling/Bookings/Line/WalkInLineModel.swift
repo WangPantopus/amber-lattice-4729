@@ -137,11 +137,17 @@ final class WalkInLineModel {
             if let done { toast = ToastMessage(text: done, kind: .success) }
             return true
         } catch {
-            problem = Problem(text: SchedulingErrorWords.message(for: error), part: part)
+            problem = Problem(text: refusal(error), part: part)
             isBusy = false
             await read()
             return false
         }
+    }
+
+    /// The app keeps no words of a 404; here it is somebody who left the line, or was taken off it.
+    private func refusal(_ error: any Error) -> String {
+        if case .notFound? = error as? APIError { return "They aren\u{2019}t in the line any more." }
+        return SchedulingErrorWords.message(for: error)
     }
 
     func call(_ person: WalkInLineDTO.Person, from part: Part = .calling) async -> Bool {
