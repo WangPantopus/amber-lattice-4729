@@ -368,14 +368,14 @@ REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), pub
 GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
 -- What both read when a task is stopped (materialize_gig_stop_notices), for every task: a hold is said to be released only when one stood at that moment. A payment
 -- alone doesn't mean that: its hold may be still to come, refused, or ended. The stop's own copy of the payment doesn't say, so it is noted when a stop begins.
--- True: authorized, and its end not passed. False: known that none stood. Null: not known, as for a payment page that is open, a hold whose answer never came, or a
--- stop from before this. Only these words read it, no money does.
+-- True: authorized, and its end not passed. False: known that none stood. Null: not known, as for a payment that its poster can still finish on the page (also after the
+-- card was declined), a hold whose answer never came, or a stop from before this. Only these words read it, no money does.
 ALTER TABLE public."GigStopRequest" ADD COLUMN money_held boolean;
 CREATE FUNCTION public.note_gig_stop_money() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
  SELECT CASE
    WHEN p.payment_status = 'authorized' THEN p.authorization_expires_at > clock_timestamp()
-   WHEN p.payment_status = 'authorize_pending' OR EXISTS(SELECT FROM public."GigLegacyAuthorization" a WHERE a.payment_id = p.id AND NOT a.superseded
+   WHEN p.payment_status = 'authorize_pending' OR (p.payment_status = 'authorization_failed' AND p.stripe_payment_intent_id IS NOT NULL) OR EXISTS(SELECT FROM public."GigLegacyAuthorization" a WHERE a.payment_id = p.id AND NOT a.superseded
     AND a.requested_at IS NOT NULL AND a.intent_id IS NULL AND a.provider_status IS NULL) THEN NULL
    WHEN public.gig_money_not_held(p.id) THEN false
   END INTO NEW.money_held FROM public."Payment" p WHERE p.id = NEW.payment_id;
