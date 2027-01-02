@@ -82,8 +82,8 @@ struct TaskAlert: Identifiable, Equatable {
 
     /// "25 mi · Paused"
     var line: String {
-        [TaskAlertsModel.distance(searches[0].miles), searches[0].tells ? nil : "Paused"].compactMap(\.self)
-            .joined(separator: " \u{00B7} ")
+        let parts: [String?] = [TaskAlertsModel.distance(searches[0].miles), searches[0].tells ? nil : "Paused"]
+        return parts.compactMap(\.self).joined(separator: " \u{00B7} ")
     }
 
     static func all(in searches: [GigSavedSearchDTO]) -> [TaskAlert] {
@@ -337,12 +337,13 @@ final class TaskAlertsModel {
     private func ask(_ changes: [GigSavedSearchDTO], now: [GigSavedSearchDTO?], _ center: Center) -> Question {
         let one = changes.count == 1
         let lines = changes.map { search in
-            [
+            let parts: [String?] = [
                 TaskAlertKind.label(search.category),
                 Self.distance(search.miles),
                 search.isNear(latitude: center.latitude, longitude: center.longitude) ? nil : "another area",
                 search.tells ? nil : "paused"
-            ].compactMap(\.self).joined(separator: " \u{00B7} ")
+            ]
+            return parts.compactMap(\.self).joined(separator: " \u{00B7} ")
         }
         let starts = tells && changes.contains { !$0.tells }
         let effect = "Saving changes \(one ? "it" : "them") to what you chose here"
