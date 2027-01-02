@@ -6,8 +6,9 @@
  *
  *  - What is unresolved is read from the payments, refunds, withdrawals and Stripe's messages themselves, each time. Nothing has to be reported for it, and
  *    what clears up by itself leaves the list.
- *  - Two things have no such trace, so they are written down when they happen: a payment at Stripe that we have no record of (noteUnknown), and a hold whose
- *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js).
+ *  - Three things have no such trace, so they are written down when they happen: a payment at Stripe that we have no record of (noteUnknown), a hold whose
+ *    records contradict each other (report, by services/marketplace/holdWatchman.js and services/deals/spend/taskWatchman.js), and a charge given back or
+ *    disputed on an account that Stripe doesn't let us into any more (noteUnreadable).
  *  - Who has one and what they wrote is a row of GigIncident with the type 'money_case', one for each `subject` (payment:<id>, withdrawal:<id>, refund:<id>,
  *    event:<id>, account:<id of our StripeAccount>, intent:<Stripe's id>). Never on the payment: several money paths write its whole metadata.
  *
@@ -50,6 +51,7 @@ const KINDS = {
   half_back: { title: 'An item that was given back in part, with the rest paid out', next: 'Its owner gave everything back, and one payment had gone to them already. Agree with them how the rest goes back, then refund it.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   account_gone: { title: 'Money in a wallet, and its owner’s Stripe account was disconnected', next: 'Nothing can be paid out to them, and the money stays in their wallet. Ask them what happened. Once Stripe says that we can reach their account again, they open their payment settings, and then it can be paid out. An account they closed can’t be replaced in Pantopus yet: please don’t pay anybody by hand.' },
+  charge_unread: { title: 'A charge was given back or disputed on a Stripe account that is closed to us', next: '' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
   refund_refused: { title: 'A refund that didn’t go through', next: (what) => {
     const sum = (cents) => require('./businessMoney/shared').money(cents);
@@ -63,6 +65,8 @@ const KINDS = {
   unknown_held: { title: 'Stripe holds a card for a payment we have no record of', next: 'Somebody may see this hold at their bank, and nothing of ours would ever charge it or let it go.' },
   unknown_taken: { title: 'Stripe took a payment we have no record of', next: 'Somebody was charged, and nothing of ours knows what for. Nobody is paid for it until it is found out.' },
 };
+/** What staff do about the charges that an account's case keeps (noteUnreadable), beside whatever else is wrong with it. */
+const CHARGES_NEXT = 'Stripe told us of the charges below, and we can’t read what they were for. Nobody’s membership was changed. Look at each charge at Stripe by hand; if Stripe doesn’t show it to us there either, ask the creator. If it paid for a membership with them and its money went back, that membership has to end here too. This page can’t do that: whoever looks after Pantopus’s code does.';
 const SOLD = {
   task: 'A task', tip: 'A tip', invoice: 'An invoice', pay_link: 'A payment link', invoice_tip: 'A tip on an invoice', booking: 'A booking', booking_deposit: 'A booking deposit', booking_tip: 'A tip on a booking', package: 'A package',
   plan_spot: 'A spot in a plan', plan_bill: 'A plan’s bill', plan_tip: 'A tip in a plan', catalog_order: 'A shop order', catalog_item: 'A shop item', gift_card: 'A gift card', marketplace_order: 'A Marketplace sale', dispatch: 'A request',
@@ -76,6 +80,8 @@ const same = (a, b) => Boolean(a) && Boolean(b) && String(a) === String(b);
 const parsed = (text) => { try { return JSON.parse(text) || {}; } catch { return {}; } };
 const keyOf = (subject) => { const [, table, id, intent, intentId] = SUBJECT.exec(String(subject || '')) || []; return table || intent ? { table: table || intent, id: id || intentId } : null; };
 const logOf = (row) => { const { log } = parsed(row?.resolution); return Array.isArray(log) ? log : []; };
+/** The charges that were written down for an account, each once, the first one first. `settled`: somebody had resolved the case when a later one came. */
+const chargesOf = (row) => { const { charges } = parsed(row?.description); return Array.isArray(charges) ? charges : []; };
 const latest = (...at) => at.filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).pop() || null;
 
 // ── What is unresolved right now ───────────────────────────────
@@ -244,6 +250,8 @@ async function written(list) {
       const request = refused.get(key.id);
       if (request) out.set(row.subject, { ...ofPayment('refund_refused', request.payment, { since: note.since, cents: request.cents }), subject: row.subject, refund_id: request.provider_refund_id, written: true,
         owed_cents: request.owed_cents, keeps_cents: request.keeps_cents, closed: request.closed });
+    } else if (note.kind === 'charge_unread' && key.table === 'account') {
+      out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, since: note.since, payee_id: note.payee_id });
     } else if (key.table === 'intent') {
       if (!known.has(key.id)) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, currency: note.currency, since: note.since, sold: null, payer_id: note.payer_id, payee_id: note.payee_id, gig_id: note.gig_id, intent_id: key.id });
     } else if (ofAPayment.includes(note.kind)) {
@@ -296,11 +304,13 @@ async function list({ adminId, find = null }, now = Date.now()) {
     // Resolved before, and now something else is wrong with it: nobody has it.
     const owner = row?.status === 'open' ? row.owner_user_id : null;
     const kind = KINDS[what.kind] || { title: 'Money that nobody could place', next: '' };
+    const charges = chargesOf(row);
+    const next = open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || (typeof kind.next === 'function' ? kind.next(problem) : kind.next) : null;
     return {
-      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || (typeof kind.next === 'function' ? kind.next(problem) : kind.next) : null,
+      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem && charges.some((one) => !one.settled) ? [next, CHARGES_NEXT].filter(Boolean).join(' ') : next,
       /** Open, and nothing is wrong any more; resolved, and our records still say the same. */
       cleared: open && !problem, still: !open && still, sold: what.sold || null, amount_cents: what.cents ?? null, currency: String(what.currency || 'usd').toLowerCase(), since: what.since || row?.created_at || null,
-      payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null,
+      payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null, charges,
       owner: owner ? { id: owner, name: member(owner), you: same(owner, adminId) } : null,
       log: logOf(row).map((step) => ({ did: step.did, by: member(step.by), at: step.at, note: step.note || null })),
       can: !open ? ['reopen'] : [...(same(owner, adminId) ? [] : ['take']), ...(!owner || same(owner, adminId) ? [...(problem?.closes ? ['close'] : []), 'resolve'] : [])],
@@ -325,7 +335,7 @@ async function snapshot(subject) {
   const row = await rowOf(subject);
   const problem = found.get(subject) || (row ? (await written([row])).get(subject) : null);
   if (!problem) return null;
-  const { reported, reported_since } = parsed(row?.description);
+  const { reported, reported_since } = parsed(row?.description); // (Its charges: change)
   return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'stopped', 'task', 'disputed'].includes(key) && value != null)));
 }
 /** The row that keeps who has it. Made when somebody first does something with it; the same press twice makes one. */
@@ -338,15 +348,23 @@ async function ensure(subject, description) {
   if (!now) throw unavailable('case', error);
   return now;
 }
-/** Writes only on the row as it was read: the same state, person and end. Null when somebody was faster. */
+/**
+ * Writes only on the row as it was read: the same state, person and end, and for an account the same number of charges. Null when somebody was faster. Whatever
+ * is written, the charges that the row has stay on it.
+ */
 async function change(row, values) {
-  let query = db.from('GigIncident').update(values).eq('id', row.id).eq('type', TYPE).eq('status', row.status);
+  const charges = chargesOf(row);
+  const { description } = values;
+  let query = db.from('GigIncident').update(description && charges.length && !chargesOf(values).length ? { ...values, description: withCharges(parsed(description), charges) } : values).eq('id', row.id).eq('type', TYPE).eq('status', row.status);
   query = row.owner_user_id ? query.eq('owner_user_id', row.owner_user_id) : query.is('owner_user_id', null);
   query = row.resolved_at ? query.eq('resolved_at', row.resolved_at) : query.is('resolved_at', null);
+  // (They are only ever added, so their number says whether one came in between.)
+  if (keyOf(row.subject)?.table === 'account') query = charges.length ? query.like('description', `%"charges_count":${charges.length},%`) : query.or('description.is.null,description.not.like.*charges_count*');
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw unavailable('change', error);
   return data;
 }
+const withCharges = (what, charges) => JSON.stringify({ ...what, charges_count: charges.length, charges });
 const step = (row, did, adminId, note = null) => JSON.stringify({ log: [...logOf(row), { did, by: adminId, at: new Date().toISOString(), ...(note ? { note } : {}) }] });
 const nowWith = async (row) => fail('CHANGED', row?.owner_user_id ? `${(await staff()).find((one) => same(one.id, row.owner_user_id))?.name || 'Somebody else'} has this one.` : 'This has changed. Look at it again.');
 
@@ -377,8 +395,8 @@ async function letGo(subject) {
   if (['confirmed', 'recorded'].includes(dispatch?.status)) await require('./dispatch/payments').unfreeze(dispatch.id);
 }
 
-/** How it ended, for staff alone. `kind`: what the page showed: something else may have become wrong meanwhile. It moves no money itself. */
-async function resolve({ subject, adminId, note, kind }) {
+/** How it ended, for staff alone. `kind` and `charges`: what the page showed, and how many charges: something else may have become wrong meanwhile. It moves no money itself. */
+async function resolve({ subject, adminId, note, kind, charges = 0 }) {
   const say = String(note || '').trim();
   if (say.length < 5 || say.length > 500) throw fail('NOTE', 'Write how it ended, in 5 to 500 letters.', 400);
   // A refused refund is let go with it, as far as it is the payee's: that goes out after its two days. (The same press again finishes that.)
@@ -391,6 +409,8 @@ async function resolve({ subject, adminId, note, kind }) {
   const description = await snapshot(subject);
   const row = before || await ensure(subject, description);
   if (row.status === 'open' && row.owner_user_id && !same(row.owner_user_id, adminId)) throw await nowWith(row);
+  // One that came while they wrote: nobody has looked at it yet.
+  if (chargesOf(row).length !== charges) throw fail('CHANGED', 'Another charge has come. Look at it again.');
   const done = await change(row, { owner_user_id: adminId, status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: adminId, ...(description ? { description } : {}), resolution: step(row, 'resolved', adminId, say) });
   if (done) return ended(done);
   const now = await rowOf(subject);
@@ -561,4 +581,34 @@ async function noteGone(intent) {
   } catch (err) { logger.warn('A hold that ended stays on the staff’s list', { intentId: intent?.id, error: err.message }); }
 }
 
-module.exports = { list, oneOf, take, resolve, close, reopen, bank, report, isLetGo, noteUnknown, noteGone };
+/**
+ * Stripe told us of a charge that was given back or disputed on an account it doesn't let us into any more, so nobody here can read what it was for. It goes on
+ * that account's case, beside the ones before it; the same one said again changes nothing. A resolved case opens again for a new one, and then nobody has it.
+ * `one`: { id: the charge, or the dispute, what: 'refund' | 'dispute', charge, cents, currency, customer }. Unlike the others here it throws when it isn't on
+ * the list: then Stripe's message has to come again. False when the account is none of ours.
+ */
+async function noteUnreadable(stripeAccountId, one) {
+  const [account] = await rows(db.from('StripeAccount').select('id, user_id').eq('stripe_account_id', stripeAccountId).limit(1), 'account');
+  if (!account) return false;
+  const subject = `account:${account.id}`;
+  const at = new Date().toISOString();
+  const charge = Object.fromEntries(Object.entries({ ...one, account: stripeAccountId, at }).filter(([, value]) => value != null && value !== ''));
+  const news = () => { logger.error('A charge was given back or disputed on a Stripe account that is closed to us', { subject, what: charge.what, chargeId: charge.charge }); return true; };
+  const first = { kind: 'charge_unread', since: at, payee_id: account.user_id, reported: 'charge_unread', reported_since: at };
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const row = await ensure(subject, withCharges(first, [charge]));
+    const known = chargesOf(row).find((kept) => kept.id === charge.id && kept.what === charge.what);
+    // (On a row made just now it stands with this very moment.)
+    if (known) return known.at === at ? news() : true;
+    const open = row.status === 'open';
+    const was = parsed(row.description);
+    const charges = [...chargesOf(row).map((kept) => (open ? kept : { ...kept, settled: true })), charge];
+    // What is waited for now began with the first one that nobody has looked at.
+    const since = open && was.reported === 'charge_unread' ? was.reported_since : at;
+    const description = withCharges({ ...first, ...was, reported: 'charge_unread', reported_since: since }, charges);
+    if (await change(row, { description, ...(open ? {} : { status: 'open', owner_user_id: null, resolved_at: null, resolved_by: null }) })) return news();
+  }
+  throw unavailable('charge');
+}
+
+module.exports = { list, oneOf, take, resolve, close, reopen, bank, report, isLetGo, noteUnknown, noteGone, noteUnreadable };

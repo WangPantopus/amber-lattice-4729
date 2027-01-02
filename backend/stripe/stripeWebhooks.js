@@ -3047,7 +3047,10 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
 // The membership's subscription behind a charge an event names, or null. No
 // answer from Stripe throws, so that the event comes again; what Stripe doesn't
 // know is logged and passed over. The platform's own charges aren't looked up.
-async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata) {
+// An account that Stripe doesn't let us into any more never answers, however
+// often the event comes: `what` happened goes on the staff's list for that
+// account, and no membership changes. Not written down, the event comes again.
+async function subscriptionOfEventCharge(charge, stripeAccountId, operation, metadata, what) {
   if (!stripeAccountId) return null;
   const opts = stripeAccountOpts(stripeAccountId);
   try {
@@ -3056,9 +3059,13 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
   } catch (err) {
     logger.warn(operation, { ...metadata, error: err.message });
     if (err?.code === 'resource_missing') return null;
+    if (stripeService.refusedAccount(err) && !(await stripeService.reachesAccount(stripeAccountId))
+      && await require('../services/moneyCases').noteUnreadable(stripeAccountId, what)) return null;
     throw err;
   }
 }
+
+const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
 
 // charge.refunded — co-called from the existing case branch. The
 // branch chases charge → invoice → subscription to find a persona
@@ -3070,7 +3077,8 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
 async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   if (!(charge?.refunded ?? charge?.amount_refunded >= charge?.amount)) return;
   const subscription = await subscriptionOfEventCharge(charge, stripeAccountId,
-    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id });
+    'persona.charge_refunded.subscription_lookup_failed', { chargeId: charge.id },
+    { id: charge.id, what: 'refund', charge: charge.id, cents: charge.amount_refunded ?? charge.amount, currency: charge.currency, customer: idOf(charge.customer) });
   if (!subscription?.metadata?.persona_id) return;
   // An earlier month given back whole leaves this one, which is paid for. (The
   // first payment may be a little older than the period it begins.)
@@ -3156,7 +3164,8 @@ async function handlePersonaRefundFailed(refund, stripeAccountId = null) {
 async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null) {
   if (!dispute?.charge) return;
   const subscription = await subscriptionOfEventCharge(dispute.charge, stripeAccountId,
-    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id });
+    'persona.dispute.subscription_lookup_failed', { disputeId: dispute.id },
+    { id: dispute.id, what: 'dispute', charge: idOf(dispute.charge), cents: dispute.amount, currency: dispute.currency });
   let personaId = subscription?.metadata?.persona_id;
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;

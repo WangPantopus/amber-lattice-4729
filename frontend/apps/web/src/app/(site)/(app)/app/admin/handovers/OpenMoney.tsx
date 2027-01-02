@@ -26,6 +26,8 @@ const MAIN = 'min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold t
 const QUIET = 'min-h-[44px] rounded-lg px-4 text-sm font-medium text-app-text-secondary transition hover:bg-app-hover disabled:opacity-50';
 const LINK = 'font-semibold text-violet-700 hover:underline';
 
+const sum = (cents: number, currency: string) => (currency === 'usd' ? formatCents(cents) : `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`);
+
 function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onStale: () => void }) {
   const id = useId();
   const [writing, setWriting] = useState(false);
@@ -75,7 +77,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   return (
     <li className="rounded-xl border border-app-border bg-app-surface p-4" data-testid="admin-money" data-state={row.state} data-kind={row.kind}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 ref={heading} tabIndex={-1} className="min-w-0 break-words text-base font-semibold text-app-text outline-none">{row.amount_cents == null ? 'Amount not known yet · ' : `${row.currency === 'usd' ? formatCents(row.amount_cents) : `${(row.amount_cents / 100).toFixed(2)} ${row.currency.toUpperCase()}`} · `}{row.title}</h3>
+        <h3 ref={heading} tabIndex={-1} className="min-w-0 break-words text-base font-semibold text-app-text outline-none">{row.amount_cents != null ? `${sum(row.amount_cents, row.currency)} · ` : row.charges?.length ? '' : 'Amount not known yet · '}{row.title}</h3>
         {row.since ? <p className={`text-sm font-semibold ${open ? 'text-app-warning' : 'text-app-text-secondary'}`}>Since {when(row.since)}</p> : null}
       </div>
       {row.cleared ? <p className="mt-1 text-sm font-semibold text-app-text" data-testid="admin-money-cleared">It has cleared up since. Write down how, and close it.</p> : row.next ? <p className="mt-1 break-words text-sm text-app-text">{row.next}</p> : null}
@@ -83,9 +85,19 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
       <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm text-app-text sm:grid-cols-2">
         {row.sold ? <div><dt className="inline text-app-text-secondary">For: </dt><dd className="inline">{row.gig_id ? <Link href={`/app/gigs/${encodeURIComponent(row.gig_id)}`} className={LINK}>{row.sold}</Link> : row.sold}</dd></div> : null}
         {row.payer ? <div><dt className="inline text-app-text-secondary">Paid by: </dt><dd className="inline break-words">{row.payer}</dd></div> : null}
-        {row.payee ? <div><dt className="inline text-app-text-secondary">{row.kind === 'withdrawal_unknown' ? 'Whose wallet: ' : 'Goes to: '}</dt><dd className="inline break-words">{row.payee}</dd></div> : null}
+        {row.payee ? <div><dt className="inline text-app-text-secondary">{row.kind === 'withdrawal_unknown' ? 'Whose wallet: ' : row.kind === 'charge_unread' ? 'Whose account: ' : 'Goes to: '}</dt><dd className="inline break-words">{row.payee}</dd></div> : null}
         {open ? <div><dt className="inline text-app-text-secondary">Who has it: </dt><dd className="inline font-semibold" data-testid="admin-money-owner">{row.owner ? (row.owner.you ? 'You' : row.owner.name) : 'Nobody yet'}</dd></div> : null}
       </dl>
+      {row.charges?.length ? (
+        <ul className="mt-2 space-y-1 text-sm text-app-text" aria-label="Charges" data-testid="admin-money-charges">
+          {row.charges.map((one) => (
+            <li key={`${one.what}${one.id}`} className="break-words">
+              {one.what === 'dispute' ? 'Disputed' : 'Given back'}{one.cents != null ? `: ${sum(one.cents, one.currency ?? 'usd')}` : ''}, {when(one.at)}{one.settled ? ' · looked at before' : ''}
+              <span className="block text-xs text-app-text-secondary">Charge {one.charge}{one.what === 'dispute' ? ` · Dispute ${one.id}` : ''}{one.customer ? ` · Customer ${one.customer}` : ''} · Account {one.account}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-app-text" aria-live="polite">
         {bank ? <p className="min-w-0 break-words" data-testid="admin-money-bank"><span className="text-app-text-secondary">{bank.known ? 'Stripe says: ' : ''}</span>{bank.text}{bank.until ? ` The hold ends ${when(bank.until)}.` : ''} <span className="text-app-text-secondary">Asked {when(bank.asked_at)}.</span></p> : null}
         {bankFailed ? <p className="text-app-text">We couldn’t ask Stripe. Please try again.</p> : null}
@@ -94,7 +106,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-app-text-secondary">{numbers.map((one) => <span key={one} className="min-w-0 break-words">{one}</span>)}</p>
       {row.log.length ? <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-money-log">{row.log.map((one) => <li key={`${one.at}${one.did}`} className="break-words">{one.by} {DID[one.did] ?? one.did}{one.note ? `: “${one.note}”` : ''} <span className="text-app-text-secondary">{when(one.at)}</span></li>)}</ul> : null}
       {writing && row.can.includes('resolve') ? (
-        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send({ action: 'resolve', note: note.trim(), kind: row.kind }, 'Saved. It’s with the resolved ones.'); }}>
+        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send({ action: 'resolve', note: note.trim(), kind: row.kind, charges: row.charges?.length ?? 0 }, 'Saved. It’s with the resolved ones.'); }}>
           <div>
             <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">How did it end?</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" data-testid="admin-money-note" />
