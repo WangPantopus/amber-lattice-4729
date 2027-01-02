@@ -46,15 +46,21 @@ const listed = (words, last = 'and') => (words.length < 2 ? words.join('') : `${
 /** What the pause stops here, by the switches as they are for this business and this person. */
 async function whatStops(businessId, user) {
   const { isFeatureEnabled } = require('../featureFlagService');
-  const [suggests, writes] = await Promise.all([
+  const local = require('../gig/localRequests');
+  const [suggests, writes, shows] = await Promise.all([
     isFeatureEnabled(require('./visitProposals').SWITCH, user),
     require('../businessInsights').v2On(businessId),
+    local.isOn(user).then(async (on) => on && local.choiceOf(await local.profileOf(businessId).catch((err) => {
+      if (err.statusCode === 404) return null;
+      throw err;
+    })).on),
   ]);
   return [
     'answering in Ask',
     suggests ? 'suggesting other times for visits' : null,
     'reading photos, PDFs and websites for your catalog',
     writes ? 'writing the letter about your business' : null,
+    shows ? 'showing your team new tasks near you' : null,
   ].filter(Boolean);
 }
 
