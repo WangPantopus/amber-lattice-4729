@@ -944,6 +944,10 @@ async function totalChanged(day, booking) {
 }
 /** Staff: the lookup took back what it had said of a visit that is booked (./money.js, taxUnsure). */
 async function taxUnsure(day, booking, code) {
+  if (code === 'NO_ROOM') {
+    await team('A higher total has no room', day, { type: visit('problem_opened'), body: `${day.title}, ${words.visitText(booking)}. The sales tax of this home went up, and what it adds doesn't fit into what may be at risk now. No card is asked for it, and the home wasn't told. Nothing was charged. Settle it before the visit, or write to the home.` });
+    return;
+  }
   await team('The sales tax of a booked visit isn\'t sure any more', day, { type: visit('problem_opened'), body: `${day.title}, ${words.visitText(booking)}. The lookup answers ${code}. No card is asked for this home until that is settled, and the home wasn't told. Nothing was charged. Settle it before the visit, or write to the home.` });
 }
 /** Who is on duty on the pilot's days (./duty.js). */

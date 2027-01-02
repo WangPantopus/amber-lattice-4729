@@ -286,7 +286,7 @@ async function asAgreedNow(day, booking) {
   if (!today || !whole || MEANT.some((key) => key !== 'price_cents' && whole[key] !== booking[key]) || rules.basePart(whole).price_cents !== booking.price_cents) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
   const [item, ...others] = whole.line_items;
   const said = begun(whole) ? null : await require('./workTax').forHome(today, whole);
-  if (said && !said.ok && !STANDS.includes(said.code)) throw Object.assign(new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax for this visit right now, so no card was asked. Nothing was charged. Pantopus looks at it.', { reason: said.code }), { tax_unsure: said.code });
+  if (said && !said.ok && !STANDS.includes(said.code)) throw notSure(said.code);
   if (said?.ok && said.terms_ref !== item.tax_basis.terms_ref) throw termsGone({ new_total: true });
   let { fees, tax } = item.tax_basis;
   if (said?.ok) ({ fees, tax } = require('./workTax').basisOf(said));
@@ -303,7 +303,7 @@ async function asAgreedNow(day, booking) {
 /**
  * A visit that is booked and whose tax is another one by now, with the claim of whoever was about to ask its card: it gets its new total, which its home reads and agrees to like a card that
  * needs it, by the same time and with the same way out. Until then no card is asked: a hold that failed never is without its home's yes to exactly this sum (placeHold, ./paymentYes.js). The
- * price before tax stays. Answers the visit, or throws where nothing could be written.
+ * price before tax stays. A higher total is offered only where there is room for what it adds. Answers the visit, or throws where nothing could be written.
  */
 async function newTotal(day, claimed, { quiet = false } = {}) {
   const [today, whole] = await Promise.all([store.getDay(day.id), readBooking(claimed.id)]);
@@ -314,6 +314,7 @@ async function newTotal(day, claimed, { quiet = false } = {}) {
   let kept = null;
   if (said?.ok) {
     const { total_cents: total, tax_cents: tax } = said.terms;
+    if (total > whole.price_cents) await mustFitMore(today, whole, total - whole.price_cents).catch(async (err) => { await unclaim(claimed); throw err; });
     // Changed once more before it agreed: the sum it did agree to is still the one it knows.
     const was = whole.hold_failure === again.TOTAL && before ? before.was_cents : whole.price_cents;
     const next = { ...whole, price_cents: total, tax_cents: tax, quote_no: whole.quote_no + 1, line_items: [{ ...item, price_cents: total, ...(item.tax_ref ? { tax_ref: said.terms_ref } : {}) }] };
@@ -334,6 +335,16 @@ async function newTotal(day, claimed, { quiet = false } = {}) {
   await notices.totalChanged(today, kept).catch(() => {});
   return kept;
 }
+/** What a visit that counts already would add to what is at risk has to fit, as a new charge does (../businessMoney/crewDayCommitment.js). Without room its total stays as it was agreed, no card is asked, and staff look. */
+async function mustFitMore(day, booking, cents) {
+  try {
+    await require('../businessMoney/crewDayCommitment').mayCommit({ businessUserId: day.business_user_id, charges: [{ cents }] });
+  } catch (err) {
+    if (err.code !== 'PAID_ROUTES_PAUSED') throw unsaid();
+    throw notSure('NO_ROOM');
+  }
+}
+const notSure = (code) => Object.assign(new CrewDayError(409, 'TAX_NOT_KNOWN', 'We can\'t confirm the sales tax for this visit right now, so no card was asked. Nothing was charged. Pantopus looks at it.', { reason: code }), { tax_unsure: code });
 const unsaid = () => new CrewDayError(503, 'UNAVAILABLE', 'We couldn\'t check your total just now. Nothing was charged. Please try again in a few minutes.');
 /** The same for the home that waits for the answer: it looks at its new total. */
 const agreeAnew = (b) => new CrewDayError(409, 'QUOTE_CHANGED', 'Your total changed. Nothing was charged. Please look at it and agree again.', { reason: 'CHANGED', was_cents: b.line_items[0].again.was_cents, total_cents: b.price_cents });
@@ -345,6 +356,8 @@ async function taxUnsure(day, booking, code) {
   await store.addEvent({ day, booking, actorRole: 'system', kind: 'tax_unsure', data: { code, quote_no: booking.quote_no }, visibleTo: 'operator' });
   await notices.taxUnsure(day, booking, code);
 }
+/** The same where asking a card ended with it. */
+const tellUnsure = async (day, booking, err) => { if (err.tax_unsure) await taxUnsure(day, booking, err.tax_unsure).catch((lost) => logger.warn('crewDay.tax_unsure_untold', { bookingId: booking.id, error: lost.message })); };
 
 // What of the terms its home agreed to. A later check of the same tax keeps them.
 const AGREED = ['total_cents', 'pretax_cents', 'tax_cents', 'tax_rate_bp', 'treatment', 'tax_collected_by', 'jurisdiction_code', 'service_date'];
@@ -677,11 +690,11 @@ async function placeHold(row, day, { quiet = false, first = false, yes = false, 
   } catch (err) {
     // No bank was asked for it. At the first yes the home reads its new total at the next turn.
     if (err.new_total && !first && !rules.asking(booking)) {
-      const asks = await newTotal(day, booking, { quiet: quiet && aloud });
+      const asks = await newTotal(day, booking, { quiet: quiet && aloud }).catch(async (lost) => { await tellUnsure(day, booking, lost); throw lost; });
       if (aloud) throw agreeAnew(asks);
       return asks;
     }
-    if (err.tax_unsure) await taxUnsure(day, booking, err.tax_unsure).catch((lost) => logger.warn('crewDay.tax_unsure_untold', { bookingId: booking.id, error: lost.message }));
+    await tellUnsure(day, booking, err);
     if (err.left_open && !first && (booking.hold_state === 'failed' || rules.betweenCards(booking))) return afterSilentCard(booking, err.left_open, { aloud });
     // Nobody can say whether the bill it names, or an earlier one, still holds something: that is remembered too.
     const after = await unclaim(booking, { named: err.code === 'HOLD_UNSURE' });
@@ -1578,7 +1591,8 @@ async function approval(current, day) {
     throw busyNow();
   }
   const { sheet, invoice } = await authorize(day, { ...current, hold_claimed_at: claimed.hold_claimed_at }, { onSession: true }).catch(async (err) => {
-    if (err.new_total && rules.ON_ROUTE.includes(claimed.status) && !rules.asking(claimed)) throw agreeAnew(await newTotal(day, claimed, { quiet: true }));
+    if (err.new_total && rules.ON_ROUTE.includes(claimed.status) && !rules.asking(claimed)) throw agreeAnew(await newTotal(day, claimed, { quiet: true }).catch(async (lost) => { await tellUnsure(day, claimed, lost); throw lost; }));
+    await tellUnsure(day, claimed, err);
     await unclaimQuietly(claimed);
     throw err;
   });
