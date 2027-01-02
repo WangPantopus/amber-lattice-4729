@@ -1960,6 +1960,17 @@ export async function setOwnerLetter(businessId: string, choice: OwnerLetterChoi
   return patch<OwnerLetterSetting>(`/api/businesses/${businessId}/owner-letter`, { owner_letter: choice });
 }
 
+/** The business's own pause of what Pantopus does for it, for its whole team (profile.edit). Every sentence is the server's. */
+export interface AssistantPause { paused: { since: string; line: string } | null; line: string; question: { title: string; text: string } }
+
+export async function getAssistantPause(businessId: string): Promise<AssistantPause> {
+  return get<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`);
+}
+
+export async function setAssistantPause(businessId: string, paused: boolean): Promise<AssistantPause> {
+  return patch<AssistantPause>(`/api/businesses/${businessId}/assistant-pause`, { paused });
+}
+
 /** The business's banded verified-home reach on its own (insights.view; cached five minutes on the server). */
 export async function getLocalPotential(businessId: string): Promise<LocalPotential> {
   const res = await get<LocalPotential | { local_potential: LocalPotential }>(`/api/businesses/${businessId}/local-potential`);

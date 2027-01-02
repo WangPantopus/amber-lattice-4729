@@ -129,7 +129,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
         }
         chatReturn.current = bookingHref(businessId, linkForBooking);
         setForm({
-          mode: 'link', label: detail.booking.invitee_name || '', email: detail.booking.invitee_email || '', bookingId: detail.booking.id,
+          mode: 'link', label: detail.booking.invitee_name || '', email: detail.booking.invitee_email || '', bookingId: detail.booking.id, atShop: ask.at_shop === true,
           lines: [{ description: ask.label, amount: (ask.amount_cents / 100).toFixed(2), quantity: '1' }],
         });
       })

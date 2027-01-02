@@ -514,6 +514,7 @@ async function remove(what, businessUserId, userId, id) {
   if (using.length) throw refuse('IN_USE', `${one.name} is on ${using.length === 1 ? 'an open day' : `${using.length} open days`}. Give ${using.length === 1 ? 'it' : 'them'} ${what === 'teams' ? 'another team' : 'something else'} first.`, null, { days: using.map(dayRef) });
   const { error } = await supabaseAdmin.from(kind.table).update({ archived_at: nowIso(), updated_at: nowIso() }).eq('id', one.id).is('archived_at', null);
   if (error) throw store.unavailable(kind.table, error);
+  if (what === 'teams') await require('./calendars').left(businessUserId, { teamId: one.id });
   return page(businessUserId, userId);
 }
 

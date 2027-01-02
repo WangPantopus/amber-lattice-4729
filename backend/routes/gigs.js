@@ -1907,7 +1907,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch your bids' });
     }
 
-    const safeBids = bids || [];
+    let safeBids = bids || [];
     const gigIds = [...new Set(safeBids.map((b) => b.gig_id).filter(Boolean))];
 
     // 2) Fetch related gigs (separate query)
@@ -1915,7 +1915,7 @@ router.get('/my-bids', verifyToken, async (req, res) => {
     if (gigIds.length > 0) {
       const { data: gigs, error: gigsErr } = await supabaseAdmin
         .from('Gig')
-        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, started_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version')
+        .select('id, title, description, price, category, status, user_id, accepted_by, accepted_at, started_at, payment_id, payment_status, owner_confirmed_at, requirements, scope_version, direct_invite_status')
         .in('id', gigIds);
 
       if (gigsErr) {
@@ -1929,7 +1929,10 @@ router.get('/my-bids', verifyToken, async (req, res) => {
         // Still return bids even if gig fetch fails
         gigsById = {};
       } else {
-        for (const g of gigs || []) gigsById[g.id] = g;
+        // What the two agreed in a private request is no offer until the visit is booked; the request has its own page.
+        const requests = new Set((gigs || []).filter((g) => g.status === 'draft' && g.direct_invite_status).map((g) => g.id));
+        safeBids = safeBids.filter((b) => !requests.has(b.gig_id));
+        for (const { direct_invite_status: _private, ...g } of gigs || []) gigsById[g.id] = g;
       }
     }
 
@@ -2162,6 +2165,7 @@ router.get('/received-offers', verifyToken, async (req, res) => {
         + 'gig:Gig!GigBid_gig_id_fkey!inner(id, title, description, price, category, status, user_id)'
       )
       .in('gig.user_id', ownerIds)
+      .or('direct_invite_status.is.null,status.neq.draft', { referencedTable: 'gig' }) // as withoutRequests (gigSides.js)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .limit(parseInt(limit, 10));
