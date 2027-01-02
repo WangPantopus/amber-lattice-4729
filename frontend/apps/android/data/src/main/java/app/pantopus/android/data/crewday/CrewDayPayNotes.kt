@@ -70,8 +70,8 @@ data class CrewDayBankNote(
     val about: String?,
     val cents: Int?,
     val word: CrewDayBankWord,
-    /** For a plain "Pay" whose server takes no number: what the visit says of its payment can end the question then. */
-    val plainPay: Boolean = false,
+    /** The tap it came to, where the server takes no number for it: what the visit says of its payment can end the question then. */
+    val by: String? = null,
 )
 
 /**
@@ -221,8 +221,7 @@ class CrewDayPayNotes
             val said = runCatching { JSONObject(bankFileOf(visitId).readText()) }.getOrNull() ?: return null
             val word = CrewDayBankWord.entries.firstOrNull { it.name == said.text("word") } ?: return null
             val cents = said.optInt("cents").takeIf { it > 0 }
-            val plainPay = said.optBoolean("plainPay")
-            return CrewDayBankNote(said.text("accountId").orEmpty(), said.text("noteId"), said.text("about"), cents, word, plainPay)
+            return CrewDayBankNote(said.text("accountId").orEmpty(), said.text("noteId"), said.text("about"), cents, word, said.text("by"))
                 .takeIf { it.accountId == me }
         }
 
@@ -238,7 +237,7 @@ class CrewDayPayNotes
                         .put("accountId", note.accountId)
                         .put("numbered", false)
                         .put("word", note.word.name)
-                        .put("plainPay", note.plainPay)
+                        .putOpt("by", note.by)
                         .putOpt("noteId", note.noteId)
                         .putOpt("about", note.about)
                         .putOpt("cents", note.cents)

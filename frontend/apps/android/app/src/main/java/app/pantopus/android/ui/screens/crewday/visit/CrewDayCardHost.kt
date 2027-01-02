@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,11 +13,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
+import com.stripe.android.Stripe
 import com.stripe.android.model.ConfirmPaymentIntentParams
+import com.stripe.android.model.StripeIntent
 import com.stripe.android.payments.paymentlauncher.PaymentResult
 import com.stripe.android.payments.paymentlauncher.rememberPaymentLauncher
 import com.stripe.android.paymentsheet.PaymentSheetResult
 import com.stripe.android.paymentsheet.rememberPaymentSheet
+import com.stripe.android.retrievePaymentIntent
 
 /**
  * Stripe for a visit: its own form to save a card, and, when the bank asks, the bank's page to approve one payment with the
@@ -41,8 +45,18 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
                 leaves = { if (viewModel.cardAsk.value === it) viewModel.leaveCard() },
             )
         }
-    CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded, viewModel::bankEnded, guard)
+    val context = LocalContext.current.applicationContext
+    val bankEnded = { result: CrewDayCardResult -> viewModel.bankEnded(result) { it.isCanceled(context) } }
+    CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded, bankEnded, guard)
 }
+
+private val CrewDayApproveDto.stripeKey: String get() = publishableKey?.takeIf { it.isNotBlank() } ?: BuildConfig.STRIPE_PUBLISHABLE_KEY
+
+/** Stripe itself says that this payment was canceled. Without an answer nobody knows, and that is no yes. */
+private suspend fun CrewDayApproveDto.isCanceled(context: Context): Boolean =
+    runCatching {
+        Stripe(context, stripeKey).retrievePaymentIntent(clientSecret).status == StripeIntent.Status.Canceled
+    }.getOrDefault(false)
 
 /** The form only ever saves a card here; nothing is paid with it yet. */
 private const val NOT_SAVED = "Your card couldn't be saved. Please try again."

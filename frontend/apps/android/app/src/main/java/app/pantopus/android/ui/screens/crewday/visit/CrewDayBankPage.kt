@@ -1,6 +1,7 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
 import app.pantopus.android.data.api.models.crewday.CrewDayApproveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.crewday.CrewDayBankNote
 import app.pantopus.android.data.crewday.CrewDayBankWord
@@ -129,18 +130,24 @@ internal class CrewDayBankPage(
     }
 
     /**
-     * Nobody heard a yes from the bank to a plain "Pay" without a number, and a visit that was asked for after that says that its bank still waits,
-     * or that no payment is open: then "Pay" is the way on, for the same payment. [was]: how it stood when that read began.
+     * Nobody heard a yes from the bank to a "Pay", or to another card for a payment that failed, and the server took no number for it. A visit
+     * that was asked for after that says that its bank still waits, and its button names this very card and sum; for a plain "Pay" also that no
+     * payment is open. Then "Pay" is the way on: the server ends the old payment before it makes a new one. [was]: how it stood when that read
+     * began.
      */
-    fun plainPayEnds(
+    fun endedBy(
         now: CrewDayVisitDto,
         was: CrewDayApproved?,
     ) {
         if (was == null || was.sure || was != _approved.value) return
-        if (kept?.run { plainPay && noteId == null } != true) return
-        val told = now.noPaymentOpen == true || now.paymentNeedsApproval == true
-        if (told && now.status == PAYMENT_FAILED && now.pay != null) settled()
+        val by = kept?.takeIf { it.noteId == null }?.by ?: return
+        if (now.status != PAYMENT_FAILED || now.pay == null) return
+        val none = by == CrewDayPayTap.Pay.name && now.noPaymentOpen == true
+        val waits = now.paymentNeedsApproval == true && now.waitsOn(was) && now.pay.names(was)
+        if (none || waits) settled()
     }
+
+    private fun CrewDayPayDto?.names(was: CrewDayApproved): Boolean = this?.totalCents == was.cents && !cardLast4.isNullOrBlank()
 
     /** Somebody else is signed in: what the bank said is none of theirs. */
     fun followPerson(person: String?) {
@@ -152,13 +159,13 @@ internal class CrewDayBankPage(
         note: CrewDayPayNote?,
         about: String?,
         cents: Int?,
-        plainPay: Boolean,
+        by: String?,
     ): Boolean {
         settled()
         val who = notes.person() ?: return false
         here = true
         notes.goesToBank(visitId)
-        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open, plainPay))) return true
+        if (notes.keepBank(visitId, CrewDayBankNote(who, note?.id, about, cents, CrewDayBankWord.Open, by))) return true
         closed()
         return false
     }
@@ -183,8 +190,8 @@ internal class CrewDayBankPage(
         val about: String?,
         val terms: List<Any?>?,
         val who: String,
-        /** It came to a plain "Pay", and the server takes no number. */
-        val plainPay: Boolean,
+        /** The tap it came to, where the server takes no number for it. */
+        val by: String?,
     )
 
     /** Still the current tap, of the same person. A server that takes no number for it writes no note: then no tap at all may stand. */

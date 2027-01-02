@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.crewday.visit
 
+import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
 import app.pantopus.android.data.api.models.crewday.CrewDayTryDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitResponse
@@ -170,6 +171,15 @@ internal fun CrewDayVisitDto.asksFor(about: String?): Boolean = about != null &&
 /** It still asks for the very card and sum the bank said yes to: neither paid nor held, and no other card given since. */
 internal fun CrewDayVisitDto.waitsOn(approved: CrewDayApproved): Boolean =
     offersPaying && asksFor(approved.about) && cardTerms?.totalCents == approved.cents
+
+/** Its bank still waits for the home, for the same card and the same sum as on [before], with the same words as beside the button. */
+internal fun CrewDayVisitDto.stillAsks(
+    before: CrewDayVisitDto,
+    shown: CrewDayPayDto,
+): Boolean {
+    val waits = status == PAYMENT_FAILED && paymentNeedsApproval == true && bankWaiting != true
+    return waits && pay == shown && cardTerms?.shown == before.cardTerms?.shown
+}
 
 /** The card is held for a visit still ahead. Else the work is done, and it is paid now. */
 internal val CrewDayVisitDto.holdsAhead: Boolean get() = status != "payment_failed"
