@@ -40,6 +40,7 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.CrewDayWhenClosed
 import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
 import app.pantopus.android.ui.screens.crewday.loaded
 import app.pantopus.android.ui.screens.crewday.semibold
@@ -76,6 +77,10 @@ fun CrewDayResultsScreen(
     val day = ui?.days?.let { days -> days.firstOrNull { it.id == picked } ?: days.firstOrNull() }
     CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(costs) { viewModel.typing = costs }
+    CrewDayWhenClosed(state) {
+        costs = false
+        draft = null
+    }
     LaunchedEffect(Unit) {
         viewModel.done.collect { done ->
             if (done.key == CrewDayResultsViewModel.OPEN) costs = true
@@ -102,7 +107,7 @@ fun CrewDayResultsScreen(
                 MadeOf(day)
                 if (!costs) CrewDayProblem(problem)
                 Next(day, busy, { viewModel.openCosts(day.id) }) { onStatement(day.id) }
-                Compared(day)
+                if (day.unknown == null) Compared(day)
                 Beyond(day)
             }
             if (page.days.size > 1) YourDays(page.days, day?.id) { picked = it }
@@ -172,10 +177,17 @@ private fun Sum(day: CrewDayResultDto) {
     ) {
         Text("${day.streetText}, ${day.dateText}, ${day.homesText}", style = smallBold, color = ink)
         day.mark()?.let { Text(it, style = PantopusTextStyle.small, color = ink) }
+        day.unknown?.let {
+            Text(it, style = PantopusTextStyle.small, color = ink, modifier = Modifier.testTag("crewDay.results.working"))
+            return@Column
+        }
         Text(day.resultText.replaceFirst("-", "−"), style = PantopusTextStyle.h1, color = ink)
         Text(day.resultLine, style = PantopusTextStyle.small, color = ink)
     }
 }
+
+/** Why the day has no number: nobody can say yet what the crew gets of any home. Then these words stand alone. */
+private val CrewDayResultDto.unknown: String? get() = working?.takeIf { it.all }?.text
 
 private fun CrewDayResultDto.mark(): String? =
     when {
@@ -184,9 +196,17 @@ private fun CrewDayResultDto.mark(): String? =
         else -> null
     }
 
+/** The tax, only where the server's own result has it taken off: one that was never in what the crew gets isn't taken off a second time. */
+private val CrewDayResultDto.taxTaken: Int?
+    get() {
+        val costs = (ownCosts.workCents ?: 0) + (ownCosts.tripCents ?: 0)
+        return taxCents.takeIf { it != 0 && netCents - it - costs == resultCents }
+    }
+
 /** What the number is made of, each part as the server has it. */
 @Composable
 private fun MadeOf(day: CrewDayResultDto) {
+    if (day.unknown != null) return
     val costs = day.ownCosts
     val left =
         when {
@@ -199,7 +219,7 @@ private fun MadeOf(day: CrewDayResultDto) {
         CrewDayRows(
             listOfNotNull(
                 CrewDayRowText(if (day.estimate) "You'd get" else "You get", exactDollars(day.netCents)),
-                day.taxCents.takeIf { it != 0 }?.let { CrewDayRowText("Sales tax you report and pay", exactDollars(-it)) },
+                day.taxTaken?.let { CrewDayRowText("Sales tax", exactDollars(-it)) },
                 costs.workCents?.let { CrewDayRowText("Your work", exactDollars(-it)) },
                 costs.tripCents?.let { CrewDayRowText("Your trip", exactDollars(-it)) },
                 CrewDayRowText(left, exactDollars(day.resultCents), strong = true),
@@ -207,6 +227,7 @@ private fun MadeOf(day: CrewDayResultDto) {
                 day.perHourCents?.let { CrewDayRowText("For each hour", exactDollars(it)) },
             ),
         )
+        day.taxNote?.takeIf(String::isNotBlank)?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.results.tax")) }
         costs.note?.takeIf(String::isNotBlank)?.let {
             Text("“$it”", style = PantopusTextStyle.small, color = PantopusColors.appTextStrong)
         }
@@ -252,7 +273,7 @@ private fun YourDays(
                 CrewDayQuiet("${day.dateText}, ${day.homesText}")
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(day.resultText.replaceFirst("-", "−"), style = semibold, color = PantopusColors.appText)
+                if (day.unknown == null) Text(day.resultText.replaceFirst("-", "−"), style = semibold, color = PantopusColors.appText)
                 (day.mark() ?: "Before costs".takeIf { day.leftCents == null })?.let { CrewDayQuiet(it) }
             }
         }

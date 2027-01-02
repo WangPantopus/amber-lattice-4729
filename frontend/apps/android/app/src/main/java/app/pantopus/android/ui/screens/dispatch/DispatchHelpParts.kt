@@ -169,7 +169,7 @@ internal fun MovedDayApproval(
             isLoading = busy,
             modifier = Modifier.fillMaxWidth().testTag("dispatch.changed.approve"),
         )
-        Text("Or cancel below: your hold is released in full.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
+        Text("Or cancel below: any hold on your card is released in full.", fontSize = 12.5.sp, color = PantopusColors.appTextSecondary)
     }
 }
 

@@ -52,7 +52,13 @@ private fun cardWords(day: CrewDayDetailDto): CrewDayCardWords {
         above = listOfNotNull("${day.streetLabel}, ${day.city}", "${day.dateText}, ${day.windowText}", day.crew?.name),
         below =
             listOfNotNull(
-                price?.priceCents?.let { "${price.label} homes ${crewDollars(it)}" + if (day.taxIncluded) " including tax" else "" },
+                price?.priceCents?.let {
+                    when {
+                        price.taxAdded -> "${price.label} homes about ${crewDollars(it)} with tax"
+                        day.taxIncluded -> "${price.label} homes ${crewDollars(it)} including tax"
+                        else -> "${price.label} homes ${crewDollars(it)}"
+                    }
+                },
                 "Scan to see what's included or ask about your home. You can decide later.",
                 going,
             ),

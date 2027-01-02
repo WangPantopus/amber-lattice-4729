@@ -21,7 +21,6 @@ import app.pantopus.android.data.api.models.crewday.CrewDayGrowDto
 import app.pantopus.android.data.api.models.crewday.CrewDayGuestRatingsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeDto
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
-import app.pantopus.android.data.api.models.crewday.CrewDayJobDto
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
@@ -67,6 +66,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -83,6 +83,9 @@ open class CrewDayCrewRepository
     constructor(
         private val api: CrewDayCrewApi,
     ) {
+        private val presses = CrewDayPresses()
+        private val lateUnheard = ConcurrentHashMap<String, CrewDayLateUnheard>()
+
         open suspend fun list(businessId: String): NetworkResult<CrewDayListDto> = crewDayCall { api.list(businessId) }
 
         /** Null: the server couldn't read them. */
@@ -96,12 +99,12 @@ open class CrewDayCrewRepository
             service: String,
         ): NetworkResult<CrewDayPackagesDto> = crewDayCall { api.packages(businessId, service) }
 
-        /** The crew's other work on [date] (`2027-01-14`), as hours: never whose job it was. */
+        /** The crew's other work on [date] (`2027-01-14`), and busy times of outside calendars, as hours: never whose job it was. */
         open suspend fun jobs(
             businessId: String,
             date: String,
             team: Map<String, String> = emptyMap(),
-        ): NetworkResult<List<CrewDayJobDto>> = crewDayCall { api.jobs(businessId, date, team = team).jobs }
+        ): NetworkResult<CrewDayJobsResponse> = crewDayCall { api.jobs(businessId, date, team = team) }
 
         /** What the pilot says about [date], for a day of its own or the rain date of the one on [rainFor]; null: nothing. */
         open suspend fun pilotDay(
@@ -165,13 +168,10 @@ open class CrewDayCrewRepository
         /** Answers the day that opened. */
         open suspend fun confirmOffer(
             offerId: String,
-            discoverable: Boolean,
-            teamId: String? = null,
-            calendarChecked: Boolean? = null,
+            yes: CrewDayConfirmOfferBody,
         ): NetworkResult<String> =
             crewDayCall {
-                val body = CrewDayConfirmOfferBody(discoverable, teamId, calendarChecked)
-                requireNotNull(api.confirmOffer(offerId, body).crewDay) { "no day in the answer" }.id
+                requireNotNull(api.confirmOffer(offerId, yes).crewDay) { "no day in the answer" }.id
             }
 
         open suspend fun declineOffer(
@@ -273,15 +273,16 @@ open class CrewDayCrewRepository
 
         open suspend fun day(dayId: String): NetworkResult<CrewDayDetailDto> = crewDayCall { api.day(dayId) }
 
-        /** Changes the day to [form], or only the [fields] of it that an open day may still change. */
+        /** Changes only the [fields] of the day, as they are in [form], and its team where that says one. [version]: the form that was read. */
         open suspend fun edit(
             dayId: String,
             form: CrewDayForm,
             fields: List<String>?,
             calendarChecked: Boolean? = null,
+            version: String? = null,
         ): NetworkResult<CrewDayStep> =
             stepOf {
-                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked)
+                val body = form.json(fields).also(form::teamInto).put("calendar_checked", calendarChecked).put("form_version", version)
                 api.edit(dayId, body.body())
             }
 
@@ -317,7 +318,8 @@ open class CrewDayCrewRepository
         open suspend fun messageAll(
             dayId: String,
             text: String,
-        ): NetworkResult<CrewDayStep> = stepOf { api.messageAll(dayId, CrewDayTextBody(text)) }
+        ): NetworkResult<CrewDayStep> =
+            presses.once("message $dayId", text, WORDS_AGAIN_MS) { stepOf { api.messageAll(dayId, CrewDayTextBody(text, it)) } }
 
         /** Whether homes may join on the day itself, and the minutes kept free after each. */
         open suspend fun setWalkUps(
@@ -339,11 +341,51 @@ open class CrewDayCrewRepository
             homeIds: List<String>,
         ): NetworkResult<CrewDayStep> = stepOf { api.setOrder(dayId, CrewDayOrderBody(homeIds)) }
 
+        /** The last "Running late" of this day, while nobody knows whether every home was told. */
+        open fun lateUnheard(dayId: String): CrewDayLateUnheard? = lateUnheard[dayId]
+
+        private val lateOnItsWay = ConcurrentHashMap.newKeySet<String>()
+
+        /**
+         * True once [day] shows that the one without an answer got there. It ends with its number: the same minutes are a new delay then,
+         * which every home has to hear of. Never while one is on its way, which may still be the same.
+         */
+        open fun lateSeen(day: CrewDayDetailDto): Boolean {
+            val late = lateUnheard[day.id]?.takeIf { day.id !in lateOnItsWay && it.isSeen(day) } ?: return false
+            presses.seen("late ${day.id}")
+            return lateUnheard.remove(day.id, late)
+        }
+
+        /** [waiting]: what the page says now of each home that waits. */
         open suspend fun runningLate(
             dayId: String,
             minutes: Int,
             date: String,
-        ): NetworkResult<CrewDayStep> = stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date)) }
+            waiting: Map<String, CrewDayToldTime> = emptyMap(),
+        ): NetworkResult<CrewDayStep> {
+            val pressed = System.currentTimeMillis()
+            lateOnItsWay += dayId
+            val answer =
+                try {
+                    presses.once("late $dayId", "$minutes $date", LATE_AGAIN_MS, fromFirst = true) {
+                        stepOf { api.runningLate(dayId, CrewDayLateBody(minutes, date, it)) }
+                    }
+                } finally {
+                    lateOnItsWay -= dayId
+                }
+            return answer.also {
+                // As it was when this went out: an answer may be long in coming.
+                val open = lateUnheard[dayId]?.takeIf { late -> late.isSamePress(pressed) }
+                val before = open?.takeIf { late -> late.minutes == minutes && late.date == date }
+                val error = (it as? NetworkResult.Failure)?.error
+                // After a 409 CHANGED the number stays, and so does what an earlier press with it left open.
+                val stays = error?.crewDayCode == CHANGED && before != null
+                when {
+                    error?.isSilent == true -> lateUnheard[dayId] = before ?: CrewDayLateUnheard(minutes, date, pressed, waiting)
+                    !stays -> lateUnheard.remove(dayId)
+                }
+            }
+        }
 
         // ── One home ──
 

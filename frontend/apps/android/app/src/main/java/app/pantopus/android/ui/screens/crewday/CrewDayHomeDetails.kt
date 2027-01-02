@@ -352,8 +352,8 @@ fun CrewDayHomeDetailsForm(
                     checked = draft.optionId == option.id,
                     onPick = { form.change { it.copy(optionId = option.id) } },
                     title = option.label,
-                    detail = if (option.open == false) FULL_FOR_NOW else "The crew sends you a private price".takeIf { option.needsLook },
-                    aside = option.priceCents?.let(::crewDollars) ?: "Quote",
+                    detail = option.detailWords,
+                    aside = if (option.taxAdded && option.priceCents != null) null else option.priceWords ?: "Quote",
                     enabled = enabled,
                 )
             }
@@ -397,6 +397,14 @@ fun CrewDayHomeDetailsForm(
         )
     }
 }
+
+/** An estimate is too long to stand beside the words. */
+private val CrewDayOptionDto.detailWords: String?
+    get() =
+        listOfNotNull(
+            priceWords?.takeIf { taxAdded }?.let { if (open == false) "$it." else it },
+            if (open == false) FULL_FOR_NOW else "The crew sends you a private price".takeIf { needsLook },
+        ).joinToString(" ").ifEmpty { null }
 
 @Composable
 private fun WhichHome(
@@ -485,11 +493,16 @@ fun CrewDayDetailsFoot(
     }
     val total: @Composable (Modifier) -> Unit = {
         Column(modifier = it.then(said)) {
-            Text(crewDollars(price), style = PantopusTextStyle.h2, color = PantopusColors.appText)
-            CrewDayQuiet(if (answer.taxCents > 0) "with ${crewDollars(answer.taxCents)} tax" else "your total")
+            if (answer.taxAdded) {
+                Text(aboutPrice(price), style = PantopusTextStyle.h2, color = PantopusColors.appText)
+                CrewDayQuiet(ESTIMATE_NOTE)
+            } else {
+                Text(crewDollars(price), style = PantopusTextStyle.h2, color = PantopusColors.appText)
+                CrewDayQuiet(if (answer.taxCents > 0) "with ${crewDollars(answer.taxCents)} tax" else "your total")
+            }
         }
     }
-    if (LocalDensity.current.fontScale >= LARGE_FOOT) {
+    if (answer.taxAdded || LocalDensity.current.fontScale >= LARGE_FOOT) {
         total(Modifier)
         button(Modifier)
     } else {

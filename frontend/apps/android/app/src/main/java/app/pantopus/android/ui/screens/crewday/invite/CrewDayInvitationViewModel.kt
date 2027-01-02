@@ -15,6 +15,7 @@ import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.ui.screens.crewday.CrewDayHomeDetails
 import app.pantopus.android.ui.screens.crewday.CrewDayOwnHome
 import app.pantopus.android.ui.screens.crewday.CrewDayUiState
+import app.pantopus.android.ui.screens.crewday.endsReading
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -112,7 +113,7 @@ class CrewDayInvitationViewModel
                     if (first) details.begin(code, result.data.priceOptions, questions = result.data.packages)
                 }
                 is NetworkResult.Failure ->
-                    if (_state.value.loaded == null) _state.value = CrewDayUiState.Error(result.error)
+                    if (_state.value.loaded == null || result.error.endsReading) _state.value = CrewDayUiState.Error(result.error)
             }
         }
 

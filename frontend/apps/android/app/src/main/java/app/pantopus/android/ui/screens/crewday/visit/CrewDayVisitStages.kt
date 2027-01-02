@@ -33,6 +33,9 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
 
+/** A receipt whose paper also says what went back. */
+private const val WITH_MEMOS = "Receipt and credit memos"
+
 /** What a visit's page is about: the visit to come, the work to look at, or what was paid. */
 enum class CrewDayVisitStage(
     val title: String,
@@ -67,11 +70,14 @@ internal fun FinishedWork(
     /** It isn't known whether the last tap paid: where the visit stood before it, and "Use another card to pay", would mislead. */
     payUnknown: Boolean,
 ) {
-    if (!payUnknown) CrewDayStateCard(visit.state.tone, visit.state.title, visit.state.body, deadline = visit.state.deadlineLine)
+    // The server's title is still the one from before the approval. Only what is shown changes.
+    val approved = visit.paymentApproved == true && visit.payBeside(CrewDayVisitViewModel.PAY) != null
+    val title = if (approved) "Your bank gave its approval" else visit.state.title
+    if (!payUnknown) CrewDayStateCard(visit.state.tone, title, visit.state.body, deadline = visit.state.deadlineLine)
     CrewDayProblem(problem)
     visit.payBeside(CrewDayVisitViewModel.PAY)?.let { pay ->
         CrewDayCard {
-            PayWords(pay)
+            PayWords(pay, approved)
             CrewDayButton(
                 pay.button,
                 { onPay(pay) },
@@ -123,8 +129,11 @@ private fun Private(text: String) =
 
 /** What was paid, for what and with which card, first; then the few things that can still be done. */
 @Composable
+@Suppress("LongParameterList")
 internal fun Receipt(
     visit: CrewDayVisitDto,
+    /** From the refusal of a card that came after it was paid; the visit's own words go first. */
+    firstPaid: String?,
     problem: String?,
     busy: String?,
     onStep: (String) -> Unit,
@@ -150,6 +159,8 @@ internal fun Receipt(
             }
             Text("${visit.day.serviceLabel} by ${visit.crewName}", style = semibold, color = PantopusColors.appText)
         }
+        val first = visit.firstPayment?.text?.takeIf(String::isNotBlank) ?: firstPaid
+        if (visit.status == "paid") first?.let { CrewDayQuiet(it, Modifier.testTag("crewDay.receipt.firstPayment")) }
         visit.agreement?.let { terms ->
             CrewDayRows(
                 visitRows(visit) + CrewDayRowText("Visit", visit.visit.text) + priceRows(terms) + cardRows(terms),
@@ -161,14 +172,16 @@ internal fun Receipt(
         if (receipts.size > 1) {
             receipts.forEach { one ->
                 CrewDayButton(
-                    "Receipt: ${one.label}, ${crewDollars(one.amountCents)}",
+                    "${if (one.creditMemos) WITH_MEMOS else "Receipt"}: ${one.label}, ${crewDollars(one.amountCents)}",
                     { onReceipt(one.invoiceId) },
                     Modifier.testTag("crewDay.receipt.${one.invoiceId}"),
                     CrewDayButtonStyle.Secondary,
                 )
             }
         } else {
-            Steps(visit, steps.filter { it.key == "receipt" }, busy, onStep)
+            val memos = receipts.singleOrNull()?.creditMemos == true
+            val step = steps.filter { it.key == "receipt" }
+            Steps(visit, if (memos) step.map { it.copy(label = WITH_MEMOS) } else step, busy, onStep)
         }
     }
     Private("Private to you. Other people in your home can't see it.")
@@ -210,7 +223,7 @@ internal fun ExtraWork(
         val more = extra.additionalCents ?: extra.amountCents
         CrewDayRows(
             listOfNotNull(
-                visit.agreement?.let { CrewDayRowText("Agreed total", crewDollars(it.totalCents)) },
+                visit.agreement?.total?.let { CrewDayRowText("Agreed total", crewDollars(it)) },
                 CrewDayRowText(extra.description ?: "Extra work", crewDollars(more)),
                 CrewDayRowText("New total", crewDollars(extra.totalCents), strong = true),
                 extra.minutes?.let { CrewDayRowText("Extra time", "$it minutes") },
@@ -220,6 +233,6 @@ internal fun ExtraWork(
         listOfNotNull(extra.expiresText, left?.said).takeIf { it.isNotEmpty() }?.let {
             CrewDayIconLine(PantopusIcon.Clock, it.joinToString(". "), style = smallBold, color = PantopusColors.appText)
         }
-        visit.agreement?.let { CrewDayQuiet("If you don't answer, the crew does the agreed work for ${crewDollars(it.totalCents)}.") }
+        visit.agreement?.total?.let { CrewDayQuiet("If you don't answer, the crew does the agreed work for ${crewDollars(it)}.") }
     }
 }

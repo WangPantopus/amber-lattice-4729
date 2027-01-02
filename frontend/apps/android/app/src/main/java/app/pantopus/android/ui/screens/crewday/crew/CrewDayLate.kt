@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,11 +22,13 @@ import app.pantopus.android.ui.screens.crewday.CrewDayCard
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
 import app.pantopus.android.ui.screens.crewday.CrewDaySheet
+import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
 /** "On our way" outside the hours a home agreed to, too early or too late: it was asked whether that is fine, or it can't be. */
 internal const val HOME_ASKED = "HOME_ASKED"
@@ -33,6 +36,7 @@ private const val OUTSIDE_WINDOW = "OUTSIDE_WINDOW"
 internal const val NEW_TIME = "new_time"
 private const val RELEASE = "release"
 private const val CANNOT = "cannot"
+private const val SAME_PRESS_CHECK_MS = 15_000L
 
 /** The group of a home that has dates to pick from. */
 private const val PICKING = "waiting"
@@ -78,6 +82,47 @@ internal fun LateSheet(
     }
 }
 
+/**
+ * Nobody knows whether every home was told, and nobody else finishes it: that stays on the page. The same press goes with it only for a
+ * while, and only where the server does one press once; else the homes would be moved twice, or a new delay would reach nobody.
+ */
+@Composable
+private fun LateUnheard(
+    day: CrewDayDetailDto,
+    viewModel: CrewDayBoardViewModel,
+) {
+    val unheard by viewModel.lateUnheard.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val late = unheard?.takeIf { said -> day.routes.any { it.date == said.date && it.done < it.total } } ?: return
+    val same by produceState(late.isSamePress(), late) {
+        // Another late one than the last: it starts anew.
+        value = late.isSamePress()
+        while (value) {
+            delay(SAME_PRESS_CHECK_MS)
+            value = late.isSamePress()
+        }
+    }
+    val again = same && day.onceNumbers
+    val look = if (again) "" else " Look at the homes' times before you say it again."
+    CrewDayStateCard(
+        "warn",
+        "No answer yet",
+        "You said that you're ${late.minutes} minutes late, and we didn't hear back. Some homes may not know yet.$look",
+        Modifier.testTag("crewDay.late.unheard"),
+    ) {
+        if (again) {
+            CrewDayButton(
+                "Say ${late.minutes} minutes again",
+                viewModel::lateAgain,
+                Modifier.testTag("crewDay.late.again"),
+                CrewDayButtonStyle.Secondary,
+                busy = busy == "${CrewDayBoardViewModel.LATE}${late.minutes}",
+                enabled = busy == null,
+            )
+        }
+    }
+}
+
 /** Each of those homes with the way to offer it another day. Its visit stays until it says yes, and it goes from here once it was asked. */
 @Composable
 internal fun OutOfReach(
@@ -85,6 +130,7 @@ internal fun OutOfReach(
     viewModel: CrewDayBoardViewModel,
     actions: CrewDayBoardActions,
 ) {
+    LateUnheard(day, viewModel)
     val late by viewModel.outOfReach.collectAsStateWithLifecycle()
     val now = late ?: return
     val page = day.everyHome()
@@ -115,4 +161,4 @@ internal fun OutOfReach(
 }
 
 private fun CrewDayDetailDto.everyHome(): List<CrewDayHomeDto> =
-    (routes.flatMap { it.stops + it.offRoute } + groups.flatMap { it.homes }).distinctBy { it.id }
+    (routes.flatMap { it.stops + it.notYet } + groups.flatMap { it.homes }).distinctBy { it.id }

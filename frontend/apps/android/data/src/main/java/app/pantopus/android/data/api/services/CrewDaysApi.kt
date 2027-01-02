@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayAskReadsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayAskedDateAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCalendarCheckDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCardBody
+import app.pantopus.android.data.api.models.crewday.CrewDayCardDeviceBody
 import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayCheckBody
 import app.pantopus.android.data.api.models.crewday.CrewDayChosenBody
@@ -18,6 +19,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferBody
 import app.pantopus.android.data.api.models.crewday.CrewDayConfirmOfferResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayDamageBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDatesBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitBody
+import app.pantopus.android.data.api.models.crewday.CrewDayDebitSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDeclineBody
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailDto
 import app.pantopus.android.data.api.models.crewday.CrewDayDetailsBody
@@ -32,6 +35,7 @@ import app.pantopus.android.data.api.models.crewday.CrewDayHearAgainBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
 import app.pantopus.android.data.api.models.crewday.CrewDayJobsResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayLateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayListDto
@@ -62,6 +66,10 @@ import app.pantopus.android.data.api.models.crewday.CrewDayRemindBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReminderBody
 import app.pantopus.android.data.api.models.crewday.CrewDayReportBody
 import app.pantopus.android.data.api.models.crewday.CrewDayRequestPageDto
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationHomeBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservationResponse
+import app.pantopus.android.data.api.models.crewday.CrewDayReserveChoiceBody
+import app.pantopus.android.data.api.models.crewday.CrewDayReservePreviewResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultResponse
 import app.pantopus.android.data.api.models.crewday.CrewDayResultsDto
 import app.pantopus.android.data.api.models.crewday.CrewDayScopeDto
@@ -199,10 +207,28 @@ interface CrewDaysApi {
         @Body body: CrewDayTextBody,
     ): CrewDayVisitResponse
 
+    @POST("api/crew-days/visits/{id}/bank-setup")
+    suspend fun debitSetup(
+        @Path("id") bookingId: String,
+    ): CrewDayDebitSetupDto
+
+    @POST("api/crew-days/visits/{id}/bank")
+    suspend fun saveDebit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayDebitBody,
+    ): CrewDayVisitResponse
+
+    @POST("api/crew-days/visits/{id}/bank-off")
+    suspend fun endDebit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayDebitBody,
+    ): CrewDayVisitResponse
+
     /** What the card sheet opens with. Route backend/routes/crewDays.js:91 */
     @POST("api/crew-days/visits/{id}/card-setup")
     suspend fun cardSetup(
         @Path("id") bookingId: String,
+        @Body body: CrewDayCardDeviceBody,
     ): CrewDayCardSetupDto
 
     /** Route backend/routes/crewDays.js:92 */
@@ -243,6 +269,26 @@ interface CrewDaysApi {
     @POST("api/crew-days/visits/{id}/gate-ready")
     suspend fun gateReady(
         @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
+    /** Looks once more for the sales tax of the home's address. It answers the visit, with its total or still without. */
+    @POST("api/crew-days/visits/{id}/price-again")
+    suspend fun priceAgain(
+        @Path("id") bookingId: String,
+    ): CrewDayVisitResponse
+
+    /** Moves the visit to another open day of the same crew, or does nothing. */
+    @POST("api/crew-days/visits/{id}/instead")
+    suspend fun moveVisit(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayInsteadBody,
+    ): CrewDayVisitResponse
+
+    /** Only puts the suggestion away. */
+    @POST("api/crew-days/visits/{id}/instead-no")
+    suspend fun hideInstead(
+        @Path("id") bookingId: String,
+        @Body body: CrewDayInsteadBody,
     ): CrewDayVisitResponse
 
     /** Route backend/routes/crewDays.js:99 */
@@ -433,6 +479,55 @@ interface CrewDaysApi {
         @Path("id") offerId: String,
         @Body body: CrewDayWorksBody,
     ): CrewDayRequestPageDto
+
+    // ── Reserving before a crew has said yes ──
+
+    @GET("api/crew-days/requests/{id}/reservation")
+    suspend fun reservation(
+        @Path("id") requestId: String,
+        /** One of the person's homes on that street; null: the first. */
+        @Query("home_id") homeId: String? = null,
+    ): CrewDayReservationResponse
+
+    /** The exact words and totals of a choice. It writes nothing. */
+    @POST("api/crew-days/requests/{id}/reservation/preview")
+    suspend fun previewReservation(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservePreviewResponse
+
+    @POST("api/crew-days/requests/{id}/reservation/card-setup")
+    suspend fun reservationCardSetup(
+        @Path("id") requestId: String,
+    ): CrewDayCardSetupDto
+
+    /** The home's yes to exactly the previewed words. The same yes twice is one reservation. */
+    @POST("api/crew-days/requests/{id}/reservation")
+    suspend fun reserveFirst(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservationResponse
+
+    /** Other days or prices, with a new yes. The card stays unless a new one is sent. */
+    @PATCH("api/crew-days/requests/{id}/reservation")
+    suspend fun changeReservation(
+        @Path("id") requestId: String,
+        @Body body: CrewDayReserveChoiceBody,
+    ): CrewDayReservationResponse
+
+    @DELETE("api/crew-days/requests/{id}/reservation")
+    suspend fun leaveReservation(
+        @Path("id") requestId: String,
+        @Query("home_id") homeId: String?,
+    ): CrewDayReservationResponse
+
+    /** What became of one yes, by its number. One that never arrived is closed by this question, and can't come after it. */
+    @POST("api/crew-days/requests/{id}/reservation/tries/{tryId}/settle")
+    suspend fun settleReservation(
+        @Path("id") requestId: String,
+        @Path("tryId") tryId: String,
+        @Body body: CrewDayReservationHomeBody,
+    ): CrewDayReservationResponse
 
     /** What a home is asked for each kind of work. An older server has no such page. */
     @GET("api/crew-days/questions")

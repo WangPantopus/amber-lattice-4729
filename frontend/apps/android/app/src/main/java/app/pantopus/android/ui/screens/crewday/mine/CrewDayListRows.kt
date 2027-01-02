@@ -22,7 +22,9 @@ import app.pantopus.android.data.api.models.crewday.CrewDayOfferDto
 import app.pantopus.android.data.api.models.crewday.CrewDayVisitCardDto
 import app.pantopus.android.ui.screens.crewday.CrewDayChip
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.aboutFrom
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.estimates
 import app.pantopus.android.ui.screens.crewday.semibold
 import app.pantopus.android.ui.screens.crewday.smallBold
 import app.pantopus.android.ui.theme.PantopusColors
@@ -83,6 +85,9 @@ internal fun CrewDayNearbyRow(
     CrewDayRowCard(onOpen, modifier) {
         Text(day.title, style = semibold, color = PantopusColors.appText)
         CrewDayQuiet(listOfNotNull(day.crew?.name, day.dateText).joinToString(", "))
-        day.priceFrom?.priceCents?.let { Text("From ${crewDollars(it)}", style = smallBold, color = PantopusColors.appText) }
+        day.priceFrom?.priceCents?.let {
+            val words = if (day.estimates) day.aboutFrom(it) else "From ${crewDollars(it)}"
+            Text(words, style = smallBold, color = PantopusColors.appText)
+        }
     }
 }

@@ -92,7 +92,9 @@ fun CrewDayStatementScreen(
                 }
             }
             CrewDayCard(title = "Every dollar", modifier = Modifier.testTag("crewDay.statement.lines")) {
-                CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
+                if (page.known) {
+                    CrewDayRows(page.lines.map { CrewDayRowText(it.label, exactDollars(it.amountCents), strong = it.key == "net") })
+                }
                 listOfNotNull(page.tax?.text, page.open?.text).forEach { CrewDayQuiet(it) }
             }
             CrewDayCard(title = "By home") {
@@ -134,13 +136,17 @@ private fun Payout(page: CrewDayStatementDto) {
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
         Text(page.state.title, style = smallBold, color = ink)
-        Text(exactDollars(page.state.amountCents), style = PantopusTextStyle.h1, color = ink)
+        page.state.amountCents?.takeIf { page.known }?.let { Text(exactDollars(it), style = PantopusTextStyle.h1, color = ink) }
         Text(page.state.text, style = PantopusTextStyle.small, color = ink)
         page.payoutNote?.let { Text(it, style = smallBold, color = ink) }
     }
 }
 
 private val HELD = setOf("paused", "disputed")
+
+/** False while nobody can say yet what the crew gets of any home: no "$0.00" is shown for it. */
+private val CrewDayStatementDto.known: Boolean
+    get() = state.amountCents != null && working?.all != true && (state.key == "estimate" || homes.any { it.counted })
 
 /** One home's amounts as they come. What waits for a case or a bank isn't "You get": it can still go back. */
 @Composable
@@ -166,12 +172,13 @@ private fun HomeAmounts(
                     home.refundedCents.takeIf { it != 0 }?.let { CrewDayRowText("Went back", exactDollars(-it)) },
                     home.feeCents?.takeIf { it != 0 }?.let { CrewDayRowText("Pantopus fee", exactDollars(-it)) },
                     home.cardFeeCents?.takeIf { it != 0 }?.let { CrewDayRowText("Card fee", exactDollars(-it)) },
+                    home.taxWithheldCents?.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, exactDollars(-it)) },
                     CrewDayRowText(gets, exactDollars(net), strong = true),
                 ),
             )
             home.basisText?.let { CrewDayQuiet(it) }
         }
-        CrewDayQuiet("Payout: ${home.payout.text}")
+        if (!home.working) CrewDayQuiet("Payout: ${home.payout.text}")
         CrewDayButton("Open ${home.label}", onOpen, style = CrewDayButtonStyle.Quiet)
     }
 }

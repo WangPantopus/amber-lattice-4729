@@ -20,7 +20,7 @@ import app.pantopus.android.ui.theme.Spacing
 // no visit, and nothing here says that there is one.
 
 internal const val HOLD_SOON = "There's no visit until your card is held. We stop after about 5 minutes."
-private const val NOT_HELD = "You don't have a visit, and nothing was charged. Write to the crew below about another day."
+private const val NOT_HELD = "You don't have a visit. Write to the crew below about another day."
 
 /** Null once the crew is on its way or at work, or the visit went to another date: then it is a visit like any other. */
 internal val CrewDayVisitDto.today: CrewDayWalkUpDto?
@@ -28,7 +28,7 @@ internal val CrewDayVisitDto.today: CrewDayWalkUpDto?
 
 /** There is a price to say yes to: the ordinary way, or on the day itself while a visit still fits. */
 internal fun CrewDayVisitDto.canReserve(): Boolean =
-    quote != null && paidRoutes?.open != false && walkUp.let { it == null || it.state == "price" }
+    quote?.priced == true && paidRoutes?.open != false && walkUp.let { it == null || it.state == "price" }
 
 /** The steps of the day itself: the page's own way to the hold, and nothing that needs a visit while the card is asked. */
 internal fun CrewDayVisitDto.stepsToday(steps: List<CrewDayActionDto>): List<CrewDayActionDto> {
@@ -58,7 +58,7 @@ internal fun TodayState(
             "price" ->
                 CrewDaySaid(
                     "good",
-                    visit.quote?.let { "A visit fits today for ${crewDollars(it.totalCents)}" } ?: visit.state.title,
+                    visit.quote?.total?.let { "A visit fits today for ${crewDollars(it)}" } ?: visit.state.title,
                     listOfNotNull(visit.arrives(now), "There's no visit until your card is held."),
                     visit.state.deadlineLine,
                 )
@@ -66,7 +66,7 @@ internal fun TodayState(
                 CrewDaySaid(
                     "warn",
                     visit.state.title,
-                    listOfNotNull(visit.state.body, "We stop after about 5 minutes. Nothing was charged."),
+                    listOfNotNull(visit.state.body, "We stop after about 5 minutes."),
                 )
             "joined" ->
                 CrewDaySaid("good", now.title ?: visit.state.title, listOfNotNull(visit.arrives(now), visit.state.body))

@@ -63,6 +63,7 @@ internal fun CrewDayVisitSheets(
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
     onNoDate: () -> Unit,
+    onOtherDays: () -> Unit,
     onClose: () -> Unit,
 ) {
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -73,7 +74,7 @@ internal fun CrewDayVisitSheets(
         null -> Unit
         CrewDayVisitSheet.Reserve ->
             if (quote != null) {
-                if (visit.packagePrice) {
+                if (visit.revised) {
                     key(visit.address, visit.pack, quote) { ReserveSheet(visit, quote, viewModel, busy, problem, onClose) }
                 } else {
                     ReserveSheet(visit, quote, viewModel, busy, problem, onClose)
@@ -82,7 +83,9 @@ internal fun CrewDayVisitSheets(
         CrewDayVisitSheet.Card -> CardSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Details -> DetailsSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Access -> AccessSheet(visit, viewModel, busy, problem, onClose)
-        CrewDayVisitSheet.Dates -> if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, onNoDate, onClose)
+        CrewDayVisitSheet.Dates -> {
+            if (proposal != null) DatesSheet(visit, proposal, viewModel, busy, problem, DatesWays(onNoDate, onOtherDays), onClose)
+        }
         CrewDayVisitSheet.NoDate -> if (proposal != null) LeaveSheet(visit, viewModel, busy, problem, onClose, fromDates = true)
         CrewDayVisitSheet.Report -> ReportSheet(visit, viewModel, busy, problem, onClose)
         CrewDayVisitSheet.Appeal -> CrewDayAppealSheet(busy == CrewDayVisitViewModel.APPEAL, problem, onClose, viewModel::appeal)
@@ -128,7 +131,7 @@ private fun ReserveSheet(
         "crewDay.reserve",
         foot = {
             if (today != null) TodayHold(today) else quote.payText?.let { CrewDayQuiet(it, Modifier.fillMaxWidth(), TextAlign.Center) }
-            CrewDayProblem(problem ?: missing.takeIf { asked })
+            CrewDayProblem(missing.takeIf { asked } ?: problem)
             CrewDayButton(
                 button,
                 {
@@ -148,6 +151,7 @@ private fun ReserveSheet(
         },
     ) {
         CrewDayCard {
+            ExactTotal(visit)
             CrewDayRows(
                 listOfNotNull(
                     day.crew?.let { CrewDayRowText("Crew", it.name) },
@@ -208,7 +212,7 @@ private fun CardSheet(
 ) {
     val read by viewModel.cardTerms.read.collectAsStateWithLifecycle()
     read?.let { return CardYesSheet(visit, it, viewModel, busy == CrewDayVisitViewModel.CARD, problem, onClose) }
-    val total = (visit.pay?.totalCents ?: visit.agreement?.totalCents ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
+    val total = (visit.pay?.totalCents ?: visit.agreement?.total ?: visit.walkUp?.totalCents)?.let(::crewDollars).orEmpty()
     val owed = visit.status == "payment_failed"
     val button = if (owed) "Pay $total" else "Use this card"
     CrewDaySheet(title = visit.cardTitle(owed), onDismiss = onClose, tag = "crewDay.card", subhead = visit.agreement?.cardChangeText) {
@@ -283,7 +287,7 @@ private fun CardYesSheet(
                 enabled = !asking,
             )
         } else if (!waits) {
-            CrewDayQuiet("Nothing is held or charged yet. You say yes in the next step.")
+            CrewDayQuiet("This card isn't used until you say yes in the next step.")
         }
     }
 }
@@ -363,6 +367,12 @@ private fun AccessSheet(
     }
 }
 
+/** Neither of the crew's dates: to cancel, or to another of its days. */
+private class DatesWays(
+    val onNoDate: () -> Unit,
+    val onOtherDays: () -> Unit,
+)
+
 @Composable
 private fun DatesSheet(
     visit: CrewDayVisitDto,
@@ -370,11 +380,11 @@ private fun DatesSheet(
     viewModel: CrewDayVisitViewModel,
     busy: String?,
     problem: String?,
-    onNoDate: () -> Unit,
+    ways: DatesWays,
     onClose: () -> Unit,
 ) {
     var picked by rememberSaveable(proposal.id) { mutableStateOf(proposal.dates.firstOrNull()?.date.orEmpty()) }
-    val price = visit.agreement?.let { "Same ${crewDollars(it.totalCents)}. " }.orEmpty()
+    val price = visit.agreement?.total?.let { "Same ${crewDollars(it)}. " }.orEmpty()
     val terms = visit.yes?.newDate?.get(picked)?.takeIf { it.isWhole }
     val old by viewModel.termsOld.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
@@ -398,9 +408,15 @@ private fun DatesSheet(
                 enabled = picked.isNotEmpty(),
             )
         }
-        CrewDayButton("None of these, cancel free", onNoDate, style = CrewDayButtonStyle.Quiet)
+        if (visit.otherDays.isNotEmpty()) {
+            CrewDayButton("See ${visit.day.crew?.name ?: "this crew"}'s other days", ways.onOtherDays, style = CrewDayButtonStyle.Quiet)
+        }
+        CrewDayButton("None of these, cancel free", ways.onNoDate, style = CrewDayButtonStyle.Quiet)
     }
 }
+
+/** What a report does to the card, as it was approved: no other words promise more. */
+internal const val CARD_RESTS = "we won't ask your card for anything more until your report is settled."
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -431,16 +447,10 @@ private fun ReportSheet(
         title = if (open != null) "Add to your report" else "What's wrong?",
         onDismiss = onClose,
         tag = "crewDay.report",
-        subhead =
-            if (paid) {
-                "Pantopus support takes it from here."
-            } else if (paused) {
-                null
-            } else {
-                "Sending this pauses the charge while Pantopus support looks into it. Only your home is paused."
-            },
+        subhead = "Pantopus support takes it from here.".takeIf { paid },
         foot = {
             CrewDayProblem(problem ?: missing.takeIf { pressed })
+            if (open == null && !paid && !paused) CrewDayQuiet("Once you send this, $CARD_RESTS")
             CrewDayButton(
                 when {
                     open != null -> "Add to my report"
@@ -456,7 +466,8 @@ private fun ReportSheet(
             )
         },
     ) {
-        if (paused) CrewDayStateCard("good", "Payment is paused", "It stays paused while we look. Take your time with the details.")
+        // How the money stands is the server's to say: a bank may still be to answer a payment from before the report.
+        if (paused) CrewDayStateCard("good", "Your report is open. Take your time with the details.", visit.problem?.moneyText)
         if (open == null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 CrewDayHeading("What happened?", style = smallBold)
@@ -510,9 +521,9 @@ private fun LeaveSheet(
     CrewDaySheet(if (booked) "Cancel your visit?" else "Close your request?", onClose, "crewDay.leave") {
         Text(
             if (booked) {
-                "You pay nothing. Your spot is released, any card hold is let go, and nobody else's price changes."
+                "Canceling is free. Your spot is released, any hold still on your card is let go, and nobody else's price changes."
             } else {
-                "You pay nothing. You can ask again while booking is open."
+                "Closing it is free. You can ask again while booking is open."
             },
             style = PantopusTextStyle.body,
             color = PantopusColors.appTextStrong,

@@ -10,6 +10,7 @@ import app.pantopus.android.data.crewday.CrewDayReports
 import app.pantopus.android.data.crewday.crewDayMessage
 import app.pantopus.android.data.crewday.takesAway
 import app.pantopus.android.ui.screens.crewday.CrewDayStepsViewModel
+import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,6 +25,7 @@ class CrewDayStatementViewModel
     constructor(
         private val repository: CrewDayCrewRepository,
         private val reports: CrewDayReports,
+        private val loss: CrewDayMoneyLoss,
         kept: SavedStateHandle,
     ) : CrewDayStepsViewModel<CrewDayStatementDto>() {
         private val dayId: String = kept.get<String>(CrewDayBoardViewModel.DAY_ID_KEY).orEmpty()
@@ -32,6 +34,18 @@ class CrewDayStatementViewModel
 
         /** Somebody who may not see money any more: what was open before goes too. */
         override val leavesWhenClosed: Boolean get() = true
+
+        override fun hasLeft() = loss.tell(businessId)
+
+        init {
+            viewModelScope.launch {
+                loss.refused.collect { refused ->
+                    if (refused != businessId || state.value.loaded == null) return@collect
+                    hide()
+                    refresh(quiet = false)
+                }
+            }
+        }
 
         override suspend fun read(): NetworkResult<CrewDayStatementDto> =
             repository.statement(dayId).also { if (it is NetworkResult.Failure) tell(it.error) }
@@ -52,11 +66,12 @@ class CrewDayStatementViewModel
             clearProblem()
             viewModelScope.launch {
                 when (val result = repository.statementCsv(dayId)) {
-                    is NetworkResult.Success -> _csv.tryEmit(result.data)
+                    // Hidden meanwhile, it isn't shared either.
+                    is NetworkResult.Success -> if (state.value.loaded != null) _csv.tryEmit(result.data)
                     is NetworkResult.Failure -> {
                         tell(result.error)
                         val closes = result.error.takesAway || result.error.code == NetworkError.Forbidden.code
-                        if (!closes || !closeIfDenied(result.error)) say(result.error.crewDayMessage)
+                        if (closes && closeIfDenied(result.error)) hasLeft() else say(result.error.crewDayMessage)
                     }
                 }
                 working(null)

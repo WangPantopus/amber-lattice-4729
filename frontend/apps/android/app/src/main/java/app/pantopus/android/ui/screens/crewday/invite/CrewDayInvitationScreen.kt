@@ -68,9 +68,13 @@ import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
 import app.pantopus.android.ui.screens.crewday.CrewDayRowText
 import app.pantopus.android.ui.screens.crewday.CrewDayRows
 import app.pantopus.android.ui.screens.crewday.CrewDayStateCard
+import app.pantopus.android.ui.screens.crewday.ESTIMATE_NOTE
 import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
+import app.pantopus.android.ui.screens.crewday.aboutFrom
 import app.pantopus.android.ui.screens.crewday.crewDollars
+import app.pantopus.android.ui.screens.crewday.estimates
 import app.pantopus.android.ui.screens.crewday.loaded
+import app.pantopus.android.ui.screens.crewday.priceWords
 import app.pantopus.android.ui.screens.crewday.sentences
 import app.pantopus.android.ui.screens.crewday.shareCrewDay
 import app.pantopus.android.ui.screens.crewday.smallBold
@@ -238,9 +242,10 @@ private fun Street(day: CrewDayOfferDto) {
 @Composable
 private fun Prices(day: CrewDayOfferDto) {
     if (day.priceOptions.size + day.addOns.size < 2) return
-    CrewDayCard(title = if (day.taxIncluded) "Prices, tax included" else "Prices", modifier = Modifier.testTag("crewDay.prices")) {
+    val title = if (day.taxIncluded && !day.estimates) "Prices, tax included" else "Prices"
+    CrewDayCard(title = title, modifier = Modifier.testTag("crewDay.prices")) {
         CrewDayRows(
-            day.priceOptions.map { CrewDayRowText(it.label, it.priceCents?.let(::crewDollars) ?: "Private quote") } +
+            day.priceOptions.map { CrewDayRowText(it.label, it.priceWords ?: "Private quote") } +
                 day.addOns.map { CrewDayRowText(it.label, it.priceCents?.let { cents -> "+${crewDollars(cents)}" } ?: "Private quote") },
             lined = true,
         )
@@ -257,8 +262,10 @@ private fun Price(
 ) {
     val several = day.priceOptions.size > 1
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-        Text((if (several) "From " else "") + crewDollars(cents), style = PantopusTextStyle.h1, color = PantopusColors.appText)
-        CrewDayQuiet(price.label + if (day.taxIncluded) ", including tax" else "")
+        val words = if (day.estimates) day.aboutFrom(cents) else (if (several) "From " else "") + crewDollars(cents)
+        Text(words, style = PantopusTextStyle.h1, color = PantopusColors.appText)
+        CrewDayQuiet(price.label + if (day.taxIncluded && !day.estimates) ", including tax" else "")
+        if (day.estimates) CrewDayQuiet(ESTIMATE_NOTE)
         // Only while the day takes homes. A saving is the server's to say: this app works out none.
         if (day.isOpen) BothWays(price.compare, price.label.takeIf { several })
     }

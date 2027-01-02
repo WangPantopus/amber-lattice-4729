@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.core.net.toUri
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.BuildConfig
@@ -31,6 +30,9 @@ import app.pantopus.android.ui.screens.crewday.CrewDayColumn
 import app.pantopus.android.ui.screens.crewday.CrewDayPage
 import app.pantopus.android.ui.screens.crewday.CrewDayProblem
 import app.pantopus.android.ui.screens.crewday.CrewDayQuiet
+import app.pantopus.android.ui.screens.crewday.CrewDayRefreshing
+import app.pantopus.android.ui.screens.crewday.SLOW_REFRESH_MS
+import app.pantopus.android.ui.screens.crewday.loaded
 
 /** The web callback finishes the connection in the browser. Only a new read tells us what was connected. */
 @Composable
@@ -42,10 +44,7 @@ internal fun CrewCalendarsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val problem by viewModel.problem.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
-    LifecycleResumeEffect(viewModel) {
-        if (viewModel.busy.value == null) viewModel.load()
-        onPauseOrDispose { }
-    }
+    CrewDayRefreshing(SLOW_REFRESH_MS) { viewModel.refresh(quiet = viewModel.state.value.loaded != null) }
     LaunchedEffect(viewModel) { viewModel.done.collect { it.notice?.let(toast::success) } }
     CalendarBrowser(viewModel)
     CrewDayPage("Calendars", onBack, state, viewModel::load, "crewDay.calendars", toast, crew = true) { page ->
@@ -89,7 +88,7 @@ private fun ConnectCalendar(
     enabled: Boolean,
     onConnect: (String, String?) -> Unit,
 ) {
-    var team by remember(page) { mutableStateOf<String?>(null) }
+    var team by remember(page.mayConnect) { mutableStateOf<String?>(null) }
     val teams = page.mayConnect.teams.takeIf { page.canEdit }.orEmpty()
     if (page.mayConnect.myself && teams.isNotEmpty()) {
         CrewDayChoice(team == null, { team = null }, "My calendar", enabled = enabled)
@@ -118,7 +117,7 @@ private fun ConnectedCalendar(
     enabled: Boolean,
     viewModel: CrewCalendarsViewModel,
 ) {
-    var removing by remember(one) { mutableStateOf(false) }
+    var removing by remember(one.id) { mutableStateOf(false) }
     val title = "${one.label} for ${one.target.name}"
     CrewDayCard(title = title) {
         CrewDayQuiet(one.title)

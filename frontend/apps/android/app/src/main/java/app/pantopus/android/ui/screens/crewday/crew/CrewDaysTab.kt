@@ -214,19 +214,20 @@ fun CrewDaysTab(
 ) {
     val season: CrewSeasonViewModel = hiltViewModel()
     val actor by season.people.collectAsStateWithLifecycle(initialValue = null)
-    var openSeason by remember(actor, viewModel.businessId) { mutableStateOf(false) }
+    // Whose page it is: it stays open when the phone turns or the text grows, and is never the next person's.
+    var seasonOf by rememberSaveable(viewModel.businessId) { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(actor) {
         season.enter(actor)
         onPauseOrDispose { season.leave() }
     }
-    if (openSeason) {
+    if (actor != null && seasonOf == actor?.user?.id) {
         val state by viewModel.state.collectAsStateWithLifecycle()
         CrewSeasonScreen(season, state) {
-            openSeason = false
+            seasonOf = null
             season.enter(actor)
         }
     } else {
-        CrewDaysList(actions, viewModel) { CrewSeasonDoor(season) { openSeason = true } }
+        CrewDaysList(actions, viewModel) { CrewSeasonDoor(season) { seasonOf = actor?.user?.id } }
     }
 }
 
@@ -459,7 +460,7 @@ private fun AskingStreet(
 ) {
     CrewDayCard {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-            Text("${request.serviceLabel} on ${request.streetLabel}, ${request.city}", style = semibold, color = PantopusColors.appText)
+            Text("${request.serviceLabel} ${request.whereInCity}", style = semibold, color = PantopusColors.appText)
             CrewDayQuiet(listOfNotNull(request.months.joinToString(", ", transform = ::monthName) + ".", request.detail).joinToString(" "))
             request.note?.takeIf(
                 String::isNotBlank,
@@ -470,6 +471,31 @@ private fun AskingStreet(
         offer()
         onSetUp?.let { CrewDayButton("Set up a day", it, style = CrewDayButtonStyle.Secondary) }
         CrewDayButton(if (request.anyCrew) "Not for us" else "Can't make it", onDecline, style = CrewDayButtonStyle.Quiet)
+    }
+}
+
+/** What homes say to the offer, and the way to its calendar. */
+@Composable
+private fun OfferAnswers(
+    offer: CrewDayMyOfferDto,
+    saidAbove: Boolean,
+    onCalendar: (String) -> Unit,
+) {
+    if (offer.group != null) return GroupWaits(offer) { onCalendar(offer.id) }
+    if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove) { onCalendar(offer.id) }
+    // Where homes answer for themselves it would be read as their yeses.
+    offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
+    if (offer.can.confirm) {
+        CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
+    }
+    // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
+    if (offer.waitsForPantopus && !offer.can.confirm) {
+        CrewDayButton(
+            "Check your calendar",
+            { onCalendar(offer.id) },
+            Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
+            CrewDayButtonStyle.Secondary,
+        )
     }
 }
 
@@ -498,21 +524,7 @@ private fun MyOffer(
             deadline = if (offer.can.confirm) offer.confirmByText?.let { "Answer by $it" } else ends,
         )
         OfferTeam(offer, teamNames)
-        if (offer.waitsForHomes) WhatHomesSay(offer, saidAbove = news != null) { onCalendar(offer.id) }
-        // Where homes answer for themselves it would be read as their yeses.
-        offer.fitsText?.takeUnless { offer.waitsForHomes }?.let { CrewDayQuiet(it) }
-        if (offer.can.confirm) {
-            CrewDayButton("Check your calendar", { onCalendar(offer.id) }, Modifier.testTag("crewDays.offer.calendar.${offer.id}"))
-        }
-        // Its time to answer doesn't run yet, but it can look at its calendar, and say no there.
-        if (offer.waitsForPantopus && !offer.can.confirm) {
-            CrewDayButton(
-                "Check your calendar",
-                { onCalendar(offer.id) },
-                Modifier.testTag("crewDays.offer.calendar.${offer.id}"),
-                CrewDayButtonStyle.Secondary,
-            )
-        }
+        OfferAnswers(offer, news != null, onCalendar)
         if (offer.can.withdraw) {
             CrewDayButton(
                 "Take back my offer",

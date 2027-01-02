@@ -320,6 +320,8 @@ data class CrewDayRowText(
     val label: String,
     val value: String,
     val strong: Boolean = false,
+    /** In small, under [label]. */
+    val detail: String? = null,
 )
 
 private const val SHORT_VALUE = 12
@@ -341,12 +343,14 @@ fun CrewDayRows(
             // At the largest text sizes a long answer goes under its words, instead of a few letters a line beside them.
             val under = row.value.length > SHORT_VALUE && LocalDensity.current.fontScale >= LARGE_TEXT
             val words: @Composable (Modifier) -> Unit = {
-                Text(
-                    row.label,
-                    style = if (row.strong) smallBold else PantopusTextStyle.small,
-                    color = if (row.strong) ink else quiet,
-                    modifier = it,
-                )
+                Column(modifier = it) {
+                    Text(
+                        row.label,
+                        style = if (row.strong) smallBold else PantopusTextStyle.small,
+                        color = if (row.strong) ink else quiet,
+                    )
+                    row.detail?.let { small -> Text(small, style = PantopusTextStyle.caption, color = quiet) }
+                }
             }
             val answer: @Composable (Modifier) -> Unit = {
                 Text(
