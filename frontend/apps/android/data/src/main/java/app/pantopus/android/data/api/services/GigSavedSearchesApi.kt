@@ -4,7 +4,9 @@ import app.pantopus.android.data.api.models.gigs.CreateGigSavedSearchBody
 import app.pantopus.android.data.api.models.gigs.GigSavedSearchDeleteResponse
 import app.pantopus.android.data.api.models.gigs.GigSavedSearchMutationResponse
 import app.pantopus.android.data.api.models.gigs.GigSavedSearchesResponse
+import app.pantopus.android.data.api.models.gigs.SeveralTaskSearchesResponse
 import app.pantopus.android.data.api.models.gigs.UpdateGigSavedSearchBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -35,6 +37,15 @@ interface GigSavedSearchesApi {
     suspend fun create(
         @Body body: CreateGigSavedSearchBody,
     ): GigSavedSearchMutationResponse
+
+    /**
+     * `POST /api/gigs/saved-searches/several` — one alert for several kinds of work: all are saved, or none. Without
+     * `previous` nothing is written, and the answer is each kind as it is now.
+     */
+    @POST("api/gigs/saved-searches/several")
+    suspend fun several(
+        @Body body: RequestBody,
+    ): SeveralTaskSearchesResponse
 
     /**
      * `PATCH /api/gigs/saved-searches/:id` — rename / toggle notify /

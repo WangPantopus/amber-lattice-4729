@@ -333,6 +333,14 @@ class GigsFeedViewModel
             }
         }
 
+        /** What a page opened from here has to say once it is closed. */
+        fun say(
+            text: String,
+            isError: Boolean = false,
+        ) {
+            _toast.value = GigsFeedToast(text = text, isError = isError)
+        }
+
         /** Undo a dismissal: DELETE the record + reinsert the row. */
         fun undoDismissGig(gigId: String) {
             if (pendingDismissals[gigId] == null) return
