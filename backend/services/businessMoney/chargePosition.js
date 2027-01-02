@@ -126,11 +126,11 @@ function disputeOf(payment, given) {
 }
 
 /**
- * Each confirmed movement and what was left after it, the oldest first: [{ at, kind: 'refund' | 'dispute', returned_cents, remaining }]. Null where
+ * Each confirmed movement and what was left after it, the oldest first: [{ at, kind: 'refund' | 'dispute', refund_id (a refund's, at Stripe), returned_cents, remaining }]. Null where
  * they don't add up to what the payment says went back: refunds from before they had receipts.
  */
 function stepsOf(payment, receipts, dispute, processing, sold = payment) {
-  const moved = [...receipts.map((one) => ({ at: one.provider_created_at, kind: 'refund', returned_cents: one.amount_cents })),
+  const moved = [...receipts.map((one) => ({ at: one.provider_created_at, kind: 'refund', refund_id: one.provider_refund_id, returned_cents: one.amount_cents })),
     ...(dispute.lost || []).map((one) => ({ at: one.closed_at, kind: 'dispute', returned_cents: one.amount_cents || 0 }))].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (moved.some((one) => Number.isNaN(Date.parse(one.at)))) return null;
   let back = 0;
@@ -257,7 +257,7 @@ function afterReduction(payment, workCents, { requests = [], receipts = [] } = {
 async function ofPayments(ids) {
   const read = (table, columns = '*', key = 'payment_id') => shared.readByIds(ids, (some) => supabaseAdmin.from(table).select(columns).in(key, some).limit(1000), 50);
   const [payments, recoveries, settlements, requests, receipts] = await Promise.all([read('Payment', '*', 'id'), read('PaymentRefundRecovery'), read('PaymentWalletSettlement', 'payment_id, refund_basis_cents'),
-    read('PaymentRefundRequest', 'id, payment_id, amount_cents, operation, status, provider_status, created_at'), read('PaymentRefundReceipt', 'payment_id, request_id, amount_cents, status, provider_created_at')]);
+    read('PaymentRefundRequest', 'id, payment_id, amount_cents, operation, status, provider_status, created_at'), read('PaymentRefundReceipt', 'provider_refund_id, payment_id, request_id, amount_cents, status, provider_created_at')]);
   const { markInWallet } = require('../businessStatement');
   await Promise.all([...new Set(payments.map((one) => one.payee_id).filter(Boolean))].map(async (payee) => {
     const mine = payments.filter((one) => one.payee_id === payee && isReleased(one));

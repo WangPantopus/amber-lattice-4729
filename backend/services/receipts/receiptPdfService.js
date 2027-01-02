@@ -2,7 +2,7 @@
 
 /**
  * A receipt, invoice or quote as a PDF (Phase A, PA-06), drawn with pdfkit from receiptData's document: one US-letter
- * page, more only when there are many lines. Made when asked for and never kept.
+ * page, more only when there are many lines, and a page of its own for each credit memo of a visit. Made when asked for and never kept.
  */
 
 const PDFDocument = require('pdfkit');
@@ -72,16 +72,46 @@ function draw(pdf, doc) {
   if (doc.refunded_text) row(doc.refunded_text.split(':')[0], doc.refunded_text.split(': ')[1], { bold: true, color: '#b45309' });
   if (doc.returned_text) row(doc.returned_text.split(': ')[0], doc.returned_text.split(': ')[1], { bold: true, color: '#b45309' });
 
+  for (const move of doc.visit?.moves || []) row(move.label, move.text, { color: MUTED });
+  if (doc.visit?.left.length) {
+    rule(8);
+    for (const line of doc.visit.left) row(line.label, line.text, { bold: line.strong === true, size: line.strong ? 12 : 10.5 });
+  }
+
   if (doc.note) {
     rule(8);
     if (pdf.y > BOTTOM - 40) pdf.addPage();
     font(false, 10, MUTED).text(plain(doc.note), LEFT, pdf.y, { width: WIDTH, lineGap: 2 });
   }
-  const closing = doc.document === 'Receipt' ? `${doc.seller.name} is the seller. Pantopus took the payment for ${doc.seller.name}.`
+  const closing = doc.document === 'Receipt' ? `${doc.seller.name} is the seller. Pantopus took the payment for ${doc.seller.name}${doc.visit?.tax_collected ? ' and collected the sales tax' : ''}.`
     : doc.document === 'Invoice' ? `Pay it on Pantopus. ${doc.seller.name} is the seller; no fee is added.`
       : `Prices are ${doc.seller.name}'s.${doc.state === 'sent' ? ' Nothing is charged until you accept the quote on Pantopus.' : ''}`;
   if (pdf.y > BOTTOM - 30) pdf.addPage();
   font(false, 9, MUTED).text(plain(closing), LEFT, pdf.y + 24, { width: WIDTH });
+
+  for (const credit of doc.visit?.credits || []) {
+    pdf.addPage();
+    font(true, 13, BRAND).text('Pantopus', LEFT, 56);
+    font(true, 22, INK).text('Credit memo', LEFT, 78);
+    pdf.y = 116;
+    font(true, 13).text(plain(doc.seller.name), LEFT, pdf.y, { width: WIDTH });
+    for (const line of doc.seller.place) font(false, 10, MUTED).text(plain(line), { width: WIDTH });
+    rule();
+    if (doc.payer) row('For', doc.payer);
+    row('Refunded on', credit.date_text);
+    row('Credit memo', credit.number);
+    row('For receipt', credit.receipt);
+    rule(8);
+    for (const line of credit.lines) row(line.label, line.text, { bold: line.strong === true, size: line.strong ? 12 : 10.5 });
+    if (credit.away_text) row(credit.away_text, '', { bold: true, color: '#b45309' });
+    if (credit.left.length) rule(8);
+    for (const line of credit.left) row(line.label, line.text, { bold: line.strong === true });
+    if (doc.note) {
+      rule(8);
+      font(false, 10, MUTED).text(plain(doc.note), LEFT, pdf.y, { width: WIDTH, lineGap: 2 });
+    }
+    font(false, 9, MUTED).text(plain(`${doc.seller.name} is the seller. Pantopus sent the refund for ${doc.seller.name}.`), LEFT, pdf.y + 24, { width: WIDTH });
+  }
 }
 
 /** The document as a PDF Buffer. */
