@@ -506,12 +506,12 @@ export default function ConfirmFlow({
     setCouponNote(null);
   };
 
-  const goBackToPicker = async () => {
+  const toPicker = async (withCoupon: boolean) => {
     if (!(await leaveCheckout())) return;
     closePanel();
     const base = buildBookingEventPath(slug, eventTypeSlug);
     const qs = new URLSearchParams();
-    if (coupon && !checkoutNotice) {
+    if (withCoupon && coupon && !checkoutNotice) {
       qs.set("coupon", coupon.redemptionId);
       qs.set("offer", coupon.deliveryId);
     }
@@ -525,6 +525,7 @@ export default function ConfirmFlow({
     }
     router.push(qs.size ? `${base}?${qs.toString()}` : base);
   };
+  const goBackToPicker = () => toPicker(true);
 
   const answersSummary: SummaryAnswer[] = useMemo(
     () =>
@@ -818,11 +819,10 @@ export default function ConfirmFlow({
         <h1 className="mt-3 text-sm font-semibold text-app-text">Check your original booking</h1>
         <p className="mt-1 text-xs text-app-text-secondary">
           {checkOriginal === "coupon"
-            ? "We couldn’t confirm that your coupon is available. "
-            : "We couldn’t match this request to your booking. "}
-          {signedIn
-            ? "Check the time and payment status in My bookings before trying again."
-            : "Check your confirmation email or ask the provider before trying again."}
+            ? "Your coupon is being used in another checkout right now. If you already booked, it’s in My bookings. To book without the coupon, at the full price, choose a time again."
+            : `We couldn’t match this request to your booking. ${signedIn
+              ? "Check the time and payment status in My bookings before trying again."
+              : "Check your confirmation email or ask the provider before trying again."}`}
         </p>
         {signedIn && (
           <button
@@ -831,6 +831,13 @@ export default function ConfirmFlow({
             className={clsx("mt-4 rounded-lg px-4 py-2 text-sm font-semibold", tk.bg, tk.textOn)}
           >
             See my bookings
+          </button>
+        )}
+        {/* The offer's own way here brings the coupon along every time: this one leaves it out. */}
+        {checkOriginal === "coupon" && (
+          <button type="button" onClick={() => void toPicker(false)} data-testid="book-without-coupon"
+            className={clsx("mx-auto mt-2 block min-h-11 px-4 text-sm font-semibold", tk.text)}>
+            Book without the coupon
           </button>
         )}
       </div>
