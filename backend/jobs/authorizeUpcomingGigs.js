@@ -10,7 +10,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const { recover, tellRefused, tellDeclined } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
-const { createNotification } = require('../services/notificationService');
+const { letGoUnheld } = require('../services/gigHoldEnd');
 const { tellPoster } = require('../services/gigSides');
 const alerting = require('../services/alertingService');
 const logger = require('../utils/logger');
@@ -21,7 +21,6 @@ const REFUSED_TO_ALERT = 3;
 async function holdOrCallOff() {
   const now = new Date();
   const twentyFourHoursFromNow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
 
   // A hold that failed in this run is left to its poster until the next one.
   const justFailed = new Set();
@@ -124,77 +123,8 @@ async function holdOrCallOff() {
   }
 
   // ─── Part 2: Auto-cancel gigs starting within 2h with failed auth ───
-  try {
-    const { data: failedGigs, error: failedErr } = await supabaseAdmin
-      .from('Gig')
-      .select('id, user_id, accepted_by, payment_id, title')
-      .eq('status', 'assigned')
-      .in('payment_status', [PAYMENT_STATES.AUTHORIZATION_FAILED, PAYMENT_STATES.CANCELED])
-      .not('payment_id', 'is', null)
-      // A Need now task starts as it is accepted: leave its owner a quarter of an hour to fix a refused card.
-      .lte('accepted_at', new Date(now.getTime() - 15 * 60 * 1000).toISOString())
-      .lte('scheduled_start', twoHoursFromNow.toISOString());
-
-    if (failedErr) {
-      logger.error('authorizeUpcomingGigs: failed gigs query error', { error: failedErr.message });
-      return;
-    }
-
-    if (!failedGigs || failedGigs.length === 0) return;
-
-    // The same quarter of an hour counts from a card that was refused later than that: near a new time, or for a hold that had to be placed again.
-    const quarter = new Date(now.getTime() - 15 * 60 * 1000).toISOString();
-    const { data: recent, error: recentErr } = await supabaseAdmin.from('GigLegacyAuthorization').select('payment_id')
-      .in('payment_id', failedGigs.map((gig) => gig.payment_id)).or(`requested_at.gt.${quarter},and(provider_status.eq.refused,verified_at.gt.${quarter})`);
-    if (recentErr) {
-      // Nobody is called off on a guess: the next run looks again.
-      logger.error('authorizeUpcomingGigs: recent holds query error', { error: recentErr.message });
-      return;
-    }
-    const justAsked = new Set((recent || []).map((one) => one.payment_id));
-
-    logger.info('authorizeUpcomingGigs: auto-cancelling gigs with failed auth', { count: failedGigs.length });
-
-    for (const gig of failedGigs) {
-      if (justFailed.has(gig.id) || justAsked.has(gig.payment_id)) continue;
-      try {
-        const result = await recover({ gigId: gig.id, scheduler: true, mode: 'cancel', expectedPaymentId: gig.payment_id });
-        if (!result.cancelled) continue;
-        require('../services/liveCards').followTask(gig.id, 'status-change');
-
-        // Notify both parties
-        await tellPoster(gig, {
-          type: 'gig_auto_cancelled',
-          title: `“${gig.title || 'Your task'}” was called off`,
-          body: 'The money for it couldn’t be held on your card in time. Nothing was charged.',
-          icon: '🚫',
-          link: `/gigs/${gig.id}`,
-          metadata: { gig_id: gig.id, reason: 'payment_failed' },
-        }, { ringsAll: true });
-
-        if (gig.accepted_by) {
-          createNotification({
-            userId: gig.accepted_by,
-            type: 'gig_auto_cancelled',
-            title: `“${gig.title || 'A task'}” was called off`,
-            body: 'The money for it couldn’t be held on the poster’s card in time, so please don’t start. We’re sorry.',
-            icon: '🚫',
-            link: `/gigs/${gig.id}`,
-            metadata: { gig_id: gig.id, reason: 'payment_failed' },
-          });
-        }
-
-        logger.info('authorizeUpcomingGigs: auto-cancelled gig', { gigId: gig.id });
-      } catch (cancelErr) {
-        logger.error('authorizeUpcomingGigs: error auto-cancelling gig', {
-          error: cancelErr.message,
-          gigId: gig.id,
-        });
-      }
-    }
-  } catch (err) {
-    logger.error('authorizeUpcomingGigs: Part 2 failed', { error: err.message });
-  }
+  // (A Need now task starts as it is accepted: services/gigHoldEnd.js leaves its owner a quarter of an hour, and jobs/needNowRound.js looks each minute.)
+  await letGoUnheld({ leave: justFailed }).catch((err) => logger.error('authorizeUpcomingGigs: Part 2 failed', { error: err.message }));
 }
 
 async function authorizeUpcomingGigs() {

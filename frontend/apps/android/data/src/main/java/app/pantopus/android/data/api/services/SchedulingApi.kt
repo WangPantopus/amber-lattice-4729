@@ -83,6 +83,7 @@ import app.pantopus.android.data.api.models.scheduling.ResourceResponse
 import app.pantopus.android.data.api.models.scheduling.RsvpRequest
 import app.pantopus.android.data.api.models.scheduling.RulesRequest
 import app.pantopus.android.data.api.models.scheduling.RulesResponse
+import app.pantopus.android.data.api.models.scheduling.SameProviderResponse
 import app.pantopus.android.data.api.models.scheduling.ScheduleResponse
 import app.pantopus.android.data.api.models.scheduling.SchedulingOkResponse
 import app.pantopus.android.data.api.models.scheduling.TeamPerformanceResponse
@@ -702,6 +703,12 @@ interface SchedulingApi {
     /** `GET /api/scheduling/my-bookings`. */
     @GET("api/scheduling/my-bookings")
     suspend fun getMyBookings(): GetBookingsResponse
+
+    /** `GET /api/scheduling/my-bookings/:id/same-provider` — a signed-in customer's own choice, never a hold. */
+    @GET("api/scheduling/my-bookings/{id}/same-provider")
+    suspend fun sameProviderFor(
+        @Path("id") id: String,
+    ): SameProviderResponse
 
     /** GET /api/scheduling/my-waitlist — backend/routes/scheduling.js:1914. */
     @GET("api/scheduling/my-waitlist")

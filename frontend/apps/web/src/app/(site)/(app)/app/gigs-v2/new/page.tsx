@@ -246,7 +246,7 @@ function QuickComposerContent() {
     dressCode: '', roleType: 'general', venueDetails: '',
   });
   const [urgentData, setUrgentData] = useState<UrgentData>({
-    responseWindowMinutes: 15, fulfillmentMode: 'come_here',
+    responseWindowMinutes: 30, fulfillmentMode: 'come_here',
     shareLocationDuringTask: false, roadsideVehicleNotes: '',
   });
 

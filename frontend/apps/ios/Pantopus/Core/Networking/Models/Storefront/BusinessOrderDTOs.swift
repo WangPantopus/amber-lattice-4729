@@ -52,6 +52,12 @@ public struct BusinessOrderDTO: Decodable, Sendable, Hashable, Identifiable {
         case deliveryBack = "delivery_back"
         case deliveryCollected = "delivery_collected"
         case deliveryLeaveOut = "delivery_leave_out"
+        // One the shop ships. Leaving something out is `deliveryLeaveOut` there too.
+        case shippingShip = "shipping_ship"
+        case shippingNumber = "shipping_number"
+        case shippingSaid = "shipping_said"
+        case shippingBack = "shipping_back"
+        case shippingLost = "shipping_lost"
     }
 
     public func allows(_ action: Action) -> Bool {

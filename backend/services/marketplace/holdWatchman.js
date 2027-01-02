@@ -352,10 +352,13 @@ async function currentOffer(payment) {
   return offer;
 }
 
+// Two looks at one hold can run at once, and Stripe's own word can come in between. Whoever finds it gone is done as well: that isn't an error.
 async function release(payment, link, ordinary = false) {
   let intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
   assertIntentBinding(payment, intent);
   const current = await readPayment(payment.id);
+  // Let go by somebody else between the two reads.
+  if (current?.payment_status === 'canceled' && intent.status === 'requires_capture') intent = await stripe.paymentIntents.retrieve(intent.id);
   if (!itemPayment(current) || current.stripe_payment_intent_id !== intent.id
       || !itemTerms(intent.metadata) || intent.metadata.agent_attempt_id !== numberOf(payment)
       || current.metadata.listing_id !== payment.metadata.listing_id || current.metadata.offer_id !== payment.metadata.offer_id
@@ -392,7 +395,10 @@ async function release(payment, link, ordinary = false) {
   update = current.metadata.agent_attempt_id ? update.eq('metadata->>agent_attempt_id', numberOf(current))
     : update.is('metadata->>agent_attempt_id', null);
   const { data, error } = await update.select('id').maybeSingle();
-  if (error || data?.id !== current.id) throw new Error('Hold release could not be recorded');
+  if (data?.id === current.id) return;
+  const after = error ? null : await readPayment(current.id);
+  if (after?.payment_status !== 'canceled' || after.stripe_payment_intent_id !== intent.id || after.payer_id !== current.payer_id
+      || after.payee_id !== current.payee_id || after.amount_total !== current.amount_total) throw new Error('Hold release could not be recorded');
 }
 
 // The old RPC answers only "go". During the rolling update, accept it only
@@ -463,7 +469,7 @@ async function stop(payment, { offer, faults, link }) {
   return finishWith(telling, payment, { offer, link, why: faults.join(', ') });
 }
 /** What becomes of the purchase that it stopped for. As long as somebody else has the sale's rows it is tried again, here for a while and then every two minutes (`settleStops`). */
-async function finishStop(payment, { offer, link, why, again = false }) {
+async function finishStop(payment, { offer, link, why }) {
   if (!sameLink(link, await itemLink(payment))) return unresolved(payment);
   const done = await insist('mark_item_hold_stopped', { p_attempt_id: link.fault ? null : numberOf(payment), p_payment_id: payment.id, p_why: why }, 3);
   // Decided under the sale's own lock, at this moment: the buyer's yes in the same second is either before it, or waits (mark_item_hold_stopped).
@@ -477,8 +483,8 @@ async function finishStop(payment, { offer, link, why, again = false }) {
       || !sameLink(link, await itemLink(final))) return unresolved(payment);
   const gone = ['canceled', 'failed', 'refunded_full'].includes(final.payment_status);
   if ((goes && !gone) || (!gone && !done.person && !CHARGED.has(final.payment_status))) return unresolved(payment);
-  // (Again: whoever was told already isn't told twice, by the key of each notice.)
-  if (!link.fault && offer && (done.first || again)) {
+  // Whoever comes this far says it, and not only who came first, who may have been stopped on the way: nobody is told twice, by the key of each notice. It is settled only once both are saved.
+  if (!link.fault && offer) {
     const fresh = await currentOffer(final);
     if (!fresh || !matchingParties(final, link.attempt, fresh)) return unresolved(payment);
     offer = fresh;
@@ -536,7 +542,7 @@ async function settleStops() {
       if (!link) { await unresolved(payment); continue; }
       const [offer] = payment.metadata?.offer_id ? await rows(supabaseAdmin.from('ListingOffer').select('*').eq('id', payment.metadata.offer_id), 'Offer') : [];
       // The email may have failed when it stopped: it isn't said to have gone out before it has.
-      await finishWith(told ? true : tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), payment, { offer, link, why, again: true });
+      await finishWith(told ? true : tellFounder(payment, offer?.id || null, why.split(', ').map((key) => FAULTS[key] || key).join('. ')), payment, { offer, link, why });
       done += 1;
     } catch (err) { logger.error('marketplace.stop_not_finished', { paymentId: id, error: err.message }); }
   }
@@ -565,7 +571,8 @@ async function look(attemptId) {
   for (const payment of payments) {
     const result = await check(payment, shared);
     if (result === 'unresolved') throw new Error('Item hold needs reconciliation');
-    if (result === 'stopped') answer = 'stopped';
+    // (Known: another look stopped it a moment ago. It isn't held either.)
+    if (result === 'stopped' || result === 'known') answer = 'stopped';
   }
   return answer;
 }

@@ -180,7 +180,7 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       return;
     }
     const given = takeOver<{ taps: JobTaps; terms: DraftTerms | null; from: string; until: string; form?: FormTry }>(handover, me);
-    if (given) { if (given.form) form.current = given.form; setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill')) setOffered(readDraft<FullDraft>(DRAFT, me));
+    if (given) { if (given.form) form.current = given.form; setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill') && !searchParams.get('again')) setOffered(readDraft<FullDraft>(DRAFT, me));
   }, [scope, me, isEditMode, handover, searchParams]);
 
   // First-gig share prompt
@@ -285,6 +285,30 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
     void loadGigForEdit();
     return () => { active = false; };
   }, [editGigId, quiet, currentEdit, setPrice, setHours]);
+
+  // ── The same task again, for later: one of their own that nobody took in time ──
+  const again = isEditMode ? null : searchParams.get('again');
+  useEffect(() => {
+    if (!again || !stopId(again)) return;
+    let active = true;
+    void api.gigs.getGigById(again).then((task) => {
+      const g = task as EditingTask & { nobody_took?: unknown };
+      // Only what the server calls theirs and over: nobody starts from somebody else's task.
+      if (!active || g?.id !== again || !g.nobody_took) return;
+      setTitle(g.title || ''); setDescription(g.description || ''); setCategory(g.category || 'General');
+      pickedWay.current = 'set_price';
+      setChoice((now) => ({ ...now, way: 'set_price', price: g.price != null ? String(g.price) : '', hours: Number(g.estimated_duration) || now.hours }));
+      setTags(Array.isArray(g.tags) ? g.tags.join(', ') : '');
+      setCancellationPolicy(g.cancellation_policy || 'standard');
+      if (g.location?.latitude != null && g.location.longitude != null && g.exact_address) {
+        setSelectedLocation({
+          latitude: g.location.latitude, longitude: g.location.longitude, address: g.exact_address, city: g.exact_city || null, state: g.exact_state || null, zip: g.exact_zip || null,
+          mode: (g.origin_mode as SelectedLocation['mode']) || 'address', homeId: g.origin_home_id || null, place_id: g.origin_place_id || null, label: g.exact_address,
+        });
+      }
+    }).catch(() => { if (active) setError('Your earlier task couldn’t be read. You can still fill in a new one here.'); });
+    return () => { active = false; };
+  }, [again]);
 
   // ── Prefill from URL params ──
   useEffect(() => {
