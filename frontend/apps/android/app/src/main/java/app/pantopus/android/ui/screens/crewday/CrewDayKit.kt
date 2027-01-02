@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,21 +59,26 @@ import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.PantopusTextStyle
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.delay
 
 // Larger pieces several Crew Day pages are put together from.
 
 private const val STACK_TEXT = 1.3f
 private val BAR_WIDTH = 640.dp
 
+/** A second tap meant for "Send" never lands on a bar that has just come back. */
+private const val SETTLE_MS = 500L
+
 /**
  * The one step a page is about, kept at its foot over whatever scrolls, at 48 dp or taller. It can pay, and a tap outside a
- * text box counts at once: so it isn't there while somebody types, and comes back only once the keyboard is all gone. Until
- * then only the keyboard's own room stays here.
+ * text box counts at once: so it isn't there while somebody types, nor while it is [away] (words not sent yet), and comes
+ * back a moment after the keyboard is all gone. Until then only the keyboard's own room stays here.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CrewDayBottomBar(
     modifier: Modifier = Modifier,
+    away: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The tab bar under the page already clears the phone's own bar, and hides behind the keyboard: only the rest counts.
@@ -81,6 +87,12 @@ fun CrewDayBottomBar(
     var below by remember { mutableStateOf(0.dp) }
     // The target is there from the first moment the keyboard comes, and the rest until it has left.
     val typing = WindowInsets.ime.getBottom(density) > 0 || WindowInsets.imeAnimationTarget.getBottom(density) > 0
+    val hidden = typing || away
+    var settled by remember { mutableStateOf(!hidden) }
+    LaunchedEffect(hidden) {
+        if (!hidden) delay(SETTLE_MS)
+        settled = !hidden
+    }
     KeyboardResizeEffect()
     Column(
         modifier =
@@ -94,7 +106,7 @@ fun CrewDayBottomBar(
                 .imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (typing) return@Column
+        if (hidden || !settled) return@Column
         HorizontalDivider(color = PantopusColors.appBorder)
         Column(
             modifier = Modifier.widthIn(max = BAR_WIDTH).fillMaxWidth().padding(horizontal = Spacing.s4, vertical = Spacing.s3),

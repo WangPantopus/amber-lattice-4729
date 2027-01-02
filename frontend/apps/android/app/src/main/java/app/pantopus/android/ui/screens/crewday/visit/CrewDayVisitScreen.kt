@@ -3,6 +3,7 @@ package app.pantopus.android.ui.screens.crewday.visit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -225,6 +226,16 @@ fun CrewDayVisitScreen(
         }
         val stage = page.stage()
         val foot = page.footSteps()
+        // With words not sent yet, paying is at the end of the page and not over it: no tap meant for "Send" lands there.
+        var unsent by rememberSaveable { mutableStateOf(false) }
+        val footContent: @Composable ColumnScope.() -> Unit = {
+            CrewDayProblem(problem.takeIf { showing == null })
+            if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
+            foot.forEach { StepButton(it, busy, demoted = false, onStep) }
+            if (page.status == "done" && foot.any { it.key == "report" }) {
+                CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
+            }
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             CrewDayColumn(modifier = Modifier.weight(1f), stands = "${page.state.key}$doubt") {
                 if (cardStatus && !doubt) CrewDayQuiet(CARD_STATUS_TEXT)
@@ -245,8 +256,15 @@ fun CrewDayVisitScreen(
                 when (stage) {
                     CrewDayVisitStage.Finished -> {
                         FinishedWork(page, said, busy, onStep, viewModel::pay, report, doubt)
-                        Conversation(page, viewModel, thread)
+                        Conversation(page, viewModel, thread) { unsent = it }
                         crew()
+                        if (unsent && foot.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.testTag("crewDay.foot.inPage"),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.s2),
+                                content = footContent,
+                            )
+                        }
                     }
                     CrewDayVisitStage.Receipt -> {
                         Receipt(page, said, busy, onStep, actions.onOpenInvoice, { Later(page, busy, viewModel) }, report)
@@ -325,14 +343,7 @@ fun CrewDayVisitScreen(
                 }
             }
             if (foot.isNotEmpty()) {
-                CrewDayBottomBar {
-                    CrewDayProblem(problem.takeIf { showing == null })
-                    if (foot.any { it.key == "looks_good" }) PayWords(page.payBeside("looks_good"))
-                    foot.forEach { StepButton(it, busy, demoted = false, onStep) }
-                    if (page.status == "done" && foot.any { it.key == "report" }) {
-                        CrewDayQuiet("Reporting a problem pauses the charge.", Modifier.fillMaxWidth(), TextAlign.Center)
-                    }
-                }
+                CrewDayBottomBar(away = unsent, content = footContent)
             }
         }
     }
@@ -562,11 +573,19 @@ private fun Conversation(
     visit: CrewDayVisitDto,
     viewModel: CrewDayVisitViewModel,
     place: BringIntoViewRequester,
+    onUnsent: (Boolean) -> Unit = {},
 ) {
     val writing by viewModel.writing.collectAsStateWithLifecycle()
     val crew = visit.day.crew?.name ?: "the crew"
     CrewDayCard(title = "Messages with $crew", modifier = Modifier.bringIntoViewRequester(place)) {
-        CrewDayThread(visit.thread, crew, crewSide = false, writing, onSend = viewModel::send.takeIf { visit.canMessage })
+        CrewDayThread(
+            visit.thread,
+            crew,
+            crewSide = false,
+            writing,
+            onSend = viewModel::send.takeIf { visit.canMessage },
+            onUnsent = onUnsent,
+        )
         if (visit.actions.any { it.key == "access" }) {
             CrewDayQuiet("Keep gate codes out of messages. Add them as access instructions.")
         }

@@ -19,11 +19,13 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -72,6 +74,8 @@ fun CrewDayThread(
     /** Null: this conversation is closed. */
     onSend: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** Whether the box holds words that haven't arrived: typed, on their way, or refused. */
+    onUnsent: (Boolean) -> Unit = {},
 ) {
     var all by rememberSaveable { mutableStateOf(false) }
     val shown = if (all) items else items.takeLast(SHOWN)
@@ -81,7 +85,7 @@ fun CrewDayThread(
         }
         if (items.isEmpty()) CrewDayQuiet("Nothing here yet. Ask anything about the visit.")
         shown.forEach { ThreadItem(it, other, crewSide) }
-        onSend?.let { Composer(other, writing, it) }
+        onSend?.let { Composer(other, writing, onUnsent, it) }
     }
 }
 
@@ -205,6 +209,7 @@ private val BUBBLE = 440.dp
 private fun Composer(
     other: String,
     writing: CrewDayWritingState,
+    onUnsent: (Boolean) -> Unit,
     onSend: (String) -> Unit,
 ) {
     var typed by rememberSaveable { mutableStateOf("") }
@@ -214,6 +219,10 @@ private fun Composer(
         if (writing.sent > seen) typed = ""
         seen = writing.sent
     }
+    val unsent = typed.isNotBlank() || writing.sending
+    val tell by rememberUpdatedState(onUnsent)
+    LaunchedEffect(unsent) { tell(unsent) }
+    DisposableEffect(Unit) { onDispose { tell(false) } }
     // "Send" stays in sight over the keyboard, also when the words take another line.
     val send = remember { BringIntoViewRequester() }
     var typing by remember { mutableStateOf(false) }
