@@ -1,5 +1,5 @@
--- Backwards compatible: yes. One new function that only the server may run; no table, column, stored row or existing function changes, and a server that
--- doesn't know it goes on as before.
+-- Backwards compatible: yes. One new function that only the server may run, and the note on a sale (note_listing_sale_reversal) keeps one word it lost.
+-- No table, column or stored row changes, and a server that doesn't know the new function goes on as before.
 --
 -- A Marketplace item paid by card and then refunded in part (by staff, or on Stripe's own pages) was paid out by no job: the seller waited for ever. Now what
 -- is left is shared as the whole was, and the seller's part goes to their wallet once (backend/jobs/processPendingTransfers.js). The share is worked out here,
@@ -41,7 +41,7 @@ BEGIN
   RETURN jsonb_build_object('error', 'REFUND_IN_PROGRESS'); END IF;
  IF coalesce(p.cooling_off_ends_at, p.created_at + interval '48 hours') > clock_timestamp()
   OR coalesce(p.payout_after, '-infinity') > clock_timestamp() THEN RETURN jsonb_build_object('error', 'NOT_DUE'); END IF;
- -- What the buyer reports stops the money, also in the same moment (the job looks at it and at the completed sale before it asks).
+ -- What the buyer has reported stops the money (the job looks at it, and at the completed sale, before it asks).
  IF EXISTS (SELECT FROM public."ListingOffer" o WHERE o.id::text = p.metadata->>'offer_id'
   AND jsonb_typeof(o.handover->'problem') = 'object' AND o.handover->'problem'->>'solved_at' IS NULL) THEN
   RETURN jsonb_build_object('error', 'PROBLEM_OPEN'); END IF;
@@ -65,5 +65,21 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION public.listing_payment_release_after_partial_refund(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.listing_payment_release_after_partial_refund(uuid) TO service_role;
+
+-- A sale refunded in part stays noted as that once the rest is paid out. The note said nothing of a payment that is paid out, so the sale looked whole again.
+CREATE OR REPLACE FUNCTION public.note_listing_sale_reversal() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '3s' AS $$
+DECLARE kind text := CASE NEW.payment_status::text
+  WHEN 'refunded_full' THEN 'refunded' WHEN 'refund_pending' THEN 'refunded' WHEN 'refunded_partial' THEN 'part_refunded'
+  WHEN 'transferred' THEN CASE WHEN NEW.refunded_amount > 0 AND NEW.refunded_amount < NEW.amount_total THEN 'part_refunded' END
+  WHEN 'disputed' THEN 'disputed' WHEN 'canceled' THEN 'cancelled' END;
+BEGIN
+ UPDATE public."ListingOffer" SET reversal = kind, reversed_at = CASE WHEN kind IS NULL THEN NULL ELSE coalesce(reversed_at, clock_timestamp()) END
+  WHERE sale_payment_id = NEW.id AND reversal IS DISTINCT FROM kind;
+ RETURN NULL;
+EXCEPTION WHEN OTHERS THEN
+ RAISE WARNING 'What became of a payment was not noted on its sale: %', SQLERRM;
+ RETURN NULL;
+END $$;
 
 COMMIT;

@@ -91,6 +91,7 @@ function saleWords(payment) {
   if (payment.sold_type === 'catalog_order') return 'A storefront order';
   if (payment.sold_type === 'gift_card') return 'A gift card sale';
   if (payment.sold_type === 'dispatch') return 'A request payment';
+  if (payment.metadata?.type === 'listing_offer_checkout') return 'A Marketplace sale';
   if (payment.metadata?.way_in === 'crew_day') return 'A Crew Day payment';
   return 'An invoice payment';
 }
@@ -285,8 +286,8 @@ async function releasePartiallyRefundedListing(payment) {
   if (!listing) return false;
   const { data, error } = await supabaseAdmin.rpc('listing_payment_release_after_partial_refund', { p_payment_id: payment.id });
   if (error || !data || data.error) {
-    // Not due yet, a refund still going through, a dispute or a problem open: it waits for a later run.
-    if (error || !['NOT_DUE', 'REFUND_IN_PROGRESS', 'DISPUTED', 'PROBLEM_OPEN'].includes(data?.error)) {
+    // Not due yet, a refund begun or still going through, a dispute or a problem open: it waits for a later run.
+    if (error || !['NOT_DUE', 'NOT_REFUNDED_IN_PART', 'REFUND_IN_PROGRESS', 'DISPUTED', 'PROBLEM_OPEN'].includes(data?.error)) {
       logger.warn('processPendingTransfers: item sale refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
     }
     return false;
