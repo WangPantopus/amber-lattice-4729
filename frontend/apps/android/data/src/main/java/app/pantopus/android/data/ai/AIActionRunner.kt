@@ -13,6 +13,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.time.Instant
+import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -161,6 +163,78 @@ internal object AIPlaceholders {
 }
 
 /**
+ * A card that asks businesses, or sets a heads-up for something wanted, is done only when the reply shows it: the draft
+ * before it reaches nobody. The website's `aiActionCards.ts` holds the same rule.
+ */
+internal object AIConfirmation {
+    val DRAFT_PATHS = setOf("/api/dispatch/draft", "/api/dispatch/goods/wants")
+    private val ROUTE = Regex("^/api/dispatch/([^/]+)/route$")
+    private val WATCH = Regex("^/api/dispatch/goods/wants/([^/]+)/watch$")
+
+    fun applies(request: ChatAICardRequest): Boolean = ROUTE.matches(request.path) || WATCH.matches(request.path)
+
+    fun unconfirmed(path: String): String =
+        if (path.startsWith("/api/dispatch/goods/")) {
+            "We couldn't confirm the heads-up. Check your watches before trying again."
+        } else {
+            "We couldn't confirm whether your request was sent. Check its status before trying again."
+        }
+
+    fun holds(
+        request: ChatAICardRequest,
+        reply: JSONObject,
+    ): Boolean {
+        val watchId = WATCH.find(request.path)?.groupValues?.get(1)
+        val id = watchId ?: ROUTE.find(request.path)?.groupValues?.get(1) ?: return true
+        val result = reply.optJSONObject("dispatch") ?: return false
+        val mine = result.text("viewer_role") == "requester" && result.text("status") == "routing"
+        if (!mine || !result.text("id").equals(id, ignoreCase = true)) return false
+        val asked = request.body?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        return if (watchId != null) watches(result, asked) else reply.isNull("pay") && asks(result, asked)
+    }
+
+    private fun watches(
+        result: JSONObject,
+        asked: JSONObject,
+    ): Boolean {
+        val scope = result.optJSONObject("scope")
+        val want = scope?.optJSONObject("item_want") ?: JSONObject()
+        val watch = result.optJSONObject("watch")
+        return result.text("dispatch_kind") == "item" && scope?.text("side") == "want" &&
+            watch?.text("state") == "watching" && isAhead(watch.text("expires_at")) &&
+            listOf("max_price_cents", "radius_miles").all { asked.isNull(it) || asked.optDouble(it) == want.optDouble(it) }
+    }
+
+    private fun asks(
+        result: JSONObject,
+        asked: JSONObject,
+    ): Boolean {
+        val mode = result.text("route_mode")
+        val group = asked.text("crew_day_group_id")
+        return isAhead(result.text("routing_expires_at")) &&
+            when {
+                asked.text("route_mode") == "favor" -> mode == "favor"
+                group != null -> mode == "crew_day" && result.optJSONObject("crew_day")?.text("group_id") == group
+                mode != "business_quote" && mode != "direct_rebook" -> false
+                else -> {
+                    val chosen = asked.optJSONArray("selected_business_ids").items { array, at -> array.opt(at) as? String }
+                    val invited = result.optJSONArray("invited_businesses").items { array, at -> array.optJSONObject(at)?.text("id") }
+                    chosen.isNotEmpty() && chosen.size == chosen.toSet().size && invited.size == chosen.size &&
+                        null !in chosen && chosen.toSet() == invited.toSet()
+                }
+            }
+    }
+
+    private fun JSONArray?.items(read: (JSONArray, Int) -> String?): List<String?> =
+        this?.let { array -> (0 until array.length()).map { read(array, it) } }.orEmpty()
+
+    private fun isAhead(value: String?): Boolean =
+        value?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }?.isAfter(Instant.now()) == true
+
+    private fun JSONObject.text(name: String): String? = (opt(name) as? String)?.ifEmpty { null }
+}
+
+/**
  * Sends an action card's request with the signed-in API client (its auth, refresh and step-up handling),
  * after checking it against [AIActionAllowlist]; then its follow-up, and fills in the "Open" link
  * (AI assistant phase 1 contract, section 4.3).
@@ -196,7 +270,10 @@ class AIActionRunner
         private sealed interface Sent {
             data class Ok(val json: JSONObject) : Sent
 
-            data class Refused(val outcome: Outcome) : Sent
+            data class Refused(
+                val outcome: Outcome,
+                val code: String? = null,
+            ) : Sent
         }
 
         suspend fun run(action: ChatAICardAction): Outcome =
@@ -214,13 +291,18 @@ class AIActionRunner
                 var note: String? = null
                 if (then != null) {
                     val filled = AIPlaceholders.fill(then, first)?.takeIf(AIActionAllowlist::allows)
+                    // Nobody was asked yet, or nothing is watched: then what the card was for didn't happen.
+                    val wasDraft = request.path in AIConfirmation.DRAFT_PATHS
                     if (filled == null) {
+                        if (wasDraft) return@withContext Outcome.Failed(AIConfirmation.unconfirmed(request.path))
                         note = REPEAT_NOT_SET
                     } else {
                         when (val sent = send(filled)) {
                             is Sent.Ok -> second = sent.json
-                            is Sent.Refused ->
+                            is Sent.Refused -> {
+                                if (wasDraft) return@withContext sent.outcome
                                 note = listOfNotNull(REPEAT_NOT_SET, (sent.outcome as? Outcome.Failed)?.message).joinToString(" ")
+                            }
                         }
                     }
                 }
@@ -235,6 +317,17 @@ class AIActionRunner
             }
 
         private fun send(request: ChatAICardRequest): Sent {
+            val sent = sendOnce(request)
+            if (!AIConfirmation.applies(request)) return sent
+            val sure =
+                when (sent) {
+                    is Sent.Ok -> AIConfirmation.holds(request, sent.json)
+                    is Sent.Refused -> sent.outcome is Outcome.SessionChanged || sent.code in PLAIN_REFUSALS
+                }
+            return if (sure) sent else Sent.Refused(Outcome.Failed(AIConfirmation.unconfirmed(request.path)))
+        }
+
+        private fun sendOnce(request: ChatAICardRequest): Sent {
             val body = (request.body ?: "{}").toRequestBody(JSON)
             val builder =
                 Request
@@ -251,7 +344,7 @@ class AIActionRunner
                     if (response.isSuccessful) {
                         Sent.Ok(json ?: JSONObject())
                     } else {
-                        Sent.Refused(refusal(response.code, json))
+                        Sent.Refused(refusal(response.code, json), json?.text("code") ?: json?.text("error"))
                     }
                 }
             } catch (_: IOException) {
@@ -281,6 +374,9 @@ class AIActionRunner
             val JSON = "application/json".toMediaType()
             const val SESSION_SCOPE_CHANGED = "SESSION_SCOPE_CHANGED"
             val OVER = setOf("CARD_EXPIRED", "TERMS_CHANGED", "DEAL_CHANGED")
+
+            /** Refusals of an ask or a watch that say for certain that nothing went out. */
+            val PLAIN_REFUSALS = setOf("WATCH_LIMIT", "INVALID_STATE", "USE_CREW_DAYS")
             const val HTTP_NOT_FOUND = 404
             const val HTTP_GONE = 410
             const val REPEAT_NOT_SET = "The repeat wasn't set."

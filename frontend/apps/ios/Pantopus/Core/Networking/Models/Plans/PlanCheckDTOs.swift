@@ -219,18 +219,23 @@ public struct PlanCheckTipBody: Encodable, Sendable, Hashable {
 /// Staff refund: `{}` for all, or `{ amount_cents }` for a part.
 public struct PlanCheckRefundBody: Encodable, Sendable, Hashable {
     public let amountCents: Int?
+    /// What the list showed as refunded before a part, so that a press sent twice refunds once.
+    public let alreadyRefundedCents: Int?
 
     enum CodingKeys: String, CodingKey {
         case amountCents = "amount_cents"
+        case alreadyRefundedCents = "already_refunded_cents"
     }
 
-    public init(amountCents: Int?) {
+    public init(amountCents: Int?, alreadyRefundedCents: Int? = nil) {
         self.amountCents = amountCents
+        self.alreadyRefundedCents = alreadyRefundedCents
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(amountCents, forKey: .amountCents)
+        try container.encodeIfPresent(alreadyRefundedCents, forKey: .alreadyRefundedCents)
     }
 }
 
