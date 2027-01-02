@@ -735,11 +735,13 @@ class StripeService {
   }
 
   async recoverGigPayment(attempt) {
+    // `unsure`: nothing was learned about the payment. Every other conflict here is about one that Stripe has (reconcileGigAcceptance.js).
+    const unsure = (message) => Object.assign(conflict(message), { unsure: true });
     // Provider recovery is scoped to the payer's durable customer, never a
     // global search or a caller-supplied intent. Absence is not creation proof.
     const { data: payer, error } = await supabaseAdmin.from('User').select('stripe_customer_id')
       .eq('id', attempt.payer_id).single();
-    if (error || !payer) throw conflict('The payment customer could not be verified');
+    if (error || !payer) throw unsure('The payment customer could not be verified');
     if (!payer.stripe_customer_id) return null;
     const createdAt = Date.parse(attempt.created_at);
     if (!Number.isFinite(createdAt)) throw conflict('The payment operation time could not be verified');
@@ -751,14 +753,14 @@ class StripeService {
         created: { gte: Math.max(0, Math.floor(createdAt / 1000) - 300) },
         ...(after ? { starting_after: after } : {}),
       });
-      if (!Array.isArray(batch?.data)) throw conflict('Provider reconciliation is incomplete');
+      if (!Array.isArray(batch?.data)) throw unsure('Provider reconciliation is incomplete');
       for (const candidate of batch.data) {
         if (candidate.metadata?.acceptance_attempt_id === attempt.id) matches.push(candidate);
       }
-      if (matches.length > 1) throw conflict('Multiple provider intents need reconciliation for this operation');
+      if (matches.length > 1) throw Object.assign(conflict('Multiple provider intents need reconciliation for this operation'), { several: true });
       if (!batch.has_more) break;
       after = batch.data.at(-1)?.id;
-      if (!after || page === 9) throw conflict('Provider reconciliation is incomplete');
+      if (!after || page === 9) throw unsure('Provider reconciliation is incomplete');
     }
     if (matches.length === 0) return null;
     // Retrieve again: list contents are candidates, not current provider proof.
@@ -797,7 +799,8 @@ class StripeService {
       if (insertError.code !== '23505') throw Object.assign(new Error('Could not save recovered payment. Please retry.'), { statusCode: 503 });
       const { data: winner, error: winnerError } = await supabaseAdmin.from('Payment').select('*')
         .eq('stripe_payment_intent_id', intent.id).single();
-      if (winnerError || !winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
+      if (winnerError) throw unsure('Recovered payment could not be read');
+      if (!winner || winner.metadata?.acceptance_attempt_id !== attempt.id) throw conflict('Recovered payment binding changed');
       assertPaymentTerms(winner, { gigId: attempt.gig_id, payerId: attempt.payer_id, payeeId: attempt.payee_id, amount: attempt.amount });
       assertIntentBinding(winner, intent);
       if (winner.amount_platform_fee !== platformFee || winner.amount_to_payee !== attempt.amount - platformFee) {
