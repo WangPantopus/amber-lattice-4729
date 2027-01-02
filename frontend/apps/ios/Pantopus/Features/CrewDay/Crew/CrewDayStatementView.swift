@@ -65,7 +65,7 @@ struct CrewDayStatementView: View {
             CrewDayPanel(title: "By home", identifier: "crewDay.statement.homes") {
                 ForEach(statement.homes) { home in
                     if home.id != statement.homes.first?.id { Divider().overlay(Theme.Color.appBorder) }
-                    one(home)
+                    one(home, opens: statement.homesOpen != false)
                 }
             }
             .crewDaySection(.trailing, 4)
@@ -91,17 +91,23 @@ struct CrewDayStatementView: View {
 
     private func waiting(_ delayed: CrewDayStatementDTO.Delayed, _ statement: CrewDayStatementDTO) -> some View {
         CrewDayStateCard(tone: "warn", title: delayed.text, words: nil) {
-            ForEach(statement.homes.filter { delayed.homes.contains($0.id) }) { home in
+            ForEach(statement.homes.filter { statement.homesOpen != false && delayed.homes.contains($0.id) }) { home in
                 CrewDayIconButton(title: "Open \(home.label)", icon: .home) { openHome(home) }
             }
         }
     }
 
-    private func one(_ home: CrewDayStatementDTO.Home) -> some View {
+    private func one(_ home: CrewDayStatementDTO.Home, opens: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             CrewDayBeside {
-                CrewDayQuietButton(title: home.label, fills: false) { openHome(home) }
-                    .accessibilityHint("Opens this home")
+                if opens {
+                    CrewDayQuietButton(title: home.label, fills: false) { openHome(home) }
+                        .accessibilityHint("Opens this home")
+                } else {
+                    Text(home.label)
+                        .scaledFont(14.5, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                }
                 if let state = home.state {
                     CrewDayWords(text: state, isQuiet: true).frame(maxWidth: .infinity, alignment: .trailing)
                 }
