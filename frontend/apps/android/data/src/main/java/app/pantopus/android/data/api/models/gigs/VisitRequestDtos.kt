@@ -92,6 +92,9 @@ data class VisitStartDto(
     val description: String? = null,
     val category: String? = null,
     val includes: List<VisitIncludedDto>? = null,
+    /** The task's own list and its other answers, which go along as they are. */
+    val items: List<GigItemDto>? = null,
+    val answers: List<GigAnswerDto>? = null,
     val minutes: Int? = null,
     val price: Double? = null,
 )
@@ -125,6 +128,9 @@ data class VisitRequestDto(
     val description: String? = null,
     val category: String? = null,
     val includes: List<VisitIncludedDto>? = null,
+    /** The finished task's own list and its other answers, which went along with the request. */
+    val items: List<GigItemDto>? = null,
+    val answers: List<GigAnswerDto>? = null,
     /** What was asked first. It stays so after a change was agreed. */
     val asked: VisitTermsDto,
     @Json(name = "time_zone") val timeZone: String? = null,

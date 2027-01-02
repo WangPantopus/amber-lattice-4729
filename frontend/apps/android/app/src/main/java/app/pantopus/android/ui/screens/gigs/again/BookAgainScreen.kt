@@ -147,6 +147,7 @@ private fun Form(
         cursorAtEnd = true,
         namesTheField = true,
     )
+    VisitWork(page.startFrom.items, page.startFrom.answers, GOES_ALONG)
     VisitIncludes(page.startFrom.includes.orEmpty())
     val limits =
         VisitLimits(visitZone(page.timeZone), ui.furthestDays(), page.rules.shortestMinutes, page.rules.longestMinutes)
