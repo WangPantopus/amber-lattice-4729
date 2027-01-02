@@ -991,6 +991,8 @@ async function assertSamePrice(booking, eventType, { shown, unpaid, wayTo }) {
   const sum = require('../businessMoney/shared').money(total);
   const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
   const requested = !unpaid && booking.status === 'pending';
+  // Never answered, and its time is over: the business can't say yes any more (approveBooking), so nothing stands at that price.
+  if (requested && Date.parse(booking.end_at) <= Date.now()) throw termsChanged();
   const said = unpaid
     ? `The price changed since. This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
     : requested ? `The price has changed since. You already asked for this time at ${sum}, the price you agreed to.`
@@ -1594,6 +1596,8 @@ async function recordBookingContact(booking) {
   }
 }
 
+const termsChanged = () => new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');
+
 /**
  * The sums the customer saw with what they added: to pay now, and in all. Another one by now books nothing, nor do other
  * terms (`changed`, the refusal for them), nor an add-on that isn't offered any more (`gone`). Both wait until here so that a
@@ -1603,7 +1607,7 @@ function assertSumsShown(eventType, shown) {
   if (eventType.added?.gone || shown?.gone) throw eventType.added?.gone || shown.gone;
   if (shown?.changed) throw shown.changed;
   if (!shown || (shown.now === payments.chargeNowCents(eventType) && shown.total === eventType.price_cents)) return;
-  throw new BookingError('The price changed. Look at it again before you book.', 409, 'BOOKING_TERMS_CHANGED');
+  throw termsChanged();
 }
 
 /** The service as a coupon books it: its price less the coupon, and any deposit no more than that. */
