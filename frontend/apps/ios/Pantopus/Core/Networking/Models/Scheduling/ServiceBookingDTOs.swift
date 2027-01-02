@@ -284,15 +284,19 @@ public struct BookingPayLinkDTO: Decodable, Sendable, Hashable {
     public let amountCents: Int?
     /// "Deep clean, Dec 14": the payer reads it.
     public let label: String?
+    /// A walk-in, whom no link can be sent to: the code is shown at the shop.
+    public let atShop: Bool
 
     private enum CodingKeys: String, CodingKey {
         case bookingId = "booking_id"
         case amountCents = "amount_cents"
+        case atShop = "at_shop"
         case label
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
+        atShop = c?.lenient(Bool.self, forKey: .atShop) ?? false
         bookingId = c?.lenient(String.self, forKey: .bookingId)
         amountCents = c?.lenient(Int.self, forKey: .amountCents)
         label = c?.lenient(String.self, forKey: .label)

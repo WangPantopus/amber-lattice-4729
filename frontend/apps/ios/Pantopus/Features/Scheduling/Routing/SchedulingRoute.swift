@@ -78,6 +78,7 @@ public enum SchedulingRoute: Hashable, Sendable {
     case myDay(businessId: String) // The signed-in person's own day at a business
     case myDayVisit(businessId: String, stop: MyDayStop) // One of that day's visits
     case moveDay(owner: SchedulingOwner) // A business moves a day's visits
+    case walkInLine(owner: SchedulingOwner) // Who waits at a business's door
 
     // MARK: I9 — Bookings Extras
 

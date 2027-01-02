@@ -83,7 +83,7 @@ struct SendPreview: View {
 
     private var card: some View {
         DraftPreviewCard(
-            title: viewModel.tab == .payLink ? "Pay-link" : "Invoice",
+            title: viewModel.isAtShop ? "Payment code" : viewModel.tab == .payLink ? "Pay-link" : "Invoice",
             who: who,
             date: viewModel.hasDueDate ? "Due \(viewModel.dueDate.formatted(date: .abbreviated, time: .omitted))" : nil,
             lines: viewModel.typedLines,
@@ -101,6 +101,7 @@ struct SendPreview: View {
 
     /// The staff's own note of who a pay-link is for stays theirs.
     private var who: String {
+        if viewModel.isAtShop { return "For whoever scans the code, paid once" }
         if viewModel.tab == .payLink { return "For whoever opens the link, paid once" }
         return viewModel.recipient.map { "To \($0.name)" } ?? "Pick who it's for"
     }
