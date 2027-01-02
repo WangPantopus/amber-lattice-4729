@@ -140,6 +140,38 @@ async function mustSeeMoney(businessId, userId) {
   const may = await Promise.all(['profile.edit', 'finance.view'].map((permission) => crewAccess(businessId, userId, permission)));
   if (!may.some((one) => one.hasAccess)) throw new CrewDayError(403, 'NOT_ALLOWED', 'You can\'t see money here. Ask the owner if you need to.');
 }
+const wrong = (message, field) => new CrewDayError(422, 'VALIDATION', message, { field });
+const four = ({ original: one }) => ({ before_tax_cents: one.work_cents, commission_cents: one.commission_cents, card_cents: one.business_processing_cents, keeps_cents: one.work_cents - one.commission_cents - one.business_processing_cents });
+/**
+ * POST /business/:id/keeps { service, tax_rate_bp, price_convention, prices: [{ key, cents }] }: what this crew keeps of each price while it types it, from a customer new to it and from its own.
+ * Before sales tax, whoever sends that in; the card's fee is on the whole sum, tax included. An estimate: the tax is each home's own, and the card's fee is known once it was charged. Keeps nothing.
+ */
+async function keepsOf(businessId, userId, body = {}) {
+  await mustSeeMoney(businessId, userId);
+  const { tax_rate_bp: rate, price_convention: how = 'tax_inside', prices } = body;
+  if (!rules.SERVICE_KEYS.includes(body.service)) throw wrong('Pick a service.', 'service');
+  if (!['tax_inside', 'tax_added'].includes(how)) throw wrong('Say whether the sales tax is inside your prices.', 'price_convention');
+  if (!Number.isInteger(rate) || rate < 0 || rate > 1500) throw wrong('Enter the sales tax.', 'tax_rate_bp');
+  if (!Array.isArray(prices) || !prices.length || prices.length > 10) throw wrong('Send 1 to 10 prices.', 'prices');
+  const { addTax } = require('../businessMoney/visitTax');
+  const { splitVisit } = require('../businessMoney/refunds');
+  const { ofQuote } = require('../businessMoney/chargePosition');
+  const stripe = require('../../stripe/stripeService');
+  const answers = await Promise.all(prices.map(async (price, i) => {
+    const cents = price?.cents;
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > 99999999) throw wrong('Enter a price.', `prices.${i}.cents`);
+    const split = how === 'tax_added' ? addTax(cents, rate) : splitVisit(cents, rate);
+    const [work, tax] = how === 'tax_added' ? [cents, split?.tax_cents] : [split?.work, cents - split?.work];
+    const of = async (basis) => {
+      const priced = await stripe.priceSale({ businessUserId: businessId, soldType: 'invoice', amountCents: work, taxCents: tax, basis, taxCollectedBy: 'crew' });
+      const position = priced.amountToPayeeCents < 0 ? null : ofQuote({ terms: { tax_cents: tax }, ...priced });
+      // So small that the fees are more than the price.
+      return position ? four(position) : null;
+    };
+    return { key: String(price.key ?? i).slice(0, 60), new_customer: await of('pantopus'), own_customer: await of('own') };
+  }));
+  return { estimate: true, note: 'Before sales tax. An estimate.', prices: answers };
+}
 /** The day, for somebody who may see its money. */
 async function openFor(dayId, userId) {
   const day = await store.getDay(dayId, { kind: 'offer' });
@@ -220,4 +252,4 @@ function csvOf({ day, statement, whole, opens }) {
   return { name: `crew-day-${day.service_date}.csv`, text: `${rows.map((row) => (opens ? row : row.toSpliced(1, 1)).map(cell).join(',')).join('\r\n')}\r\n` };
 }
 
-module.exports = { read, of, mustSeeMoney, statementOf, sumsOnly, waitsOnly, csvOf, inSums };
+module.exports = { read, of, mustSeeMoney, keepsOf, statementOf, sumsOnly, waitsOnly, csvOf, inSums };
