@@ -158,8 +158,8 @@ function household(b, day, crewName, { closing = false, paid = null } = {}) {
       if (b.hold_state === 'failed') return state('card_problem', 'warn', ...refusedHold(b), 'you', b.hold_fix_by, 'Update your card by');
       if (rules.betweenCards(b)) return state('confirmed', 'info', 'We\'re checking your new card', `The earlier hold is gone. We don't know yet whether ${m(rules.basePart(b).price_cents)} is held on ${cards.label(b)}, so we're asking your bank. Nothing was charged. We'll tell you if your card needs attention.`, null, rules.bankUntil(b, day), WAITS);
       if (rules.changingCard(b)) {
-        if (again.lookedInto(b)) return lookingInto(b, state);
-        return state('confirmed', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone. As soon as it does, we ask you to confirm ${cards.label(b.proposal.new_card)}. We never hold it on both, and nothing was charged.`, null, rules.bankUntil(b, day), WAITS);
+        if (again.bankTook(b)) return lookingInto(b, state);
+        return state('confirmed', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone. As soon as it does, we ask you to confirm ${cards.label(b.proposal.new_card)}. We never hold it on both, and nothing was charged.${again.lookedInto(b) ? ' Pantopus is looking into it too.' : ''}`, null, rules.bankUntil(b, day), WAITS);
       }
       if (rules.extraOpen(b)) return extraState(b, state);
       if (b.cant_get_in_at) return state('blocked', 'warn', `${crewName} can't get in`, 'Open the gate or tell them how to get in. If they can\'t, they\'ll offer you another time.', 'you');
@@ -234,6 +234,7 @@ function lostHold(b, day, state) {
   const sum = m(lostCents(b));
   // Its day was decided before its bank had answered (./money.js, notCounted).
   if (b.hold_state === 'failed' && b.proposal?.letting_go) {
+    if (again.bankTook(b)) return lookingInto(b, state);
     return state('card_problem', 'info', 'We\'re changing your card', `Your bank hasn't confirmed yet that the hold of ${lostOn(b)} is gone, so we can't count on it and haven't asked ${b.proposal.new_card ? cards.label(b.proposal.new_card) : 'another card'}. ${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We go on asking your bank. Nothing was charged.'}`, null, rules.bankUntil(b, day), WAITS);
   }
   if (b.hold_state === 'failed' && b.hold_failure === again.CONFIRM) return state('card_problem', 'warn', 'Please confirm your new card', `The earlier hold is gone, and nothing was charged. Confirm that we hold ${sum} on ${cards.label(b)} to keep your spot.`, 'you', b.hold_fix_by, 'Confirm your card by');

@@ -149,7 +149,8 @@ async function runDeadlines({ now = new Date() } = {}) {
     }
     if (Date.parse(rules.bankUntil(b, day)) > now.getTime()) return false;
     const after = await money.readBooking(b.id);
-    if (!after || !rules.waitsForBank(after) || money.claimLive(after.hold_claimed_at)) return false;
+    // One whose bank has taken the money isn't silent: its visit waits for somebody at Pantopus.
+    if (!after || !rules.waitsForBank(after) || require('./again').bankTook(after) || money.claimLive(after.hold_claimed_at)) return false;
     await endFor('card_not_fixed', (q) => money.asRead(after)(q.is('started_at', null)), 'Your bank hadn\'t answered by then. If it still allows a hold, that is let go at once and never charged.')(after, day);
     await notices.homeReleasedForCard(day, after, { silent: true }).catch(() => {});
     // What the bank has by now goes at once, and what it allows later with the next run (money.releaseStrays).

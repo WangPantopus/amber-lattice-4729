@@ -25,6 +25,8 @@ const CONFIRM = 'card_confirm';
 const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
 /** The record alone says that a payment of this visit may still be under way: a claim, a yes or an earlier payment that waits for its bank, a hold being let go, or a tap whose end nobody has written down. */
 const unfinished = (b) => Boolean(b.hold_claimed_at || b.charge_claimed_at || payOf(b)?.approved || firstOpen(b) || b.extra?.claim || ['letting_go', 'late_holds', 'try', 'claim'].some((key) => b.proposal?.[key]));
+/** Its bank did answer: it has taken the money of a hold that was let go. Somebody at Pantopus decides about that, so no clock ends the visit and nobody says that nothing was charged. */
+const bankTook = (b) => Boolean(b?.proposal) && require('./lostHolds').remembered(b.proposal).some((one) => one.taken_cents);
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -179,4 +181,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { bankTook, triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

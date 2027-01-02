@@ -88,7 +88,7 @@ function visit(booking, day) {
   const stands = booking.hold_state === 'placed' && !booking.proposal?.letting_go?.lost && !rules.changingCard(booking) && !settled;
   if (stands && words.heldNow(booking)) out.push(step('hold', 'Card held', words.setAside(booking), 'done'));
   else if (stands && !worked && !moving) out.push(step('hold', 'Card hold', words.setAside(booking), 'now'));
-  else if (!moving && !worked && rules.waitsForBank(booking) && !again.asking(booking)) out.push(step('hold', 'Checking your new card', again.lookedInto(booking) ? 'Pantopus is looking into it.' : `We're asking your bank. Your spot waits for it until ${at(rules.bankUntil(booking, day))}.`, 'now'));
+  else if (!moving && !worked && rules.waitsForBank(booking) && !again.asking(booking)) out.push(step('hold', 'Checking your new card', again.bankTook(booking) ? 'Pantopus is looking into it.' : `We're asking your bank. Your spot waits for it until ${at(rules.bankUntil(booking, day))}.`, 'now'));
   else if (booking.proposal?.letting_go?.lost && !worked) out.push(step('hold', 'Checking your card hold', again.lookedInto(booking) ? 'Pantopus is looking into it.' : 'We\'re asking your bank.', 'now'));
   else if (worked) out.push(step('hold', 'Card saved', booking.card_last4 ? `Ending ${booking.card_last4}` : null, 'done'));
   else if (again.asking(booking)) out.push(step('hold', 'Checking your card', 'This takes a moment.', 'now'));

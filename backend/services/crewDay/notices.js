@@ -230,6 +230,10 @@ async function reserved(day, booking) {
 }
 async function dayConfirmed(day, booking) {
   // Its bank was still silent about its change of cards when the day was decided: it wasn't counted, and hears what became of its place.
+  if (again.bankTook(booking)) {
+    await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Pantopus is looking into the hold on your card, so we can't say yet that your visit is held. You don't have to do anything.`, button: 'See your visit' });
+    return;
+  }
   if (rules.waitsForBank(booking)) {
     await household(day, booking, { type: visit('confirmed'), title: `${day.title} goes ahead`, body: `${await crewName(day)} confirmed the day. Your bank hasn't answered about your change of cards yet, so we can't say that your visit is held. Your spot waits for your bank until ${by(rules.bankUntil(booking, day), day)}, and we go on asking. Nothing was charged.`, button: 'See your visit' });
     return;
@@ -532,7 +536,7 @@ async function homeLeft(day, booking, wasReserved) {
 }
 async function homeNeedsCard(day, booking) {
   if (rules.waitsForBank(booking)) {
-    await crew(day, { type: visit('home_card'), title: 'A home\'s card is being checked', body: `${day.title}: its bank hasn't answered about a change of cards. It keeps its spot until ${by(rules.bankUntil(booking, day), day)}, and doesn't count until its card holds.`, booking, push: false });
+    await crew(day, { type: visit('home_card'), title: 'A home\'s card is being checked', body: `${day.title}: ${again.bankTook(booking) ? 'Pantopus is looking into it. It keeps its spot meanwhile' : `its bank hasn't answered about a change of cards. It keeps its spot until ${by(rules.bankUntil(booking, day), day)}`}, and doesn't count until its card holds.`, booking, push: false });
     return;
   }
   await crew(day, { type: visit('home_card'), title: 'A home\'s card needs attention', body: `${day.title}: it's off the route until the household fixes it${Date.parse(booking.hold_fix_by) > Date.now() ? `, by ${by(booking.hold_fix_by, day)}` : ''}.`, booking, push: false });
