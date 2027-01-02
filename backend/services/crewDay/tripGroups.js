@@ -277,18 +277,28 @@ async function saidYes(offer) {
   if (error) throw store.unavailable('groups_refused', error);
   return data.length > 0;
 }
+/** Whether its page has no button for its yes just now, because Pantopus takes nothing new (./offers.js, calendar). What can't be read closes that page too. */
+const keptFromIt = async (offer, request) => !require('./pilot').within(await require('./paidRoutes').view('crew'), 'crew', offers().dayOf(offer, request), null, { duty: false }).open;
+/** Of these offers the ids of those that ended as a group because Pantopus took nothing new. */
+async function pausedOf(list) {
+  const ids = list.filter((offer) => offer.pooled === true).map((offer) => String(offer.id));
+  if (!ids.length) return new Set();
+  const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('data').eq('kind', KINDS.over).eq('data->>reason', 'no_room').in('data->>offer_id', ids).limit(1000);
+  if (error) throw store.unavailable('groups_paused', error);
+  return new Set(data.map((e) => e.data.offer_id));
+}
 // What was missing at Pantopus: that is never the crew's silence, and it may be asked again.
 const OURS = { no_duty: 'Pantopus had nobody on duty.', no_room: 'new paid visits were paused at Pantopus.' };
 /** Its time to answer ran out (./offers.js, end): after silence it isn't asked for this street for a while, a short group just ends. */
 async function ranOut(offer, request, { ours = false } = {}) {
-  const missing = ours ? 'no_duty' : await saidYes(offer) ? 'no_room' : null;
+  const short = (await membersOf(offer)).length < needsOf(offer);
+  const missing = ours ? 'no_duty' : await saidYes(offer) || (!short && await keptFromIt(offer, request)) ? 'no_room' : null;
   if (missing) {
     await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: missing }, visibleTo: 'operator' });
     await notices().offerForCrew(request, offer, missing).catch(() => {});
     await giveBack(offer, `can't come on ${rules.formatDay(offer.service_date, { long: true })}: ${OURS[missing]}`);
     return;
   }
-  const short = (await membersOf(offer)).length < needsOf(offer);
   if (short) await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.over, data: { offer_id: offer.id, reason: 'short' }, visibleTo: 'operator' });
   else await store.addEvent({ day: request, actorRole: 'system', kind: KINDS.unanswered, data: { offer_id: offer.id, business_user_id: offer.business_user_id }, visibleTo: 'operator' });
   await notices()[short ? 'groupForCrew' : 'offerForCrew'](request, offer, short ? 'over' : 'ran_out').catch(() => {});
@@ -341,7 +351,7 @@ async function forCrew(list, requestOf) {
     if (isGroup(offer)) {
       const group = await view(offer, requestOf.get(String(offer.request_id)), { changed: told?.data.replaced === true }); // eslint-disable-line no-await-in-loop -- a few offers of one crew
       out.set(String(offer.id), { group, title: group.title, text: [group.text, group.answer_by_text && `${group.answer_by_text}.`].filter(Boolean).join(' ') });
-    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
+    } else out.set(String(offer.id), { group: null, ...(told?.kind === KINDS.over && told.data.reason === 'no_room' ? { title: 'New paid visits were paused at Pantopus', text: 'So the day couldn\'t open. It doesn\'t count against you. You can offer another day.' } : told?.kind === KINDS.over && !OURS[told.data.reason] ? { title: 'The group fell apart', text: 'Too few homes were left. Nobody was booked.' } : {}) });
   }
   return out;
 }
@@ -392,4 +402,4 @@ async function run(now = new Date()) {
   return result;
 }
 
-module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, view, forCrew, mustBeRead, run };
+module.exports = { stillTogether, isOn, isStaffed, runningFrom, isGroup, homesOf, form, homeLeft, giveBack, ranOut, timeChanged, refusedByUs, pausedOf, view, forCrew, mustBeRead, run };

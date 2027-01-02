@@ -433,9 +433,11 @@ async function lastNo(requestIds, offers) {
   const last = new Map();
   for (const id of requestIds) {
     const no = (offers.get(String(id)) || []).filter((o) => o.status === 'declined' || (o.chosen_at && standing(o) === 'expired')).sort((a, b) => Date.parse(a.chosen_at) - Date.parse(b.chosen_at)).pop();
-    if (no) last.set(String(id), { offer: no, note: null });
+    if (no) last.set(String(id), { offer: no, note: null, paused: false });
   }
   if (!last.size) return last;
+  const paused = await tripGroups().pausedOf([...last.values()].map((one) => one.offer));
+  for (const one of last.values()) one.paused = paused.has(String(one.offer.id));
   const { data, error } = await supabaseAdmin.from('CrewDayEvent').select('crew_day_id, data').eq('kind', 'offer_declined').in('crew_day_id', [...last.keys()]).limit(1000);
   if (error) throw store.unavailable('offer_notes', error);
   for (const one of last.values()) one.note = data.find((e) => e.data.offer_id === one.offer.id)?.data.note || null;
@@ -447,6 +449,7 @@ const forHomesNo = (no, request, facts) => {
   const crew = facts.get(String(no.offer.business_user_id));
   const day = rules.formatDay(no.offer.service_date, { long: true });
   if (missedByUs(no.offer, request)) return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: false, by_pantopus: true, note: null, text: `Pantopus had nobody on duty ${day}, so ${crew?.name || 'the crew'} couldn't come. Nothing was reserved or charged. We're still looking.` };
+  if (no.paused) return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: false, by_pantopus: true, note: null, text: `New paid visits were paused at Pantopus, so ${crew?.name || 'the crew'} couldn't come ${day}. Nothing was reserved or charged. We're still looking.` };
   return { offer_id: no.offer.id, crew: store.publicCrew(crew), date_text: day, answered: no.offer.status === 'declined', note: no.note,
     text: no.offer.status === 'declined' ? `${crew?.name || 'The crew'} can't come ${day}. Nothing was reserved or charged.` : `${crew?.name || 'The crew'} didn't confirm ${day} in time. Nothing was reserved or charged.` };
 };
@@ -642,7 +645,8 @@ async function confirm(offerId, userId, body = {}, more = {}) {
   try {
     return await sayYes(offerId, userId, body, more);
   } catch (err) {
-    if (err.code === 'PAID_ROUTES_PAUSED') await tripGroups().refusedByUs(offerId).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
+    // Refused for our money rules, or something on our side couldn't be read: either way the crew did answer.
+    if (err.code === 'PAID_ROUTES_PAUSED' || !(err.status < 500)) await tripGroups().refusedByUs(offerId).catch((again) => logger.warn('crewDay.group_refusal_unkept', { offerId, error: again.message }));
     throw err;
   }
 }
@@ -702,6 +706,7 @@ async function pooledOf(day) {
   return data;
 }
 /** What a home read about the work before it said yes, the same way for an offer and for the day that came of it. */
+const WORDS = ['included', 'excluded', 'outside_only', 'prep_note'];
 const linesOf = (lines) => (lines || []).map((line) => String(line).trim()).filter(Boolean);
 const wordsOf = (one) => JSON.stringify([linesOf(one.included), linesOf(one.excluded), one.outside_only ?? true, (one.prep_note || '').trim()]);
 /**
@@ -712,6 +717,21 @@ const wordsOf = (one) => JSON.stringify([linesOf(one.included), linesOf(one.excl
 const changedSince = (offer, day, service, { words = true } = {}) => day.service !== service || day.service_date !== offer.service_date || rules.hhmm(day.window_start) !== rules.hhmm(offer.window_start)
   || rules.hhmm(day.window_end) !== rules.hhmm(offer.window_end) || (words && wordsOf(day) !== wordsOf(offer))
   || (day.commitment === 'conditional' && (offer.commitment !== 'conditional' || (day.min_homes || 1) !== (offer.min_homes || 1)));
+/**
+ * Of these [{ offer, day }] the days, by id, that say other words than their offer because the crew changed them while the day waited for Pantopus. A home that only waits never read
+ * those, so its yes isn't for that day, however late its turn comes. What a crew corrects once the day is open isn't meant.
+ */
+async function reworded(pairs) {
+  const ids = [...new Set(pairs.filter(({ offer, day }) => offer && day && wordsOf(day) !== wordsOf(offer)).map(({ day }) => String(day.id)))];
+  if (!ids.length) return new Set();
+  const { data, error } = await store.inParts(ids, 50, (some) => supabaseAdmin.from('CrewDayEvent').select('crew_day_id, kind, data, created_at').in('crew_day_id', some).in('kind', ['day_edited', 'day_opened']).order('created_at').limit(1000));
+  if (error) throw store.unavailable('offer_reworded', error);
+  return new Set(ids.filter((id) => {
+    const mine = data.filter((e) => String(e.crew_day_id) === id);
+    const opened = mine.find((e) => e.kind === 'day_opened');
+    return mine.some((e) => e.kind === 'day_edited' && WORDS.some((field) => e.data?.fields?.includes(field)) && (!opened || Date.parse(e.created_at) <= Date.parse(opened.created_at)));
+  }));
+}
 /** What the homes that are kept for such a day come to, as it opens (./tripGroups.js, homesOf), or null where they don't come with it: then its own least number counts. */
 async function homesKept(day) {
   const offer = await pooledOf(day);
@@ -911,4 +931,4 @@ async function run() {
   return result;
 }
 
-module.exports = { dayThatGoes, finish, forCrew, load, move, pooledOf, changedSince, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };
+module.exports = { dayThatGoes, finish, forCrew, load, move, pooledOf, changedSince, reworded, homesKept, approved, check, windowMinutes, lacksDuty, fitting, rainOf, dayOf, fitsNow, dayFrom, firstDates, lastNo, forHomesNo, confirmBy, fits, hoursToBook, standing, isLive, rowsOf, askedAgain, untaxedOf, forHomes, forItsCrew, answeredByOthers, tellOthers, send, withdraw, choose, changeMind, recommend, askAgain, calendar, confirm, decline, run, dutyChanged, works, worksFor };

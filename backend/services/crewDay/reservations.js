@@ -535,7 +535,7 @@ const ENDED = {
   done: ['Done', 'The visit has its own page.'],
 };
 /** Where one alternative stands for a home that waits: { state, text }. `day`: the one its offer opened, or null. */
-function stateOf(offer, day, full, service) {
+function stateOf(offer, day, full, service, reworded = false) {
   const over = (text) => ({ state: 'over', state_text: text });
   const status = offers().standing(offer);
   if (status === 'pending' || status === 'chosen') return { state: 'possible', state_text: null };
@@ -543,7 +543,7 @@ function stateOf(offer, day, full, service) {
   // Its crew has said yes and the day is being opened this very moment. Should that fail, the offer runs again (./offers.js).
   if (!day) return { state: 'possible', state_text: null };
   // A crew can change a day that waits for Pantopus. Nobody's yes was to that.
-  if (offers().changedSince(offer, day, service, { words: WAITING.includes(day.status) })) return over('Changed');
+  if (offers().changedSince(offer, day, service, { words: reworded || WAITING.includes(day.status) })) return over('Changed');
   if (WAITING.includes(day.status)) return tooNear(day) ? over('Too late') : { state: 'possible', state_text: null };
   if (!bookings().isTaking(day)) return over(day.status === 'cancelled' || pilot.calledOff(day) ? 'Can\'t come' : 'Closed');
   if (tooNear(day)) return over('Too late');
@@ -558,11 +558,12 @@ async function standOf(options, whose = []) {
   const dayIds = data.map((o) => o.crew_day_id).filter(Boolean);
   const homeOf = new Map(whose.map((one) => [String(one.id), one.user_id]));
   const [days, rows, asked, blocks] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds), store.daysById(data.map((o) => o.request_id)), streetBlocks.between([...homeOf.values()], data.map((o) => o.business_user_id))]);
+  const reworded = await offers().reworded(data.map((offer) => ({ offer, day: days.get(String(offer.crew_day_id)) || null })));
   return new Map(options.map((o) => {
     const offer = offerOf.get(String(o.proposal_id));
     const day = days.get(String(offer?.crew_day_id)) || null;
     const full = Boolean(day) && !require('./places').leftOf(day, (rows.get(String(day.id)) || []).filter((b) => require('./moved').holds(b, day)).length);
-    return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer && !blocks.has(homeOf.get(String(o.reservation_id)), offer.business_user_id) ? stateOf(offer, day, full, asked.get(String(offer.request_id))?.service ?? day?.service) : { state: 'over', state_text: 'Ended' }) }];
+    return [String(o.id), { offer, day, asked: asked.get(String(offer?.request_id)), ...(offer && !blocks.has(homeOf.get(String(o.reservation_id)), offer.business_user_id) ? stateOf(offer, day, full, asked.get(String(offer.request_id))?.service ?? day?.service, Boolean(day) && reworded.has(String(day.id))) : { state: 'over', state_text: 'Ended' }) }];
   }));
 }
 /** The newest thing that became of an alternative since the home last said yes, as a sentence. */
@@ -850,6 +851,7 @@ async function takeAll(offer, day, { opening = false } = {}) {
   let taken = 0;
   const facts = await store.crewFacts([offer.business_user_id]);
   const [name, date] = [nameOf(facts, offer), rules.formatDay(offer.service_date, { long: true })];
+  const reworded = (await offers().reworded([{ offer, day }])).has(String(day.id));
   for (const { reservation, option } of await waitingFor(offer.id)) {
     /* eslint-disable no-await-in-loop -- eight at most get a place, one after the other under the lock for room */
     let theirs = reservation;
@@ -865,7 +867,7 @@ async function takeAll(offer, day, { opening = false } = {}) {
         continue; // eslint-disable-line no-continue
       }
       // The day isn't what this home said yes to (./offers.js, changedSince). Its yes is for nothing else.
-      if (offers().changedSince(offer, day, reservation.service, { words: opening || reservation.status === 'assigned' }) && !rules.COMMITTED.includes((await visitOf(reservation))?.status)) {
+      if (offers().changedSince(offer, day, reservation.service, { words: opening || reworded || reservation.status === 'assigned' }) && !rules.COMMITTED.includes((await visitOf(reservation))?.status)) {
         if (reservation.status === 'assigned') await release(reservation, { from: ['assigned'], tried: [String(offer.id)], without: option.id, text: CHANGED });
         else await withoutChanged(reservation, option.id);
         continue; // eslint-disable-line no-continue
