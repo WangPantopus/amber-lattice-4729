@@ -52,12 +52,24 @@ final class CrewDayPhotoTray {
     static let unread = "One picture couldn't be read, so it isn't here."
     /// Has the server delete one that went up and isn't wanted any more.
     private let forget: (@MainActor (String) async -> Void)?
+    /// Hears why one couldn't go up or be deleted: the page behind may not be this person's any more.
+    private let heardNo: (@MainActor (any Error) async -> Void)?
 
-    init(place: CrewDayPhotoPlace, most: Int, kept: [CrewDayPhotoDTO] = []) {
+    init(
+        place: CrewDayPhotoPlace,
+        most: Int,
+        kept: [CrewDayPhotoDTO] = [],
+        heardNo: (@MainActor (any Error) async -> Void)? = nil
+    ) {
         self.most = most
+        self.heardNo = heardNo
         store = { try await MultipartUploader.shared.uploadCrewDayPhoto($0, to: place) }
         forget = { path in
-            _ = try? await APIClient.shared.request(CrewDayEndpoints.leftOut(path, of: place), as: EmptyResponse.self)
+            do {
+                _ = try await APIClient.shared.request(CrewDayEndpoints.leftOut(path, of: place), as: EmptyResponse.self)
+            } catch {
+                await heardNo?(error)
+            }
         }
         photos = kept.map { Photo(path: $0.path, url: $0.url) }
     }
@@ -67,6 +79,7 @@ final class CrewDayPhotoTray {
         self.most = most
         self.store = store
         forget = nil
+        heardNo = nil
         photos = kept
     }
 
@@ -158,6 +171,7 @@ final class CrewDayPhotoTray {
                 waiting.insert(next, at: 0)
                 let why = error is NoRoom ? "This device has no room left for it." : CrewDayErrors.message(error)
                 problem = (waiting.count == 1 ? "1 photo wasn't added. " : "\(waiting.count) photos weren't added. ") + why
+                await heardNo?(error)
                 break
             }
         }

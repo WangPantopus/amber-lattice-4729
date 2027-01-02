@@ -48,7 +48,7 @@ struct CrewDayFormOtherWork: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             otherWork
-            if !model.asksMinutes { stepper }
+            if !model.asksMinutes, !model.usesPackages { stepper }
         }
         .padding(Spacing.s3)
         .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
