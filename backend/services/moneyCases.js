@@ -354,8 +354,9 @@ async function ensure(subject, description) {
  */
 async function change(row, values) {
   const charges = chargesOf(row);
-  const { description } = values;
-  let query = db.from('GigIncident').update(description && charges.length && !chargesOf(values).length ? { ...values, description: withCharges(parsed(description), charges) } : values).eq('id', row.id).eq('type', TYPE).eq('status', row.status);
+  const { reported, reported_since } = parsed(row.description);
+  const kept = values.description && charges.length && !chargesOf(values).length ? { description: withCharges({ ...parsed(values.description), reported, reported_since }, charges) } : {};
+  let query = db.from('GigIncident').update({ ...values, ...kept }).eq('id', row.id).eq('type', TYPE).eq('status', row.status);
   query = row.owner_user_id ? query.eq('owner_user_id', row.owner_user_id) : query.is('owner_user_id', null);
   query = row.resolved_at ? query.eq('resolved_at', row.resolved_at) : query.is('resolved_at', null);
   // (They are only ever added, so their number says whether one came in between.)
