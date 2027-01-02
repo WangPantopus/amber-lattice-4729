@@ -150,7 +150,8 @@ async function markInWallet(businessId, payments) {
 
 /** paid_out | disputed_held | waiting for a payment's share (see the file's notes; `in_wallet` from markInWallet). */
 function bucketOf(p) {
-  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
+  // (Or Pantopus paid it itself, outside the payout job.)
+  if (((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) || p.metadata?.paid_by_hand) return 'paid_out';
   if (disputeHolds(p)) return 'disputed_held';
   return 'waiting';
 }

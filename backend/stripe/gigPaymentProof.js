@@ -72,6 +72,11 @@ function publicPayment(payment) {
     const { fee_correction: _corrected, ...metadata } = visible.metadata;
     visible.metadata = metadata;
   }
+  // Nor what staff wrote down as paid another way, and who did (services/dispatch/payments.js): the request's own page says it in words.
+  if (visible.metadata?.paid_by_hand || visible.metadata?.paid_outside) {
+    const { paid_by_hand: _byHand, paid_outside: _outside, ...metadata } = visible.metadata;
+    visible.metadata = metadata;
+  }
   return visible;
 }
 // What a sale costs its seller is the seller's alone: the buyer of an item reads what they pay, and nothing of the fee.
@@ -95,7 +100,8 @@ const PAYER_PRIVATE_FIELDS = ['stripe_customer_id', 'stripe_payment_intent_id', 
   'payment_method_last4', 'risk_band', 'failure_code', 'failure_message'];
 // While somebody looks at a late fee the hold stays (services/gigLateFee.js). That is its payer's to know: for the payee it is canceled, as after any cancellation.
 const isFeeOpen = payment => payment?.metadata?.gig_fee?.state === 'open';
-const statusForPayee = payment => (isFeeOpen(payment) ? 'canceled' : payment?.payment_status);
+// What staff paid them by hand (services/dispatch/payments.js) is paid, though our own payout never was.
+const statusForPayee = payment => (isFeeOpen(payment) ? 'canceled' : payment?.metadata?.paid_by_hand && payment.payment_status === 'captured_hold' ? 'transferred' : payment?.payment_status);
 function payeePayment(payment) {
   const visible = publicPayment(payment);
   if (!visible) return visible;

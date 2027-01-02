@@ -806,6 +806,10 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     if (payment.metadata?.paid_outside && !['pending', 'requires_action'].includes(request?.status)) {
       throw fail('The customer got this money back another way, as the Pantopus team wrote down. A refund would give it to them twice, so none was sent.', 409, 'PAID_OUTSIDE');
     }
+    // Staff wrote down that they paid its payee themselves (dispatch/payments.js writePaidByHand).
+    if (payment.metadata?.paid_by_hand && !['pending', 'requires_action'].includes(request?.status)) {
+      throw fail('The Pantopus team paid this money to its payee by hand, as they wrote down. A refund would pay it out a second time, so none was sent.', 409, 'PAID_BY_HAND');
+    }
     // What was given back before decides; a request by its old id counts only for who doesn't say it.
     if (staffPart && (refundedBefore !== null || !request || turnedDown(request))) id = staffPartId(payment.id, refundedBefore ?? 0, records.requests);
     else if (staff && !staffPart) id = staffRestId(payment.id, id, records.requests);

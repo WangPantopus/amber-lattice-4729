@@ -4,7 +4,8 @@
 --
 -- 1. note_dispute_owed: a dispute that we had lost is won, after the payee was paid. What the bank gives us back was owed to the payee as far as their share
 --    goes. Of a deposit that is kept in part, and of a request that was called off, it is the payer's: then the payee is owed nothing of that. A request that reads
---    'refunded' may have been ended by that very dispute: then only what was really asked back of this payment is the payer's.
+--    'refunded' may have been ended by that very dispute: then only what was really asked back of this payment is the payer's, and a refund that a lost dispute
+--    ended counts as gone through only as far as the disputes that are still lost gave them as much (two disputes of one payment can end differently).
 --    The same sum as sumsOf in services/dispatch/payments.js.
 -- 2. dispatch_payment_release_after_partial_refund: a refund of what is left can be asked for and refused in one call, after the payout job looked and before
 --    it pays. The payment then reads as before. So a refund that was refused in the last five minutes stops the payout for this run: the next one reads it.
@@ -19,7 +20,7 @@ CREATE OR REPLACE FUNCTION public.note_dispute_owed(p_payment_id uuid, p_cents i
  RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE p public."Payment"; d public."Dispatch"; n jsonb; was integer; owed integer; open_part integer; payers integer:=0; has integer; asked integer:=0; back_at timestamptz;
+DECLARE p public."Payment"; d public."Dispatch"; n jsonb; was integer; owed integer; open_part integer; payers integer:=0; has integer; asked integer:=0;
 BEGIN
  SELECT * INTO p FROM public."Payment" WHERE id=p_payment_id FOR UPDATE;
  n:=p.dispute;
@@ -30,11 +31,14 @@ BEGIN
   SELECT * INTO d FROM public."Dispatch" WHERE id=p.sold_id;
   open_part:=p.amount_total-coalesce(p.refunded_amount,0);
   IF d.status='refunded' THEN
-   SELECT greatest((SELECT max(created_at) FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND operation='refund' AND status='succeeded'),
-    (SELECT max(provider_created_at) FROM public."PaymentRefundReceipt" WHERE payment_id=p.id AND request_id IS NULL AND status='succeeded'),
-    p.transfer_completed_at) INTO back_at;
-   SELECT coalesce(max(amount_cents),0) INTO asked FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND operation='refund' AND status<>'succeeded'
-    AND NOT (status='canceled' AND (coalesce(provider_status,'') ~ '^refused:' OR (provider_status='the bank took the money in a dispute' AND p.dispute_status='lost'))) AND created_at>coalesce(back_at,'-infinity');
+   -- As tookOf in services/paymentRefundService.js: a refund that ended because the bank took the money is done, as far as the disputes that are still lost, and
+   -- were closed since it was asked for, gave the payer as much. (Stripe's times are whole seconds.)
+   WITH r AS (SELECT q.created_at,q.amount_cents,q.status='succeeded' OR (q.status='canceled' AND coalesce(q.provider_status,'')='the bank took the money in a dispute'
+      AND (SELECT coalesce(sum(b.amount_cents),0) FROM public.bank_disputes_in(n) b WHERE b.status='lost' AND (b.closed_at IS NULL OR b.closed_at::timestamptz>=date_trunc('second',q.created_at)))>=q.amount_cents) AS done,
+      q.status='canceled' AND coalesce(q.provider_status,'') ~ '^refused:' AS ended FROM public."PaymentRefundRequest" q WHERE q.payment_id=p.id AND q.operation='refund'),
+    back AS (SELECT greatest((SELECT max(created_at) FROM r WHERE done),(SELECT max(provider_created_at) FROM public."PaymentRefundReceipt" WHERE payment_id=p.id AND request_id IS NULL AND status='succeeded'),
+     p.transfer_completed_at) AS at)
+   SELECT coalesce(max(r.amount_cents),0) INTO asked FROM r,back WHERE NOT r.done AND NOT r.ended AND r.created_at>coalesce(back.at,'-infinity');
   END IF;
   payers:=CASE WHEN d.status IN ('cancelled','unfilled') THEN open_part
    WHEN d.status IN ('confirmed','recorded','refunded') AND d.dispatch_kind='item' AND (p.metadata->>'role'='deposit' OR d.deposit_payment_id=p.id)
@@ -79,6 +83,8 @@ BEGIN
   IF public.payment_share_came_back(p_refunded, p_meta) AND p_meta->>''original_to_payee_cents'' ~ whole')
   ) AS list(fn, old_text, new_text) LOOP
     body := pg_get_functiondef(one.fn::regprocedure);
+    -- Put in before: a practice database may run this file again.
+    CONTINUE WHEN strpos(body, one.new_text) > 0;
     places := (length(body) - length(replace(body, one.old_text, ''))) / length(one.old_text);
     IF places <> 1 THEN
       RAISE EXCEPTION '% is not the one this file knows: what changes here is there % times, not once', one.fn, places;

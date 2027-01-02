@@ -233,6 +233,8 @@ async function pendingRelease(userId) {
     .from('Payment')
     .select('id, amount_total, amount_to_payee, cooling_off_ends_at, payment_status, gig_fee:metadata->gig_fee')
     .eq('payee_id', userId)
+    // (What Pantopus paid them itself never comes to the wallet.)
+    .is('metadata->paid_by_hand', null)
     .in('payment_status', ['captured_hold', 'transfer_scheduled', 'transfer_pending'])
     .or('dispute_id.is.null,dispute_status.eq.won');
   if (error) throw new Error(`Pending release read failed: ${error.message}`);
@@ -510,7 +512,7 @@ const RELEASED_STATUSES = new Set(['transferred', 'succeeded']);
 
 // Only the metadata the screens' rules read: the kind of order, an invoice's business, a charged fee, and the terms a share is worked out by after a refund.
 // The rest (a tip's delivery receipts, provider references) is never read.
-const SHARE_TERMS = ['paid_outside', 'repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
+const SHARE_TERMS = ['paid_outside', 'paid_by_hand', 'repriced_refunded_amount', 'original_to_payee_cents', 'original_platform_fee_cents', 'role', 'business_card_fee_cents', 'card_fee_by', 'tip_card_fee_by', 'card_fee_cents', 'card_fee_source', 'card_fee_reported_at', 'tax_collected_by', 'tax_cents',
   'crew_day_booking_id', 'tax_rate_bp', 'pretax_cents', 'taxed_goods_cents', 'goods_tax_cents', 'taxed_fulfillment_cents', 'fulfillment_tax_cents', 'fulfillment_cents', 'item_charges_cents',
   'fulfillment_mode'];
 const PAYMENT_COLUMNS = [
@@ -600,6 +602,7 @@ function disputeWords(payment, paid) {
 // the credit in their own wallet history once it arrived).
 function walletWords(payment, credit, zone, now) {
   if (credit) return `Credited to your wallet ${shortDay(credit.created_at, zone)} (${money(credit.amount)})`;
+  if (payment.metadata?.paid_by_hand) return `Pantopus paid you ${money(payment.metadata.paid_by_hand.cents)} another way; it isn't in your wallet`;
   if (payment.payment_status === 'disputed') return 'Held while the bank reviews a dispute; not in your balance';
   if (payment.payment_status === 'captured_hold') {
     const ends = payment.cooling_off_ends_at ? new Date(payment.cooling_off_ends_at) : null;

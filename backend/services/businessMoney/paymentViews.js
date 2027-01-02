@@ -36,7 +36,7 @@ function kindOf(payment) {
 function payoutState(p) {
   if (p.payment_status === 'refunded_full') return 'refunded';
   if (disputeHolds(p)) return 'disputed';
-  if ((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) return 'paid_out';
+  if (((p.payment_status === 'transferred' || p.transfer_completed_at) && !p.in_wallet) || p.metadata?.paid_by_hand) return 'paid_out';
   return 'on_its_way';
 }
 
@@ -49,6 +49,7 @@ function payoutText(p, timeZone = 'UTC') {
     return pantopusFee + cardFee > 0 ? 'Nothing to pay out: sales tax, which Pantopus sends in, and fees take what is left of this payment.'
       : 'Nothing to pay out: what is left of this payment is sales tax, which Pantopus sends in.';
   }
+  if (p.metadata?.paid_by_hand) return `Pantopus paid you ${shared.money(p.metadata.paid_by_hand.cents)} another way.`;
   if (state === 'paid_out') {
     const on = shared.dayText(p.transfer_completed_at, timeZone);
     return on ? `Paid out on ${on}.` : 'Paid out.';
@@ -57,7 +58,7 @@ function payoutText(p, timeZone = 'UTC') {
   if (p.in_wallet) return 'On its way to your payout account.';
   if (p.payout_after === 'infinity' || p.payout_after === Infinity) {
     // The delivery sets the earliest payout date. A visit without a date waits for a new booking.
-    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : 'Held until a new visit is booked.';
+    return p.sold_type === 'catalog_order' ? 'Payout is on hold for this order.' : p.sold_type === 'dispatch' ? 'On hold: Pantopus is looking at this payment.' : 'Held until a new visit is booked.';
   }
   const times = [p.cooling_off_ends_at, p.payout_after].filter(Boolean).map((t) => Date.parse(t)).filter(Number.isFinite);
   const when = times.length ? shared.dayText(Math.max(...times), timeZone) : null;

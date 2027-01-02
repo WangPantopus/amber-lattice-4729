@@ -30,6 +30,8 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   const id = useId();
   const [writing, setWriting] = useState(false);
   const [note, setNote] = useState('');
+  // Where the payee has to be paid by hand: whether that was sent.
+  const [sent, setSent] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -38,6 +40,9 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
   const [refused, setRefused] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const open = row.state === 'open';
+  const owed = row.pay_cents || 0;
+  const ready = note.trim().length >= 5 && (!owed || sent !== null);
+  const wasPaid = row.log[row.log.length - 1]?.paid_cents || 0;
   const numbers = [row.payment_id ? `Payment ${row.payment_id}` : null, row.intent_id ? `Stripe ${row.intent_id}` : null, row.event ? `Message ${row.event}` : null, row.subject.startsWith('withdrawal:') ? `Withdrawal ${row.subject.slice(11)}` : null, row.subject.startsWith('refund:') ? `Refund request ${row.subject.slice(7)}` : null].filter(Boolean);
 
   const send = async (step: Step, said: string) => {
@@ -46,7 +51,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
     try {
       await api.admin.actOnOpenMoney(row.subject, step);
       toast.success(said);
-      setWriting(false); setNote('');
+      setWriting(false); setNote(''); setSent(null);
       onDone();
       setTimeout(() => heading.current?.focus(), 60);
     } catch (err) {
@@ -65,6 +70,10 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
     setClosing(true);
     await send({ action: 'close' }, 'Closed. It’s with the resolved ones.');
     setClosing(false);
+  };
+  const reopen = async () => {
+    if (wasPaid && !(await confirmStore.open({ title: 'Wasn’t the payee paid after all?', description: `It says here that they were sent ${formatCents(wasPaid)} by hand. If you open it again, that no longer counts: it is owed to them again, and the payment can be refunded.`, confirmLabel: 'They weren’t paid', cancelLabel: 'Not now' }))) return;
+    await send({ action: 'reopen' }, 'It’s open again, and you have it.');
   };
   const ask = async () => {
     if (asking) return;
@@ -92,16 +101,27 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
         <button type="button" disabled={asking} onClick={() => void ask()} className={`min-h-[44px] ${LINK} disabled:opacity-50`} data-testid="admin-money-ask">{asking ? 'Asking Stripe…' : bank ? 'Ask again' : 'What does Stripe say?'}</button>
       </div>
       <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-app-text-secondary">{numbers.map((one) => <span key={one} className="min-w-0 break-words">{one}</span>)}</p>
-      {row.log.length ? <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-money-log">{row.log.map((one) => <li key={`${one.at}${one.did}`} className="break-words">{one.by} {DID[one.did] ?? one.did}{one.note ? `: “${one.note}”` : ''} <span className="text-app-text-secondary">{when(one.at)}</span></li>)}</ul> : null}
+      {row.log.length ? <ul className="mt-3 space-y-1 border-t border-app-border-subtle pt-3 text-sm text-app-text" data-testid="admin-money-log">{row.log.map((one) => <li key={`${one.at}${one.did}`} className="break-words">{one.by} {DID[one.did] ?? one.did}{one.paid_cents ? `, and wrote that the payee was sent ${formatCents(one.paid_cents)} by hand` : ''}{one.note ? `: “${one.note}”` : ''} <span className="text-app-text-secondary">{when(one.at)}</span></li>)}</ul> : null}
       {writing && row.can.includes('resolve') ? (
-        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim().length >= 5) void send({ action: 'resolve', note: note.trim(), kind: row.kind }, 'Saved. It’s with the resolved ones.'); }}>
+        <form className="mt-3 space-y-3" data-testid="admin-money-form" onSubmit={(event: FormEvent) => { event.preventDefault(); if (ready) void send({ action: 'resolve', note: note.trim(), kind: row.kind, ...(owed ? { paid_cents: sent ? owed : 0 } : {}) }, 'Saved. It’s with the resolved ones.'); }}>
+          {owed ? (
+            <fieldset data-testid="admin-money-sent">
+              <legend className="text-sm font-semibold text-app-text">Was the payee sent their {formatCents(owed)}?</legend>
+              {([[true, 'Yes, it was sent outside the payout job'], [false, 'No, this ends without paying them']] as const).map(([value, label]) => (
+                <label key={label} className="flex min-h-[44px] items-center gap-2 text-sm text-app-text">
+                  <input type="radio" name={`${id}-sent`} checked={sent === value} onChange={() => { setSent(value); setRefused(''); }} className="h-4 w-4 accent-violet-600" data-testid={`admin-money-sent-${value ? 'yes' : 'no'}`} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
           <div>
             <label htmlFor={`${id}-note`} className="block text-sm font-semibold text-app-text">How did it end?</label>
             <textarea id={`${id}-note`} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setRefused(''); }} className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" data-testid="admin-money-note" />
-            <p className="mt-1 text-xs text-app-text-secondary">{row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
+            <p className="mt-1 text-xs text-app-text-secondary">{owed && sent ? 'Only admins read this note. The payee reads that Pantopus paid them another way, and no refund of this payment goes out any more.' : row.kind === 'refund_refused' ? 'Only admins read this, and nobody is told. What happens to the money is said above.' : 'Only admins read this. No money moves and nobody is told.'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || note.trim().length < 5} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : 'It’s resolved'}</button>
+            <button type="submit" disabled={busy || !ready} className={MAIN} data-testid="admin-money-save">{busy ? 'Saving…' : 'It’s resolved'}</button>
             <button type="button" disabled={busy} onClick={() => { setWriting(false); setRefused(''); }} className={QUIET}>Not now</button>
           </div>
         </form>
@@ -110,7 +130,7 @@ function OneAmount({ row, onDone, onStale }: { row: Row; onDone: () => void; onS
           {row.can.includes('take') ? <button type="button" disabled={busy} onClick={() => void take()} className={row.owner ? BUTTON : MAIN} data-testid="admin-money-take">{row.owner ? `Take it from ${row.owner.name}` : 'Take it'}</button> : null}
           {row.can.includes('close') ? <button type="button" disabled={busy} onClick={() => void close()} className={BUTTON} data-testid="admin-money-close">{closing ? 'Looking at Stripe…' : 'I gave it back at Stripe'}</button> : null}
           {row.can.includes('resolve') ? <button type="button" disabled={busy} onClick={() => { setRefused(''); setWriting(true); }} className={row.owner ? MAIN : BUTTON} data-testid="admin-money-resolve">It’s resolved</button> : null}
-          {row.can.includes('reopen') ? <button type="button" disabled={busy} onClick={() => void send({ action: 'reopen' }, 'It’s open again, and you have it.')} className={BUTTON} data-testid="admin-money-reopen">Open it again</button> : null}
+          {row.can.includes('reopen') ? <button type="button" disabled={busy} onClick={() => void reopen()} className={BUTTON} data-testid="admin-money-reopen">Open it again</button> : null}
         </div>
       )}
       {refused ? <p role="alert" className="mt-2 text-sm text-red-600">{refused}</p> : null}
