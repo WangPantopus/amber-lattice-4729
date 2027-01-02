@@ -1,6 +1,8 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.settings.AccountLeavingResponse
 import retrofit2.http.DELETE
+import retrofit2.http.GET
 import retrofit2.http.Header
 
 /**
@@ -8,6 +10,10 @@ import retrofit2.http.Header
  * `UsersApi`) so the one destructive route is obvious at a glance.
  */
 interface AccountDeletionApi {
+    /** `GET /api/users/account/leaving` — read before the person presses delete; it changes nothing. */
+    @GET("api/users/account/leaving")
+    suspend fun leaving(): AccountLeavingResponse
+
     /**
      * `DELETE /api/users/account` — permanently delete the signed-in user
      * and every cascading row. Route `backend/routes/users.js:3945`.

@@ -24,6 +24,8 @@ public struct AccountDeleteSheet: View {
     private let isDeleting: Bool
     private let errorMessage: String?
     private let organizedLiveTrainCount: Int
+    /// What ends with the account today, in the server's sentences.
+    private let leavingNotices: [String]
     /// "Open your wallet" under the refusal; nil when it isn't about the wallet.
     private let onOpenWallet: (@MainActor () -> Void)?
     private let onCancel: @MainActor () -> Void
@@ -35,6 +37,7 @@ public struct AccountDeleteSheet: View {
         isDeleting: Bool,
         errorMessage: String?,
         organizedLiveTrainCount: Int = 0,
+        leavingNotices: [String] = [],
         onOpenWallet: (@MainActor () -> Void)? = nil,
         onCancel: @escaping @MainActor () -> Void,
         onConfirm: @escaping @MainActor () async -> Void
@@ -42,6 +45,7 @@ public struct AccountDeleteSheet: View {
         self.isDeleting = isDeleting
         self.errorMessage = errorMessage
         self.organizedLiveTrainCount = organizedLiveTrainCount
+        self.leavingNotices = leavingNotices
         self.onOpenWallet = onOpenWallet
         self.onCancel = onCancel
         self.onConfirm = onConfirm
@@ -101,6 +105,13 @@ public struct AccountDeleteSheet: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, Spacing.s3)
+                ForEach(Array(leavingNotices.enumerated()), id: \.offset) { _, notice in
+                    Text(notice)
+                        .pantopusTextStyle(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.s3)
+                }
                 if organizedLiveTrainCount > 0 {
                     Text(Self.organizerNotice(count: organizedLiveTrainCount))
                         .pantopusTextStyle(.small)

@@ -331,6 +331,7 @@ private fun DeleteAccountSheetHost(
     val deleteAccountError by viewModel.deleteAccountError.collectAsStateWithLifecycle()
     val deletionWaitsForWallet by viewModel.deletionWaitsForWallet.collectAsStateWithLifecycle()
     val organizedLiveTrainCount by viewModel.organizedLiveTrainCount.collectAsStateWithLifecycle()
+    val leavingNotices by viewModel.leavingNotices.collectAsStateWithLifecycle()
     ModalBottomSheet(
         modifier = Modifier.sheetKeyboardRules(),
         onDismissRequest = { viewModel.dismissDeleteSheet() },
@@ -343,6 +344,7 @@ private fun DeleteAccountSheetHost(
             onCancel = { viewModel.dismissDeleteSheet() },
             onConfirm = { viewModel.confirmDeleteAccount(activity) },
             organizedLiveTrainCount = organizedLiveTrainCount,
+            leavingNotices = leavingNotices,
             onOpenWallet =
                 {
                     viewModel.dismissDeleteSheet()

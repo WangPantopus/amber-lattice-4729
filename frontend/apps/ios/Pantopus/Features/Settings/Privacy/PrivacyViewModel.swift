@@ -96,6 +96,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// Live Support Trains the person is the primary organizer of. The sheet says
     /// what happens to them (support train organizer migration 20260930134000).
     public private(set) var organizedLiveTrainCount = 0
+    /// What ends with the account today, in the server's sentences (paid memberships).
+    public private(set) var leavingNotices: [String] = []
 
     /// The re-auth gate in front of the DELETE. Defaults to the shared
     /// `AppLockManager` device-credential check; unit tests substitute a
@@ -246,7 +248,10 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case "deleteAccount":
             deleteAccountError = nil
             isDeleteSheetPresented = true
-            await loadOrganizedLiveTrainCount()
+            leavingNotices = []
+            async let trains: Void = loadOrganizedLiveTrainCount()
+            async let notices: Void = loadLeavingNotices()
+            _ = await (trains, notices)
         case "downloadData":
             onOpen(.dataExport)
         case "whatWeCollect":
@@ -407,6 +412,16 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         }.count ?? 0
     }
 
+    /// Said when the memberships can't be read: money is involved, so it isn't left out. The website says the same.
+    private static let membershipsUnread = "We couldn't check whether you have a paid membership. If you do, it ends today, "
+        + "and the rest of the time you paid for isn't paid back."
+
+    /// Never blocks or delays the deletion.
+    private func loadLeavingNotices() async {
+        let answer: AccountLeavingResponse? = try? await api.request(AuthMethodsEndpoints.accountLeaving)
+        leavingNotices = answer?.notices ?? [Self.membershipsUnread]
+    }
+
     public func dismissDeleteSheet() {
         guard !isDeletingAccount else { return }
         deleteAccountError = nil
@@ -490,6 +505,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                     fallback: "Failed to delete account. Please try again."
                 )
                 deletionWaitsForWallet = Self.isAboutWallet(error)
+                // A try that stopped can have ended some of the memberships already.
+                Task { await loadLeavingNotices() }
             }
             return
         }
@@ -573,8 +590,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         switch apiError {
         case let .clientError(_, message):
             return APIError.friendlyClientMessage(message) ?? fallback
-        case let .server(_, body) where APIError.code(in: body) == "ACCOUNT_DELETE_UNAVAILABLE":
-            // The server's own sentence: nothing went wrong, it can't be done right now.
+        case let .server(_, body) where APIError.code(in: body) != nil:
+            // The server's own sentence: it can't be done right now, and which memberships have ended.
             return APIError.friendlyClientMessage(body) ?? fallback
         default:
             return apiError.errorDescription ?? fallback

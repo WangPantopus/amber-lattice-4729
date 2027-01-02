@@ -69,6 +69,9 @@ public enum AuthMethodsEndpoints {
         Endpoint(method: .post, path: "/api/users/resend-verification", body: body, authenticated: false)
     }
 
+    /// `GET /api/users/account/leaving` — what deleting the account ends at once, in the server's sentences.
+    public static let accountLeaving = Endpoint(method: .get, path: "/api/users/account/leaving")
+
     /// `DELETE /api/users/account` — permanently delete the signed-in
     /// user and every cascading row. Route `backend/routes/users.js:4394`.
     /// Takes **no body**. `200 { message }` on success; `409 { error }`
@@ -93,6 +96,11 @@ public enum AuthMethodsEndpoints {
             retries: false
         )
     }
+}
+
+/// `{ notices: [sentence, …] }`, for the sheet that asks before the account is deleted.
+public struct AccountLeavingResponse: Decodable, Sendable {
+    public let notices: [String]
 }
 
 // MARK: - Bodies
