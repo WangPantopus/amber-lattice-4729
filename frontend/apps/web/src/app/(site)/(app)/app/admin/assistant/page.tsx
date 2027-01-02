@@ -12,6 +12,7 @@ import { admin, getAuthToken } from '@pantopus/api';
 type Card = admin.AssistantScorecard;
 type Cell = admin.AssistantCell;
 type Counts = admin.AssistantCounts;
+type Notices = admin.AssistantNotices;
 
 const PATH = '/app/admin/assistant';
 const SELECT = 'h-11 w-full rounded-xl border border-app-border bg-app-surface px-3 text-base text-app-text sm:text-sm';
@@ -30,15 +31,27 @@ const PARTS: { label: string; parts: [keyof Counts, string][] }[] = [
 ];
 const partsText = (c: Counts, parts: [keyof Counts, string][]) => parts.filter(([key]) => c[key]).map(([key, words]) => `${num(c[key] as number)} ${words}`).join(', ');
 
-/** What a number is made of, in the order it is read. */
-const COLUMNS: { label: string; means: string; cell: (c: Counts) => string }[] = [
+const NOT_COUNTED = 'Not counted';
+const weeksText = (n: number) => `${n} ${n === 1 ? 'week' : 'weeks'}`;
+/** Of the approved cards that can be changed, those that were: "2 of 5, 1 not known". */
+function changedText(c: Counts) {
+  if (c.edited == null) return NOT_COUNTED;
+  const [known, unknown] = [c.edited + (c.as_shown ?? 0), c.edit_unknown ?? 0];
+  if (!known) return unknown ? 'Not known' : '—';
+  return `${num(c.edited)} of ${num(known)}${unknown ? `, ${num(unknown)} not known` : ''}`;
+}
+
+/** What a number is made of, in the order it is read. `newer`: weeks that were kept before it was counted don't have it. */
+const COLUMNS: { label: string; means: string; cell: (c: Counts) => string; newer?: boolean }[] = [
   { label: 'People', means: 'Different people with an account in one week. Weeks can’t be added up: many of them are the same people.', cell: (c) => (c.people === null ? '—' : num(c.people)) },
   { label: 'Used', means: 'Chat turns, drafts, checks and briefs. A chat counts for Ask Pantopus, also when it led to a card of another product.', cell: (c) => num(c.uses) },
   { label: 'Suggested', means: 'Cards with a button that somebody was shown.', cell: (c) => num(c.proposals) },
   { label: 'Approved', means: 'Cards where a button that does something was pressed.', cell: (c) => num(c.approved) },
-  { label: 'Replaced', means: 'A visit’s new time that a later suggestion replaced. For other cards a change isn’t kept.', cell: (c) => num(c.replaced) },
+  { label: 'Changed first', newer: true, means: 'Approved cards that somebody changed before they said yes, of those that can be changed: cards that start a search or a comparison. Every other card does exactly what it says. “Not known” are cards from before this was kept.', cell: changedText },
+  { label: 'Replaced', means: 'A visit’s new time that a later suggestion replaced.', cell: (c) => num(c.replaced) },
   { label: 'Refused', means: 'Cards somebody said no to.', cell: (c) => num(c.refused) },
   { label: 'No answer', means: 'Cards nobody pressed anything on before their time was over.', cell: (c) => num(c.unanswered) },
+  { label: 'Shown again', newer: true, means: 'The same card, word for word, shown to the same person once more in one week.', cell: (c) => (c.shown_again == null ? NOT_COUNTED : num(c.shown_again)) },
   { label: 'By itself', means: 'Done without asking again, because somebody had allowed it: reminders, repeated plans, offers, bookings and reservations.', cell: (c) => num(c.by_itself) },
   { label: 'Undone', means: 'Bookings and reservations it made by itself that were undone because they weren’t allowed.', cell: (c) => num(c.undone) },
   { label: 'Failures', means: 'Model errors, answers that came too late or couldn’t be read, and approved steps that didn’t work.', cell: (c) => num(failures(c)) },
@@ -48,7 +61,7 @@ const COLUMNS: { label: string; means: string; cell: (c: Counts) => string }[] =
   { label: 'Cost per approved action', means: 'Model cost divided by the buttons that were pressed and worked.', cell: (c) => dollars(c.dollars_per_action, c.dollars_per_action ? 3 : 2) },
 ];
 
-function Table({ first, rows, least }: { first: string; rows: { key: string; label: string; cell: Cell; open?: () => void; strong?: boolean }[]; least: number }) {
+function Table({ first, rows, least }: { first: string; rows: { key: string; label: string; cell: Cell; /** A total in which only so many weeks have the newer numbers. */ newerIn?: number; open?: () => void; strong?: boolean }[]; least: number }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-app-border bg-app-surface" tabIndex={0} role="region" aria-label="The numbers" data-testid="admin-assistant-table">
       <table className="w-full text-sm">
@@ -67,12 +80,29 @@ function Table({ first, rows, least }: { first: string; rows: { key: string; lab
               {row.cell.few ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">{row.strong ? 'Too few people to show this.' : `Fewer than ${least} people in a week.`}</td>
                 : row.cell.unread ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">This week couldn’t be counted. Try again in a minute.</td>
                 : row.cell.people === 0 ? <td colSpan={COLUMNS.length} className="px-3 py-2 text-app-text-secondary">Nobody used it.</td>
-                  : COLUMNS.map((one) => <td key={one.label} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-app-text">{one.cell(row.cell as Counts)}</td>)}
+                  : COLUMNS.map((one) => <td key={one.label} className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-app-text">{one.cell(row.cell as Counts)}{one.newer && row.newerIn && one.cell(row.cell as Counts) !== '—' ? <span className="block text-xs font-normal text-app-text-secondary">in {weeksText(row.newerIn)}</span> : null}</td>)}
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** What Pantopus told people by itself. A group of its own: who was told, not who used it. */
+function NoticeTable({ first, rows, least }: { first: string; rows: { key: string; label: string; of: number; cell: admin.AssistantNoticeCell; strong?: boolean }[]; least: number }) {
+  return (
+    <table className="w-full max-w-3xl overflow-hidden rounded-xl border border-app-border bg-app-surface text-sm" data-testid="admin-assistant-notices">
+      <thead><tr className="border-b border-app-border text-xs text-app-text-secondary"><th scope="col" className="px-3 py-2 text-left font-medium">{first}</th><th scope="col" className="px-3 py-2 text-right font-medium">Notices</th></tr></thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.key} className={`border-b border-app-border-subtle last:border-b-0 ${row.strong ? 'font-semibold' : ''}`}>
+            <th scope="row" className="px-3 py-2.5 text-left font-medium text-app-text">{row.label}</th>
+            <td className={`px-3 py-2.5 text-right tabular-nums ${typeof row.cell === 'number' ? 'text-app-text' : 'font-normal text-app-text-secondary'}`}>{typeof row.cell === 'number' ? num(row.cell) : row.cell ? (row.strong ? 'Too few people to show this' : `Fewer than ${least} people`) : NOT_COUNTED}{row.of && typeof row.cell === 'number' ? <span className="block text-xs font-normal text-app-text-secondary">in {weeksText(row.of)}</span> : null}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -100,6 +130,11 @@ export default function AdminAssistantPage() {
   const at = card ? card.weeks.indexOf(week) : -1;
   const one = card?.products.find((each) => each.key === product);
   const pick = (of: { total: Cell; weeks: Cell[] }) => (at < 0 ? of.total : of.weeks[at]);
+  /** In a total: over how many weeks the newer numbers go, where that isn't all of them. */
+  const newerIn = (of: { total_of: number; since_of?: number }) => (of.since_of && of.since_of < of.total_of ? of.since_of : undefined);
+  const told = card?.notices;
+  const toldOne = told?.products.find((each) => each.key === product);
+  const toldOf = (of: Notices) => (at < 0 ? { of: of.total_of < of.weeks.length ? of.total_of : 0, cell: of.total } : { of: 0, cell: of.weeks[at] });
   const top = card ? (one ? one.total : pick(card.all)) : null;
 
   return (
@@ -142,14 +177,25 @@ export default function AdminAssistantPage() {
               )}
             </div>
             {one ? (
-              <Table first="Week" least={card.min_distinct_people} rows={[{ key: 'all', label: one.total_of === card.weeks.length ? `All ${card.weeks.length} weeks` : `${one.total_of} of ${card.weeks.length} weeks`, cell: one.total, strong: true }, ...card.weeks.map((each, i) => ({ key: each, label: weekText(each), cell: one.weeks[i] }))]} />
+              <Table first="Week" least={card.min_distinct_people} rows={[{ key: 'all', label: one.total_of === card.weeks.length ? `All ${card.weeks.length} weeks` : `${one.total_of} of ${card.weeks.length} weeks`, cell: one.total, newerIn: newerIn(one), strong: true }, ...card.weeks.map((each, i) => ({ key: each, label: weekText(each), cell: one.weeks[i] }))]} />
             ) : (
-              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), strong: true }, ...card.products.map((each) => ({ key: each.key, label: at < 0 && !each.total.few && !each.total.unread && each.total_of < card.weeks.length ? `${each.label}, ${each.total_of} of ${card.weeks.length} weeks` : each.label, cell: pick(each), open: () => setProduct(each.key) }))]} />
+              <Table first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: at < 0 && card.all.total_of < card.weeks.length ? `All products, ${card.all.total_of} of ${card.weeks.length} weeks` : 'All products', cell: pick(card.all), newerIn: at < 0 ? newerIn(card.all) : undefined, strong: true }, ...card.products.map((each) => ({ key: each.key, label: at < 0 && !each.total.few && !each.total.unread && each.total_of < card.weeks.length ? `${each.label}, ${each.total_of} of ${card.weeks.length} weeks` : each.label, cell: pick(each), newerIn: at < 0 ? newerIn(each) : undefined, open: () => setProduct(each.key) }))]} />
             )}
             {top && !top.few && !top.unread && PARTS.some((each) => partsText(top, each.parts)) ? (
               <ul className="space-y-1 text-sm text-app-text" data-testid="admin-assistant-parts">
                 {PARTS.map((each) => ({ label: each.label, text: partsText(top, each.parts) })).filter((each) => each.text).map((each) => <li key={each.label}><span className="font-medium">{each.label}, {one ? one.label : 'all products'}: </span>{each.text}</li>)}
               </ul>
+            ) : null}
+            {told ? (
+              <section className="space-y-2">
+                <h2 className="text-base font-semibold text-app-text">Notices it sent by itself</h2>
+                <p className="max-w-3xl text-sm text-app-text-secondary">Suggestions and the morning brief, standing rules, watches, saved searches and reminders, as they came into people’s list of notices, with or without a push. What was deleted before its week was counted is gone. Here the {card.min_distinct_people} people are those who were told.</p>
+                {toldOne ? (
+                  <NoticeTable first="Week" least={card.min_distinct_people} rows={[{ key: 'all', label: `All ${card.weeks.length} weeks`, of: toldOne.total_of < card.weeks.length ? toldOne.total_of : 0, cell: toldOne.total, strong: true }, ...card.weeks.map((each, i) => ({ key: each, label: weekText(each), of: 0, cell: toldOne.weeks[i] }))]} />
+                ) : (
+                  <NoticeTable first="Product" least={card.min_distinct_people} rows={[{ key: 'all', label: 'All products', ...toldOf(told.all), strong: true }, ...told.products.map((each) => ({ key: each.key, label: each.label, ...toldOf(each) }))]} />
+                )}
+              </section>
             ) : null}
             <div className="grid gap-6 lg:grid-cols-2">
               <section>
