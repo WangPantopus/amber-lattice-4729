@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.data.api.models.common.RawJson
 import app.pantopus.android.data.api.models.deals.DealLevelDto
+import app.pantopus.android.data.api.models.deals.DealLevelThenDto
 import app.pantopus.android.data.api.models.deals.DealTermsDto
 import app.pantopus.android.ui.components.CareTone
 import app.pantopus.android.ui.components.FutureDateTimePickerDialogs
@@ -237,6 +238,9 @@ data class HandleItUi(
 
     val tried: Boolean get() = tries > 0
 
+    /** The page that comes after this one, by the level that is chosen. */
+    val next: DealLevelThenDto? get() = levels.firstOrNull { it.id == level }?.then
+
     /** The level that counts: one that isn't offered here is the first one. */
     val level: String
         get() = terms.negotiate.level.takeIf { chosen -> levels.any { it.id == chosen && it.offered } } ?: DealLevelDto.ASSIST
@@ -294,6 +298,8 @@ fun HandleItSheet(
             // Only one way there is nothing to choose: then it says what that is.
             if (ui.levels.size < 2) DealNote(DealWords.assistLine(ui.offers))
             LevelChoices(ui.levels, ui.level, { onTerms(ui.terms.copy(negotiate = ui.terms.negotiate.at(it))) }, tag = "handleIt")
+            // On a task that is up the next page follows at once; for a new one "Task posted" has the way to it.
+            ui.next?.takeIf { ui.posted }?.let { DealNote(it.line, Modifier.testTag("handleIt.then")) }
             HandleItRules(ui, onTerms)
             learning?.invoke()
             HandleItPermission(ui, onAgain, onTakenCareOf, onReload)

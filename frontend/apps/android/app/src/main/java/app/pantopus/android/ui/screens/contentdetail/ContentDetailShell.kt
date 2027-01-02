@@ -51,8 +51,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.routing.MapsPlace
 import app.pantopus.android.core.routing.openInMapsApp
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.screens.deals.compare.LocalCovering
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -104,6 +106,8 @@ fun ContentDetailShell(
     activeGlassActions: Set<PantopusIcon> = emptySet(),
     /** Something this person should know first, over the title. */
     notice: (@Composable () -> Unit)? = null,
+    /** Under the title and its pills, over who it is from: where a trade about an item stands. */
+    afterHero: (@Composable () -> Unit)? = null,
     scrollFooter: @Composable () -> Unit = {},
 ) {
     Box(
@@ -137,6 +141,7 @@ fun ContentDetailShell(
                     onGlassAction = onGlassAction,
                     activeGlassActions = activeGlassActions,
                     notice = notice,
+                    afterHero = afterHero,
                     scrollFooter = scrollFooter,
                 )
         }
@@ -233,6 +238,7 @@ private fun LoadedFrame(
     onGlassAction: ((PantopusIcon) -> Unit)?,
     activeGlassActions: Set<PantopusIcon>,
     notice: (@Composable () -> Unit)?,
+    afterHero: (@Composable () -> Unit)?,
     scrollFooter: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -253,6 +259,7 @@ private fun LoadedFrame(
             }
             notice?.invoke()
             HeroBlock(content = content)
+            afterHero?.invoke()
             if (content.statStrip.isNotEmpty()) {
                 StatStrip(content.statStrip)
                     .also { /* spacer below */ }
@@ -296,12 +303,13 @@ private fun LoadedFrame(
                 activeGlassActions = activeGlassActions,
             )
         }
+        val covering = LocalCovering.current
         StickyDock(
             dock = content.dock,
             onPrimary = onPrimaryAction,
             onSecondary = onSecondaryAction,
             onQuiet = onQuietAction,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onGloballyPositioned { covering?.from = it.boundsInWindow().top },
         )
     }
 }
@@ -1655,6 +1663,7 @@ private fun CalloutIconDisc(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BidRow(
     bid: ContentDetailBidRow,
@@ -1684,18 +1693,22 @@ private fun BidRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         AvatarView(initials = bid.initials, verified = bid.verified, size = 36.dp)
-        // With large text the pill moves under the name instead of squeezing it.
-        val largeText = LocalDensity.current.fontScale >= 1.3f
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text = bid.displayName, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-                if (!largeText) BidRowTag(bid)
+                BidRowTag(bid)
+                if (bid.verified) BidDetail("Verified home")
             }
-            if (largeText) BidRowTag(bid)
-            bid.ratingLine?.let { line ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
-                    PantopusIconImage(icon = PantopusIcon.Star, contentDescription = null, size = 9.dp, tint = PantopusColors.warning)
-                    Text(text = line, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
+                bid.paidTaskCount?.takeIf { it >= 0 }?.let { count ->
+                    BidDetail(if (count == 0) "New here" else "$count completed ${if (count == 1) "job" else "jobs"}")
+                }
+                val reviews = bid.reviewCount
+                if (bid.ratingLine != null && reviews != null && reviews > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                        PantopusIconImage(icon = PantopusIcon.Star, contentDescription = null, size = 9.dp, tint = PantopusColors.warning)
+                        BidDetail("${bid.ratingLine} ($reviews ${if (reviews == 1) "review" else "reviews"})")
+                    }
                 }
             }
         }
@@ -1707,6 +1720,11 @@ private fun BidRow(
             textDecoration = if (bid.dimmed) TextDecoration.LineThrough else null,
         )
     }
+}
+
+@Composable
+private fun BidDetail(text: String) {
+    Text(text = text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = PantopusColors.appTextSecondary)
 }
 
 @Composable
@@ -1774,32 +1792,35 @@ private fun StickyDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            dock.secondary?.let { secondary ->
-                Row(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(Radii.lg))
-                            .background(PantopusColors.appSurface)
-                            .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
-                            .clickable(enabled = secondary.enabled && onSecondary != null, role = Role.Button) { onSecondary?.invoke() }
-                            .padding(horizontal = 18.dp)
-                            .heightIn(min = 48.dp)
-                            .testTag("contentDetailDockSecondary"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    secondary.icon?.let {
-                        PantopusIconImage(
-                            icon = it,
-                            contentDescription = null,
-                            size = 15.dp,
-                            strokeWidth = 2.2f,
-                            tint = PantopusColors.appText,
-                        )
+            val secondaryButton: @Composable () -> Unit = {
+                dock.secondary?.let { secondary ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(Radii.lg))
+                                .background(PantopusColors.appSurface)
+                                .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                                .clickable(enabled = secondary.enabled && onSecondary != null, role = Role.Button) { onSecondary?.invoke() }
+                                .padding(horizontal = 18.dp)
+                                .heightIn(min = 48.dp)
+                                .testTag("contentDetailDockSecondary"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        secondary.icon?.let {
+                            PantopusIconImage(
+                                icon = it,
+                                contentDescription = null,
+                                size = 15.dp,
+                                strokeWidth = 2.2f,
+                                tint = PantopusColors.appText,
+                            )
+                        }
+                        Text(text = secondary.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
                     }
-                    Text(text = secondary.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = PantopusColors.appText)
                 }
             }
+            if (!dock.primaryFirst) secondaryButton()
             val primaryEnabled = dock.primary.enabled
             val primaryFilled = primaryEnabled && !dock.primary.outlined
             val primaryFg =
@@ -1851,6 +1872,7 @@ private fun StickyDock(
                     modifier = Modifier.weight(1f, fill = false),
                 )
             }
+            if (dock.primaryFirst) secondaryButton()
         }
         dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
         dock.note?.let {

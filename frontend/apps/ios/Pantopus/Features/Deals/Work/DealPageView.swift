@@ -11,21 +11,8 @@
 import SwiftUI
 
 struct DealPageView: View {
-    /// A page this one opens over itself.
-    private enum Over: Hashable {
-        case gig(String)
-        case bids(String)
-        case profile(String)
-        case talk(gigId: String, id: String)
-        case item(ItemPlace)
-        /// The one that repeats, or one that it started.
-        case deal(String)
-        /// "Reserve one match for me", and one hold on a card.
-        case hold
-    }
-
     @State private var model: DealPageModel
-    @State private var over: Over?
+    @State private var over: DealPageOver?
     @State private var changing: FindWorkModel?
     @State private var instructing: LetPantopusModel?
     @State private var reviewing: DealReviewModel?
@@ -86,6 +73,7 @@ struct DealPageView: View {
         .wideColumnsScreen()
         .task { await readAndAsk() }
         .task { await GigRoom.hearReservations { await model.read() } }
+        .task(id: model.page?.gigId) { await GigRoom.hearStatus(of: model.page?.gigId) { await model.read() } }
         .task { await GigRoom.hearItemOffers { if model.page?.item != nil { await model.read() } } }
         // Started again, or paused, from the list.
         .onChange(of: known) { Task { await model.read() } }
@@ -160,7 +148,7 @@ struct DealPageView: View {
     }
 
     @ViewBuilder
-    private func opened(_ page: Over) -> some View {
+    private func opened(_ page: DealPageOver) -> some View {
         switch page {
         case let .gig(id):
             GigDetailView(
@@ -180,7 +168,14 @@ struct DealPageView: View {
         case let .deal(id):
             DealPageView(id: id, onBack: { over = nil }, onChanged: onChanged)
         case .hold:
-            HoldPermissionPage(dealId: model.id, onBack: { over = nil }, onAllowed: { said($0.title) }, onTakenBack: { said($0) })
+            HoldPermissionPage(
+                dealId: model.id,
+                gigId: model.page?.gigId,
+                onChange: editOverHold,
+                onBack: { over = nil },
+                onAllowed: { said($0) },
+                onTakenBack: { said($0) }
+            )
         case let .talk(gigId, id):
             GigTalkScreen(
                 gigId: gigId,
@@ -238,7 +233,7 @@ struct DealPageView: View {
     private func doing(_ page: DealPageResponse) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             DealPageHead(page: page, title: isBeside ? title(page) : nil)
-            if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
+            permitted(page)
             if let part = page.part {
                 DealCard(title: part.line, opens: true, identifier: "deal.part") { over = .deal(part.dealId) }
             }
@@ -325,6 +320,15 @@ struct DealPageView: View {
 // MARK: - What the person set
 
 private extension DealPageView {
+    /// From the permission's page: that closes before the sheet opens.
+    func editOverHold() {
+        over = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            edit()
+        }
+    }
+
     func edit() {
         guard let page = model.page else { return }
         if !page.isEditable {
@@ -414,17 +418,24 @@ private extension DealPageView {
         if HoldAsk.take(model.id), model.page?.permission != nil { over = .hold }
     }
 
+    /// What it may do by itself, what that waits for, or what is missing for it.
+    @ViewBuilder func permitted(_ page: DealPageResponse) -> some View {
+        if let permission = page.permission, permission.takeBack != nil { holdPermission(permission) }
+        if let before = page.saysBeforeBooking { BeforeBookingLine(before: before, dealId: page.id) { hours = $0 } }
+        if let blocked = page.blocked { NeedsVerifiedCard(blocked: blocked, back: .deal(page.id)) { await model.read() } }
+    }
+
     func holdPermission(_ permission: HoldPermission) -> some View {
         HoldPermissionCard(
             dealId: model.id,
             permission: permission,
+            isTask: model.page?.role == "poster",
             onOpen: { over = .hold },
             onHours: { hours = HoursOfDeal(id: model.id) },
             onSaid: { said($0, $1) }
         )
     }
 
-    /// Allowed, or taken back, here or on the permission's own page.
     func said(_ words: String, _ kind: ToastKind = .success) {
         over = nil
         model.toast = ToastMessage(text: words, kind: kind)
@@ -463,13 +474,13 @@ private extension DealPageView {
             if page.isHelpers, page.state == "on", page.level == .assist, page.repeats == nil {
                 DealNote(text: "I never widen the distance or lower your minimum by myself.")
             }
-            if page.repeats == nil, let promise = page.promise {
+            if page.repeats == nil, page.beforeBooking?.asking != true, let promise = page.promise {
                 DealNote(text: page.isBuyers ? "\(promise) Nobody sees your limit." : promise)
             }
             if let permission = page.permission, permission.takeBack == nil { holdPermission(permission) }
             if !page.isKnown { DealNote(text: DealWords.newer).accessibilityIdentifier("deal.newer") }
             if page.repeats != nil || page.schedule != nil { DealHistory(page: page) }
-            if canRepeat(page) {
+            if page.canRepeat {
                 DealQuietButton(act: DealAct(title: "Repeat for new tasks", identifier: "deal.repeatTasks") { repeatTasks(page) })
             }
             otherButtons(page)
@@ -477,14 +488,9 @@ private extension DealPageView {
     }
 
     /// Where something it started has its page.
-    private func running(_ one: RepeatPage.Running, in page: DealPageResponse) -> Over {
+    private func running(_ one: RepeatPage.Running, in page: DealPageResponse) -> DealPageOver {
         let gigId = page.role == "poster" ? one.link.components(separatedBy: "/gigs/").last?.components(separatedBy: "/").first : nil
-        return gigId.map(Over.bids) ?? .deal(one.dealId)
-    }
-
-    /// The same instructions for each new task of this kind, from one that is about a task.
-    func canRepeat(_ page: DealPageResponse) -> Bool {
-        page.role == "poster" && page.repeats == nil && page.part == nil && page.state != "paused" && DealLearningFlags.shared.isOn
+        return gigId.map(DealPageOver.bids) ?? .deal(one.dealId)
     }
 
     func repeatTasks(_ page: DealPageResponse) {

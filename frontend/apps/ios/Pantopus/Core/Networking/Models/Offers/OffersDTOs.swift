@@ -97,6 +97,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     public var byLine: String?
     /// Where it stands, in the server's one word; nil on a task from before the list of what it includes.
     public var badge: DealBadge?
+    /// Pantopus is asking the poster's bank for this helper, who can still withdraw until the answer is there.
+    var canWithdraw: Bool?
 
     public init(
         id: String,
@@ -167,6 +169,11 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         return postedPrice != bidAmount
     }
 
+    /// While it is being paid the server says whether Withdraw stands beside it.
+    var canWithdrawWhilePaidFor: Bool {
+        status?.lowercased() == "pending_payment" && canWithdraw == true
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, message, status, gig, bidder, shortlisted, badge
         case gigId = "gig_id"
@@ -193,6 +200,7 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case counterInclude = "counter_include"
         case counterMessage = "counter_message"
         case byLine = "by_line"
+        case canWithdraw = "can_withdraw"
     }
 }
 

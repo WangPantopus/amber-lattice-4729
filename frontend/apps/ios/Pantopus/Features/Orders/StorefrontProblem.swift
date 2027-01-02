@@ -23,6 +23,8 @@ struct StorefrontProblem: Equatable {
     var fix: Fix?
     /// The lines that can't be had, and how many there are of each.
     var short: [String: Int] = [:]
+    /// Where one size of an item is short and not the whole item: each short one, and how many there are of it.
+    var shortSizes: [String: [String: Int]] = [:]
     /// Those of them whose batch is over, which is not the same as sold out.
     var over: Set<String> = []
     /// What the server takes as proof to pay at pickup; a server that only knows homes doesn't say.
@@ -32,6 +34,13 @@ struct StorefrontProblem: Equatable {
     /// The one of them that is sold out, where that is why: its name and its id.
     var optionSoldOut: String?
     var soldOutOptionId: String?
+
+    /// How many of what this line holds are left; nil where it isn't short. Where one size is short, only its lines are.
+    func left(of line: StorefrontBagLine) -> Int? {
+        guard let left = short[line.itemId] else { return nil }
+        guard let sizes = shortSizes[line.itemId] else { return left }
+        return line.options.lazy.compactMap { sizes[$0.id] }.first
+    }
 
     func asksAgain(_ line: StorefrontBagLine) -> Bool {
         guard let chooseAgain else { return false }
@@ -150,11 +159,17 @@ extension StorefrontProblem {
         let short = Dictionary(items.map { ($0.catalogItemId, $0.available ?? 0) }) { first, _ in first }
         let names = items.compactMap(\.name)
         let over = items.compactMap(\.closed)
+        // Where one size is short, the entry names it (and each of them): only those lines are.
+        let sized: [(String, [String: Int])] = items.compactMap { item in
+            guard let first = item.optionId else { return nil }
+            let each: [(String, Int)]? = item.options?.compactMap { one in one.optionId.map { ($0, one.available ?? 0) } }
+            return (item.catalogItemId, Dictionary(each ?? [(first, item.available ?? 0)]) { one, _ in one })
+        }
         let text: String
         if !over.isEmpty, over.count == items.count {
             // Batches whose last moment has passed, or that were stopped: not sold out.
             text = over.joined(separator: " ")
-        } else if let only = items.first, items.count == 1, let name = only.name {
+        } else if let only = items.first, items.count == 1, (only.options?.count ?? 0) <= 1, let name = only.name {
             let left = only.available ?? 0
             text = left > 0 ? "Only \(left) of \(name) left." : "\(name) is sold out."
         } else if names.count > 1 {
@@ -163,6 +178,13 @@ extension StorefrontProblem {
             text = said ?? "Something in your bag is sold out."
         }
         let closed = Set(items.filter { $0.closed != nil }.map(\.catalogItemId))
-        return .init(code: .outOfStock, text: text, fix: short.isEmpty ? nil : .takeOutSoldOut, short: short, over: closed)
+        return .init(
+            code: .outOfStock,
+            text: text,
+            fix: short.isEmpty ? nil : .takeOutSoldOut,
+            short: short,
+            shortSizes: Dictionary(sized) { first, _ in first },
+            over: closed
+        )
     }
 }

@@ -13,7 +13,8 @@ import { setCatalogItemStatus } from '../shared/useBusinessCatalog';
 import { useSellingLocations } from '../shared/SoldAt';
 import { onlyAt } from '../shared/placeNames';
 import OptionStock from './OptionStock';
-import StockSwitch, { SyncedPill } from '../shared/StockSwitch';
+import SizeRestock, { asksBySize } from './SizeRestock';
+import StockSwitch, { SizeLine, SyncedPill } from '../shared/StockSwitch';
 import BulkBar from './BulkBar';
 import ItemShare from './ItemShare';
 import { canBeBatch } from './batchTimes';
@@ -79,6 +80,10 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
   }, [place, businessId]);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  // The item whose sizes are being asked for.
+  const [asking, setAsking] = useState<string | null>(null);
+  // For someone who may not change items: the item whose sizes are opened one by one instead, and how often that was asked.
+  const [oneByOne, setOneByOne] = useState<{ id: string; times: number } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const showing: Shown = archived.shown ? 'archived' : state;
@@ -193,7 +198,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
             const only = soldAt && places && !nowhere ? onlyAt(soldAt, places) : null;
             const price = priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency);
             return (
-              <div key={item.id} className="flex items-start gap-3 p-4" data-testid={`catalog-item-${item.id}`}>
+              <div key={item.id} className="p-4" data-testid={`catalog-item-${item.id}`}>
+              <div className="flex items-start gap-3">
                 {picking && <input type="checkbox" checked={picked.has(item.id)} onChange={() => toggle(item.id)} aria-label={`Select ${item.name}`} className="mt-4 h-4 w-4 shrink-0" />}
                 {item.image_url
                   /* eslint-disable-next-line @next/next/no-img-element */
@@ -217,15 +223,19 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     </div>
                     {item.batch && <div className={`text-xs ${item.batch.state === 'open' ? 'text-app-strong' : 'text-app-muted'}`} data-testid={`batch-line-${item.id}`}>
                       <span className="block">Batch: {item.batch.pickup_line}</span><span className="block">{item.batch.state === 'off' ? 'Orders stopped' : item.batch.order_line}</span></div>}
-                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} />}
+                    <SizeLine item={item} />
+                    {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && <OptionStock businessId={businessId} item={item} request={oneByOne?.id === item.id ? oneByOne.times : 0} />}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
                     {price && <span className="text-sm font-semibold text-app-strong">{price}</span>}
                     {!picking && !archived.shown && stock && item.is_orderable && (!item.batch || item.batch.state === 'open') && (
                       <StockSwitch item={item} busy={stock.saving === item.id} onToggle={(inStock) => {
-                        // A batch is so many: back in stock, it asks how many.
+                        // A batch is so many: back in stock, it asks how many. Counted by size, it asks how many of each.
                         if (inStock && onBatch && item.batch?.state === 'open' && !((item.stock_quantity ?? 0) > 0)) onBatch(item);
-                        else stock.toggle(item, inStock);
+                        else if (!inStock || !asksBySize(item)) stock.toggle(item, inStock);
+                        // Who may change items gives every size at once; who may only switch stock counts them one by one.
+                        else if (canEdit) setAsking(item.id);
+                        else setOneByOne((now) => ({ id: item.id, times: (now?.times ?? 0) + 1 }));
                       }} />
                     )}
                     {!picking && !archived.shown && booking?.offered(item) && (
@@ -253,6 +263,8 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
                     )}
                   </div>
                 </div>
+              </div>
+              {asking === item.id && !picking && <SizeRestock businessId={businessId} item={item} onClose={() => setAsking(null)} />}
               </div>
             );
           })}

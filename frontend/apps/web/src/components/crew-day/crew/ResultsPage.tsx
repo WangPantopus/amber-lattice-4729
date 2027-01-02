@@ -10,8 +10,11 @@ import { apiError, parseDollars } from '@/components/money/money';
 import { toast } from '@/components/ui/toast-store';
 import { isServerBehind } from '@/lib/optionalRead';
 import GuestRatings from './GuestRatings';
+import { NotMine } from '../lostTap';
 import { useTurns } from '../newest';
 import { Busy, Card, Field, Problem, Rows, StateCard, TextArea, TextInput, besideRound, crewButton, quietButton, secondaryButton, toFirstMissing } from '../parts';
+import { CLOSED, ReloadButton, closedText } from './closedPage';
+import { useCrewAccess } from './useCrewAccess';
 
 type Result = crewDays.CrewDayResult;
 /** The form as it is typed, kept until it is saved: a stray tap beside the sheet loses nothing. */
@@ -21,6 +24,8 @@ const dollars = (cents: number) => MONEY.format((cents || 0) / 100).replace('-',
 const time = (minutes: number) => [minutes >= 60 ? `${Math.floor(minutes / 60)} ${Math.floor(minutes / 60) === 1 ? 'hour' : 'hours'}` : null, minutes % 60 ? `${minutes % 60} ${minutes % 60 === 1 ? 'minute' : 'minutes'}` : null].filter(Boolean).join(' ');
 const typedCents = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0));
 const typedHours = (minutes: number | null) => (minutes === null ? '' : String(Math.round((minutes / 60) * 100) / 100));
+/** The server's 404 for one day: gone, or the person's place in the business is. Reading the list tells which. */
+const missingDay = (error: unknown) => apiError(error).status === 404;
 const draftOf = (day: Result): Draft => ({ work: typedCents(day.own_costs.work_cents), trip: typedCents(day.own_costs.trip_cents), hours: typedHours(day.own_costs.minutes), note: day.own_costs.note ?? '' });
 const hasCosts = ({ own_costs: costs }: Result) => costs.work_cents !== null || costs.trip_cents !== null || costs.minutes !== null || Boolean(costs.note);
 
@@ -127,18 +132,22 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // Beside the days, never in their way: without an answer it is left out.
   const [seasons, setSeasons] = useState<{ seasons: crewDays.CrewDaySeason[]; text: string } | null>(null);
+  // Refused, out of the business, or somebody else signed in: what was open goes, what was typed too, and only opening the page again starts over.
+  const [closed, setClosed] = useState(false);
+  const denied = useCallback(() => { setClosed(true); setDays(null); setOne(null); setSheet(null); setDrafts({}); setSeasons(null); setProblem({ text: CLOSED }); }, []);
+  const { ask, current } = useCrewAccess(denied);
   const failed = useCallback((error: unknown) => {
+    if (error instanceof NotMine) return;
     const { message, status } = apiError(error);
-    // Somebody who may not see money any more: what was open before goes too.
-    if (status === 403) { setDays(null); setOne(null); setSheet(null); }
     setProblem({ text: isServerBehind(error) ? (error as Error).message : message, status });
   }, []);
   const turns = useTurns();
   const load = useCallback(async () => {
     const newer = turns.begin();
     try {
-      const [list, day] = await Promise.all([crewDays.readResults(businessId),
-        wanted ? crewDays.readResult(wanted).then((r) => (r.result.business_user_id && r.result.business_user_id !== businessId ? null : r.result), (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
+      const [list, day] = await Promise.all([ask(() => crewDays.readResults(businessId), isServerBehind),
+        // One day that isn't there says nothing about the business: the list beside it does.
+        wanted ? ask(() => crewDays.readResult(wanted), missingDay).then((r) => (r.result.business_user_id && r.result.business_user_id !== businessId ? null : r.result), (error) => { if (apiError(error).status === 404 && !isServerBehind(error)) return null; throw error; }) : undefined]);
       if (!newer()) return;
       setProblem(null);
       setWords(list.text);
@@ -147,28 +156,32 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
       // Earlier days that were opened stay; what is read again takes the place of what stood there.
       setDays((before) => { const read = new Set(list.days.map((each) => each.id)); return [...list.days, ...(before ?? []).filter((each) => !read.has(each.id))]; });
       setNext((before) => (allRead.current ? null : before ?? list.next_before));
-    } catch (error) { if (newer()) failed(error); }
-  }, [businessId, wanted, failed, turns]);
+    } catch (error) { if (!current() || newer()) failed(error); }
+  }, [businessId, wanted, failed, turns, ask, current]);
   useEffect(() => { void load(); }, [load]);
   // Costs that were added count into a season too.
   const costed = days?.map((each) => each.result_cents).join();
   useEffect(() => {
     let live = true;
-    if (costed !== undefined) crewDays.readSeasons(businessId).then((r) => { if (live) setSeasons(r); }).catch(() => { if (live) setSeasons(null); });
+    if (costed !== undefined) ask(() => crewDays.readSeasons(businessId), isServerBehind).then((r) => { if (live) setSeasons(r); }).catch(() => { if (live) setSeasons(null); });
     return () => { live = false; };
-  }, [businessId, costed]);
-  // Back on the page: payments settle meanwhile. Not under a form that is being filled in.
+  }, [businessId, costed, ask]);
+  // Back on the page: payments settle meanwhile. Under a form that is being filled in nothing changes: there it only asks whether the person may still see money.
   useEffect(() => {
-    const back = () => { if (document.visibilityState === 'visible' && !sheet) void load(); };
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!sheet) { void load(); return; }
+      ask(() => crewDays.readResults(businessId), isServerBehind).catch((error) => { if (!current()) failed(error); });
+    };
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
-  }, [load, sheet]);
+  }, [load, sheet, businessId, ask, current, failed]);
   const more = async () => {
     if (!next || busy) return;
     setBusy('more');
     setProblem(null);
     try {
-      const list = await crewDays.readResults(businessId, next);
+      const list = await ask(() => crewDays.readResults(businessId, next), isServerBehind);
       setDays((before) => [...(before ?? []), ...list.days.filter((day) => !before?.some((had) => had.id === day.id))]);
       allRead.current = list.next_before === null;
       setNext(list.next_before);
@@ -188,37 +201,38 @@ export default function ResultsPage({ businessId, wanted }: { businessId: string
     setBusy('open');
     setBeside('');
     try {
-      const { result } = await crewDays.readResult(day.id);
+      const { result } = await ask(() => crewDays.readResult(day.id), missingDay);
       const changed = JSON.stringify(result.own_costs) !== JSON.stringify(day.own_costs);
       put(result);
       setDrafts((before) => (before[day.id] && !changed ? before : { ...before, [day.id]: draftOf(result) }));
       setSheet(day.id);
-    } catch (error) { if (apiError(error).status === 403) failed(error); else setBeside(apiError(error).message); }
+    } catch (error) { if (!current()) failed(error); else { setBeside(apiError(error).message); if (missingDay(error)) void load(); } }
     setBusy('');
   };
   const save = async (day: Result, costs: crewDays.CrewDayOwnCosts | null) => {
     if (busy) return null;
     setBusy('save');
     try {
-      put((await crewDays.setOwnCosts(day.id, costs ?? { work_cents: null, trip_cents: null, minutes: null, note: null })).result);
+      put((await ask(() => crewDays.setOwnCosts(day.id, costs ?? { work_cents: null, trip_cents: null, minutes: null, note: null }), missingDay)).result);
       setDrafts(({ [day.id]: _saved, ...rest }) => rest);
       setSheet(null);
       toast.success(costs ? 'Saved. Only people who see money here can read it.' : 'Taken away.');
       return null;
     } catch (error) {
-      if (apiError(error).status === 403) failed(error);
+      if (!current()) failed(error); else if (missingDay(error)) void load();
       return { text: apiError(error).message, field: (error as { data?: { field?: string } }).data?.field };
     } finally { setBusy(''); }
   };
   const back = <Link href={businessTabHref(businessId, 'crew-days')} className={`${quietButton} -ml-3`}><ArrowLeft className="h-4 w-4" aria-hidden />Crew Days</Link>;
   const page = `mx-auto max-w-5xl px-4 py-5 lg:py-8 ${besideRound}`;
-  if (!days) {
+  if (closed || !days) {
     const refused = problem?.status === 403;
     return (
       <div className={page}>{back}
         {!problem ? <p className="py-10 text-center text-sm text-app-text-secondary" role="status">Opening your results…</p> : (
-          <div className="mt-4 max-w-xl"><div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "Your results didn't open"} body={refused ? 'Ask the owner if you need to.' : problem.text} /></div>
-            {!refused && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy === 'again'} onClick={() => { setBusy('again'); void load().finally(() => setBusy('')); }}><Busy on={busy === 'again'}>Try again</Busy></button>}</div>)}
+          <div className="mt-4 max-w-xl"><div role="alert"><StateCard heading="h1" tone="neutral" title={refused ? "You can't see money here" : "Your results didn't open"} body={refused ? 'Ask the owner if you need to.' : closed ? closedText(problem.text) : problem.text} /></div>
+            {closed && <ReloadButton className="mt-3 !w-auto" />}
+            {!refused && !closed && <button type="button" className={`${secondaryButton} mt-3 !w-auto`} disabled={busy === 'again'} onClick={() => { setBusy('again'); void load().finally(() => setBusy('')); }}><Busy on={busy === 'again'}>Try again</Busy></button>}</div>)}
       </div>
     );
   }

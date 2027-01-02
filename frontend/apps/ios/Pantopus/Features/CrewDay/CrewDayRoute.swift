@@ -44,6 +44,7 @@ public enum CrewDayRoute: Hashable, Sendable {
     case seasonMonth(businessId: String, monthId: String)
     case teams(businessId: String)
     case schedule(businessId: String)
+    case calendars(businessId: String)
 }
 
 /// What a day's page is opened for: the sheet comes up with it, where it still applies.
@@ -218,6 +219,9 @@ struct CrewDayScreen: View {
                 .environment(\.mainButtonKind, .business)
         case let .teams(businessId):
             CrewDayTeamsView(businessId: businessId, onBack: onBack, open: open)
+                .environment(\.mainButtonKind, .business)
+        case let .calendars(businessId):
+            CrewDayCalendarsView(businessId: businessId, onBack: onBack)
                 .environment(\.mainButtonKind, .business)
         case let .schedule(businessId):
             CrewDayScheduleView(businessId: businessId, onBack: onBack, open: open)

@@ -391,6 +391,11 @@ public extension BusinessSendViewModel {
             customerLabel: label.isEmpty ? nil : label,
             recipientEmail: email.isEmpty ? nil : email
         )
+        if let bookingId, quote?.bookingId != bookingId || quote?.payoutsReady != true {
+            sendError = quoteError ?? "Check the booking balance before making a link."
+            scheduleQuote()
+            return false
+        }
         draft.bookingId = bookingId
         if pendingPayLink?.draft != draft { pendingPayLink = (draft, UUID().uuidString) }
         draft.clientRequestId = pendingPayLink?.id
@@ -481,19 +486,3 @@ public extension BusinessSendViewModel {
 
 /// Presented with `.sheet(item:)`: one sheet per draft.
 extension BusinessSendViewModel: Identifiable {}
-
-private extension CreateBusinessInvoiceRequest {
-    /// The same draft with its request id.
-    func with(clientRequestId: String) -> CreateBusinessInvoiceRequest {
-        CreateBusinessInvoiceRequest(
-            recipientUserId: recipientUserId,
-            gigId: gigId,
-            lineItems: lineItems,
-            dueDate: dueDate,
-            memo: memo,
-            clientRequestId: clientRequestId,
-            tipsOn: tipsOn,
-            taxCents: taxCents
-        )
-    }
-}

@@ -85,18 +85,18 @@ async function forecastFor(plan, now = Date.now()) {
     return null;
   });
   if (!read) return { ...none, state: 'unread', line: "We couldn't check the forecast just now." };
-  const { found, present, better } = read;
+  const { found, present, better, read_at: readAt } = read;
   // With the hour only when it is the hour's own number.
   const day = when.split(' at ')[0];
   const at = found.hourly ? when : day;
   const said = namedWhen(plan, { hourly: found.hourly, now });
   if (present.length) {
-    return { state: 'likely', said, present, facts: weather().factsOf(found, { guests: true }), better, strength: strengthOf(found), weather: found.rain ? 'likely' : null, line: likely(found, at, day).slice(0, 2).join(' · ') };
+    return { state: 'likely', read_at: readAt, said, present, facts: weather().factsOf(found, { guests: true }), better, strength: strengthOf(found), weather: found.rain ? 'likely' : null, line: likely(found, at, day).slice(0, 2).join(' · ') };
   }
   const chance = found.rainChance;
   // A forecast that says nothing of rain is no dry one.
   if (chance == null) return { ...none, state: 'unread', line: "We couldn't check the forecast just now." };
-  return chance >= 30 ? { ...none, state: 'dry', said, line: `${chance}% chance of ${found.snow ? 'snow' : 'rain'} ${onDay(at)}` } : { ...none, state: 'dry', said, weather: 'dry', line: `It looks dry for ${at}` };
+  return chance >= 30 ? { ...none, state: 'dry', read_at: readAt, said, line: `${chance}% chance of ${found.snow ? 'snow' : 'rain'} ${onDay(at)}` } : { ...none, state: 'dry', read_at: readAt, said, weather: 'dry', line: `It looks dry for ${at}` };
 }
 
 // ─── Who hears it ──────────────────────────────────────────────────────────
@@ -275,14 +275,14 @@ async function watched(userId, now = Date.now()) {
  * (they may have been told while it didn't).
  */
 async function watchedWords(plan, now, { read = true } = {}) {
-  const { state, line: forecast, strength, weather: look } = read ? await forecastFor(plan, now.toMillis()) : { state: null, line: null, weather: null };
+  const { state, line: forecast, strength, weather: look, read_at: readAt } = read ? await forecastFor(plan, now.toMillis()) : { state: null, line: null, weather: null };
   // Unread, the row says nothing of it and keeps its button; the same message still can't go out twice.
   let unread = false;
   const told = strength ? await toldOf(plan, atLeast(strength)).then(({ at }) => at, (err) => { logger.warn('plan_tell.told_unread', { planId: plan.post_id, error: err.message }); unread = true; return null; }) : null;
   const line = told ? toldLine(told, now) : forecast;
   const says = ['dry', 'likely'].includes(state) ? `${forecast}.${told ? ` ${line}.` : ''}` : null;
   return {
-    title: nameOf(plan), line, says, weather: look, at: plan.post.event_date, tell: state === 'likely' && !told, untold: !told && !unread && state !== 'dry',
+    title: nameOf(plan), line, says, weather: look, looked: { ok: readAt || null, failed: state === 'unread' ? now.toMillis() : null }, at: plan.post.event_date, tell: state === 'likely' && !told, untold: !told && !unread && state !== 'dry',
     sentence: `${says ? `${says} ` : ''}Pantopus watches the forecast during the last two days before your plan. If rain, wind or heat looks likely, it suggests what you could do.`,
   };
 }

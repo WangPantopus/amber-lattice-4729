@@ -144,7 +144,7 @@ struct GigOwnerBidsPanel: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
-                if let trust = rankings[bid.id]?.trustLine {
+                if readError == nil, let trust = (rankings[bid.id] ?? bid.helperHistory).trustLine {
                     Text(trust)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -224,6 +224,9 @@ struct GigOwnerBidsPanel: View {
             )
         } else if status == "withdrawn" {
             statusPill(label: "Withdrawn", icon: .undo2, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
+        } else if status == "checking" {
+            // Pantopus is asking the bank for this one: there is no payment here for the poster to finish.
+            statusPill(label: "Checking payment", icon: .clock, fg: Theme.Color.appTextSecondary, bg: Theme.Color.appSurfaceSunken)
         } else if status == "pending" {
             waitsNote(bid)
             actionRow(bid, inFlight: inFlight)
@@ -410,10 +413,12 @@ private extension GigOwnerBidsPanel {
                 Text(name)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                Text(Self.helperLine(offer))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityIdentifier("gigDetail.bid_\(offer.id).helper")
+                if let helper = helperLine(offer) {
+                    Text(helper)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("gigDetail.bid_\(offer.id).helper")
+                }
             }
             Spacer(minLength: Spacing.s2)
             Text(offer.isSuggestedPrice == true ? "Suggests \(amount)" : "Yes to \(amount)")
@@ -424,18 +429,12 @@ private extension GigOwnerBidsPanel {
         }
     }
 
-    /// "Verified home · New here · 1 mi away", or their rating and finished tasks in place of "New here".
-    static func helperLine(_ offer: GigBidDTO) -> String {
+    private func helperLine(_ offer: GigBidDTO) -> String? {
         var pieces: [String] = []
         if offer.bidderVerifiedHome == true { pieces.append("Verified home") }
-        if offer.bidderIsNew == true {
-            pieces.append("New here")
-        } else {
-            if let rating = offer.bidder?.averageRating, rating > 0 { pieces.append(String(format: "%.1f★", rating)) }
-            if let tasks = offer.bidder?.gigsCompleted, tasks > 0 { pieces.append("\(tasks) task\(tasks == 1 ? "" : "s")") }
-        }
+        if readError == nil, let history = offer.helperHistory.trustLine { pieces.append(history) }
         if let miles = offer.bidderDistanceMiles { pieces.append("\(Int(miles.rounded())) mi away") }
-        return pieces.joined(separator: " · ")
+        return pieces.isEmpty ? nil : pieces.joined(separator: " · ")
     }
 }
 

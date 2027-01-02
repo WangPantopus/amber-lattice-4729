@@ -2,12 +2,12 @@
 
 /**
  * Anything in Pantopus, in a chat. A message stores what it points to and nothing about it:
- *  - `metadata.item = { kind, id }`: a thing someone sent (kinds.js);
+ *  - `metadata.item = { kind, id }`: a thing someone sent (kinds.js), a business or person also with why (recommend.js);
  *  - `metadata.ask = { type, asked, …fields, state }`: something one person asked another for (asks.js);
  *  - or a Pantopus link in its words (links.js).
  * Each viewer's card is worked out when they read it, from what they may see, and sits on the message as `item`:
  *
- *   { kind, id, available, label, icon, title, detail, note, tone, image_url, starts_at, href, action_label, actions }
+ *   { kind, id, available, label, icon, title, detail, note, tone, image_url, starts_at, href, action_label, actions, words?, job_line? }
  *
  * `available: false` is a thing that is gone or that this viewer may not open; it says nothing more about it. `actions`
  * are the buttons this viewer has on the card itself; pressing one is `act`. An app that doesn't know the card shows
@@ -25,6 +25,7 @@ const { kindOf, allKinds } = require('./kinds');
 const { firstLink, refFromLink, withIds, isRef } = require('./links');
 const { askOf, checkedFields, menuFor, homesOf, refuse } = require('./asks');
 const { directRoom, say } = require('./send');
+const recommend = require('./recommend');
 const { isFeatureEnabled } = require('../featureFlagService');
 
 const siteUrl = () => (process.env.APP_URL || 'https://www.pantopus.com').replace(/\/$/, '');
@@ -151,12 +152,24 @@ async function cardsForMessages(messages, { identityUserId, actorUserId }) {
     let next = 0;
     for (const one of found) if (one.ref) { one.ref = refs[next]; next += 1; }
     const asks = found.filter(({ ask }) => ask);
-    const [cards, people] = await Promise.all([
-      cardsForRefs(refs.filter(Boolean), viewerFor(actorUserId || identityUserId)),
+    const recommended = found.map(({ message }) => message).filter(recommend.isRecommendable);
+    const viewer = viewerFor(actorUserId || identityUserId);
+    const viewers = same(viewer.id, identityUserId) ? [viewer] : [viewer, viewerFor(identityUserId)];
+    const [cards, people, asRead] = await Promise.all([
+      cardsForRefs(refs.filter(Boolean), viewer),
       asks.length ? loadChatPeople(asks.flatMap(({ message, ask }) => [message.user_id, ask.asked])) : new Map(),
+      // Not known who blocked whom: these messages show their own text, as for a card that can't be read.
+      recommended.length ? recommend.asRead({ messages: recommended, readerId: identityUserId, viewers }).catch((error) => {
+        logger.warn('chat_items.recommend_unread', { error: error.message });
+        return () => undefined;
+      }) : null,
     ]);
     await Promise.all(found.map(async ({ message, ref, ask }) => {
-      const card = ask ? await askCard(message, ask, identityUserId, people) : ref && cards.get(keyOf(ref));
+      let card = ask ? await askCard(message, ask, identityUserId, people) : ref && cards.get(keyOf(ref));
+      if (card && !ask && recommend.isRecommendable(message)) {
+        card = asRead(message, card);
+        if (card === null) card = cardOf(ref, null);
+      }
       // A link to something that isn't there stays a link; only a thing that was sent says it isn't available.
       if (card && (card.available || message.metadata?.item)) out.set(message.id, card);
     }));
@@ -244,7 +257,7 @@ async function admit({ metadata, room, senderUserId, actorUserId }) {
     const shut = await whoCantSee(ref, others.map((member) => member.id));
     if (shut.length) throw refuse(403, 'THEY_CANT_SEE', `${shut[0].name} can't open this, so it wasn't sent.`);
   }
-  return { text: wordsFor(ref, card), metadata: { item: ref } };
+  return { text: wordsFor(ref, card), metadata: { item: { ...ref, ...(asking ? {} : await recommend.toKeep({ sent, ref, senderUserId, actorUserId })) } } };
 }
 
 /**
@@ -502,13 +515,19 @@ async function mine({ actorUserId, senderUserId = actorUserId, room, kinds, word
   return shown.map((card) => ({ ...card, they_can_see: theirs.get(keyOf(card))?.available === true }));
 }
 
-/** One thing before it is sent from its own screen: its card, and who among `memberIds` couldn't open it. */
-async function check({ ref, actorUserId, memberIds }) {
+/**
+ * One thing before it is sent from its own screen: its card, who among `memberIds` couldn't open it, and for a business or a
+ * person what the sender may say with it (`recommend`, null where nothing). `job`: the finished job that screen is about.
+ */
+async function check({ ref, actorUserId, memberIds, job = null }) {
   if (!isRef(ref) || !kindOf(ref.kind)) throw refuse(400, 'UNKNOWN_THING', "This can't be sent in a chat.");
   const wanted = { kind: ref.kind, id: String(ref.id).toLowerCase() };
   const card = (await cardsForRefs([wanted], viewerFor(actorUserId))).get(keyOf(wanted));
   if (!card?.available) throw refuse(404, 'NOT_AVAILABLE', "This isn't available any more.");
-  return { card, cannot_see: await whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))) };
+  const [cannotSee, offered] = await Promise.all([
+    whoCantSee(wanted, memberIds.filter((id) => !same(id, actorUserId))), recommend.offer({ ref: wanted, userId: actorUserId, job }),
+  ]);
+  return { card, cannot_see: cannotSee, recommend: offered };
 }
 
-module.exports = { withoutLink, hasCard, cardsForMessages, admit, ask, act, agreedTime, madeIntoPlan, askNow, waitingFor, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };
+module.exports = { withoutLink, withoutWords: recommend.withoutWords, hasCard, cardsForMessages, admit, ask, act, agreedTime, madeIntoPlan, askNow, waitingFor, settle, stateOf, menu, mine, check, homesOf, isUuid: (value) => UUID.test(String(value || '')) };

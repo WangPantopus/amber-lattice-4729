@@ -143,6 +143,7 @@ const soldAt = require('../services/businessCommerce/soldAt');
 const registerPlace = require('../services/posSync/registerPlace');
 const itemBatch = require('../services/businessCommerce/batch');
 const itemSaves = require('../services/businessCommerce/itemSaves');
+const stockSplit = require('../services/businessCommerce/stockSplit');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
@@ -430,6 +431,8 @@ const updateCatalogItemSchema = createCatalogItemSchema.fork(
 const createCategoryRequestSchema = createCategorySchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 const createCatalogItemRequestSchema = createCatalogItemSchema.keys({ client_request_id: Joi.string().uuid().allow(null) });
 
+/** A count that can't be saved as it was sent, in the words the screen shows (services/businessCommerce/stockSplit.js). */
+const refuseCounts = (res, { status, ...said }) => res.status(status).json(said);
 // Item photos must be uploaded files: an outside link would show its owner who viewed the business and when,
 // and its picture could change after posting.
 const CATALOG_OUTSIDE_IMAGE_ERROR = 'Attach photos by uploading them.';
@@ -1666,6 +1669,24 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
     // A failed access or completeness read (503) is worth a retry; anything else is a server error.
     if (err.statusCode === 503) return res.status(503).json({ error: DASHBOARD_UNAVAILABLE });
     res.status(500).json({ error: 'Failed to fetch dashboard' });
+  }
+});
+
+
+/**
+ * GET /:businessId/needs-you — what waits for this member at this business, the nearest deadline first
+ * (services/businessNeedsYou.js). Each row by their permissions as they are now.
+ */
+router.get('/:businessId/needs-you', verifyToken, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    const { businessId } = req.params;
+    const access = await getUserAccess(businessId, req.user.id);
+    if (!access.hasAccess) return res.status(403).json({ error: 'No access to this business' });
+    return res.json(await require('../services/businessNeedsYou').needsYou({ businessId, user: req.user, access }));
+  } catch (err) {
+    logger.error('Business needs-you error', { error: err.message, businessId: req.params.businessId });
+    return res.status(503).json({ error: 'We couldn’t check what needs you just now. Try again.' });
   }
 });
 
@@ -3022,13 +3043,17 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     const orderingProblem = storefrontPage.checkItem(req.body) || await soldAt.locationsProblem(businessId, req.body.available_at_location_ids);
     if (orderingProblem) return res.status(400).json(orderingProblem);
 
-    const { client_request_id: requestId, ...sent } = req.body;
-    const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    const { client_request_id: requestId, option_counts: optionCounts, ...sent } = req.body;
+    let fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A count for each size, where the shop counts them one by one (services/businessCommerce/stockSplit.js).
+    const split = stockSplit.forSave({}, fields, optionCounts);
+    if (split?.refused) return refuseCounts(res, split.refused);
     // A batch is offered by its own route alone (services/businessCommerce/batch.js).
     if (sent.details) [{ details: fields.details }] = await itemBatch.keepOwn(businessId, [{ details: sent.details }]);
     // Counted now, where a number came with it.
-    const counted = storefrontPage.countTime({}, fields);
+    const counted = storefrontPage.countTime({}, split ? { ...fields, ...split.columns } : fields);
     if (counted) fields.details = { ...fields.details, ...counted };
+    if (split) fields = stockSplit.applied(fields, split);
     // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
     if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
@@ -3169,6 +3194,8 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
         return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
       }
+      if (error.refusal) return refuseCounts(res, error.refusal);
+      if (error.code === 'ITEM_BUSY') return res.status(409).json({ error: 'Somebody else is changing this item. Please try again.', code: 'ITEM_BUSY' });
       if (error.code === 'SOLD_AT_REGISTER') return res.status(400).json({ error: error.message, code: 'VALIDATION', field: 'available_at_location_ids' });
       if (error.code === 'COUNT_CHANGED') return res.status(409).json({ error: error.message, code: 'COUNT_CHANGED', details: { stock_quantity: error.stock_quantity } });
       logger.error('Error updating catalog item', { error: error.message });

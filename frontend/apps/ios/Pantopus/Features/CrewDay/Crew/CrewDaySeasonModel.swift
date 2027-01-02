@@ -319,12 +319,14 @@ final class CrewDaySeasonModel {
             phase = .loaded(answer)
             days = dayId == nil ? days : latest
         } catch {
-            if current, CrewDayErrors.deniesAccess(error) { return denied() }
+            // One day that was deleted meanwhile says nothing of the plan, whose own read decides.
+            let isDayGone = dayId != nil && CrewDayErrors.isGone(error)
+            if current, !isDayGone, CrewDayErrors.deniesAccess(error) { return denied() }
             guard here(asked) else { return }
             review = nil
             days = []
-            problem = CrewDayErrors.message(error)
-            phase = .after(error, showing: .loading)
+            problem = isDayGone ? "That day isn't there any more. Choose again." : CrewDayErrors.message(error)
+            phase = isDayGone ? .loading : .after(error, showing: .loading)
             await reload(asked)
         }
     }

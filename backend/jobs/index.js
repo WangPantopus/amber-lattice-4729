@@ -145,6 +145,8 @@ const remindAboutHolds = require('./remindAboutHolds');
 const confirmByTime = require('./confirmByTime');
 const { sweep: gigEndings } = require('../services/gigEnding');
 const { sweep: gigNewTimes } = require('../services/gigNewTime');
+const { sweep: gigRequests } = require('../services/gig/bookAgain');
+const { sweep: gigCases } = require('../services/gigCases');
 const settleHoldRenewals = require('./settleHoldRenewals');
 // Payment bid expiry
 const expirePendingPaymentBids = require('./expirePendingPaymentBids');
@@ -546,6 +548,11 @@ function startJobs(options = {}) {
     scheduled: true,
     timezone: 'UTC',
   });
+
+  // ─── Trades (Marketplace) ───
+  // Runs every 15 minutes at :04/:19/:34/:49.
+  // Ends trade offers that nobody answered for 7 days, and reminds whoever was asked whether they two swapped.
+  scheduleCron('4,19,34,49 * * * *', wrapJob('trades', () => require('../services/marketplace/tradeService').lookAfterTrades()), { scheduled: true, timezone: 'UTC' });
 
   // ─── Marketplace sales that wait for Stripe ───
   // Every 2 minutes: a charge or a let-go hold whose answer was never clear, or that a restart left, is asked about again under the same key.
@@ -1035,10 +1042,17 @@ function startJobs(options = {}) {
     timezone: 'UTC',
   });
 
+  // ─── Private requests ───
+  // Every 5 minutes. A helper who was asked again has a day to answer; whoever waited for the answer reads that none came.
+  scheduleCron('*/5 * * * *', wrapJob('gigRequests', () => gigRequests()), {
+    scheduled: true,
+    timezone: 'UTC',
+  });
+
   // ─── Task endings ───
   // Every 15 minutes at :12/:27/:42/:57. A suggestion to end a task that nobody answered within a day goes to support, an
-  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them.
-  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes()])), {
+  // end that stopped halfway is finished, and support hears when a hold ends on a task that waits for them, or a case is late.
+  scheduleCron('12,27,42,57 * * * *', wrapJob('gigEndings', () => Promise.all([gigEndings(), gigNewTimes(), gigCases()])), {
     scheduled: true,
     timezone: 'UTC',
   });

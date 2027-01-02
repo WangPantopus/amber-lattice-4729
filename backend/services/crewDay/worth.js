@@ -81,12 +81,13 @@ function given(rows) {
 
 /**
  * For one day's result: { tries, between, given, fees, compare, compare_text, assumed }. `money`: { statement, estimate, before, homes, left,
- * costs, minutes } as ./results.js has them; `homes` are the ones whose money is in `before`.
+ * costs, minutes, opens } as ./results.js has them; `homes` are the ones whose money is in `before`. Without `opens` nothing says how a visit went
+ * or how long it took: no tries, no measured time and no word about it.
  */
 function ofDay(day, rows, events, money) {
-  const { statement, estimate, before, homes, left, costs, minutes } = money;
-  const way = between(rows, day);
-  const tried = tries(rows, events, day.timezone);
+  const { statement, estimate, before, homes, left, costs, minutes, opens } = money;
+  const way = opens ? between(rows, day) : null;
+  const tried = opens ? tries(rows, events, day.timezone) : { homes: 0, returns: 0 };
   const back = { discount: (one) => `${m(one.cents)} taken off for ${homesText(one.homes)}`, refund: (one) => `${m(one.cents)} went back to ${homesText(one.homes)}` };
   const fees = new Map();
   for (const h of require('./statement').inSums(statement.homes, estimate).filter((one) => one.basis_text)) fees.set(h.basis_text, (fees.get(h.basis_text) || 0) + 1);
@@ -108,7 +109,7 @@ function ofDay(day, rows, events, money) {
     fees: [...fees].map(([text, count]) => ({ text: text.replace(/^Paid you before/, 'Homes that paid you before').replace(/^New to you/, 'Homes new to you'), homes: count })),
     compare, compare_text: compare || estimate ? null : 'Add what the day cost you to compare it with staying home.',
     assumed: [
-      costs?.minutes == null ? (minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
+      costs?.minutes == null ? (!opens ? 'Your hours aren\'t in it: you didn\'t say them.' : minutes === null ? 'There are no hours for this day: not every home was started and reported in the app as it happened, and you didn\'t say them.' : `Your hours aren't in it: you didn't say them. The time is ${way ? 'at the homes and between them' : 'at the homes'}, as the app measured it.`) : null,
       costs?.minutes == null && minutes !== null && !way && worked(rows).length > 1 ? 'The time between homes isn\'t in it.' : null,
       !said ? 'Your own costs aren\'t in it: you didn\'t say them.' : costs.work_cents === null ? 'What the work cost you isn\'t in it: you didn\'t say it.' : costs.trip_cents === null ? 'What the trip cost you isn\'t in it: you didn\'t say it.' : null,
     ].filter(Boolean),

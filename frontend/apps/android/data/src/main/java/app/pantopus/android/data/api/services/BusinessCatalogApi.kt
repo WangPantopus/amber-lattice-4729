@@ -10,6 +10,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogManagedIte
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogMessageResponse
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogStatusRequest
+import app.pantopus.android.data.api.models.businesses.CatalogItemCountsRequest
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import okhttp3.MultipartBody
 import retrofit2.http.Body
@@ -126,6 +127,14 @@ interface BusinessCatalogApi {
         @Path("businessId") businessId: String,
         @Path("itemId") itemId: String,
         @Body body: BusinessCatalogItemRequest,
+    ): BusinessCatalogItemEnvelope
+
+    /** The same route with only the counts by size: how many are left of each. Requires `catalog.edit`. */
+    @PATCH("api/businesses/{businessId}/catalog/items/{itemId}")
+    suspend fun setSizeCounts(
+        @Path("businessId") businessId: String,
+        @Path("itemId") itemId: String,
+        @Body body: CatalogItemCountsRequest,
     ): BusinessCatalogItemEnvelope
 
     /**

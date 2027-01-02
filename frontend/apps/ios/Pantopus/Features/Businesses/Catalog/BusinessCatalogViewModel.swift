@@ -92,21 +92,6 @@ public final class BusinessCatalogViewModel {
         }
     }
 
-    /// Sold out, or back in stock, in one tap (Wave D); with `option`, only that size or extra.
-    func setInStock(_ inStock: Bool, itemId: String, option: CatalogItemStockBody.Option? = nil) async {
-        guard !changingStock.contains(itemId) else { return }
-        changingStock.insert(itemId)
-        defer { changingStock.remove(itemId) }
-        do {
-            let _: CatalogItemStockResponse = try await StorefrontAPI.send(
-                StorefrontEndpoints.setInStock(businessId: businessId, itemId: itemId, inStock: inStock, option: option), api: client
-            )
-            await fetch()
-        } catch let failure as StorefrontFailure {
-            toast = ToastMessage(text: failure.message(or: "Couldn't change that. Try again."), kind: .error)
-        } catch {}
-    }
-
     public func refresh() async {
         await fetch()
     }
@@ -192,6 +177,11 @@ public final class BusinessCatalogViewModel {
                 )
             } catch let error as APIError {
                 self.countNow = CatalogCountNow(itemId: id, refusedWith: error)
+                // Somebody started counting it by size meanwhile: the list is read again, and the open form takes its sizes.
+                if CatalogCountNow.saysCountedBySize(error) {
+                    await self.fetch()
+                    self.countNow = self.state.items.first { $0.id == id }.map { CatalogCountNow(row: $0) }
+                }
                 throw error
             }
         }
@@ -378,7 +368,8 @@ public final class BusinessCatalogViewModel {
             imageFileId: dto.imageFileId,
             soldAt: dto.soldAt ?? [],
             batch: dto.batch,
-            countAsk: dto.oldCount?.byHand == true ? .old(dto.details?.countedAt) : dto.countUndated == true ? .undated : nil
+            countAsk: dto.oldCount?.byHand == true ? .old(dto.details?.countedAt) : dto.countUndated == true ? .undated : nil,
+            optionCounts: dto.optionCounts
         )
     }
 }

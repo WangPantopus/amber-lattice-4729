@@ -10,6 +10,7 @@ import { toast } from '@/components/ui/toast-store';
 import { parseDollars } from '@/components/money/money';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { noticeText, orderProblem } from '@/components/storefront/storeWords';
+import LocationWords, { changedWords, locationWordsOf, type WordsKey } from './LocationWords';
 
 /** How long before a pickup time people have to order, in minutes: up to four days. */
 const NOTICES = [15, 30, 60, 120, 240, 720, 1440, 2880, 4320, 5760];
@@ -43,6 +44,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     timeout: String(settings.accept_timeout_minutes),
     tax: settings.tax_rate_bps ? String(settings.tax_rate_bps / 100) : '',
     pickup: settings.pickup_instructions ?? '',
+    car: settings.car_side_enabled === true,
+    park: settings.car_side_instructions ?? '',
     auto: settings.auto_accept_prepaid,
     sms: settings.sms_alert_enabled,
     phone: settings.sms_alert_phone_e164 ?? '',
@@ -53,8 +56,15 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     slot: settings.slot_interval_minutes ?? 15,
     perSlot: settings.max_orders_per_slot == null ? '' : String(settings.max_orders_per_slot),
   }));
+  // Words of their own for its locations, for a shop with several.
+  // The locations as they were when this opened: the settings under it are read again, and what a colleague saved meanwhile would count as
+  // changed here.
+  const [places] = useState(settings.location_words);
+  const [words, setWords] = useState(() => locationWordsOf(places));
   // Pickups booked for later (Phase C1): a server that takes none says nothing about them.
   const laterKnown = settings.scheduled_pickup_enabled !== undefined;
+  // Orders brought out to the car: an older server doesn't know of it.
+  const carKnown = settings.car_side_enabled !== undefined;
   // Requests for tables (contract 15): here once somebody has turned them off.
   const tablesKnown = settings.table_requests_off !== undefined;
   // Sent only when it was changed here: a colleague's "stop" is never undone by saving something else.
@@ -63,19 +73,25 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
   const [problem, setProblem] = useState<{ field?: string; text: string } | null>(null);
   const set = (change: Partial<typeof draft>) => { setDraft((now) => ({ ...now, ...change })); setTouched(true); setProblem(null); };
   const edit = settings.can_edit;
+  const wordsAt = (field: WordsKey, about: string, shop: string) => places && (
+    <LocationWords field={field} about={about} places={places} draft={words} shop={shop} disabled={!edit} problem={problem}
+      onChange={(at, text) => { setWords((now) => ({ ...now, [at]: { ...now[at], [field]: text } })); setTouched(true); setProblem(null); }} />
+  );
   const money = settings.can_edit && settings.can_edit_money;
   // What its gift cards still hold: read before card orders are turned off. Asked once, as this opens; without it nothing is said.
   const [openCards, setOpenCards] = useState<string | null>(null);
   // The way to its own delivery stands here once a shop can have it.
   const [delivery, setDelivery] = useState<'on' | 'stuck' | 'off' | null>(null);
+  const [shipping, setShipping] = useState<'on' | 'stuck' | 'off' | null>(null);
   const [touched, setTouched] = useState(false);
   useEffect(() => {
     let here = true;
     if (edit) {
-      storefrontOrders.getCommerceSettings(businessId).then(({ commerce_settings: { gift_cards_note: note, delivery: own } }) => {
+      storefrontOrders.getCommerceSettings(businessId).then(({ commerce_settings: { gift_cards_note: note, delivery: own, shipping: sends } }) => {
         if (!here) return;
         setOpenCards(note ?? null);
         setDelivery(own && (own.can_turn_on || own.enabled) ? (own.delivers ? 'on' : own.enabled ? 'stuck' : 'off') : null);
+        setShipping(sends && (sends.can_turn_on || sends.enabled) ? (sends.ships ? 'on' : sends.enabled ? 'stuck' : 'off') : null);
       }).catch(() => {});
     }
     return () => { here = false; };
@@ -98,6 +114,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       if (!Number.isInteger(days) || days < 1 || days > 14) { setProblem({ field: 'max_schedule_days', text: 'Enter 1 to 14 days.' }); return; }
       if (perSlot !== null && (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 100)) { setProblem({ field: 'max_orders_per_slot', text: 'Enter 1 to 100, or leave it empty.' }); return; }
     }
+    if (carKnown && draft.car && !draft.park.trim()) { setProblem({ field: 'car_side_instructions', text: 'Say where to park, so that you find each other.' }); return; }
     const digits = draft.phone.replace(/[^\d+]/g, '');
     const phone = digits === '' ? null : digits.startsWith('+') ? digits : `+1${digits.replace(/^1(?=\d{10}$)/, '')}`;
     const wanted: CommerceSettingsPatch = {
@@ -105,6 +122,7 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
       default_prep_minutes: prep, accept_timeout_minutes: timeout, pickup_instructions: draft.pickup.trim() || null,
       ...(money ? { prepaid_enabled: draft.prepaid_enabled, tax_rate_bps: Math.round(tax * 100), auto_accept_prepaid: draft.auto } : {}),
       ...(laterKnown ? { scheduled_pickup_enabled: draft.later } : {}),
+      ...(carKnown ? { car_side_enabled: draft.car, car_side_instructions: draft.park.trim() || null } : {}),
       ...(tablesKnown && draft.tables !== tablesBefore ? { table_requests_off: !draft.tables } : {}),
       ...(laterKnown && draft.later ? { max_schedule_days: days, min_schedule_lead_minutes: lead, slot_interval_minutes: draft.slot, max_orders_per_slot: perSlot } : {}),
       ...(settings.sms_alert_available ? { sms_alert_enabled: draft.sms, sms_alert_phone_e164: phone } : {}),
@@ -112,6 +130,8 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     // Only what changed: a field someone else just changed isn't put back.
     const before = settings as unknown as Record<string, unknown>;
     const changed = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => (before[key] ?? null) !== value)) as CommerceSettingsPatch;
+    const own = changedWords(places, words, carKnown && draft.car ? ['pickup_instructions', 'car_side_instructions'] : ['pickup_instructions']);
+    if (own) changed.location_words = own;
     if (Object.keys(changed).length === 0) { onClose(); return; }
     setBusy(true);
     setProblem(null);
@@ -127,13 +147,13 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
     }
   };
   const wrong = (field: string) => (problem?.field === field ? <p role="alert" className="mt-1 text-xs text-red-600">{problem.text}</p> : null);
-  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'sms_alert_phone_e164',
+  const own = new Set(['pay_at_pickup_cap_cents', 'default_prep_minutes', 'accept_timeout_minutes', 'tax_rate_bps', 'pickup_instructions', 'car_side_instructions', 'sms_alert_phone_e164',
     'max_schedule_days', 'min_schedule_lead_minutes', 'max_orders_per_slot']);
 
   return (
     <Drawer title="Ordering settings" onClose={onClose} locked={busy} footer={edit && (
       <div>
-        {problem && !own.has(problem.field ?? '') && <p role="alert" className="mb-2 text-sm text-red-600">{problem.text}</p>}
+        {problem && !own.has(problem.field ?? '') && !/^location_words\../.test(problem.field ?? '') && <p role="alert" className="mb-2 text-sm text-red-600">{problem.text}</p>}
         {stopsCards && openCards && <p role="status" data-testid="open-gift-cards" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-app-text">{openCards}</p>}
         <button type="button" disabled={busy} onClick={() => void save()} data-testid="save-ordering" className="h-12 w-full rounded-xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
       </div>
@@ -197,6 +217,13 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
             <ChevronRight className="h-5 w-5 shrink-0 text-app-text-secondary" aria-hidden />
           </Link>
         )}
+        {shipping && (
+          <Link href={`${businessTabHref(businessId, 'orders')}&panel=shipping`} data-testid="open-shipping-settings"
+            onClick={(event) => { if (touched) { event.preventDefault(); setProblem({ text: 'Save your changes first, or close this to drop them.' }); } else onClose(); }} className="flex items-center justify-between gap-4 py-3 hover:bg-app-hover">
+            <span><span className="block text-sm font-semibold text-app-text">Shipping</span><span className="mt-0.5 block text-xs text-app-text-secondary">{shipping === 'on' ? 'On. What you charge, when it leaves and what you ship.' : shipping === 'stuck' ? 'On, but customers can’t get it right now. See why.' : 'Off. Choose what you charge, when it leaves and what you ship.'}</span></span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-app-text-secondary" aria-hidden />
+          </Link>
+        )}
         {tablesKnown && <Switch label="Table requests" detail="People can ask you for a table. Each one waits for your answer, and you see a first name and the group’s size." checked={draft.tables} disabled={!edit} onChange={(on) => set({ tables: on })} />}
         <div className="grid grid-cols-2 gap-3 py-4">
           <div>
@@ -222,7 +249,23 @@ export default function OrderingSettings({ businessId, settings, onClose, onChan
             className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text disabled:opacity-60 sm:text-sm" />
           {settings.address_private && <p className="mt-1 text-xs text-app-text-secondary">Your street is private, so customers don’t see it. Say here where to come, or send it in the chat once you accept an order. Anybody filling a bag can read this.</p>}
           {wrong('pickup_instructions')}
+          {wordsAt('pickup_instructions', 'Where to come', draft.pickup)}
         </div>
+        {carKnown && (
+          <div>
+            <Switch label="Bring orders to the car" detail="People can choose it in their bag. When their order is ready they tell you they’re here, and what to look for." checked={draft.car} disabled={!edit} onChange={(on) => set({ car: on })} />
+            {draft.car && (
+              <div className="pb-4">
+                <label htmlFor={`${id}-park`} className="mb-1 block text-xs font-medium text-app-text-secondary">Where to park</label>
+                <textarea id={`${id}-park`} rows={2} maxLength={300} value={draft.park} disabled={!edit} onChange={(e) => set({ park: e.target.value })} placeholder="The two spots by the side door."
+                  className="w-full resize-none rounded-xl border border-app-border bg-app-surface px-3 py-2 text-base text-app-text disabled:opacity-60 sm:text-sm" />
+                <p className="mt-1 text-xs text-app-text-secondary">Anybody filling a bag can read this.</p>
+                {wrong('car_side_instructions')}
+                {wordsAt('car_side_instructions', 'Where to park', draft.park)}
+              </div>
+            )}
+          </div>
+        )}
         {settings.sms_alert_available && settings.sms_alert_phone_e164 !== undefined && (
           <div>
             <Switch label="Text me when an order waits" detail="One text if nobody has answered a new order after two minutes." checked={draft.sms} disabled={!edit} onChange={(on) => set({ sms: on })} />

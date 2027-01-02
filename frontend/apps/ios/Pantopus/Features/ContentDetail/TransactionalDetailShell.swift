@@ -67,6 +67,8 @@ public struct TransactionalDetailShell: View {
     private var secondaryDialogs: (@MainActor () -> AnyView)?
     /// Above the title: what has to be seen first (`leadsWith`).
     private var lead: AnyView?
+    /// Under the title and its chips (`followsTitle`).
+    private var underTitle: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.appSceneID) private var sceneID
@@ -74,6 +76,8 @@ public struct TransactionalDetailShell: View {
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
     @State private var dockHeight: CGFloat = 0
+    /// Where the dock begins in the window, for what has to know that it is covered (`pageBarTop`).
+    @State private var dockTop = CGFloat.infinity
 
     public init(
         state: ContentDetailState,
@@ -121,6 +125,13 @@ public struct TransactionalDetailShell: View {
     func leadsWith(@ViewBuilder _ cards: () -> some View) -> Self {
         var copy = self
         copy.lead = AnyView(cards())
+        return copy
+    }
+
+    /// Cards right under the item's price, title and chips: the page names the item before it says where it stands.
+    func followsTitle(@ViewBuilder _ cards: () -> some View) -> Self {
+        var copy = self
+        copy.underTitle = AnyView(cards())
         return copy
     }
 
@@ -289,7 +300,7 @@ public struct TransactionalDetailShell: View {
                     if content.cover == nil {
                         topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                     }
-                    lead
+                    lead.environment(\.pageBarTop, dockTop)
                     contentBody(content)
                     scrollFooter
                     Spacer(minLength: Self.room(over: content.dock))
@@ -327,7 +338,8 @@ public struct TransactionalDetailShell: View {
                             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
                         }
                         VStack(spacing: Spacing.s0) {
-                            lead
+                            // Beside, the dock lies over the panel alone.
+                            lead.environment(\.pageBarTop, beside ? .infinity : dockTop)
                             contentBody(content, panelParts: !beside)
                             scrollFooter
                         }
@@ -483,6 +495,7 @@ public struct TransactionalDetailShell: View {
     private func contentBody(_ content: ContentDetailContent, panelParts: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             heroBlock(content, showsPrice: panelParts || hasPanelParts(content))
+            underTitle
             if panelParts, !content.statStrip.isEmpty {
                 statStrip(content.statStrip)
                     .padding(.horizontal, Spacing.s5)
@@ -1125,33 +1138,48 @@ public struct TransactionalDetailShell: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }
 
+    private func bidLine(@ViewBuilder content: () -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6, content: content)
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 1, content: content)
+        }
+    }
+
     private func bidRow(_ bid: ContentDetailBidRow) -> some View {
         let amountColor: Color = bid.won ? Theme.Color.success : (bid.dimmed ? Theme.Color.appTextSecondary : Theme.Color.primary600)
         return HStack(spacing: 10) {
             AvatarView(initials: bid.initials, verified: bid.verified, size: 36)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
+                bidLine {
                     Text(bid.displayName)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.Color.appText)
                     if bid.won {
                         bidTagPill("Picked", foreground: Theme.Color.success, background: Theme.Color.successBg)
                     } else if let tag = bid.tag {
                         bidTagPill(tag, foreground: Theme.Color.primaryInkStrong, background: Theme.Color.primary50)
                     }
+                    if bid.verified { Text("Verified home") }
                 }
-                if let ratingLine = bid.ratingLine {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(.star, size: 9, color: Theme.Color.warning)
-                        Text(ratingLine)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                bidLine {
+                    if let count = bid.paidTaskCount, count >= 0 {
+                        Text(count == 0 ? "New here" : "\(count) completed \(count == 1 ? "job" : "jobs")")
+                    }
+                    if let rating = bid.ratingLine, let reviews = bid.reviewCount, reviews > 0 {
+                        HStack(spacing: Spacing.s1) {
+                            Icon(.star, size: 9, color: Theme.Color.warning)
+                            Text("\(rating) (\(reviews) \(reviews == 1 ? "review" : "reviews"))")
+                        }
                     }
                 }
             }
-            Spacer()
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Text(bid.amount)
-                .font(.system(size: 14, weight: .bold))
+                .font(.subheadline.bold())
+                .layoutPriority(1)
                 .strikethrough(bid.dimmed)
                 .foregroundStyle(amountColor)
         }
@@ -1603,39 +1631,43 @@ public struct TransactionalDetailShell: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { dockTop = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("contentDetailDock")
     }
 
     private func dockButtons(_ dock: ContentDetailDock) -> some View {
         HStack(spacing: 10) {
-            if let secondary = dock.secondary {
-                Button(action: { onSecondaryAction?() }) {
-                    HStack(spacing: 6) {
-                        if let icon = secondary.icon {
-                            Icon(icon, size: 15, strokeWidth: 2.2, color: Theme.Color.appText)
-                        }
-                        Text(secondary.label)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.Color.appText)
-                    }
-                    .padding(.horizontal, 18)
-                    .frame(maxWidth: dock.showsPrimary ? nil : .infinity)
-                    .frame(height: 48)
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .pointerLift(cornerRadius: Radii.lg)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("contentDetailDockSecondary")
-                .background { secondaryDialogs?() }
-            }
-            if dock.showsPrimary { primaryButton(dock.primary) }
+            if dock.primaryLeads { primaryButton(dock.primary) }
+            if let secondary = dock.secondary { secondaryButton(secondary, fills: !dock.showsPrimary) }
+            if dock.showsPrimary, !dock.primaryLeads { primaryButton(dock.primary) }
         }
+    }
+
+    private func secondaryButton(_ secondary: ContentDetailDockButton, fills: Bool) -> some View {
+        Button(action: { onSecondaryAction?() }) {
+            HStack(spacing: 6) {
+                if let icon = secondary.icon {
+                    Icon(icon, size: 15, strokeWidth: 2.2, color: Theme.Color.appText)
+                }
+                Text(secondary.label)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .padding(.horizontal, 18)
+            .frame(maxWidth: fills ? .infinity : nil)
+            .frame(height: 48)
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("contentDetailDockSecondary")
+        .background { secondaryDialogs?() }
     }
 
     private func primaryButton(_ button: ContentDetailDockButton) -> some View {
