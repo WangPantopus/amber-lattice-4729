@@ -413,6 +413,15 @@ async function feeFor(gig, { answer: what }, helper) {
   return { amount: centsOf(price), platform: platformFee, basis, version };
 }
 
+/**
+ * A later visit that the two moved to within a day: its money is asked for now. The hourly job would come too late for one that
+ * starts soon, and the helper can't begin before it is held. Whatever the bank says, the move stands.
+ */
+async function holdMoved(gig) {
+  if (!gig.direct_invite_details?.later || gig.status !== 'assigned' || gig.payment_status !== 'ready_to_authorize' || !(Date.parse(gig.scheduled_start) - Date.now() <= DAY_MS)) return;
+  await require('../legacyGigAuthorization').recover({ gigId: gig.id, scheduler: true, mode: 'resume', expectedPaymentId: gig.payment_id });
+}
+
 /** @param {'yes'|'no'|'suggest'|'take_back'|'pay'} body.answer */
 async function answer(user, id, body) {
   const before = await load(id, user.id);
@@ -548,4 +557,4 @@ async function guard(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, sweep, guard };
+module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, sweep, guard };
