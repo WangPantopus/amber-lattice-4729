@@ -49,7 +49,7 @@ const KINDS = {
   half_back: { title: 'An item that was given back in part, with the rest paid out', next: 'Its owner gave everything back, and one payment had gone to them already. Agree with them how the rest goes back, then refund it.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.' },
-  refund_refused: { title: 'A refund that the bank refused', next: 'The payer has nothing back, and the payee isn’t paid: it is held. The payee can give it back again, or you refund it. If you resolve this instead, the payee is paid after two days.' },
+  refund_refused: { title: 'A refund that the bank refused', next: 'The payer has nothing back, and nobody is paid: it is held. Refund it, or the payee of finished work can give it back again. If you resolve this instead, the payee of finished work is paid after two days. Where it was called off, nobody is paid: refund it.' },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
   event_failed: { title: 'A message from Stripe that we couldn’t take in', next: 'Stripe sends it again for three days. What it says may be missing on our side.' },
   unknown_held: { title: 'Stripe holds a card for a payment we have no record of', next: 'Somebody may see this hold at their bank, and nothing of ours would ever charge it or let it go.' },
@@ -189,11 +189,12 @@ const byId = async (table, columns, ids) => new Map((await inParts(ids, (some) =
 
 /** Of these refunds the ones that still stand refused, by id: no newer refund of the payment was asked for, and its payee hasn't it. */
 async function refusedStill(ids) {
+  const { endedByUs } = require('./dispatch/payments');
   const columns = `id, status, amount_cents, provider_refund_id, created_at, payment_id, payment:payment_id(${PAYMENT})`;
   const asked = await byId('PaymentRefundRequest', columns, ids);
-  const newer = await inParts([...asked.values()].map((one) => one.payment_id), (some) => db.from('PaymentRefundRequest').select('id, payment_id, created_at').eq('operation', 'refund').in('payment_id', some), 'refunds');
+  const newer = await inParts([...asked.values()].map((one) => one.payment_id), (some) => db.from('PaymentRefundRequest').select('id, payment_id, status, provider_status, created_at').eq('operation', 'refund').in('payment_id', some), 'refunds');
   return new Map([...asked].filter(([, one]) => ['failed', 'canceled'].includes(one.status) && ['captured_hold', 'refunded_partial'].includes(one.payment?.payment_status) && !one.payment.transfer_completed_at
-    && !newer.some((other) => same(other.payment_id, one.payment_id) && Date.parse(other.created_at) > Date.parse(one.created_at))));
+    && !newer.some((other) => same(other.payment_id, one.payment_id) && !endedByUs(other) && Date.parse(other.created_at) > Date.parse(one.created_at))));
 }
 
 /** What was written down when it happened, as it is now: null once a payment of ours knows it, or its hold is gone. */
