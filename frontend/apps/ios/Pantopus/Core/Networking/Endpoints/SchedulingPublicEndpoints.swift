@@ -81,13 +81,19 @@ public enum SchedulingPublicEndpoints {
     public static func joinWaitlist(
         slug: String,
         eventTypeSlug: String,
-        _ request: WaitlistJoinRequest
+        _ request: WaitlistJoinRequest,
+        signedIn: Bool,
+        dispatchGuard: @escaping @MainActor @Sendable () throws -> Void
     ) -> Endpoint {
-        Endpoint(
+        var body = request
+        body.accountOnly = signedIn ? true : nil
+        return Endpoint(
             method: .post,
             path: "/api/public/book/\(Endpoint.pathSegment(slug))/\(Endpoint.pathSegment(eventTypeSlug))/waitlist",
-            body: request,
-            authenticated: false
+            body: body,
+            authenticated: signedIn,
+            retries: false,
+            dispatchGuard: dispatchGuard
         )
     }
 

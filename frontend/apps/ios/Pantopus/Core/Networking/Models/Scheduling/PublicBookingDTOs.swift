@@ -396,6 +396,11 @@ public struct PublicCancelRequest: Encodable, Sendable {
 
 /// Body for `POST /api/public/book/:slug/:eventTypeSlug/waitlist`.
 public struct WaitlistJoinRequest: Encodable, Sendable {
+    /// Omitted for guests. A signed-in customer never authorizes an email-only fallback.
+    var accountOnly: Bool?
+    public var clientRequestID: String?
+    public var expectedEventTypeID: String?
+    public var termsRevision: String?
     public var name: String?
     public let email: String
     public var desiredFrom: String?
@@ -406,6 +411,10 @@ public struct WaitlistJoinRequest: Encodable, Sendable {
         case email
         case desiredFrom = "desired_from"
         case desiredTo = "desired_to"
+        case accountOnly = "account_only"
+        case clientRequestID = "client_request_id"
+        case expectedEventTypeID = "expected_event_type_id"
+        case termsRevision = "terms_revision"
     }
 
     public init(
@@ -421,7 +430,7 @@ public struct WaitlistJoinRequest: Encodable, Sendable {
     }
 }
 
-/// `POST /api/public/book/:slug/:eventTypeSlug/waitlist` → 201 `{ waitlist }`.
+/// A new request (201) and its exact replay (200) both return `{ waitlist }`.
 public struct WaitlistJoinResponse: Decodable, Sendable, Hashable {
     public let waitlist: WaitlistJoinEntry
 

@@ -54,24 +54,10 @@ final class DiscoverySlotPickerViewModel {
 
     private(set) var hostName: String?
     private(set) var ownerType: String?
+    private var listedService: PublicEventTypeView?
+    private var activeService = false
 
-    private var placeTimezoneId: String?
-
-    /// The times stand in the place's clock, and it isn't the one here.
-    var showsPlaceTimes: Bool {
-        guard let place = placeTimezoneId, place == timezoneId, let zone = TimeZone(identifier: place) else { return false }
-        return zone.secondsFromGMT(for: selectedDate) != TimeZone.current.secondsFromGMT(for: selectedDate)
-    }
-
-    /// The host pillar accent (sky / green / violet) for today/selected.
-    var accent: Color {
-        DiscoveryTheme.accent(forOwnerType: ownerType)
-    }
-
-    /// The lightest pillar tint for the summary icon tile.
-    var accentBg: Color {
-        DiscoveryTheme.accentBg(forOwnerType: ownerType)
-    }
+    private(set) var placeTimezoneId: String?
 
     init(
         slug: String,
@@ -90,48 +76,6 @@ final class DiscoverySlotPickerViewModel {
         let cal = DiscoveryCalendar.calendar(tz: tz)
         monthAnchor = cal.startOfDay(for: Date())
         selectedDate = cal.startOfDay(for: Date())
-    }
-
-    // MARK: - Derived
-
-    var timezoneLabel: String {
-        DiscoveryTimeZone.abbreviation(for: timezoneId)
-    }
-
-    var availableDays: Set<Date> {
-        DiscoveryCalendar.availableDays(offeredSlots, tz: timezoneId)
-    }
-
-    var daySlots: [SlotDTO] {
-        DiscoveryCalendar.slots(offeredSlots, on: selectedDate, tz: timezoneId)
-    }
-
-    /// The times of whoever is picked; everyone's for anyone.
-    private var offeredSlots: [SlotDTO] {
-        guard let host else { return rangeSlots }
-        guard missingHost == nil else { return [] }
-        return rangeSlots.filter { $0.hostIds?.contains(host.id) == true }
-    }
-
-    var dstHint: String? {
-        DiscoveryCalendar.dstHint(monthAnchor: monthAnchor, tz: timezoneId)
-    }
-
-    /// `true` while a slot-taken race condition is active (Frame 6 toast is visible).
-    var slotJustTaken: Bool {
-        takenSlotStart != nil
-    }
-
-    var slotPickerState: SlotPicker.LoadState {
-        switch phase {
-        case .loading:
-            return .loading
-        case .error, .paused, .expiredOpening:
-            return .noAvailability
-        case .ready:
-            if availableDays.isEmpty { return .noAvailability }
-            return daySlots.isEmpty ? .dayFull : .loaded
-        }
     }
 
     // MARK: - Loading
@@ -207,6 +151,9 @@ final class DiscoverySlotPickerViewModel {
         guard let view else { return }
         hostName = view.page.title
         ownerType = view.page.ownerType
+        if view.status == .active, ownerType == "business" {
+            listedService = view.eventTypes.first { $0.slug == eventTypeSlug }
+        }
         if fetchGeneration == 0 { startAtPlace(view, day: day) }
     }
 
@@ -275,6 +222,7 @@ final class DiscoverySlotPickerViewModel {
                     return
                 }
                 eventType = response.eventType
+                activeService = matchesListing(response)
                 InviteeBookingDraftStore.shared.keep(response.eventType.questions, slug: slug, eventTypeSlug: eventTypeSlug)
                 rangeSlots = slots
                 offer(response.hosts)
@@ -301,10 +249,11 @@ extension DiscoverySlotPickerViewModel {
 
     /// Picks who does it; nil is anyone. A day they aren't free moves to their first one.
     func pickHost(_ picked: BookingHostDTO?) {
+        let keepDay = host != nil && picked == nil && activeService
         host = picked
         selectedSlotStart = nil
         takenSlotStart = nil
-        selectFirstAvailableDayIfNeeded()
+        if !keepDay { selectFirstAvailableDayIfNeeded() }
     }
 
     private func offer(_ answer: [BookingHostDTO]?) {
@@ -429,6 +378,52 @@ extension DiscoverySlotPickerViewModel {
         selectedDate = savedSelected
         selectedSlotStart = nil
         await fetchRange(preserveDay: oneOffToken != nil)
+    }
+}
+
+extension DiscoverySlotPickerViewModel {
+    /// Only the service reviewed on the public page can open its waitlist.
+    /// The page omits questions, but the revision covers them and the price due at the visit.
+    private func matchesListing(_ response: PublicSlotsResponse) -> Bool {
+        guard response.status == .active, response.timezone == timezoneId, let listedService,
+              let revision = listedService.termsRevision, !revision.isEmpty else { return false }
+        let current = response.eventType
+        return !current.id.isEmpty && current.id == listedService.id && current.slug == eventTypeSlug &&
+            current.termsRevision == revision
+    }
+
+    /// A service waitlist has no staff field. Never turn a preference into permission to notify for anyone.
+    var waitlistAvailable: Bool {
+        LaunchFeatures.publicScheduling && oneOffToken == nil && openingMinutes == nil &&
+            phase == .ready && activeService && eventType?.isBookableHere == true &&
+            daySlots.allSatisfy { $0.start == takenSlotStart }
+    }
+
+    func makeWaitlist(requests: WaitlistRequests) -> WaitlistJoinViewModel? {
+        guard waitlistAvailable, host == nil, let eventType, let hostName, !hostName.isEmpty,
+              let zone = TimeZone(identifier: timezoneId), let price = waitlistPrice(eventType) else { return nil }
+        let durations = eventType.durations ?? [eventType.defaultDuration].compactMap { $0 }
+        guard let shortest = durations.filter({ $0 > 0 }).min() else { return nil }
+        return WaitlistJoinViewModel(
+            slug: slug,
+            eventTypeSlug: eventTypeSlug,
+            expectedEventTypeID: eventType.id,
+            termsRevision: eventType.termsRevision,
+            requests: requests,
+            service: eventType.name,
+            business: hostName,
+            price: price,
+            window: WaitlistWindow(date: selectedDate, zone: zone, minimumMinutes: shortest),
+            client: client
+        )
+    }
+
+    private func waitlistPrice(_ service: PublicEventTypeView) -> String? {
+        // A pay-at-visit service reports zero due now. Only its full price belongs here.
+        if let price = service.priceText, !price.isEmpty { return price }
+        guard let cents = service.priceCents, cents >= 0, cents > 0 || service.payText == nil,
+              let currency = service.currency, !currency.isEmpty else { return nil }
+        return EventTypeFormat.price(cents: cents, currency: currency)
     }
 
     private func selectFirstAvailableDayIfNeeded() {
