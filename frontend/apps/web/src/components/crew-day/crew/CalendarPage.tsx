@@ -32,7 +32,7 @@ const scheduleLabels: Record<crewDays.CrewScheduleSpan['kind'], string> = {
   crew_day: 'Crew Day', moved_visit: 'Moved visit', appointment: 'Appointment', request: 'Request', calendar: 'Busy',
 };
 
-function TeamWeek({ businessId, date }: { businessId: string; date: string }) {
+function TeamWeek({ businessId, date, again }: { businessId: string; date: string; /** Counts up whenever somebody comes back to the page: read once more. */ again: number }) {
   const [schedule, setSchedule] = useState<crewDays.CrewSchedule | null>(null);
   const [problem, setProblem] = useState('');
   const [request, setRequest] = useState(0);
@@ -40,11 +40,17 @@ function TeamWeek({ businessId, date }: { businessId: string; date: string }) {
     let live = true;
     crewDays.teamSchedule(businessId, date).then((result) => {
       if (live) { setSchedule(result); setProblem(''); }
-    }).catch((error) => { if (live) setProblem(apiError(error).message); });
+    }).catch((error) => {
+      if (!live) return;
+      const { message, status } = apiError(error);
+      // Refused: the teams' hours go. A busy server or a lost line keeps them, and says so.
+      if ([401, 403, 404, 410].includes(status ?? 0)) setSchedule(null);
+      setProblem(message);
+    });
     return () => { live = false; };
-  }, [businessId, date, request]);
-  if (problem) return <div><Problem>{problem}</Problem><button type="button" className={secondaryButton} onClick={() => setRequest((n) => n + 1)}>Try again</button></div>;
-  if (!schedule) return <p role="status" className="text-sm text-app-text-secondary">Checking the teams…</p>;
+  }, [businessId, date, request, again]);
+  const unread = problem && <div><Problem>{schedule ? `${problem} What you see may be a little old.` : problem}</Problem><button type="button" className={secondaryButton} onClick={() => setRequest((n) => n + 1)}>Try again</button></div>;
+  if (!schedule) return unread || <p role="status" className="text-sm text-app-text-secondary">Checking the teams…</p>;
   const spans = (list: crewDays.CrewScheduleSpan[]) => <ul className="divide-y divide-app-border-subtle">
     {list.map((slot, i) => {
       const route = slot.kind === 'crew_day' || slot.kind === 'moved_visit';
@@ -61,6 +67,7 @@ function TeamWeek({ businessId, date }: { businessId: string; date: string }) {
   </ul>;
   return <section className="space-y-3">
     <h2 className="font-bold text-app-text">Seven days from the date above</h2>
+    {unread}
     {!!schedule.business.length && <Card title="Everyone">{spans(schedule.business)}</Card>}
     {schedule.teams.map((team) => <Card key={team.id} title={team.name}>
       {team.spans.length ? spans(team.spans) : <p className="text-sm text-app-text-secondary">No separate work listed for this team.</p>}
@@ -80,12 +87,18 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
   const [closed, setClosed] = useState(false);
   const denied = useCallback(() => { setClosed(true); setFound(null); setProblem('You no longer have access to this page. Load it again to check.'); }, []);
   const { ask } = useCrewAccess(denied);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') setAgain((n) => n + 1); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
   useEffect(() => {
     let live = true;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
     ask(() => crewDays.crewJobs(businessId, date), isServerBehind).then((r) => { if (live) { setFound({ ...r, date }); setProblem(''); } }).catch((error) => { if (live && !(error instanceof NotMine)) setProblem(apiError(error).message); });
     return () => { live = false; };
-  }, [businessId, date, revision, ask]);
+  }, [businessId, date, revision, again, ask]);
   const past = date < dayFromNow(0);
   const free = found?.date === date && !past ? longest(found.jobs) : null;
   return (
@@ -98,7 +111,7 @@ export default function CalendarPage({ businessId }: { businessId: string }) {
       </div>
       <Problem>{problem}</Problem>
       {found?.date === date ? <DayStrip date={date} jobs={found.jobs} /> : !problem && <p role="status" className="text-sm text-app-text-secondary">Reading that day…</p>}
-      {teams.page?.teams.length ? <TeamWeek key={businessId + date + revision} businessId={businessId} date={date} /> : null}
+      {!closed && teams.page?.teams.length ? <TeamWeek key={businessId + date + revision} businessId={businessId} date={date} again={again} /> : null}
       {teams.error && <div className="space-y-2.5"><Problem>{teams.error}</Problem><button type="button" className={secondaryButton} onClick={teams.refresh}>Try again</button></div>}
       {!teams.loading && !teams.error && !teams.page?.teams.length && found?.date === date && !past && (free ? (
         <div className="space-y-2.5"><p className="text-sm leading-5 text-app-text-strong">Longest free stretch: {clock(free[0])} to {clock(free[1])}.</p>
