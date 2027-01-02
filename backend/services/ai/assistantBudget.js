@@ -10,7 +10,7 @@
  *   AI_BUSINESS_DAILY_TURNS=300   turns a business's team together may take inside it in 24 hours
  *
  * A turn inside a business is logged as business:<its id>. It never uses up its person's own turns: what they ask inside
- * businesses has the same number for itself. It is taken before the model is asked and given back when no answer comes
+ * businesses has the same number for itself. It is taken before the model is asked and given back when no word of an answer came
  * (reserveBusinessTurn). Everyone's number, the spending cap, counts every one that reached the model's door.
  *
  * The kindness check a post composer runs when the person taps Post (postCheck.js, logged as
@@ -106,7 +106,7 @@ async function checkChatBudget(userId) {
 
 /**
  * Takes one turn inside a business ({ id, name }) before it starts, so that several at once can't pass the limit together.
- * Its end is written over the row taken here (agentService.js logRequest `reservedId`), and only an answered turn stays counted.
+ * Its end is written over the row taken here (agentService.js logRequest `reservedId`), and only a turn of which words were shown stays counted.
  * @returns {Promise<{blocked?: {error: string, message: string}, id?: string|null}>} `blocked`, or the row; null when it couldn't be taken and the turn goes through.
  */
 async function reserveBusinessTurn({ userId, business, model, promptVersion }) {

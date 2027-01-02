@@ -1160,7 +1160,9 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
     latencyMs: Date.now() - startTime, agentRequestId: await record.ready(), reservedId,
     inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheHit: usage.cacheReadTokens > 0, ...fields,
   });
-  const over = (status, error) => Promise.all([log({ status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
+  // A turn counts once words of it were shown, however it ended: stopping just before the end doesn't give it back.
+  let wordsOut = false;
+  const over = (status, error) => Promise.all([log({ status: wordsOut ? 'ok' : status, errorMessage: error }), record.close({ status: 'couldnt', error })]);
 
   const [tools, replies] = await Promise.all([businessAsk.toolsFor(turn), businessAsk.repliesFor(turn)]);
   const names = tools.map((tool) => tool.name);
@@ -1175,7 +1177,10 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
     ...(systemMessages && context ? [{ role: 'system', content: context, at: sentAt }] : []),
   ];
   const deadline = AbortSignal.timeout(AGENT_TIMEOUT_MS);
-  const replyText = plainTextStream((delta) => sseWriter.write('text_delta', { delta }));
+  const replyText = plainTextStream((delta) => {
+    wordsOut = true;
+    sseWriter.write('text_delta', { delta });
+  });
   // It is taught no button lines; one it writes anyway isn't shown.
   const shownText = replyWithoutButtons((words) => replyText.push(words));
   const ran = new Map();
@@ -1196,7 +1201,10 @@ async function streamBusinessChat({ client, userId, user, businessId, conversati
         const found = !made.draftType || await record.card(made.draft, keep) ? made : { error: 'The card couldn’t be kept just now, so it wasn’t shown.' };
         ran.set(use.id, { name: use.name, result: found });
         record.tool(use.name, { label: businessAsk.statusOf(use.name) || 'Working on it…', result: found, latencyMs: Date.now() - started, known });
-        if (found.draftType) sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
+        if (found.draftType) {
+          wordsOut = true;
+          sseWriter.write('draft', { type: found.draftType, draft: found.draft, valid: found.valid });
+        }
         return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify(found), ...(found.error ? { is_error: true } : {}) };
       },
       finishAfterTools: (uses, { said }) => {
@@ -2329,21 +2337,22 @@ async function getConversationMessages(userId, conversationId, { cards = [], bus
 }
 
 /**
- * "Delete conversation" in the apps: everything the assistant keeps of this person's talks, however many there are. With a
- * business, the ones they had inside it, closed ones too; they needn't be on its team any more. The other side stays.
+ * "Delete conversation" inside a business: all this person had there, however many, closed ones too; they needn't be on its
+ * team any more. Their own conversations and other people's stay. False when nothing was deleted because it failed.
  */
-async function deleteConversations(userId, businessId = null) {
-  const gone = supabaseAdmin.from('AIConversation').delete();
-  const { error } = await (businessId ? gone.eq('asked_by', userId).eq('business_user_id', businessId) : gone.eq('user_id', userId));
-  if (error) logger.error('deleteConversations error', { userId, businessId, error: error.message });
+async function deleteBusinessConversations(userId, businessId) {
+  const { error } = await supabaseAdmin.from('AIConversation').delete().eq('asked_by', userId).eq('business_user_id', businessId);
+  if (error) logger.error('deleteBusinessConversations error', { userId, businessId, error: error.message });
   return !error;
 }
 
+/** One conversation of this person. False when it couldn't be deleted; true also when there is none of theirs (any more). */
 async function deleteConversation(userId, conversationId) {
   const remove = (whose) => supabaseAdmin.from('AIConversation').delete().eq('id', conversationId).eq(whose, userId).select('id');
-  const { data, error } = await remove('user_id');
+  const own = await remove('user_id');
+  let { error } = own;
   // Not their own: one they had inside a business, if it is theirs at all.
-  if (!error && !data?.length) await remove('asked_by');
+  if (!error && !own.data?.length) ({ error } = await remove('asked_by'));
 
   if (error) {
     logger.error('deleteConversation error', { userId, conversationId, error: error.message });
@@ -2485,7 +2494,7 @@ module.exports = {
   listBusinessConversations,
   getConversationMessages,
   deleteConversation,
-  deleteConversations,
+  deleteBusinessConversations,
   // For background model calls (background.js), which log to the same table.
   logRequest,
 };

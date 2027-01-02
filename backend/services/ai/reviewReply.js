@@ -31,22 +31,60 @@ const REFUSED = {
 };
 
 // ─── Whether they asked for one ────────────────────────────────────────────
+//
+// True when a sentence asks for a reply to a customer, in the five languages below: words that make one ("post a reply"),
+// or the act itself and whom it is for ("answer the last one"). "Answer me: which orders are late?" asks Pantopus to
+// answer, and "Which reviews have no reply?" asks about replies; neither is a request for one.
 
-// A sentence that asks for a reply, from its first word on. "Which reviews have no reply?" and "No reply needed" don't.
-const LEAD = '(?:(?:please|pls|ok|okay|yes|yeah|sure|hi|hey|hello|pantopus|and|then|now|so|also|great|thanks|thank you|can you|could you|would you|will you|can we|let[’\']?s|let us|help me(?: to)?|i want(?: you)? to|i[’\']?d like(?: you)? to|i would like(?: you)? to|i need(?: you)? to|you can|go ahead and|just)[,:!.]?\\s+)*';
+const re = (...parts) => new RegExp(parts.join(''));
+const EN_LEAD = "^(?:(?:please|pls|ok|okay|yes|yeah|sure|hi|hey|hello|pantopus|and|then|now|so|also|great|perfect|thanks|thank you|next|would you mind|do you mind|(?:can|could|would|will) (?:you|we)(?: please)?|let's|let us|help me(?: to)?|i(?: want|'d like| would like| need)(?: you)? to|you can|go ahead and|just|kindly|maybe)[,!]?\\s+)*";
+// What a reply is for. "it" and "one" are the review they are looking at.
+const EN_WHOM = "(?:it|them|him|her|this|that|these|those|one|ones|everyone|(?:\\S+\\s+){0,6}?(?:reviews?|reviewers?|comments?|feedback|customers?|clients?|guests?|stars?|ratings?|complaints?|ones?|newest|latest|last|first)|[^\\s:]+(?:'s(?: \\S+)?)?)(?![\\w'])";
+const EN_NOT_WHOM = '(?!(?:in|with|only|just|by|me|us|my|mine|our|a question|(?:this|that|the|these|one|another|some)(?: \\w+)? questions?|questions?|messages?|(?:the |a |this |that )?(?:chat|email|phone)|which|what|who|whom|when|where|why|how|whether|if)\\b)(?!(?:this|that|it)\\s*[:,])';
+const EN_REPLY = '(?:repl(?:y|ies)|respon(?:se|ses)|answers?)';
+// "… an answer: which orders are late?" and "the answer to which …" are questions to Pantopus.
+const EN_NOT_ASKING = `(?!.*\\b${EN_REPLY}(?: to)?\\s*[:,-]?\\s*(?:which|what|who|when|where|why|how|whether|is|are|do|does|did)\\b)(?!.*\\bquestions?\\b)`;
+const EN_MAKE = "(?:re-?)?(?:draft(?:ing)?|writ(?:e|ing)(?: up)?|change|shorten|fix|improve|prepare|suggest|compose|word|phrase|post|publish|send|leave|add|create|make|generate|put together|come up with|think of|work on|do(?= an? | the | another )|try|start)";
 const ASKS = [
-  new RegExp(`^${LEAD}(?:re-?)?(?:draft|write|prepare|suggest|compose|word|phrase)\\b(?!.*\\b(?:no|not|without)\\b.*\\b(?:repl|respon|answer)).*\\b(?:repl(?:y|ies)|respon(?:ses?|d)|answers?)\\b`),
-  new RegExp(`^${LEAD}(?:(?:make|get|create|give|i (?:want|need)|i[’']?d like|i would like)(?: me| us)?\\s+)?(?:an?|the|one|another)\\s+(?!.*\\b(?:no|not|without)\\b)(?:[\\w-]+\\s+){0,4}(?:reply|response|answer)\\b`),
-  new RegExp(`^${LEAD}(?:reply|respond|answer|write back)\\b`),
-  new RegExp(`^${LEAD}(?:how|what)\\s+(?:should|do|can|could|would|might)\\s+(?:i|we)\\b.*\\b(?:reply|respond|answer|say|write)\\b`),
-  // Spanish, Chinese, Russian, Vietnamese.
-  /^(?:(?:por favor|puedes|podr[ií]as|ay[uú]dame a|quiero|necesito)[,\s]+)*(?:responde|responder|contesta|contestar|(?:escribe|escribir|redacta|redactar|prepara|preparar|sugiere)\b.*\brespuesta)/,
-  /^(?!.*[吗嗎没沒])(?:请|請|帮我|幫我|帮忙|幫忙|麻烦|麻煩|给我|給我)*(?:写|寫|起草|草拟|草擬|准备|準備|拟|擬)?.{0,12}(?:回复|回覆|回復|答复|答覆)/,
-  /^(?:(?:пожалуйста|помоги(?:те)?|можешь|можете)[,\s]+)*(?:ответь(?:те)?|ответить|(?:напиши(?:те)?|подготовь(?:те)?|составь(?:те)?)(?=\s).*\sответ)/,
-  /^(?:(?:hãy|xin|giúp tôi|vui lòng)\s+)*(?:trả lời|(?:viết|soạn).*trả lời)/,
+  // "Draft a reply", "Could you come up with a reply?", "Post a reply to the last review"
+  re(EN_LEAD, EN_MAKE, '\\b', EN_NOT_ASKING, `(?!.*\\b(?:no|not|without|called|named)\\b.*\\b${EN_REPLY})(?: \\S+){0,8}? ${EN_REPLY}\\b`),
+  // "I need a reply for the bad review", "A short reply to it, please"; an answer or a response only with whom it is for
+  re(EN_LEAD, "(?:(?:get|give|help me with|(?:can|could) i (?:get|have)|i(?: want| need|'d (?:like|love)| would (?:like|love))|any ideas? for|how about|what about)(?: me| us)?\\s+)?", EN_NOT_ASKING, `(?:an?|the|one|another)\\s+(?:(?!no\\b|not\\b|without\\b)[\\w-]+\\s+){0,4}?(?:reply\\b(?! (?:rate|time|count))|(?:response|answer)\\s+(?:to|for)\\s+`, EN_NOT_WHOM, EN_WHOM, ')'),
+  // "Reply to Ann", "Answer the 2-star one", "Reply"
+  re(EN_LEAD, '(?:reply|respond|write back)(?:\\s+(?:(?:nicely|politely|kindly|briefly)\\s+)?to\\s+', EN_NOT_WHOM, EN_WHOM, '|\\s*$)'),
+  re(EN_LEAD, 'answer\\s+(?:to\\s+)?', EN_NOT_WHOM, '(?:it|them|him|her|this|that|(?:\\S+\\s+){0,6}?(?:reviews?|comments?|feedback|customers?|ones?|newest|latest|last|first))(?![\\w\'])', '(?!.*\\bquestions?\\b)'),
+  // "What should I say to this customer?", "How would you answer that review?", "Tell me how to reply"
+  re(EN_LEAD, '(?:(?:tell|show) me |suggest )?(?:how|what)\\s+(?:to|(?:should|do|can|could|would|might|must)\\s+(?:i|we|you))\\s+(?:best\\s+)?(?:(?:reply|respond|write back)(?:\\s+to\\s+', EN_NOT_WHOM, EN_WHOM, '|\\s*$)|(?:say|write|answer)\\s+(?:back\\s+)?(?:to\\s+|about\\s+(?=.*review))?', EN_NOT_WHOM, '(?:it|them|him|her|this|that|(?:\\S+\\s+){0,6}?(?:reviews?|reviewers?|comments?|feedback|customers?|ones?))(?![\\w\']))'),
+
+  // Spanish
+  re("^(?:(?:por favor|ahora|y|ok|s[ií]|hola|gracias|(?:me )?(?:puedes|podr[ií]as)|ay[uú]da(?:me|nos) a|(?:me |nos )?ayudas a|quiero|quisiera|necesito|hay que|vamos a)[,\\s]+)*(?:",
+    '(?:escr[ií]b|redact|prep[aá]r|sugi[eé]r|suger|publi[cq]|publ[ií]qu|pon|haz|hac|cre|dej|env[ií]|mand|piens|pens|propon|dame|d[aá]nos|dar|una?\\b)\\S*(?!.*\\b(?:sin|con|no) (?:\\S+ )?respuesta)(?: \\S+){0,5}? ?(?:respuesta|contestaci[oó]n)(?! (?:a|sobre) (?:mi|esta|una) pregunta)(?!\\s*:)(?! a (?:qu[eé]|cu[aá]l))(?=$|[\\s,].*| )',
+    '|(?:resp[oó]nde|cont[eé]sta)(?:r|rle|rles|le|les)?(?:\\s*$|\\s+(?:bien |amablemente )?(?:(?:a|al) )?(?!m[ií]\\b|mi |esto\\b|nos\\b|.*pregunta)(?:\\S+ ){0,5}?(?:rese[nñ]as?|comentarios?|opini[oó]n(?:es)?|client[ea]s?|[uú]ltim[oa]s?|esa?|est[ea]|ell[oa]s?|[eé]l)(?![a-zñáéíóú]))',
+    '|(?:qu[eé]|c[oó]mo)\\s+(?:(?:le|les)\\s+)?(?:(?:debo|deber[ií]a|puedo|podr[ií]a)\\s+)?(?:respond|contest|dec|digo)\\S*(?!.*pregunta))'),
+  // Chinese
+  re('^(?:请问|請問|请|請|麻烦|麻煩|帮忙|幫忙|帮我|幫我|帮|幫|给我|給我|替我|我想要?|我要|我需要|需要|你?能不能|你?可不可以|你?可以|你?能|好的?|那|现在|現在|再|先|你|也|就)*(?:',
+    '(?:写|寫|起草|草拟|草擬|准备|準備|拟|擬|想|来|來|发|發|发布|發布|发表|發表|生成|做|弄|给出|給出|提供|建议|建議|改写|改寫)(?!.{0,14}(?:没|沒|未)).{0,14}(?:回复|回覆|回復|答复|答覆|回应|回應)(?![率数數：:]|我|了[吗嗎没沒]?$)',
+    '|(?:(?:对|對|给|給|向|跟).{1,14})?(?:回复|回覆|回復|答复|答覆|回应|回應|回答)(?:一下|下)?(?![率数數时時：:的]|我|你|了|过|過|.*(?:问题|問題)|.*[：:]|.*(?:哪|多少|几个|幾個))(?:$|.*)',
+    '|回(?:一下|下)?(?:这|這|那|她|他|最新|最后|最後|客人|顾客|顧客|客户|客戶)(?!.*(?:问题|問題|[：:])).{0,12}', '|(?:(?:该|該|应该|應該|要)?(?:怎么|怎麼|怎样|怎樣|如何)(?:去|来|來)?.{0,8}|(?:该|該|应该|應該).{0,4})(?:回复|回覆|回復|答复|答覆|回应|回應|回答|回(?=她|他|这|這|那|客|顾|顧))(?!.*(?:问题|問題)))'),
+  // Russian
+  re('^(?:(?:пожалуйста|а|и|да|теперь|привет|спасибо|ну|помоги(?:те)?(?: мне)?|(?:не )?(?:ты |вы )?(?:можешь|можете|мог(?:ла)? бы|могли бы)(?: ты| вы)?|хочу|хотим|хотел(?:а|и)? бы|нужно|надо|давай(?:те)?|мне|нам)[,\\s]+)*(?:',
+    '(?:на)?(?:пиши|писать|подготовь|подготовить|составь|составить|придумай|придумать|предложи|предложить|опубликуй|опубликовать|сделай|сделать|дай|дать|отправь|отправить|оставь|оставить|сочини|сочинить|нужен|нужны)(?:те)?,?\\s+(?!.*(?:без|нет) ответ)(?:\\S+ ){0,5}?ответ(?:а|ы)?(?=$|[\\s,])(?!\\s*:)(?!.*вопрос)(?! на (?:то|это:))',
+    '|(?:ответь(?:те)?|ответить|отвечай(?:те)?)(?:\\s*$|\\s+(?:(?:вежливо|коротко)\\s+)?(?!мне|нам|на вопрос|на (?:мой|этот|следующий) вопрос|на это:|.*:)(?:\\S+ ){0,5}?(?:отзыв\\S*|комментари\\S*|клиент\\S*|покупател\\S*|гост\\S*|ему|ей|им|него|неё|нее|это|этот|последн\\S*|нов\\S*)(?=$|[\\s,]))',
+    '|(?:как|что)\\s+(?:(?:мне|нам|лучше|бы|можно|следует|стоит)\\s+)*(?:ответить|написать в ответ)(?!.*вопрос))'),
+  // Vietnamese
+  re('^(?:(?:hãy|xin|ok|vâng|và|bây giờ|giờ|vui lòng|làm ơn|giúp(?: (?:tôi|mình|em|chúng tôi))?|bạn(?: có thể| hãy)?|có thể|(?:tôi|mình|chúng tôi)(?: muốn| cần)?|cho(?: (?:tôi|mình))?|cần|muốn)[,\\s]+)*(?:',
+    '(?:viết|soạn|đăng|gửi|nghĩ(?: ra)?|gợi ý|đề xuất|đưa ra|tạo|chuẩn bị|thảo|một)\\s+(?!.*(?:chưa|không) (?:có )?(?:trả lời|phản hồi))(?:\\S+ ){0,5}?(?:trả lời|phản hồi|hồi đáp)(?! (?:tôi|mình|câu hỏi))(?!\\s*:)',
+    '|(?:trả lời|phản hồi|hồi đáp)(?:\\s*$|\\s+(?!tôi|mình|câu hỏi|.*:)(?:\\S+ ){0,5}?(?:đánh giá|nhận xét|bình luận|khách(?: hàng)?|này|đó|nó|họ|mới nhất|cuối)(?=$|[\\s,]))',
+    '|(?:tôi |mình |chúng tôi )?(?:nên|phải|cần)?\\s*(?:trả lời|phản hồi|nói gì với|nói với)(?! (?:tôi|mình|câu hỏi)).*(?:thế nào|ra sao|như nào|gì|sao))'),
 ];
+// A second half counts as well ("show the newest review and reply to it"), unless the sentence is a question about them.
+const QUESTION = /^(?:which|what|who|when|where|why|how|whether|is|are|do|does|did|has|have|was|were|any)\b|^(?:qu[eé]|cu[aá]|qui[eé]n|hay)|^(?:哪|多少|几|幾|什么|什麼|谁|誰|有)|^(?:как|какие|какой|сколько|кто|есть)|^(?:bao nhiêu|những|cái nào|có )/;
 function asksFor(message) {
-  return String(message || '').toLowerCase().split(/[.!?;\n。！？；，]+/).map((one) => one.trim()).some((one) => one && ASKS.some((ask) => ask.test(one)));
+  const said = String(message || '').slice(0, 4000).normalize('NFC').toLowerCase().replace(/[’‘]/g, "'").replace(/[¿¡"“”]/g, '');
+  return said.split(/[.!?;\n。！？；]+/).map((one) => one.trim()).filter(Boolean).some((one) => {
+    const parts = QUESTION.test(one) ? [] : one.split(/\s*[,，、]\s*(?:and then|and|then)?\s*|\s+(?:and then|and|then|y(?: luego)?|и|а потом|và|rồi)\s+|然后|然後|并且|並且|并|並/).slice(1);
+    return [one, ...parts].some((part) => part && ASKS.some((ask) => ask.test(part.trim())));
+  });
 }
 
 // ─── The card ──────────────────────────────────────────────────────────────

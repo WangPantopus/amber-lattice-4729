@@ -16,7 +16,7 @@
  *   GET  /pulse                  — Neighborhood Pulse (cold-start)
  *   GET  /conversations          — List user's AI conversations (?business_id=: the ones they had inside that business)
  *   GET  /conversations/:id/messages?cards= — One conversation's turns, with the cards the app can show
- *   DELETE /conversations        — Delete all of theirs (?business_id=: all they had inside that business, closed ones too)
+ *   DELETE /conversations        — Delete all they had inside a business, closed ones too (?business_id=, required)
  *   DELETE /conversations/:id    — Delete a conversation
  *   POST /nudges/:id/fewer       — "Fewer like this" on a nudge or the morning brief
  *   POST /cards/:cardId/state    — What ran on one of the person's cards (done or dismissed)
@@ -118,7 +118,8 @@ const chatSchema = Joi.object({
   images: Joi.array().items(Joi.string().uri()).max(5).optional(),
   cards: cardsSchema.optional(),
   // The business they are asking for (Business Mode). Apps that send none ask for the person, as before.
-  business_id: Joi.string().uuid().lowercase().optional().allow(null),
+  // Left out for the person's own; there but empty is refused, never taken for that.
+  business_id: Joi.string().uuid().lowercase().optional(),
   // The screen the person tapped Ask on (docs/product/ai-assistant-phase1-contract-2026-10-20.md §6).
   // Unknown surfaces are ignored; access is checked as that screen checks it.
   context: Joi.object({
@@ -645,10 +646,15 @@ router.get('/pulse', verifyToken, asyncHandler(async (req, res) => {
 
 // ─── Conversation Management ────────────────────────────────────────────────
 
-/** `?business_id=`: null when there is none, undefined once a bad one was answered. */
+/**
+ * `?business_id=`: null when the request names no business, undefined once a bad one was answered. Empty, given twice, not an
+ * id or spelled another way (`business_id[]`) is a bad one: what was meant for a business never turns into the person's own.
+ */
 function askedBusiness(req, res) {
-  const { value, error } = Joi.string().uuid().lowercase().allow('').default(null).validate(req.query.business_id);
-  if (!error) return value || null;
+  const named = Object.keys(req.query).filter((key) => /^business/i.test(key));
+  if (!named.length) return null;
+  const { value, error } = Joi.string().uuid().lowercase().required().validate(req.query.business_id);
+  if (!error && named.length === 1) return value;
   res.status(400).json({ error: 'Invalid business' });
   return undefined;
 }
@@ -694,19 +700,20 @@ router.get('/conversations/:id/messages', verifyToken, askRoute(async (req, res)
   res.json(conversation);
 }));
 
+// Only inside a business: no app deletes all of a person's own at once, and a request that lost its id on the way
+// (`/conversations/`) arrives here too.
 router.delete('/conversations', verifyToken, asyncHandler(async (req, res) => {
   const business = askedBusiness(req, res);
   if (business === undefined) return;
-  if (!(await agentService.deleteConversations(req.user.id, business))) return res.status(500).json({ error: 'Could not delete the conversations' });
+  if (!business) return res.status(400).json({ error: 'Invalid business' });
+  if (!(await agentService.deleteBusinessConversations(req.user.id, business))) return res.status(500).json({ error: 'The conversations weren’t deleted. Please try again.' });
   res.json({ message: 'Conversations deleted' });
 }));
 
 router.delete('/conversations/:id', verifyToken, asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const deleted = await agentService.deleteConversation(req.user.id, id);
-  if (!deleted) {
-    return res.status(404).json({ error: 'Conversation not found' });
-  }
+  if (Joi.string().uuid().validate(id).error) return res.status(404).json({ error: 'Conversation not found' });
+  if (!(await agentService.deleteConversation(req.user.id, id))) return res.status(500).json({ error: 'The conversation wasn’t deleted. Please try again.' });
   res.json({ message: 'Conversation deleted' });
 }));
 
