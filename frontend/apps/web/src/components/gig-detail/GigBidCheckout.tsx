@@ -211,7 +211,7 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid, seen }: Props & { 
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0
             ? `The offer is $${Number(selectedAmount).toFixed(2)}. It’s held on your card now, and charged when you confirm the work. If you don’t answer or report a problem within three days after it’s marked done, it counts as confirmed.`
             : 'Confirm the selected offer to assign this task.'}</p>
-          {bid.status === 'pending_payment' && bid.pending_payment_expires_at && (
+          {bid.status === 'pending_payment' && !needsFinalize && bid.pending_payment_expires_at && (
             <p className="text-sm text-app-text-secondary">
               Finish paying by {new Date(bid.pending_payment_expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. After that the payment is canceled and nothing is charged. You can still pick them again.
             </p>

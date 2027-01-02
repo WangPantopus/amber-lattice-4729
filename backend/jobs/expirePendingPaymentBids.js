@@ -23,10 +23,16 @@ async function endLeft(bidId) {
   if (error) throw new Error(error.message);
   // A private visit whose money is being held is a draft, and has its own clock as well (services/gig/bookAgain.js).
   if (bid?.status !== 'pending_payment' || bid.gig?.status !== 'open' || !(Date.parse(bid.pending_payment_expires_at) <= Date.now())) return false;
-  const attempt = await acceptance.endLeft(bid.gig, bid);
-  if (!attempt) return false;
-  await reserve.tellLeft(attempt).catch((err) => logger.warn('[expirePendingPaymentBids] Nobody was told', { bidId, error: err.message }));
-  return true;
+  return Boolean(await acceptance.endLeft(bid.gig, bid));
+}
+/** Both sides hear of each that ended, also when the server had stopped right after. The notices carry a key of their own, so none comes twice. */
+async function tellEnded() {
+  for (const attempt of await acceptance.endedUntold()) {
+    try {
+      if (!(await reserve.wasReserved(attempt))) await reserve.tellLeft(attempt);
+      await acceptance.markTold(attempt.id);
+    } catch (err) { logger.warn('[expirePendingPaymentBids] Nobody was told', { attemptId: attempt.id, error: err.message }); }
+  }
 }
 
 async function expirePendingPaymentBids() {
@@ -57,8 +63,6 @@ async function expirePendingPaymentBids() {
     if (data.length < pageSize) break;
     afterId = data[data.length - 1].id;
   }
-
-  if (!staleBids || staleBids.length === 0) return;
 
   let revertedCount = 0;
 
@@ -118,6 +122,7 @@ async function expirePendingPaymentBids() {
       bid_ids: staleBids.map((b) => b.id),
     });
   }
+  await tellEnded().catch((err) => logger.warn('[expirePendingPaymentBids] The ended ones could not be read', { error: err.message }));
 }
 
 module.exports = expirePendingPaymentBids;

@@ -2004,6 +2004,7 @@ class StripeService {
    * }, expectedRefusedBooking?: { bookingId: string, paymentIntentId: string, attempt: string, refused: string } }} [options]
    * An unpaid booking always requires provider confirmation, even after a local cancellation.
    * `neverPaid: true`: only a checkout that its payer left (gigPaymentAcceptance.endLeft). Once Stripe says that it was paid, or is being, it is refused.
+   * `newAnswer: true`: a clock asks, again and again. Without it Stripe answers a refusal with the same refusal for a day.
    */
   async cancelAuthorization(paymentId, options = {}) {
     const { askStripe = false, expectedUnpaidBooking } = options;
@@ -2070,8 +2071,7 @@ class StripeService {
         }
         if (intent.status !== 'canceled') {
           try {
-            // Stripe answers one key with the same words for a day, a refusal too. A clock that asks again in two minutes needs a new answer.
-            intent = await stripe.paymentIntents.cancel(intent.id, {}, ...(options.neverPaid ? [] : [{ idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` }]));
+            intent = await stripe.paymentIntents.cancel(intent.id, {}, ...(options.newAnswer ? [] : [{ idempotencyKey: `gig-cancel:${payment.id}:${intent.id}` }]));
           } catch (error) {
             intent = await stripe.paymentIntents.retrieve(payment.stripe_payment_intent_id);
             if (intent.status !== 'canceled') throw error;

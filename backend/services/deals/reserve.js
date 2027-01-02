@@ -74,11 +74,17 @@ async function payingReserved(bidIds) {
   if (error) throw new Error(`Reservations read failed: ${error.message}`);
   return new Set(data.map((claim) => claim.bid_id));
 }
-/** Until when a payment that was begun can be finished, for its payer's page. Null where a reservation says it, or it can't be read: then the page says nothing. */
+/**
+ * Until when a payment that was begun can be finished, for its payer's page. Null where a reservation says it, or it can't be read: then the page says nothing. Null as well
+ * once the bank holds the money, or that time is over and only the clock knows what the bank says: a hold isn't canceled by time (gigPaymentAcceptance.endLeft).
+ */
 async function payUntil(bidId) {
   try {
-    const [{ data: bid }, kept] = await Promise.all([supabaseAdmin.from('GigBid').select('status, pending_payment_expires_at').eq('id', bidId).maybeSingle(), payingReserved([bidId])]);
-    return bid?.status === 'pending_payment' && !kept.size ? bid.pending_payment_expires_at : null;
+    const [{ data: bid }, kept] = await Promise.all([supabaseAdmin.from('GigBid').select('status, pending_payment_expires_at, pending_payment_intent_id').eq('id', bidId).maybeSingle(), payingReserved([bidId])]);
+    if (bid?.status !== 'pending_payment' || kept.size || !(Date.parse(bid.pending_payment_expires_at) > Date.now())) return null;
+    if (!bid.pending_payment_intent_id) return bid.pending_payment_expires_at;
+    const { data: payment, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', bid.pending_payment_intent_id).maybeSingle();
+    return error || payment?.payment_status === 'authorized' ? null : bid.pending_payment_expires_at;
   } catch (err) { logger.warn('reserve.pay_until_unread', { bidId, error: err.message }); return null; }
 }
 
@@ -319,6 +325,22 @@ async function tellLeft(attempt) {
   await tellEnded({ gigId: attempt.gig_id, bidId: attempt.bid_id, helperId: attempt.payee_id, reason: 'expired', key: `left:${attempt.id}` });
 }
 
+/** Its payer answered the bank and never came back: the money is held, and only their tap books. Once for each payment. */
+async function tellHeld(attempt) {
+  const [{ data: bid }, name] = await Promise.all([supabaseAdmin.from('GigBid').select('status').eq('id', attempt.bid_id).maybeSingle(), loadTaskPersonName(attempt.payee_id, 'your helper')]);
+  if (bid?.status !== 'pending_payment') return;
+  const who = first(name, 'your helper');
+  await createNotification({ userId: attempt.payer_id, type: 'payment_action_required', icon: '⏳', link: `/gigs/${attempt.gig_id}`, title: `One more tap to book ${who}`,
+    body: `Your bank is holding ${words.dollars(attempt.amount)}, and ${who} isn’t booked yet. Open the task and tap “Resume payment” to book, or cancel the payment there.`,
+    metadata: { gig_id: attempt.gig_id, bid_id: attempt.bid_id }, idempotencyKey: `held:${attempt.id}` });
+}
+/** Which of these attempts was a reservation's: those are told by sweepEnded. */
+async function wasReserved(attempt) {
+  const { data, error } = await supabaseAdmin.from('DealClaim').select('id').eq('kind', 'item').eq('bid_id', attempt.bid_id).not('reserved_until', 'is', null).gte('updated_at', attempt.created_at).limit(1);
+  if (error) throw new Error(`Reservations read failed: ${error.message}`);
+  return data.length > 0;
+}
+
 /** Reservations that ended and nobody was told of yet. Marked first, so that a stop in between costs a notice and never repeats one. */
 async function sweepEnded({ gigId = null } = {}) {
   let query = supabaseAdmin.from('DealClaim').select(CLAIM).eq('kind', 'item').not('reserved_until', 'is', null).eq('state', 'released').not('reserved_told', 'is', true).gte('updated_at', new Date(Date.now() - 24 * 60 * MINUTE).toISOString()).order('updated_at', { ascending: true }).limit(200);
@@ -419,4 +441,4 @@ async function standing(userId, now = Date.now()) {
   return { poster: live(asPoster.data), helper: live(asHelper.data) };
 }
 
-module.exports = { keptAmong, payingReserved, payUntil, tellLeft, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, letGoBlocked, endLeftCheckouts, standing, viewForPoster, viewForHelper, clock, isLive };
+module.exports = { keptAmong, payingReserved, payUntil, tellLeft, tellHeld, wasReserved, RESERVE, RESERVED_RUN, HOLD_MS, changed, payingChanged, reserveOn, itemReserveOn, untilFor, ofGig, endedOf, liveOf, refuseByHand, tellReserved, linesFor, cancel, assertFree, forCompare, forHelper, receipt, sweepEnded, letGoBlocked, endLeftCheckouts, standing, viewForPoster, viewForHelper, clock, isLive };
