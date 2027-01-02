@@ -52,6 +52,7 @@ import app.pantopus.android.data.api.net.RetryInterceptor
 import app.pantopus.android.data.api.net.SafeHttpLoggingInterceptor
 import app.pantopus.android.data.api.net.ShownMarksInterceptor
 import app.pantopus.android.data.api.net.UtcTimestampInterceptor
+import app.pantopus.android.data.api.net.WriteResendGuard
 import app.pantopus.android.data.api.services.AccountDeletionApi
 import app.pantopus.android.data.api.services.AdminApi
 import app.pantopus.android.data.api.services.AroundYouApi
@@ -401,6 +402,8 @@ object NetworkModule {
             .addNetworkInterceptor(authInterceptor.dispatchGuardInterceptor())
             // Per network attempt: OkHttp's own re-send of a DPoP call gets a fresh proof.
             .addNetworkInterceptor(dpopReplayGuard)
+            // Per network attempt: OkHttp never re-sends a write that may have arrived.
+            .addNetworkInterceptor(WriteResendGuard())
             // Bearer (API origin only) + pre-flight refresh when the access token is about to expire.
             .addInterceptor(authInterceptor)
             // 403 STEP_UP_REQUIRED -> step-up UI -> retry once with X-Step-Up.
@@ -452,7 +455,8 @@ object NetworkModule {
             .addInterceptor(deviceIdentityInterceptor)
             // Per network attempt, first: a redirect hop for another host carries no proof, bearer or device id.
             .addNetworkInterceptor(ApiOriginHeaderGuard(ApiOrigin()))
-            // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof.
+            // Per network attempt: OkHttp's own re-send of a refresh gets a fresh proof. No [WriteResendGuard] here: asked
+            // again at once, the server repeats a rotated token; asked later with the old one, it ends the session.
             .addNetworkInterceptor(dpopReplayGuard)
             .followSslRedirects(false)
             .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -486,6 +490,7 @@ object NetworkModule {
         return OkHttpClient
             .Builder()
             .addInterceptor(platformHeader)
+            .addNetworkInterceptor(WriteResendGuard())
             .addInterceptor(retryInterceptor)
             .addInterceptor(logging)
             .addInterceptor(SentryOkHttpInterceptor(app.pantopus.android.data.observability.scrubbedHttpSpan))

@@ -388,7 +388,10 @@ class StripeService {
         };
       }
 
-      const account = userData.person ? await this._createPersonAccount(userId, userData) : await stripe.accounts.create({
+      // Asked twice at once, Stripe answers with the same account, as for a person's.
+      const once = (params) => stripe.accounts.create(params, {
+        idempotencyKey: `connect-account:${userId}:${createHash('sha256').update(JSON.stringify(params)).digest('hex').slice(0, 24)}` });
+      const account = userData.person ? await this._createPersonAccount(userId, userData) : await once({
         type: 'express',
         country: userData.country || 'US',
         email: userData.email,
