@@ -70,6 +70,8 @@ enum CrewDayArrived {
         // A worker who starts the day changes its status too.
         case "cancel": before.status != now.status && now.status == "cancelled"
         case "move": before.can.move && !now.can.move
+        // The day goes ahead: whether by this press or a colleague's, there is nothing left to press.
+        case "confirm": !before.offer.confirmed && now.offer.confirmed
         case "team": before.assignedUserIds != now.assignedUserIds
         default: false
         }
@@ -127,7 +129,7 @@ enum CrewDayArrived {
         switch key {
         case "case_finish", "case_lower_price": now?.offer != nil && before?.offer?.id != now?.offer?.id
         case "case_appeal": before?.can?.appeal == true && now?.can?.appeal == false
-        case "case_returned": before?.can?.finishDone == true && now?.status == "open" && now?.can?.finishDone == false
+        case "case_returned": before?.returning?.status != "reported" && now?.returning?.status == "reported"
         default: false
         }
     }

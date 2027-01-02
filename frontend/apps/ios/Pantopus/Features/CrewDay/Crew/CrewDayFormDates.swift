@@ -141,8 +141,9 @@ extension CrewDayFormModel {
         guard editing == nil, !rule.from.isEmpty, !rule.to.isEmpty else { return }
         let now = [CrewDayClock.hour(draft[keyPath: from]), CrewDayClock.hour(draft[keyPath: until])]
         guard now == startHours || now == givenHours else { return }
-        draft[keyPath: from] = CrewDayClock.time(rule.from)
-        draft[keyPath: until] = CrewDayClock.time(rule.to)
-        givenHours = [rule.from, rule.to]
+        let usual = Self.usualHours(from: rule.from, to: rule.to, in: limits)
+        draft[keyPath: from] = CrewDayClock.time(usual.from)
+        draft[keyPath: until] = CrewDayClock.time(usual.to)
+        givenHours = [usual.from, usual.to]
     }
 }

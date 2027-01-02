@@ -54,8 +54,18 @@ extension CrewDayFormModel {
         guard let pilot, pilot.isOn, pilot.takesPart else { return }
         let hours = pilot.hours(on: CrewDayClock.day(.now))
         guard !hours.from.isEmpty, !hours.to.isEmpty else { return }
-        draft.from = CrewDayClock.time(hours.from)
-        draft.until = CrewDayClock.time(hours.to)
+        let usual = Self.usualHours(from: hours.from, to: hours.to, in: pilot)
+        draft.from = CrewDayClock.time(usual.from)
+        draft.until = CrewDayClock.time(usual.to)
+    }
+
+    /// The hours of a form that nobody has filled in. Where a day may be on any weekday its hours may be nearly the whole day, and
+    /// nobody means to offer that: it starts as a usual working day inside them.
+    static func usualHours(from: String, to: String, in pilot: CrewDayPilotDTO?) -> (from: String, to: String) {
+        guard let pilot, pilot.takesAnyDay else { return (from, to) }
+        // Hours as "08:00" also compare as text.
+        let usual = (from: max(from, "09:00"), to: min(to, "16:00"))
+        return usual.from < usual.to ? usual : (from, to)
     }
 
     /// What the pilot asks of the next day. Nil where it asks nothing and for a day that is open already. An offer reads it only
@@ -92,7 +102,7 @@ extension CrewDayFormModel {
     var dateOutside: String? {
         if let rule = onDate?.rule { return rule.ok ? nil : rule.why ?? "This date can't be taken. Pick another one." }
         guard let limits, !Self.fits(draft.date, limits.days) else { return nil }
-        return "Pick a day from \(limits.daysText)."
+        return limits.takesAnyDay ? "Pick another day." : "Pick a day from \(limits.daysText)."
     }
 
     var hoursOutside: String? {

@@ -69,7 +69,7 @@ struct CrewDayNextStop: View {
                 .accessibilityIdentifier("crewDay.next.here")
             }
             CrewDayBeside(alignment: .center) {
-                if let address = home.address {
+                if let address = home.openAddress {
                     MapsAsk { ask in
                         CrewDayIconButton(title: "Directions", icon: .navigation) {
                             if model.nextStop == home { ask(.words(address.whole, byCar: true)) }
@@ -149,7 +149,7 @@ struct CrewDayRouteSection: View {
                 ) { onOpen(home) }
             }
             if !route.offRoute.isEmpty {
-                CrewDayWords(text: "Off the route until their card is fixed", isQuiet: true).padding(.top, Spacing.s2)
+                CrewDayWords(text: "Not on the route yet", isQuiet: true).padding(.top, Spacing.s2)
                 ForEach(route.offRoute) { home in CrewDayHomeRow(home: home, isChosen: home.id == chosen) { onOpen(home) } }
             }
             if route.done < route.total {
@@ -231,7 +231,7 @@ struct CrewDayHomeRow: View {
                         if let movedText { Text(movedText).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                         if let about = home.aboutWhen { Text(about).scaledFont(13.5).foregroundStyle(Theme.Color.appTextSecondary) }
                         if let line = home.state.line,
-                           !(hidesMoney && line.contains("$")) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
+                           !(hidesMoney && line.saysMoneyOrCard) { Text(line).scaledFont(13.5).foregroundStyle(Theme.Color.appTextStrong) }
                     }
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -342,7 +342,7 @@ struct CrewDayMoneyCard: View {
         [
             ("Collected from homes", money.collectedCents), ("On its way to you", money.awaitingPayoutCents),
             ("Paid out to you", money.paidOutCents), ("In review", money.inReviewCents),
-            ("Paused with support", money.pausedCents), ("Card needs attention", money.cardProblemCents),
+            ("Paused with support", money.pausedCents), ("Not on the route yet", money.cardProblemCents),
             ("Refunded", money.refundedCents)
         ]
         .filter { $0.1 > 0 }

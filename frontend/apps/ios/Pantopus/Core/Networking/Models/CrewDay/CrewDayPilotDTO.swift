@@ -70,6 +70,11 @@ struct CrewDayPilotDTO: Decodable, Hashable {
     }
 
     /// The hours of a date, "2027-02-15"; the usual ones where nothing more is said.
+    /// No weekday is left out: the pilot's own limits have ended.
+    var takesAnyDay: Bool {
+        Set(days).count == 7
+    }
+
     func hours(on date: String) -> Hours {
         hours.covering(date) ?? Hours(first: nil, last: nil, from: from, to: to, text: hoursText)
     }

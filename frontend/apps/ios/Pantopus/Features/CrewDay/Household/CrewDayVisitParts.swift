@@ -126,11 +126,19 @@ struct CrewDayPaidPanel<Buttons: View>: View {
 /// The server's sentence beside a tap that asks the card anew: the sum, the card and what became of the earlier hold.
 struct CrewDayPayWords: View {
     let pay: CrewDayPayDTO
+    /// The bank has the approval already. Only what is shown changes: a yes is compared with the server's own words.
+    var isApproved = false
+
+    private var words: String {
+        let asks = " Your bank will ask you to approve it."
+        guard isApproved, pay.text.hasSuffix(asks) else { return pay.text }
+        return "\(pay.text.dropLast(asks.count)) This may take your payment of \(CrewDayMoney.text(pay.totalCents)) now."
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
             Icon(.creditCard, size: 15, color: Theme.Color.appText).accessibilityHidden(true)
-            CrewDayWords(text: pay.text)
+            CrewDayWords(text: words)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("crewDay.pay.text")
@@ -177,7 +185,7 @@ struct CrewDayPayPanel: View {
     var body: some View {
         let isFree = model.isFree
         CrewDayPanel(identifier: "crewDay.pay") {
-            CrewDayPayWords(pay: pay)
+            CrewDayPayWords(pay: pay, isApproved: model.visit?.paymentApproved == true)
             if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
             PrimaryButton(title: pay.button, isLoading: model.busy == "pay", isEnabled: isFree) { await model.pay(pay) }
                 .accessibilityIdentifier("crewDay.pay.button")

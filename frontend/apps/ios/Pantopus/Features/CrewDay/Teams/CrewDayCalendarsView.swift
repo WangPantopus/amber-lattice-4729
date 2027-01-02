@@ -88,7 +88,8 @@ struct CrewDayCalendarsView: View {
     }
 
     private func connect(_ page: CrewDayCalendarsDTO) -> some View {
-        CrewDayPanel(title: "Connect a calendar") {
+        // Without one to connect it only says what happens with those there are.
+        CrewDayPanel(title: page.providers?.isEmpty == true ? nil : "Connect a calendar") {
             if let privacy = page.privacyText, !privacy.isEmpty, let choices = page.mayConnect {
                 CrewDayWords(text: privacy)
                 let teams = page.canEdit == true ? choices.teams : []
@@ -260,7 +261,7 @@ private extension URLComponents {
 extension CrewDaysTabModel {
     /// Workers can connect their own calendars even though they cannot manage teams.
     func lookForCalendars() async {
-        guard let list = phase.value, list.pilot?.isOn != true else {
+        guard let list = phase.value else {
             showsCalendars = false
             return
         }
@@ -269,7 +270,8 @@ extension CrewDaysTabModel {
         do {
             let page: CrewDayCalendarsDTO = try await APIClient.shared.request(endpoint, expectedSessionGeneration: seen.session)
             guard seen == CrewDayReports.shared.asked else { return }
-            showsCalendars = page.showsCalendars(for: businessId)
+            // Under the pilot's rules none is offered, but whoever connected one finds it and can take it away.
+            showsCalendars = page.showsCalendars(for: businessId) && (list.pilot?.isOn != true || !page.visible.isEmpty)
         } catch {
             // A lost answer changes nothing. A refusal, or a server without calendars, takes the button away.
             guard seen == CrewDayReports.shared.asked, (error as? APIError)?.isPlainNo == true else { return }

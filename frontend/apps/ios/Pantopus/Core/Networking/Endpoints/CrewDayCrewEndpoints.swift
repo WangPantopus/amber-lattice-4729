@@ -120,8 +120,8 @@ enum CrewDayCrewEndpoints {
     }
 
     /// `PATCH /:id`. Route `backend/routes/crewDays.js:142`.
-    static func edit(day id: String, _ fields: CrewDayFormBody.Fields) -> Endpoint {
-        Endpoint(method: .patch, path: "\(base)/\(id)", body: fields)
+    static func edit(day id: String, _ body: CrewDayEditBody) -> Endpoint {
+        Endpoint(method: .patch, path: "\(base)/\(id)", body: body)
     }
 
     /// `POST /:id/open` and `/confirm`. Routes `backend/routes/crewDays.js:143` and `:144`.

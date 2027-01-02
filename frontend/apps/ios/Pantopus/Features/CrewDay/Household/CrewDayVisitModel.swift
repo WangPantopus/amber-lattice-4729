@@ -212,7 +212,9 @@ final class CrewDayVisitModel {
     @discardableResult
     func run(_ key: String, _ endpoint: Endpoint, done: String? = nil, isFree costsNothing: Bool = false) async -> Bool {
         let pays = !costsNothing && CrewDayUnsure.notes(key, visit)
-        guard mayRun(key), !pays || unsure == nil else { return false }
+        // Only a yes to a lower price follows an older tap, and only one that took nothing.
+        let older = key == "case_accept" && unsure?.bankAnswered == true ? unsure?.id : nil
+        guard mayRun(key), !pays || unsure == nil || older != nil else { return false }
         let before = visit
         turn += 1
         busy = key
@@ -223,7 +225,7 @@ final class CrewDayVisitModel {
         defer { busy = nil }
         do {
             let answer: CrewDayVisitAnswer = try await APIClient.shared.request(
-                pays ? noted(key, endpoint) : endpoint, expectedSessionGeneration: identity.session
+                pays ? noted(key, endpoint, after: older) : endpoint, expectedSessionGeneration: identity.session
             )
             if pays, leavesOpen(answer.attempt) {
                 await lost(nil, says: answer.attempt?.text)

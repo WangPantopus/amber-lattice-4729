@@ -91,6 +91,12 @@ final class CrewDayFormModel {
     let editing: String?
     private(set) var phase = CrewDayPhase<CrewDayListDTO>.loading
     private(set) var saved: CrewDayDetailDTO?
+    /// What the form would have sent before anybody typed (`CrewDayFormModel+Version`). Nil for a new day.
+    private(set) var began: [String: NSObject]?
+    /// Somebody else changed the day meanwhile: what is typed stands, and the new version comes only when asked for.
+    var isBehind = false
+    /// Said on a form that was just read again.
+    var news: String?
     let teamRead = CrewDayTeamRead()
     var teams: CrewDayTeamsDTO? // only where the business runs several routes (`CrewDayFormTeam`)
     var packageChoices: CrewDayPackagesDTO?
@@ -164,23 +170,34 @@ final class CrewDayFormModel {
             if case let .repeating(dayId) = start { from = dayId }
             if let from {
                 let day: CrewDayDetailDTO = try await APIClient.shared.request(CrewDayCrewEndpoints.day(from))
-                draft = Self.draft(of: day, repeats: editing == nil)
-                // In the pilot the minutes are said by every crew, and don't stand for other work.
-                if list.pilot?.isOn == true, list.pilot?.takesPart == true { draft.hasOtherWork = !draft.busy.isEmpty }
-                saved = editing == nil ? nil : day
+                take(day, list)
             } else {
                 begin(list)
             }
             await readTeams(list)
             guard teamRead.current else { return denyTeamAccess() }
-            phase = .loaded(list)
-            fillPlaces()
-            original = draft
+            stand(on: list)
         } catch is CancellationError {
             return
         } catch {
             phase = .after(error, showing: phase)
         }
+    }
+
+    /// A saved day, to change it or start another like it.
+    func take(_ day: CrewDayDetailDTO, _ list: CrewDayListDTO) {
+        draft = Self.draft(of: day, repeats: editing == nil)
+        // In the pilot the minutes are said by every crew, and don't stand for other work.
+        if list.pilot?.isOn == true, list.pilot?.takesPart == true { draft.hasOtherWork = !draft.busy.isEmpty }
+        saved = editing == nil ? nil : day
+    }
+
+    /// Everything is filled in: from here on a difference is what somebody typed.
+    func stand(on list: CrewDayListDTO) {
+        phase = .loaded(list)
+        fillPlaces()
+        original = draft
+        began = saved == nil ? nil : try? values()
     }
 
     private func begin(_ list: CrewDayListDTO) {
@@ -229,48 +246,6 @@ final class CrewDayFormModel {
 
     private func included(for service: String, in list: CrewDayListDTO) -> [String] {
         list.services.first { $0.key == service }?.included ?? []
-    }
-
-    /// A saved day's form, to change it or to start another like it: a repeat takes a new date, not its old jobs.
-    private static func draft(of day: CrewDayDetailDTO, repeats: Bool) -> Draft {
-        let form = day.form
-        var draft = Draft()
-        draft.service = day.offer.service
-        draft.typed = "\(day.offer.streetLabel), \(day.offer.city)"
-        draft.streetLabel = day.offer.streetLabel
-        draft.city = day.offer.city
-        draft.state = day.offer.region
-        draft.center = form.center
-        draft.radius = form.radiusM
-        draft.date = repeats ? nil : CrewDayClock.date(day.offer.serviceDate)
-        draft.from = CrewDayClock.time(form.windowStart)
-        draft.until = CrewDayClock.time(form.windowEnd)
-        draft.busy = repeats ? [] : form.busy.map { Hours(from: CrewDayClock.time($0.start), until: CrewDayClock.time($0.end)) }
-        draft.hasOtherWork = !draft.busy.isEmpty || form.minutesPerHome != nil
-        draft.minutesPerHome = form.minutesPerHome
-        if let rain = day.offer.rainDate, !repeats {
-            draft.hasRainDate = true
-            draft.rainDate = CrewDayClock.date(rain.date)
-            draft.rainFrom = CrewDayClock.time(rain.windowStart)
-            draft.rainUntil = CrewDayClock.time(rain.windowEnd)
-        }
-        draft.capacity = day.capacity
-        draft.isConditional = form.commitment == "conditional"
-        draft.minHomes = day.offer.minHomes ?? 3
-        draft.decideBy = repeats ? nil : StorefrontTime.date(form.decideBy)
-        draft.isDiscoverable = day.discoverable
-        draft.replyHours = form.replyHours
-        draft.tax = form.taxRateBp > 0 ? (Double(form.taxRateBp) / 100).formatted(.number.grouping(.never)) : ""
-        // A day saved without a word about the tax starts without one again.
-        draft.isNotTaxed = form.taxRateBp == 0 && form.notTaxed == true
-        draft.included = day.offer.included.map(Line.init(text:))
-        draft.excluded = day.offer.excluded.map(Line.init(text:))
-        draft.isOutside = day.offer.outsideOnly
-        draft.prepNote = day.offer.prepNote ?? ""
-        draft.prices = day.offer.priceOptions.map { price($0, repeats: repeats) }
-        draft.addOns = day.offer.addOns.map { price($0, repeats: repeats) }
-        draft.trip = day.offer.priceOptions.compactMap(\.trip).first ?? CrewDayTrip()
-        return draft
     }
 
     /// The sales tax as the server keeps it, in hundredths of a percent; nil while it isn't a number.
@@ -327,6 +302,7 @@ final class CrewDayFormModel {
     /// Makes the day, or changes the saved one; answers its id.
     func send(opens: Bool) async -> String? {
         guard busy == nil, teamRead.current, list?.canEdit == true else { return nil }
+        news = nil
         problem = missing(goesOut: opens && goesOut)
         guard problem == nil else {
             // A draft saved from the first step can miss a price: the page goes to where that is.
@@ -337,9 +313,8 @@ final class CrewDayFormModel {
         busy = opens ? "open" : "draft"
         defer { busy = nil }
         do {
-            if let editing, let saved {
-                let fields = fields.keeping(saved.editableFields)
-                let _: CrewDayDetailAnswer = try await sendOnceChecked(CrewDayCrewEndpoints.edit(day: editing, fields))
+            if let editing {
+                try await saveChanges(editing)
                 changed()
                 return editing
             }
@@ -358,7 +333,7 @@ final class CrewDayFormModel {
             changed()
             return day.id
         } catch {
-            problem = CrewDayErrors.message(error)
+            problem = isBehind ? Self.behindWords : CrewDayErrors.message(error)
             await askTeamAgain(after: error)
             if teamRead.replacing { asked += 1 }
             return nil

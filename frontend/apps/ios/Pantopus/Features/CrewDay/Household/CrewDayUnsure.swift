@@ -36,6 +36,8 @@ struct CrewDayUnsure: Codable, Equatable {
     /// Another tap is allowed, but the refusal that said so carried no visit: the page still shows the old terms. The note goes
     /// with the next visit that comes.
     var waitsForPage = false
+    /// The bank has said since that it took nothing, while its end isn't told yet: a yes to a lower price may follow it.
+    var bankAnswered: Bool?
     /// Something is stored, and nobody can say what: no tap that takes money until the person has checked again.
     private(set) var isUnreadable = false
     /// Where the whole file couldn't be read: the visits for which somebody has checked again.
@@ -113,6 +115,7 @@ struct CrewDayUnsure: Codable, Equatable {
         isHeard = read(.isHeard) ?? false
         checkedCardResult = read(.checkedCardResult)
         waitsForPage = read(.waitsForPage) ?? false
+        bankAnswered = read(.bankAnswered)
         card = read(.card)
     }
 

@@ -136,6 +136,14 @@ extension CrewDayVisitModel {
         if pending?.id == mark.id { (pending, pendingWords) = (nil, nil) }
     }
 
+    /// The tap has no end yet, and its bank has said since that it took nothing. Kept only as it stands on the device.
+    private func heardFromBank(_ attempt: CrewDayTryDTO?) {
+        guard attempt?.bankAnswered == true, var mark = pending, attempt?.isOf(mark.id) == true, mark.bankAnswered != true else { return }
+        mark.bankAnswered = true
+        mark.update(for: id)
+        if let there = CrewDayUnsure.kept(for: id), there.id == mark.id { pending = there }
+    }
+
     /// The note stays: this one, or the one that stands on the device by now.
     private func stands(_ mark: CrewDayUnsure, _ text: String?) {
         noted = nil
@@ -324,6 +332,7 @@ extension CrewDayVisitModel {
             (asksOnceMore, pendingWords) = (mark.id, mark.onceMoreWords)
         } else if !attempt.known {
             pendingWords = attempt.text
+            heardFromBank(attempt)
         } else if attempt.again {
             answered(mark)
         } else {
@@ -450,6 +459,7 @@ extension CrewDayVisitModel {
             let saysItself = attempt?.known == true || mark.isPlainPay
             let unknown = saysItself ? nil : "We still don't know. \(mark.please) Check again in a few minutes."
             pendingWords = attempt?.text ?? unknown
+            heardFromBank(attempt)
         }
     }
 }

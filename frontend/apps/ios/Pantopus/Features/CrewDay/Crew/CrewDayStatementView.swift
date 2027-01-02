@@ -182,7 +182,7 @@ struct CrewDayStatementCSV: View {
     @State private var visible = false
     @State private var isExporting = false
     @State private var isSharing = false
-    /// The copy there is, also after its share sheet was closed without sharing it: until it is shared, replaced or left.
+    /// The copy there is, as long as its share sheet is open.
     @State private var file: File?
     @State private var problem: String?
 
@@ -192,9 +192,11 @@ struct CrewDayStatementCSV: View {
             CrewDayIconButton(title: "Share as a spreadsheet", icon: .download, isBusy: isExporting) { Task { await export() } }
                 .disabled(isExporting)
                 .accessibilityIdentifier("crewDay.statement.csv")
-                .systemShareSheet(isPresented: $isSharing, onCompleted: discard) { [file?.url].compactMap { $0 } }
+                .systemShareSheet(isPresented: $isSharing) { [file?.url].compactMap { $0 } }
         }
         .onAppear { visible = true }
+        // Shared or not: nothing of it stays behind once the sheet is closed.
+        .onChange(of: isSharing) { _, isOpen in if !isOpen { discard() } }
         .onDisappear(perform: clear)
         .onChange(of: reader.isCurrentReader) { _, current in if !current { clear() } }
     }

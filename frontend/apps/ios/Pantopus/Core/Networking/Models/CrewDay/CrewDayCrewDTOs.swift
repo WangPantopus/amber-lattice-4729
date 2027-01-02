@@ -210,9 +210,14 @@ struct CrewDayHomeDTO: Decodable, Hashable, Identifiable {
         addressOpensText ?? accessOpensText
     }
 
-    /// Its address while the server opens it, else "Home A".
+    /// Its address while the server opens it. One without a street is none: nobody is sent to a town.
+    var openAddress: CrewDayAddressDTO? {
+        address.flatMap { $0.line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+    }
+
+    /// Its address while it is open, else "Home A".
     var shownName: String {
-        address?.line ?? label
+        openAddress?.line ?? label
     }
 
     private enum CodingKeys: String, CodingKey {
