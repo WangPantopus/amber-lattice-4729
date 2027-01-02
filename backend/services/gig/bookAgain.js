@@ -160,14 +160,14 @@ async function paid(posterId) {
     : 'Add a card first: the money for the visit is held on it.' };
 }
 const HELPER_WAITS = 'The money isn’t held yet. Please don’t set off or start before it is.';
-/** What both read about the money of a booked visit while none is held, yet or any more; null while it is, and for a free one. */
+/** What both read about the money of a booked visit while none is held, yet or any more, or while its hold ends before the visit; null otherwise, and for a free one. */
 async function notHeld(gig, helper, otherName) {
   if (gig.status !== 'assigned' || !gig.payment_id) return null;
   const { data: payment, error } = await db.from('Payment').select('payment_status, authorization_expires_at, amount_total').eq('id', gig.payment_id).maybeSingle();
   if (error) throw unread('payment', error);
-  // A hold that has ended says so in the words of the task's own page.
-  const gone = payment && holds.holdGone(gig, payment);
-  if (gone) return { state: 'failed', hold_at: null, line: holds.holdNote(gig, payment, { worker: helper, other: otherName || 'the other person' }) };
+  // A hold that has ended, or ends before the visit: the words of the task's own page. About money that was never held yet those say nothing.
+  const said = payment && holds.holdNote(gig, payment, { worker: helper, other: otherName || 'the other person' });
+  if (said) return { state: holds.holdGone(gig, payment) ? 'failed' : 'ends_first', hold_at: null, line: said };
   if (!payment || !holds.NOT_HELD.includes(payment.payment_status)) return null;
   const amount = gigPriceRules.money(Number(gig.price));
   const at = Date.parse(gig.scheduled_start) - DAY_MS;
