@@ -575,4 +575,6 @@ async function guard(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, sweep, guard };
+module.exports = { FLAG, RULES, isOn, page, ask, read, list, answer, holdMoved, sweep, guard,
+  // For a standing schedule of the same two (schedules.js), which says these things in the same words.
+  shared: { rpc, unread, same, personOf, cardsOf, cardView, notHeld } };

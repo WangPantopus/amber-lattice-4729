@@ -10,6 +10,8 @@ const Joi = require('joi');
 const verifyToken = require('../middleware/verifyToken');
 const validate = require('../middleware/validate');
 const again = require('../services/gig/bookAgain');
+const schedules = require('../services/gig/schedules');
+const { getRequestSessionScope } = require('../utils/requestSessionScope');
 const { DealError } = require('../services/deals/switches');
 
 const price = Joi.number().precision(2).min(0).max(999999.99).strict();
@@ -30,6 +32,16 @@ const answerSchema = Joi.object({
   ...Object.fromEntries(Object.entries({ start: Joi.date().iso(), minutes, price }).map(([key, rule]) => [key, rule.when('answer', { is: 'suggest', then: Joi.required(), otherwise: Joi.forbidden() })])),
 });
 
+const version = Joi.number().integer().min(1).required();
+const cardSchema = Joi.object({ card_id: Joi.string().uuid().required(), version });
+// `next`, `task_id` and `terms`: about the visit that is booked already, as the page before said it (GET …/end).
+const endSchema = Joi.object({
+  version, next: Joi.string().valid('keep', 'cancel'), task_id: Joi.string().uuid().when('next', { is: Joi.exist(), then: Joi.required() }),
+  terms: Joi.object().min(1).when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
+  // Theirs for this one press: sent again after a lost answer, it is the same stop.
+  request_id: Joi.string().uuid().when('next', { is: 'cancel', then: Joi.required(), otherwise: Joi.forbidden() }),
+});
+
 const route = (handler) => async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   try {
@@ -45,6 +57,11 @@ const HIDE = ['title', 'description', 'note', 'requirements'];
 router.get('/requests', verifyToken, route((req) => again.list(req.user)));
 router.get('/requests/:requestId', verifyToken, route(async (req) => ({ request: await again.read(req.user, req.params.requestId) })));
 router.post('/requests/:requestId/answer', verifyToken, validate(answerSchema, { hide: HIDE }), route((req) => again.answer(req.user, req.params.requestId, req.body)));
+router.get('/schedules', verifyToken, route((req) => schedules.list(req.user)));
+router.get('/schedules/:scheduleId', verifyToken, route(async (req) => ({ schedule: await schedules.read(req.user, req.params.scheduleId) })));
+router.post('/schedules/:scheduleId/card', verifyToken, validate(cardSchema), route((req) => schedules.allowCard(req.user, req.params.scheduleId, req.body)));
+router.get('/schedules/:scheduleId/end', verifyToken, route((req) => schedules.endPage(req.user, req.params.scheduleId)));
+router.post('/schedules/:scheduleId/end', verifyToken, validate(endSchema), route((req) => schedules.end(req.user, req.params.scheduleId, req.body, getRequestSessionScope(req).session_scope)));
 router.get('/:gigId/book-again', verifyToken, route((req) => {
   const asked = price.validate(req.query.price === undefined ? undefined : Number(req.query.price));
   return again.page(req.user, req.params.gigId, asked.error ? null : asked.value);

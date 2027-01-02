@@ -1,0 +1,268 @@
+'use strict';
+
+/**
+ * A standing schedule: the same helper comes again on agreed dates, at one price, on one card. Both said yes once to all of it, and it never renews by itself.
+ * It is a "GigSeries" (20261231130710_task_schedules.sql). Each visit becomes an ordinary task of the two five days before it, with its own payment; whatever
+ * happens to that task (its hold, a new time, a stop, a refund) is the task's own.
+ *
+ * Here: what the two read of it, another card, and its end. What has begun can be read, mended and ended also while `task_schedules` is off.
+ *
+ * Nothing here has a street or how to get in. What only one of them may know stays with them: the card and what is wrong with it are the poster's, what the
+ * helper's calendar has is the helper's, and each reads of the other's only that a visit can't be booked.
+ */
+
+const { isDeepStrictEqual } = require('node:util');
+const db = require('../../config/supabaseAdmin');
+const logger = require('../../utils/logger');
+const { isUuid } = require('../../utils/pagingValues');
+const { DealError } = require('../deals/switches');
+const gigPriceRules = require('../gigPriceRules');
+const gigStop = require('../gigStopService');
+const { isBlocked } = require('../blockService');
+const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
+const { rpc, unread, same, personOf, cardsOf, cardView, notHeld } = require('./bookAgain').shared;
+
+const FLAG = 'task_schedules';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LISTED_MS = 30 * DAY_MS;
+const CARD = ['CARD_REQUIRED', 'CARD_EXPIRED', 'CARD_ENDS_FIRST', 'CARD_CHANGED'];
+
+const SAID = {
+  NOT_FOUND: [404, 'This schedule could not be found.'],
+  CHANGED: [409, 'This schedule changed meanwhile. Look at it again.'],
+  OVER: [409, 'No visit is left to book.'],
+  FREE: [409, 'These visits cost nothing, so no card is needed.'],
+  CARD_REQUIRED: [400, 'Choose the card to hold the money on.'],
+  CARD_EXPIRED: [400, 'That card has expired. Choose another one.'],
+  CARD_ENDS_FIRST: [400, 'That card expires before the next visit is over and paid. Choose another card.'],
+  NEXT_NEEDED: [409, 'A visit is already booked. Say whether it stays or is called off.'],
+  TERMS_CHANGED: [409, 'What calling off the next visit costs has changed. Look at it again. Nothing has ended.'],
+};
+const fail = (code, more) => new DealError(SAID[code][0], code, SAID[code][1], more);
+
+// ─── Words ─────────────────────────────────────────────────────────────────
+
+const inZone = (value, timeZone, how) => new Date(value).toLocaleString('en-US', { timeZone, ...how }).replace(/\u202f/g, ' ');
+/** "Sat, Jan 30", by the clock where the visit is. */
+const dayOf = (value, zone) => inZone(value, zone, { weekday: 'short', month: 'short', day: 'numeric' });
+const atOf = (value, zone) => inZone(value, zone, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+const shortDay = (value, zone) => inZone(value, zone, { month: 'short', day: 'numeric' });
+const visits = (count) => `${count} ${count === 1 ? 'visit' : 'visits'}`;
+const priceOf = (series) => gigPriceRules.money(Number(series.price));
+
+/** Why a visit isn't booked (yet), as one of the two may know it. */
+function whyNot(why, helper) {
+  if (why === 'passed') return 'It wasn’t booked in time.';
+  if (why === 'busy') return helper ? 'Your calendar had something then.' : 'It couldn’t be booked at that time.';
+  if (CARD.includes(why) && !helper) return 'The money couldn’t be held on your card.';
+  return 'It couldn’t be booked.';
+}
+/** Why Pantopus paused it. The home and the card are the poster's own; about the two accounts nobody reads more than this. */
+function whyPaused(why, helper) {
+  if (why === 'clock') return 'A clock change makes the agreed hour unclear. Choose another time in a new schedule.';
+  if (why === 'scope') return 'This work asks for a license or insurance now, so it can’t repeat by itself.';
+  if (!helper && why === 'home') return 'This home isn’t yours to book for any more. Start a new schedule from another finished visit.';
+  if (!helper && why === 'source') return 'The finished visit it started from was refunded or is gone. Start a new schedule from another one.';
+  return 'It can’t be booked right now.';
+}
+
+// ─── What the two read ─────────────────────────────────────────────────────
+
+async function load(id, userId) {
+  if (!isUuid(id)) throw fail('NOT_FOUND');
+  const { data, error } = await db.from('GigSeries').select('*').eq('id', id).neq('state', 'proposed').maybeSingle();
+  if (error) throw unread('schedule', error);
+  if (!data || (!same(data.poster_id, userId) && !same(data.helper_id, userId))) throw fail('NOT_FOUND');
+  return data;
+}
+async function tasksOf(series) {
+  const { data, error } = await db.from('Gig').select('*').eq('series_id', series.id).order('series_occurrence_index');
+  if (error) throw unread('visits', error);
+  return data || [];
+}
+/** The visit that is a task and hasn't begun: what an end has to say something about. */
+const waiting = (tasks) => tasks.find((task) => task.status === 'assigned' && !task.started_at) || null;
+
+/** One date as one of the two reads it. Its task, once there is one, says when it really is: it may have been moved. */
+async function visitOf(series, date, task, { helper, otherName, now }) {
+  const start = task?.scheduled_start || date.starts_at;
+  const shown = { n: date.n, start, end: task ? new Date(Date.parse(start) + Number(task.estimated_duration) * 60 * 60 * 1000).toISOString() : date.ends_at, task_id: task?.id || null };
+  if (task) {
+    if (task.status === 'cancelled') return { ...shown, state: 'canceled', line: 'Called off.' };
+    if (task.status === 'completed') return { ...shown, state: 'done', line: null };
+    const open = await notHeld(task, helper, otherName);
+    if (!open && task.payment_id) return { ...shown, state: 'held', line: `${gigPriceRules.money(Number(task.price))} is held.` };
+    return { ...shown, state: 'booked', line: open?.line || null };
+  }
+  const why = series.not_made?.[date.n];
+  if (why) return { ...shown, state: 'not_made', line: whyNot(why, helper) };
+  if ((series.skipped_dates || []).includes(date.day)) return { ...shown, state: 'skipped', line: 'Skipped. It isn’t added at the end.' };
+  if (series.state === 'paused' && Date.parse(start) <= now) return { ...shown, state: 'not_made', line: 'It passed while the schedule was paused.' };
+  return { ...shown, state: 'planned', line: Number(series.price) > 0 ? 'Booked five days before. Nothing is held yet.' : 'Booked five days before.' };
+}
+/** What is wrong with the card for the next visit that isn't made yet, and until when it can be mended. The poster's alone. */
+async function cardNeeded(series, next) {
+  if (series.state !== 'active' || !(Number(series.price) > 0) || !next) return null;
+  const why = await rpc('gig_request_card_error', { p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id, p_ends: next.end })
+    || (await rpc('gig_request_permitted', { p_permission: series.permission, p_poster_id: series.poster_id, p_card_id: series.hold_payment_method_id,
+      p_price: series.price, p_version: series.terms_version }) === true ? null : 'CARD_CHANGED');
+  if (!why) return null;
+  const by = new Date(Date.parse(next.start) - DAY_MS).toISOString();
+  const wrong = { CARD_REQUIRED: 'The card for these visits is gone.', CARD_EXPIRED: 'The card for these visits has expired.',
+    CARD_ENDS_FIRST: 'The card for these visits expires before the next one is paid.', CARD_CHANGED: 'The card for these visits has changed.' }[why];
+  return { why, by, n: next.n, line: `${wrong} Choose another one by ${atOf(by, series.timezone)}, or ${dayOf(next.start, series.timezone)} can’t be booked.` };
+}
+
+async function view(series, readerId) {
+  const helper = same(series.helper_id, readerId);
+  const now = Date.now();
+  const [other, tasks, dates, cards] = await Promise.all([personOf(helper ? series.poster_id : series.helper_id, readerId), tasksOf(series),
+    rpc('gig_series_dates', { p_series: series }), helper || !(Number(series.price) > 0) ? [] : cardsOf(readerId)]);
+  const taskOf = new Map(tasks.map((task) => [task.series_occurrence_index, task]));
+  // After its end the dates that never became a task are gone.
+  const standing = dates.filter((date) => series.state !== 'ended' || taskOf.has(date.n) || series.not_made?.[date.n] || (series.skipped_dates || []).includes(date.day));
+  const list = await Promise.all(standing.map((date) => visitOf(series, date, taskOf.get(date.n), { helper, otherName: other?.name, now })));
+  const ahead = list.filter((visit) => visit.state === 'planned' || (['booked', 'held'].includes(visit.state) && !taskOf.get(visit.n).started_at));
+  const unmade = list.find((visit) => visit.state === 'planned') || null;
+  const last = dates[dates.length - 1]?.starts_at || null;
+  const ended = series.state === 'ended';
+  const left = ahead.length;
+  const needed = helper ? null : await cardNeeded(series, unmade);
+  const card = cards.find((one) => one.id === series.hold_payment_method_id);
+  const fee = series.fee;
+  return {
+    id: series.id, version: series.terms_version, role: helper ? 'helper' : 'poster', state: series.state, title: series.service_title,
+    every: series.cadence, minutes: series.duration_minutes, time_zone: series.timezone, each: Number(series.price),
+    sums: fee ? { total: fee.amount / 100, fee: fee.platform / 100, helper_gets: (fee.amount - fee.platform) / 100, repeat: fee.basis === 'own' } : null,
+    visits: dates.length, last,
+    ends_line: ended ? `${same(series.ended_by, readerId) ? 'You' : other?.name || 'The other person'} ended it on ${shortDay(series.updated_at, series.timezone)}.`
+      : `The last visit is on ${shortDay(last, series.timezone)}. It doesn’t renew by itself.`,
+    other, card: card ? cardView(card) : null, card_needed: needed,
+    next: ended ? null : ahead[0] || null, list, left,
+    can: ended ? [] : ['end', ...(!helper && Number(series.price) > 0 && unmade ? ['card'] : [])],
+    paused: series.state !== 'paused' ? null : { by: !series.paused_by ? 'pantopus' : same(series.paused_by, readerId) ? 'you' : 'other',
+      line: `${!series.paused_by ? whyPaused(series.pause_reason, helper) : same(series.paused_by, readerId) ? 'You paused it.' : `${other?.name || 'The other person'} paused it.`} `
+        + `${visits(left)} ${left === 1 ? 'is' : 'are'} left, the last on ${shortDay(last, series.timezone)}. That date doesn’t move.` },
+    change: null,
+  };
+}
+const read = async (user, id) => view(await load(id, user.id), user.id);
+/** What goes on, on both sides, and what ended in the last 30 days. */
+async function list(user) {
+  const { data, error } = await db.from('GigSeries').select('*').or(`poster_id.eq.${user.id},helper_id.eq.${user.id}`)
+    .or(`state.in.(active,paused),and(state.eq.ended,updated_at.gt.${new Date(Date.now() - LISTED_MS).toISOString()})`).order('updated_at', { ascending: false }).limit(50);
+  if (error) throw unread('schedules', error);
+  return { schedules: await Promise.all((data || []).map((series) => view(series, user.id))) };
+}
+
+// ─── Another card ──────────────────────────────────────────────────────────
+
+/** The poster's own new yes: this card, the same sum for each visit that isn't made yet. Nothing is held or charged by it. */
+async function allowCard(user, id, { card_id: cardId, version }) {
+  const series = await load(id, user.id);
+  if (!same(series.poster_id, user.id)) throw fail('NOT_FOUND');
+  const done = await rpc('allow_gig_series_card', { p_series_id: id, p_poster_id: user.id, p_card_id: cardId, p_terms_version: version });
+  if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED', done.error === 'CHANGED' ? { schedule: await read(user, id) } : undefined);
+  return { first: done.first, schedule: await read(user, id) };
+}
+
+// ─── The end ───────────────────────────────────────────────────────────────
+
+/** What calling off the visit that is booked would be: the ordinary stop of that task, with its own rules and fee. */
+async function stopOf(series, task, user) {
+  const action = same(series.helper_id, user.id) ? 'worker_release' : 'cancel';
+  const reason = action === 'cancel' ? 'changed_plans' : 'schedule_conflict';
+  const seen = await gigStop.preview({ gigId: task.id, actorId: user.id, action, reason, user });
+  const cents = seen.feeStatus === 'not_charged' ? 0 : seen.terms?.policyFeeCents || 0;
+  const line = !seen.eligible ? 'It can’t be called off from here right now. Open the task to see why.'
+    : cents > 0 ? `Calling it off costs ${gigPriceRules.money(cents / 100)}.` : 'Calling it off costs nothing.';
+  return { action, reason, terms: seen.terms, view: { allowed: seen.eligible, fee: cents / 100, line, terms: seen.terms } };
+}
+/** What ending it does and costs, read before the yes. */
+async function endPage(user, id) {
+  const series = await load(id, user.id);
+  const task = series.state === 'ended' ? null : waiting(await tasksOf(series));
+  const stop = task && await stopOf(series, task, user);
+  return { version: series.terms_version,
+    line: `Dates that aren’t booked yet are gone, and cost nothing. This can’t be undone.${task ? ` ${atOf(task.scheduled_start, series.timezone)} is booked already: it can stay, or be called off.` : ''}`,
+    next: task ? { n: task.series_occurrence_index, start: task.scheduled_start, task_id: task.id, cancel: stop.view } : null };
+}
+// Android writes a time's +00:00 as Z; it is the same time.
+const plain = (terms) => terms && { ...terms, acceptedAt: terms.acceptedAt ? Date.parse(terms.acceptedAt) : null };
+
+/**
+ * The schedule ends first, so that no round makes another visit; then the booked one is called off, if they said so, for exactly the terms they were shown.
+ * While the bank hasn't answered, the schedule has ended all the same, and the task's own page (and gigStopService's round) goes on with the stop.
+ */
+async function end(user, id, { version, next = null, task_id: seen = null, terms = null, request_id: requestId }, sessionScope) {
+  const series = await load(id, user.id);
+  const task = waiting(await tasksOf(series));
+  const over = series.state === 'ended';
+  let stop = null;
+  if (!over && task && (!next || !same(seen, task.id))) throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
+  if (task && next === 'cancel' && same(seen, task.id)) {
+    stop = await stopOf(series, task, user);
+    if (!over && (!stop.view.allowed || !isDeepStrictEqual(plain(stop.terms), plain(terms)))) throw fail('TERMS_CHANGED', { end: await endPage(user, id) });
+  }
+  const done = await rpc('end_gig_series', { p_series_id: id, p_actor_id: user.id, p_terms_version: version, p_visit_id: task?.id || null });
+  if (done.error === 'NEXT_CHANGED') throw fail('NEXT_NEEDED', { end: await endPage(user, id) });
+  if (done.error) throw fail(SAID[done.error] ? done.error : 'CHANGED');
+  if (done.first) await tell(series, same(series.helper_id, user.id) ? 'poster' : 'helper', 'ended', { task: next === 'keep' ? task : null });
+  let became = task && next === 'keep' ? 'kept' : null;
+  if (stop) {
+    became = 'not_canceled';
+    try {
+      // The terms they agreed to, also when this is the same press once more: other terms now are refused there.
+      const stopped = await gigStop.execute({ gigId: task.id, actorId: user.id, sessionScope, requestId, action: stop.action, expectedTerms: over ? terms : stop.terms, reason: stop.reason, user });
+      if (stopped.status === 'completed') became = 'canceled';
+    } catch (err) {
+      logger.warn('schedules.visit_not_canceled', { scheduleId: id, gigId: task.id, code: err.code, error: err.message });
+    }
+    if (became === 'canceled') require('../liveCards').followTask(task.id, 'status-change');
+  } else if (over && next === 'cancel' && seen) {
+    // The same press once more, after the visit was called off.
+    const { data, error } = await db.from('Gig').select('status').eq('id', seen).eq('series_id', id).maybeSingle();
+    if (error) throw unread('visit', error);
+    became = data?.status === 'cancelled' ? 'canceled' : 'not_canceled';
+  }
+  return { first: done.first, schedule: await read(user, id), next: became };
+}
+
+// ─── One notice for each thing that happens ────────────────────────────────
+
+/** What one of the two reads. `date`: the visit it is about; `after`: the next one; `card`: until when a card can be mended. */
+function noticeFor(series, side, event, name, { task = null, date = null, after = null, why = null, left = 0, last = null, card = null } = {}) {
+  const helper = side === 'helper';
+  const zone = series.timezone;
+  const title = `“${series.service_title}”`;
+  const day = date && dayOf(date, zone);
+  const then = after ? ` The next visit is ${dayOf(after, zone)}.` : '';
+  const free = helper && why === 'busy' ? `Your calendar has something on ${date && atOf(date, zone)}. Free that time, and the visit is booked.`
+    : !helper && CARD.includes(why) ? `The card for it can’t be used. Choose another one by ${card && atOf(card, zone)}.` : 'We keep trying until the day before. You don’t have to do anything.';
+  const end = last && shortDay(last, zone);
+  return {
+    started: [`Your schedule with ${name} has started: ${title}`, `${visits(left)}, the last on ${end}. It doesn’t renew by itself.`],
+    not_booked: [`${day} can’t be booked yet: ${title}`, free],
+    used_up: [`${day} wasn’t booked: ${title}`, `${whyNot(why, helper)}${then} Nothing is added at the end.`],
+    old_price: [`The price stays the same: ${title}`, `Nobody answered the new price in time, so ${day} is booked for ${priceOf(series)}.`],
+    paused: [`Your schedule is paused: ${title}`, whyPaused(why, helper)],
+    two_left: [`Two visits left: ${title}`, `The last is on ${end}. It doesn’t renew by itself.`],
+    ended: [`${name} ended your schedule: ${title}`, task ? `${atOf(task.scheduled_start, zone)} is still booked. Nothing after it is.` : 'No more visits are booked from it.'],
+    finished: [`Your schedule is finished: ${title}`, 'That was the last visit. To go on, start a new one from your finished visits.'],
+  }[event];
+}
+/** `key`: what it is about, so that the same thing is never said twice. */
+async function tell(series, side, event, about = {}) {
+  try {
+    const [userId, otherId] = side === 'helper' ? [series.helper_id, series.poster_id] : [series.poster_id, series.helper_id];
+    if (await isBlocked(userId, otherId)) return;
+    const name = await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId);
+    const [title, body] = noticeFor(series, side, event, name, about);
+    await require('../notificationService').createNotification({ userId, type: 'gig_schedule', icon: '🗓️', title, body, link: `/gigs/schedules/${series.id}`,
+      metadata: { gig_schedule_id: series.id, event }, idempotencyKey: `gig-schedule:${series.id}:${event}:${about.n || 0}:${userId}` });
+  } catch (err) {
+    logger.warn('Somebody was not told about a schedule', { scheduleId: series.id, event, error: err.message });
+  }
+}
+
+module.exports = { FLAG, read, list, allowCard, endPage, end, tell };

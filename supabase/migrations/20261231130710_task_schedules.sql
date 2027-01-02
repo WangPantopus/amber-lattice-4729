@@ -1,4 +1,4 @@
--- Backwards compatible: yes. Four nullable or defaulted columns and three server functions. No schedule exists yet; everything of it stays behind `task_schedules`, off.
+-- Backwards compatible: yes. Four nullable or defaulted columns and four server functions. No schedule exists yet; everything of it stays behind `task_schedules`, off.
 --
 -- A standing schedule (GigSeries, 20261229400880): two people agreed once to a number of dated visits at one price, and the poster allowed one card for exactly that
 -- sum each time. Five days before a visit this makes the ordinary task of it, with its own payment and NOTHING held: the same row as a later private visit
@@ -180,21 +180,32 @@ BEGIN
 END $$;
 
 -- Either of the two ends it, at any time and for good. No visit is made after this: the round takes the same lock. Dates that aren't tasks yet are gone and cost nothing;
--- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `visit_id`: one that hasn't begun, if there is one.
-CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer)
+-- a visit that is one stays a task, and is called off by the ordinary stop or not at all. `p_visit_id`: the visit that hasn't begun, as they saw it, or null. If the round
+-- made one meanwhile, nothing ends: they haven't said yet what becomes of it.
+CREATE FUNCTION public.end_gig_series(p_series_id uuid, p_actor_id uuid, p_terms_version integer, p_visit_id uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp SET lock_timeout = '5s' AS $$
-DECLARE s public."GigSeries"%ROWTYPE; first boolean := false;
+DECLARE s public."GigSeries"%ROWTYPE; visit uuid;
 BEGIN
  SELECT * INTO s FROM public."GigSeries" WHERE id = p_series_id AND p_actor_id IN (poster_id, helper_id) AND state <> 'proposed' FOR UPDATE;
  IF NOT FOUND THEN RETURN '{"error": "NOT_FOUND"}'; END IF;
- IF s.state <> 'ended' THEN
-  IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
-  UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp() WHERE id = s.id;
-  first := true;
- END IF;
- RETURN jsonb_build_object('first', first, 'visit_id', (SELECT id FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL ORDER BY series_occurrence_index LIMIT 1));
+ IF s.state = 'ended' THEN RETURN '{"first": false}'; END IF;
+ IF s.terms_version IS DISTINCT FROM p_terms_version THEN RETURN '{"error": "CHANGED"}'; END IF;
+ SELECT id INTO visit FROM public."Gig" WHERE series_id = s.id AND status = 'assigned' AND started_at IS NULL ORDER BY series_occurrence_index LIMIT 1;
+ IF visit IS DISTINCT FROM p_visit_id THEN RETURN '{"error": "NEXT_CHANGED"}'; END IF;
+ UPDATE public."GigSeries" SET state = 'ended', ended_by = p_actor_id, pending_change = NULL, updated_at = clock_timestamp() WHERE id = s.id;
+ RETURN '{"first": true}';
 END $$;
 
-REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer) TO service_role;
+-- Every agreed date of a schedule with its hours, by the clock where the visits are, also of one that is only being asked about. `starts_at` is null where a clock change
+-- makes the hour come twice or never.
+CREATE FUNCTION public.gig_series_dates(p_series jsonb)
+RETURNS TABLE(n integer, day date, starts_at timestamptz, ends_at timestamptz) LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+ SELECT v.n, v.day, lower(v.hours), upper(v.hours) FROM (
+  SELECT k AS n, public.gig_series_date(s, k) AS day, public.gig_series_hours(s, public.gig_series_date(s, k)) AS hours, s.end_date
+  FROM jsonb_populate_record(NULL::public."GigSeries", p_series) s CROSS JOIN LATERAL generate_series(1, least(s.max_occurrences, 26)) k
+ ) v WHERE v.end_date IS NULL OR v.day <= v.end_date ORDER BY v.n
+$$;
+
+REVOKE ALL ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid), public.gig_series_dates(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.book_gig_series_visit(uuid, integer, integer, jsonb), public.allow_gig_series_card(uuid, uuid, uuid, integer), public.end_gig_series(uuid, uuid, integer, uuid), public.gig_series_dates(jsonb) TO service_role;
 COMMIT;
