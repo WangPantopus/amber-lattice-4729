@@ -34,6 +34,8 @@ final class VisitRequestModel {
     private(set) var chosen: VisitCard?
     /// The last read failed: what stands here may have changed.
     private(set) var isStale = false
+    /// Counts each time the request went on by itself, without an answer from here: a choice of a card for it is over then.
+    private(set) var wentOn = 0
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private let session = AuthManager.shared.requestSessionGeneration
     @ObservationIgnored private let api: APIClient
@@ -72,7 +74,9 @@ final class VisitRequestModel {
             // An answer that was sent meanwhile knows more.
             guard mine == reads else { return }
             // It went on meanwhile: why an answer didn't go is no longer so.
-            if reply.request.version != request?.version || reply.request.state != request?.state { forgetRefusal() }
+            let isNews = reply.request.version != request?.version || reply.request.state != request?.state
+            if isNews { forgetRefusal() }
+            if isNews, request != nil, busy == nil { wentOn += 1 }
             show(reply.request)
         } catch {
             guard isCurrent else { return retire() }

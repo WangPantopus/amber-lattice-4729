@@ -62,13 +62,19 @@ struct VisitMoneyRows: View {
         }
     }
 
+    /// Nothing is said to be held on a card that has expired, ends before the visit, or is gone.
+    private var canPay: Bool {
+        guard let card, card.expired != true else { return false }
+        return VisitMoneyWords.lasts(card, for: request.agreedTime.terms)
+    }
+
     /// What follows for the money from the next yes.
     private var held: String? {
         let terms = request.agreedTime.terms
         if request.isHelpers { return request.isAgreed ? nil : VisitMoneyWords.setOffLater }
         switch request.state {
-        case "asked": return VisitMoneyWords.held(terms, on: card, .yes("\(request.otherName) says yes"))
-        case "suggested": return VisitMoneyWords.held(terms, on: card, .yes("you say yes"))
+        case "asked" where canPay: return VisitMoneyWords.held(terms, on: card, .yes("\(request.otherName) says yes"))
+        case "suggested" where canPay: return VisitMoneyWords.held(terms, on: card, .yes("you say yes"))
         case "unpaid": return request.needsAnotherCard ? nil : VisitMoneyWords.held(terms, on: card, .now)
         default: return nil
         }
