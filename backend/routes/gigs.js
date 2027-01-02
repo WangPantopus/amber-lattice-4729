@@ -7,6 +7,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const { requireAdmin } = verifyToken;
 const validate = require('../middleware/validate');
+const { samePress, forgetPresses, answerOnce } = require('../middleware/samePress');
 const Joi = require('joi');
 const { serverUtcForm } = require('../utils/echoedTimestamps');
 const { getRequestSessionScope, requireExpectedSessionScope } = require('../utils/requestSessionScope');
@@ -23,6 +24,7 @@ const {
   getBusinessIdsWithPermissions,
 } = require('../utils/businessPermissions');
 const { GIG_LIST } = require('../utils/columns');
+const { addOnce, idFrom } = require('../utils/sentTwice');
 const gigAnswers = require('../services/gigAnswers');
 const {
   careDetailsSchema,
@@ -70,7 +72,7 @@ const rankingService = require('../services/gig/rankingService');
 const optionalAuth = require('../middleware/optionalAuth');
 const homeTaskGigService = require('../services/homeTaskGigService');
 const gigPricingService = require('../services/gig/gigPricingService');
-const { canonicalGigCategory } = require('../services/magicTaskService');
+const { canonicalGigCategory, VALID_CATEGORIES } = require('../services/magicTaskService');
 const liveCards = require('../services/liveCards');
 const { hasOrdinaryTiming } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
@@ -799,6 +801,44 @@ function gigBiddingClosed(gig) {
   return gig.status !== 'open' || (gig.deadline && Date.parse(gig.deadline) <= Date.now());
 }
 
+// What POST /api/gigs answers of the new task.
+const GIG_CREATED = `
+      id,
+      title,
+      description,
+      price,
+      category,
+      deadline,
+      attachments,
+      exact_location,
+      approx_location,
+      user_id,
+      created_by,
+      beneficiary_user_id,
+      status,
+      accepted_by,
+      accepted_at,
+      created_at,
+      updated_at,
+      estimated_duration,
+      task_archetype,
+      starts_asap,
+      response_window_minutes,
+      engagement_mode,
+      schedule_type,
+      pay_type,
+      pickup_address,
+      dropoff_address,
+      requires_license,
+      scope_description,
+      care_details,
+      logistics_details,
+      remote_details,
+      urgent_details,
+      event_details,
+      requirements,
+      scope_version
+`;
 const createGigSchema = Joi.object({
   home_task_source: Joi.object({
     home_id: Joi.string().uuid().required(), task_id: Joi.string().uuid().required(),
@@ -1167,7 +1207,7 @@ router.get('/:gigId/stop-requests/:requestId', verifyToken, async (req, res) => 
     return res.json({ ...result, actorId: scope.actor_id, sessionScope: scope.session_scope });
   } catch (error) { return stopError(res, error); }
 });
-router.post('/:gigId/stop-requests', verifyToken, stopCommand());
+router.post('/:gigId/stop-requests', verifyToken, forgetPresses, stopCommand());
 // IMPORTANT: Static routes MUST come before param routes like "/:id"
 
 // -------------------- CANCELLATION POLICIES (static) --------------------
@@ -1405,51 +1445,16 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     const created = homeTaskSource
       ? await homeTaskGigService.publish({ actorId: userId, source: homeTaskSource, command: req.body, gigData })
         .then(result => { conversion = result; return { data: result.gig, error: null }; })
-      : await supabaseAdmin
-      .from('Gig')
-      .insert(gigData)
-      .select(
-        `
-        id,
-        title,
-        description,
-        price,
-        category,
-        deadline,
-        attachments,
-        exact_location,
-        approx_location,
-        user_id,
-        created_by,
-        beneficiary_user_id,
-        status,
-        accepted_by,
-        accepted_at,
-        created_at,
-        updated_at,
-        estimated_duration,
-        task_archetype,
-        starts_asap,
-        response_window_minutes,
-        engagement_mode,
-        schedule_type,
-        pay_type,
-        pickup_address,
-        dropoff_address,
-        requires_license,
-        scope_description,
-        care_details,
-        logistics_details,
-        remote_details,
-        urgent_details,
-        event_details,
-        requirements,
-        scope_version
-      `
-      )
-      .single();
+      : await addOnce(['gig', userId, req.body], {
+        add: (id) => supabaseAdmin.from('Gig').insert({ id, ...gigData }).select(GIG_CREATED).single(),
+        read: (ids) => supabaseAdmin.from('Gig').select(GIG_CREATED).in('id', ids),
+        // A helper can have taken it meanwhile. Only a task that was called off makes room for the same one.
+        same: (row) => row.status !== 'cancelled',
+      });
 
     const { data: gig, error } = created;
+    // Sent twice: the task is there, and everybody has been told.
+    const replayed = Boolean(conversion?.replayed || created.repeated);
     if (error) {
       logger.error('Error creating gig', { error: error.message, userId });
       return res.status(500).json({ error: 'Failed to create gig' });
@@ -1472,7 +1477,7 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
 
     // The new-task banner reaches every connection, including people who
     // have not asked for urgent requests.
-    const announce = !conversion?.replayed && hasOrdinaryTiming(gigData);
+    const announce = !replayed && hasOrdinaryTiming(gigData);
     const io = req.app.get('io');
     if (io && announce) {
       io.emit('gig:new', {
@@ -1486,17 +1491,18 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
     }
 
     // Invalidate browse cache near this gig's location
-    if (!conversion?.replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
+    if (!replayed && location && Number.isFinite(location.latitude) && Number.isFinite(location.longitude)) {
       browseCache.invalidateNear(location.latitude, location.longitude);
       // P6 — saved-search alerts. Fire-and-forget: a fan-out failure
       // must never fail the post.
       if (announce) {
         const shownAs = { location_precision: gigData.location_precision, reveal_policy: gigData.reveal_policy };
         alertMatchingSavedSearches({ ...gig, ...shownAs }, location).catch(() => {});
+        void require('../services/gig/businessLeads').showToBusinesses(gig); // never throws
       }
     }
 
-    res.status(conversion?.replayed ? 200 : 201).json({
+    res.status(replayed ? 200 : 201).json({
       message: conversion?.replayed ? 'Original Gig publication confirmed' : 'Gig created successfully',
       ...(conversion ? { publication_receipt: conversion.receipt, replayed: conversion.replayed,
         task_session: { ...getRequestSessionScope(req), home_id: homeTaskSource.home_id } } : {}),
@@ -2825,6 +2831,35 @@ router.get('/', optionalAuth, async (req, res) => {
   }
 });
 
+const MAP_ROWS = 100; // the most tasks one look at the map answers
+const MAP_SEARCH_ROWS = 5000; // how many the database goes through for the ones of a kind it can't name
+// How far to look and at how many: more each time, because the nearest may all be from people who are blocked.
+const NEAREST = [[50000, 20], [500000, 200], [20100000, 500]];
+// "Other" is also every task with no category, or with one that isn't on the list.
+const OTHER_CATEGORY = `category.is.null,category.eq.Other,category.not.in.(${VALID_CATEGORIES.map((name) => `"${name}"`).join(',')})`;
+/** A map function's question for one kind (or all), at most `rows` answers. */
+const mapQuery = (name, args, category, rows) => (category === 'Other'
+  ? supabaseAdmin.rpc(name, { ...args, p_category: null, p_limit: MAP_SEARCH_ROWS }).or(OTHER_CATEGORY).limit(rows)
+  : supabaseAdmin.rpc(name, { ...args, p_category: category, p_limit: rows }));
+
+/** The nearest place with a task the map would show this viewer, of the chosen kind; null when there is none. */
+async function nearestTaskPlace({ latitude, longitude, category, status, viewerId }) {
+  for (const [radius, rows] of NEAREST) {
+    const { data, error } = await mapQuery('find_gigs_nearby_v2', {
+      user_lat: latitude,
+      user_lon: longitude,
+      p_radius_meters: radius,
+      p_sort: 'distance',
+      p_include_remote: false,
+      gig_status: status,
+    }, category, rows);
+    if (error) throw error;
+    const [nearest] = await excludeBlockedPosters((data || []).filter((gig) => gig.approx_latitude != null), viewerId);
+    if (nearest) return { latitude: nearest.approx_latitude, longitude: nearest.approx_longitude };
+  }
+  return null;
+}
+
 /**
  * GET /api/gigs/in-bounds
  * Return gig “pins” for the current map viewport using privacy-safe approx_location.
@@ -2863,15 +2898,22 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
     });
 
     // Use v2 RPC with remote gig support and enriched columns
-    const { data, error } = await supabaseAdmin.rpc('find_gigs_in_bounds_v2', {
+    const find = (withRemote) => mapQuery('find_gigs_in_bounds_v2', {
       min_lat,
       min_lon,
       max_lat,
       max_lon,
       gig_status: status,
-      p_include_remote: includeRemote,
-      p_category: category,
-    });
+      p_include_remote: withRemote,
+    }, category, MAP_ROWS);
+    let { data, error } = await find(includeRemote);
+    // Tasks without a place come from everywhere and count in the same newest 100. When that is full, they
+    // push tasks out of the area being looked at: those come first then.
+    if (!error && data?.length >= MAP_ROWS && data.some((gig) => gig.is_remote)) {
+      const placed = await find(false);
+      error = placed.error;
+      data = [...(placed.data || []), ...data.filter((gig) => gig.is_remote)];
+    }
 
     if (error) {
       logger.error('Error fetching gigs in bounds', { error: error.message });
@@ -2934,22 +2976,19 @@ router.get('/in-bounds', optionalAuth, async (req, res) => {
       zoom_level: zoomLevel,
     });
 
-    // When viewport is empty, find the nearest activity center
+    // When nothing in the viewport can be pinned, say where the nearest task of this kind is
     let nearest_activity_center = null;
-    if (enriched.length === 0) {
-      const centerLat = (min_lat + max_lat) / 2;
-      const centerLon = (min_lon + max_lon) / 2;
-      const { data: nearestRows } = await supabaseAdmin.rpc('find_nearest_activity_center', {
-        p_center_lat: centerLat,
-        p_center_lon: centerLon,
-        p_content_type: 'gig',
+    if (!enriched.some((gig) => gig.latitude != null)) {
+      nearest_activity_center = await nearestTaskPlace({
+        latitude: (min_lat + max_lat) / 2,
+        longitude: (min_lon + max_lon) / 2,
+        category,
+        status,
+        viewerId: currentUserId,
+      }).catch((err) => {
+        logger.warn('Nearest task not found', { error: err.message });
+        return null;
       });
-      if (nearestRows && nearestRows.length > 0) {
-        nearest_activity_center = {
-          latitude: nearestRows[0].latitude,
-          longitude: nearestRows[0].longitude,
-        };
-      }
     }
 
     // Response is pin-shaped + poster display fields.
@@ -3352,7 +3391,7 @@ router.delete('/:gigId/save', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/report
  * Report a gig for moderation review.
  */
-router.post('/:gigId/report', verifyToken, validate(reportGigSchema), async (req, res) => {
+router.post('/:gigId/report', verifyToken, samePress, validate(reportGigSchema), async (req, res) => {
   try {
     const { gigId } = req.params;
     const { reason, details } = req.body;
@@ -4095,7 +4134,7 @@ router.patch('/:id/status', verifyToken, (req, res) => {
  * DELETE /api/gigs/:id
  * Compatibility alias for closing an unpaid, unassigned gig. Retain its receipt.
  */
-router.delete('/:id', verifyToken, stopCommand('close'));
+router.delete('/:id', verifyToken, forgetPresses, stopCommand('close'));
 
 // -------------------- BIDS (PARAM+STATIC MIX) --------------------
 
@@ -4103,7 +4142,7 @@ router.delete('/:id', verifyToken, stopCommand('close'));
  * POST /api/gigs/:gigId/bids
  * Place a bid on a gig
  */
-router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, res) => {
+router.post('/:gigId/bids', verifyToken, samePress, forgetPresses, validate(createBidSchema), async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -4399,7 +4438,7 @@ router.post('/:gigId/bid-preview', verifyToken, dealQuestionLimiter, validate(bi
  * PUT /api/gigs/:gigId/bids/:bidId
  * Update own active bid (pending/countered).
  */
-router.put('/:gigId/bids/:bidId', verifyToken, validate(createBidSchema), async (req, res) => {
+router.put('/:gigId/bids/:bidId', verifyToken, samePress, forgetPresses, validate(createBidSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -4505,7 +4544,7 @@ async function helperGone(req, res, gig, bid, error = "This bidder can't take ta
  * POST /api/gigs/:gigId/bids/:bidId/accept
  * Accept a bid (poster only)
  */
-router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/accept', verifyToken, samePress, async (req, res) => {
   const { gigId, bidId } = req.params;
   const actorUserId = req.user.id;
 
@@ -4579,6 +4618,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Invalid agreed bid amount' });
     }
     if (agreedPrice > 0) {
+      answerOnce(res); // a paid pick can be let go and begun again at once: its payment sheet is never answered from memory
       let paymentResult;
       await taskBooking.assertNotAsked(gigId);
       try {
@@ -4878,7 +4918,7 @@ router.post('/:gigId/bids/:bidId/finalize-accept', verifyToken, async (req, res)
  * POST /api/gigs/:gigId/bids/:bidId/abort-accept
  * Aborts a pending payment acceptance. Reverts bid to pending, cancels Stripe intent.
  */
-router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, forgetPresses, async (req, res) => {
   const { gigId, bidId } = req.params;
   const actorUserId = req.user.id;
 
@@ -4928,13 +4968,13 @@ router.post('/:gigId/bids/:bidId/abort-accept', verifyToken, async (req, res) =>
  *   reopens bids likely rejected during the just-attempted accept flow
  * - Moves gig back to open
  */
-router.post('/:gigId/reopen-bidding', verifyToken, stopCommand('reopen_bidding'));
+router.post('/:gigId/reopen-bidding', verifyToken, forgetPresses, stopCommand('reopen_bidding'));
 
 /**
  * POST /api/gigs/:gigId/bids/:bidId/reject
  * Reject a bid (poster only)
  */
-router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/reject', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5009,7 +5049,7 @@ router.post('/:gigId/bids/:bidId/reject', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/bids/:bidId/counter
  * Requester sends a counter-offer to a bidder (one counter per bid)
  */
-router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchema), async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter', verifyToken, samePress, forgetPresses, validate(counterBidSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5116,7 +5156,7 @@ router.post('/:gigId/bids/:bidId/counter', verifyToken, validate(counterBidSchem
  * POST /api/gigs/:gigId/bids/:bidId/counter/accept
  * Bidder accepts a counter-offer
  */
-router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCounterSchema), async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, samePress, forgetPresses, validate(acceptCounterSchema), async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5208,7 +5248,7 @@ router.post('/:gigId/bids/:bidId/counter/accept', verifyToken, validate(acceptCo
  * POST /api/gigs/:gigId/bids/:bidId/counter/decline
  * Bidder declines a counter-offer (bid reverts to original pending state)
  */
-router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5287,7 +5327,7 @@ router.post('/:gigId/bids/:bidId/counter/decline', verifyToken, async (req, res)
  * POST /api/gigs/:gigId/bids/:bidId/counter/withdraw
  * Gig owner withdraws their pending counter-offer (bid reverts to pending)
  */
-router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res) => {
+router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5367,7 +5407,7 @@ router.post('/:gigId/bids/:bidId/counter/withdraw', verifyToken, async (req, res
  * Withdraw a bid (bidder only)
  * Body (optional): { reason: 'schedule_conflict' | 'underpriced' | 'mistake' | 'other' }
  */
-router.delete('/:gigId/bids/:bidId', verifyToken, async (req, res) => {
+router.delete('/:gigId/bids/:bidId', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId, bidId } = req.params;
     const userId = req.user.id;
@@ -5584,7 +5624,7 @@ router.post('/:gigId/start', verifyToken, async (req, res) => {
  * POST /api/gigs/:gigId/remind-worker
  * Send a formal reminder to the assigned worker before work has started.
  */
-router.post('/:gigId/remind-worker', verifyToken, async (req, res) => {
+router.post('/:gigId/remind-worker', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const actorUserId = req.user.id;
@@ -5878,7 +5918,7 @@ router.post('/:gigId/worker-ack', verifyToken, async (req, res) => {
  * Unassigns the worker, releases payment hold, and reopens bidding.
  * Body: { note?: string }
  */
-router.post('/:gigId/worker-release', verifyToken, stopCommand('worker_release'));
+router.post('/:gigId/worker-release', verifyToken, forgetPresses, stopCommand('worker_release'));
 
 router.get('/:gigId/completion-files/:fileId', verifyToken, async (req, res) => {
   res.set({ 'Cache-Control': 'private, no-store', 'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
@@ -6129,7 +6169,7 @@ async function confirmCompletionHelper(req, { gigId, userId, satisfaction, note,
  * Owner confirms completion after worker marks completed.
  * Body: { expectedReview: string, satisfaction?: 1-5, note?: string }
  */
-router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
+router.post('/:gigId/confirm-completion', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -6141,6 +6181,10 @@ router.post('/:gigId/confirm-completion', verifyToken, async (req, res) => {
     return res.status(err.statusCode || 500).json({ ...(err.code === 'HOLD_ENDED' ? { code: err.code } : {}), error: err.statusCode ? err.message : 'Failed to confirm completion' });
   }
 });
+
+// A finished task into the poster's home record, only when they ask (services/gigHomeSave.js).
+router.get('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').getRoute);
+router.post('/:gigId/home-save', verifyToken, require('../services/gigHomeSave').postRoute);
 
 /**
  * POST /api/gigs/:gigId/problem
@@ -6215,16 +6259,16 @@ const endingRoute = (act) => async (req, res) => {
     return res.status(err.statusCode || 500).json({ ...(err.code ? { code: err.code } : {}), error: err.statusCode ? err.message : 'This couldn’t be saved. Please try again.' });
   }
 };
-router.post('/:gigId/ending', verifyToken, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
+router.post('/:gigId/ending', verifyToken, samePress, forgetPresses, validate(Joi.object({ reason: Joi.string().trim().max(60).required(), note: Joi.string().trim().max(1000).allow('', null) })),
   endingRoute((req) => require('../services/gigEnding').ask({ gigId: req.params.gigId, actor: req.user, reason: req.body.reason, note: req.body.note })));
-router.post('/:gigId/ending/answer', verifyToken, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
+router.post('/:gigId/ending/answer', verifyToken, samePress, forgetPresses, validate(Joi.object({ answer: Joi.string().valid('agree', 'decline', 'withdraw').required() })),
   endingRoute((req) => require('../services/gigEnding').answer({ gigId: req.params.gigId, actor: req.user, answer: req.body.answer, sessionScope: getRequestSessionScope(req).session_scope })));
 
 /**
  * POST /api/gigs/:gigId/complete
  * Owner confirmation alias (same as /confirm-completion)
  */
-router.post('/:gigId/complete', verifyToken, async (req, res) => {
+router.post('/:gigId/complete', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -6263,6 +6307,13 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     const info = computeCancellationInfo(gig, userId);
     const policyKey = gig.cancellation_policy || 'standard';
     const policyConfig = CANCELLATION_POLICIES[policyKey] || CANCELLATION_POLICIES.standard;
+    if (gig.status === 'assigned') {
+      // The fee as it would be charged (gig_stop_terms), not as it is worked out here: nothing while no money is held.
+      const fee = (await gigStop.preview({ gigId, actorId: userId, action: 'cancel' })).terms.policyFeeCents / 100;
+      if (fee === 0 && info.fee > 0) Object.assign(info, { zone_label: 'After acceptance, no fee', fee_pct: 0, in_grace: true });
+      else if (fee > 0) Object.assign(info, { zone_label: 'After acceptance (grace period expired)', fee_pct: policyConfig.fee_zone1_pct * 100, in_grace: false });
+      info.fee = fee;
+    }
 
     res.json({
       ...info,
@@ -6273,7 +6324,7 @@ router.get('/:gigId/cancellation-preview', verifyToken, async (req, res) => {
     });
   } catch (err) {
     logger.error('Cancellation preview error', { error: err.message });
-    res.status(500).json({ error: 'Failed to preview cancellation' });
+    res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Failed to preview cancellation' });
   }
 });
 
@@ -6325,7 +6376,7 @@ router.post('/:gigId/reschedule', verifyToken, async (req, res) => {
  *   Poster reasons:  'changed_plans', 'found_someone_else', 'too_expensive', 'emergency', 'other'
  *   Worker reasons:  'schedule_conflict', 'unable_to_complete', 'emergency', 'safety_concern', 'other'
  */
-router.post('/:gigId/cancel', verifyToken, stopCommand('cancel'));
+router.post('/:gigId/cancel', verifyToken, forgetPresses, stopCommand('cancel'));
 
 // ================================
 // CHANGE ORDERS
@@ -7086,7 +7137,7 @@ router.get('/:gigId/questions', optionalAuth, async (req, res) => {
  * Ask a question on a gig.
  * Body: { question: string }
  */
-router.post('/:gigId/questions', verifyToken, async (req, res) => {
+router.post('/:gigId/questions', verifyToken, samePress, forgetPresses, async (req, res) => {
   try {
     const { gigId } = req.params;
     const userId = req.user.id;
@@ -7109,36 +7160,36 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     const young = await gigEligibility.minorRefusal(userId);
     if (young) return res.status(young.status).json(young.body);
 
-    // Friendly preflight; the database also serializes admission with task changes.
-    // Rate limit: max 5 questions per user per gig
-    const { count, error: countErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .select('id', { count: 'exact', head: true })
-      .eq('gig_id', gigId)
-      .eq('asked_by', userId);
-
-    if (countErr) {
-      return res.status(500).json({ error: 'Failed to check question limit' });
-    }
-    if ((count || 0) >= 5) {
-      return res.status(429).json({ error: 'You can ask up to 5 questions per gig' });
-    }
-
-    const { data: q, error: insertErr } = await supabaseAdmin
-      .from('GigQuestion')
-      .insert({
-        gig_id: gigId,
-        asked_by: userId,
-        question: question.trim(),
-        question_attachments: normalizedAttachments,
-      })
-      .select(
-        `
-        id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
-        asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
-      `
-      )
-      .single();
+    const asked = `
+      id, gig_id, question, answer, question_attachments, answer_attachments, answered_at, is_pinned, upvote_count, status, created_at, updated_at,
+      asker:asked_by ( id, username, first_name, last_name, name, profile_picture_url )
+    `;
+    // Sent twice, it is one question, also when it was answered in between.
+    const { data: q, error: insertErr, repeated = false } = await addOnce(['gig-question', gigId, userId, question, normalizedAttachments], {
+      read: (ids) => supabaseAdmin.from('GigQuestion').select(asked).in('id', ids),
+      add: async (id) => {
+        // Friendly preflight; the database also serializes admission with task changes.
+        // Rate limit: max 5 questions per user per gig
+        const { count, error: countErr } = await supabaseAdmin
+          .from('GigQuestion')
+          .select('id', { count: 'exact', head: true })
+          .eq('gig_id', gigId)
+          .eq('asked_by', userId);
+        if (countErr) return { data: null, error: countErr };
+        if ((count || 0) >= 5) return { data: null, error: { message: 'GIG_QUESTION_LIMIT' } };
+        return supabaseAdmin
+          .from('GigQuestion')
+          .insert({
+            id,
+            gig_id: gigId,
+            asked_by: userId,
+            question: question.trim(),
+            question_attachments: normalizedAttachments,
+          })
+          .select(asked)
+          .single();
+      },
+    });
 
     if (insertErr) {
       const admission = {
@@ -7153,7 +7204,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
 
     // Notify gig poster, naming the asker as the question does
     await hydrateTaskPeople([q], ['asker']);
-    if (String(gig.user_id) !== String(userId)) {
+    if (!repeated && String(gig.user_id) !== String(userId)) {
       const askerName = await namingFor(gig.user_id, userId, () => serializeTaskPerson(q.asker)?.displayName || 'Someone');
 
       tellPoster(gig, {
@@ -7182,7 +7233,7 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
  * Answer a question (poster only).
  * Body: { answer: string }
  */
-router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res) => {
+router.post('/:gigId/questions/:questionId/answer', verifyToken, samePress, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
@@ -7249,6 +7300,8 @@ router.post('/:gigId/questions/:questionId/answer', verifyToken, async (req, res
         icon: '✅',
         link: `/gigs/${gigId}`,
         metadata: { gig_id: gigId, question_id: questionId },
+        // The same answer sent twice is told once; a changed one is told again.
+        idempotencyKey: `gig-question-answered:${questionId}:${idFrom(answer, normalizedAttachments)}`,
       });
     }
 
@@ -7365,7 +7418,7 @@ router.post('/:gigId/questions/:questionId/upvote', verifyToken, async (req, res
  * DELETE /api/gigs/:gigId/questions/:questionId
  * Delete own question (or poster can delete any).
  */
-router.delete('/:gigId/questions/:questionId', verifyToken, async (req, res) => {
+router.delete('/:gigId/questions/:questionId', verifyToken, forgetPresses, async (req, res) => {
   try {
     const { gigId, questionId } = req.params;
     const userId = req.user.id;
@@ -7905,7 +7958,7 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
 // PATCH /api/gigs/:id/my-bid
 // body: { bid_amount?, message?, proposed_time? }
 // ================================
-router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, res) => {
+router.patch('/:id/my-bid', verifyToken, forgetPresses, validate(editBidSchema), async (req, res) => {
   const gigId = req.params.id;
   const userId = req.user.id;
   const { message, proposed_time } = req.body;
@@ -7991,7 +8044,7 @@ router.patch('/:id/my-bid', verifyToken, validate(editBidSchema), async (req, re
 // DELETE withdraw my bid
 // DELETE /api/gigs/:id/my-bid
 // ================================
-router.delete('/:id/my-bid', verifyToken, async (req, res) => {
+router.delete('/:id/my-bid', verifyToken, forgetPresses, async (req, res) => {
   const gigId = req.params.id;
   const userId = req.user.id;
 
@@ -8036,7 +8089,7 @@ router.delete('/:id/my-bid', verifyToken, async (req, res) => {
 // POST close/cancel gig
 // POST /api/gigs/:id/close
 // ================================
-router.post('/:id/close', verifyToken, stopCommand('close'));
+router.post('/:id/close', verifyToken, forgetPresses, stopCommand('close'));
 
 // ================================
 // Accept bid -> set gig.status = assigned
@@ -8394,6 +8447,8 @@ for (const [action, mode] of [
           : await require('../services/legacyGigAuthorization').recover(ask);
       const { paymentChanged, ...progress } = result;
       if (paymentChanged) emitGigUpdate(req, req.params.gigId, 'payment-update');
+      // The apps know four states. "Ended, and can be held again" is the one they have for a hold that failed.
+      if (progress.recoveryState === 'failed') progress.recoveryState = 'needs_review';
       return res.json({ ...progress, actorId: scope.actor_id, sessionScope: scope.session_scope });
     } catch (error) {
       logger.warn('Assigned authorization recovery failed', { gigId: req.params.gigId, errorCode: error.code });

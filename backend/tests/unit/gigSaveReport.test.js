@@ -293,7 +293,7 @@ describe('POST /api/gigs/:gigId/report', () => {
     const res = await request(app)
       .post(`/api/gigs/${GIG_1}/report`)
       .set('x-test-user-id', USER_1)
-      .send({ reason: 'spam' });
+      .send({ reason: 'spam', details: 'Said again, in other words.' });
 
     expect(res.status).toBe(200);
     expect(res.body.already_reported).toBe(true);

@@ -52,6 +52,7 @@ import app.pantopus.android.data.api.models.gigs.ReportNoShowResponse
 import app.pantopus.android.data.api.models.gigs.StartGigBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckBody
 import app.pantopus.android.data.api.models.gigs.WorkerAckResponse
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -582,5 +583,19 @@ interface GigsApi {
     suspend fun updateGig(
         @Path("id") id: String,
         @Body body: CreateGigBody,
+    ): CreateGigResponse
+
+    /** Older servers must reject the edit instead of dropping its version and offer checks. */
+    @PATCH("api/gigs/{id}/reviewed")
+    suspend fun updateReviewedGig(
+        @Path("id") id: String,
+        @Body body: CreateGigBody,
+    ): CreateGigResponse
+
+    /** Quiet edits send a delta with explicit nulls for a cleared deadline or duration. */
+    @PATCH("api/gigs/{id}/reviewed")
+    suspend fun updateQuietGig(
+        @Path("id") id: String,
+        @Body body: RequestBody,
     ): CreateGigResponse
 }

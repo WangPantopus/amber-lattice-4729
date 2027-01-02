@@ -92,6 +92,8 @@ export default function AvailabilityEditorPage() {
 
   const [tab, setTab] = useState<Tab>("hours");
   const [dirty, setDirty] = useState(false);
+  // The hours everybody is given at first: a business isn't booked by them until their person saves them, changed or not.
+  const [neverSet, setNeverSet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [overridesSaving, setOverridesSaving] = useState(false);
   const [lockTz, setLockTz] = useState(false);
@@ -116,6 +118,7 @@ export default function AvailabilityEditorPage() {
         id,
       );
       setName(schedule.name);
+      setNeverSet(schedule.never_set === true);
       setTimezone(schedule.timezone || detectTimezone());
       const dayModels = rulesToDays(scopedRules);
       setDays(dayModels);
@@ -164,6 +167,7 @@ export default function AvailabilityEditorPage() {
       );
       await api.scheduling.updateRules(id, daysToRules(days), owner);
       setDirty(false);
+      setNeverSet(false);
       setIsUnset(false);
       toast.success("Schedule saved.");
     } catch (err) {
@@ -519,10 +523,10 @@ export default function AvailabilityEditorPage() {
           <button
             type="button"
             onClick={saveHours}
-            disabled={saving || !dirty}
+            disabled={saving || !(dirty || neverSet)}
             className="w-full rounded-xl bg-app-personal-solid py-3 text-sm font-bold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
           >
-            {saving ? "Saving…" : dirty ? "Save schedule" : "Saved"}
+            {saving ? "Saving…" : dirty || neverSet ? "Save schedule" : "Saved"}
           </button>
         </div>
       )}
