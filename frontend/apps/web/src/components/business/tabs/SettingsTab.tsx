@@ -7,6 +7,7 @@ import { confirmStore } from '@/components/ui/confirm-store';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import TransferOwnership from './TransferOwnership';
 import OwnerLetterSetting from '../insights/OwnerLetterSetting';
+import AssistantPauseSetting from '../insights/AssistantPauseSetting';
 
 interface SettingsTabProps {
   businessId: string;
@@ -116,6 +117,7 @@ export default function SettingsTab({ businessId, profile, onUpdate, canClose = 
       </div>
 
       {canSeeInsights && <OwnerLetterSetting businessId={businessId} />}
+      <AssistantPauseSetting businessId={businessId} />
 
       {canClose && <TransferOwnership businessId={businessId} onDone={onUpdate} />}
 

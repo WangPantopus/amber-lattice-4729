@@ -6817,6 +6817,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
     // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
     const restores = [];
+    let theirQuotes = null;
+    let theirBills = null;
     const restoreBookings = async () => {
       for (const restore of restores) {
         await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
@@ -6825,10 +6827,13 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     try {
       const leavingCustomer = require('../services/scheduling/leavingCustomer');
       const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
       const ended = await leavingCustomer.endComing(userId);
       restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
       const forgotten = await leavingCustomer.forgetCustomer(userId, email);
       restores.push(forgotten.restore);
+      restores.push((await leavingCustomer.forgetVotes(userId)).restore);
+      theirBills = await require('../services/businessMoney/leavingBills').ofLeaving(userId);
       if (forgotten.count) logger.info('Account deletion cleared the bookings', { userId, count: forgotten.count, ended });
     } catch (err) {
       await restoreBookings();
@@ -6879,6 +6884,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .in('type', Object.keys(NOTICES_ABOUT_ONE_PERSON))
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
+
+    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
+    // once of a job and of a bill that ended this way.
+    const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
+    await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.

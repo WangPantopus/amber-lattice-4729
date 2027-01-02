@@ -246,6 +246,43 @@ export interface BusinessResourceList {
   max_count: number;
 }
 
+/** The walk-in line at one place, for the team members who manage bookings. The texts are shown as they come. */
+export interface WalkInLine {
+  place: { id: string; name: string };
+  places: { id: string; name: string }[];
+  day_text: string;
+  now_text: string;
+  open: boolean;
+  waiting: number;
+  /** "3 waiting, about 25 min" */
+  headline: string;
+  /** `minutes` is null when no time is left today. */
+  wait: { minutes: number | null; set_by_shop: boolean; text: string };
+  with: {
+    booking_id: string;
+    host: string | null;
+    name: string;
+    service: string | null;
+    since_text: string;
+    until_text: string;
+  }[];
+  people: WalkInPerson[];
+  services: { id: string; name: string; minutes: number }[];
+}
+
+export interface WalkInPerson {
+  id: string;
+  /** Where they stand; sent back with "Skip". */
+  line_at: string;
+  number: number;
+  name: string;
+  service: string;
+  event_type_id: string;
+  joined_text: string;
+  /** "here"; a word this app doesn't know shows nothing. */
+  state: string;
+}
+
 export interface BusinessResourceInput {
   name?: string;
   kind?: string;
@@ -429,7 +466,16 @@ export interface BookingAnswer {
   value: string | string[] | boolean | null;
 }
 
+/** The last new time a business suggested for a visit, and what became of it. Until a yes, the old time stands. */
+export interface AskedNewTime {
+  state: "asked" | "not_told" | "agreed" | "moved" | "kept" | "taken" | "unanswered" | "canceled";
+  from: string;
+  to: string;
+}
+
 export interface Booking extends Invitee {
+  /** On a business's list, for whoever runs its bookings. */
+  asked?: AskedNewTime | null;
   /** Another time the business suggested, to take or not (contract 14, section 9). Every word is the server's. */
   new_time?: { title: string; line: string; facts: string[]; nothing_line: string | null; start_at: string;
     /** `booking_new_time_yes` ("Take Monday") and `booking_new_time_no` ("Keep Thursday"). */
@@ -572,7 +618,13 @@ export interface OwnerBookingDetail {
   /** What was added to the service, as it was when it was booked. Absent when nothing was. */
   add_ons?: { name: string; minutes: number }[];
   /** What a payment link would ask for; null when `actions.pay_link` is false. */
-  pay_link?: { booking_id?: string; amount_cents: number; label: string } | null;
+  pay_link?: {
+    booking_id?: string;
+    amount_cents: number;
+    label: string;
+    /** A walk-in, whom no link can be sent to: the code is shown at the shop. */
+    at_shop?: boolean;
+  } | null;
   /** The rooms and equipment a business's booking holds, for its team ("Room 2"). Absent from older servers. */
   reserved_text?: string | null;
   /** For someone who can change bookings: who it is with now (null: nobody on the team). Absent for anyone else. */

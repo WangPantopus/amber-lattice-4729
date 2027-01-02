@@ -21,24 +21,39 @@ class AIConversationSession
         var conversationId: String? = null
             private set
 
-        @Volatile
-        private var conversationUserId: String? = null
+        private val conversations = mutableMapOf<String, String>()
+        private val freshStarts = mutableSetOf<String>()
 
-        /** Set by "New chat": reopening the thread must not resume this person's previous conversation. */
-        @Volatile
-        var freshStartUserId: String? = null
-
-        /** The conversation [userId] has open in this app session; another account's is never handed out. */
+        /** The conversation [owner] has open in this app session; another account's, or place's, is never handed out. */
         @Synchronized
-        fun conversationIdFor(userId: String): String? = conversationId.takeIf { conversationUserId == userId }
+        fun conversationIdFor(owner: String): String? = conversations[owner]
 
-        /** Remember [id] (null forgets it) as [userId]'s conversation. */
+        /** Remember [id] as [owner]'s conversation. */
         @Synchronized
         fun setConversation(
-            id: String?,
-            userId: String,
+            id: String,
+            owner: String,
         ) {
             conversationId = id
-            conversationUserId = userId
+            conversations[owner] = id
+            freshStarts -= owner
+        }
+
+        /** "New chat": reopening the thread must not resume [owner]'s previous conversation. */
+        @Synchronized
+        fun startFresh(owner: String) {
+            if (conversationId == conversations.remove(owner)) conversationId = null
+            freshStarts += owner
+        }
+
+        @Synchronized
+        fun startedFresh(owner: String): Boolean = owner in freshStarts
+
+        companion object {
+            /** Whose conversation it is: the person's own, or theirs inside one business. Each is kept apart. */
+            fun owner(
+                userId: String,
+                businessId: String?,
+            ): String = if (businessId == null) userId else "$userId|business|$businessId"
         }
     }

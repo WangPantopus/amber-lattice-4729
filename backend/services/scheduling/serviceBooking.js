@@ -201,7 +201,7 @@ async function readServiceBooking({ businessId, itemId, canChange }) {
   const place = link ? link.location_id : catalogPlace(item);
   const [hours, scheduled, where, needs] = await Promise.all([
     loadBusinessHours(businessId, place), anyoneScheduled(staff), whereChoices(businessId, place),
-    resources.readNeeds(businessId, { eventTypeId: link?.id, place, seats: link?.assignment_mode === 'group' }),
+    resources.readNeeds(businessId, { eventTypeId: link?.id, place }),
   ]);
   const ownerToo = await ownerNarrows(businessId, link, hours, staff);
   const blocked = blockedBecause(item, hours, scheduled) || pageBlocked(link) || (link?.is_active && needs.moved ? NEEDS_ELSEWHERE : null);
