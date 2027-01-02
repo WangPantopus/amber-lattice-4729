@@ -124,13 +124,16 @@ class OrderTrackerViewModel
                             }
                         is NetworkResult.Failure ->
                             _ui.update {
+                                // Not theirs to see any more: its address and tracking number leave the screen too.
+                                val gone = result.error == NetworkError.NotFound || result.error is NetworkError.Forbidden
+                                val order = it.order.takeUnless { gone }
                                 val words =
-                                    if (result.error == NetworkError.NotFound) {
+                                    if (gone) {
                                         "This order isn't here. It may belong to another account."
                                     } else {
                                         result.error.commerceProblem("Couldn't open this order. Try again.").message
                                     }
-                                it.copy(refreshing = false, failed = words.takeIf { _ -> it.order == null })
+                                it.copy(order = order, refreshing = false, failed = words.takeIf { order == null })
                             }
                     }
                 }

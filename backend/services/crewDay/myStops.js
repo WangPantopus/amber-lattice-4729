@@ -37,7 +37,7 @@ function reportOf(b, day, now = Date.now()) {
   if (rules.stopped(b) || rules.extraOpen(b, now) || !day.confirmed_at || b.service_date > today) return 'wait';
   if (b.service_date < today && !b.started_at) return 'late';
   if (rules.skipped(b)) return 'access';
-  return b.started_at || b.hold_state === 'placed' ? 'now' : 'wait';
+  return b.started_at || (b.hold_state === 'placed' && !rules.offRoute(b)) ? 'now' : 'wait';
 }
 const stateOf = (b) => (rules.stopped(b) ? 'stopped' : b.started_at ? 'started' : rules.skipped(b) ? 'skipped' : 'to_do');
 /** Codes and nothing else; the words are the app's. */
