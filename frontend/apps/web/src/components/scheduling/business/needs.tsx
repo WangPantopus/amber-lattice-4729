@@ -77,8 +77,12 @@ export function VisitsInTheWay({
   );
 }
 
-/** How many visits what there is allows at once, when that is what limits them. */
-function atOnce(needs: ServiceNeeds, value: Need[]): string | null {
+/** How many visits (or classes) what there is allows at once, when that is what limits them. */
+function atOnce(
+  needs: ServiceNeeds,
+  value: Need[],
+  isClass: boolean,
+): string | null {
   const most = Math.min(
     ...value.map((need) => {
       const one = needs.resources.find((r) => r.id === need.id);
@@ -87,8 +91,8 @@ function atOnce(needs: ServiceNeeds, value: Need[]): string | null {
   );
   if (!Number.isFinite(most) || most < 1) return null;
   return most === 1
-    ? "One visit at a time, even when more people are free."
-    : `Up to ${most} visits at the same time, even when more people are free.`;
+    ? `One ${isClass ? "class" : "visit"} at a time, even when more people are free.`
+    : `Up to ${most} ${isClass ? "classes" : "visits"} at the same time, even when more people are free.`;
 }
 
 export function NeedsPicker({
@@ -96,18 +100,21 @@ export function NeedsPicker({
   value,
   onChange,
   owner,
+  isClass = false,
   disabled,
 }: {
   needs: ServiceNeeds;
   value: NeedsChoice;
   onChange: (next: NeedsChoice) => void;
   owner: SchedulingOwnerRef;
+  /** Several people share one start: its words say "class". */
+  isClass?: boolean;
   disabled?: boolean;
 }) {
   const chosen = value ?? [];
   const place = needs.resources.find((one) => one.id === chosen[0]?.id)
     ?.location_id;
-  const note = chosen.length ? atOnce(needs, chosen) : null;
+  const note = chosen.length ? atOnce(needs, chosen, isClass) : null;
   const add = (
     <Link
       href={schedulingHref(RESOURCES_PATH, owner)}
@@ -164,7 +171,7 @@ export function NeedsPicker({
                 min={1}
                 max={one.count}
                 disabled={disabled}
-                ariaLabel={`How many of ${one.name} each visit needs`}
+                ariaLabel={`How many of ${one.name} each ${isClass ? "class" : "visit"} needs`}
                 onChange={(count) =>
                   onChange(
                     chosen.map((n) => (n.id === one.id ? { ...n, count } : n)),
@@ -204,6 +211,7 @@ export function NeedsSheet({
   eventTypeId,
   owner,
   needs,
+  isClass,
   locked,
   onClose,
   onSaved,
@@ -211,6 +219,7 @@ export function NeedsSheet({
   eventTypeId: string;
   owner: SchedulingOwnerRef;
   needs: ServiceNeeds;
+  isClass: boolean;
   locked: boolean;
   onClose: () => void;
   onSaved: (next: ServiceNeeds) => void;
@@ -286,6 +295,7 @@ export function NeedsSheet({
           setValue(next);
         }}
         owner={owner}
+        isClass={isClass}
         disabled={locked || busy}
       />
     </BottomSheet>

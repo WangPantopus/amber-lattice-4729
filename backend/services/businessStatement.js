@@ -148,11 +148,13 @@ function bucketOf(p) {
 
 /**
  * Whether money went back that the stored share doesn't leave out, and never will: after the payout, or where the payout itself takes its part (a task, a tip, a
- * Marketplace item, a request). Any other share is worked out anew before it is paid out, and then these are its figures.
+ * Marketplace item, a request). Any other share is worked out anew before it is paid out, and then these are its figures. Of a Crew Day visit with its own tax
+ * terms it is known to the cent at once what that will be, so it is said from the refund on.
  */
 function wentBackSince(p) {
   return p.payment_status !== 'refunded_full' && capturedFeeCents(p) === null && (p.refunded_amount || 0) > refundedAtShare(p)
-    && Number.isSafeInteger(p.amount_to_payee) && Boolean(p.gig_id || p.transfer_completed_at || p.stripe_transfer_id || ['listing_offer_checkout', 'dispatch'].includes(p.metadata?.type));
+    && Number.isSafeInteger(p.amount_to_payee) && Boolean(p.gig_id || p.transfer_completed_at || p.stripe_transfer_id || ['listing_offer_checkout', 'dispatch'].includes(p.metadata?.type)
+      || require('./businessMoney/refunds').hasVisitTerms(p.metadata));
 }
 
 /**

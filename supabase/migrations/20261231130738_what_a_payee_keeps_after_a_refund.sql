@@ -6,7 +6,7 @@
 --   2. get_user_earnings (20260923000100) counts that; business_insights_payments_summary (20261231130737, with its step `seen`) takes its fees so that the net is that.
 --   3. A share worked out anew for what a bank had taken, and that came back since (a dispute won late), is priced for what has gone back
 --      now by share_after_late_win (20261231130737), by which the wallet's debt to the payee is worked out.
--- A share that is worked out anew before its payout is read as before. business_insights_payments, which the server asks only where the summary is missing, stays.
+-- A share that is worked out anew before its payout is read as before, but for a Crew Day visit with its own tax terms, whose new share is known at once. business_insights_payments, which the server asks only where the summary is missing, stays.
 -- Backwards compatible: yes. Two functions replaced with the same signature, answer, owner and grants, three new ones for the server alone; no table, column or row
 -- changes, and no money moves.
 BEGIN;
@@ -191,7 +191,8 @@ AS $function$
            CASE WHEN f.taken IS NULL AND h.payment_status <> 'refunded_full' AND h.amount_to_payee IS NOT NULL
                  AND COALESCE(h.refunded_amount, 0) > public.payment_refunded_at_share(h.refunded_amount, h.metadata)
                  AND (h.gig_id IS NOT NULL OR h.transfer_completed_at IS NOT NULL OR h.stripe_transfer_id IS NOT NULL
-                      OR h.metadata->>'type' IN ('listing_offer_checkout', 'dispatch'))
+                      OR h.metadata->>'type' IN ('listing_offer_checkout', 'dispatch')
+                      OR (h.metadata ? 'crew_day_booking_id' AND h.metadata ?| ARRAY['pretax_cents', 'tax_rate_bp', 'tax_collected_by']))
                 THEN public.payment_payee_keeps(h.payment_status::text, h.sold_type::text, h.amount_total, h.amount_to_payee, h.refunded_amount, h.tip_cents,
                   h.fee_pct, h.amount_processing_fee, h.metadata, h.transfer_completed_at IS NOT NULL) END AS keeps
       FROM seen h
