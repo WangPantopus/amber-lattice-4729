@@ -127,7 +127,8 @@ export default function RequestPage({ requestId }: { requestId: string }) {
   const answering = helper && request.state === 'asked' && !open;
   const terms = tableOf(request);
   const pays = request.can.includes('pay');
-  const card = chosen ?? request.card ?? null;
+  // Another card counts only until the yes it is chosen for. From then on, also when that yes came from another tab, it is the one that pays.
+  const card = (!pays && request.can.includes('yes') ? chosen : null) ?? request.card ?? null;
   const picking = choosing && !helper && terms.price > 0 && (pays || request.can.includes('yes'));
   const wrong = request.unpaid?.line ?? (!card ? null : card.expired ? `${card.name} has expired` : lasts(card, terms) ? null : ENDS_FIRST);
   const paying = { card, choose: () => { setProblem(''); setChoosing(true); } };
