@@ -163,7 +163,7 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   if (!cents(processing.cents) && !gone) unknown.add(UNKNOWN.fee);
   const reported = Boolean(meta.card_fee_reported_at) && meta.card_fee_source === 'reported';
   // Only the card's cost doesn't fit, and it is still an estimate that its bank will replace, as refunds.repricedShare has it.
-  const waits = visit && !reported && !released && !payment.stripe_transfer_id && !payment.dispute_id && [0, back].every((one) => splitAt(sold, one, { ...processing, cents: 0 }));
+  const waits = visit && !reported && !released && !payment.stripe_transfer_id && require('./visitTax').noOpenDispute(payment) && [0, back].every((one) => splitAt(sold, one, { ...processing, cents: 0 }));
   if (!original || !remaining) unknown.add(waits ? UNKNOWN.cost : UNKNOWN.settle);
   // The payment's own share has to be the one these terms give for what had gone back when it was written. Otherwise a person looks.
   const task = Boolean(payment.gig_id);
@@ -171,9 +171,9 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const noShare = waits && !original;
   const stored = visit && original ? splitAt(payment, basis, processing) : null;
   if (visit && !noShare && (!stored || stored.payee_cents !== payment.amount_to_payee || stored.commission_cents !== payment.amount_platform_fee)) { unknown.add(UNKNOWN.settle); remaining = null; }
-  // Gone back after its payout: the wallet takes back only by the reported cost, also of all of it. And nobody asks for the cost of one that had a
-  // dispute or whose payout is on its way (visitTax.settleVisit), so its share is never worked out anew by itself.
-  if (visit && back > basis && !reported && dispute.state !== 'open' && (released || ((payment.dispute_id || payment.stripe_transfer_id) && back < payment.amount_total))) { unknown.add(UNKNOWN.settle); remaining = null; }
+  // Gone back after its payout: the wallet takes back only by the reported cost, also of all of it. And nobody asks any more for the cost of one whose
+  // payout is on its way (visitTax.settleVisit).
+  if (visit && back > basis && !reported && dispute.state !== 'open' && (released || (payment.stripe_transfer_id && back < payment.amount_total))) { unknown.add(UNKNOWN.settle); remaining = null; }
 
   const asked = requests.filter((one) => one.operation === 'refund' && OPEN.includes(one.status));
   // Of one that the bank paid a part of in a dispute, only what is still missing goes out.

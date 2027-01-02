@@ -11,7 +11,7 @@ const { createHash } = require('node:crypto');
 const { DateTime } = require('luxon');
 const { isUuid, isIsoTime } = require('../../utils/pagingValues');
 const logger = require('../../utils/logger');
-const { SERVICE_KEYS } = require('../crewDay/rules');
+const { SERVICE_KEYS, COMMITTED } = require('../crewDay/rules');
 const { splitVisit, visitShare } = require('./refunds');
 
 const money = n => Number.isSafeInteger(n) && n >= 0 && n <= 99999999;
@@ -47,7 +47,7 @@ function correctedAddress(said) {
 }
 
 // What is asked about, and its price: { request, place, price } or why not. One listed service at one destination.
-function visitOf({ day, booking, pretaxCents }) {
+function visitOf({ day, booking, pretaxCents, stage }) {
   const item = booking?.line_items?.[0];
   const option = day?.price_options?.find(o => o.id === booking?.option_id);
   if (!isUuid(day?.id) || !isUuid(day.business_user_id) || !isUuid(booking?.id) || booking.crew_day_id !== day.id
@@ -57,17 +57,19 @@ function visitOf({ day, booking, pretaxCents }) {
     || !Array.isArray(booking.line_items) || booking.line_items.length !== 1 || item?.kind !== 'option') return no('SCOPE_UNSUPPORTED');
   if (day.timezone !== 'America/Los_Angeles') return no('SCOPE_UNSUPPORTED', 'address');
   if (!text(option?.id) || item.id !== option.id) return no('CHANGED', 'price');
-  const added = option.price_convention === 'tax_added';
-  // An option without the word is tax_inside, for good. A line can't say otherwise than its option.
-  if ((item.price_convention === 'tax_added') !== added || (pretaxCents != null && (!added || pretaxCents !== option.pretax_cents))) return no('CHANGED', 'price');
-  if (added ? !money(option.pretax_cents) || !option.pretax_cents || item.pretax_cents !== option.pretax_cents
-    : !money(booking.price_cents) || !booking.price_cents || item.price_cents !== option.price_cents || booking.price_cents !== item.price_cents) return no('CHANGED', 'price');
+  // A price that was given to this home stands until it runs out, and once agreed for good, also when the crew's list changes meanwhile. A new one is the list's.
+  const stands = pretaxCents == null && stage !== 'price' && (booking.status === 'price_offered' ? Date.parse(booking.quote_expires_at) > Date.now() : COMMITTED.includes(booking.status) && Boolean(booking.quote_accepted_at));
+  // A price without the word is tax_inside, for good.
+  const added = (stands ? item : option).price_convention === 'tax_added';
+  const key = added ? 'pretax_cents' : 'price_cents';
+  if (!money(item[key]) || !item[key] || (!stands && (item[key] !== option[key] || (item.price_convention === 'tax_added') !== added))
+    || (pretaxCents != null && (!added || pretaxCents !== item.pretax_cents))) return no('CHANGED', 'price');
   // A total that is being made for the first time needs none yet. One that stands is the line's.
-  if (added && pretaxCents == null && (!money(booking.price_cents) || booking.price_cents !== item.price_cents || item.price_cents < item.pretax_cents)) return no('CHANGED', 'price');
+  if (pretaxCents == null && (!money(booking.price_cents) || booking.price_cents !== item.price_cents || (added && item.price_cents < item.pretax_cents))) return no('CHANGED', 'price');
   if (!Number.isFinite(booking.latitude) || Math.abs(booking.latitude) > 90
     || !Number.isFinite(booking.longitude) || Math.abs(booking.longitude) > 180) return no('ADDRESS_INEXACT');
   return {
-    price: added ? { pretax: option.pretax_cents } : { total: booking.price_cents }, convention: added ? 'tax_added' : 'tax_inside',
+    price: added ? { pretax: item.pretax_cents } : { total: booking.price_cents }, convention: added ? 'tax_added' : 'tax_inside',
     request: {
       business_id: day.business_user_id, day_id: day.id, day_version: day.updated_at,
       booking_id: booking.id, booking_version: booking.updated_at, service_date: booking.service_date,
@@ -352,4 +354,4 @@ async function settleVisit(payment, charges) {
   return saved.data;
 }
 
-module.exports = { source, RETRY, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, settleVisit };
+module.exports = { source, RETRY, lookupVisitTax, determineVisit, quoteVisit, remainingVisit, paymentTerms, paymentMetadata, mayCapturePayment, noOpenDispute, settleVisit };
