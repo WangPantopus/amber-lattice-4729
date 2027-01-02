@@ -70,9 +70,10 @@ export default function DeleteAccountPage() {
             <PlainList items={[
               'Finish or cancel any task that is in progress, including tasks you’re helping with.',
               'Let any payment that is still being processed or held finish.',
+              'Withdraw the money in your wallet.',
               'If you own a home where other people still live, hand ownership to one of them first.',
               'Close your businesses, or transfer ownership and leave each business, before deleting your personal account.',
-              `If your account has payment history, contact ${SUPPORT_EMAIL} to close it. We keep records of completed payments where the law requires it.`,
+              `If your account has payment or wallet history, contact ${SUPPORT_EMAIL} to close it. We keep records of completed payments where the law requires it.`,
             ]} />
           </PolicySection>
 

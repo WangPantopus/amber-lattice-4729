@@ -15,7 +15,7 @@ const taskFee = require('../../taskFee');
 const gigBidList = require('../../gigBidList');
 const pauses = require('../../ai/pauses');
 const standing = require('../../ai/rules');
-const { DealError, dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow } = require('../switches');
+const { DEAL_LEARNING, DealError, dealsOnOrThrow, itemDealsOnOrThrow, learningOnOrThrow, onNow } = require('../switches');
 const dealStore = require('../store');
 const compare = require('../compare');
 const scope = require('../scope');
@@ -219,10 +219,11 @@ async function act(rule, ctx, decision, { now, opening = null }) {
   }
 }
 
-/** The owner still wants this, right now. The database asks again when it writes. */
-async function stillOn(rule) {
+/** The owner still wants this, right now, which the database asks again when it writes; and the switches are still on, which only this asks. */
+async function stillOn(rule, owner) {
   const row = await dealStore.find(rule.user_id, rule.id);
-  return row && row.enabled && row.revision === rule.revision && negotiates(row) && !dealStore.isOver(row) && !(await pauses.isPaused(rule.user_id)) ? row : null;
+  return row && row.enabled && row.revision === rule.revision && negotiates(row) && !dealStore.isOver(row) && !(await pauses.isPaused(rule.user_id))
+    && (await onNow(owner, [talks.NEGOTIATION, ...(rule.config.repeat_id ? [DEAL_LEARNING] : [])])) ? row : null;
 }
 
 // Refusals that trying again won't change: the owner hears of them. The others mean that something came first, or that it is over.
@@ -246,14 +247,14 @@ async function turn(rule, owner, thread, now, { spent = false } = {}) {
   // The last check before anything goes out: an offer the owner's own limit doesn't allow, or whose time doesn't fit the task, is never sent.
   if (decision.do === 'offer' && (!(await allowed(rule, ctx.gig, decision.terms, now)) || !fitsTask(ctx.gig, decision.terms))) decision = { do: 'owner', why: 'no_basis' };
   if (role === 'helper' && decision.do === 'agree' && !(await allowed(rule, ctx.gig, offer, now))) decision = { do: 'owner', why: 'hours' };
-  if (!(await stillOn(rule))) return null;
+  if (!(await stillOn(rule, owner))) return null;
   let made = ctx;
   if (decision.do !== 'owner') {
     const done = await act(rule, ctx, decision, { now });
     if (done.refused === 'HOURS_TAKEN') decision = role === 'helper' ? { do: 'owner', why: 'hours' } : { do: 'pass', why: 'time' };
     else if (LEAVES[done.refused]) decision = { do: 'owner', why: LEAVES[done.refused] };
     else if (done.refused) { logger.info('deals.talk_refused', { threadId: thread.id, kind: done.refused }); return null; }
-    if (done.refused && decision.do === 'pass') { const again = await act(rule, ctx, decision, { now }); if (again.refused) return null; made = again.ctx; } else if (done.ctx) made = done.ctx;
+    if (done.refused && decision.do === 'pass') { if (!(await stillOn(rule, owner))) return null; const again = await act(rule, ctx, decision, { now }); if (again.refused) return null; made = again.ctx; } else if (done.ctx) made = done.ctx;
     if (done.ctx?.reused) return null;
   }
   const line = ownLine(role, ctx.gig, decision, { name, offer, config: rule.config });
@@ -342,7 +343,7 @@ async function begin(rule, now = Date.now()) {
   const today = await store.sentBy(rule.id, now - DAY_MS);
   let room = STEPS_A_DAY - today.length;
   if (room <= 0) return 0;
-  return rule.config.role === 'poster' ? beginPoster(rule, owner, now, room) : beginHelper(rule, now, Math.min(room, (rule.config.per_day || 0) - today.filter((step) => step.turn === 1).length));
+  return rule.config.role === 'poster' ? beginPoster(rule, owner, now, room) : beginHelper(rule, owner, now, Math.min(room, (rule.config.per_day || 0) - today.filter((step) => step.turn === 1).length));
 }
 
 async function beginPoster(rule, owner, now, room) {
@@ -355,7 +356,7 @@ async function beginPoster(rule, owner, now, room) {
   for (const { bid, terms, opening, decision } of await openings(rule, gig, now)) {
     if (begun >= room) break;
     if (decision.do === 'offer' && !(await allowed(rule, gig, decision.terms, now))) continue;
-    if (!(await stillOn(rule))) return begun;
+    if (!(await stillOn(rule, owner))) return begun;
     const ctx = { gig, role, sender, user: owner, counterparty: bid.user_id, thread: null, steps: [{ side: 'helper', intent: 'proposal', terms }] };
     const done = await act(rule, ctx, decision, { now, opening });
     if (!done.ctx || done.ctx.reused) continue;
@@ -373,7 +374,7 @@ async function everBid(gigId, userId) {
   return data.length > 0;
 }
 
-async function beginHelper(rule, now, room) {
+async function beginHelper(rule, owner, now, room) {
   if (room <= 0 || rule.config.start_talks === false) return 0;
   const { fits } = await work.matchesFor(rule, { now, fresh: true });
   let begun = 0;
@@ -388,7 +389,7 @@ async function beginHelper(rule, now, room) {
     const whole = { schema: 1, currency: 'USD', total_cents: 100, duration_minutes: minutes, window: null, answers: scope.asked(gig).map((item) => ({ key: item.key, answer: 'included' })), extras: [], reason_codes: [] };
     const facts = await helperFacts(rule, gig, now);
     const decision = engine.openForHelper({ whole, strategy: helperStrategy(rule.config), ...facts });
-    if (decision.do !== 'offer' || !facts.allows(decision.terms) || !fitsTask(gig, decision.terms) || !(await stillOn(rule))) continue;
+    if (decision.do !== 'offer' || !facts.allows(decision.terms) || !fitsTask(gig, decision.terms) || !(await stillOn(rule, owner))) continue;
     const ctx = { gig, role: 'helper', sender: rule.user_id, user: { id: rule.user_id }, counterparty: gig.user_id, thread: null, steps: [] };
     const done = await act(rule, ctx, decision, { now });
     if (!done.ctx || done.ctx.reused) continue;
@@ -445,7 +446,7 @@ async function runTalks({ now = Date.now() } = {}) {
   // From here, so that a busy run of the passes above leaves the answers their own time.
   const startedAt = Date.now();
   const owners = new Map();
-  /** { owner, spent } while they may be spoken for, else null. Read once a run. */
+  /** { owner, spent } while they may be spoken for, else null. Read once a run; the switches are asked again right before anything is said (stillOn). */
   const ownerOf = (rule) => {
     // In the quiet hours of something that repeats nobody is answered, whatever the answer would be; it waits for the morning.
     if (quietFor(rule.config, now)) return null;
