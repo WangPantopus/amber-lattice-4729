@@ -700,6 +700,7 @@ import app.pantopus.android.ui.screens.scheduling.visits.VisitSetupScreen
 import app.pantopus.android.ui.screens.settings.BriefingNotice
 import app.pantopus.android.ui.screens.settings.BriefingNoticeViewModel
 import app.pantopus.android.ui.screens.settings.NotificationSettingsScreen
+import app.pantopus.android.ui.screens.settings.PrivacyLink
 import app.pantopus.android.ui.screens.settings.PrivacySettingsScreen
 import app.pantopus.android.ui.screens.settings.SettingsIndexScreen
 import app.pantopus.android.ui.screens.settings.SettingsRoute
@@ -4041,6 +4042,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
             DeepLinkRouter.Destination.PaymentsSettings -> {
                 navController.navigate(ChildRoutes.MENU)
                 navController.navigate(ChildRoutes.SETTINGS_PAYMENTS)
+                DeepLinkRouter.consume()
+            }
+            DeepLinkRouter.Destination.AccountSettings -> {
+                navController.navigate(ChildRoutes.MENU)
                 DeepLinkRouter.consume()
             }
             DeepLinkRouter.Destination.SecurityDevices -> {
@@ -9581,12 +9586,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     composable(privacyRoute) {
                         PrivacySettingsScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenDataExport = { navController.navigate(ChildRoutes.SETTINGS_DATA_EXPORT) },
-                            onOpenEditProfile = { navController.navigate(ChildRoutes.EDIT_PROFILE) },
-                            onOpenPrivacyPolicy = {
-                                navController.navigate(ChildRoutes.settingsLegalContent(LegalDocument.Privacy.rowId))
+                            onOpen = { link ->
+                                navController.navigate(
+                                    when (link) {
+                                        PrivacyLink.DataExport -> ChildRoutes.SETTINGS_DATA_EXPORT
+                                        PrivacyLink.PrivacyPolicy -> ChildRoutes.settingsLegalContent(LegalDocument.Privacy.rowId)
+                                        PrivacyLink.EditProfile -> ChildRoutes.EDIT_PROFILE
+                                        PrivacyLink.BusinessesThatKnowMe -> ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME
+                                        PrivacyLink.Wallet -> ChildRoutes.WALLET
+                                    },
+                                )
                             },
-                            onOpenBusinessesThatKnowMe = { navController.navigate(ChildRoutes.SETTINGS_BUSINESSES_THAT_KNOW_ME) },
                             atDelete = privacyRoute == ChildRoutes.SETTINGS_PRIVACY_DELETE,
                         )
                     }

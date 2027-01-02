@@ -208,6 +208,7 @@ public struct SettingsView: View {
                 case .dataExport: path.append(.dataExport)
                 case .privacyPolicy: path.append(.legalContent(.privacy))
                 case .knownBusinesses: path.append(.knownBusinesses)
+                case .wallet: onOpenWallet()
                 }
             }, startsAtDelete: route == .deleteAccount) { popLast() }
         case .knownBusinesses:

@@ -281,6 +281,9 @@ object DeepLinkRouter {
          */
         data object PaymentsSettings : Destination
 
+        /** `/app/profile/settings`, the website's address of Settings, from a notification. */
+        data object AccountSettings : Destination
+
         /**
          * `pantopus://settings/security` — Settings → Devices & sessions,
          * where security notices ("New sign-in on …") send people. Also
@@ -1729,10 +1732,11 @@ object DeepLinkRouter {
                 )
             "profile" ->
                 // `?tab=receipt` is the monthly-receipt push; `schedule/bookings/:id` is the
-                // booking lifecycle notification link. A bare `pantopus://profile` falls
-                // through to Unknown.
+                // booking lifecycle notification link; `settings` is the website's address of
+                // Settings. A bare `pantopus://profile` falls through to Unknown.
                 when {
                     tabQuery?.lowercase() == "receipt" -> Destination.MonthlyReceipt
+                    segments.drop(1) == listOf("settings") -> Destination.AccountSettings
                     segments.drop(1).dropLast(1) == listOf("schedule", "bookings") ->
                         HomeTaskNotificationRoute.canonicalId(segments.last())
                             ?.let { Destination.BookingDetail(it) } ?: Destination.Unknown(raw)

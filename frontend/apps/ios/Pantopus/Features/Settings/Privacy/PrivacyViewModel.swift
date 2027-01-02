@@ -87,10 +87,17 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// The DELETE is in flight (after a successful re-auth).
     public private(set) var isDeletingAccount = false
     /// Re-auth or DELETE failure, rendered inside the sheet.
-    public var deleteAccountError: String?
+    public var deleteAccountError: String? {
+        didSet { deletionWaitsForWallet = false }
+    }
+
+    /// The server refused because there is money in the wallet: the sheet offers the way there.
+    public private(set) var deletionWaitsForWallet = false
     /// Live Support Trains the person is the primary organizer of. The sheet says
     /// what happens to them (support train organizer migration 20260930134000).
     public private(set) var organizedLiveTrainCount = 0
+    /// What ends with the account today, in the server's sentences (paid memberships).
+    public private(set) var leavingNotices: [String] = []
 
     /// The re-auth gate in front of the DELETE. Defaults to the shared
     /// `AppLockManager` device-credential check; unit tests substitute a
@@ -115,6 +122,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case privacyPolicy
         /// "Businesses that know me" (board U1).
         case knownBusinesses
+        /// "Open your wallet", in the delete sheet while money is left there.
+        case wallet
     }
 
     /// `GET /api/users/me/businesses` answers (it's 404 while the feature is
@@ -239,7 +248,10 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         case "deleteAccount":
             deleteAccountError = nil
             isDeleteSheetPresented = true
-            await loadOrganizedLiveTrainCount()
+            leavingNotices = []
+            async let trains: Void = loadOrganizedLiveTrainCount()
+            async let notices: Void = loadLeavingNotices()
+            _ = await (trains, notices)
         case "downloadData":
             onOpen(.dataExport)
         case "whatWeCollect":
@@ -400,10 +412,25 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         }.count ?? 0
     }
 
+    /// Said when the memberships can't be read: money is involved, so it isn't left out. The website says the same.
+    private static let membershipsUnread = "We couldn't check whether you have a paid membership. If you do, it ends today, "
+        + "and the rest of the time you paid for isn't paid back."
+
+    /// Never blocks or delays the deletion.
+    private func loadLeavingNotices() async {
+        let answer: AccountLeavingResponse? = try? await api.request(AuthMethodsEndpoints.accountLeaving)
+        leavingNotices = answer?.notices ?? [Self.membershipsUnread]
+    }
+
     public func dismissDeleteSheet() {
         guard !isDeletingAccount else { return }
         deleteAccountError = nil
         isDeleteSheetPresented = false
+    }
+
+    /// The wallet, once the delete sheet is closed.
+    func openWallet() {
+        onOpen(.wallet)
     }
 
     /// The sheet's "Delete My Account" CTA.
@@ -473,10 +500,13 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
                 auth.setSessionEndReason(.accountDeletionUnconfirmed)
                 appLock.clearTransientState()
             } else {
-                deleteAccountError = Self.message(
+                deleteAccountError = Self.isWithoutAnswer(error) ? Self.unconfirmed : Self.message(
                     for: error,
                     fallback: "Failed to delete account. Please try again."
                 )
+                deletionWaitsForWallet = Self.isAboutWallet(error)
+                // A try that stopped can have ended some of the memberships already.
+                Task { await loadLeavingNotices() }
             }
             return
         }
@@ -495,14 +525,23 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
     /// success came back: the DELETE's answer was lost (timeout, dropped
     /// connection) or a retry was refused as signed out. The server revokes
     /// the account's sessions before it deletes it, so a rejected refresh
-    /// means the deletion started; a working session means it never did.
+    /// means the deletion started. A working session leaves it open: the
+    /// server may not have come that far yet.
     private func signedOutByDeletion(despite error: any Error) async -> Bool {
-        guard let apiError = error as? APIError else { return false }
-        switch apiError {
-        case .transport, .unauthorized:
+        if case .unauthorized? = error as? APIError {
             return await auth.refreshIfPossible() == .authRejected
-        default:
-            return false
+        }
+        guard Self.isWithoutAnswer(error) else { return false }
+        return await auth.refreshIfPossible() == .authRejected
+    }
+
+    /// Nothing says whether the account is gone: no answer came back, or a fault on the way spoke for the server,
+    /// whose own "not right now" carries a code.
+    private static func isWithoutAnswer(_ error: any Error) -> Bool {
+        switch error as? APIError {
+        case .transport?: true
+        case let .server(_, body)?: APIError.code(in: body) == nil
+        default: false
         }
     }
 
@@ -533,6 +572,17 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         }
     }
 
+    /// The session still works, or the phone is offline: the account may be gone, or still going. Close to what
+    /// the login screen says once the session has ended.
+    private static let unconfirmed =
+        "We couldn't confirm your account was deleted. Check your connection, wait a moment, then try again."
+
+    /// The server refused because there is money in the wallet.
+    private static func isAboutWallet(_ error: any Error) -> Bool {
+        guard case let .clientError(_, body)? = error as? APIError else { return false }
+        return APIError.code(in: body) == "WALLET_NOT_EMPTY"
+    }
+
     /// Server-supplied copy when there is one (the 409 bodies carry the
     /// only actionable explanation), otherwise `fallback`.
     private static func message(for error: any Error, fallback: String) -> String {
@@ -540,6 +590,9 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         switch apiError {
         case let .clientError(_, message):
             return APIError.friendlyClientMessage(message) ?? fallback
+        case let .server(_, body) where APIError.code(in: body) != nil:
+            // The server's own sentence: it can't be done right now, and which memberships have ended.
+            return APIError.friendlyClientMessage(body) ?? fallback
         default:
             return apiError.errorDescription ?? fallback
         }

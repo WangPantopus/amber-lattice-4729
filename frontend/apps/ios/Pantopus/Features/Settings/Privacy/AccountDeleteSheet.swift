@@ -24,6 +24,10 @@ public struct AccountDeleteSheet: View {
     private let isDeleting: Bool
     private let errorMessage: String?
     private let organizedLiveTrainCount: Int
+    /// What ends with the account today, in the server's sentences.
+    private let leavingNotices: [String]
+    /// "Open your wallet" under the refusal; nil when it isn't about the wallet.
+    private let onOpenWallet: (@MainActor () -> Void)?
     private let onCancel: @MainActor () -> Void
     private let onConfirm: @MainActor () async -> Void
 
@@ -33,12 +37,16 @@ public struct AccountDeleteSheet: View {
         isDeleting: Bool,
         errorMessage: String?,
         organizedLiveTrainCount: Int = 0,
+        leavingNotices: [String] = [],
+        onOpenWallet: (@MainActor () -> Void)? = nil,
         onCancel: @escaping @MainActor () -> Void,
         onConfirm: @escaping @MainActor () async -> Void
     ) {
         self.isDeleting = isDeleting
         self.errorMessage = errorMessage
         self.organizedLiveTrainCount = organizedLiveTrainCount
+        self.leavingNotices = leavingNotices
+        self.onOpenWallet = onOpenWallet
         self.onCancel = onCancel
         self.onConfirm = onConfirm
     }
@@ -49,6 +57,8 @@ public struct AccountDeleteSheet: View {
 
     /// Scroll target for the button row, so it can be brought above the keyboard.
     private static let buttonsID = "accountDeleteButtons"
+    /// Scroll target for the refusal, which can be longer than the room above the buttons.
+    private static let problemID = "accountDeleteProblem"
 
     public var body: some View {
         ScrollViewReader { proxy in
@@ -59,6 +69,11 @@ public struct AccountDeleteSheet: View {
                 .onChange(of: isConfirmed) { _, armed in
                     guard armed else { return }
                     withAnimation { proxy.scrollTo(Self.buttonsID, anchor: .bottom) }
+                }
+                .onChange(of: errorMessage) { _, problem in
+                    guard let problem else { return }
+                    withAnimation { proxy.scrollTo(Self.problemID, anchor: .top) }
+                    AccessibilityNotification.Announcement(problem).post()
                 }
         }
     }
@@ -90,6 +105,13 @@ public struct AccountDeleteSheet: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, Spacing.s3)
+                ForEach(Array(leavingNotices.enumerated()), id: \.offset) { _, notice in
+                    Text(notice)
+                        .pantopusTextStyle(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Spacing.s3)
+                }
                 if organizedLiveTrainCount > 0 {
                     Text(Self.organizerNotice(count: organizedLiveTrainCount))
                         .pantopusTextStyle(.small)
@@ -105,6 +127,7 @@ public struct AccountDeleteSheet: View {
                 if let errorMessage {
                     errorBanner(errorMessage)
                         .padding(.top, Spacing.s3)
+                        .id(Self.problemID)
                 }
                 confirmField
                     .padding(.top, Spacing.s5)
@@ -149,14 +172,30 @@ public struct AccountDeleteSheet: View {
     private func errorBanner(_ message: String) -> some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.alertCircle, size: 16, color: Theme.Color.error)
-            Text(message)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.error)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.error)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let onOpenWallet {
+                    Button(action: onOpenWallet) {
+                        Text("Open your wallet")
+                            .font(.system(size: 13, weight: .semibold))
+                            .underline()
+                            .foregroundStyle(Theme.Color.error)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("accountDeleteOpenWallet")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(Spacing.s3)
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("accountDeleteSheetError")
     }
 
@@ -225,7 +264,8 @@ public struct AccountDeleteSheet: View {
         "Your profile and all personal data",
         "Your task history and reviews",
         "Your home memberships",
-        "Your messages and connections"
+        "Your messages and connections",
+        "Your upcoming bookings and waitlist requests, which are canceled"
     ]
 }
 

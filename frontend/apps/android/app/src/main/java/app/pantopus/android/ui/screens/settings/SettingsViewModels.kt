@@ -20,6 +20,7 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.auth.SessionEndReason
 import app.pantopus.android.data.businesses.BusinessMoneyRepository
 import app.pantopus.android.data.guidance.GuidanceRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.privacy.PrivacyRepository
 import app.pantopus.android.data.profile.ProfileRepository
 import app.pantopus.android.data.storage.StorageUsage
@@ -559,10 +560,18 @@ class PrivacySettingsViewModel
         private val _deleteAccountError = MutableStateFlow<String?>(null)
         val deleteAccountError: StateFlow<String?> = _deleteAccountError.asStateFlow()
 
+        /** The server refused because there is money in the wallet: the sheet offers the way there. */
+        private val _deletionWaitsForWallet = MutableStateFlow(false)
+        val deletionWaitsForWallet: StateFlow<Boolean> = _deletionWaitsForWallet.asStateFlow()
+
         // Live Support Trains the person is the primary organizer of. The delete sheet
         // says what happens to them (support train organizer migration 20260930134000).
         private val _organizedLiveTrainCount = MutableStateFlow(0)
         val organizedLiveTrainCount: StateFlow<Int> = _organizedLiveTrainCount.asStateFlow()
+
+        /** What ends with the account today, in the server's sentences (paid memberships). */
+        private val _leavingNotices = MutableStateFlow<List<String>>(emptyList())
+        val leavingNotices: StateFlow<List<String>> = _leavingNotices.asStateFlow()
 
         /** Emitted once the account is gone and the session is cleared, so
          *  the host can pop back to the auth root. */
@@ -697,8 +706,11 @@ class PrivacySettingsViewModel
             // handled in the screen (they need Context or navigation).
             if (rowId == ROW_DELETE_ACCOUNT) {
                 _deleteAccountError.value = null
+                _deletionWaitsForWallet.value = false
                 _deleteSheetVisible.value = true
                 loadOrganizedLiveTrainCount()
+                _leavingNotices.value = emptyList()
+                loadLeavingNotices()
             }
             if (rowId == ROW_SEARCH_PRIVACY_RETRY) refresh()
         }
@@ -842,6 +854,14 @@ class PrivacySettingsViewModel
             }
         }
 
+        /** Never blocks or delays the deletion. */
+        private fun loadLeavingNotices() {
+            viewModelScope.launch {
+                val result = accountDeletion.leaving()
+                _leavingNotices.value = (result as? NetworkResult.Success)?.data?.notices ?: listOf(MEMBERSHIPS_UNREAD)
+            }
+        }
+
         fun dismissDeleteSheet() {
             if (_deletingAccount.value) return
             _deleteAccountError.value = null
@@ -871,6 +891,7 @@ class PrivacySettingsViewModel
         fun confirmDeleteAccount(hostActivity: FragmentActivity?) {
             if (_deletingAccount.value) return
             _deleteAccountError.value = null
+            _deletionWaitsForWallet.value = false
             viewModelScope.launch {
                 _deletingAccount.value = true
                 val stepUpToken = obtainDeletionStepUp(hostActivity)
@@ -891,8 +912,8 @@ class PrivacySettingsViewModel
                         when (result) {
                             is NetworkResult.Success -> false
                             is NetworkResult.Failure -> {
-                                val noAnswer = result.error is NetworkError.Transport || result.error == NetworkError.Unauthorized
-                                noAnswer && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
+                                val mayBeGone = result.error.isWithoutAnswer() || result.error == NetworkError.Unauthorized
+                                mayBeGone && authRepository.refreshTokens() is AuthRepository.RefreshOutcome.AuthRejected
                             }
                         }
                     if (authRepository.hasReplacementSession(generation)) return@launch
@@ -912,10 +933,13 @@ class PrivacySettingsViewModel
                         appLock.clearTransientState()
                     } else if (result is NetworkResult.Failure) {
                         _deletingAccount.value = false
+                        _deletionWaitsForWallet.value = result.error.serverCode == "WALLET_NOT_EMPTY"
                         _deleteAccountError.value =
-                            result.error.message.ifBlank {
+                            result.error.deletionRefusal().ifBlank {
                                 "Failed to delete account. Please try again."
                             }
+                        // A try that stopped can have ended some of the memberships already.
+                        loadLeavingNotices()
                     }
                 } finally {
                     authRepository.endAccountDeletion(generation)
@@ -1174,6 +1198,30 @@ internal const val PASSWORDLESS_DELETE_HELP =
 private const val ROW_FINDABLE_BY_NAME = "findableByName"
 private const val ROW_USAGE_ANALYTICS = "usageAnalytics"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
+
+/**
+ * Nothing says whether the account is gone: no answer came back, or a fault on the way spoke for the server, whose own
+ * "not right now" carries a code.
+ */
+private fun NetworkError.isWithoutAnswer(): Boolean = this is NetworkError.Transport || (this is NetworkError.Server && serverCode == null)
+
+/**
+ * The session still works, or the phone is offline: the account may be gone, or still going. Close to what the login screen
+ * says once the session has ended.
+ */
+private const val DELETION_UNCONFIRMED =
+    "We couldn't confirm your account was deleted. Check your connection, wait a moment, then try again."
+
+/** Said when the memberships can't be read: money is involved, so it isn't left out. The website says the same. */
+private const val MEMBERSHIPS_UNREAD =
+    "We couldn't check whether you have a paid membership. If you do, it ends today, " +
+        "and the rest of the time you paid for isn't paid back."
+
+/** The server's own sentence, also where it says with a 503 that it can't be done right now, and which memberships have ended. */
+private fun NetworkError.deletionRefusal(): String {
+    if (isWithoutAnswer()) return DELETION_UNCONFIRMED
+    return NetworkError.ClientError.friendlyClientMessage((this as? NetworkError.Server)?.body) ?: message
+}
 
 /** Privacy's last group, Delete account: Settings' own "Delete account" row opens Privacy there. */
 internal const val PRIVACY_DELETE_GROUP = "delete"
