@@ -279,7 +279,7 @@ async function price({ businessUserId, settings, body, viewer, paymentMode, paym
   const tax = brought ? brought.taxCents : Math.round((sale * settings.tax_rate_bps) / 10000);
   const total = sale + tax + tip + (brought ? brought.feeCents + brought.chargesCents : 0);
   // A gift card pays after everything else is worked out, and changes none of it.
-  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, network, keepCard: Boolean(coupon?.applied), cardOrders });
+  const giftCard = await tender().tenderFor({ businessUserId, body, viewer, paymentMode, totalCents: total, cardTaxCents: tender().cardTaxOf(brought?.taxTerms, tax), network, keepCard: Boolean(coupon?.applied), cardOrders });
   const due = total - (giftCard?.applied ? giftCard.appliedCents : 0);
   // Nothing due (a gift card, or a reward, covers it all) asks nothing of a card; anything else must be chargeable.
   if (paymentMode === 'prepaid' && due !== 0 && due < MIN_CARD_CENTS) throw invalid('items', `A card order needs to be at least ${shared.money(MIN_CARD_CENTS)}.`);

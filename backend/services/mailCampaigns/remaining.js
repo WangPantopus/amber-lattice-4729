@@ -66,7 +66,7 @@ async function itemFor(businessUserId, itemId) {
 async function linesOf(businessUserId, itemIds, from, to) {
   if (!itemIds.length) return [];
   return money.readAllRows((start, end) => supabaseAdmin.from('BusinessOrderItem')
-    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, '
+    .select('id, catalog_item_id, quantity, line_total_cents, order:order_id!inner(id, business_user_id, status, payment_mode, created_at, subtotal_cents, discount_cents, tax_cents, tip_cents, total_cents, fulfillment_fee_cents, item_charges_cents, tax_terms, '
       + 'accepted_at, completed_at, pickup_window_end_at, pickup_proof, handed_over_by_user_id, payment_id, gift_card_id, gift_card_applied_cents, coupon_redemption_id, lines:BusinessOrderItem(id, line_total_cents))')
     .in('catalog_item_id', itemIds).eq('order.business_user_id', businessUserId).in('order.status', SOLD)
     .gte('order.created_at', from.toISOString()).lt('order.created_at', to.toISOString()).order('id').range(start, end));

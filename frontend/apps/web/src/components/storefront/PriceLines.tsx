@@ -8,7 +8,7 @@ type Priced = Pick<OrderPreview | BuyerOrder,
 };
 
 /** A gift card's part of the total, and what is left for the buyer's card. */
-export interface GiftCardPart { last4: string | null; appliedText: string; dueLabel: string; dueText: string }
+export interface GiftCardPart { last4: string | null; appliedText: string; refundedText?: string | null; dueLabel: string; dueText: string }
 
 /** The order's money, line by line, in the server's words. Nothing is added up here. */
 export default function PriceLines({ priced, couponLabel, reward = false, giftCard, feeLine = false, refundedText, returned, className = '' }: {
@@ -48,6 +48,7 @@ export default function PriceLines({ priced, couponLabel, reward = false, giftCa
       </div>
       {giftCard && row(`Gift card${giftCard.last4 ? ` ending ${giftCard.last4}` : ''}`, `−${giftCard.appliedText.replace(/^-/, '')}`, 'text-green-700')}
       {giftCard && row(giftCard.dueLabel, giftCard.dueText, 'font-semibold text-app-text')}
+      {giftCard?.refundedText && !returned && row('Back on the gift card', giftCard.refundedText)}
       {returned ? returned.lines.map((line) => <Fragment key={line.key}>{row(line.label, line.text)}</Fragment>) : refundedText ? row('Refunded', refundedText, 'text-app-text') : null}
     </dl>
   );
