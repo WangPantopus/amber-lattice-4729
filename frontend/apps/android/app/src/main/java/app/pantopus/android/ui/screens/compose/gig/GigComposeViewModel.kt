@@ -1699,7 +1699,8 @@ open class GigComposeViewModel
                                 createdGigId = null,
                                 postResult = null,
                                 showUndoneToast = true,
-                                form = it.form.copy(step = GigComposeStep.Review.ordinal0),
+                                // The id stays with the task that was taken back: posting again is a new one.
+                                form = it.form.copy(step = GigComposeStep.Review.ordinal0, requestId = null),
                             )
                         }
                         persist()
