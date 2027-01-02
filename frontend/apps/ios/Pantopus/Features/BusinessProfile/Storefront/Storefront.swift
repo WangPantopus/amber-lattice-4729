@@ -28,10 +28,13 @@ struct StorefrontItem: Hashable, Identifiable {
     var soldAt: [String]?
     /// "Only at Downtown, Camas".
     var onlyAt: String?
+    /// "Ships too", "Pickup only": where the shop has more ways than pickup.
+    var waysText: String?
     /// Its pickup window and last moment to order, where it is offered as a batch.
     var batch: ItemBatchDTO?
     /// What it costs brought, and when it can come first; nil unless the shop brings it.
     var delivery: ItemDeliveryDTO?
+    var shipping: ItemShippingDTO?
 
     var id: String {
         service.id
@@ -99,6 +102,10 @@ extension StorefrontItem {
         isPaused || !canOrder || whyNot != nil ? nil : delivery
     }
 
+    func shownShipping(isPaused: Bool) -> ItemShippingDTO? {
+        isPaused || !canOrder || whyNot != nil ? nil : shipping
+    }
+
     /// `fields`: what the catalog row says about being ordered. `places`: where the business sells.
     init(
         _ item: BusinessCatalogItemDTO,
@@ -120,8 +127,10 @@ extension StorefrontItem {
             options: fields?.modifiers.filter { !$0.options.isEmpty } ?? [],
             soldAt: fields?.soldAt,
             onlyAt: SoldAt.words(fields?.soldAt, of: places),
+            waysText: fields?.waysText,
             batch: fields?.batch,
-            delivery: fields?.delivery
+            delivery: fields?.delivery,
+            shipping: fields?.shipping
         )
     }
 }

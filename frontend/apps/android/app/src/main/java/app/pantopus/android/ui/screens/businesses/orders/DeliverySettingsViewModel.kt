@@ -217,15 +217,7 @@ class DeliverySettingsViewModel
             viewModelScope.launch {
                 when (val answer = catalog.items(businessId, status = "active")) {
                     is NetworkResult.Success ->
-                        bringing { now ->
-                            val rows = answer.data.items.filter { it.status == "active" && it.isOrderable == true }
-                            now.copy(
-                                items =
-                                    rows.map {
-                                        BroughtItem(it.id, it.name, it.priceCents, it.fulfillmentModes?.contains("local_delivery") == true)
-                                    },
-                            )
-                        }
+                        bringing { now -> now.copy(items = choosable(answer.data.items, "local_delivery")) }
                     is NetworkResult.Failure -> {
                         val words = answer.error.commerceProblem("Your items didn’t load.").message
                         bringing { now -> if (now.items != null) now else now.copy(error = words) }
@@ -234,13 +226,9 @@ class DeliverySettingsViewModel
             }
         }
 
-        fun tickItem(item: BroughtItem) = bringing { it.copy(tapped = it.tapped + (item.id to !it.ticked(item))) }
+        fun tickItem(item: BroughtItem) = bringing { it.ticking(item) }
 
-        fun tickEveryItem() =
-            bringing { now ->
-                val on = !now.everyTicked
-                now.copy(tapped = now.items.orEmpty().associate { it.id to on })
-            }
+        fun tickEveryItem() = bringing { it.tickingEvery() }
 
         fun saveItems() {
             val now = _ui.value.bringing ?: return

@@ -35,6 +35,9 @@ extension OrderTrackerView {
         if let delivery = order.delivery, OrderDeliveryWords.headline(order, delivery) != nil {
             return OrderDeliveryWords.detail(order, delivery)?.nilIfBlank
         }
+        if let shipping = order.shipping, OrderShippingWords.headline(order, shipping) != nil {
+            return OrderShippingWords.detail(order, shipping)
+        }
         switch order.status {
         case .pendingPayment:
             return "This usually takes a few seconds."

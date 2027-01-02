@@ -41,9 +41,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.orders.OrderPaymentMode
@@ -134,7 +138,7 @@ internal fun StorefrontCheckoutSheet(
             if (ui.modes?.prepaid != false || ui.bag.offerDeliveryId != null || ui.bag.couponCode != null) CouponCard(ui, viewModel)
             RewardRow(ui, viewModel)
             PaymentChoice(ui, viewModel, exits.onVerify, onVerifyPhone)
-            if (ui.isPrepaid && ui.takesCards) TipRow(ui, viewModel)
+            if (ui.isPrepaid && ui.takesCards && !ui.delivery.isShipped) TipRow(ui, viewModel)
             PantopusTextField(
                 label = "Note for ${ui.businessName} (optional)",
                 value = ui.bag.note,
@@ -151,7 +155,7 @@ internal fun StorefrontCheckoutSheet(
     }
 }
 
-/** A pickup: its time, and whether it comes out to the car. A delivery: which home, and its time. */
+/** A pickup: its time, and whether it comes out to the car. A delivery: which home, and its time. Shipping: which home. */
 @Composable
 private fun WhenAndWhere(
     ui: StorefrontCheckoutUi,
@@ -340,6 +344,7 @@ private fun BagLines(
                         changed = again?.let { it.soldOut?.let { name -> "$name is sold out" } ?: "Its options changed" },
                         batchPickup = ui.preview?.pickupWindow?.takeUnless { ui.delivery.isOn }?.pickupWords(line.itemId),
                         parted = ui.time.apart,
+                        bigItem = ui.bigItemWords(line.itemId),
                     ),
                 enabled = !ui.placing,
                 onChooseAgain = { onChooseAgain(line) },
@@ -529,14 +534,26 @@ private fun PaymentChoice(
     }
 }
 
-/** By card or at the counter, at a store that takes both; a delivery is paid by card. */
+/** Under the line of a big item that is shipped: what it costs more, which no free shipping takes off. */
+private fun StorefrontCheckoutUi.bigItemWords(itemId: String): AnnotatedString? {
+    if (!delivery.isShipped) return null
+    val big = preview?.fulfillment?.bigItems?.firstOrNull { it.itemId == itemId } ?: return null
+    val shop = businessName.ifBlank { "The store" }
+    return buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("${big.chargeText} more to ship this.") }
+        append(" $shop charges it even when shipping is free. Picking it up costs nothing extra.")
+    }
+}
+
+/** By card or at the counter, at a store that takes both; one that comes to them is paid by card. */
 @Composable
 private fun PayModes(
     ui: StorefrontCheckoutUi,
     viewModel: StorefrontCheckoutViewModel,
 ) {
     if (ui.delivery.isOn) {
-        val words = "Pay at pickup isn’t offered for delivery. You pay by card."
+        val what = if (ui.delivery.isShipped) "shipping" else "delivery"
+        val words = "Pay at pickup isn’t offered for $what. You pay by card."
         return Text(words, color = commercePalette.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
     if (!ui.takesCards) return
@@ -646,7 +663,7 @@ private fun TotalsRows(preview: OrderPreviewDto) {
                 good = true,
             )
         }
-        preview.fulfillment?.feeText?.let { CommerceAmountRow("Delivery", it) }
+        BroughtRows(preview)
         // A tax that isn't known yet is never shown as nothing.
         val taxOpen = preview.fulfillment?.taxKnown == false
         val tax = preview.taxCents ?: 0
@@ -666,6 +683,14 @@ private fun TotalsRows(preview: OrderPreviewDto) {
         )
         preview.giftCard?.takeIf { it.applied }?.let { GiftCardTender(it, preview) }
     }
+}
+
+/** What bringing or sending it costs, and each big item's own charge. */
+@Composable
+private fun BroughtRows(preview: OrderPreviewDto) {
+    val sent = preview.fulfillment ?: return
+    sent.feeText?.let { CommerceAmountRow(if (sent.mode == BY_SHIPPING) "Shipping" else "Delivery", it) }
+    sent.bigItems.orEmpty().forEach { CommerceAmountRow(it.label ?: "Big item: ${it.name.orEmpty()}", it.chargeText) }
 }
 
 /** What a gift card pays of the total, and what is left for the buyer's card. */
@@ -757,7 +782,7 @@ private val BagDeliveryUi.owes: String?
             refused != null -> "Fix what's marked above to go on"
             typing -> "Finish who it's for to go on"
             address == null -> "Choose where it goes"
-            time == null -> "Choose a delivery time"
+            time == null && !isShipped -> "Choose a delivery time"
             else -> null
         }
 
@@ -770,7 +795,7 @@ private fun payNote(
     words: String?,
 ): String? =
     when {
-        ui.time.owesTime || (ui.delivery.isOn && ui.delivery.time == null) -> null
+        ui.time.owesTime || (ui.delivery.isOn && !ui.delivery.isShipped && ui.delivery.time == null) -> null
         words != null -> words
         ui.nothingDue -> "Nothing is charged to a card. ${ui.businessName} confirms your order before making it."
         ui.isPrepaid -> "Your card is authorized now and charged only when ${ui.businessName} accepts. If they can't, the hold is let go."
@@ -807,6 +832,7 @@ private fun CouponOut(
         title =
             when {
                 lost -> "Your coupon can't be used on this order."
+                notForThen && ui.delivery.isShipped -> "Your coupon can't be used for shipping yet."
                 notForThen && ui.delivery.isOn -> "Your coupon can't be used for a delivery yet."
                 notForThen -> "Your coupon can't be used for this pickup time."
                 else -> "Your coupon doesn't come off this order."

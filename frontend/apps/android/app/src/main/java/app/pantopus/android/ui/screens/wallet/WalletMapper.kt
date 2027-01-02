@@ -39,7 +39,7 @@ object WalletMapper {
             available = centsToPlain(balance.wallet.balance),
             pending = centsToCurrency(pendingCents),
             pendingMeta = pendingMeta(pendingCount, pendingCents),
-            pendingBreakdown = pendingBreakdown(pending),
+            pendingBreakdown = pendingBreakdown(pending, balance.wallet.waitingForTaxIdCents ?: 0L),
             monthValue = centsToCurrency(monthIncomeCents(transactions, zone, now)),
             monthMeta = monthMeta(monthIncomeRows(transactions, zone, now).size),
             activity = transactions.map { activityItem(it, zone, now) },
@@ -243,15 +243,20 @@ object WalletMapper {
      * The server's own cents are formatted; nothing is re-derived. Mirrors
      * iOS `WalletViewModel.pendingBreakdown`.
      */
-    fun pendingBreakdown(pending: WalletPendingReleaseResponse?): WalletPendingBreakdown? {
-        if (pending == null || (pending.totalPendingCents <= 0L && pending.inDisputeCount <= 0)) return null
+    fun pendingBreakdown(
+        pending: WalletPendingReleaseResponse?,
+        waitingForTaxIdCents: Long = 0L,
+    ): WalletPendingBreakdown? {
+        val disputeCount = pending?.inDisputeCount ?: 0
+        if ((pending?.totalPendingCents ?: 0L) <= 0L && disputeCount <= 0 && waitingForTaxIdCents <= 0L) return null
         return WalletPendingBreakdown(
-            inReview = centsToCurrency(pending.inReviewCents),
-            releasingSoon = centsToCurrency(pending.releasingSoonCents),
-            inReviewCount = pending.inReviewCount,
-            releasingSoonCount = pending.releasingSoonCount,
-            inDispute = if (pending.inDisputeCount > 0) centsToCurrency(pending.inDisputeCents) else null,
-            inDisputeCount = pending.inDisputeCount,
+            inReview = centsToCurrency(pending?.inReviewCents ?: 0L),
+            releasingSoon = centsToCurrency(pending?.releasingSoonCents ?: 0L),
+            inReviewCount = pending?.inReviewCount ?: 0,
+            releasingSoonCount = pending?.releasingSoonCount ?: 0,
+            inDispute = if (disputeCount > 0) centsToCurrency(pending?.inDisputeCents ?: 0L) else null,
+            inDisputeCount = disputeCount,
+            waitingForTaxId = if (waitingForTaxIdCents > 0L) centsToCurrency(waitingForTaxIdCents) else null,
         )
     }
 
