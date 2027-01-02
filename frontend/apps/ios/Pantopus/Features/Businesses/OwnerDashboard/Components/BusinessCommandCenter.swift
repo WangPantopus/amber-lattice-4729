@@ -2,8 +2,9 @@
 //  BusinessCommandCenter.swift
 //  Pantopus
 //
-//  The top of Business Mode's Home (spec 3.2 tab 1): what waits, most urgent first, a line each (new orders in red,
-//  booking requests, quotes asked), into its own sub-tab and only for someone who may open it; then four
+//  The top of Business Mode's Home (spec 3.2 tab 1): what needs this member, the nearest deadline first, a row each that
+//  opens it (`BusinessNeedsYouList`); while that list can't be read, what waits is counted instead, a line each (new
+//  orders in red, booking requests, quotes asked), into its own sub-tab and only for someone who may open it; then four
 //  one-tap actions, each only where the person may do it: Take payment (Money, for finance) or Customer inbox (for
 //  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice or quote (Money) or Quotes
 //  (Orders · Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they
@@ -65,6 +66,7 @@ struct BusinessCommandCenter: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
+    @State private var needs = BusinessNeedsYouModel()
     /// The open Duo's fold where it runs down the rows: each keeps to its own side of it.
     @State private var hinge: PlaceHinge?
 
@@ -78,8 +80,27 @@ struct BusinessCommandCenter: View {
         }
     }
 
+    private var orders: Int {
+        ActiveNowStore.shared.knownNewOrders(businessId: businessId) ?? pendingOrders
+    }
+
+    /// What waits is read again when the app or this page comes back, and when an order came in or was answered.
+    private struct Reading: Equatable {
+        let phase: ScenePhase
+        let orders: Int
+    }
+
+    private func look() async {
+        await needs.read(businessId: businessId)
+        guard needs.isMissing, !Task.isCancelled else { return }
+        await ActiveNowStore.shared.readAsked(
+            businessId: businessId,
+            bookings: actions.openBookingRequests != nil,
+            quotes: actions.openQuoteRequests != nil
+        )
+    }
+
     private var waiting: [Waiting] {
-        let orders = ActiveNowStore.shared.knownNewOrders(businessId: businessId) ?? pendingOrders
         let asked = ActiveNowStore.shared.asked(businessId: businessId)
         var rows: [Waiting] = []
         if orders > 0, let open = actions.openOrders {
@@ -210,13 +231,7 @@ struct BusinessCommandCenter: View {
                     action: onAsk
                 )
             }
-            let rows = waiting
-            if !rows.isEmpty {
-                let across = columns(for: rows.count, phone: 1, minimum: 280)
-                LazyVGrid(columns: across, alignment: .leading, spacing: Spacing.s2) {
-                    ForEach(rows) { row in waitingRow(row, isLong: isLong(across)) }
-                }
-            }
+            whatNeedsYou
             LazyVGrid(columns: columns(for: tiles.count, phone: 2, minimum: 150), alignment: .leading, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
@@ -232,15 +247,53 @@ struct BusinessCommandCenter: View {
             let health: AIHealthResponse? = try? await APIClient.shared.request(AIEndpoints.health)
             canAsk = (health?.businessAsk ?? 0) >= 1
         }
-        // What else waits: read once this is on screen, and again on every return.
-        .task(id: scenePhase) {
+        // Read once this is on screen, again on every return, and every two minutes while it stays.
+        .task(id: Reading(phase: scenePhase, orders: orders)) {
             guard scenePhase == .active else { return }
-            await ActiveNowStore.shared.readAsked(
+            while !Task.isCancelled {
+                await look()
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var whatNeedsYou: some View {
+        if let list = needs.list, !list.items.isEmpty || !list.unread.isEmpty {
+            BusinessNeedsYouList(
                 businessId: businessId,
-                bookings: actions.openBookingRequests != nil,
-                quotes: actions.openQuoteRequests != nil
+                list: list,
+                isReading: needs.isReading,
+                columns: { columns(for: $0, phone: 1, minimum: 280) },
+                onRetry: retry
             )
         }
+        if needs.hasFailed {
+            BusinessNeedsYouNotice(
+                lines: ["We couldn’t check what needs you just now."],
+                isReading: needs.isReading,
+                identifier: "business.home.needsYou.failed",
+                onRetry: retry
+            )
+        }
+        // The dashboard says something waits: its place is held while the list is read, so the buttons don't slide away.
+        let rows = needs.isMissing || needs.isFirstRead ? waiting : []
+        if !rows.isEmpty {
+            let across = columns(for: rows.count, phone: 1, minimum: 280)
+            LazyVGrid(columns: across, alignment: .leading, spacing: Spacing.s2) {
+                ForEach(rows) { row in
+                    if needs.isFirstRead {
+                        Shimmer(height: 56, cornerRadius: Radii.lg).accessibilityHidden(true)
+                    } else {
+                        waitingRow(row, isLong: isLong(across))
+                    }
+                }
+            }
+        }
+    }
+
+    private func retry() {
+        Task { await look() }
     }
 
     /// A line too long to read across: "Open" then follows its words instead of standing at the far end. Not at the

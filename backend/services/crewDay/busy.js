@@ -103,4 +103,12 @@ async function crewDayBusyIntervals(businessId, fromMs, toMs) {
   }
 }
 
-module.exports = { crewDayBusyIntervals, spansOf, spanOf, inside };
+const NO_FUNCTION = ['PGRST202', '42883'];
+/** Whether the database can say it at all: asked for a business that is none. Throws when it doesn't answer. */
+async function inDatabase() {
+  const { error } = await supabaseAdmin.rpc('crew_day_staff_snapshot', { p_business_id: '00000000-0000-4000-8000-000000000000', p_from: new Date().toISOString(), p_to: new Date(Date.now() + 60000).toISOString() });
+  if (error && !NO_FUNCTION.includes(error.code)) throw store.unavailable('busy', error);
+  return !error;
+}
+
+module.exports = { inDatabase, crewDayBusyIntervals, spansOf, spanOf, inside };

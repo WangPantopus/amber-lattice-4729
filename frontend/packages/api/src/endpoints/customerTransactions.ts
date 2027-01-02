@@ -1,13 +1,13 @@
 // ============================================================
 // EVERYTHING SOMEONE HAS WITH BUSINESSES, in one list (Phase A): invoices, pay-links and counter payments, bookings, quotes,
-// session packages and paid plans, with their receipts. backend/routes/customerTransactions.js. Every amount, state and
+// session packages and paid plans, with their receipts; among the receipts also shop orders and the person's Tasks. backend/routes/customerTransactions.js. Every amount, state and
 // word is the server's: show the text, and treat a status this client doesn't know as plain.
 // ============================================================
 
 import { apiRequest, get } from '../client';
 
 export type TransactionFilter = 'all' | 'action_needed' | 'upcoming' | 'past' | 'receipts';
-export type TransactionKind = 'invoice' | 'booking' | 'quote' | 'package' | 'plan';
+export type TransactionKind = 'invoice' | 'booking' | 'quote' | 'package' | 'plan' | 'order' | 'task';
 
 export interface TransactionReceipt { label: string; amount_cents: number; amount_text: string; paid_at: string; url: string }
 

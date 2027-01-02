@@ -173,6 +173,9 @@ async function bookerEmail(booking) {
   return user.data?.email || null;
 }
 
+/** The email a booking with no account is written to by itself; not once whoever confirmed it deleted their account (leavingCustomer.js). */
+const guestEmail = (booking) => (booking.invitee_user_id || booking.policy_snapshot?.customer_left ? null : booking.invitee_email);
+
 /** True for a session of a series after its first: its booker is emailed about the series once, not a session at a time. */
 async function laterInSeries(booking, kind) {
   if (!booking.recurrence_group_id || !['request', 'confirmed'].includes(kind)) return false;
@@ -422,7 +425,7 @@ async function notifyBookingEvent({ booking: given, eventType, page, kind, manag
       });
     }
     const accountEmail = (await laterInSeries(booking, kind)) ? null : await bookerEmail(booking);
-    const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+    const emailTo = accountEmail || guestEmail(booking);
     if (emailTo && schedulingOn()) {
       // A guest, or someone signed in who takes email (sent for these lifecycle events while public scheduling is on;
       // with it off nobody is written to about a booking).
@@ -713,7 +716,7 @@ async function sendBookingReminder({ booking: given, eventType, page, kind, offs
     });
   }
   const accountEmail = await bookerEmail(booking);
-  const emailTo = accountEmail || (booking.invitee_user_id ? null : booking.invitee_email);
+  const emailTo = accountEmail || guestEmail(booking);
   if (emailTo && schedulingOn()) {
     if (await isEmailSuppressed(emailTo, booking.owner_type, booking.owner_id)) return;
     const [organizer, place] = await Promise.all([inviteOrganizer(booking), placeForGuest(booking, eventType)]);

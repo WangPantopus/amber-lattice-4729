@@ -6802,19 +6802,37 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       logger.warn('Account deletion could not read circles', { userId, error: err.message });
     }
 
-    // ── 3f. Bookings: the address a business was to come to ──────
-    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so the address
-    // the person gave for one done at theirs is cleared while the booking still names them; nothing would find it after.
-    // One booked with no account is theirs by their email, and only once they have confirmed it: an address typed at
-    // sign-up may be someone else's, whose bookings keep where to go.
-    let restoreBookingAddresses = null;
+    // ── 3e2. Payment links a business emailed to their confirmed address ──
+    // The link stays the business's, and sends that address no reminder any more.
     try {
-      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
-      const forgotten = await require('../services/scheduling/bookingPlace').forgetAddresses(userId, email);
-      restoreBookingAddresses = forgotten.restore;
-      if (forgotten.count) logger.info('Account deletion cleared the address on bookings', { userId, count: forgotten.count });
+      await require('../services/businessMoney/overdueInvoices').forget(await require('../services/scheduling/bookingService').confirmedEmailOf(req.user));
     } catch (err) {
-      return stopDeletion('booking_addresses', 'Booking', err);
+      return stopDeletion('invoice_reminders', 'BusinessInvoice', err);
+    }
+
+    // ── 3f. Bookings and waiting requests ───────────────────────
+    // A business keeps its bookings when a customer's account goes (Booking.invitee_user_id is SET NULL), so while they
+    // still name the account, those to come end as if the person had cancelled them (the seat, the room and the time are
+    // free, and the business hears once), and the address, name, email, phone and answers go from all of them. The last
+    // step before the account itself: a cancelled booking can't be taken back. What stopped here goes on with a retry.
+    // Only the account's own: a booking a guest made, or the business typed in, with the same email stays.
+    const restores = [];
+    const restoreBookings = async () => {
+      for (const restore of restores) {
+        await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
+      }
+    };
+    try {
+      const leavingCustomer = require('../services/scheduling/leavingCustomer');
+      const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
+      const ended = await leavingCustomer.endComing(userId);
+      restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
+      const forgotten = await leavingCustomer.forgetCustomer(userId, email);
+      restores.push(forgotten.restore);
+      if (forgotten.count) logger.info('Account deletion cleared the bookings', { userId, count: forgotten.count, ended });
+    } catch (err) {
+      await restoreBookings();
+      return stopDeletion('bookings', 'Booking', err);
     }
 
     // Whom the last email goes to, once the account is gone (4c).
@@ -6835,10 +6853,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     if (deleteError) {
       logger.error('User row deletion failed', { userId, error: deleteError.message, errorCode: deleteError.code || null });
-      // The account stays, so the addresses its bookings had (3f) go back: a business still has to find its way there.
-      if (restoreBookingAddresses) {
-        await restoreBookingAddresses().catch((err) => logger.error('Booking addresses not put back after a failed account deletion', { userId, error: err.message }));
-      }
+      // The account stays, so what its bookings had (3f) goes back: a business still has to know who came, and where.
+      await restoreBookings();
       return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
     }
 

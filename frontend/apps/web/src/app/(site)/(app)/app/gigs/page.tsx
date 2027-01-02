@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { FindWorkLink } from '@/components/deals/FindWorkCard';
 import * as api from '@pantopus/api';
@@ -217,6 +218,7 @@ export default function GigsBrowsePage() {
   const [mapViewportGigs, setMapViewportGigs] = useState<GigMapPin[]>([]);
   const [mapViewportLoading, setMapViewportLoading] = useState(false);
   const [mapViewportFailed, setMapViewportFailed] = useState(false);
+  const [mapViewportPartial, setMapViewportPartial] = useState(false);
   const [mapSelectedGigId, setMapSelectedGigId] = useState<string | null>(null);
   const [mapHoveredGigId, setMapHoveredGigId] = useState<string | null>(null);
   const activeMapGigId = mapHoveredGigId ?? mapSelectedGigId;
@@ -587,6 +589,7 @@ export default function GigsBrowsePage() {
             onVisibleGigsChange={setMapViewportGigs}
             onLoadingChange={setMapViewportLoading}
             onErrorChange={setMapViewportFailed}
+            onPartialChange={setMapViewportPartial}
             activeGigId={activeMapGigId}
             onPinSelect={(id) => {
               setMapSelectedGigId(id);
@@ -597,6 +600,7 @@ export default function GigsBrowsePage() {
             open={mapDrawerOpen}
             loading={mapViewportLoading}
             error={mapViewportFailed}
+            partial={mapViewportPartial}
             tasks={mapViewportGigs}
             selectedGigId={mapSelectedGigId}
             onClose={() => setMapDrawerOpen(false)}
@@ -688,6 +692,7 @@ export default function GigsBrowsePage() {
                         findPlace={findChosenArea}
                       />
                     )}
+                    <Link href="/app/gigs/alerts" className="inline-flex min-h-8 shrink-0 items-center text-xs font-semibold text-primary-600 hover:underline" data-testid="gigs.alerts">Task alerts</Link>
                   </div>
                 )}
 

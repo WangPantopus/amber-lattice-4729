@@ -23,6 +23,7 @@ const logger = require('../../utils/logger');
 const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const shared = require('./shared');
 const invoicePayments = require('./invoicePayments');
+const orderPayment = require('./orderPayment');
 const guestCheckout = require('../guestCheckout');
 
 const stripeService = () => require('../../stripe/stripeService');
@@ -346,9 +347,14 @@ async function emailHeld(email, businessId) {
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
  * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
+ * @param {string} [orderId]  the link asks for a shop order that is paid at pickup (orderPayment.js): the order says what, and a second ask answers the same link
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
-  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null }) {
+  customerLabel = null, recipientEmail = null, clientRequestId = null, bill = null, orderId = null }) {
+  const order = orderId ? await orderPayment.billOf({ businessId, orderId }) : null;
+  const existingLink = order && await orderPayment.byLink(orderId);
+  if (existingLink) return { invoice: existingLink, email: { sent: Boolean(existingLink.recipient_email), repeated: true } };
+  if (order) ({ line_items: lineItems, tax_cents: taxCents, memo } = order);
   const subtotal = lineItems.reduce((sum, item) => sum + item.amount_cents * (item.quantity || 1), 0);
   const total = subtotal + taxCents;
   if (total < PAY_LINK_MIN || total > PAY_LINK_MAX) {
@@ -399,10 +405,14 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     pay_link_token: newToken(),
     way_in: 'pay_link',
     started_by: 'business',
+    ...(order ? { business_order_id: order.business_order_id } : {}),
   };
   const { data: invoice, error } = await (id
     ? supabaseAdmin.from('BusinessInvoice').upsert({ ...row, id }, { onConflict: 'id', ignoreDuplicates: true })
     : supabaseAdmin.from('BusinessInvoice').insert(row)).select().maybeSingle();
+  // Asked twice at once for one order: the other one made the link.
+  const other = order && error?.code === '23505' ? await orderPayment.byLink(orderId) : null;
+  if (other) return { invoice: other, email: { sent: Boolean(other.recipient_email), repeated: true } };
   if (error) throw new Error(`Failed to make the payment link: ${error.message}`);
   if (!invoice) {
     const { data: raced } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', id).maybeSingle();
@@ -554,15 +564,23 @@ async function counterPage(username, viewer = null) {
   return out;
 }
 
-/** The counter's quote for an amount the customer typed (nothing saved): the server's lines and tip choices. */
-async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null }) {
+/** The bill of the customer's own order, if they pay one (orderPayment.js); what they were shown has to be its total. */
+async function orderBill(businessId, orderId, customerId, amount) {
+  const order = await orderPayment.billOf({ businessId, orderId, customerId });
+  if (order.total_cents !== amount) throw fail(409, 'ORDER_TOTAL', `This order is ${shared.money(order.total_cents)}. Check it and pay again.`);
+  return order;
+}
+
+/** The counter's quote for an amount the customer typed, or for their order (nothing saved): the server's lines and tip choices. */
+async function counterQuote(businessId, { amountCents, tipCents = 0, offerRedemptionId = null, viewerId = null, orderId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
-  const draft = { subtotal_cents: amount, tax_cents: 0, discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
+  const order = orderId && await orderBill(businessId, orderId, viewerId, amount);
+  const draft = { subtotal_cents: amount, tax_cents: 0, ...(order || {}), discount_cents: 0, tips_on: await counterTipsOn(businessId, business), status: 'sent' };
   // A mail coupon the customer brought (Wave E): priced as the payment will be, nothing held yet.
   const coupon = offerRedemptionId && viewerId ? await invoicePayments.couponFor({
-    ...draft, business_user_id: businessId, way_in: 'counter_qr', line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }],
+    line_items: [{ description: 'Payment', amount_cents: amount, quantity: 1 }], ...draft, business_user_id: businessId, way_in: 'counter_qr',
   }, viewerId, offerRedemptionId) : null;
   const tip = invoicePayments.checkedTip(invoicePayments.withCoupon(draft, coupon), tipCents);
   return invoicePayments.quote(draft, business.name, { tipCents: tip, coupon });
@@ -590,6 +608,7 @@ async function payOwnRow(row, viewer, { reused = () => false, corrected = {}, ..
       way_in: 'counter_qr',
       started_by: 'customer',
     }, { onConflict: 'id', ignoreDuplicates: true }).select().maybeSingle();
+    if (error?.code === '23505' && row.business_order_id) throw fail(409, 'PAYMENT_IN_PROGRESS', 'This order is being paid right now. Check back in a moment.');
     if (error) throw new Error(`Failed to start the counter payment: ${error.message}`);
     invoice = data || await read();
   }
@@ -608,17 +627,19 @@ async function payOwnRow(row, viewer, { reused = () => false, corrected = {}, ..
 
 /**
  * A customer pays the business at its counter: a fresh invoice of their own (never a shared row), then the payment sheet.
- * A retry with the same client_request_id answers the same invoice.
+ * A retry with the same client_request_id answers the same invoice; for an order of theirs (`orderId`), every try does.
  */
-async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null }) {
+async function startCounter({ businessId, viewer, amountCents, memo = null, tipCents = 0, expectedTotalCents = null, clientRequestId, offerRedemptionId = null, orderId = null }) {
   const business = await publicBusiness(businessId);
   if (!business || !(await counterOpen(businessId, business))) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   if (await shared.isBusinessInsider(businessId, viewer.id)) throw fail(400, shared.OWN_BUSINESS.code, shared.OWN_BUSINESS.error);
   const { isBlocked } = require('../blockService');
   if (viewer.id && await isBlocked(viewer.id, businessId)) throw fail(404, 'unavailable', "This business isn't taking payments here right now.");
   const amount = counterAmount(amountCents);
-  const note = memo ? String(memo).trim().slice(0, 60) : '';
-  const id = crypto.createHash('sha256')
+  const order = orderId && await orderBill(businessId, orderId, viewer.id, amount);
+  const begun = order && await orderPayment.atCounter(orderId, viewer.id);
+  const note = order ? order.memo : memo ? String(memo).trim().slice(0, 60) : '';
+  const id = begun ? begun.id : crypto.createHash('sha256')
     .update(`pantopus:counter-pay:v1:${String(businessId).toLowerCase()}:${viewer.guest ? `guest-${viewer.guest.ref}` : String(viewer.id).toLowerCase()}:${String(clientRequestId).toLowerCase()}`)
     .digest('hex').slice(0, 32);
   return payOwnRow({
@@ -632,8 +653,9 @@ async function startCounter({ businessId, viewer, amountCents, memo = null, tipC
     fee_basis: 'own',
     total_cents: amount,
     memo: note || null,
+    ...(order || {}),
   }, viewer, {
-    tipCents, expectedTotalCents, offerRedemptionId, reused: (invoice) => invoice.subtotal_cents !== amount || (invoice.memo || '') !== note,
+    tipCents, expectedTotalCents, offerRedemptionId, reused: (invoice) => invoice.subtotal_cents + (invoice.tax_cents || 0) !== amount || (invoice.memo || '') !== note || (invoice.business_order_id || null) !== (orderId || null),
   });
 }
 

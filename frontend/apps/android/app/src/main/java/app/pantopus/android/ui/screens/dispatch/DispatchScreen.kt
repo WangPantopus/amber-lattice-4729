@@ -67,6 +67,8 @@ import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheet
 import app.pantopus.android.ui.screens.businesses.quotes.QuoteSheetViewModel
+import app.pantopus.android.ui.screens.homes.finishedjob.FinishedJobHomeSave
+import app.pantopus.android.ui.screens.homes.finishedjob.finishedJob
 import app.pantopus.android.ui.screens.place.components.placeSurface
 import app.pantopus.android.ui.screens.place.detail.TodayHairline
 import app.pantopus.android.ui.screens.settings.payments.StripePaymentSheets
@@ -97,6 +99,8 @@ fun DispatchScreen(
     onOpenCrewDay: (groupId: String, businessId: String?) -> Unit = { _, _ -> },
     /** 2C: the request is an item; its own page takes over. */
     onOpenItem: (String) -> Unit = {},
+    /** The requester's own profile, when "Save to my home" misses their date of birth. */
+    onEditProfile: () -> Unit = {},
     viewModel: DispatchViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -157,7 +161,7 @@ fun DispatchScreen(
                 dispatch == null -> PagePlaceholder()
                 else ->
                     PullToRefreshBox(isRefreshing = false, onRefresh = viewModel::load, modifier = Modifier.fillMaxSize()) {
-                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack, onOpenCrewDay)
+                        PageBody(dispatch, ui, viewModel, onOpenRoom, onBack, onOpenCrewDay, onEditProfile)
                     }
             }
         }
@@ -197,6 +201,7 @@ private fun PageBody(
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
     onBack: () -> Unit,
     onOpenCrewDay: (groupId: String, businessId: String?) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -214,7 +219,7 @@ private fun PageBody(
                     },
             )
             when (dispatch.viewerRole) {
-                DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom)
+                DispatchViewModel.ROLE_REQUESTER -> RequesterBody(dispatch, ui, viewModel, onOpenRoom, onEditProfile)
                 DispatchViewModel.ROLE_INVITED ->
                     if (dispatch.invite?.pool != null) {
                         HelperInviteAnswer(
@@ -248,6 +253,7 @@ private fun RequesterBody(
     ui: DispatchPageUi,
     viewModel: DispatchViewModel,
     onOpenRoom: (roomId: String, name: String, asBusinessId: String?) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     val quotes = dispatch.quotes.orEmpty()
     val pending = dispatch.pendingApproval?.pay != null
@@ -286,8 +292,8 @@ private fun RequesterBody(
             modifier = Modifier.fillMaxWidth().testTag("dispatch.confirm"),
         )
     }
-    if (dispatch.homeLogId != null && dispatch.status in setOf("confirmed", "recorded")) {
-        IconLine(PantopusIcon.CheckCircle, "Saved to your home's record")
+    dispatch.finishedJob(addressText(dispatch.address)?.replace("\n", ", "))?.let { job ->
+        FinishedJobHomeSave(job, onEditProfile, isSaved = dispatch.homeLogId != null, onSaved = viewModel::load)
     }
 }
 
