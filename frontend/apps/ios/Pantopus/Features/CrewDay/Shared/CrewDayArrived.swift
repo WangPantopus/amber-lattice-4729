@@ -255,7 +255,7 @@ extension CrewDayPageModel {
     /// Read again after a lost answer. Where the step arrived, its sheet closes, and the page says the rest.
     func lookAfter(_ key: String, since before: CrewDayDetailDTO?) {
         guard let before, busy == nil, problemKey == key, let day,
-              CrewDayArrived.day(key, before, day) || (key == "late" && unanswered[key] == nil) else { return }
+              CrewDayArrived.day(key, before, day) else { return }
         problem = nil
         sheet = nil
         NotificationCenter.default.post(name: .crewDaysChanged, object: nil)

@@ -27,6 +27,27 @@ extension CrewDayPageModel {
         return Int(said[0])
     }
 
+    /// A "Running late" without an answer got there, whichever read shows it. Its number ends, so the next press is a new delay:
+    /// nothing may stay on the page that says the same can be sent again and no home hears it twice.
+    func noticeLate(on day: CrewDayDetailDTO) {
+        guard busy != "late", unanswered["late"]?.isSeen(on: day) == true else { return }
+        unanswered["late"] = nil
+        if problemKey == "late" { problem = nil }
+        if sheet == .late { sheet = nil }
+        toast = ToastMessage(text: "The homes were told. Look at their times before you say it again.", kind: .neutral)
+        NotificationCenter.default.post(name: .crewDaysChanged, object: nil)
+    }
+
+    /// The sheet stood open until the unheard press was over, and its words still say that no home hears it twice. The next press
+    /// would be a new delay, so this one only reads the homes' times again and says so.
+    func isLateOver() async -> Bool {
+        guard problemKey == "late", problem != nil, unanswered["late"]?.isOver("late") == true else { return false }
+        unanswered["late"] = nil
+        problem = "That was a while ago, and the homes may know. Look at their times before you say it again."
+        await load()
+        return true
+    }
+
     /// What is said after "Running late". Homes that can't be reached stand on the page, with the same words.
     func heard(late result: CrewDayDetailAnswer.Result?) -> String? {
         let isShort = result?.homes.contains { $0.kind == "cannot" } ?? false
@@ -77,6 +98,7 @@ struct CrewDayLateForm: View {
         CrewDayLateUnheard(model: model)
         CrewDayProblemNote(text: model.problem)
         PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil) {
+            if await model.isLateOver() { return }
             let date = model.route?.date ?? day.offer.serviceDate
             let number = model.number(of: "late", saying: "\(minutes) \(date)")
             let tell = CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date, number: number)

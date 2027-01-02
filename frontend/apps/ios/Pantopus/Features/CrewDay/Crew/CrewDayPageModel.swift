@@ -128,7 +128,7 @@ final class CrewDayPageModel {
         if !isSameRoute { sheet = nil }
         if sheet == .past, day != self.day { sheet = nil }
         phase = .loaded(day)
-        if unanswered["late"]?.isSeen(on: day) == true { unanswered["late"] = nil }
+        noticeLate(on: day)
         CrewDayReports.shared.keepRoute(of: day, businessId: businessId)
         comeUp(on: day)
     }
