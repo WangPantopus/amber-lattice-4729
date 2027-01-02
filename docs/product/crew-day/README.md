@@ -198,6 +198,12 @@ allow it too.
     Outlook are each closed until the founder has registered Pantopus there and set its keys
     ([what to register](calendars-setup.md)). For tests it speaks to a stand-in on the same machine alone
     (`calendars.js`, `calendarProviders.js`).
+    An owner or editor can say yes beforehand to one offer on a street's pool. Off (`accepts_itself`), and only with such a calendar. The yes
+    belongs to what was on the screen, up to the number of homes it names: once anything of the offer changes, or the person loses the right,
+    the calendar goes or the switch does, it is over and never comes back. When the homes are there, from 8 AM to 6 PM, the calendar is read
+    anew and the crew's own confirmation is pressed, with every check of a tap. Whatever isn't known, or isn't free, means that the crew is
+    asked as always. The record says "by itself", after whose yes and from when. The team hears it at once; homes read only that the
+    crew confirmed (`yesAhead.js`).
 
 ## Packages
 
