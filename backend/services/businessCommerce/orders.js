@@ -823,7 +823,7 @@ async function create(businessUserId, body, user, { network = null, attempt = 0 
       await keepAddress(order, body);
     } catch (err) {
       // Another copy of this request made the order and may be asking a card for it: that one goes on.
-      if (!placed.replayed) await endUnstarted(order);
+      if (!placed.replayed) await endUnstarted(order, err);
       throw err;
     }
   }
@@ -888,7 +888,7 @@ async function withTender(order, priced, viewer) {
   try {
     return await tender.attach(order, priced, { viewer });
   } catch (err) {
-    const other = err.keepOrder ? null : await endUnstarted(order);
+    const other = err.keepOrder ? null : await endUnstarted(order, err);
     if (other) return other;
     throw err;
   }
@@ -897,9 +897,10 @@ async function withTender(order, priced, viewer) {
 /**
  * Two presses at once are two tries of one order, and the other one may have its card, and its form on a screen, by now. Ends a checkout that went
  * wrong before this try had a card, unless the other has one. Answers the order where it goes on with that card, else null. One that can't be read is left alone:
- * the sweeper ends what nobody pays for.
+ * the sweeper ends what nobody pays for. What couldn't be checked ends nothing either: the same request again goes on.
  */
-async function endUnstarted(order) {
+async function endUnstarted(order, err) {
+  if (err?.statusCode === 503) return null;
   const now = await readOrder(order.id).catch(() => undefined);
   if (now?.payment_id) return now.status === 'cancelled' ? null : now;
   if (now) await close(now, 'cancelled', { from: ['pending_payment'], by: 'checkout' }).catch(() => null);
@@ -942,20 +943,21 @@ async function startCard(placedOrder, { ctx, viewer, priced, basis, answer, coun
   } catch (err) {
     const now = await afterFailedStart(order.id, err, status === 200);
     // A payment of this try that isn't the order's: nobody has seen its form, and nobody will.
-    const letGo = async () => {
-      if (started?.payment && started.payment.id !== now?.payment_id) await require('../../stripe/stripeService').cancelAuthorization(started.payment.id).catch(() => null);
+    const letGo = async (stands) => {
+      if (started?.payment && stands && started.payment.id !== stands.payment_id) await require('../../stripe/stripeService').cancelAuthorization(started.payment.id).catch(() => null);
     };
     // Another try of this same request has its card, and somebody may hold its form: never ended from here.
     if (now?.payment_id && now.status !== 'cancelled') {
-      await letGo();
+      await letGo(now);
       return now.status === 'pending_payment' ? pickUp(now, answer) : answer(now, 200);
     }
     if (now?.status === 'pending_payment' && err?.code === 'idempotency_key_in_use') throw unavailable("We couldn't start the payment. Please try again.");
     // No card will ever be asked for this order: it ends now, and its stock, its reward and its gift card's money go back. One that notes its card after this is
     // refused, and shows no form; one that noted it just before has it let go here.
     const ended = await transition(order.id, ['pending_payment'], 'cancelled', {}).catch(() => null);
+    // Not known to have ended: nothing is let go, and the same press again, or the sweeper, goes on from how it stands.
     if (ended?.ok) await payments.settleEnded(ended.order);
-    await letGo();
+    await letGo(ended?.order);
     if (err?.statusCode && err.statusCode < 500 && !shared.isStripeFault(err)) throw err;
     logger.error('businessOrders.payment_not_started', { orderId: order.id, error: err.message });
     throw unavailable("We couldn't start the payment. Please try again.");
