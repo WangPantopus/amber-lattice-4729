@@ -64,7 +64,7 @@ const { samePress, forgetPresses } = require('../middleware/samePress');
 
 /**
  * A note, a question or a report that arrives twice within a moment, because its answer was lost: the second gets the first one's answer (../middleware/samePress.js). Never on what takes money, which has
- * its own numbers, and not for a guest's link: that middleware would know a guest by the network alone, and the answer is a private page.
+ * its own numbers, nor on a chat message, which somebody may mean twice (one to every home has its own number), and not for a guest's link: that middleware would know a guest by the network alone, and the answer is a private page.
  */
 const onceHome = (req, res, next) => (req.user && !req.who?.token ? samePress(req, res, next) : next());
 
@@ -158,7 +158,7 @@ tap('ask-answer', 'ask_answer', async (id, who, body) => { const { booking, day 
 // Another day, asked by a home that has reserved. Its visit stays until both said yes.
 router.post('/visits/:id/ask-date', onceHome, forgetPresses, visit('ask_date', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.ask(booking, day, who, body); }));
 router.post('/visits/:id/ask-end', onceHome, forgetPresses, visit('ask_end', async (id, who, body) => { const { booking, day } = await own(id, who); return askDate.takeBack(booking, day, who, body); }));
-router.post('/visits/:id/messages', onceHome, visit('message', async (id, who, body) => {
+router.post('/visits/:id/messages', visit('message', async (id, who, body) => {
   const { booking, day } = await own(id, who);
   return messages.fromHousehold(day, booking, who, body.text);
 }));
@@ -349,7 +349,7 @@ router.post('/:id/open', verifyToken, crewDay('open', (id, userId, body) => days
 router.post('/:id/confirm', verifyToken, crewDay('confirm', (id, userId, body) => days.confirmEarly(id, userId, body)));
 router.post('/:id/cancel', verifyToken, crewDay('cancel', (id, userId, body) => changes.cancelDay(id, userId, { reason: body.reason, byOperator: false })));
 router.post('/:id/propose-dates', verifyToken, samePress, crewDay('propose_dates', (id, userId, body) => changes.proposeDates(id, userId, body)));
-router.post('/:id/message-all', verifyToken, samePress, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
+router.post('/:id/message-all', verifyToken, crewDay('message_all', (id, userId, body) => messages.toEveryone(id, userId, body)));
 router.post('/:id/invite-chosen', verifyToken, crewDay('invite_chosen', (id, userId, body) => hearAgain.inviteChosen(id, userId, body)));
 router.post('/:id/invite-past', verifyToken, crewDay('invite_past', (id, userId) => hearAgain.invite(id, userId)));
 router.post('/:id/route/order', verifyToken, crewDay('route_order', (id, userId, body) => dayOf.order(id, userId, body)));
@@ -360,7 +360,7 @@ const home = (where, fn) => answer(`home_${where}`, async (req) => {
   return { home: await reads.crewHomePage(req.params.id, req.user.id) };
 });
 router.get('/homes/:id', verifyToken, home('read', async () => {}));
-router.post('/homes/:id/messages', verifyToken, samePress, home('message', async (id, userId, body) => {
+router.post('/homes/:id/messages', verifyToken, home('message', async (id, userId, body) => {
   const { booking, day } = await bookings.crewBooking(id, userId);
   return messages.fromCrew(day, booking, userId, body.text);
 }));
