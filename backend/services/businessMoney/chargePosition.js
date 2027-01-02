@@ -17,6 +17,7 @@
  *    settle that, the payee has `remaining.payee_cents` less that much.
  *  - A fee that was corrected since (feeCorrection.js): `original`, `remaining` and `steps` stay at the fee it was sold at, and `correction.counting_cents` is what of the
  *    correction still counts. remaining.payee_cents + counting_cents is what the payee's wallet ends at, whether it came with the payout or as an entry of its own.
+ *    `counting_cents` can be below zero: the card's cost stays whole in a refund, so of the little that is left the corrected terms can leave less.
  *  - An estimate is never `settled`. Each charge has its own card fee: add positions up, never work a fee out on their sum.
  */
 
@@ -173,7 +174,7 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
 
   // Corrected before the payout, the payment has an own sale's terms since: the rest at those, less the rest as it was sold.
   const counting = !fixed || !remaining ? null : fees.toWallet(payment) ? fees.correctedCents(payment) : (splitAt(payment, back, processing)?.payee_cents ?? NaN) - remaining.payee_cents;
-  if (fixed && remaining && !cents(counting)) { unknown.add(UNKNOWN.settle); remaining = null; }
+  if (fixed && remaining && !(Number.isSafeInteger(counting) && remaining.payee_cents + counting >= 0)) { unknown.add(UNKNOWN.settle); remaining = null; }
 
   // What the payee gives back of what it has had, a correction that came apart included. A debt isn't money that came back.
   const partOf = (sum) => Math.floor((sum * payment.amount_to_payee) / payment.amount_total);
