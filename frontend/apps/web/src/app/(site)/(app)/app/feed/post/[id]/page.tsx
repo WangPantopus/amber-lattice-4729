@@ -156,33 +156,48 @@ export default function PostDetailPage() {
   }, [queryClient, postId, commentCount]);
 
   // Each request carries the state the person chose, so a re-send can't flip it back.
+  const likeInFlight = useRef(false);
+  const reactInFlight = useRef(false);
+  const commentPostingRef = useRef(false);
+  const commentDeletingRef = useRef(new Set<string>());
+  const commentLikingRef = useRef(new Set<string>());
+  const deleteInFlight = useRef(false);
+  const resolveInFlight = useRef(false);
+
   const likeMutation = useMutation({
     mutationFn: ({ postId, liked }: { postId: string; liked: boolean }) => api.posts.toggleLike(postId, liked),
-    onMutate: () => {
+    onMutate: ({ liked }) => {
+      const previous = post ? { userHasLiked: post.userHasLiked, like_count: post.like_count } : null;
       setPost((p: Post | null) =>
         p
-          ? { ...p, userHasLiked: !p.userHasLiked, like_count: p.userHasLiked ? Math.max(0, p.like_count - 1) : p.like_count + 1 }
+          ? {
+              ...p,
+              userHasLiked: liked,
+              like_count: liked ? p.like_count + (p.userHasLiked ? 0 : 1) : Math.max(0, p.like_count - (p.userHasLiked ? 1 : 0)),
+            }
           : p
       );
+      return { previous };
     },
     onSuccess: (res, { postId }) => {
       setPost((p: Post | null) => (p ? { ...p, userHasLiked: res.liked, like_count: res.likeCount } : p));
       patchPostInFeedCaches(queryClient, postId, { userHasLiked: res.liked, like_count: res.likeCount });
     },
-    onError: () => {
-      // Revert, and say so — a silent revert looks like the tap did nothing.
+    onError: (_err, _vars, context) => {
+      // Revert to exact snapshot, and say so — a silent revert looks like the tap did nothing.
       showToast("Couldn't update your reaction. Please try again.");
-      setPost((p) =>
-        p
-          ? { ...p, userHasLiked: !p.userHasLiked, like_count: p.userHasLiked ? Math.max(0, p.like_count - 1) : p.like_count + 1 }
-          : p
-      );
+      if (context?.previous) setPost((p) => (p ? { ...p, ...context.previous } : p));
     },
   });
 
   const handleLike = useCallback(() => {
-    if (!post) return;
-    likeMutation.mutate({ postId: post.id, liked: !post.userHasLiked });
+    if (!post || likeInFlight.current) return;
+    likeInFlight.current = true;
+    likeMutation.mutate({ postId: post.id, liked: !post.userHasLiked }, {
+      onSettled: () => {
+        likeInFlight.current = false;
+      },
+    });
   }, [post, likeMutation]);
 
   // An emoji on any kind but an event (whose Going is the like above): shown at once, put back if refused.
@@ -205,8 +220,13 @@ export default function PostDetailPage() {
   });
 
   const handleReact = useCallback((reaction: string | null) => {
-    if (!post || reactMutation.isPending) return;
-    reactMutation.mutate({ postId: post.id, reaction });
+    if (!post || reactInFlight.current || reactMutation.isPending) return;
+    reactInFlight.current = true;
+    reactMutation.mutate({ postId: post.id, reaction }, {
+      onSettled: () => {
+        reactInFlight.current = false;
+      },
+    });
   }, [post, reactMutation]);
 
   const saveMutation = useMutation({
@@ -251,7 +271,8 @@ export default function PostDetailPage() {
     businessId?: string;
     attachment?: api.posts.BusinessReplyAttachmentInput | null;
   }) => {
-    if (!postId) return false;
+    if (!postId || commentPostingRef.current) return false;
+    commentPostingRef.current = true;
     setCommentPosting(true);
     try {
       const res = await api.posts.addComment(postId, {
@@ -289,12 +310,14 @@ export default function PostDetailPage() {
       showToast(err instanceof Error && err.message ? err.message : 'Failed to add comment');
       return false;
     } finally {
+      commentPostingRef.current = false;
       setCommentPosting(false);
     }
   };
 
   const handleDeleteComment = async (commentId: string, deletedIds: ReadonlySet<string>) => {
-    if (!postId) return;
+    if (!postId || commentDeletingRef.current.has(commentId)) return;
+    commentDeletingRef.current.add(commentId);
     try {
       await api.posts.deleteComment(postId, commentId);
       setComments((prev) => prev.filter((c) => !deletedIds.has(c.id)));
@@ -305,11 +328,14 @@ export default function PostDetailPage() {
       showToast('Comment deleted');
     } catch {
       showToast('Failed to delete comment');
+    } finally {
+      commentDeletingRef.current.delete(commentId);
     }
   };
 
   const handleCommentLike = async (commentId: string) => {
-    if (!postId) return;
+    if (!postId || commentLikingRef.current.has(commentId)) return;
+    commentLikingRef.current.add(commentId);
     try {
       const comment = comments.find((c) => c.id === commentId);
       const res = await api.posts.toggleCommentLike(postId, commentId, !(comment?.userHasLiked ?? false));
@@ -321,6 +347,8 @@ export default function PostDetailPage() {
     } catch {
       console.warn('Failed to toggle comment like');
       showToast("Couldn't update your like. Please try again.");
+    } finally {
+      commentLikingRef.current.delete(commentId);
     }
   };
 
@@ -333,20 +361,24 @@ export default function PostDetailPage() {
   });
 
   const handleDelete = async () => {
-    if (!post) return;
+    if (!post || deleteInFlight.current) return;
     const yes = await confirmStore.open({ title: 'Delete this post?', description: 'This cannot be undone.', confirmLabel: 'Delete', variant: 'destructive' });
-    if (!yes) return;
+    if (!yes || deleteInFlight.current) return;
+    deleteInFlight.current = true;
     try {
       await api.posts.deletePost(post.id);
       removePostFromFeedCaches(queryClient, post.id);
       router.push('/app/feed');
     } catch {
       showToast('Failed to delete post');
+    } finally {
+      deleteInFlight.current = false;
     }
   };
 
   const handleResolve = async () => {
-    if (!post) return;
+    if (!post || resolveInFlight.current) return;
+    resolveInFlight.current = true;
     try {
       await api.posts.solvePost(post.id);
       const now = new Date().toISOString();
@@ -355,6 +387,8 @@ export default function PostDetailPage() {
       showToast('Marked as solved');
     } catch {
       showToast('Failed to resolve');
+    } finally {
+      resolveInFlight.current = false;
     }
   };
 

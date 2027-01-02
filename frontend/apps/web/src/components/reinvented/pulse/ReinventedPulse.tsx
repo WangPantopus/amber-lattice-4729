@@ -872,15 +872,11 @@ export default function ReinventedPulse() {
   const key = useMemo(() => keyOf(listBox), [keyOf, listBox]);
   // PHASE-6 H: the list is never blank because a read failed or was slow. The last rows shown stay; after 2 seconds without
   // an answer, or on a failure (offline included), they stop being dimmed and the sheet's header says "Couldn't refresh ·
-  // Try again".
-  const lastGood = useRef<InfiniteData<ListPage, unknown> | undefined>(undefined);
+  // Try again". Keyed by list identity (`listOf`) so switching lists never mutates refs during render.
+  const lastGood = useRef<{ of: string; data: InfiniteData<ListPage, unknown> } | null>(null);
   // Kept for one list only (the account, the reach and the circle it is of): another list starts with none.
   const listOf = `${account ?? ''}|${reach}|${circleId ?? ''}`;
-  const lastGoodOf = useRef(listOf);
-  if (lastGoodOf.current !== listOf) {
-    lastGoodOf.current = listOf;
-    lastGood.current = undefined;
-  }
+  const lastGoodForList = lastGood.current?.of === listOf ? lastGood.current.data : undefined;
   const list = useInfiniteQuery({
     queryKey: key,
     // The read for an area the map has left is dropped (its signal aborts once no one watches it).
@@ -898,7 +894,9 @@ export default function ReinventedPulse() {
     placeholderData: (previous, previousQuery) => {
       const was = previousQuery?.queryKey;
       // The rows on the screen: the area read last can be one whose rows never were (`staying` below).
-      return was && was[2] === account && was[3] === reach && was[8] === circleId ? (lastGood.current as ListData | undefined) ?? keepPreviousData(previous) : undefined;
+      return was && was[2] === account && was[3] === reach && was[8] === circleId
+        ? ((lastGood.current?.of === listOf ? lastGood.current.data : undefined) as ListData | undefined) ?? keepPreviousData(previous)
+        : undefined;
     },
     staleTime: 30_000,
     gcTime: 30 * 60_000,
@@ -911,11 +909,11 @@ export default function ReinventedPulse() {
   // where it was, with no finger down and the list at rest (`swapNow` below). `opening`: the small list's key meanwhile.
   const [opening, setOpening] = useState<typeof key | null>(null);
   const smallKey = useRef<typeof key | null>(null);
-  const wasOpen = useRef({ mapOpen, following });
+  const [prevOpen, setPrevOpen] = useState({ mapOpen, following });
   let openingNow = opening;
-  if (wasOpen.current.mapOpen !== mapOpen || wasOpen.current.following !== following) {
-    const small = wasOpen.current.mapOpen && wasOpen.current.following && !mapOpen && !following ? smallKey.current : null;
-    wasOpen.current = { mapOpen, following };
+  if (prevOpen.mapOpen !== mapOpen || prevOpen.following !== following) {
+    const small = prevOpen.mapOpen && prevOpen.following && !mapOpen && !following ? smallKey.current : null;
+    setPrevOpen({ mapOpen, following });
     if (small && small[2] === account && small[3] === reach && small[5] === filterKey && small[10] === key[10]) setOpening((openingNow = small));
   }
   // Another list was asked for, or it is small again: nothing is left to open.
@@ -967,7 +965,7 @@ export default function ReinventedPulse() {
   const [, redrawKept] = useState(0);
   const patchKept = useCallback((change: (old: InfiniteData<ListPage, unknown>) => InfiniteData<ListPage, unknown>) => {
     if (!lastGood.current) return;
-    lastGood.current = change(lastGood.current);
+    lastGood.current = { of: lastGood.current.of, data: change(lastGood.current.data) };
     redrawKept((n) => n + 1);
   }, []);
   // A read of this area out (not the next page of it, which has its own "Loading more…").
@@ -982,7 +980,7 @@ export default function ReinventedPulse() {
     return () => window.clearTimeout(t);
   }, [waiting, key]);
   const failed = list.isError && !isSwitchedOff(list.error);
-  const shownData = openingData ?? (staying ? lastGood.current : null) ?? list.data ?? (failed || waiting ? lastGood.current : undefined);
+  const shownData = openingData ?? (staying ? lastGoodForList : null) ?? list.data ?? (failed || waiting ? lastGoodForList : undefined);
   const trouble = !!shownData && (failed || slow) && reach !== 'explore';
   const stale = !!shownData && !openingData && (staying || ((list.isPlaceholderData || (waiting && !list.data)) && !trouble));
   // Explore (CONTRACT §6f): its own read, a page at a time, pausing with "Keep exploring?" instead of running on.
@@ -1382,16 +1380,27 @@ export default function ReinventedPulse() {
     },
     [listedOf],
   );
+  const busyIdsRef = useRef(new Set<string>());
+  const savingIdsRef = useRef(new Set<string>());
+  const deletingIdsRef = useRef(new Set<string>());
+  const hidingIdsRef = useRef(new Set<string>());
+  const mutingIdsRef = useRef(new Set<string>());
+  const allTimeAbortRef = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      allTimeAbortRef.current?.abort();
+      allTimeAbortRef.current = null;
+    },
+    [],
+  );
   const busy = useCallback(async (id: string, work: () => Promise<void>) => {
-    setBusyIds((s) => new Set(s).add(id));
+    busyIdsRef.current.add(id);
+    setBusyIds(new Set(busyIdsRef.current));
     try {
       await work();
     } finally {
-      setBusyIds((s) => {
-        const next = new Set(s);
-        next.delete(id);
-        return next;
-      });
+      busyIdsRef.current.delete(id);
+      setBusyIds(new Set(busyIdsRef.current));
     }
   }, []);
   // Keep the place before opening another page: Back then finds the map, the sheet and the row as they were.
@@ -1475,7 +1484,7 @@ export default function ReinventedPulse() {
     onOpenDetail: openPost,
     onLike: (id: string) => {
       const before = postOf(id);
-      if (!before || busyIds.has(id)) return;
+      if (!before || busyIdsRef.current.has(id)) return;
       const liked = !before.userHasLiked;
       patchPost(id, (p) => ({ userHasLiked: liked, like_count: Math.max(0, (p.like_count ?? 0) + (liked ? 1 : -1)) }));
       void busy(id, async () => {
@@ -1490,7 +1499,7 @@ export default function ReinventedPulse() {
     },
     onReact: (id: string, reaction: string | null) => {
       const before = postOf(id);
-      if (!before || busyIds.has(id)) return;
+      if (!before || busyIdsRef.current.has(id)) return;
       patchPost(id, (p) => reactedPostPatch(p, reaction));
       void busy(id, async () => {
         try {
@@ -1504,7 +1513,8 @@ export default function ReinventedPulse() {
     },
     onSave: (id: string) => {
       const before = postOf(id);
-      if (!before) return;
+      if (!before || savingIdsRef.current.has(id)) return;
+      savingIdsRef.current.add(id);
       const saved = !before.userHasSaved;
       patchPost(id, () => ({ userHasSaved: saved }));
       api.posts.toggleSave(id, saved).then(
@@ -1514,15 +1524,24 @@ export default function ReinventedPulse() {
           patchPost(id, () => ({ userHasSaved: before.userHasSaved }));
           setToast('Couldn’t save that. Try again.');
         },
-      );
+      ).finally(() => {
+        savingIdsRef.current.delete(id);
+      });
     },
     onDelete: (id: string) => {
+      if (deletingIdsRef.current.has(id)) return;
+      deletingIdsRef.current.add(id);
       api.posts
         .deletePost(id)
         .then(() => postGone(id))
-        .catch(() => setToast('Couldn’t delete the post. Try again.'));
+        .catch(() => setToast('Couldn’t delete the post. Try again.'))
+        .finally(() => {
+          deletingIdsRef.current.delete(id);
+        });
     },
     onHide: (id: string) => {
+      if (hidingIdsRef.current.has(id)) return;
+      hidingIdsRef.current.add(id);
       api.posts
         .hidePost(id)
         .then(() => {
@@ -1530,12 +1549,18 @@ export default function ReinventedPulse() {
           setHiddenId(id);
           setToast('Post hidden.');
         })
-        .catch(() => setToast('Couldn’t hide the post. Try again.'));
+        .catch(() => setToast('Couldn’t hide the post. Try again.'))
+        .finally(() => {
+          hidingIdsRef.current.delete(id);
+        });
     },
     onReport: (id: string) => setReportPostId(id),
     // The whole post: beside its picture the window's card is drawn without its media.
     onEdit: (post: Post) => setEditingPost(postOf(post.id) ?? post),
     onMute: (target: Parameters<typeof api.posts.muteEntity>[0]) => {
+      const muteKey = `${target.entityType}:${target.entityId}`;
+      if (mutingIdsRef.current.has(muteKey)) return;
+      mutingIdsRef.current.add(muteKey);
       api.posts
         .muteEntity(target)
         .then(() => {
@@ -1543,7 +1568,10 @@ export default function ReinventedPulse() {
           dropAuthor(target.entityId);
           setToast('Muted. Their posts are hidden from your Pulse.');
         })
-        .catch(() => setToast('Couldn’t mute them. Try again.'));
+        .catch(() => setToast('Couldn’t mute them. Try again.'))
+        .finally(() => {
+          mutingIdsRef.current.delete(muteKey);
+        });
     },
     onSolved: (id: string) => patchPost(id, () => ({ state: 'solved' }) as Partial<Post>),
   };
@@ -1620,27 +1648,27 @@ export default function ReinventedPulse() {
     const at = item ? itemPoint(item) : null;
     return !at || (at.latitude >= listBox.south && at.latitude <= listBox.north && at.longitude >= listBox.west && at.longitude <= listBox.east);
   };
-  // Read before these rows take the drawn ones' place (it is a commit from here): which row is to stay, and where. When the new
-  // area's first page lacks it, it is looked for further down and the drawn ones stay (not after a place was searched, nor for
-  // their own new post: those start at the top).
+  // Track committed rows and keep the last good list snapshot in a layout effect so render stays pure under StrictMode.
   const drawn = useRef(shown);
-  let stays = staying;
-  if (drawn.current !== shown) {
+  useLayoutEffect(() => {
     const before = drawn.current;
-    drawn.current = shown;
-    if (movedMap.current) {
-      const row = (inView.current = rowToKeep());
-      const mayRead = hasNextPage && readOn?.key !== key && !!lastGood.current && !landing && (!searched || handSince.current);
-      if (row && mayRead && canBeBelow(row, before) && !rowShowing({ items: shown, bursts: burstIds }, row.key)) {
-        stays = true;
-        setReadOn({ key, until: Date.now() + SEEK_MS });
+    let startedStay = false;
+    if (before !== shown) {
+      drawn.current = shown;
+      if (movedMap.current) {
+        const row = (inView.current = rowToKeep());
+        const mayRead = hasNextPage && readOn?.key !== key && !!lastGoodForList && !landing && (!searched || handSince.current);
+        if (row && mayRead && canBeBelow(row, before) && !rowShowing({ items: shown, bursts: burstIds }, row.key)) {
+          startedStay = true;
+          setReadOn({ key, until: Date.now() + SEEK_MS });
+        }
       }
     }
-  }
-  if (list.data && !list.isPlaceholderData && !stays && !openingNow && !keepsPart) {
-    lastGood.current = list.data;
-    if (following && mapOpen) smallKey.current = key;
-  }
+    if (list.data && !list.isPlaceholderData && !staying && !startedStay && !openingNow && !keepsPart) {
+      lastGood.current = { of: listOf, data: list.data };
+      if (following && mapOpen) smallKey.current = key;
+    }
+  });
   /** Scrolls the list so this row stands `top` below its top edge; false when the list doesn't hold it. */
   const putRow = (row: string, top: number): boolean => {
     const box = scroller.current,
@@ -1737,6 +1765,16 @@ export default function ReinventedPulse() {
   const nextRows = useMemo(() => (held && list.data && !list.isPlaceholderData ? rowsOf(list.data.pages.flatMap((p) => p.items)) : null), [held, list.data, list.isPlaceholderData, rowsOf]);
   const swapNow = useRef<() => void>(() => {});
   swapNow.current = () => {
+    // Release a held opening/staying transition if the underlying list request errored out or timed out so the sheet never wedges.
+    if (list.isError && !list.isFetching) {
+      if (opening) setOpening(null);
+      if (staying) setReadOn({ key, until: 0 });
+      return;
+    }
+    if (staying && readOn && Date.now() >= readOn.until) {
+      setReadOn({ key, until: 0 });
+      return;
+    }
     const box = scroller.current;
     if (!nextRows || !box) return;
     // An answer from a while ago that held nothing of their own area is read again first: the new one says which list this is
@@ -1752,6 +1790,10 @@ export default function ReinventedPulse() {
         return;
       }
     }
+    // Avoid per-row getBoundingClientRect() DOM reflows at 16 Hz while the user is actively dragging/scrolling.
+    const ranOut = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    const scrollingNow = !ranOut && (touching.current || Date.now() - lastMove.current < 120);
+    if (!staying && scrollingNow) return;
     const rows = rowsInView(box);
     const row = staying ? rowToKeep() : rows[0];
     // Not here yet. When the map moved: only while that area can still hold it, and not for long.
@@ -1765,8 +1807,7 @@ export default function ReinventedPulse() {
         return;
       }
     }
-    const ranOut = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
-    if (!ranOut && (touching.current || Date.now() - lastMove.current < 120)) return;
+    if (scrollingNow) return;
     // The row is put in its place as after any move of the map.
     if (staying) return setReadOn({ key, until: 0 });
     // A row the whole list doesn't hold (a connection's post, which only the map shows): the next one in view that it does.
@@ -2666,15 +2707,9 @@ export default function ReinventedPulse() {
   };
   // In the window (PHASE-6 O) a run's end rests on its last Moment, paused (LEAD-10, 17:41, point 7): the viewer asks to close
   // when its timer or its video runs out, or on Next at the last one; the person's own close (its ✕, Escape, a swipe down)
-  // still closes. Today's viewer is unedited: what asked is read from the event, and the rest is its own Pause button.
-  const restOrClose = () => {
-    const ev = typeof window === 'undefined' ? undefined : window.event;
-    const t = ev?.target instanceof Element ? ev.target : null;
-    const runOut =
-      !ev ||
-      ev.type === 'ended' ||
-      (ev.type === 'click' && !!t?.closest('[aria-label="Next Moment"]')) ||
-      (ev.type === 'keydown' && (ev as KeyboardEvent).key === 'ArrowRight');
+  // still closes. Reason is passed explicitly by MomentViewer (never via deprecated window.event).
+  const restOrClose = (reason?: 'auto' | 'next' | 'user') => {
+    const runOut = reason === 'auto' || reason === 'next';
     if (!runOut) return closeViewer();
     document.querySelector<HTMLButtonElement>('.rp-postwin .mo-watch-by [aria-label="Pause Moment"]')?.click();
   };
@@ -2722,11 +2757,6 @@ export default function ReinventedPulse() {
     }, 100);
     return () => window.clearInterval(timer);
   }, [viewing?.id]); // eslint-disable-line react-hooks/exhaustive-deps -- once per Moment shown
-  // Whether a step the viewer asks for is its own (the timer, a video's end) rather than the reader's (a click, a key, a swipe).
-  const runsOnByItself = () => {
-    const ev = typeof window === 'undefined' ? undefined : window.event;
-    return !ev || ev.type === 'ended';
-  };
   // Whose a Moment is, from what this page already holds: the viewer's own read, the list, the map's rings, Explore.
   const authorOf = (id: string): string | null => {
     const read = client.getQueryData<{ moment?: { author?: { id?: string } } }>(['moments', 'watch', account, id]);
@@ -2961,8 +2991,15 @@ export default function ReinventedPulse() {
                   }}
                   onAllTime={async () => {
                     if (!box) return false;
-                    const next = await askMap(litHere.q, box, 'all').catch(() => null);
-                    if (!next) return false;
+                    allTimeAbortRef.current?.abort();
+                    const controller = new AbortController();
+                    allTimeAbortRef.current = controller;
+                    const requestedQuery = litHere.q;
+                    const requestedBox = box;
+                    const next = await askMap(requestedQuery, requestedBox, 'all', controller.signal).catch(() => null);
+                    if (allTimeAbortRef.current === controller) allTimeAbortRef.current = null;
+                    if (!next || controller.signal.aborted) return false;
+                    if (litNow.current?.q !== requestedQuery) return false;
                     // Set to All time meanwhile: nothing changes any more to bring it in.
                     if (timeNow.current === 'all') setLit(next);
                     else {
@@ -3555,11 +3592,11 @@ export default function ReinventedPulse() {
             ids={viewing.ids}
             wide={floating}
             onClose={floating ? restOrClose : closeViewer}
-            onSelect={(to) => {
+            onSelect={(to, reason) => {
               // In the window the run's own timer (or a video's end) never moves on to another person: it rests on the opened
               // person's last Moment; the next person comes only by the reader (the arrows, a swipe, a tap, a row). LEAD-11
               // 22:55, the three apps. The phone's full-screen viewer keeps today's behaviour.
-              if (floating && runsOnByItself() && otherPerson(viewing.id, to)) {
+              if (floating && reason === 'auto' && otherPerson(viewing.id, to)) {
                 document.querySelector<HTMLButtonElement>('.rp-postwin .mo-watch-by [aria-label="Pause Moment"]')?.click();
                 return;
               }

@@ -930,24 +930,50 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
         .slice(0, PICTURED_PINS)
         .map((u) => u[0].key),
     );
+    const unitByMarkId = new Map<string, Pin[]>();
+    const sunSig = sun ? `${Math.round(sun.azimuth_deg)}:${Math.round(sun.elevation_deg)}:${sun.elevation_deg > 0 ? 1 : 0}` : 'none';
+    const pinVisualSig = (pin: Pin, isPictured: boolean, isGrouped: boolean): string => {
+      if (pin.type === 'ring') {
+        const r = pin.ring;
+        const live = Date.parse(r.live_until || '') > now ? 1 : 0;
+        const preview = isPictured ? r.preview : null;
+        return `ring|${r.id}|${live}|${r.unseen_count > 0 ? 1 : 0}|${preview?.thumb_url ?? ''}|${preview?.kind ?? ''}|${preview?.background ?? ''}|${r.author.avatar_url ?? ''}|${r.author.initials ?? ''}|${sky.float ? `${r.altitude_ft ?? ''}:${r.flying ? 1 : 0}:${r.floating ? 1 : 0}:${sky.showHeight ? 1 : 0}:${sunSig}` : 0}|${isGrouped ? 1 : 0}`;
+      }
+      if (pin.type === 'kept' || pin.type === 'explore') {
+        const m = pin.moment;
+        const own = m.kind === 'video' ? m.poster_url : m.kind === 'photo' ? m.media_url : null;
+        const others = pin.type === 'kept' && !!pin.others;
+        const src = others ? (isPictured && pin.preview ? pin.preview.thumb_url : null) : own;
+        return `${pin.type}|${m.id}|${src ?? ''}|${others ? 1 : 0}|${isPictured ? 1 : 0}|${m.background ?? ''}|${m.author?.avatar_url ?? ''}|${isGrouped ? 1 : 0}`;
+      }
+      if (pin.type === 'mark') {
+        const p = pin.mark.post;
+        const src = isPictured ? postPicture(p) : null;
+        return `mark|${p.id}|${pin.mark.heads_up ? 1 : 0}|${p.post_type ?? ''}|${src ?? ''}|${pin.mark.area ? 1 : 0}|${p.locationUnlocked ? 1 : 0}|${p.location_precision ?? ''}|${isGrouped ? 1 : 0}`;
+      }
+      const t = pin.ticket;
+      return `ticket|${t.id}|${ticketWhen(t, now)}|${t.going_count ?? 0}|${sky.float ? 1 : 0}`;
+    };
+    const pinSizeOf = (pin: Pin, isPictured: boolean, isGrouped: boolean): [number, number] | null => {
+      if (isGrouped || pin.type === 'ring' || pin.type === 'kept' || pin.type === 'explore') return [44, 44];
+      if (pin.type === 'mark') {
+        if (isPictured && postPicture(pin.mark.post)) return [44, 44];
+        return pin.mark.heads_up ? [34, 34] : [18, 18];
+      }
+      return null;
+    };
     for (const unit of units) {
       const grouped = unit.length > 1;
-      const shown = grouped ? groupElement(unit, now, sky, pictured.has(unit[0].key), spotlight) : null;
-      const pin = shown ? shown.lead : unit[0];
-      const { el, size } = shown ? { el: shown.el, size: [44, 44] as [number, number] } : pinElement(pin, now, sky, pictured.has(pin.key));
+      const ordered = grouped ? leadFirst(unit, now, spotlight) : unit;
+      const pin = ordered[0];
+      const isPictured = pictured.has(unit[0].key);
+      const size = pinSizeOf(pin, isPictured, grouped);
       const litPost = isSpotlightPin(pin, spotlight);
-      el.dataset.pin = pin.key;
-      if (litPost) el.dataset.spotlight = '1';
-      if (unit.some((u) => u.key === latest.current.selected) || litPost) el.classList.add('rp-pin-selected');
       const words = unit.map((u) => lit?.pins.get(u.key)).find(Boolean);
-      if (lighting) el.classList.add(words ? 'rp-pin-lit' : 'rp-pin-dim');
-      if (words?.length) {
-        const label = document.createElement('span');
-        label.className = 'rp-pin-words';
-        label.textContent = words.slice(0, 2).join(', ');
-        el.appendChild(label);
-      }
-      for (const u of unit) elements.current.set(u.key, el);
+      const wordsKey = words?.length ? words.slice(0, 2).join(', ') : '';
+      const markId = grouped ? `group:${unit.map((u) => u.key).sort().join('|')}` : pin.key;
+      const sig = `${pinVisualSig(pin, isPictured, grouped)}|g:${grouped ? unit.length : 0}|sp:${litPost ? 1 : 0}|lt:${lighting ? (words ? 1 : 0) : -1}|w:${wordsKey}`;
+      unitByMarkId.set(markId, unit);
       const headsUp = pin.type === 'mark' && pin.mark.heads_up;
       const point = grouped
         ? {
@@ -956,8 +982,25 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
           }
         : pin.point;
       marks.push({
+        id: markId,
+        sig,
         point,
-        el,
+        build: () => {
+          const el = grouped
+            ? groupElement(unit, now, sky, isPictured, spotlight).el
+            : pinElement(pin, now, sky, isPictured).el;
+          el.dataset.pin = pin.key;
+          if (litPost) el.dataset.spotlight = '1';
+          if (unit.some((u) => u.key === latest.current.selected) || litPost) el.classList.add('rp-pin-selected');
+          if (lighting) el.classList.add(words ? 'rp-pin-lit' : 'rp-pin-dim');
+          if (wordsKey) {
+            const label = document.createElement('span');
+            label.className = 'rp-pin-words';
+            label.textContent = wordsKey;
+            el.appendChild(label);
+          }
+          return el;
+        },
         size,
         className: 'rp-leaflet-icon' + (size ? '' : ' rp-leaflet-free'),
         z: litPost
@@ -979,7 +1022,7 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
             lngs = unit.map((u) => u.point.longitude);
           const oneSpot = Math.max(...lats) - Math.min(...lats) < ONE_SPOT && Math.max(...lngs) - Math.min(...lngs) < ONE_SPOT;
           // The whole group goes with it, so the viewer can go through all of it (the count it showed), not only the lead.
-          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, (shown?.ordered ?? unit).map((u) => u.key));
+          if (oneSpot || map.zoom() >= 17) return latest.current.onPick(pin.key, ordered.map((u) => u.key));
           const cover = coveredInsets(ref.current);
           map.fit(
             unit.map((u) => u.point),
@@ -990,19 +1033,23 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
       });
     }
     if (checkingPin && !pins.some((p) => isSpotlightPin(p, checkingPin.id))) {
-      const el = document.createElement('span');
-      el.className = 'rp-ring rp-ring-checking';
-      const inner = document.createElement('span');
-      inner.className = 'rp-ring-face';
-      inner.textContent = '…';
-      const tag = document.createElement('span');
-      tag.className = 'rp-ring-tag';
-      tag.textContent = 'Checking';
-      el.appendChild(inner);
-      el.appendChild(tag);
       marks.push({
+        id: `checking:${checkingPin.id}`,
+        sig: `checking:${checkingPin.id}`,
         point: { latitude: checkingPin.latitude, longitude: checkingPin.longitude },
-        el,
+        build: () => {
+          const el = document.createElement('span');
+          el.className = 'rp-ring rp-ring-checking';
+          const inner = document.createElement('span');
+          inner.className = 'rp-ring-face';
+          inner.textContent = '…';
+          const tag = document.createElement('span');
+          tag.className = 'rp-ring-tag';
+          tag.textContent = 'Checking';
+          el.appendChild(inner);
+          el.appendChild(tag);
+          return el;
+        },
         size: [44, 44],
         className: 'rp-leaflet-icon',
         z: 4600,
@@ -1010,7 +1057,15 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
         onClick: () => {},
       });
     }
-    map.draw('pins', marks);
+    const mountedEls = map.draw('pins', marks);
+    for (const [markId, unit] of unitByMarkId) {
+      const el = mountedEls.get(markId);
+      if (!el) continue;
+      for (const u of unit) elements.current.set(u.key, el);
+    }
+    // Sync selection state on reused marker DOM nodes too.
+    const selectedEl = latest.current.selected ? elements.current.get(latest.current.selected) : undefined;
+    elements.current.forEach((el) => el.classList.toggle('rp-pin-selected', el === selectedEl || el.dataset.spotlight === '1'));
   }, [map, pins, float, sun, lit, rested, spotlight, checkingPin]);
 
   // Listen to the town: a small mark at each place sound; moving across the map plays the nearest one, louder nearer,
@@ -1041,23 +1096,25 @@ export default function PulseMap({ pins, listItems, fitKey, answered = false, ho
     const tapOn = (s: PlaceSound) => (playing?.tapped && playing.id === s.moment_id ? stop() : play(s, true));
     map.draw(
       'sounds',
-      sounds.map((s) => {
-        const el = document.createElement('span');
-        el.className = 'rp-sound';
-        el.setAttribute('aria-hidden', 'true');
-        el.textContent = '♪';
-        return {
-          point: { latitude: s.latitude, longitude: s.longitude },
-          el,
-          size: [26, 26] as [number, number],
-          anchor: [-6, 32] as [number, number],
-          className: 'rp-leaflet-icon',
-          // Above every pin, lit ones included (they go up to 4000), so a tap on the badge always reaches it.
-          z: 5000,
-          title: 'Hear this place',
-          onClick: () => tapOn(s),
-        };
-      }),
+      sounds.map((s) => ({
+        id: `sound:${s.moment_id}`,
+        sig: `sound:${s.moment_id}`,
+        point: { latitude: s.latitude, longitude: s.longitude },
+        build: () => {
+          const el = document.createElement('span');
+          el.className = 'rp-sound';
+          el.setAttribute('aria-hidden', 'true');
+          el.textContent = '♪';
+          return el;
+        },
+        size: [26, 26] as [number, number],
+        anchor: [-6, 32] as [number, number],
+        className: 'rp-leaflet-icon',
+        // Above every pin, lit ones included (they go up to 4000), so a tap on the badge always reaches it.
+        z: 5000,
+        title: 'Hear this place',
+        onClick: () => tapOn(s),
+      })),
     );
     const nearest = (at: Spot) => {
       let best: { s: PlaceSound; d: number } | null = null;

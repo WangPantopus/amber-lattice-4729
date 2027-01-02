@@ -905,8 +905,11 @@ export default function PostComposer({
     user?.username?.[0]?.toUpperCase() ||
     '?';
 
+  const postingRef = useRef(false);
+  const savingEditRef = useRef(false);
+
   const handlePost = async (aiConfirmed = false) => {
-    if (!onPost || !f.content.trim() || !f.selectedIntent || postAssist.assist.kind === 'writing') return;
+    if (!onPost || isPosting || postingRef.current || !f.content.trim() || !f.selectedIntent || postAssist.assist.kind === 'writing') return;
 
     setSubmitError(null);
     // Every press that Post turns down says why, once; most in the red message too.
@@ -1020,70 +1023,75 @@ export default function PostComposer({
     }
     setConfirmingAIPost(false);
 
-    const shouldIncludeLocation = Boolean(f.location && (penMode || showLocationControl(targetPostAs, targetAudience)));
-    const parsedTags = parseTags(f.tags);
-    createCommand.current ??= crypto.randomUUID();
-    // Read here too: a post sent right after attaching doesn't wait for the screen to catch up.
-    const placeEvidence = !penMode && requiresExplicitLocation(targetPostAs, targetAudience) ? await readMediaLocations(f.mediaFiles) : [];
-    const saved = await onPost({
-      clientRequestId: createCommand.current,
-      content: f.content.trim(),
-      title: f.title.trim() || undefined,
-      postType: targetPostType,
-      // Under a made-up name: people nearby, words only, no home, business, quote or profile.
-      visibility: penMode ? 'neighborhood' : targetVisibility,
-      audience: penMode ? 'nearby' : targetAudience,
-      postAs: penMode ? 'pen_name' : targetPostAs,
-      identityContextId,
-      homeId: penMode ? undefined : homeId,
-      businessId: penMode ? undefined : businessId,
-      ...(shouldIncludeLocation && f.location
-        ? {
-            latitude: f.location.latitude,
-            longitude: f.location.longitude,
-            locationName: f.location.locationName,
-            locationAddress: f.location.locationAddress,
-            geocodePlaceId: f.location.geocodePlaceId,
-            geocodeAccuracy: f.location.geocodeAccuracy,
-            gpsTimestamp: f.location.gpsTimestamp,
-            gpsLatitude: f.location.gpsLatitude,
-            gpsLongitude: f.location.gpsLongitude,
-          }
-        : {}),
-      ...(placeEvidence.length > 0 ? { mediaLocations: placeEvidence } : {}),
-      eventDate: f.selectedIntent === 'event' && f.eventDate ? asStoredWallClock(f.eventDate) : undefined,
-      eventEndDate: f.selectedIntent === 'event' && f.eventEndDate ? asStoredWallClock(f.eventEndDate) : undefined,
-      eventVenue: f.selectedIntent === 'event' && f.eventVenue ? f.eventVenue : undefined,
-      safetyAlertKind: f.selectedIntent === 'alert' ? f.safetyKind : undefined,
-      behaviorDescription: f.selectedIntent === 'alert' && f.behaviorDesc ? f.behaviorDesc : undefined,
-      dealExpiresAt: f.selectedIntent === 'deal' && f.dealExpires ? asStoredWallClock(f.dealExpires) : undefined,
-      businessName: f.selectedIntent === 'deal' && f.dealBusinessName ? f.dealBusinessName : undefined,
-      lostFoundType: f.selectedIntent === 'lost_found' ? f.lostFoundType : undefined,
-      contactPref: f.selectedIntent === 'lost_found' ? f.contactPref : undefined,
-      contactPhone: f.selectedIntent === 'lost_found' && f.contactPref === 'phone' ? contactPhoneDigits : undefined,
-      serviceCategory:
-        f.selectedIntent === 'service_offer' || ['ask_local', 'recommendation'].includes(f.selectedIntent)
-          ? f.serviceCategory || undefined
-          : undefined,
-      tags: parsedTags.length > 0 ? parsedTags : undefined,
-      crossPostToConnections: !penMode && !isNetworkSurface && !canUseGlobalAudience ? (f.crossPostConnections || undefined) : undefined,
-      mediaFiles: !penMode && f.mediaFiles.length > 0 ? f.mediaFiles : undefined,
-      purpose: apiPurposeForPostType(targetPostType),
-      ...(penMode ? {} : { profileVisibilityScope: f.profileVisibilityScope, showOnProfile: true }),
-      ...(quoting && quotedPost ? { quotedPostId: quotedPost.id } : {}),
-      // What was placed on the first photo; nothing is sent when nothing was placed.
-      ...(layersHeld?.studio && f.mediaFiles.length > 0 ? { studio: layersHeld.studio } : {}),
-      ...(composeTopic === 'sports'
-        ? {
-            topic: 'sports' as const,
-            sportsScope: composeSportsScope || undefined,
-            postMetadata: Object.keys(composeSportsMetadata).length > 0
-              ? composeSportsMetadata
-              : undefined,
-          }
-        : {}),
-    });
-    if (saved !== false) resetComposer();
+    postingRef.current = true;
+    try {
+      const shouldIncludeLocation = Boolean(f.location && (penMode || showLocationControl(targetPostAs, targetAudience)));
+      const parsedTags = parseTags(f.tags);
+      createCommand.current ??= crypto.randomUUID();
+      // Read here too: a post sent right after attaching doesn't wait for the screen to catch up.
+      const placeEvidence = !penMode && requiresExplicitLocation(targetPostAs, targetAudience) ? await readMediaLocations(f.mediaFiles) : [];
+      const saved = await onPost({
+        clientRequestId: createCommand.current,
+        content: f.content.trim(),
+        title: f.title.trim() || undefined,
+        postType: targetPostType,
+        // Under a made-up name: people nearby, words only, no home, business, quote or profile.
+        visibility: penMode ? 'neighborhood' : targetVisibility,
+        audience: penMode ? 'nearby' : targetAudience,
+        postAs: penMode ? 'pen_name' : targetPostAs,
+        identityContextId,
+        homeId: penMode ? undefined : homeId,
+        businessId: penMode ? undefined : businessId,
+        ...(shouldIncludeLocation && f.location
+          ? {
+              latitude: f.location.latitude,
+              longitude: f.location.longitude,
+              locationName: f.location.locationName,
+              locationAddress: f.location.locationAddress,
+              geocodePlaceId: f.location.geocodePlaceId,
+              geocodeAccuracy: f.location.geocodeAccuracy,
+              gpsTimestamp: f.location.gpsTimestamp,
+              gpsLatitude: f.location.gpsLatitude,
+              gpsLongitude: f.location.gpsLongitude,
+            }
+          : {}),
+        ...(placeEvidence.length > 0 ? { mediaLocations: placeEvidence } : {}),
+        eventDate: f.selectedIntent === 'event' && f.eventDate ? asStoredWallClock(f.eventDate) : undefined,
+        eventEndDate: f.selectedIntent === 'event' && f.eventEndDate ? asStoredWallClock(f.eventEndDate) : undefined,
+        eventVenue: f.selectedIntent === 'event' && f.eventVenue ? f.eventVenue : undefined,
+        safetyAlertKind: f.selectedIntent === 'alert' ? f.safetyKind : undefined,
+        behaviorDescription: f.selectedIntent === 'alert' && f.behaviorDesc ? f.behaviorDesc : undefined,
+        dealExpiresAt: f.selectedIntent === 'deal' && f.dealExpires ? asStoredWallClock(f.dealExpires) : undefined,
+        businessName: f.selectedIntent === 'deal' && f.dealBusinessName ? f.dealBusinessName : undefined,
+        lostFoundType: f.selectedIntent === 'lost_found' ? f.lostFoundType : undefined,
+        contactPref: f.selectedIntent === 'lost_found' ? f.contactPref : undefined,
+        contactPhone: f.selectedIntent === 'lost_found' && f.contactPref === 'phone' ? contactPhoneDigits : undefined,
+        serviceCategory:
+          f.selectedIntent === 'service_offer' || ['ask_local', 'recommendation'].includes(f.selectedIntent)
+            ? f.serviceCategory || undefined
+            : undefined,
+        tags: parsedTags.length > 0 ? parsedTags : undefined,
+        crossPostToConnections: !penMode && !isNetworkSurface && !canUseGlobalAudience ? (f.crossPostConnections || undefined) : undefined,
+        mediaFiles: !penMode && f.mediaFiles.length > 0 ? f.mediaFiles : undefined,
+        purpose: apiPurposeForPostType(targetPostType),
+        ...(penMode ? {} : { profileVisibilityScope: f.profileVisibilityScope, showOnProfile: true }),
+        ...(quoting && quotedPost ? { quotedPostId: quotedPost.id } : {}),
+        // What was placed on the first photo; nothing is sent when nothing was placed.
+        ...(layersHeld?.studio && f.mediaFiles.length > 0 ? { studio: layersHeld.studio } : {}),
+        ...(composeTopic === 'sports'
+          ? {
+              topic: 'sports' as const,
+              sportsScope: composeSportsScope || undefined,
+              postMetadata: Object.keys(composeSportsMetadata).length > 0
+                ? composeSportsMetadata
+                : undefined,
+            }
+          : {}),
+      });
+      if (saved !== false) resetComposer();
+    } finally {
+      postingRef.current = false;
+    }
   };
 
   const latestPost = useRef<() => Promise<void>>(async () => {});
@@ -1101,7 +1109,7 @@ export default function PostComposer({
   const editChanged = editPatch != null && Object.keys(editPatch).length > 0;
 
   const handleSaveEdit = async () => {
-    if (!editPatch || !editChanged || !onSaveEdit || savingEdit || !f.content.trim()) return;
+    if (!editPatch || !editChanged || !onSaveEdit || savingEdit || savingEditRef.current || !f.content.trim()) return;
     const timeError = editPost?.post_type === 'event' ? eventTimeError(f.eventDate, f.eventEndDate) : null;
     if (timeError) {
       setSubmitError(timeError);
@@ -1115,12 +1123,14 @@ export default function PostComposer({
       setSubmitError('A deal needs an expiry date.');
       return;
     }
+    savingEditRef.current = true;
     setSubmitError(null);
     setSavingEdit(true);
     try {
       const failure = await onSaveEdit(editPatch);
       if (failure) setSubmitError(failure);
     } finally {
+      savingEditRef.current = false;
       setSavingEdit(false);
     }
   };

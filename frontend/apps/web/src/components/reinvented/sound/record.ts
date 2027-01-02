@@ -57,12 +57,20 @@ export function canRecord(): boolean {
 }
 
 /** One recording at a time: start, stop (or it stops itself at the kind's length), and the result. */
-export function useRecorder(kind: SoundKind) {
+export function useRecorder(kind: SoundKind, options: { keepResultOnUnmount?: boolean } = {}) {
   const rec = useRef<{ recorder: MediaRecorder; stream: MediaStream; started: number; timer: number; ctx?: AudioContext } | null>(null);
   const [state, setState] = useState<'idle' | 'asking' | 'recording'>('idle'),
     [elapsed, setElapsed] = useState(0),
     [error, setError] = useState('');
+  const stateRef = useRef<'idle' | 'asking' | 'recording'>('idle');
+  const setStatus = (next: 'idle' | 'asking' | 'recording') => {
+    stateRef.current = next;
+    setState(next);
+  };
   const [result, setResult] = useState<Recording | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
+  const keepOnUnmountRef = useRef(Boolean(options.keepResultOnUnmount));
+  keepOnUnmountRef.current = Boolean(options.keepResultOnUnmount);
   useEffect(() => {
     if (state !== 'recording') return undefined;
     const t = setInterval(() => setElapsed(Date.now() - (rec.current?.started ?? Date.now())), 100);
@@ -74,8 +82,13 @@ export function useRecorder(kind: SoundKind) {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      stateRef.current = 'idle';
       const live = rec.current;
       rec.current = null;
+      if (!keepOnUnmountRef.current && resultUrlRef.current) {
+        URL.revokeObjectURL(resultUrlRef.current);
+        resultUrlRef.current = null;
+      }
       if (!live) return;
       // Leaving mid-recording: the microphone goes off now, and nothing is kept of what was being recorded.
       window.clearTimeout(live.timer);
@@ -91,9 +104,9 @@ export function useRecorder(kind: SoundKind) {
     };
   }, []);
   async function start(opts: { cleanWind?: boolean } = {}) {
-    if (state !== 'idle') return;
+    if (stateRef.current !== 'idle') return;
     setError('');
-    setState('asking');
+    setStatus('asking');
     let stream: MediaStream | null = null;
     let cleaned: ReturnType<typeof windless> = null;
     // The microphone and the wind filter, let go: after any failure, so neither is left on behind an error.
@@ -125,11 +138,13 @@ export function useRecorder(kind: SoundKind) {
         if (!mounted.current) return;
         const ms = Math.min(SOUND_MAX_MS[kind], Date.now() - started);
         const blob = new Blob(chunks, { type: (recorder.mimeType || type).split(';')[0] });
+        const nextUrl = URL.createObjectURL(blob);
         setResult((old) => {
           if (old) URL.revokeObjectURL(old.url);
-          return { blob, ms, url: URL.createObjectURL(blob), ...(wind ? { cleaned: true } : {}) };
+          resultUrlRef.current = nextUrl;
+          return { blob, ms, url: nextUrl, ...(wind ? { cleaned: true } : {}) };
         });
-        setState('idle');
+        setStatus('idle');
       };
       // An MP4 is recorded in one piece, as the card greeting's recorder does; WebM and Ogg in pieces, as before.
       if (type.startsWith('audio/mp4')) recorder.start();
@@ -142,11 +157,11 @@ export function useRecorder(kind: SoundKind) {
         ...(wind ? { ctx: wind.ctx } : {}),
       };
       setElapsed(0);
-      setState('recording');
+      setStatus('recording');
     } catch {
       release();
       if (!mounted.current) return;
-      setState('idle');
+      setStatus('idle');
       setError('The microphone isn’t available here. Allow it for this site and try again.');
     }
   }
@@ -156,6 +171,7 @@ export function useRecorder(kind: SoundKind) {
   function clear() {
     setResult((old) => {
       if (old) URL.revokeObjectURL(old.url);
+      resultUrlRef.current = null;
       return null;
     });
   }

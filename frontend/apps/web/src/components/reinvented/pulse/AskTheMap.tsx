@@ -305,7 +305,7 @@ function usePulseSuggest(
 }
 
 /** Asks the map (CONTRACT 9b): what to light, and what the answer card says. */
-export async function askMap(q: string, box: Box, time: MapTime): Promise<Lit> {
+export async function askMap(q: string, box: Box, time: MapTime, signal?: AbortSignal): Promise<Lit> {
   const answer = await post<{
     matches: Match[];
     more: boolean;
@@ -313,7 +313,7 @@ export async function askMap(q: string, box: Box, time: MapTime): Promise<Lit> {
     answer?: PulseAnswer | null;
     fallback_time?: string | null;
     fallback_count?: number;
-  }>('/api/reinvented/map/ask', { q, ...box, time });
+  }>('/api/reinvented/map/ask', { q, ...box, time }, signal ? { signal } : undefined);
   return {
     q,
     matches: answer.matches || [],
@@ -402,6 +402,8 @@ export default function AskTheMap({
   const [error, setError] = useState('');
   const [recents, setRecents] = useState<string[]>(() => readRecentAsks(account));
   const asking = useRef(0);
+  const askAbort = useRef<AbortController | null>(null);
+  const askingBusyRef = useRef(false);
   const view = String(time);
   const here = boxKey(box);
   const asked = useRef<string | null>(null);
@@ -413,11 +415,24 @@ export default function AskTheMap({
 
   useEffect(() => {
     asking.current += 1;
+    askAbort.current?.abort();
+    askAbort.current = null;
+    askingBusyRef.current = false;
     if (asked.current !== null && asked.current !== here) setMoved(true);
     asked.current = null;
     setBusy(false);
     setError('');
   }, [view, here, scope]);
+
+  useEffect(
+    () => () => {
+      asking.current += 1;
+      askAbort.current?.abort();
+      askAbort.current = null;
+      askingBusyRef.current = false;
+    },
+    [],
+  );
 
   const stale = !!lit && !!box && !litFor(lit, box);
   useEffect(() => {
@@ -428,24 +443,31 @@ export default function AskTheMap({
 
   async function ask(overrideQuery?: string) {
     const q = (overrideQuery ?? text).trim().slice(0, 100);
-    if (busy || !box || q.length < 2) return;
+    if (busy || askingBusyRef.current || !box || q.length < 2) return;
     if (overrideQuery != null) setText(q);
+    askingBusyRef.current = true;
     setBusy(true);
     setError('');
     setMoved(false);
+    askAbort.current?.abort();
+    const controller = new AbortController();
+    askAbort.current = controller;
     const mine = ++asking.current;
     asked.current = here;
     if (account) setRecents(writeRecentAsk(account, q));
     try {
-      const next = await askMap(q, box, time);
-      if (mine !== asking.current) return;
+      const next = await askMap(q, box, time, controller.signal);
+      if (mine !== asking.current || controller.signal.aborted) return;
       onLit(next);
       if (next.answer) onCloseLens?.();
     } catch (e) {
+      if (controller.signal.aborted) return;
       if (isSwitchedOff(e)) void reread();
       else if (mine === asking.current) setError(searchError(e));
     } finally {
       if (mine === asking.current) {
+        askAbort.current = null;
+        askingBusyRef.current = false;
         setBusy(false);
         asked.current = null;
       }
@@ -548,6 +570,9 @@ export default function AskTheMap({
               setText('');
               setError('');
               asking.current += 1;
+              askAbort.current?.abort();
+              askAbort.current = null;
+              askingBusyRef.current = false;
               setBusy(false);
               onLit(null);
             }}

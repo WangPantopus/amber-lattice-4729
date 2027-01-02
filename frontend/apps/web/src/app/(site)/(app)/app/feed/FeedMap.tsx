@@ -425,9 +425,9 @@ export default function FeedMap({
 
   const handleFitAll = () => {
     if (pins.length === 0) return;
-    const lats = pins.map((p) => p.latitude).filter(Boolean) as number[];
-    const lngs = pins.map((p) => p.longitude).filter(Boolean) as number[];
-    if (lats.length === 0) return;
+    const lats = pins.map((p) => p.latitude).filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    const lngs = pins.map((p) => p.longitude).filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    if (lats.length === 0 || lngs.length === 0) return;
     camera()?.fitBounds({
       south: Math.min(...lats), west: Math.min(...lngs),
       north: Math.max(...lats), east: Math.max(...lngs),

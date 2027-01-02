@@ -150,11 +150,19 @@ export default function CommentThread({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState('');
   const [failedAvatarUrls, setFailedAvatarUrls] = useState<Set<string>>(new Set());
-  /** Keep blob URLs in sync with selectedFiles on the same render (useEffect + setState was one tick behind). */
-  const previewUrls = useMemo(
-    () => selectedFiles.map((file) => URL.createObjectURL(file)),
-    [selectedFiles]
-  );
+  // Manage blob URLs in an effect so React StrictMode double-renders never create or revoke active URLs mid-render.
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  useEffect(() => {
+    if (selectedFiles.length === 0) {
+      setPreviewUrls([]);
+      return undefined;
+    }
+    const urls = selectedFiles.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [selectedFiles]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [expandedThreads, setExpandedThreads] = useState<Set<string>>(new Set());
   /** The reply someone is reporting (its post's own report sheet, with the reply's id). */
@@ -193,12 +201,6 @@ export default function CommentThread({
     if (autoFocus && canCompose) inputRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on the thread's first show
   }, []);
-
-  useEffect(() => {
-    return () => {
-      previewUrls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [previewUrls]);
 
   const draftRevision = useRef(0);
   const pendingComment = useRef<{ signature: string; id: string } | null>(null);

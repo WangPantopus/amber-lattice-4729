@@ -520,8 +520,20 @@ export default function Studio({
     textInput = useRef<HTMLInputElement>(null),
     mounted = useRef(true),
     submitting = useRef(false),
+    handingToPost = useRef(false),
     // The sound to send once the Moment exists (set as it is posted, read by deliver()).
     pendingSound = useRef<{ voice: Recording | null; words: string; place: Recording | null; whispers: { id: string; audio: Recording }[] } | null>(null);
+  const soundUrlsRef = useRef<{ voice: string | null; place: string | null }>({ voice: null, place: null });
+  useEffect(() => {
+    const prev = soundUrlsRef.current.voice;
+    if (prev && prev !== voiceRec?.url) URL.revokeObjectURL(prev);
+    soundUrlsRef.current.voice = voiceRec?.url ?? null;
+  }, [voiceRec]);
+  useEffect(() => {
+    const prev = soundUrlsRef.current.place;
+    if (prev && prev !== placeRec?.url) URL.revokeObjectURL(prev);
+    soundUrlsRef.current.place = placeRec?.url ?? null;
+  }, [placeRec]);
   useEffect(() => {
     mounted.current = true;
     const previous = document.body.style.overflow;
@@ -529,6 +541,9 @@ export default function Studio({
     return () => {
       mounted.current = false;
       handle.current?.abort();
+      if (soundUrlsRef.current.voice) URL.revokeObjectURL(soundUrlsRef.current.voice);
+      if (soundUrlsRef.current.place) URL.revokeObjectURL(soundUrlsRef.current.place);
+      soundUrlsRef.current = { voice: null, place: null };
       document.body.style.overflow = previous;
     };
   }, []);
@@ -1740,6 +1755,7 @@ export default function Studio({
         setBusy('Posting…');
         missing = 'server';
         const res = await postsApi.createPost(await withFreshFix(body));
+        controller.signal.throwIfAborted();
         // "Set your Home once" (2026-11-30): the app shell offers it after a post near where the person posted before.
         offerHomePrompt(res);
         const made = res.post?.id;
@@ -1754,18 +1770,20 @@ export default function Studio({
         else if (typeof res.post?.longitude === 'number') postedLng = res.post.longitude;
       }
       if (photo) {
+        controller.signal.throwIfAborted();
         setBusy('Adding the photo…');
         try {
           const sent = await upload.uploadPostMedia(id, [photo]);
           if (!Array.isArray(sent?.media_urls) || !sent.media_urls.length) throw new Error('unconfirmed');
         } catch (e) {
-          if (isSwitchedOff(e)) throw e;
+          if (isSwitchedOff(e) || controller.signal.aborted) throw e;
           // The post is up already, without its photo: said plainly (Post again adds it to the same post, by its id).
           postUpId.current = id;
           if (mounted.current) setPostUp(true);
           throw new Error('Your post is up without its photo. Tap Post again to add it.');
         }
       }
+      controller.signal.throwIfAborted();
       posted = true;
       postRequest.current = null;
       postUpId.current = null;
@@ -1780,13 +1798,13 @@ export default function Studio({
         postRequest.current = null;
         postUpId.current = null;
         if (mounted.current) setWentOff(true);
-      } else if (mounted.current) setError(messageOf(e, 'Couldn’t post. Try again.'));
+      } else if (mounted.current && !controller.signal.aborted) setError(messageOf(e, 'Couldn’t post. Try again.'));
     } finally {
       if (mounted.current) setBusy('');
       submitting.current = false;
       handle.current = null;
     }
-    if (posted) onDone(`${kindName(postType)} posted to Pulse.`, postedTarget);
+    if (posted && mounted.current && !controller.signal.aborted) onDone(`${kindName(postType)} posted to Pulse.`, postedTarget);
   }
   // The place name that goes out with a "+ Ask / Kind" post (Pulse step 1, A9): what the author picked by name, else a
   // name that can't point at a home. The screen (`placeName`) may say more than others are told: at home, with only the area
@@ -1881,39 +1899,45 @@ export default function Studio({
    * words, a picked place, the audience.
    */
   async function toPost(pictures: File[] = mode === 'media' ? files : [], several = false) {
-    // A blur hides a face, a plate or a number: a picture with boxes goes over with them drawn in, never as picked.
-    const boxesOf = (f: File) => (f === file ? (canBlur ? blurs : []) : keptPictures.current.get(f)?.blurs ?? []);
-    let handed = pictures;
-    if (pictures.some((f) => boxesOf(f).length)) {
-      setBusy('Blurring…');
-      setError('');
-      try {
-        handed = await Promise.all(pictures.map((f) => blurInto(f, boxesOf(f))));
-      } catch {
-        // Nothing goes over unblurred: the person stays here and can try again.
-        if (mounted.current) setError('The blurs couldn’t be drawn into the photo. Try again.');
-        return;
-      } finally {
-        if (mounted.current) setBusy('');
+    if (handingToPost.current || submitting.current) return;
+    handingToPost.current = true;
+    try {
+      // A blur hides a face, a plate or a number: a picture with boxes goes over with them drawn in, never as picked.
+      const boxesOf = (f: File) => (f === file ? (canBlur ? blurs : []) : keptPictures.current.get(f)?.blurs ?? []);
+      let handed = pictures;
+      if (pictures.some((f) => boxesOf(f).length)) {
+        setBusy('Blurring…');
+        setError('');
+        try {
+          handed = await Promise.all(pictures.map((f) => blurInto(f, boxesOf(f))));
+        } catch {
+          // Nothing goes over unblurred: the person stays here and can try again.
+          if (mounted.current) setError('The blurs couldn’t be drawn into the photo. Try again.');
+          return;
+        } finally {
+          if (mounted.current) setBusy('');
+        }
+        if (!mounted.current) return;
       }
-      if (!mounted.current) return;
+      // Pinned at a place: the venue picked, or the place that names the spot (its pin is where the picture was taken).
+      const at =
+        placement !== 'place' ? null : pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : point;
+      handle.current?.abort();
+      onPost?.({
+        content: words.trim(),
+        mediaFiles: handed,
+        // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
+        location:
+          at && pinnedPlace
+            ? { ...at, locationName: pinnedPlace, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
+            : null,
+        // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
+        audience: noPlace ? 'connections' : audience,
+        penName: underPenName,
+      }, several);
+    } finally {
+      handingToPost.current = false;
     }
-    // Pinned at a place: the venue picked, or the place that names the spot (its pin is where the picture was taken).
-    const at =
-      placement !== 'place' ? null : pickedVenue ? { latitude: pickedVenue.center.lat, longitude: pickedVenue.center.lng } : point;
-    handle.current?.abort();
-    onPost?.({
-      content: words.trim(),
-      mediaFiles: handed,
-      // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
-      location:
-        at && pinnedPlace
-          ? { ...at, locationName: pinnedPlace, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
-          : null,
-      // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
-      audience: noPlace ? 'connections' : audience,
-      penName: underPenName,
-    }, several);
   }
   // Something would be lost by going back: a picture, words on it or a drawing, a caption, the words of a card.
   const unsaved = mode === 'media' ? !!file : mode === 'text' && (!!text.trim() || stamps.length > 0);

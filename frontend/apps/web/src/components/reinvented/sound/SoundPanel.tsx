@@ -28,12 +28,25 @@ export function RecordButton({
   /** Voice: words the browser heard while recording, where it can. */
   onWords?(text: string): void;
 }) {
-  const rec = useRecorder(kind);
-  const heard = useRef<{ stop(): void } | null>(null);
+  const rec = useRecorder(kind, { keepResultOnUnmount: true });
+  const heard = useRef<SpeechLike | null>(null);
+  const stopHearing = () => {
+    const current = heard.current;
+    heard.current = null;
+    if (!current) return;
+    current.onresult = null;
+    try {
+      current.stop();
+    } catch {
+      // Already stopped.
+    }
+  };
   useEffect(() => {
     if (rec.result && rec.result !== value) onChange(rec.result);
   }, [rec.result]); // eslint-disable-line react-hooks/exhaustive-deps
   function begin() {
+    if (rec.state !== 'idle') return;
+    stopHearing();
     void rec.start({ cleanWind });
     // Where the browser can turn speech into words, it fills them in; the person can change them.
     const Speech = (window as unknown as { SpeechRecognition?: new () => SpeechLike; webkitSpeechRecognition?: new () => SpeechLike })
@@ -45,24 +58,18 @@ export function RecordButton({
         s.interimResults = false;
         let text = '';
         s.onresult = (e) => {
+          if (heard.current !== s) return;
           for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) text += e.results[i][0].transcript + ' ';
           onWords(text.trim());
         };
-        s.start();
         heard.current = s;
+        s.start();
       } catch {
+        heard.current = null;
         // Words are typed instead.
       }
     }
   }
-  const stopHearing = () => {
-    try {
-      heard.current?.stop();
-    } catch {
-      // Already stopped.
-    }
-    heard.current = null;
-  };
   // Listening for words stops whenever the recording does, however it ended: Stop, the kind's length running out (a
   // voice stops itself at 60 s), a failure to start, or this panel leaving the page.
   useEffect(() => {
@@ -112,7 +119,7 @@ export function RecordButton({
 interface SpeechLike {
   continuous: boolean;
   interimResults: boolean;
-  onresult: (e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
   start(): void;
   stop(): void;
 }

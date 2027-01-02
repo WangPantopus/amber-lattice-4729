@@ -65,6 +65,9 @@ export default function PostPane({
     if (unavailable) gone.current?.(id);
   }, [unavailable, id]);
   const [posting, setPosting] = useState(false);
+  const postingRef = useRef(false);
+  const deletingComments = useRef(new Set<string>());
+  const likingComments = useRef(new Set<string>());
   const thread = useRef<HTMLDivElement>(null);
   // Not listed (a map mark in Close circle, My Atlas's Posts, "Curious things near you"): the heart, reactions, Save and
   // Repost found nothing to act on. The page gets this read and patches it (the post's kept copy, as its own page does).
@@ -98,6 +101,8 @@ export default function PostPane({
     businessId?: string;
     attachment?: api.posts.BusinessReplyAttachmentInput | null;
   }) => {
+    if (postingRef.current) return false;
+    postingRef.current = true;
     setPosting(true);
     try {
       const res = await api.posts.addComment(id, {
@@ -133,10 +138,13 @@ export default function PostPane({
       showToast(err instanceof Error && err.message ? err.message : 'Failed to add comment');
       return false;
     } finally {
+      postingRef.current = false;
       setPosting(false);
     }
   };
   const remove = async (commentId: string, deletedIds: ReadonlySet<string>) => {
+    if (deletingComments.current.has(commentId)) return;
+    deletingComments.current.add(commentId);
     try {
       await api.posts.deleteComment(id, commentId);
       setComments((prev) => prev.filter((c) => !deletedIds.has(c.id)));
@@ -147,15 +155,21 @@ export default function PostPane({
       showToast('Comment deleted');
     } catch {
       showToast('Failed to delete comment');
+    } finally {
+      deletingComments.current.delete(commentId);
     }
   };
   const like = async (commentId: string) => {
+    if (likingComments.current.has(commentId)) return;
+    likingComments.current.add(commentId);
     try {
       const c = comments.find((x) => x.id === commentId);
       const res = await api.posts.toggleCommentLike(id, commentId, !(c?.userHasLiked ?? false));
       setComments((prev) => prev.map((x) => (x.id === commentId ? { ...x, userHasLiked: res.liked, like_count: res.likeCount } : x)));
     } catch {
       showToast('Couldn’t update your like. Please try again.');
+    } finally {
+      likingComments.current.delete(commentId);
     }
   };
 

@@ -417,7 +417,14 @@ export default function MomentComposer({
             return { body, media: prepared[i] };
           }),
         };
-        await keepJob(job);
+        try {
+          await keepJob(job);
+        } catch (e) {
+          if (!(e instanceof DOMException)) throw e;
+          job.memoryOnly = true;
+          if (mounted.current)
+            setError('Browser storage is full or unavailable. Keep this tab open until sharing finishes.');
+        }
         if (mounted.current) setJobs((old) => [...old, job]);
         await deliver(job, controller.signal);
         return;

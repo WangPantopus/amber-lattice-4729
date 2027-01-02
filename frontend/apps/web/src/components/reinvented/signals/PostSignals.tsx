@@ -81,12 +81,14 @@ function useSignals(post: SignalPost) {
   const [mine, setMine] = useState<Signals | null>(null),
     [pending, setPending] = useState(false),
     [error, setError] = useState('');
+  const pendingRef = useRef(false);
   // A fresh read of the post replaces what was shown since.
   useEffect(() => setMine(null), [post.userSignal, post.signals]);
   const shown = mine || tidy(post);
   const choose = useCallback(
     async (s: Signal) => {
-      if (pending) return;
+      if (pendingRef.current) return;
+      pendingRef.current = true;
       const before = shown;
       const to = before.userSignal === s ? null : s;
       setMine({ userSignal: to, signals: moved(before.signals, before.userSignal, to) });
@@ -112,10 +114,11 @@ function useSignals(post: SignalPost) {
           });
         else setError(e instanceof Error && e.message ? e.message : 'Couldn’t send that. Try again.');
       } finally {
+        pendingRef.current = false;
         setPending(false);
       }
     },
-    [client, pending, post.id, shown],
+    [client, post.id, shown],
   );
   return { shown, choose, pending, error };
 }

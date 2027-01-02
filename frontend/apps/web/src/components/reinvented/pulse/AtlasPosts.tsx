@@ -75,16 +75,16 @@ export default function AtlasPosts({ account, onPost }: { account: string; onPos
     .filter((post) => (seen.has(post.id) ? false : (seen.add(post.id), true)));
 
   const sentinel = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = read;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = read;
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasNextPage) return undefined;
+    if (!el || !hasNextPage || isFetchNextPageError) return undefined;
     const watch = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), {
       rootMargin: '400px 0px',
     });
     watch.observe(el);
     return () => watch.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, posts.length, shelf]);
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, posts.length, shelf]);
 
   return (
     <div className="rp-atlas-posts">
@@ -146,6 +146,14 @@ export default function AtlasPosts({ account, onPost }: { account: string; onPos
       )}
       <div ref={sentinel} className="rp-sentinel" />
       {isFetchingNextPage && <p className="rp-muted rp-center">Loading more…</p>}
+      {isFetchNextPageError && !isFetchingNextPage && (
+        <div className="rp-empty">
+          <p>Couldn’t load more.</p>
+          <button type="button" className="rp-button" onClick={() => void fetchNextPage()}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   );
 }

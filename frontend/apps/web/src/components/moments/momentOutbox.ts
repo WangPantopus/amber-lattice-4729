@@ -111,11 +111,9 @@ export async function keepJob(job: Job) {
 /** The ids of this account's kept Moments that nothing is sending now, here or in another tab; oldest first. */
 export async function unsentIds(account: string): Promise<string[]> {
   if (typeof indexedDB === 'undefined') return [];
-  const kept: Stored[] = [];
-  for (const id of await operation('readonly', (s) => s.getAllKeys())) {
-    const entry = await operation<Stored | undefined>('readonly', (s) => s.get(id));
-    if (entry && entry.account === account && Date.now() - entry.created <= day) kept.push(entry);
-  }
+  const entries = await operation<Stored[]>('readonly', (s) => s.getAll());
+  const now = Date.now();
+  const kept = entries.filter((entry) => entry && entry.account === account && now - entry.created <= day);
   const held = kept.length && navigator.locks ? (await navigator.locks.query()).held ?? [] : [];
   const sending = new Set(held.map((lock) => lock.name));
   return kept.filter((e) => !sending.has('moment-' + e.id)).sort((a, b) => a.created - b.created).map((e) => e.id);
@@ -123,31 +121,37 @@ export async function unsentIds(account: string): Promise<string[]> {
 export async function pendingJobs(account: string): Promise<Job[]> {
   const version = epoch,
     result: Job[] = [];
-  const ids = await operation('readonly', (s) => s.getAllKeys());
-  for (const id of ids) {
-    const entry = await operation<Stored | undefined>('readonly', (s) => s.get(id));
+  const entries = await operation<Stored[]>('readonly', (s) => s.getAll());
+  const now = Date.now();
+  for (const entry of entries) {
     if (!entry) continue;
-    if (Date.now() - entry.created > day) {
-      await discardJob(entry.id);
+    if (now - entry.created > day) {
+      await discardJob(entry.id).catch(() => {});
       continue;
     }
     if (entry.account !== account) continue;
-    const open = async (c: Cipher) =>
-      new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: c.iv }, entry.key, c.bytes)], {
-        type: c.type,
-      });
-    const bodies = JSON.parse(await (await open(entry.body)).text()) as NewMoment[],
-      parts: Part[] = [];
-    for (let i = 0; i < bodies.length; i++) {
-      const files: Blob[] = [];
-      for (const c of entry.media[i]) files.push(await open(c));
-      parts.push({
-        body: bodies[i],
-        ...(files.length ? { media: { file: files[0], poster: files[1], frames: files.slice(2) } } : {}),
-      });
+    try {
+      const open = async (c: Cipher) =>
+        new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv: c.iv }, entry.key, c.bytes)], {
+          type: c.type,
+        });
+      const bodies = JSON.parse(await (await open(entry.body)).text()) as NewMoment[],
+        parts: Part[] = [];
+      for (let i = 0; i < bodies.length; i++) {
+        const files: Blob[] = [];
+        for (const c of entry.media[i] || []) files.push(await open(c));
+        parts.push({
+          body: bodies[i],
+          ...(files.length ? { media: { file: files[0], poster: files[1], frames: files.slice(2) } } : {}),
+        });
+      }
+      assertAccount(account, version);
+      result.push({ id: entry.id, created: entry.created, account, parts });
+    } catch (err) {
+      // Rethrow account-switch cancellations; discard only corrupt/undecryptable entries so other jobs still recover.
+      if (version !== epoch || peekMe()?.id !== account) throw err;
+      await discardJob(entry.id).catch(() => {});
     }
-    assertAccount(account, version);
-    result.push({ id: entry.id, created: entry.created, account, parts });
   }
   return result.sort((a, b) => a.created - b.created);
 }

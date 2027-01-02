@@ -445,22 +445,32 @@ export async function getLikes(postId: string, params?: {
 
 // ============ COMMENTS ============
 
-export async function getComments(postId: string, params?: {
-  limit?: number;
-  offset?: number;
-}): Promise<{ comments: PostComment[] }> {
-  if (params) return get(`/api/posts/${postId}/comments`, params);
+const MAX_COMMENT_PAGES = 20;
+
+export async function getComments(
+  postId: string,
+  params?: {
+    limit?: number;
+    offset?: number;
+  },
+  options?: { signal?: AbortSignal },
+): Promise<{ comments: PostComment[] }> {
+  const config = options?.signal ? { signal: options.signal } : undefined;
+  if (params) return get(`/api/posts/${postId}/comments`, params, config);
 
   // Detail views render the whole thread and have no server-page control.
-  // Keep explicitly paged reads unchanged, but finish every page by default.
+  // Keep explicitly paged reads unchanged, but finish pages with an AbortSignal and a safety cap.
   const comments: PostComment[] = [];
   const limit = 50;
-  for (let offset = 0; ; offset += limit) {
-    const page = await get<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`, { limit, offset });
+  for (let pageIndex = 0; pageIndex < MAX_COMMENT_PAGES; pageIndex += 1) {
+    if (options?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const offset = pageIndex * limit;
+    const page = await get<{ comments: PostComment[] }>(`/api/posts/${postId}/comments`, { limit, offset }, config);
     if (!Array.isArray(page?.comments)) throw new Error('Could not load comments');
     comments.push(...page.comments);
     if (page.comments.length < limit) return { comments };
   }
+  return { comments };
 }
 
 export interface BusinessReplyAttachmentInput {
