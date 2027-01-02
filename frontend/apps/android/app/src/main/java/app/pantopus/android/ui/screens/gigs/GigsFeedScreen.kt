@@ -307,7 +307,7 @@ private fun GigsTopBar(
             }
         }
         Text(
-            text = "Gigs",
+            text = "Tasks",
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -399,7 +399,7 @@ private fun GigsSearchBar(onOpenSearch: () -> Unit) {
             tint = PantopusColors.appTextSecondary,
         )
         Text(
-            text = "Search gigs, skills, areas…",
+            text = "Search tasks, skills, areas…",
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium,
             color = PantopusColors.appTextSecondary,
