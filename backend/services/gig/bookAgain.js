@@ -154,7 +154,8 @@ const cardView = (card) => ({ id: card.id, name: cardName(card), brand: BRANDS[S
 async function paid(posterId) {
   const cards = (await cardsOf(posterId)).map(cardView);
   const usable = cards.some((card) => !card.expired);
-  return { allowed: true, cards, line: usable ? 'The money is held on your card when both of you have said yes. For a visit further ahead it is held the day before.'
+  // No last day for everybody any more: each card has its own (good_until).
+  return { allowed: true, until: null, cards, line: usable ? 'The money is held on your card when both of you have said yes. For a visit further ahead it is held the day before.'
     : 'Add a card first: the money for the visit is held on it.' };
 }
 /** What both read about the money of a booked visit while nothing is held yet, or any more; null once it is, and for a free one. */
