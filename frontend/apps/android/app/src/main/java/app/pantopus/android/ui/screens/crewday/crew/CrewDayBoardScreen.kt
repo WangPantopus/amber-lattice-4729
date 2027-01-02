@@ -505,6 +505,9 @@ private fun NoHomes(
     }
 }
 
+/** The server's own words in the statement. */
+internal const val TAX_WITHHELD = "Sales tax, collected by Pantopus"
+
 /** A percent only where it is true for every home of the day; the amount is the server's own. */
 private fun CrewDayMoneyDto.feeRows(): List<CrewDayRowText> {
     val rate = feePct?.takeIf { !feeMixed && it > 0 }?.let { " (${percent(it)} before tax)" }.orEmpty()
@@ -566,7 +569,8 @@ private fun Money(
         }
         HorizontalDivider(color = ink.copy(alpha = FADED))
         CrewDayRows(
-            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows(),
+            listOf(CrewDayRowText("Homes pay", crewDollars(money.customerTotalCents))) + money.feeRows() +
+                listOfNotNull(money.taxWithheldCents.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) }),
             ink = ink,
             quiet = ink,
         )

@@ -166,6 +166,7 @@ private fun HomeAmounts(
                     home.refundedCents.takeIf { it != 0 }?.let { CrewDayRowText("Went back", exactDollars(-it)) },
                     home.feeCents?.takeIf { it != 0 }?.let { CrewDayRowText("Pantopus fee", exactDollars(-it)) },
                     home.cardFeeCents?.takeIf { it != 0 }?.let { CrewDayRowText("Card fee", exactDollars(-it)) },
+                    home.taxWithheldCents?.takeIf { it > 0 }?.let { CrewDayRowText(TAX_WITHHELD, exactDollars(-it)) },
                     CrewDayRowText(gets, exactDollars(net), strong = true),
                 ),
             )

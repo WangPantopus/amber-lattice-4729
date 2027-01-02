@@ -505,6 +505,8 @@ data class CrewDayHomeDto(
     val extra: CrewDayExtraDto? = null,
     @Json(name = "extra_last") val extraLast: CrewDayExtraLastDto? = null,
     @Json(name = "extra_note") val extraNote: CrewDayExtraNoteDto? = null,
+    /** To whoever may price extra work: why none can be proposed now. */
+    @Json(name = "extra_not_now_text") val extraNotNowText: String? = null,
     /** To someone who reads no amounts: an extra the household is still deciding on. */
     @Json(name = "extra_waiting") val extraWaiting: CrewDayExtraDto? = null,
     /** Why this home costs what it does; null without a price. */
@@ -628,6 +630,8 @@ data class CrewDayMoneyDto(
     /** The two apart; null from a server that adds them up. */
     @Json(name = "commission_cents") val commissionCents: Int? = null,
     @Json(name = "card_fee_cents") val cardFeeCents: Int? = null,
+    /** The sales tax that Pantopus keeps back of what the homes pay. */
+    @Json(name = "tax_withheld_cents") val taxWithheldCents: Int = 0,
     /** One for each rate that these homes pay. */
     val rates: List<CrewDayFeeDto> = emptyList(),
     @Json(name = "projected_net_cents") val projectedNetCents: Int = 0,

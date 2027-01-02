@@ -187,6 +187,7 @@ data class CrewDayStatementHomeDto(
     @Json(name = "refunded_cents") val refundedCents: Int = 0,
     @Json(name = "fee_cents") val feeCents: Int? = null,
     @Json(name = "card_fee_cents") val cardFeeCents: Int? = null,
+    @Json(name = "tax_withheld_cents") val taxWithheldCents: Int? = null,
     @Json(name = "net_cents") val netCents: Int? = null,
     /** False: an estimate. */
     @Json(name = "final") val isFinal: Boolean = false,
