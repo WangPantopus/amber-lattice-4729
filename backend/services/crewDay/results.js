@@ -89,7 +89,8 @@ const lineOf = (left, costs) => (costText(costs) ? `${left < 0 ? 'less than it c
 
 /**
  * Pure: one day's result from its statement, its homes, its costs and the records of ./worth.js. `opens`: whether the reader may open the day's
- * homes. Without it, what waits is said as in their statement, and never what for.
+ * homes (./days.js). Without it, what waits is said as in their statement and never what for, and nothing tells how a visit went or how long it
+ * took: on a day with one home that would be this home's. Hours the crew said itself stay, and what is worked out from them.
  */
 function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const estimate = statement.state.key === 'estimate';
@@ -101,7 +102,7 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
   const spent = costs && (costs.work_cents !== null || costs.trip_cents !== null) ? (costs.work_cents || 0) + (costs.trip_cents || 0) : null;
   const before = net - tax;
   const left = spent === null ? null : before - spent;
-  const minutes = costs?.minutes ?? worth.measured(rows, day);
+  const minutes = costs?.minutes ?? (opens ? worth.measured(rows, day) : null);
   const kept = left ?? before;
   const gone = rows.filter((b) => b.status === 'cancelled' && b.cancelled_by === 'household' && b.cancelled_at && day.confirmed_at && b.cancelled_at > day.confirmed_at).length;
   const homes = statement.homes.filter((h) => h.counted).length || statement.homes.filter((h) => !h.moved_text && !h.card_refused).length;
@@ -120,7 +121,7 @@ function resultOf(day, rows, statement, costs, events = [], opens = false) {
     result_line: left === null ? `${tax ? 'after sales tax, ' : ''}before your own costs` : lineOf(left, costs),
     crew_minutes: minutes, minutes_text: minutes === null ? null : costs?.minutes != null ? 'Hours for the crew' : worth.between(rows, day)?.minutes ? 'Time at the homes and between them' : 'Time at the homes',
     per_hour_cents: minutes ? Math.round((kept * 60) / minutes) : null, notes,
-    ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes }),
+    ...worth.ofDay(day, rows, events, { statement, estimate, before, homes: inside.filter((h) => h.net_cents > 0).length, left, costs, minutes, opens }),
   };
 }
 
@@ -132,10 +133,8 @@ async function recordsOf(dayIds) {
   for (const e of data || []) map.get(String(e.crew_day_id)).push(e);
   return map;
 }
-/** Only the sentence of what waits depends on it, so it isn't looked up for a day where nothing does. */
-const opensFor = async (day, statement, userId) => Boolean(statement.delayed && userId) && require('./days').opensHomes(day, userId);
-/** Results of these days that are over, in their order, as `userId` may read them. Without one: for their sums alone. */
-async function resultsOf(days, userId = null) {
+/** Results of these days that are over, in their order. `opens`: of which days the reader may open the homes (days.homesOpener); of none, for who needs the sums alone. */
+async function resultsOf(days, opens = () => false) {
   const statement = require('./statement');
   const ids = days.map((day) => day.id);
   const [rowsOf, costs, records] = await Promise.all([store.bookingsByDay(ids), costsOf(ids), recordsOf(ids)]);
@@ -144,7 +143,7 @@ async function resultsOf(days, userId = null) {
   const out = [];
   for (let i = 0; i < over.length; i += READ_AT_ONCE) {
     // eslint-disable-next-line no-await-in-loop -- a few at once
-    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); const whole = await statement.of(day, rows); return resultOf(day, rows, whole, costs.get(id) || null, records.get(id), await opensFor(day, whole, userId)); })));
+    out.push(...await Promise.all(over.slice(i, i + READ_AT_ONCE).map(async (day) => { const id = String(day.id); const rows = rowsOf.get(id); return resultOf(day, rows, await statement.of(day, rows), costs.get(id) || null, records.get(id), opens(day)); })));
   }
   return out;
 }
@@ -161,7 +160,7 @@ async function list(businessId, userId, before = null) {
   const found = (data || []).map(({ work: _work, ...day }) => day);
   const more = found.length > DAYS_AT_ONCE;
   const whole = found.slice(0, DAYS_AT_ONCE);
-  const days = await resultsOf(whole, userId);
+  const days = await resultsOf(whole, await require('./days').homesOpener(businessId, userId));
   return { days, next_before: more ? `${whole[whole.length - 1].service_date}_${whole[whole.length - 1].id}` : null, empty_text: days.length || more ? null : 'Your finished Crew Days show up here.', text: 'Estimates turn into real amounts when payments settle.' };
 }
 
@@ -179,8 +178,8 @@ async function between(businessId, from, to) {
 async function ofDay(dayId, userId) {
   const day = await open(dayId, userId);
   const rows = (await store.bookingsByDay([day.id])).get(String(day.id));
-  const [statement, costs, records] = await Promise.all([require('./statement').of(day, rows), costsOf([day.id]), recordsOf([day.id])]);
-  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id)), await opensFor(day, statement, userId)) };
+  const [statement, costs, records, opens] = await Promise.all([require('./statement').of(day, rows), costsOf([day.id]), recordsOf([day.id]), require('./days').opensHomes(day, userId)]);
+  return { result: resultOf(day, rows, statement, costs.get(String(day.id)) || null, records.get(String(day.id)), opens) };
 }
 
 /** Winter is December to February, and has both years in its name. */
@@ -197,7 +196,7 @@ async function seasons(businessId, userId) {
     .gte('service_date', DateTime.now().minus({ years: SEASON_YEARS }).toISODate()).order('service_date', { ascending: false }).order('id').limit(SEASON_DAYS + 1);
   if (error) throw store.unavailable('results_seasons', error);
   const found = (data || []).map(({ work: _work, ...day }) => day);
-  const days = (await resultsOf(found.slice(0, SEASON_DAYS))).filter((one) => one.settled);
+  const days = (await resultsOf(found.slice(0, SEASON_DAYS), await require('./days').homesOpener(businessId, userId))).filter((one) => one.settled);
   const groups = new Map();
   for (const day of days) { const season = seasonOf(day.date); if (!groups.has(season.key)) groups.set(season.key, { ...season, list: [] }); groups.get(season.key).list.push(day); }
   const add = (list, key) => list.reduce((sum, one) => sum + one[key], 0);
