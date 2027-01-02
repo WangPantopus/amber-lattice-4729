@@ -121,7 +121,9 @@ struct DispatchDetailView: View {
     }
 
     private func cancelDialog(at place: DialogPlace) -> DispatchCancelDialog {
-        DispatchCancelDialog(place: place, isAsked: $asksCancel, words: cancelWords) { await model.cancel() }
+        DispatchCancelDialog(place: place, isAsked: $asksCancel, words: cancelWords, asksWhy: model.dispatch?.role == "requester") {
+            await model.cancel(reason: $0)
+        }
     }
 
     private var cancelWords: String {
