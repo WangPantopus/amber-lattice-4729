@@ -1760,7 +1760,7 @@ const RUN_MS = 150 * 1000;
 // Letting go comes after the new holds, in the time that is left.
 const STRAYS_MS = 30 * 1000;
 // What went wrong here for something other than the card, until it goes well.
-const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set(), reported: new Set() };
+const later = { claims: new Set(), holds: new Set(), strays: new Set(), unfinished: new Set(), charges: new Set(), approvals: new Set(), taps: new Set(), reported: new Set(), back: new Set() };
 const by = (...keys) => (a, b) => keys.reduce((order, key) => order || (key(a) > key(b)) - (key(a) < key(b)), 0);
 
 /**
@@ -2259,6 +2259,18 @@ async function askWhileReported(given) {
  * due longest first; one that was tried before waits behind those nobody has tried yet.
  */
 const CHARGED_BY = `id, status, problem_status, extra, charge_due_at, updated_at, proposal, ${MEANT.join(', ')}`;
+/**
+ * What was paid for extra work and somebody here has to give back: too much was paid, or the visit was called off (./admin.js, the same visits). It can go back at Stripe by hand, and Stripe's message
+ * about it can get lost, so Stripe is asked for these. Only read: what it says is recorded as its message would be, and the visit follows (onRefundRecorded).
+ */
+async function seeBack(row) {
+  const booking = await readBooking(row.id);
+  if (!booking || booking.problem_status === 'open' || !again.owesBack(booking) || (booking.status !== 'cancelled' && !(again.dueNow(booking).over_cents > 0))) return;
+  const bills = new Set(rules.extraHolds(booking).filter((hold) => hold.paid).map((hold) => hold.invoice_id));
+  const payments = ((await paymentsOf([booking])).get(String(booking.id)) || []).filter((p) => bills.has(p.metadata?.invoice_id) && (p.refunded_amount || 0) < p.amount_total);
+  for (const payment of payments) await require('../paymentRefundService').reconcile(payment.id); // eslint-disable-line no-await-in-loop -- one or two
+}
+
 async function runCharges({ now = new Date() } = {}) {
   const rows = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select(CHARGED_BY).eq('status', 'done')
     .or('problem_status.is.null,problem_status.neq.open').or(`charge_due_at.lte.${now.toISOString()},household_confirmed_at.not.is.null`), 'charges_due');
@@ -2295,6 +2307,9 @@ async function runCharges({ now = new Date() } = {}) {
   const approvals = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, updated_at').eq('status', 'payment_failed').eq('charge_failure', 'authentication_required').not('invoice_id', 'is', null)
     .or('problem_status.is.null,problem_status.neq.open').gte('updated_at', new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()), 'approvals_unheard');
   await clock.through('approvals', approvals, (one) => checkCard(one.id), { ms: RUN_MS, later: later.approvals });
+  const toGiveBack = await clock.everyRow(() => supabaseAdmin.from('CrewDayBooking').select('id, updated_at')
+    .or('and(status.in.(done,payment_failed),proposal->pay->>over_told.not.is.null),and(status.eq.cancelled,extra->holds->0->>id.not.is.null)').or('problem_status.is.null,problem_status.neq.open'), 'back_by_hand');
+  await clock.through('back', toGiveBack, seeBack, { ms: RUN_MS, later: later.back });
   result.waiting = Math.max(0, result.due - result.paid - result.failed - result.asked);
   return result;
 }

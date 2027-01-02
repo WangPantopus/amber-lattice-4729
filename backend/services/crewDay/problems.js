@@ -238,7 +238,7 @@ async function act(bookingId, operatorId, body) {
     // The same press again goes on with the same refund. Anything else waits until it is back.
     const { from_cents: from, to_cents: to, operator_id: by, at } = giveBack().refundOf(booking);
     if (body.action === 'refund' && Number(body.amount_cents) === to - from && String(by) === String(operatorId)) {
-      const after = await giveBack().goOn(booking.id);
+      const after = await giveBack().goOn(booking.id, { pressed: true });
       if (giveBack().pending(after)) throw new CrewDayError(409, 'REFUND_PENDING', `You already decided this at ${rules.formatTime(at, day.timezone)}. ${giveBack().text(after, 'operator')}`);
       return saidAlready(after, day, { amount_cents: to - from, at, refund_id: true });
     }
@@ -271,7 +271,7 @@ async function act(bookingId, operatorId, body) {
     const refund = giveBack().decided(booking, amount, { by: 'support', resolution: amount === left ? 'refunded' : 'partial_refund', note, operator_id: operatorId });
     const taken = await bookings.transition(booking, ['paid'], { proposal: { ...(booking.proposal || {}), staff_money: staffMoney(booking, { ...decision, at: refund.at, refund_id: refund.id, to_cents: refund.to_cents }), case: { ...now, original_total_cents: now.original_total_cents ?? booking.price_cents, refund, ...(now.offer?.status === 'open' ? { offer: { ...now.offer, status: 'replaced' } } : {}) } } }, asRead(booking));
     await money.pausePayout(taken).catch((err) => logger.warn('crewDay.payout_not_paused', { bookingId: booking.id, error: err.message }));
-    return backOrSay(await giveBack().goOn(taken.id));
+    return backOrSay(await giveBack().goOn(taken.id, { pressed: true }));
   }
   // Stopped work nobody priced: support decides on it as if it had been reported.
   if (rules.stopped(booking) && booking.started_at) booking = await require('./stops').asReported(booking, operatorId);

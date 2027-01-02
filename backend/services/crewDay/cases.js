@@ -212,7 +212,7 @@ async function answerAsRead(bookingId, who, body) {
   if (!['accept', 'decline', 'help'].includes(body.answer)) throw invalid('Accept, decline, or ask Pantopus for help.', 'answer');
   const { offer, return: visit } = caseOf(booking);
   const wanted = { accept: 'accepted', decline: 'declined' }[body.answer];
-  if (wanted && offer && offer.id === body.offer_id && offer.status === wanted && visit?.status !== 'reported') return giveBack().pending(booking) ? giveBack().goOn(booking.id) : booking;
+  if (wanted && offer && offer.id === body.offer_id && offer.status === wanted && visit?.status !== 'reported') return giveBack().pending(booking) ? giveBack().goOn(booking.id, { pressed: true }) : booking;
   // Its yes is the payment whose bank hasn't answered: it can't be taken back before we know. "Still not right" after a return visit is no such no: it takes nothing back.
   if (body.answer === 'decline' && offer && offer.id === body.offer_id && offer.kind === 'lower_price' && offer.status === 'accepted' && visit?.status !== 'reported' && (again.checking(booking) || again.silent(booking))) {
     throw refuse('BANK_SILENT', `You accepted this offer, and we're still finding out what your bank did with that payment. You can't decline it now. Nothing more is charged meanwhile.`);
@@ -304,7 +304,7 @@ async function acceptLower(day, booking, who, offer, chargeOk = null) {
     const accepted = { ...offer, status: 'accepted', answered_at: nowIso() };
     const refund = giveBack().decided(booking, offer.back_cents, { by: 'offer', offer_id: offer.id, resolution, said_by: who.userId || null });
     const taken = await bookings.transition(booking, ['paid'], { proposal: withCase(booking, { offer: accepted, refund }) }, (q) => sameOffer(booking, offer)(q).eq('refunded_cents', booking.refunded_cents));
-    return giveBack().goOn(taken.id);
+    return giveBack().goOn(taken.id, { pressed: true });
   }
   // A lower sum is a new yes. While a bank is silent about the last one nobody knows what has to be paid, so this waits, and the offer stays open.
   if (again.silent(booking)) throw refuse('BANK_SILENT', again.OFFER_WAITS);

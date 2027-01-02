@@ -72,8 +72,11 @@ async function notArrived(booking) {
   return [...stands.values()].reduce((sum, one) => sum + one.owed, 0);
 }
 
-/** Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. */
-async function push(booking) {
+/**
+ * Asks for the rest, the latest extra first and the visit's own payment last. Answers whether all of it is back. Each sum is sent with what was back when it was worked out, so one that was worked out before
+ * somebody else gave something back is turned away (REFUNDED_SINCE) and never goes beside it. `pressed`: a person asked just now, so one that Stripe refused several times is tried at once, not tomorrow.
+ */
+async function push(booking, pressed) {
   const { id, to_cents: target, by, operator_id: operatorId = null } = refundOf(booking);
   const payments = [...await paymentsNow(booking)].reverse();
   if (!payments.length) throw new CrewDayError(409, 'NO_PAYMENT', "We couldn't find this visit's payment.");
@@ -87,7 +90,7 @@ async function push(booking) {
     const back = payment.refunded_amount || 0;
     const part = Math.min(left, goal - back);
     if (part <= 0) continue;
-    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true,
+    const result = await require('../paymentRefundService').create({ paymentId: payment.id, amount: part === payment.amount_total - back ? null : part, reason: 'other', actorId: operatorId, actorMode: 'policy', businessPartial: true, refundedBefore: back, pressed,
       requestId: await requestId(id, payment.id), description: by === 'offer' ? 'Crew Day price lowered by agreement' : 'Crew Day support refund' });
     if (!result?.success) return false;
     left -= part;
@@ -98,17 +101,22 @@ async function push(booking) {
 
 /**
  * Goes on with a decided refund, and closes the case once all of it is back, as whoever decided ends it
- * (cases.agreed, problems.gaveBack). Safe to call from anywhere at once. Answers the visit as it stands.
+ * (cases.agreed, problems.gaveBack). Safe to call from anywhere at once. Answers the visit as it stands. `pressed`: a person's own press, not the clock.
  */
-async function goOn(bookingId) {
+async function goOn(bookingId, { pressed = false } = {}) {
   const booking = await bookings.loadBooking(bookingId);
   if (!booking || !pending(booking)) return booking;
   const { id } = refundOf(booking);
   let all = false;
-  try {
-    all = await push(booking);
-  } catch (err) {
-    logger.warn('crewDay.refund_goes_on', { bookingId, refundId: id, error: err.message });
+  for (let attempt = 0, again = true; again && attempt < 3; attempt += 1) {
+    again = false;
+    try {
+      all = await push(booking, pressed); // eslint-disable-line no-await-in-loop -- the next try only when something went back in between
+    } catch (err) {
+      // Nothing of this one went back. What is left is worked out anew, from what is back by now.
+      again = err.code === 'REFUNDED_SINCE';
+      logger.warn('crewDay.refund_goes_on', { bookingId, refundId: id, error: err.message });
+    }
   }
   for (let attempt = 0; all && attempt < 5; attempt += 1) {
     /* eslint-disable no-await-in-loop -- the next try only when something else changed the visit in between */
