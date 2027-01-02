@@ -10,16 +10,22 @@ export interface DealsInUse {
   reserves_items: boolean;
   private_matches: boolean;
   shared_searches: boolean;
+  /** Pantopus agrees on an item and holds a card by itself, once somebody allowed it for a search. */
+  holds_items_by_itself: boolean;
+  /** Pantopus books a helper and holds a card for it by itself, once somebody allowed it for a task. */
+  books_helpers_by_itself: boolean;
+  /** Both people need a verified identity before Pantopus books, or says yes to a job, by itself. */
+  checks_identity: boolean;
 }
 
-const NONE: DealsInUse = { says_yes_to_jobs: false, reserves_tasks: false, reserves_items: false, private_matches: false, shared_searches: false };
-const ALL: DealsInUse = { says_yes_to_jobs: true, reserves_tasks: true, reserves_items: true, private_matches: true, shared_searches: true };
+const NONE: DealsInUse = { says_yes_to_jobs: false, reserves_tasks: false, reserves_items: false, private_matches: false, shared_searches: false, holds_items_by_itself: false, books_helpers_by_itself: false, checks_identity: false };
+const ALL: DealsInUse = { says_yes_to_jobs: true, reserves_tasks: true, reserves_items: true, private_matches: true, shared_searches: true, holds_items_by_itself: true, books_helpers_by_itself: true, checks_identity: true };
 const KEEP_MS = 30_000;
 
 let kept: { at: number; value: DealsInUse } | null = null;
 
 /**
- * A server from before this address has none of it. When the server can't be asked, the page says all of it: each paragraph says "where this is
+ * A server from before this address has none of it, and one that doesn't name a part doesn't have that part. When the server can't be asked, the page says all of it: each paragraph says "where this is
  * available", and too much is better here than a missing word.
  */
 export async function dealsInUse(): Promise<DealsInUse> {
@@ -29,7 +35,7 @@ export async function dealsInUse(): Promise<DealsInUse> {
     if (response.status === 404) return NONE;
     if (!response.ok) return ALL;
     const said = (await response.json()) as Partial<DealsInUse>;
-    const value = Object.fromEntries(Object.keys(NONE).map((key) => [key, said[key as keyof DealsInUse] !== false])) as unknown as DealsInUse;
+    const value = Object.fromEntries(Object.keys(NONE).map((key) => [key, key in said && said[key as keyof DealsInUse] !== false])) as unknown as DealsInUse;
     kept = { at: Date.now(), value };
     return value;
   } catch {
