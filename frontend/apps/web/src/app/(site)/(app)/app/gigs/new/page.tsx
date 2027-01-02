@@ -12,9 +12,10 @@ import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
 import PriceStep, { EMPTY_PRICE, holdSaid, ownWay, priceFields, priceProblem, priceSaid, usualWay, type GigWay, type PriceChoice } from '@/components/gigs/PriceStep';
+import { AlreadyPosted, NotConfirmed, formOf, newForm, type FormTry } from '@/components/gigs/PostedOnce';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
-import type { BusinessMembership } from '@pantopus/types';
+import type { AlreadyPosted as Said, BusinessMembership } from '@pantopus/types';
 import { HomeTaskGigComposer } from '@/components/home/tasks/HomeTaskGigComposer';
 import { TEXT_BUTTON } from '@/components/takenCareOf/parts';
 import { useDealAgent, useGigScope, useNegotiation } from '@/lib/takenCareOf';
@@ -22,11 +23,12 @@ import { useMe } from '@/lib/me';
 import { useGigListSession } from '@/hooks/useGigListSession';
 import { stopId } from '@/components/gig-detail/gigStopRecovery';
 import ErrorState from '@/components/ui/ErrorState';
-import { draftStamp, dropDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
+import { draftStamp, dropDraft, noteOnDraft, readDraft, saveDraft, takeOver } from '@/components/deals/drafts';
 import JobIncludes, { NO_TAPS, tapsOf, useJobIncludes, type JobTaps } from '@/components/deals/JobIncludes';
 import { takeAskedTask } from '@/components/deals/asked';
 import { DraftInstructions, HandleItCard, NO_TERMS, asItIs, draftLines, termsFor, untilProblem, type DraftTerms } from '@/components/deals/Instructions';
 import { draftSubject, levelOf } from '@/components/deals/negotiate';
+import { codeOf, isRefusal } from '@/components/deals/words';
 import ReviewTask, { DraftOffer, StartingCard, alsoPublic, mayReplaceDraft, useStartAfterPosting, type PublicTask } from '@/components/deals/ReviewTask';
 import { compareUntil, endOf, fromField, lengthText, momentText, toField, whenText } from '@/components/deals/times';
 
@@ -40,9 +42,11 @@ interface TaskItem {
 const ALL_CATEGORIES = ['General', ...GIG_CATEGORIES];
 
 /** What "Save draft" keeps, on this device alone. Photos and files aren't kept. */
-interface FullDraft {
+interface FullDraft extends Partial<FormTry> {
   title: string; description: string; category: string; choice: PriceChoice; from: string; until: string; deadline: string; deadlineTime: string; tags: string; isUrgent: boolean;
   items: TaskItem[]; cancellationPolicy: string; location: SelectedLocation | null; beneficiary: string; taps: JobTaps; terms: DraftTerms | null;
+  /** The seasonal-checklist item it is for. */
+  checklist?: { homeId: string; itemId: string } | null;
 }
 const DRAFT = 'task.full';
 
@@ -144,6 +148,16 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
   const { starting, start, next: nextPage } = useStartAfterPosting();
   /** When the draft this page holds was saved. */
   const knownDraft = useRef<number | null>(null);
+  const form = useRef<FormTry | null>(null);
+  const thisForm = () => (form.current ??= newForm());
+  /** Written into its draft before it goes out, so that the draft can be posted later as the same task. */
+  const noteTry = (tried: boolean) => {
+    form.current = { ...thisForm(), tried };
+    if (me && knownDraft.current !== null) noteOnDraft<FullDraft>(DRAFT, me, knownDraft.current, form.current);
+  };
+  /** It went out and no answer came, or it turned out to be posted already. */
+  const [lost, setLost] = useState(false);
+  const [before, setBefore] = useState<{ gigId: string; said: Said } | null>(null);
   /** Where to go once the instructions are on, or the poster has seen that they aren't. */
   const [posted, setPosted] = useState<string | null>(null);
   const handover = useMemo(() => { try { return (JSON.parse(searchParams.get('prefill') ?? 'null') as { handover?: string } | null)?.handover ?? null; } catch { return null; } }, [searchParams]);
@@ -163,8 +177,8 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       if (searchParams.get('sheet') === 'instructions') setSheet('instructions');
       return;
     }
-    const given = takeOver<{ taps: JobTaps; terms: DraftTerms | null; from: string; until: string }>(handover, me);
-    if (given) { setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill')) setOffered(readDraft<FullDraft>(DRAFT, me));
+    const given = takeOver<{ taps: JobTaps; terms: DraftTerms | null; from: string; until: string; form?: FormTry }>(handover, me);
+    if (given) { if (given.form) form.current = given.form; setTaps(given.taps); setTerms(given.terms); setFrom(given.from); setUntil(given.until); } else if (!searchParams.get('prefill')) setOffered(readDraft<FullDraft>(DRAFT, me));
   }, [scope, me, isEditMode, handover, searchParams]);
 
   // First-gig share prompt
@@ -413,21 +427,30 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       ...(mediaFiles.length ? [{ label: 'Files', value: String(mediaFiles.length) }] : []),
     ],
   };
+  const asDraft = (): FullDraft => ({ title, description, category, choice, from, until, deadline, deadlineTime, tags, isUrgent, items, cancellationPolicy, location: selectedLocation, beneficiary: selectedBeneficiary, taps, terms, checklist: checklistLink, ...thisForm() });
   const keepDraft = async () => {
     // One that isn't opened here, or that another tab saved since, isn't replaced without a word.
     if (me && draftStamp(DRAFT, me) !== knownDraft.current && draftStamp(DRAFT, me) !== null && !(await mayReplaceDraft())) return;
-    const kept = !!me && saveDraft<FullDraft>(DRAFT, me, { title, description, category, choice, from, until, deadline, deadlineTime, tags, isUrgent, items, cancellationPolicy, location: selectedLocation, beneficiary: selectedBeneficiary, taps, terms });
+    const kept = !!me && saveDraft<FullDraft>(DRAFT, me, asDraft());
     if (!kept) { toast.error('This browser couldn’t keep the draft.'); return; }
     knownDraft.current = me ? draftStamp(DRAFT, me) : null;
     setSheet(null);
     setOffered(null);
-    toast.success(mediaFiles.length ? 'Draft saved on this device, without the files. Nothing is posted.' : 'Draft saved on this device. Nothing is posted.');
+    toast.success(`Draft saved on this device${mediaFiles.length ? ', without the files' : ''}.${thisForm().tried ? '' : ' Nothing is posted.'}`);
+  };
+  /** No answer came. The form stays here, and as a draft unless another one is kept there. */
+  const notConfirmed = () => {
+    if (scope && me && draftStamp(DRAFT, me) === knownDraft.current && saveDraft<FullDraft>(DRAFT, me, asDraft())) knownDraft.current = draftStamp(DRAFT, me);
+    setSheet(null);
+    setLost(true);
+    window.scrollTo({ top: 0 });
   };
   const openDraft = (draft: FullDraft) => {
+    form.current = formOf(draft, thisForm());
     pickedWay.current = ownWay(draft.choice, draft.category);
     setTitle(draft.title); setDescription(draft.description); setCategory(draft.category); setChoice(draft.choice); setFrom(draft.from); setUntil(draft.until);
     setDeadline(draft.deadline); setDeadlineTime(draft.deadlineTime); setTags(draft.tags); setIsUrgent(draft.isUrgent); setItems(draft.items); setCancellationPolicy(draft.cancellationPolicy);
-    setSelectedLocation(draft.location); setSelectedBeneficiary(draft.beneficiary); setTaps(draft.taps); setTerms(draft.terms); setOffered(null);
+    setSelectedLocation(draft.location); setSelectedBeneficiary(draft.beneficiary); setTaps(draft.taps); setTerms(draft.terms); setChecklistLink(draft.checklist ?? null); setOffered(null);
   };
   /** Set by "Post task" on the review: the form's own checks run again, then it goes out. */
   const reviewed = useRef(false);
@@ -500,12 +523,14 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       setError('Please fix the highlighted fields.');
       return;
     }
-    if ((isEditMode ? changedTime : scope) && from && (!startsAt || startsAt <= new Date() || (isEditMode && toField(startsAt, zone) !== from))) {
+    // One that may be posted already goes out again although its day has passed: the server knows.
+    const again = !isEditMode && thisForm().tried;
+    if ((isEditMode ? changedTime : scope) && from && (!startsAt || (startsAt <= new Date() && !again) || (isEditMode && toField(startsAt, zone) !== from))) {
       setFieldErrors({ when: 'Choose a day and time that hasn’t passed.' });
       setError('Please fix the highlighted fields.');
       return;
     }
-    const late = canHandle ? untilProblem(terms, startsAt ?? closesAt) : null;
+    const late = canHandle && !again ? untilProblem(terms, startsAt ?? closesAt) : null;
     if (late) { setSheet(null); setError(late); window.scrollTo({ top: 0 }); return; }
     if (scope && !isEditMode && !confirmed) { setSheet('review'); return; }
 
@@ -589,9 +614,13 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
     }
 
     setSubmitting(true);
+    const triedBefore = thisForm().tried;
+    let sent = false;
 
     try {
       let targetGigId = '';
+      let said: Said | undefined;
+      let open = true;
       if (isEditMode && editGigId) {
         editPending.current = true;
         setUploadProgress('Checking the task and latest offers…');
@@ -615,9 +644,18 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       } else {
         // Step 1: Create the gig
         setUploadProgress('Creating task...');
-        const res = await askingAdult(() => api.gigs.createGigV2(payload as unknown as Parameters<typeof api.gigs.createGigV2>[0]));
+        const res = await askingAdult(() => {
+          sent = true;
+          noteTry(true);
+          return api.gigs.createGigV2({ ...payload, client_request_id: thisForm().requestId } as unknown as Parameters<typeof api.gigs.createGigV2>[0]);
+        });
         targetGigId = String(res?.gig?.id || '');
-        if (targetGigId && checklistLink) {
+        if (!targetGigId) { notConfirmed(); return; }
+        said = res.already_posted;
+        open = !said || res.gig.status === 'open';
+        setLost(false);
+        // Posted before: what follows a post runs only for what is missing. The same item linked again stays as it is.
+        if (open && checklistLink) {
           // The task stands even when its checklist item cannot be marked.
           await api.homeProfile.linkChecklistItemTask(checklistLink.homeId, checklistLink.itemId, targetGigId)
             .catch(() => toast.info('This task could not be marked on your seasonal checklist.'));
@@ -629,10 +667,10 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       }
 
       // Step 2: Upload media files if any
-      if (!quiet && mediaFiles.length > 0) {
+      if (!quiet && open && mediaFiles.length > 0) {
         setUploadProgress(`Uploading ${mediaFiles.length} file(s)...`);
         try {
-          await api.upload.uploadGigMedia(targetGigId, mediaFiles);
+          if (!said || !(await api.upload.getGigMedia(targetGigId)).media.length) await api.upload.uploadGigMedia(targetGigId, mediaFiles);
         } catch (uploadErr: unknown) {
           if (currentEdit && !currentEdit()) return;
           console.error('Media upload failed:', uploadErr);
@@ -647,9 +685,11 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       if (scope && !isEditMode) {
         dropDraft(DRAFT);
         setSheet(null);
+        if (said) setBefore({ gigId: targetGigId, said });
         // The task is up. When the instructions couldn't be saved, that is said here first, with "Try again".
-        if (canHandle && terms && !(await start(targetGigId, termsFor(asItIs(terms, negotiable), job.asked, compareAt)))) { setPosted(targetGigId); return; }
+        if (canHandle && terms && open && !(await start(targetGigId, termsFor(asItIs(terms, negotiable), job.asked, compareAt), !!said))) { setPosted(targetGigId); return; }
       }
+      if (said) { setBefore({ gigId: targetGigId, said }); return; }
 
       // Check if first gig — show share prompt
       const FIRST_GIG_KEY = 'pantopus_first_gig_shared';
@@ -668,6 +708,10 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
       router.push((!isEditMode && nextPage.current) || `/app/gigs/${targetGigId}`);
     } catch (err: unknown) {
       if (currentEdit && !currentEdit()) return;
+      // Another person is signed in now: nothing of this form is kept for them to find.
+      if (codeOf(err) === 'AUTH_SESSION_CHANGED') { setSheet(null); setError('Your sign-in changed. Check My tasks before posting again.'); return; }
+      if (sent && !isRefusal(err)) { notConfirmed(); return; }
+      if (sent) { noteTry(triedBefore); setLost(false); }
       const errData = err && typeof err === 'object' ? (err as Record<string, any>) : null;
       const details = Array.isArray(errData?.validationDetails) ? (errData.validationDetails as Record<string, any>[]) : [];
       if (details.length > 0) {
@@ -745,12 +789,13 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
     );
   }
 
-  // ── The task is up, its instructions aren't ──
-  if (posted && starting) {
+  // ── It was posted before, or the task is up and its instructions aren't ──
+  if (before || posted) {
     return (
-      <div className="mx-auto max-w-md px-4 py-10">
-        <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
-          onRetry={() => { void start(posted, starting.terms).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(nextPage.current ?? `/app/gigs/${posted}`); } }); }} />
+      <div className="mx-auto max-w-md space-y-3 px-4 py-10">
+        {before ? <AlreadyPosted gigId={before.gigId} said={before.said} /> : null}
+        {posted && starting ? <StartingCard starting={starting} category={category} asked={job.asked} onOpenTask={() => router.push(`/app/gigs/${posted}`)}
+          onRetry={() => { void start(posted, starting.terms, true).then((on) => { if (on) { toast.success('Your instructions are on.'); router.push(nextPage.current ?? `/app/gigs/${posted}`); } }); }} /> : null}
       </div>
     );
   }
@@ -806,8 +851,10 @@ function PostTaskPageContent({ currentEdit }: { currentEdit?: () => boolean }) {
             </div>
           ) : null}
 
+          {lost ? <NotConfirmed busy={submitting} onAgain={() => { reviewed.current = true; void handleSubmit(); }} onMine={() => router.push('/app/my-gigs')} /> : null}
+
           {scope && offered && !isEditMode ? (
-            <DraftOffer title={offered.data.title} savedAt={offered.savedAt} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
+            <DraftOffer title={offered.data.title} savedAt={offered.savedAt} tried={offered.data.tried} onOpen={() => { knownDraft.current = offered.savedAt; openDraft(offered.data); }} onDelete={() => { dropDraft(DRAFT); setOffered(null); }} />
           ) : null}
 
           {/* Prefill banner */}
