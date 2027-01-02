@@ -789,7 +789,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Locations & Hours */}
         {activeTab === 'locations' && (
-          <LocationsHoursTab locations={locations} hours={hours} specialHours={specialHours} />
+          <LocationsHoursTab businessName={business.name} locations={locations} hours={hours} specialHours={specialHours} />
         )}
 
         {/* Catalog */}
@@ -880,7 +880,7 @@ function InfoCard({ icon, label, wide = false, children }: { icon: string; label
 
 /* ─── Locations & Hours Tab ────────────────── */
 
-function LocationsHoursTab({ locations, hours, specialHours }: { locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[] }) {
+function LocationsHoursTab({ businessName, locations, hours, specialHours }: { businessName: string; locations: BusinessLocation[]; hours: BusinessHours[]; specialHours: SpecialDay[] }) {
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   const hoursByLocation: Record<string, BusinessHours[]> = {};
@@ -915,7 +915,7 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
               </div>
               {loc.location && !loc.is_home_based && (
                 <MapsButton
-                  place={{ latitude: loc.location.latitude, longitude: loc.location.longitude, name: business.name }}
+                  place={{ latitude: loc.location.latitude, longitude: loc.location.longitude, name: businessName }}
                   className="px-3 py-1.5 rounded-lg border border-app-border text-xs font-medium text-app-text-secondary hover:bg-app-hover transition flex-shrink-0"
                 >
                   Directions
