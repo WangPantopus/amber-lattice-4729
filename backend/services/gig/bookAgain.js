@@ -116,8 +116,12 @@ async function sourceOf(id) {
 
 /** What the job includes and what one brings, as the task's page lists it; null for a task from before that list. */
 const includes = (gig) => jobScope.requirementRows(gig) || null;
-/** The things to buy or carry, and the other answers that stand in the request (vehicle, stairs, tools, licence and so on): the same for both, as both read them before they agree. */
-const carried = (gig) => ({ items: gigAnswers.normalizeGigItems(gig.items) || [], answers: gigAnswers.openAnswers({ ...gig, time_zone: places.gigZone(gig) }) });
+/** The things to buy or carry, and the other answers that stand in the request (vehicle, stairs, tools, licence and so on): the same for both, as both read them before they agree.
+ * Of each thing only what the form for it asks: a change to a task keeps any other field too. */
+const ITEM = ['name', 'notes', 'budgetCap', 'preferredStore'];
+const itemsOf = (gig) => (gigAnswers.normalizeGigItems(gig.items) || []).filter((one) => one && typeof one === 'object' && !Array.isArray(one))
+  .map((one) => Object.fromEntries(ITEM.filter((key) => one[key] !== undefined).map((key) => [key, one[key]])));
+const carried = (gig) => ({ items: itemsOf(gig), answers: gigAnswers.openAnswers({ ...gig, time_zone: places.gigZone(gig) }) });
 /** Those of the finished task that send_gig_request takes along. Who is cared for, an event's hours, what to hand in and an urgent request's details stay behind (leftOut). */
 const takenAlong = (source) => carried({ ...source, care_details: null, event_details: null, remote_details: null, urgent_details: null });
 /** What was told about the earlier visit alone and isn't taken along: how to get in, and details of people and dates. */
