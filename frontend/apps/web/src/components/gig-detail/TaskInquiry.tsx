@@ -18,10 +18,19 @@ const action = 'min-h-11 rounded-lg px-4 py-2 font-semibold text-sm disabled:opa
 const primary = action + ' bg-primary-600 text-white hover:bg-primary-700';
 const outline = action + ' border border-app-border text-primary-700';
 const time = (value: string) => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const offered = 'Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay.';
+const offeredFirst = 'Someone has offered to do this task, so you can’t ask businesses here.';
 const changed = 'This task or business changed. Refresh the task to see who you can ask.';
 
 function marker() {
   try { return localStorage.getItem(api.AUTH_SESSION_CHANGE_KEY); } catch { return undefined; }
+}
+
+/** What the poster reads when somebody offered while the page was open, from a fresh read of who can be asked. Else null. */
+function stopped(fresh: Choices | null, cause?: unknown): string | null {
+  if (fresh) return fresh.asking === false ? offered : null;
+  const refusal = cause as { statusCode?: number; code?: string; data?: { code?: string } } | undefined;
+  return refusal?.statusCode === 404 && (refusal.data?.code ?? refusal.code) === 'TASK_NOT_ASKING' ? offeredFirst : null;
 }
 
 type Editor = { business: Business; scopeVersion: number; saved?: Saved };
@@ -47,6 +56,8 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
   const [scope, setScope] = useState<CleaningScope>({ rooms: '', often: '' });
   const [error, setError] = useState('');
   const [all, setAll] = useState(false);
+  // Somebody offered: nothing more is sent, and the list is read again once the message is closed.
+  const [ended, setEnded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [cycle, setCycle] = useState(0);
@@ -93,6 +104,7 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
       const active = () => valid() && version === revision && !working.current;
       setLoading(true);
       setError('');
+      setEnded(false);
       try {
         const result = await api.gigs.getGigOutreach(preview.gigId);
         if (!active()) return;
@@ -169,7 +181,11 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
     }
   });
 
-  const close = () => { setError(''); setEditor(null); setText(''); };
+  const close = () => {
+    setError(''); setEditor(null); setText('');
+    if (ended) { setEnded(false); setBusy(false); setCycle(n => n + 1); }
+  };
+  const stop = (words: string) => { setError(words); setEnded(true); };
   const finish = async (entry: Editor, sentAt: string, valid: () => boolean) => {
     if (!valid() || !job) return;
     const sent = { ...entry.business, sentAt };
@@ -197,15 +213,20 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
     const message = text.trim();
     const directory = clinicalDirectoryMessage(message);
     if (directory) { setError(directory); return; }
-    const fresh = await api.gigs.getGigOutreach(job.gigId).catch(() => null);
+    let refusal: unknown;
+    const fresh = await api.gigs.getGigOutreach(job.gigId).catch(cause => { refusal = cause; return null; });
     if (!valid()) return;
     if (!fresh) {
+      const words = stopped(null, refusal);
+      if (words) { stop(words); return; }
       setError('We couldn’t recheck the task. Nothing was sent. Try again when you’re connected.');
       return;
     }
     const match = fresh.businesses.find(b => b.businessId === businessId);
     if (!sameTask(job, fresh, view.sessionScope) || !match || match.name !== editor.business.name) {
-      setError(changed);
+      const words = stopped(fresh);
+      if (words) stop(words);
+      else setError(changed);
       return;
     }
     if (match.sentAt) return finish(editor, match.sentAt, valid);
@@ -233,6 +254,8 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
           setDrafts(old => ({ ...old, [businessId]: 'Draft' }));
           setError('Check the work and business again. We saved your draft. Leave out addresses and access details.');
         }
+        const again = await api.gigs.getGigOutreach(job.gigId).then(now => stopped(now), cause => stopped(null, cause));
+        if (again && valid()) stop(again);
       }
       return;
     }
@@ -343,7 +366,7 @@ function Inquiry({ initial, onCompare }: { initial: Preview; onCompare: (asked: 
             <p>Only {business.name} gets this message. We won’t add your address, access notes or other replies. Your task stays open. Nothing is booked.</p>
           </div>
           {warning}
-          <button onClick={send} disabled={busy || !text.trim()} className={primary + ' w-full break-words'}>
+          <button onClick={send} disabled={busy || ended || !text.trim()} className={primary + ' w-full break-words'}>
             {busy ? 'Working…' : 'Send to ' + business.name}
           </button>
           <div className="flex flex-wrap justify-between gap-2">

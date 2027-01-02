@@ -85,7 +85,8 @@ async function quotedBy(actorId) {
 }
 
 // Once someone has offered, nobody new is suggested. A business already asked stays, and with it the quote it sent, also
-// when others have come before it in the list.
+// when others have come before it in the list. None asked: an empty list with `asking` false, which the route answers as
+// nothing to show, with the reason.
 async function businessChoices(gigId, actorId) {
   const state = await shortlist(gigId, actorId, undefined, undefined, { toRead: true });
   if (!state) return null;
@@ -96,7 +97,7 @@ async function businessChoices(gigId, actorId) {
   const left = [...sent.keys()].filter(id => !listed.has(id));
   const businesses = [...state.businesses, ...(left.length ? await suggest(left) : [])]
     .filter(entry => task.asking || sent.has(entry.businessId));
-  if (!(await task.current()) || (!task.asking && !businesses.length)) return null;
+  if (!(await task.current())) return null;
   return {
     scopeVersion: task.scopeVersion, updatedAt: task.updatedAt, service, asking: task.asking,
     businesses: businesses.map(entry => ({ ...entry, sentAt: sent.get(entry.businessId) || null })),
