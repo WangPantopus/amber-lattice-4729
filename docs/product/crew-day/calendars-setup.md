@@ -78,13 +78,14 @@ Extra work at a visit goes by them too, when the crew offers it and again when t
   staff hear once a day.
 - An open day that took fewer homes because of it takes no more than before until its crew sets another number.
 
-**Switching `CREW_DAY_CALENDAR_SYNC` off again, or `CREW_DAY_ROUTES_AT_ONCE`, without which calendars don't work:** nothing is read any more, and whoever connected a calendar can still
-disconnect it. Pantopus then asks Google and Microsoft nothing, so nobody would notice when somebody takes Pantopus off over
-there. So the times kept of every calendar are deleted within about five minutes, and the connection with its keys stays. An
-open day that took fewer homes because of them takes no more than that until its crew sets another number, also once
-calendars are on again. Only in those first minutes may a day take more homes. Where a day couldn't be written, the times
-stay for the next round, and after the third they go all the same, about fifteen minutes at most. Switched on again, every calendar is read
-anew, and one that was taken off over there goes then. Before leaving calendars off for long, tell whoever connected one:
+**Switching `CREW_DAY_CALENDAR_SYNC` off again, or `CREW_DAY_ROUTES_AT_ONCE`, without which calendars don't work:**
+nothing is read any more, and whoever connected a calendar can still disconnect it. Pantopus then asks Google and
+Microsoft nothing, so nobody would notice when somebody takes Pantopus off over there. So the times kept of every
+calendar are deleted within about five minutes, and the connection with its keys stays. An open day that took fewer
+homes because of them takes no more than that until its crew sets another number, also once calendars are on again. Only
+in those first minutes may a day take more homes. Where a day couldn't be written, the times stay for the next round,
+and after the third they go all the same, about fifteen minutes at most. Switched on again, every calendar is read anew,
+and one that was taken off over there goes then. Before leaving calendars off for long, tell whoever connected one:
 their keys stay here until they disconnect it or leave.
 
 ## Before it is opened for everybody
