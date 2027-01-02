@@ -129,6 +129,8 @@ async function draftFollowUp(args, ctx) {
     title: 'Check back?',
     lines: [line('When', label(due.dueAt, ctx.timeZone)), line('About', about), seen ? line(SUBJECT_NOUN[seen.subject.type], seen.title) : null],
     actions: [],
+    // Past its time there is nothing left to set: the apps show it as expired, "Ask again."
+    expiresAt: due.dueAt,
   });
   draft.actions.push(action('set', 'Set', { method: 'POST', path: '/api/ai/follow-ups', body: { card_id: draft.id } }, { label: 'Set' }));
   // What setting it stores; the route reads it from its own stored copy of this card.
@@ -249,6 +251,8 @@ async function setFromCard(userId, cardId, attempt = 0) {
   }
   const stored = step.payload?.follow_up || {};
   if (!stored.due_at || !clip(stored.about, ABOUT_MAX)) throw unknown;
+  // Also from a card that was made before cards said when they end.
+  if (!(Date.parse(stored.due_at) > Date.now())) throw new FollowUpError(409, 'FOLLOW_UP_PAST', 'That time has passed. Ask again with a new one.');
   if ((await waitingCount(userId)) >= WAITING_LIMIT) {
     throw new FollowUpError(409, 'FOLLOW_UP_LIMIT', `Pantopus can keep ${WAITING_LIMIT} check-backs. Cancel one first.`);
   }

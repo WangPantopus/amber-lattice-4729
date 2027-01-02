@@ -472,6 +472,8 @@ async function businessRows(invoices) {
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
     else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
     else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
+    // Who paid it says more than the address it was made for.
+    if (out.recipient && payLinks.isAddress(inv.customer_label)) out.customer_label = null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
@@ -635,7 +637,7 @@ router.get('/:businessId/money', verifyToken, async (req, res) => {
 // ============ PAY-LINKS AND THE COUNTER QR (business_pay_links) ============
 
 const createPayLinkSchema = Joi.object({
-  line_items: lineItemsSchema.required(),
+  line_items: lineItemsSchema.optional(),
   tax_cents: Joi.number().integer().min(0).optional(),
   tips_on: Joi.boolean().optional(),
   memo: Joi.string().max(1000).allow('', null).optional(),
@@ -646,12 +648,14 @@ const createPayLinkSchema = Joi.object({
   client_request_id: Joi.string().uuid().optional(),
   // One of the business's bookings, whose guest has no account: the link becomes its bill.
   booking_id: Joi.string().uuid().allow(null).optional(),
-});
+  // One of its shop orders that is paid at pickup: the order says what is asked, so there are no items, tax or note to send.
+  order_id: Joi.string().uuid().optional(),
+}).xor('line_items', 'order_id').without('order_id', ['tax_cents', 'memo', 'booking_id']);
 
 /**
  * POST /:businessId/pay-links — a single-use pay-link (https://pantopus.com/pay/<token>), optionally emailed once. A
  * verified business with a published page and payouts set up; finance.manage. Answers { invoice, email }; with a
- * `booking_id` that has a link already, that one, with 200.
+ * `booking_id` or an `order_id` that has a link already, that one, with 200.
  */
 router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema), async (req, res) => {
   try {
@@ -662,16 +666,16 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
     const bill = req.body.booking_id
       ? await require('../services/scheduling/bookingMoney').payLinkBill({ businessId, bookingId: req.body.booking_id, lineItems: req.body.line_items }) : null;
     if (bill?.standing) {
-      const [standing] = await businessRows([bill.standing]);
-      return res.json({ invoice: standing, email: { sent: Boolean(bill.standing.recipient_email), repeated: true } });
+      const again = await payLinks.sendAgain(bill.standing, req.body.recipient_email || null);
+      const [standing] = await businessRows([again.invoice]);
+      return res.json({ invoice: standing, email: again.email });
     }
-    const subtotal = subtotalOf(req.body.line_items);
-    const options = await tipsAndTax(req, res, subtotal);
+    const options = await tipsAndTax(req, res, subtotalOf(req.body.line_items || []));
     if (!options) return;
     const made = await payLinks.createPayLink({
       businessId, actorId: req.user.id, lineItems: req.body.line_items, taxCents: options.taxCents, tipsOn: options.tipsOn,
       memo: req.body.memo || null, dueDate: req.body.due_date || null, customerLabel: req.body.customer_label || null,
-      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill,
+      recipientEmail: req.body.recipient_email || null, clientRequestId: req.body.client_request_id || null, bill, orderId: req.body.order_id || null,
     });
     // One line for a link, however often the same request is sent: an answer that repeats one made nothing.
     if (!made.email?.repeated) {
@@ -679,7 +683,7 @@ router.post('/:businessId/pay-links', verifyToken, validate(createPayLinkSchema)
         targetId: made.invoice.id, metadata: { total_cents: made.invoice.total_cents, emailed: Boolean(made.email?.sent) } });
     }
     const [row] = await businessRows([made.invoice]);
-    res.status(bill && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
+    res.status((bill || req.body.order_id) && made.email.repeated ? 200 : 201).json({ invoice: row, email: made.email });
   } catch (err) {
     sendError(res, err, 'Failed to make the payment link', 'Create pay-link error');
   }
@@ -747,6 +751,8 @@ const counterSchema = Joi.object({
   offer_redemption_id: Joi.string().uuid().allow(null),
   // The same coupon by the code printed on it (services/coupons/savedCoupons.couponFrom).
   offer_code: Joi.string().trim().max(40).allow('', null),
+  // Their own shop order that is paid at pickup, when they pay from it: `amount_cents` is the order's total.
+  order_id: Joi.string().uuid(),
 });
 
 /** POST /:businessId/counter-pay/quote { amount_cents, tip_cents } — the counter's lines and tip choices; nothing saved. */
@@ -755,7 +761,7 @@ router.post('/:businessId/counter-pay/quote', verifyToken, couponCodeLimiter, va
     if (!UUID.test(String(req.params.businessId))) return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
     res.json({ pay: await payLinks.counterQuote(req.params.businessId, {
       amountCents: req.body.amount_cents, tipCents: req.body.tip_cents || 0,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id,
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), viewerId: req.user.id, orderId: req.body.order_id || null,
     }) });
   } catch (err) {
     sendError(res, err, 'Failed to price this payment', 'Counter quote error');
@@ -774,7 +780,7 @@ router.post('/:businessId/counter-pay', verifyToken, financialWriteLimiter, coup
     const sheet = await payLinks.startCounter({
       businessId: req.params.businessId, viewer: { id: req.user.id }, amountCents: req.body.amount_cents, memo: req.body.memo || null,
       tipCents: req.body.tip_cents || 0, expectedTotalCents: req.body.expected_total_cents ?? null, clientRequestId: req.body.client_request_id,
-      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }),
+      offerRedemptionId: await couponFrom(req.body, { businessUserId: req.params.businessId, buyerId: req.user.id }), orderId: req.body.order_id || null,
     });
     res.json(sheet);
   } catch (err) {

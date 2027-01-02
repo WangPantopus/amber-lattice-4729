@@ -81,9 +81,11 @@ async function origins(businessId, payments, main) {
     readByIds(orderIds, (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').eq('business_user_id', businessId).in('id', ids)),
     readByIds(rest.flatMap((p) => [p.booking_id, p.sold_id]), (ids) => own(BOOKING).in('id', ids)),
     readByIds(rest.map(billId), (ids) => own(BOOKING).in('balance_invoice_id', ids)),
-    readByIds(rest.map(billId), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id').eq('business_user_id', businessId).in('id', ids)),
+    readByIds(rest.map(billId), (ids) => supabaseAdmin.from('BusinessInvoice').select('id, crew_day_link_id, crew_day_booking_id, business_order_id').eq('business_user_id', businessId).in('id', ids)),
     readByIds(rest.map((p) => p.metadata?.plan_id), (ids) => supabaseAdmin.from('Plan').select('post_id, business_location_id').eq('business_user_id', businessId).in('post_id', ids)),
   ]);
+  // A shop order that was paid at the counter or by a link opened from it (businessMoney/orderPayment.js).
+  orders.push(...await readByIds(bills.map((b) => b.business_order_id), (ids) => supabaseAdmin.from('BusinessOrder').select('id, location_id').eq('business_user_id', businessId).in('id', ids)));
   const services = await readByIds([...booked, ...billed].map((b) => b.event_type_id), (ids) => supabaseAdmin.from('EventType').select('id, location_id')
     .eq('owner_type', 'business').eq('owner_id', businessId).in('id', ids));
   const by = (list, key = 'id') => new Map(list.map((one) => [one[key], one]));
@@ -96,6 +98,7 @@ async function origins(businessId, payments, main) {
     const its = booking.get(p.booking_id) || booking.get(p.sold_id) || ofBill.get(billId(p));
     if (its || ['booking', 'package'].includes(kind)) return [p.id, { product: 'bookings', location_id: placeOf(its) }];
     const one = bill.get(billId(p));
+    if (one?.business_order_id) return [p.id, { product: 'shop', location_id: order.get(one.business_order_id)?.location_id || null }];
     return [p.id, { product: one?.crew_day_link_id || one?.crew_day_booking_id ? 'crew_day' : 'other', location_id: plan.get(p.metadata?.plan_id)?.business_location_id || null }];
   }));
 }

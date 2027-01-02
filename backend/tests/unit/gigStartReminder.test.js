@@ -142,10 +142,11 @@ describe('POST /api/gigs/:gigId/remind-worker', () => {
   it('rate limits repeated reminders for the same gig', async () => {
     seedAssignedGig({ last_worker_reminder_at: new Date().toISOString() });
 
+    // Other content than the tests before it: the same press again within 3 seconds gets the first answer (middleware/samePress).
     const res = await request(app)
       .post(`/api/gigs/${GIG_ID}/remind-worker`)
       .set('x-test-user-id', POSTER_ID)
-      .send({});
+      .send({ press: 'another' });
 
     expect(res.status).toBe(429);
     expect(res.body.code).toBe('gig_start_reminder_rate_limited');
@@ -157,7 +158,7 @@ describe('POST /api/gigs/:gigId/remind-worker', () => {
     const res = await request(app)
       .post(`/api/gigs/${GIG_ID}/remind-worker`)
       .set('x-test-user-id', POSTER_ID)
-      .send({});
+      .send({ press: 'first' });
 
     expect(res.status).toBe(200);
     expect(res.body.sent_at).toBeDefined();

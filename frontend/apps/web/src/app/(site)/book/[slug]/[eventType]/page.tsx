@@ -26,6 +26,7 @@ import {
   pillarForOwner,
 } from "@/components/scheduling";
 import { bookableHere, type PublicEventTypeWithQuestions } from "@/components/scheduling/public/confirm/confirmUtils";
+import OtherWays from "@/components/scheduling/public/OtherWays";
 import {
   PublicErrorState,
   PublicSlotPicker,
@@ -119,7 +120,9 @@ export default async function PublicSlotPickerPage({
       <UnavailableView
         title="This link isn't available"
         message="It may have been turned off or moved. Double-check the link with whoever sent it."
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 
@@ -134,7 +137,9 @@ export default async function PublicSlotPickerPage({
         title="This link isn't available"
         message="It may have been turned off or moved. Double-check the link with whoever sent it."
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 
@@ -144,7 +149,9 @@ export default async function PublicSlotPickerPage({
         title="This page isn't taking bookings right now"
         message={`Check back later, or reach out to ${host} directly.`}
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </PausedView>
     );
   }
 
@@ -169,7 +176,9 @@ export default async function PublicSlotPickerPage({
         title="This time isn't available"
         message="This booking option may have been removed. Try picking another from the host's page."
         pillar={pillar}
-      />
+      >
+        <OtherWays slug={slug} eventType={eventType} />
+      </UnavailableView>
     );
   }
 

@@ -78,6 +78,8 @@ struct CrewDayAgreedPanel: View {
 /// What was paid, to whom and for what, with its receipt.
 struct CrewDayPaidPanel<Buttons: View>: View {
     let visit: CrewDayVisitDTO
+    /// Which card paid, where another one was given after it: never just "Paid" then.
+    let firstPaid: String?
     @ViewBuilder let buttons: () -> Buttons
 
     private var rows: [CrewDayRows.Row] {
@@ -111,6 +113,7 @@ struct CrewDayPaidPanel<Buttons: View>: View {
                     .scaledFont(15.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                 if !isProblem { CrewDayWords(text: state.body, isQuiet: true) }
+                if let firstPaid { CrewDayWords(text: firstPaid).accessibilityIdentifier("crewDay.paid.first") }
             }
             .fixedSize(horizontal: false, vertical: true)
             CrewDayRows(rows: rows)
@@ -145,8 +148,20 @@ struct CrewDayUnsurePanel: View {
                 title: unsure.title,
                 words: unsure.saying(model.pendingWords)
             ) {
-                GhostButton(title: "Check again", isLoading: model.busy == "check", isEnabled: model.isFree) { await model.checkPayment() }
-                    .accessibilityIdentifier("crewDay.unsure.check")
+                let isLooking = model.busy == "check"
+                if let cents = model.finishCents {
+                    CrewDayWords(text: unsure.finishLine(cents)).accessibilityIdentifier("crewDay.unsure.finishLine")
+                    PrimaryButton(title: unsure.finishTitle, isLoading: isLooking, isEnabled: model.isFree) { await model.checkPayment() }
+                        .accessibilityIdentifier("crewDay.unsure.finish")
+                } else {
+                    GhostButton(title: "Check again", isLoading: isLooking, isEnabled: model.isFree) { await model.checkPayment() }
+                        .accessibilityIdentifier("crewDay.unsure.check")
+                }
+                if unsure.leavesOtherCard, model.visit?.mayChangeCard == true {
+                    CrewDayIconButton(title: "Use another card", icon: .creditCard) { model.open(.card) }
+                        .disabled(!model.isFree)
+                        .accessibilityIdentifier("crewDay.unsure.anotherCard")
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("crewDay.unsure")
@@ -237,17 +252,6 @@ struct CrewDayExtraCardButton: View {
                 isLoading: model.card.isWorking
             ) { await model.approveExtraWithAnotherCard() }
                 .accessibilityIdentifier("crewDay.extra.card")
-        }
-    }
-}
-
-extension CrewDayVisitView {
-    func state(_ visit: CrewDayVisitDTO) -> some View {
-        CrewDayStateCard(tone: visit.state.tone, title: visit.state.title, words: visit.state.body, deadline: visit.state.deadlineLine) {
-            if let standing = visit.day.standing, !standing.label.isEmpty {
-                CrewDayQuietLine(icon: .users, text: "\(standing.label). \(standing.text)")
-            }
-            if let hold = visit.stop?.holdText { CrewDayWords(text: hold, isQuiet: true) }
         }
     }
 }
