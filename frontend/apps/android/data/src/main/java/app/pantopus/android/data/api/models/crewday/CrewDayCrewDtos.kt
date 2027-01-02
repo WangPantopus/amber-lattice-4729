@@ -614,6 +614,8 @@ data class CrewDayFeeDto(
     val basis: String = "",
     /** "Paid you before: 2% and the card's fee". */
     val text: String = "",
+    /** On a home's own price: the sales tax that Pantopus keeps back of it. */
+    @Json(name = "tax_withheld_cents") val taxWithheldCents: Int? = null,
 )
 
 /** Projected, collected and paid out are three different things, and are never shown as one. */

@@ -318,6 +318,7 @@ private fun HomeFacts(
                 listOfNotNull(
                     CrewDayRowText(home.scope?.takeIf(String::isNotBlank) ?: home.details ?: "Total", crewDollars(price)),
                     back?.let { CrewDayRowText("Given back", crewDollars(-it)) },
+                    home.fee?.taxWithheldCents?.takeIf { it > 0 && back == null }?.let { CrewDayRowText(TAX_WITHHELD, crewDollars(-it)) },
                     // The server's share is of the whole price.
                     home.netCents?.takeIf { back == null }?.let { CrewDayRowText("You keep", crewDollars(it), strong = true) },
                 ),
