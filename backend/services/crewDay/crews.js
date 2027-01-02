@@ -85,7 +85,8 @@ async function inTurn(list, equal, request) {
 
 /** The businesses to tell about a request that names none, best first: [{ id, meters }]. */
 async function forRequest(request, { limit = TOLD_AT_ONCE } = {}) {
-  const near = await candidates.nearby({ lat: request.center_latitude, lon: request.center_longitude }, RADIUS_MILES);
+  // By the main place, as placeOf and mayAnswer go by: a crew with only a branch near this street couldn't answer.
+  const near = await candidates.nearby({ lat: request.center_latitude, lon: request.center_longitude }, RADIUS_MILES, undefined, { mainOnly: true });
   if (!near.length) return [];
   const ids = near.map((row) => String(row.business_user_id));
   const [blocked, own, services] = await Promise.all([blockedUserIds(request.created_by), candidates.ownBusinesses(request.created_by, ids), servicesOf(ids)]);

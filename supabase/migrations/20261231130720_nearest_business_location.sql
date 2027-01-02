@@ -1,10 +1,11 @@
 -- Backwards compatible: yes. Restates two server-only functions with the same arguments, columns, owner and grants, and adds
--- one small server-only function. No table, column, index, policy or data changes; the deployed server uses it as it is.
+-- two server-only functions. No table, column, index, policy or data changes; the deployed server uses it as it is.
 --
 -- find_businesses_nearby looked only at a business's main location: one whose second branch is round the corner wasn't
 -- found, and a request in Camas was told of the shop in Vancouver. Now every active location that is shown counts:
 --   * find_businesses_nearby: still one row per business, now of its nearest location (location_id, town, address, time
 --     zone, distance and opening hours are all that one's). p_limit counts businesses, as before.
+--     A second form of it, with p_main_only, keeps to main locations for a caller whose own rules go by those (Crew Days).
 --   * find_businesses_by_text, asked for a radius: a business whose main location is outside is found by its nearest one
 --     inside. With the main one inside, or asked for no radius, its answers are the same as before.
 -- What may be shown doesn't change: a private address stays unsaid, and its distance is from the point it shows, to the
@@ -28,8 +29,8 @@ CREATE FUNCTION public.business_branch_shown(p_type public.business_location_typ
 REVOKE ALL ON FUNCTION public.business_branch_shown(public.business_location_type, boolean, boolean) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.business_branch_shown(public.business_location_type, boolean, boolean) TO service_role;
 
--- As 20261216034000 made it, from the nearest location instead of the main one.
-CREATE OR REPLACE FUNCTION public.find_businesses_nearby(p_center_lat double precision, p_center_lon double precision, p_radius_meters integer DEFAULT 8047, p_viewer_home_id uuid DEFAULT NULL::uuid, p_categories text[] DEFAULT NULL::text[], p_rating_min numeric DEFAULT NULL::numeric, p_limit integer DEFAULT 200, p_entity_types text[] DEFAULT NULL::text[])
+-- As 20261216034000 made it, from the nearest location instead of the main one; from the main one alone with p_main_only.
+CREATE FUNCTION public.find_businesses_nearby(p_center_lat double precision, p_center_lon double precision, p_radius_meters integer, p_viewer_home_id uuid, p_categories text[], p_rating_min numeric, p_limit integer, p_entity_types text[], p_main_only boolean)
  RETURNS TABLE(business_user_id uuid, username character varying, name character varying, profile_picture_url text, average_rating numeric, review_count integer, categories text[], description text, business_type text, logo_file_id uuid, banner_file_id uuid, avg_response_minutes integer, profile_created_at timestamp with time zone, location_id uuid, primary_address text, primary_city text, primary_state text, location_timezone text, distance_meters integer, neighbor_count bigint, completed_gigs bigint, profile_completeness integer, last_activity_at timestamp with time zone, is_open_now boolean, accepts_gigs boolean, verification_status character varying, founding_badge boolean, founding_benefit_expires_at timestamp with time zone)
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
@@ -64,7 +65,8 @@ BEGIN
     ) pt
     WHERE l.is_active = true
       AND l.location IS NOT NULL
-      AND (l.is_primary = true OR public.business_branch_shown(l.location_type, l.show_exact_location, l.is_customer_facing))
+      AND (l.is_primary = true OR (p_main_only IS NOT TRUE
+        AND public.business_branch_shown(l.location_type, l.show_exact_location, l.is_customer_facing)))
       -- Index-assisted pre-filter (idx_bloc_geo), wider than the radius by the furthest a shown point can be from the
       -- stored one; the radius itself is applied to the shown point.
       AND ST_DWithin(l.location, v_center, p_radius_meters + 6000)
@@ -179,6 +181,21 @@ BEGIN
     AND (p_entity_types IS NULL OR bp.business_type = ANY(p_entity_types))
   ORDER BY bl.metres ASC, u.id
   LIMIT p_limit;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.find_businesses_nearby(double precision, double precision, integer, uuid, text[], numeric, integer, text[], boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.find_businesses_nearby(double precision, double precision, integer, uuid, text[], numeric, integer, text[], boolean) TO service_role;
+
+-- The one every caller has: of the nearest location.
+CREATE OR REPLACE FUNCTION public.find_businesses_nearby(p_center_lat double precision, p_center_lon double precision, p_radius_meters integer DEFAULT 8047, p_viewer_home_id uuid DEFAULT NULL::uuid, p_categories text[] DEFAULT NULL::text[], p_rating_min numeric DEFAULT NULL::numeric, p_limit integer DEFAULT 200, p_entity_types text[] DEFAULT NULL::text[])
+ RETURNS TABLE(business_user_id uuid, username character varying, name character varying, profile_picture_url text, average_rating numeric, review_count integer, categories text[], description text, business_type text, logo_file_id uuid, banner_file_id uuid, avg_response_minutes integer, profile_created_at timestamp with time zone, location_id uuid, primary_address text, primary_city text, primary_state text, location_timezone text, distance_meters integer, neighbor_count bigint, completed_gigs bigint, profile_completeness integer, last_activity_at timestamp with time zone, is_open_now boolean, accepts_gigs boolean, verification_status character varying, founding_badge boolean, founding_benefit_expires_at timestamp with time zone)
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  RETURN QUERY SELECT * FROM public.find_businesses_nearby(p_center_lat, p_center_lon, p_radius_meters, p_viewer_home_id,
+    p_categories, p_rating_min, p_limit, p_entity_types, false);
 END;
 $function$;
 
