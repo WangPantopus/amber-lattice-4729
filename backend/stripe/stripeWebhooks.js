@@ -24,11 +24,9 @@ const {
   notifyDisputeResolved,
   notifySetupFailed,
 } = require('../services/notificationService');
-const { submitDisputeEvidence } = require('./disputeService');
+const disputeDesk = require('../services/disputeDesk');
 const stripeService = require('./stripeService');
-const walletSettlement = require('../services/walletSettlementService');
 const { paymentSubject } = require('../services/paymentSubject');
-const { capturedFeeCents } = require('./gigPaymentProof');
 const { writeIdentityAuditLog } = require('../utils/identityAudit');
 const shapes = require('./subscriptionShapes');
 const {
@@ -207,23 +205,18 @@ router.post('/', async (req, res) => {
 
       // ============ DISPUTE EVENTS ============
 
+      // Each only says "look at this dispute": how it stands is read from Stripe (services/disputeDesk.js look), in any order.
       case 'charge.dispute.created':
-        if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
-        if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
-        if (await require('../services/campaignMoney/settlement').stripeDisputeCreated(event.data.object, event.account)) break;
-        await handleDisputeCreated(event.data.object);
-        await returnedRefundsHear(event.data.object);
-        await handlePersonaChargeDisputeCreated(event.data.object, event.account);
-        break;
-
       case 'charge.dispute.updated':
-        await handleDisputeUpdated(event.data.object);
-        break;
-
       case 'charge.dispute.closed':
-        if (await require('../services/campaignMoney/settlement').stripeDisputeClosed(event.data.object, event.account)) break;
-        await handleDisputeClosed(event.data.object);
+        if (event.type === 'charge.dispute.created') {
+          if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
+          if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
+        }
+        if (await require('../services/campaignMoney/settlement').stripeDisputeChanged(event.data.object, event.account, event.created)) break;
+        await handleDispute(event.data.object, event.created);
         await returnedRefundsHear(event.data.object);
+        if (event.type === 'charge.dispute.created') await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -1374,10 +1367,6 @@ async function handleChargeRefunded(charge) {
 // ============================================================
 
 /**
- * charge.dispute.created
- * CRITICAL: Freeze the payment. Stop pending transfers. Notify parties.
- */
-/**
  * Who hears about a payment's payee side, and where their notice opens. A payment made to a business itself (its own
  * payout account) is followed by the business's primary owner on its Payments tab: a business account has no sign-in,
  * so nobody reads its notices.
@@ -1401,64 +1390,6 @@ async function disputeSubjectOf(payment) {
   return paymentSubject(payment, { gigTitle: (await getGigInfo(payment.gig_id))?.title });
 }
 
-/**
- * Where a payment goes back to once its dispute is won. Refunded before (or while) it was disputed, it is still refunded,
- * in part or in full: a business payment refunded in part is paid out only from refunded_partial, at its re-priced share,
- * and once that share was paid out it is transferred. Otherwise transferred when the payee already has the money, else the
- * hold, which the payout job takes up.
- */
-async function stateAfterWonDispute(payment) {
-  const refunded = payment.refunded_amount || 0;
-  if (refunded >= (capturedFeeCents(payment) ?? payment.amount_total)) return PAYMENT_STATES.REFUNDED_FULL;
-  if (refunded > 0) {
-    const shareWasPaidOut = !payment.gig_id && payment.transfer_completed_at
-      && String(payment.metadata?.repriced_refunded_amount ?? '') === String(refunded);
-    return shareWasPaidOut ? PAYMENT_STATES.TRANSFERRED : PAYMENT_STATES.REFUNDED_PARTIAL;
-  }
-  // An order that left its shop nothing was ended without a wallet line (business_payment_close_without_share).
-  if (payment.sold_type === 'catalog_order' && payment.amount_to_payee === 0 && payment.transfer_completed_at) return PAYMENT_STATES.TRANSFERRED;
-  if (payment.stripe_transfer_id
-    || (await walletSettlement.readProjection(payment)).payee_release_status === 'wallet_credited') {
-    return PAYMENT_STATES.TRANSFERRED;
-  }
-  return PAYMENT_STATES.CAPTURED_HOLD;
-}
-
-/**
- * What has come back to the payer in all once a dispute is lost: the refunds made before it plus what the bank took, never
- * more than was charged. While the payment is frozen, refunded_amount is its refunds alone. In any other state this event
- * may already have added its part (it is sent again when a later step failed), so the refunds are read from their own
- * receipts, and the same event always comes to the same total.
- */
-async function refundedAfterLostDispute(payment, dispute) {
-  const recorded = payment.refunded_amount || 0;
-  let refunds = recorded;
-  if (payment.payment_status !== PAYMENT_STATES.DISPUTED) {
-    const { data, error } = await supabaseAdmin.from('PaymentRefundReceipt').select('amount_cents')
-      .eq('payment_id', payment.id).eq('status', 'succeeded');
-    if (error) throw lookupUnavailable('Refund receipt lookup failed', { paymentId: payment.id }, error);
-    refunds = (data || []).reduce((sum, r) => sum + r.amount_cents, 0);
-  }
-  const charged = capturedFeeCents(payment) ?? payment.amount_total;
-  const refundedAmount = Math.max(recorded, Math.min(charged, refunds + dispute.amount));
-  // What the bank took beyond that: money the payer had back already, or a refund that their bank had sent back (returnedRefunds.js).
-  return { refundedAmount, excess: Math.max(0, refunds + dispute.amount - charged), status: refundedAmount >= charged ? PAYMENT_STATES.REFUNDED_FULL : PAYMENT_STATES.REFUNDED_PARTIAL };
-}
-
-/** Kept on the payment, so that a refund that came back, or comes back later, isn't owed a second time. Throws: Stripe sends the message again. */
-async function keepDisputeExcess(paymentId, cents) {
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const { data: now, error } = await supabaseAdmin.from('Payment').select('metadata, updated_at').eq('id', paymentId).single();
-    if (error) throw lookupUnavailable('Lost dispute payment lookup failed', { paymentId }, error);
-    if (now.metadata?.dispute_excess_cents === cents) return;
-    // Only on the row as it was read: other steps write to its metadata too.
-    const { data: saved } = assertSupabaseOk(await supabaseAdmin.from('Payment').update({ metadata: { ...now.metadata, dispute_excess_cents: cents } })
-      .eq('id', paymentId).eq('updated_at', now.updated_at).select('id'), 'Lost dispute note failed', { paymentId });
-    if (saved?.length) return;
-  }
-  throw new Error('Lost dispute note failed: the payment kept changing');
-}
-
 /** A dispute changes what the admins should do about a refund of the same payment that the bank sent back. Never throws. */
 async function returnedRefundsHear(dispute) {
   try {
@@ -1469,46 +1400,65 @@ async function returnedRefundsHear(dispute) {
   }
 }
 
-async function handleDisputeCreated(dispute) {
-  const paymentIntentId = dispute.payment_intent;
-  const chargeId = dispute.charge;
+/** The payment of a dispute: the one that is in it, or else the one of its charge. */
+async function findDisputedPayment(dispute) {
+  return (await findPaymentByField('dispute_id', dispute.id)) || (dispute.charge && await findPaymentByCharge(dispute.charge))
+    || (dispute.payment_intent && await findPaymentByPI(dispute.payment_intent)) || null;
+}
 
-  logger.warn('DISPUTE CREATED', {
-    disputeId: dispute.id,
-    paymentIntentId,
-    chargeId,
-    reason: dispute.reason,
-    amount: dispute.amount,
-  });
-
-  // Find the payment — try charge first (more reliable for separate charges)
-  let payment = await findPaymentByCharge(chargeId);
-  if (!payment) payment = await findPaymentByPI(paymentIntentId);
-
+/**
+ * charge.dispute.created, .updated and .closed. What the message says isn't used, but for which dispute it is: the desk reads how that stands
+ * at Stripe now and the database brings the payment, its refunded amount and the payee's wallet in line with it. What follows is done for how
+ * it stands then, and each step of it changes or says a thing once: a message that comes again makes up for a step that failed.
+ */
+async function handleDispute(dispute, seconds) {
+  let payment = await findDisputedPayment(dispute);
   if (!payment) {
-    logger.error('Dispute received but no matching Payment found', {
-      disputeId: dispute.id,
-      paymentIntentId,
-      chargeId,
-    });
+    logger.error('Dispute received but no matching Payment found', { disputeId: dispute.id, paymentIntentId: dispute.payment_intent, chargeId: dispute.charge });
     return;
   }
+  if (!payment.dispute_id) payment = await recordPendingCapture(payment);
 
-  // A provider-captured gig payment can still await its local capture record.
-  // Record it first (that path applies the hold), since a stored dispute
-  // blocks the record and would leave the charge uncaptured locally.
-  if (payment.payment_type === 'gig_payment' && payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING
-    && payment.gig_completion_original?.state === 'pending') {
+  const seen = await disputeDesk.look('Payment', payment.id, dispute.id, seconds);
+  if (!seen) return;
+  const { note } = seen;
+  logger.warn('Dispute looked at', { paymentId: payment.id, disputeId: dispute.id, status: note.status, changed: seen.changed });
+  // Not waited for: Stripe gets its answer first, and a notice that fails goes out with the next payment check.
+  if (disputeDesk.noticeDue(note)) disputeDesk.tell('Payment', payment.id);
+  // What follows is for the dispute this message is about. The charge can have others: what was decided is told once none of them is open, of each.
+  const row = { ...seen.row, dispute: disputeDesk.focus(note, dispute.id) };
+  const decided = disputeDesk.entriesOf(note);
+  if (row.dispute_status === 'lost') await afterLostDispute(row, decided);
+  else if (row.dispute_status === 'won') await afterWonDispute(row, decided, disputeDesk.wonLate(note));
+  else await afterOpenDispute(row);
+  // With all its disputes: of two, one can be lost and the other won since.
+  if (['won', 'lost'].includes(row.dispute_status) && (disputeDesk.wonLate(note) || note.late_win)) await tellLateWin(seen.row);
+  // An open refund of which the bank took a part now waits for a person (settle_payment_dispute). Also while another dispute is open.
+  if (decided.some((one) => one.status === 'lost')) {
+    const part = await require('../services/paymentRefundService').partOpen(payment.id);
+    if (part) await disputeDesk.notePart(payment.id, part.id);
+  }
+
+  // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
+  const now = await findPaymentByField('id', payment.id);
+  if (now && now.dispute_status !== seen.row.dispute_status) throw new Error('The dispute changed while it was handled');
+}
+
+/**
+ * A provider-captured gig payment can still await its local capture record. That comes first, since a stored dispute blocks the record and
+ * would leave the charge uncaptured locally.
+ */
+async function recordPendingCapture(payment) {
+  if (payment.payment_type !== 'gig_payment') return payment;
+  if (payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && payment.gig_completion_original?.state === 'pending') {
     try {
       await stripeService.capturePayment(payment.id);
     } catch (captureErr) {
       logger.error('Dispute: pending capture could not be recorded', { paymentId: payment.id, error: captureErr.message });
     }
-    payment = (await findPaymentByField('id', payment.id)) || payment;
-  } else if (payment.payment_type === 'gig_payment' && ((payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING
-    && payment.metadata?.gig_fee?.state === 'pending') || payment.payment_status === PAYMENT_STATES.AUTHORIZED)) {
-    // The same order for a poster-fault fee captured from the hold: record its
-    // exact capture as captured_hold, which the freeze below marks disputed.
+  } else if ((payment.payment_status === PAYMENT_STATES.CAPTURE_PENDING && payment.metadata?.gig_fee?.state === 'pending')
+    || payment.payment_status === PAYMENT_STATES.AUTHORIZED) {
+    // The same order for a poster-fault fee captured from the hold: its exact capture is recorded as captured_hold.
     try {
       const gigStop = require('../services/gigStopService');
       if (!(await gigStop.reconcileNoShowFee(payment.id))) await gigStop.reconcileFeeStop(payment.id);
@@ -1518,349 +1468,128 @@ async function handleDisputeCreated(dispute) {
       if (!feeErr.statusCode || feeErr.statusCode >= 500) throw feeErr;
       logger.error('Dispute: pending fee capture could not be recorded', { paymentId: payment.id, error: feeErr.message });
     }
-    payment = (await findPaymentByField('id', payment.id)) || payment;
+  } else return payment;
+  return (await findPaymentByField('id', payment.id)) || payment;
+}
+
+/** How each dispute of the charge ended, told to both. `debt`: what the payee still owes after a loss, and what was collected of it. */
+async function tellDecided(payment, decided, debt = {}) {
+  const about = await disputeSubjectOf(payment);
+  const payee = await payeeNoticeTarget(payment);
+  for (const one of decided) {
+    const lost = one.status === 'lost';
+    const key = (role) => disputeKey({ ...payment, dispute: one }, lost ? 'lost' : 'won', role);
+    notifyDisputeResolved({ userId: payment.payer_id, about, won: lost, idempotencyKey: key('payer') });
+    notifyDisputeResolved({ userId: payee.userId, about, won: !lost, isProvider: true, walletLink: payee.walletLink, idempotencyKey: key('payee'),
+      ...(lost ? debt : { unpaid: payment.dispute.owed_cents > 0 && one.lost_cents ? payment.id : null }) });
   }
+}
 
-  // Store dispute info
-  const disputeUpdates = {
-    dispute_id: dispute.id,
-    dispute_status: dispute.status, // 'warning_needs_response', 'needs_response', etc.
-    updated_at: new Date().toISOString(),
-  };
+/** One notice for each time a dispute is opened or decided, for the payer (none for a guest) and for the payee. */
+const disputeKey = (payment, stage, role) => `bank_dispute:${payment.id}:${payment.dispute.id}:${stage}:${payment.dispute.round || 0}:${role}`;
 
-  // Transition to disputed state if possible
-  const freezableStates = [
-    PAYMENT_STATES.CAPTURED_HOLD,
-    PAYMENT_STATES.TRANSFER_SCHEDULED,
-    PAYMENT_STATES.TRANSFER_PENDING,
-    PAYMENT_STATES.TRANSFERRED,
-    PAYMENT_STATES.REFUNDED_PARTIAL,
-  ];
-
-  if (freezableStates.includes(payment.payment_status)) {
-    try {
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.DISPUTED, disputeUpdates);
-    } catch (transErr) {
-      logger.error('Dispute: transition failed, direct update', {
-        paymentId: payment.id,
-        error: transErr.message,
-      });
-      await fallbackPaymentWrite(payment.id, [...freezableStates, PAYMENT_STATES.DISPUTED],
-        { ...disputeUpdates, payment_status: PAYMENT_STATES.DISPUTED }, 'Dispute freeze record failed');
-    }
-  } else {
-    // Already in a non-freezable state — just store dispute info
-    assertSupabaseOk(await supabaseAdmin
-      .from('Payment')
-      .update(disputeUpdates)
-      .eq('id', payment.id), 'Dispute record failed', { paymentId: payment.id });
-  }
-
+async function afterOpenDispute(payment) {
   // A dispatch's payment (Real-World Dispatch): its dispatch is paused with it. Never throws.
-  if (payment.metadata?.type === 'dispatch') {
-    await require('../services/dispatch/payments').onPaymentEvent(payment, 'disputed');
+  if (payment.metadata?.type === 'dispatch') await require('../services/dispatch/payments').onPaymentEvent(payment, 'disputed');
+  if (payment.stripe_transfer_id) {
+    logger.error('CRITICAL: Dispute on already-transferred payment. Provider may owe platform.', { paymentId: payment.id, transferId: payment.stripe_transfer_id });
   }
-
-  // Check if we already transferred funds to the provider
-  const alreadyTransferred = payment.payment_status === PAYMENT_STATES.TRANSFERRED || Boolean(payment.transfer_completed_at);
-
-  if (alreadyTransferred) {
-    logger.error('CRITICAL: Dispute on already-transferred payment. Provider may owe platform.', {
-      paymentId: payment.id,
-      transferId: payment.stripe_transfer_id,
-      amount: dispute.amount,
-    });
-  }
-
-  // Notify both parties
+  // The bank looks again at one we lost: nothing changes for them until it has decided. And another one being open opens nothing new.
+  if (payment.dispute.lost_cents || disputeDesk.isClosed(payment.dispute.status)) return;
   const about = await disputeSubjectOf(payment);
+  notifyDisputeCreated({ userId: payment.payer_id, about, role: 'requester', idempotencyKey: disputeKey(payment, 'open', 'payer') });
+  const payee = await payeeNoticeTarget(payment);
+  notifyDisputeCreated({ userId: payee.userId, about, role: 'provider', walletLink: payee.walletLink, idempotencyKey: disputeKey(payment, 'open', 'payee') });
+}
 
-  // Notify requester (payer); a guest has no account to notify
-  notifyDisputeCreated({ userId: payment.payer_id, about, role: 'requester' });
+/** Won, or a bank's question that ended without a dispute: nothing was taken, or it came back (`lateWin`: after we had lost one of the charge's disputes). */
+async function afterWonDispute(payment, decided, lateWin) {
+  const refunds = require('../services/paymentRefundService');
+  // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
+  if (payment.refunded_amount > 0) await refunds.settleInvoiceAfterRefund(payment, { strict: true });
+  if (lateWin) {
+    await refunds.reopenInvoiceAfterLateWin(payment);
+    if (payment.metadata?.crew_day_booking_id) await reopenVisit(payment);
+  }
+  await repriceWhatIsLeft(payment);
 
-  // Notify provider (payee)
-  const payeeTarget = await payeeNoticeTarget(payment);
-  notifyDisputeCreated({
-    userId: payeeTarget.userId,
-    about,
-    role: 'provider',
-    walletLink: payeeTarget.walletLink,
-  });
-
-  // Auto-submit evidence if we have completion proof
-  // Run asynchronously — don't block the webhook response
-  submitDisputeEvidence(payment.id, false).then(result => {
-    logger.info('Auto-drafted dispute evidence', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      ...result,
-    });
-  }).catch(async (err) => {
-    logger.error('Failed to auto-draft dispute evidence', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      error: err.message,
-    });
-
-    // Guard against transient DB/AbortError inside this detached async handler so
-    // an unhandledRejection can never crash the API process.
-    try {
-      // Flag the payment so an admin dashboard can query for failed evidence drafts
-      await supabaseAdmin
-        .from('Payment')
-        .update({
-          metadata: {
-            ...(payment.metadata || {}),
-            evidence_auto_draft_failed: true,
-            evidence_failure_reason: err.message,
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', payment.id);
-
-      // Notify the payer so a human is aware (a guest has no account). Like the other dispute notices, this one
-      // names and opens what was paid for.
-      if (!payment.payer_id) return;
-      await createNotification({
-        userId: payment.payer_id,
-        type: 'dispute_evidence_failed',
-        title: 'Action may be needed on your dispute',
-        body: `A dispute was filed on your payment for ${about.words}. Our team has been alerted, but you may want to check your email for any communication from your bank.`,
-        icon: '⚠️',
-        link: about.link,
-        metadata: { payment_id: payment.id, dispute_id: dispute.id, ...about.ids },
-      });
-    } catch (fallbackErr) {
-      logger.error('Failed to record dispute evidence fallback', {
-        paymentId: payment.id,
-        disputeId: dispute.id,
-        error: fallbackErr.message,
-      });
-    }
-  });
+  await tellDecided(payment, decided);
+  // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
+  if (payment.metadata?.type === 'dispatch') await require('../services/dispatch/payments').onPaymentEvent(payment, 'dispute_won');
 }
 
 /**
- * charge.dispute.updated
- * Track dispute status changes.
+ * A Crew Day visit that counted as refunded whole with the loss is paid again. Once its day is over the database lets no refunded visit back into it
+ * (crew_day_booking_admit): then it stays as it is, and a person is asked to look (tellLateWin). The money doesn't wait for that.
  */
-async function handleDisputeUpdated(dispute) {
-  logger.info('Dispute updated', {
-    disputeId: dispute.id,
-    status: dispute.status,
-  });
-
-  // Find payment by dispute ID
-  const payment = await findPaymentByField('dispute_id', dispute.id);
-
-  if (!payment) {
-    logger.warn('Dispute updated but no matching Payment found', { disputeId: dispute.id });
-    return;
+async function reopenVisit(payment) {
+  try {
+    await require('../services/crewDay/money').onRefundRecorded(payment);
+  } catch (err) {
+    const { data: visit, error } = await supabaseAdmin.from('CrewDayBooking').select('status, day:CrewDay(status)').eq('id', payment.metadata.crew_day_booking_id).maybeSingle();
+    if (error || visit?.status !== 'refunded' || ['open', 'in_progress'].includes(visit.day?.status)) throw err;
+    logger.warn('Late win: the visit stays refunded, its day is over', { paymentId: payment.id, bookingId: payment.metadata.crew_day_booking_id });
   }
-
-  assertSupabaseOk(await supabaseAdmin
-    .from('Payment')
-    .update({
-      dispute_status: dispute.status,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', payment.id), 'Dispute status record failed', { paymentId: payment.id });
 }
 
 /**
- * charge.dispute.closed
- * Resolve dispute: if won (or an inquiry that ended without a dispute) → restore previous state; if lost → finalize.
+ * Won after a loss: what doesn't come back by itself, for a person to look at. A refund that the loss ended, of any kind of payment, and a voided gift
+ * card, an ended dispatch or a visit's bill. One that another dispute of the same charge still takes money from stays closed.
  */
-async function handleDisputeClosed(dispute) {
-  const status = dispute.status; // 'won', 'lost', 'warning_closed'
+async function tellLateWin(payment) {
+  const closed = payment.dispute_status === 'won' && ({ gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
+    || (payment.metadata?.type === 'invoice_payment' && 'invoice'));
+  const refunds = await require('../services/paymentRefundService').missingAfterWin(payment);
+  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: closed || null, refunds } : null);
+}
 
-  logger.info('Dispute closed', {
-    disputeId: dispute.id,
-    status,
+/**
+ * What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share that will be paid. A share
+ * already paid out never changes. If this can't be done yet, the payout does it first.
+ */
+async function repriceWhatIsLeft(payment) {
+  if (payment.payment_status !== PAYMENT_STATES.REFUNDED_PARTIAL || payment.transfer_completed_at || payment.stripe_transfer_id) return;
+  await require('../services/businessMoney/refunds').repriceAfterPartialRefund(payment.id).catch((err) => {
+    logger.warn('Dispute: what is left is re-priced at the payout', { paymentId: payment.id, error: err.message });
   });
+}
 
-  const payment = await findPaymentByField('dispute_id', dispute.id);
-
-  if (!payment) {
-    logger.warn('Dispute closed but no matching Payment found', { disputeId: dispute.id });
-    return;
+/** The bank took the money: it counts as refunded, in full or in part, and the payee's share of it came out of their wallet with that. */
+async function afterLostDispute(payment, decided) {
+  // What the wallet couldn't cover is owed: what is there now pays toward it, the rest comes out of the payee's
+  // next income, and withdrawals wait until it's paid (founder decision 2026-10-09). A failed collection is retried
+  // by the next income or withdrawal.
+  const { data: recovery, error } = await supabaseAdmin.from('PaymentRefundRecovery').select('debt_amount').eq('payment_id', payment.id).maybeSingle();
+  if (error) throw lookupUnavailable('Lost dispute debt lookup failed', { paymentId: payment.id }, error);
+  let owedCents = Number(recovery?.debt_amount) || 0;
+  let collectedCents = 0;
+  if (owedCents > 0) {
+    try {
+      // The dispute notice below says what was taken and what is left, so this collection sends no notice of its own.
+      ({ remaining: owedCents, collected: collectedCents } = await require('../services/walletService')
+        .collectDebts(payment.payee_id, { notify: false }));
+    } catch (collectErr) {
+      logger.warn('Lost dispute: debt collection deferred', { paymentId: payment.id, error: collectErr.message });
+    }
   }
 
-  const about = await disputeSubjectOf(payment);
-  const nowIso = new Date().toISOString();
+  // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
+  await require('../services/paymentRefundService').settleInvoiceAfterRefund(payment, { strict: true });
+  // A street day's home says so too, as after any refund.
+  if (payment.metadata?.crew_day_booking_id) await require('../services/crewDay/money').onRefundRecorded(payment);
+  // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
+  // throws, and the hourly run asks again for one an order still holds part of).
+  if (payment.metadata?.type === 'gift_card') await require('../services/businessCommerce/giftCards').onPurchaseRefunded(payment);
+  // A dispatch the dispute paused ends as refunded (all of it went back), or goes on with what is left. Never throws.
+  if (payment.metadata?.type === 'dispatch') await require('../services/dispatch/payments').onPaymentEvent(payment, 'dispute_lost');
+  await repriceWhatIsLeft(payment);
 
-  // A bank's inquiry that ended without a dispute (warning_closed) took nothing: its payment goes back like a won one, and
-  // is stored as won, the only closed status the payout and the wallet let through.
-  if (status === 'won' || status === 'warning_closed') {
-    logger.info('Dispute WON — restoring payment state', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      status,
-    });
-
-    const restoreState = await stateAfterWonDispute(payment);
-
-    let restored = true;
-    try {
-      await transitionPaymentStatus(payment.id, restoreState, {
-        dispute_status: 'won',
-        dispute_evidence_submitted_at: nowIso,
-      });
-    } catch (transErr) {
-      // Direct update fallback: only out of the dispute freeze (or a redelivery
-      // that already restored it), never back out of a refund or a payout.
-      const { data: updatedRows, error: updateError } = await supabaseAdmin
-        .from('Payment')
-        .update({
-          payment_status: restoreState,
-          dispute_status: 'won',
-          updated_at: nowIso,
-        })
-        .eq('id', payment.id)
-        .in('payment_status', [PAYMENT_STATES.DISPUTED, restoreState])
-        .select('id');
-      if (updateError) throw new Error('Won dispute payment update failed');
-      restored = Array.isArray(updatedRows) ? updatedRows.length > 0 : !!updatedRows;
-      if (!restored) {
-        logger.warn('Dispute won: payment has moved on, status left as it is', { paymentId: payment.id });
-        // That it was won is kept all the same: one with an open refund waits for it (paymentRefundService.closeByHand), and the payout after it.
-        assertSupabaseOk(await supabaseAdmin.from('Payment').update({ dispute_status: 'won', updated_at: nowIso })
-          .eq('id', payment.id).eq('dispute_id', dispute.id), 'Won dispute record failed', { paymentId: payment.id });
-      }
-    }
-
-    // A redelivered event can take the fallback after Payment already changed.
-    // Keep the current gig's mirror consistent before acknowledging that retry.
-    if (restored && payment.gig_id) {
-      const { error: gigError } = await supabaseAdmin
-        .from('Gig')
-        .update({ payment_status: restoreState, updated_at: nowIso })
-        .eq('id', payment.gig_id)
-        .eq('payment_id', payment.id);
-      if (gigError) throw new Error('Won dispute gig update failed');
-    }
-    // A refund recorded while the payment was frozen is settled on its invoice now (nothing changes when it already was).
-    if (restored && payment.refunded_amount > 0) {
-      await require('../services/paymentRefundService').settleInvoiceAfterRefund({ ...payment, dispute_status: 'won', payment_status: restoreState });
-    }
-
-    // Notify both parties — dispute won
-    notifyDisputeResolved({ userId: payment.payer_id, about, won: false });
-    const wonPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: wonPayeeTarget.userId, about, won: true, isProvider: true, walletLink: wonPayeeTarget.walletLink });
-    // A dispatch the dispute paused goes on where it stood, and its held payout with it. Never throws.
-    if (restored && payment.metadata?.type === 'dispatch') {
-      await require('../services/dispatch/payments').onPaymentEvent({ ...payment, dispute_status: 'won', payment_status: restoreState }, 'dispute_won');
-    }
-
-  } else if (status === 'lost') {
-    logger.error('Dispute LOST — funds are gone', {
-      paymentId: payment.id,
-      disputeId: dispute.id,
-      amount: dispute.amount,
-    });
-
-    // The bank took the money: refunded in full, or in part when the dispute was over less than was left.
-    const { refundedAmount, status: refundedStatus, excess } = await refundedAfterLostDispute(payment, dispute);
-    if (excess > 0) await keepDisputeExcess(payment.id, excess);
-    try {
-      // disputed → refund_pending → refunded_full or refunded_partial
-      await transitionPaymentStatus(payment.id, PAYMENT_STATES.REFUND_PENDING, {
-        dispute_status: 'lost',
-      });
-      await transitionPaymentStatus(payment.id, refundedStatus, {
-        refunded_amount: refundedAmount,
-      });
-    } catch (transErr) {
-      const { error: updateError } = await supabaseAdmin
-        .from('Payment')
-        .update({
-          payment_status: refundedStatus,
-          dispute_status: 'lost',
-          refunded_amount: refundedAmount,
-          updated_at: nowIso,
-        })
-        .eq('id', payment.id)
-        .select('id')
-        .single();
-      if (updateError) throw new Error('Lost dispute payment update failed');
-    }
-
-    // The same locked, idempotent recovery used by refunds also covers income
-    // already released to a wallet. It records debt if funds cannot be debited.
-    // Do not acknowledge the event until this accounting is durable.
-    const { data: recovery, error: recoveryError } = await supabaseAdmin.rpc(
-      'settle_payment_refund_wallet', { p_payment_id: payment.id }
-    );
-    if (recoveryError || !recovery || recovery.error) {
-      throw new Error('Lost dispute wallet recovery failed');
-    }
-    // What the wallet couldn't cover is owed: what is there now pays toward it, the rest comes out of the payee's
-    // next income, and withdrawals wait until it's paid (founder decision 2026-10-09). The accounting above is
-    // durable either way; a failed collection is retried by the next income or withdrawal.
-    let owedCents = Number(recovery.debt) || 0;
-    let collectedCents = 0;
-    if (owedCents > 0) {
-      try {
-        // The dispute notice below says what was taken and what is left, so this collection sends no notice of its own.
-        ({ remaining: owedCents, collected: collectedCents } = await require('../services/walletService')
-          .collectDebts(payment.payee_id, { notify: false }));
-      } catch (collectErr) {
-        logger.warn('Lost dispute: debt collection deferred', { paymentId: payment.id, error: collectErr.message });
-      }
-    }
-
-    // The bank took the money back, so an invoice that was paid is not (or is paid less what was taken).
-    await require('../services/paymentRefundService')
-      .settleInvoiceAfterRefund({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
-    // A street day's home says so too, as after any refund.
-    if (payment.metadata?.crew_day_booking_id) {
-      await require('../services/crewDay/money').onRefundRecorded({ ...payment, refunded_amount: refundedAmount });
-    }
-    // A gift card whose whole purchase the bank took back is voided now, not at the next hourly run (Phase C1; never
-    // throws, and the hourly run asks again for one an order still holds part of).
-    if (payment.metadata?.type === 'gift_card') {
-      await require('../services/businessCommerce/giftCards')
-        .onPurchaseRefunded({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount });
-    }
-    // A dispatch the dispute paused ends as refunded (all of it went back), or goes on with what is left. Never throws.
-    if (payment.metadata?.type === 'dispatch') {
-      await require('../services/dispatch/payments')
-        .onPaymentEvent({ ...payment, dispute_status: 'lost', payment_status: refundedStatus, refunded_amount: refundedAmount }, 'dispute_lost');
-    }
-    // What is left of a business payment not paid out yet is re-priced now, so its page and the statement show the share
-    // that will be paid. A share already paid out never changes. If this can't be done yet, the payout does it first.
-    if (refundedStatus === PAYMENT_STATES.REFUNDED_PARTIAL && !payment.transfer_completed_at && !payment.stripe_transfer_id) {
-      await require('../services/businessMoney/refunds').repriceAfterPartialRefund(payment.id).catch((err) => {
-        logger.warn('Lost dispute: what is left is re-priced at the payout', { paymentId: payment.id, error: err.message });
-      });
-    }
-
-    // If we already paid the provider, they now owe us
-    if (payment.stripe_transfer_id) {
-      logger.error('ADMIN ACTION REQUIRED: Provider owes platform after lost dispute', {
-        paymentId: payment.id,
-        payeeId: payment.payee_id,
-        transferId: payment.stripe_transfer_id,
-        amount: dispute.amount,
-      });
-    }
-
-    // Notify both parties — dispute lost
-    notifyDisputeResolved({ userId: payment.payer_id, about, won: true });
-    const lostPayeeTarget = await payeeNoticeTarget(payment);
-    notifyDisputeResolved({ userId: lostPayeeTarget.userId, about, won: false, isProvider: true, owedCents, collectedCents, walletLink: lostPayeeTarget.walletLink });
-
-  } else {
-    // any other status
-    assertSupabaseOk(await supabaseAdmin
-      .from('Payment')
-      .update({
-        dispute_status: status,
-        updated_at: nowIso,
-      })
-      .eq('id', payment.id), 'Dispute status record failed', { paymentId: payment.id });
+  // If we already paid the provider, they now owe us
+  if (payment.stripe_transfer_id) {
+    logger.error('ADMIN ACTION REQUIRED: Provider owes platform after lost dispute', { paymentId: payment.id, payeeId: payment.payee_id, transferId: payment.stripe_transfer_id });
   }
+
+  await tellDecided(payment, decided, { owedCents, collectedCents });
 }
 
 // ============================================================

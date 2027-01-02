@@ -134,10 +134,12 @@ async function wanting(day, room) {
 
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
-  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)));
+  const onRoute = (day.assigned_user_ids || []).map(String).includes(String(reader.userId));
+  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)), { opens: reader.canEdit || onRoute, seesMoney: reader.seesMoney });
   const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
   const least = require('./dayTime').shortest(day);
-  const { free, longest } = reads.freeOn(day, rows);
+  // Whoever only looks would tell from it that somebody is busy, and for how long (./reads.js, crewDay).
+  const { free, longest } = reads.freeOn(reader.canEdit ? await require('./places').withOutside(day) : day, rows);
   const enough = day.minutes_per_home ? longest >= least : null;
   const fits = places > 0 && enough !== false;
   const waiting = rows.filter((b) => b.status === 'waitlisted').length;
@@ -162,11 +164,11 @@ async function dayOf(day, rows, reader, learnedOf) {
   };
 }
 
-/** What this person may see and do at this crew: { canEdit, seesMoney }. */
+/** What this person may see and do at this crew: { userId, canEdit, seesMoney }. */
 async function readerOf(businessId, userId) {
   const { crewAccess } = require('./days');
   const [canEdit, finance] = await Promise.all([crewAccess(businessId, userId, 'profile.edit'), crewAccess(businessId, userId, 'finance.view')]);
-  return { canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
+  return { userId, canEdit: canEdit.hasAccess, seesMoney: canEdit.hasAccess || finance.hasAccess };
 }
 
 /** One coming day as its card on that page, for somebody of its crew, or null when it takes no homes now (./namedReads.js). `day` and `rows` were read, and whose they are was asked. */
