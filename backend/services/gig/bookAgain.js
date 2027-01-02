@@ -375,6 +375,9 @@ async function hold(gig) {
       if (now.direct_invite_status !== 'holding') return now;
       refused = err.type === 'StripeInvalidRequestError';
       if (!bank) why = refused ? 'declined' : 'unknown';
+      // No answer at all: it may be held. It stays as it is, and the clock asks Stripe again under the same key. A conflict is an
+      // answer of ours: these two can't be booked any more, or the time for asking is over.
+      if (!bank && !refused && err.statusCode !== 409 && Date.now() - Date.parse(now.updated_at) < QUIET_MS) return now;
     }
     try {
       await letGo(gig, bid, refused);
