@@ -225,7 +225,8 @@ function basePart(b) {
 
 /** What was charged for extra work and had gone back before the visit was paid, in cents: a line of its own, so that the lines still add up to all that was taken (./money.js, asTaken). */
 const givenBackBefore = (b) => (b.line_items || []).reduce((total, item) => total + (item.kind === 'given_back' ? item.price_cents : 0), 0);
-/** What the work costs: the price of a paid visit less what had gone back before it was paid. Everywhere the agreed price is meant, and not all that was taken. */
+/** What the work costs: the price of a paid visit less what had gone back before it was paid. A total that stands next to "given back" is all that was taken (`price_cents`);
+ * a total that stands alone is the work's price, this one. */
 const workCents = (b) => (b.price_cents == null ? b.price_cents : b.price_cents - givenBackBefore(b));
 /** What is still to pay of the agreed total: an extra whose own hold was already charged is not asked for again. */
 const dueCents = (b) => b.price_cents - extraHolds(b).reduce((total, h) => total + (h.paid ? h.amount_cents : 0), 0);
