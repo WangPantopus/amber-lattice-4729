@@ -5,6 +5,8 @@
  * crew's business (published, payouts, documents, rating, fee).
  */
 
+const crypto = require('crypto');
+
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { notEndedYet } = require('../../utils/homeAccessPolicy');
@@ -73,8 +75,21 @@ async function bookingsByDay(dayIds) {
   return map;
 }
 
-async function addEvent({ day, booking = null, actorUserId = null, actorRole, kind, data = {}, visibleTo }) {
+/** The number an app gives one press (`client_request_id`): the same when it's sent again after a lost answer. Null where an app sends none. */
+function pressOf(body) {
+  const press = typeof body?.client_request_id === 'string' ? body.client_request_id.trim() : '';
+  return press.length >= 8 && press.length <= 100 ? press : null;
+}
+/** The id of what one press writes, from what it is about: the same press never writes it twice. */
+function idOfPress(...parts) {
+  const h = crypto.createHash('sha256').update(parts.join('|')).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/** False only where `id` is given and stands already: the same press wrote it before. */
+async function addEvent({ id = null, day, booking = null, actorUserId = null, actorRole, kind, data = {}, visibleTo, must = false }) {
   const { error } = await supabaseAdmin.from('CrewDayEvent').insert({
+    ...(id ? { id } : {}),
     crew_day_id: day.id,
     booking_id: booking ? booking.id : null,
     actor_user_id: actorUserId,
@@ -83,8 +98,12 @@ async function addEvent({ day, booking = null, actorUserId = null, actorRole, ki
     data,
     visible_to: visibleTo,
   });
+  if (id && error?.code === '23505') return false;
   // The timeline is a record of what happened; a failed write is logged, never a reason to undo the action.
+  // `must`: the line is the thing itself, as a message is. Then nobody reads that it was sent.
   if (error) logger.error('crewDay.event.write_failed', { crewDayId: day.id, kind, error: error.message });
+  if (error && must) throw Object.assign(unavailable('event_needed', error), { message: 'This couldn\'t be sent just now. Please try again.' });
+  return true;
 }
 
 /** Events of a day for one audience: 'crew', 'household' (of one booking), or 'operator' (everything). */
@@ -258,7 +277,7 @@ async function savedCard(userId, paymentMethodId) {
   return data || null;
 }
 
-module.exports = {
+module.exports = { pressOf, idOfPress,
   myHomes,
   savedCard,
   unavailable,
