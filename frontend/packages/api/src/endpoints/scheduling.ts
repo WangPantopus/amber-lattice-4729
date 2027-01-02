@@ -615,15 +615,19 @@ export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
-/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+/**
+ * Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. `expectedCents` is the sum the
+ * sender was shown: another one by now answers 409 BALANCE_CHANGED with the new `money`, and nothing is sent.
+ */
 export function collectBookingBalance(
   id: string,
   clientRequestId: string,
   owner?: SchedulingOwnerRef,
+  expectedCents?: number,
 ) {
   return post<{ invoice_id: string; money: BookingMoney | null }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
-    { ...ownerParams(owner), client_request_id: clientRequestId },
+    { ...ownerParams(owner), client_request_id: clientRequestId, expected_balance_cents: expectedCents },
   );
 }
 
