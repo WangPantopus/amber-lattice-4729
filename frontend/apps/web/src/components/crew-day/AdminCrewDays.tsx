@@ -108,6 +108,9 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
+  // The visit as it was shown when a decision went out and no answer came. Nothing is decided again until it was read anew.
+  const [unheard, setUnheard] = useState<StaffVisit | null>(null);
+  const unread = unheard !== null && unheard === visit;
   const open = visit.problem?.status === 'open';
   const takeOut: TakeOut | null = visit.photo_out ? {
     id: visit.id, out: visit.photo_out, reload: () => onChange(null),
@@ -139,16 +142,23 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
     if (action === 'refund' && !window.confirm(charged ? `Give back ${cents ? formatCents(cents) : `all of it, ${formatCents(left)},`} on this visit? This moves money and can't be undone.` : cents ? `Take ${formatCents(cents)} off? ${formatCents(left - cents)} stays due. If the card has to be asked again, the household approves that first.` : `Cancel the whole charge of ${formatCents(left)}? The household pays nothing.`)) return;
     setBusy(action);
     setProblem('');
+    setUnheard(null);
     try {
-      // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in.
-      onChange((await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left } : {}) })).visit);
+      // The sum that was just confirmed, also when it is all of it: never an amount left for the server to fill in. `seen`: what it was decided from.
+      const answer = await crewDays.adminProblem(visit.id, { action, note: note.trim(), ...(action === 'refund' ? { amount_cents: cents ?? left, seen: { price_cents: visit.price_cents, refunded_cents: visit.refunded_cents } } : {}) });
+      onChange(answer.visit);
+      // Sent twice, counted once. The case may leave this list now, so it is said where it stays; the note stays to be changed.
+      if (answer.repeat_text) { toast.info(answer.repeat_text, 20_000); setBusy(''); return; }
       setNote('');
       toast.success(action === 'clear' ? 'Done. The crew was told.' : action === 'note' ? 'Sent to the household.' : 'Done. Both sides were told.');
     } catch (error) {
-      setProblem(apiError(error).message);
-      // Refused: somebody else may have moved this money meanwhile. The case is read again and shows what is so now; a new
+      const { status, code, message } = apiError(error);
+      const unknown = !status || status === 408 || status >= 500;
+      if (unknown) setUnheard(visit);
+      setProblem(unknown ? `${status && code ? `${message} ` : ''}${action === 'note' ? "We don't know yet whether your note was sent." : "We don't know yet whether your decision counted."} Look at the visit as it stands now before you send anything again.` : message);
+      // Refused, or not heard: this money may have moved meanwhile. The case is read again and shows what is so now; a new
       // sum is only ever sent after a new question about it.
-      if (apiError(error).status) onChange(null);
+      onChange(null);
     }
     setBusy('');
   };
@@ -185,9 +195,10 @@ export function VisitCase({ visit, staff = [], onChange }: { visit: crewDays.Adm
           <p className="text-sm font-bold leading-5 text-app-text">{open ? 'Your decision' : charged ? 'Money back' : 'Money off'}</p>
           <Field label="Your note" hint={visit.stop?.reason === 'wrong_home' ? 'This household may not know about the wrong home. A note goes to the household; "Work may go on" tells only the crew.' : waits ? 'Needed. A note goes to the household, and the crew can read it too. "Work may go on" tells only the crew.' : 'Needed for every decision. A note goes to the household, and the crew can read it too.'}>{(p) => <TextArea {...p} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
           <Problem>{problem}</Problem>
+          {unread && !busy && <button type="button" className={`${secondaryButton} !w-auto`} onClick={() => onChange(null)}>Read the visit again</button>}
           {open && !halted && !bankWaits && alone && <p className="text-sm leading-5 text-app-text-strong">{alone}</p>}
-          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted || bankWaits ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' && hold?.ended ? `Close and ask for ${dollars(visit.price_cents ?? 0)}` : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(later ? [['resolve', goneBy || alone ? `Close. Ask for ${dollars(visit.price_cents ?? 0)} after their 24 hours` : visit.charge_due_text ?? ''] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
-          {canRefund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off' : 'Cancel the charge'}</Busy></button></div>}
+          {open && <div className="flex flex-wrap gap-2">{([['note', 'Send to the household'], ...(waits ? [['clear', 'Work may go on'] as const] : []), ...(halted || bankWaits ? [] : [['release', charged ? 'Close and pay the crew' : visit.status === 'done' && hold?.ended ? `Close and ask for ${dollars(visit.price_cents ?? 0)}` : visit.status === 'done' ? `Charge ${dollars(visit.price_cents ?? 0)}` : 'Close the case'] as const, ...(later ? [['resolve', goneBy || alone ? `Close. Ask for ${dollars(visit.price_cents ?? 0)} after their 24 hours` : visit.charge_due_text ?? ''] as const] : [])])] as const).map(([key, label]) => <button key={key} type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || unread || !note.trim()} onClick={() => void act(key)}><Busy on={busy === key}>{label}</Busy></button>)}</div>}
+          {canRefund && <div className="flex flex-wrap items-end gap-2"><div className="w-40"><Field label={charged ? 'Money back' : 'Money off'} hint="Empty: all of it">{(p) => <DollarInput {...p} cents={cents} parse={(text) => { setTyped(text); setProblem(''); return parseDollars(text); }} onCents={setCents} />}</Field></div><button type="button" className={`${secondaryButton} !w-auto`} disabled={Boolean(busy) || unread || !note.trim()} onClick={() => void act('refund')}><Busy on={busy === 'refund'}>{charged ? 'Refund' : cents ? 'Take it off' : 'Cancel the charge'}</Busy></button></div>}
         </div>
       )}
       </div>
@@ -325,13 +336,13 @@ export default function AdminCrewDays() {
   const alarms = useAlarms();
   // The number in the address, as in the link of an alarm: that case stands here, also after signing in and after a reload.
   const wanted = useSearchParams().get('find')?.trim() ?? '';
-  const load = useCallback((next: Tab, number = '') => {
+  const load = useCallback((next: Tab, number = '', /** Read again for the case that stands open: it stays, with its note, what was said about it and its lock. */ keep = false) => {
     setTab(next);
     setFound(number || null);
     // Only the newest question counts, and what was found before is not there to be decided on by mistake.
     asked.current += 1;
     const mine = asked.current;
-    if (number) { setLooking(true); setList((now) => now && { ...now, items: [] }); } else setLooking(false);
+    if (number) { setLooking(true); if (!keep) setList((now) => now && { ...now, items: [] }); } else setLooking(false);
     const failed = (error: unknown) => { if (asked.current !== mine) return; setLooking(false); setProblem(apiError(error).message); };
     if (next !== 'queue') { crewDays.adminList(next, number || undefined).then((r) => { if (asked.current !== mine) return; setList(r); setLooking(false); setProblem(''); }).catch(failed); return; }
     Promise.all([crewDays.adminList('problems'), crewDays.adminList('waiting'), crewDays.adminList('requests')]).then(async ([problems, waiting, requests]) => {
@@ -372,7 +383,7 @@ export default function AdminCrewDays() {
       {found && list.tab === tab && <AlarmOfCase key={found} number={found} alarms={alarms} onTold={() => load('problems', found)} />}
       {list.tab === tab && list.items.length === 0 && <p role="status" className="py-6 text-center text-sm text-app-text-secondary">{looking ? 'Looking…' : problem ? '' : found ? `No case has the number ${found}.` : 'Nothing here.'}{found && !looking && !problem && <Link href="/app/admin/crew-days/alarms" className={`${quietButton} mx-auto mt-1 flex w-fit`}>See the alarms</Link>}</p>}
       {list.tab === tab && list.items.map((item) => {
-        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '')} />;
+        if (tab === 'problems' || tab === 'payments') return <VisitCase key={item.id} visit={item as crewDays.AdminCrewDayVisit} staff={list.staff} onChange={() => load(tab, found ?? '', true)} />;
         if (tab === 'requests') {
           const request = item as crewDays.AdminCrewDayRequest;
           return <Card key={request.id}><p className="font-semibold text-app-text">{request.title}, {request.city}</p><p className="text-sm text-app-text-secondary">{request.months.join(', ')}{request.note ? `. ${request.note}` : ''}</p><p className="text-sm text-app-text-secondary">{request.crews_told ? `${request.crews_told} local ${request.crews_told === 1 ? 'crew' : 'crews'} told, ${request.crews_started} setting up a day, ${request.crews_passed} passed` : 'No crew asked yet.'}{request.next_update ? ` ${request.next_update.text}.` : ''}</p>{request.status === 'requested' ? <div className="mt-3 flex flex-wrap gap-2"><Link href={matchHref(request.id)} className={`${primaryButton} !w-auto`}>Match it to crews</Link><button type="button" className={`${secondaryButton} !w-auto`} onClick={() => { setText(''); setAnswering(request); }}>Close: no crew this time</button></div> : <p className="mt-1 text-sm text-app-text-secondary">Answered</p>}</Card>;

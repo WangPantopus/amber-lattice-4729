@@ -64,7 +64,7 @@ function returnVisit(day, body) {
   }
   const time = /^([01]\d|2[0-3]):[0-5]\d$/;
   // Without hours of its own it is offered in the pilot's.
-  const { window_start: from, window_end: until } = require('./pilot').binds(day) ? require('./pilot').returnHours(date) : {};
+  const { window_start: from, window_end: until } = require('./pilot').binds(day) ? require('./pilot').returnHours(date, day) : {};
   const [start, end] = [String(body.window_start || from || ''), String(body.window_end || until || '')];
   if (!time.test(start) || !time.test(end) || end <= start) throw invalid('Give the hours you come between, like 09:00 to 11:00.', time.test(start) ? 'window_end' : 'window_start');
   if (rules.localInstant(date, end, day.timezone) <= DateTime.now()) throw invalid('Pick hours that are still ahead.', 'window_end');
@@ -105,7 +105,7 @@ async function answerCover(booking, day, operatorId, body = {}) {
   if (!body.on_duty && !note) throw invalid('Say when somebody is there, so that the crew can offer that.', 'note');
   if (rules.localInstant(offer.date, offer.window_end, day.timezone) <= DateTime.now()) throw refuse('OFFER_CLOSED', 'That time is over. The crew can offer another one.');
   const pilot = require('./pilot');
-  if (body.on_duty && pilot.binds(day) && pilot.isDay(offer.date) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that day first, and a backup. Once both have accepted, say yes here.');
+  if (body.on_duty && pilot.binds(day) && pilot.isDay(offer.date, day) && !pilot.dutyStands(day, offer.date)) throw refuse('NEEDS_DUTY', 'Name who is on duty that day first, and a backup. Once both have accepted, say yes here.');
   const sure = (q) => q.eq('proposal->case->offer->>id', offer.id).eq('proposal->case->offer->>status', 'checking').eq('problem_status', 'open').eq('updated_at', booking.updated_at);
   const answered = await bookings.transition(booking, [booking.status], { proposal: withCase(booking, { offer: { ...offer, status: body.on_duty ? 'open' : 'no_cover', cover: { by: operatorId, at: nowIso() }, ...(body.on_duty ? { sent_at: nowIso() } : {}) } }) }, sure);
   await store.addEvent({ day, booking: answered, actorUserId: operatorId, actorRole: 'operator', kind: 'return_cover', data: { offer_id: offer.id, on_duty: body.on_duty, ...(note ? { note } : {}) }, visibleTo: 'crew' });
@@ -438,11 +438,12 @@ function returnDays(day) {
   const pilot = require('./pilot');
   const bound = pilot.binds(day);
   const all = Array.from({ length: RETURN_WITHIN_DAYS + 1 }, (_, i) => DateTime.fromISO(today).plus({ days: i }).toISODate());
-  return { first: today, until: all[all.length - 1], ...(bound ? pilot.returnHours(today) : { window_start: null, window_end: null }),
-    hours: bound ? pilot.hours() : null,
+  return { first: today, until: all[all.length - 1], ...(bound ? pilot.returnHours(today, day) : { window_start: null, window_end: null }),
+    hours: bound ? pilot.hours(day) : null,
     // The hours each day begins with, and whether the home is asked at once.
-    dates: bound ? all.map((date) => ({ date, ...pilot.returnHours(date), hours_text: pilot.hoursText(date), at_once: !pilot.needsCover(day, { date, ...pilot.returnHours(date) }) })) : null,
-    text: bound ? 'Any day you both agree on. Wednesday to Friday, in the pilot\'s hours, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' : null };
+    dates: bound ? all.map((date) => ({ date, ...pilot.returnHours(date, day), hours_text: pilot.hoursText(date, day), at_once: !pilot.needsCover(day, { date, ...pilot.returnHours(date, day) }) })) : null,
+    text: !bound ? null : day.pilot.no_limits ? 'Any day you both agree on. Where somebody at Pantopus is on duty, the home is asked at once. For another time Pantopus first makes sure of that.'
+      : 'Any day you both agree on. Wednesday to Friday, in the pilot\'s hours, the home is asked at once. For another time Pantopus first makes sure somebody is on duty.' };
 }
 
 /** The case as one side reads it, beside today's fields. `reader`: { canEdit, onRoute, seesMoney } for the crew. */
