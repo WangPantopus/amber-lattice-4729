@@ -101,6 +101,7 @@ export type {
   OrderAsk,
   AIHistoryItem,
   AIConversationMessages,
+  AIAskBusiness,
   AIConversation,
   AIStreamEvent,
   AIChatRequest,

@@ -46,6 +46,8 @@ const ALLOWED: [string, RegExp][] = ([
   ['POST', '/api/dispatch/goods/wants/:id/watch'],
   ['POST', '/api/dispatch/goods/:id/offers/:id/approve'],
   ['POST', '/api/dispatch/goods/:id/offers/:id/decline'],
+  // Ask inside a business: the first reply to a review.
+  ['POST', '/api/businesses/:id/reviews/:id/respond'],
 ] as [string, string][]).map(([method, path]) => [
   method,
   new RegExp(`^${path.replace(/:id/g, UUID).replace(':system', SYSTEM_KEY)}$`),

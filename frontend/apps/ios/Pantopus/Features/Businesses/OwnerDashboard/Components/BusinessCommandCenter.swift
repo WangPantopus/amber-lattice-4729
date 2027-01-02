@@ -60,6 +60,9 @@ struct BusinessCommandCenter: View {
     var crewDayRequests: BusinessDashboardResponse.CrewDayRequests?
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
+    /// Ask Pantopus about this business: shown once the server says that it keeps such questions apart.
+    var onAsk: (@MainActor () -> Void)?
+    @State private var canAsk = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
@@ -220,6 +223,14 @@ struct BusinessCommandCenter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
+            if canAsk, let onAsk {
+                AskPantopusBox(
+                    title: "Ask about this business",
+                    spokenLabel: "Ask Pantopus about this business",
+                    identifier: "business.home.ask",
+                    action: onAsk
+                )
+            }
             whatNeedsYou
             LazyVGrid(columns: columns(for: tiles.count, phone: 2, minimum: 150), alignment: .leading, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
@@ -231,6 +242,11 @@ struct BusinessCommandCenter: View {
         .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
+        .task {
+            guard onAsk != nil, !canAsk else { return }
+            let health: AIHealthResponse? = try? await APIClient.shared.request(AIEndpoints.health)
+            canAsk = (health?.businessAsk ?? 0) >= 1
+        }
         // Read once this is on screen, again on every return, and every two minutes while it stays.
         .task(id: Reading(phase: scenePhase, orders: orders)) {
             guard scenePhase == .active else { return }
