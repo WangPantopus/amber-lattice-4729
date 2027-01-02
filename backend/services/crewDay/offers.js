@@ -155,7 +155,7 @@ const placeOf = (offer, request) => ({ center_latitude: request.center_latitude,
 
 // ── What each side reads ───────────────────────────────────────
 
-const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents });
+const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents, ...require('./taxAdded').shown(o) });
 /** The last moment at which this offer's day could still open. */
 const lastMoment = (offer, timezone) => startsAt(offer, timezone).minus({ hours: NEEDS_HOURS[offer.commitment] });
 /** Only somebody on duty at Pantopus is missing: then the crew's time to answer doesn't run. */
@@ -384,7 +384,7 @@ async function send(requestId, userId, body = {}) {
   const latest = pooled ? expires : confirmBy(expires.toJSDate(), request.timezone);
   if (!fits(wanted, request.timezone, latest)) throw refuse('TOO_LITTLE_TIME', `Pick ${rules.formatDay(earliest(request, commitment, latest))} or later. That covers the offer, your calendar check and the time homes need to book.`,
     { field: 'service_date', earliest_date: earliest(request, commitment, latest) });
-  const form = days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone });
+  const form = await require('./taxAdded').estimated(days.parseForm({ ...body, ...wanted, ...dayFrom(request), decide_by: commitment === 'conditional' ? start.minus({ hours: rules.DECIDE_BEFORE_HOURS }).toUTC().toISO() : undefined, booking_closes_at: undefined, title: undefined }, { timezone: request.timezone }));
   days.mustSayTax(form, 'offer');
   await require('./packages').mayBeSeen(form);
   paidRoutes.mustHavePrice(form);

@@ -285,6 +285,8 @@ async function mustHoldLeast(reader, day, { homes = null, ...how } = {}) {
   const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
+  // Prices before tax that have no estimate lack the tax, not the price.
+  if (!known && reader === 'crew' && require('./taxAdded').has(day.price_options)) await require('./workTax').mustKnowDay(day);
   if (!known) throw unpriced(reader);
 }
 /**

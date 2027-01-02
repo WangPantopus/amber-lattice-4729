@@ -119,7 +119,7 @@ const OWN_WORD = ['gutter_cleaning'];
 /** The kinds whose packages ask the crew about its insurance. */
 const askedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && kindOf(service)?.covered);
 /** Whether the tax of this work has to be looked up. `free`: a day without the pilot's limits. Otherwise a kind that is new, as soon as its switch is on. */
-const looksUpTax = (day, free) => (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
+const looksUpTax = (day, free) => require('./taxAdded').has(day.price_options) || (free ? !OWN_WORD.includes(day.service) : Boolean(kindOf(day.service)?.isNew) && on(day.service));
 /** The kinds no day without the pilot's limits opens for, with a tax lookup or without: nothing here asks the crew whether its insurance covers them. "Something else" names no work at all. */
 const closedKinds = () => rules.SERVICE_KEYS.filter((service) => !OWN_WORD.includes(service) && (service === 'other' || !kindOf(service)?.covered));
 /** Why no day of this kind can open now, in words, or null. Only without the pilot's limits. */

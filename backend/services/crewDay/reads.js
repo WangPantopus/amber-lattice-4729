@@ -39,6 +39,7 @@ const pilot = require('./pilot');
 const brought = require('./brought');
 const lengths = require('./lengths');
 const packages = require('./packages');
+const taxAdded = require('./taxAdded');
 const publicly = require('./publicly');
 const compare = require('./compare');
 const people = require('./people');
@@ -78,7 +79,7 @@ function rainDate(day) {
 /** `seen`: what ./compare.js read for whoever looks, for each price. Without it nothing is said of a saving. */
 function offer(day, seen = null) {
   const lowest = priceFrom(day);
-  const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents, ...(o.package ? { package: o.package } : {}),
+  const option = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents, ...taxAdded.shown(o), ...(o.package ? { package: o.package } : {}),
     ...(seen ? seen(o) : {}) });
   const plain = (o) => ({ id: o.id, label: o.label, needs_look: Boolean(o.needs_look), price_cents: o.needs_look ? null : o.price_cents });
   return {

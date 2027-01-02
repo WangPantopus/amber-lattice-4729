@@ -31,12 +31,16 @@ async function answer(question) {
 }
 const percent = (bp) => `${bp / 100}%`;
 
+/** What the lookup says for a day's street, or null. An estimate: no home's price stands on it. */
+const forDay = (day) => answer({ service: day.service, package: null, date: day.service_date, latitude: day.center_latitude, longitude: day.center_longitude, state: day.state, total_cents: null });
+
 /** For the crew, before anybody can see the day or the offer. */
 async function mustKnowDay(day) {
-  const said = await answer({ service: day.service, package: null, date: day.service_date, latitude: day.center_latitude, longitude: day.center_longitude, state: day.state, total_cents: null });
+  const said = await forDay(day);
   const work = rules.SERVICES[day.service].label.toLowerCase();
   if (!said) throw new CrewDayError(409, 'TAX_NOT_KNOWN', `We can't confirm the sales tax on ${work} on this street yet, so this day can't take homes. You can keep it as a draft.`);
-  if (said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(422, 'VALIDATION', said.rate_bp ? `The sales tax on ${work} is ${percent(said.rate_bp)} on this street. Enter that rate.` : `There is no sales tax on ${work} on this street. Take the rate out.`, { field: 'tax_rate_bp' });
+  // With prices before tax the day's rate is only an estimate, and nobody entered it.
+  if (!require('./taxAdded').has(day.price_options) && said.rate_bp !== (day.tax_rate_bp || 0)) throw new CrewDayError(422, 'VALIDATION', said.rate_bp ? `The sales tax on ${work} is ${percent(said.rate_bp)} on this street. Enter that rate.` : `There is no sales tax on ${work} on this street. Take the rate out.`, { field: 'tax_rate_bp' });
   return said;
 }
 // The day check is advisory. Only the exact destination resolver can authorize a
@@ -72,4 +76,4 @@ const NOTES = {
 /** `by`: who collects it for each home that paid, as its payment says ('crew' or 'pantopus'). Of nobody yet: what is true either way. */
 const note = (by = []) => { const all = new Set(by.filter(Boolean)); return all.size > 1 ? NOTES.both : NOTES[[...all][0]] || NOTES.open; };
 
-module.exports = { NOTES, note, source, answer, mustKnowDay, mustKnowHome };
+module.exports = { NOTES, note, source, answer, forDay, mustKnowDay, mustKnowHome };
