@@ -52,6 +52,8 @@ data class BookingPayLinkDto(
     @Json(name = "amount_cents") val amountCents: Int? = null,
     /** "Deep clean, Dec 14": the line's words, which the payer reads. */
     val label: String? = null,
+    /** A walk-in, whom no link can be sent to: the code is shown at the shop. */
+    @Json(name = "at_shop") val atShop: Boolean = false,
 )
 
 /** `POST /api/public/booking/{manageToken}/confirm-payment`: the booking once its payment is in. */

@@ -320,6 +320,7 @@ private fun BookingDetailResponse.payLinkPrefill(): BookingPayLink? {
         amountCents = amount,
         guestName = booking.inviteeName,
         guestEmail = booking.inviteeEmail,
+        atShop = link.atShop,
     )
 }
 

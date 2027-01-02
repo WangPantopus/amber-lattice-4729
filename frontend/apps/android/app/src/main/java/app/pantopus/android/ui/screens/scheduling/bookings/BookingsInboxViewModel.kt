@@ -84,6 +84,11 @@ class BookingsInboxViewModel
         /** "Move a day's visits" in one business's list, once it is known that the person runs its bookings. */
         val moveDayRoute: StateFlow<String?> = _moveDayRoute.asStateFlow()
 
+        private val _lineBusiness = MutableStateFlow<String?>(null)
+
+        /** The one business of this list, once it is known that the person runs its bookings: its walk-in line can be offered. */
+        val lineBusiness: StateFlow<String?> = _lineBusiness.asStateFlow()
+
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
 
@@ -379,6 +384,7 @@ class BookingsInboxViewModel
                 val runs = runsBookings[it.businessUserId]
                 _mayShare.value = runs != false
                 _moveDayRoute.value = if (runs == true) SchedulingRoutes.moveDay(it.businessUserId) else null
+                _lineBusiness.value = it.businessUserId.takeIf { runs == true }
             }
         }
 

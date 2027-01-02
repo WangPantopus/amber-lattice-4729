@@ -271,6 +271,11 @@ object SchedulingRoutes {
 
     fun moveDay(businessId: String) = "scheduling/bookings/move-day" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
 
+    /** Who waits at a business's door, from its bookings. */
+    const val WALK_IN_LINE = "scheduling/bookings/line?$OWNER_ARGS"
+
+    fun walkInLine(businessId: String) = "scheduling/bookings/line" + ownerQuery(OWNER_KIND_BUSINESS, businessId)
+
     const val BOOKING_DETAIL = "scheduling/bookings/{$ARG_BOOKING_ID}?$OWNER_ARGS"
 
     fun bookingDetail(
