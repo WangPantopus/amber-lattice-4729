@@ -62,6 +62,10 @@ data class SlotPickerArgs(
     val opening: LinkedOpening? = null,
     /** The start of a time a link asked for: its day comes up with it picked, while it is free. */
     val wantedStart: String? = null,
+    /** A notice named somebody or a service that is no longer offered: these are the ordinary times. */
+    val openingGone: Boolean = false,
+    /** Who was signed in when the calendar opened. A request for one provider is that account's only. */
+    val waitlistActor: String? = null,
     /** Fetch fresh slots after a terms change even if the service name and duration stayed the same. */
     val termsRefresh: Int = 0,
     /** A day in the business calendar. It can be full and never represents a selected time. */
@@ -79,6 +83,9 @@ data class ProviderTerms(
 ) {
     internal val saved: ArrayList<String> get() = arrayListOf(price.orEmpty(), pay.orEmpty(), currency.orEmpty(), revision.orEmpty())
 }
+
+/** Waiting for one provider is offered only where the server takes such a request. */
+internal val SlotPickerArgs.waitsForProvider: Boolean get() = waitlistService?.waitlistWithProvider == true
 
 private fun PublicEventTypeView.providerTerms(): ProviderTerms? {
     if (priceCents != 0 || (depositCents ?: 0) != 0 || (payNowCents ?: 0) != 0) return null
@@ -123,6 +130,8 @@ data class LinkedOpening(
 
     companion object {
         internal const val PROVIDER_CHANGED = "That choice changed. Go back to My bookings to check again."
+        internal const val OPENING_GONE =
+            "This opening is no longer available: the person or the service changed. Nothing was booked. Check other times below."
         internal const val OPENING_CHANGED = "This opening changed. Go back to check the service again."
         private val utcTime = Regex("""\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z""")
         private val lengths = 5..1440

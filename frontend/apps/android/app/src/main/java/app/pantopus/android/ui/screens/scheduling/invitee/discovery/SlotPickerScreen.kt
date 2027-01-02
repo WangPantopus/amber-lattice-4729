@@ -46,6 +46,7 @@ import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SlotTimeList
 import app.pantopus.android.ui.screens.scheduling._shared.slotTimeLabel
 import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistJoinSheet
+import app.pantopus.android.ui.screens.scheduling.bookings_extra.WaitlistOfferChoice
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -70,11 +71,15 @@ fun SlotPickerScreen(
     args: SlotPickerArgs,
     onBack: () -> Unit,
     onContinue: (SlotSelection) -> Unit,
+    onOpeningGone: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SlotPickerViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(args) { viewModel.start(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state) {
+        if (state == SlotPickerUiState.OpeningGone) onOpeningGone()
+    }
     var showTzSheet by remember { mutableStateOf(false) }
     val waitlist = (state as? SlotPickerUiState.Content)?.waitlist
     var showWaitlist by remember(args, waitlist) { mutableStateOf(false) }
@@ -149,7 +154,7 @@ fun SlotPickerContent(
     Column(modifier = modifier.fillMaxSize().background(PantopusColors.appBg)) {
         PickerTopBar(onBack = onBack)
         when (state) {
-            is SlotPickerUiState.Loading ->
+            SlotPickerUiState.Loading, SlotPickerUiState.OpeningGone ->
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(Spacing.s4),
                     verticalArrangement = Arrangement.spacedBy(Spacing.s3),
@@ -189,6 +194,7 @@ private fun SlotPickerLoaded(
     onWaitlist: () -> Unit,
 ) {
     val accent = state.pillar.accent
+    var waiting by remember(state.offer) { mutableStateOf(false) }
     // Measure the action bar first so the scroll viewport ends above it, even with larger text.
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -201,6 +207,7 @@ private fun SlotPickerLoaded(
             verticalArrangement = Arrangement.spacedBy(Spacing.s3),
         ) {
             SummaryHeader(state = state, onTimezoneClick = onTimezoneClick)
+            OpeningChoice(state) { waiting = it }
             if (state.hosts.isNotEmpty() || (state.selectedHostId != null && !state.slotsLoading)) {
                 HostChoice(state = state, onSelectHost = onSelectHost)
             }
@@ -224,22 +231,16 @@ private fun SlotPickerLoaded(
             if (state.canWaitlist && state.daySlots.none { it.start != state.takenSlotStart }) {
                 if (state.waitlist != null) {
                     GhostButton(
-                        title = "Join the waitlist",
+                        title = state.waitlist.provider?.let { "Join the waitlist with ${it.name}" } ?: "Join the waitlist",
                         onClick = onWaitlist,
                         modifier = Modifier.fillMaxWidth().testTag("slotPicker.joinWaitlist"),
                     )
                 } else {
-                    val message =
-                        when {
-                            state.selectedHostId != null -> "To get notices for any worker, choose Anyone first."
-                            state.selectedDay == null -> "Choose a day on the calendar to join the waitlist."
-                            else -> "The waitlist isn't available for this service."
-                        }
-                    Text(text = message, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                    Text(text = state.noWaitlistMessage(), style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
                 }
             }
         }
-        if (state.selectedSlotStart != null) {
+        if (state.selectedSlotStart != null && !waiting) {
             ContinueBar(
                 dayLabel = state.selectedDayHeading.orEmpty(),
                 timeLabel =
@@ -257,6 +258,36 @@ private fun SlotPickerLoaded(
             )
         }
     }
+}
+
+/** Said over the ordinary times and services that open instead of a notice's own. */
+@Composable
+internal fun OpeningGoneNote(modifier: Modifier = Modifier) {
+    Text(
+        text = LinkedOpening.OPENING_GONE,
+        modifier = modifier.fillMaxWidth().testTag("slotPicker.openingGone"),
+        style = PantopusTextStyle.caption,
+        color = PantopusColors.warning,
+    )
+}
+
+/** Why no button for the waitlist stands under a full day. */
+private fun SlotPickerUiState.Content.noWaitlistMessage(): String =
+    when {
+        selectedHostId != null && !waitsForProvider -> "To get notices for any worker, choose Anyone first."
+        selectedHostId != null -> "A notice for this person isn't available here. Choose Anyone for other providers."
+        selectedDay == null -> "Choose a day on the calendar to join the waitlist."
+        else -> "The waitlist isn't available for this service."
+    }
+
+@Composable
+private fun OpeningChoice(
+    state: SlotPickerUiState.Content,
+    onWaiting: (Boolean) -> Unit,
+) {
+    val query = state.offer ?: return
+    val person = state.hosts.singleOrNull { it.id == query.providerId } ?: return
+    WaitlistOfferChoice(query, person.name, state.takenSlotStart != null, state.tzId, onWaiting)
 }
 
 /** "Who would you like?": anyone, or one of the people who share the service. Choosing one leaves only their times. */
@@ -333,6 +364,7 @@ private fun SummaryHeader(
                 color = PantopusColors.appTextSecondary,
             )
         }
+        if (state.openingGone) OpeningGoneNote()
         TimezoneChip(label = state.tzLabel, onClick = onTimezoneClick)
         // Frame 5 (DST hint): INFO banner when clocks change within the visible month.
         if (state.dstHint != null) {
