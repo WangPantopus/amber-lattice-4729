@@ -16,10 +16,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.pantopus.android.data.api.models.ai.AICareConfirmDto
 import app.pantopus.android.data.api.models.gigs.VisitRequestDto
 import app.pantopus.android.ui.components.CareRowsPlaceholder
-import app.pantopus.android.ui.screens.deals.DealAction
 import app.pantopus.android.ui.screens.deals.DealCard
 import app.pantopus.android.ui.screens.deals.DealCouldntLoad
-import app.pantopus.android.ui.screens.deals.DealFooter
 import app.pantopus.android.ui.screens.deals.DealHeading
 import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
@@ -62,12 +60,18 @@ internal fun VisitRequestScreen(
         onBack = ways.onBack,
         modifier = Modifier.testTag("visitRequest"),
         pull = rememberCarePull(ui.loading, viewModel::load),
-        footer = request?.let { { Buttons(ui, it, online, viewModel, ways) { takesBack = true } } },
+        footer =
+            request?.let {
+                {
+                    val presses = VisitPresses(ui, it, online, viewModel) { takesBack = true }
+                    VisitButtons(presses) { taskId -> ways.onTask(taskId) }
+                }
+            },
     ) {
         when {
             ui.gone -> DealNote(VisitWords.GONE, Modifier.testTag("visitRequest.gone"))
             request != null -> {
-                Visit(ui, request)
+                Visit(ui, request) { viewModel.open(VisitSheet.Card) }
                 Beside(ui, request, ways)
             }
             ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
@@ -89,6 +93,7 @@ internal fun VisitRequestScreen(
         when (ui.sheet) {
             VisitSheet.Decline -> VisitDeclineSheet(ui, online, viewModel)
             VisitSheet.Change -> VisitChangeSheet(ui, request, online, viewModel)
+            VisitSheet.Card -> RequestCardSheet(ui, request, online, viewModel)
             null -> Unit
         }
     }
@@ -119,6 +124,7 @@ private fun takeBackWords(request: VisitRequestDto) =
 private fun Visit(
     ui: VisitRequestUi,
     request: VisitRequestDto,
+    onCard: () -> Unit,
 ) {
     val standing = request.standing()
     DealCard(standing.title, standing.line, Modifier.testTag("visitRequest.standing"), tone = standing.tone, live = true)
@@ -137,6 +143,9 @@ private fun Visit(
     } else {
         VisitTimeRows(request.agreedTime, showsPlace = true)
     }
+    // The card can be another one with the poster's next yes alone.
+    val opens = !request.isHelpers && ui.busy == null && (ui.can(VisitAnswer.Yes) || ui.can(VisitAnswer.Pay))
+    VisitMoneyRows(request, ui.card, onCard.takeIf { opens })
     VisitWords.fits(request.yourTime)?.let {
         val tone = if (request.yourTime == "free") DealTone.Good else DealTone.Warn
         DealCard(it, null, Modifier.testTag("visitRequest.yourTime"), tone = tone)
@@ -207,44 +216,4 @@ private fun Next(
         },
     )
     DealCard("Leave it for now", "Nothing is charged", Modifier.testTag("visitRequest.leave"), onClick = ways.onBack)
-}
-
-@Composable
-private fun Buttons(
-    ui: VisitRequestUi,
-    request: VisitRequestDto,
-    online: Boolean,
-    viewModel: VisitRequestViewModel,
-    ways: VisitWays,
-    onTakeBack: () -> Unit,
-) {
-    val idle = ui.busy == null
-    val taskId = request.taskId
-    if (request.isKnown && taskId != null) {
-        DealFooter(DealAction("Open the visit", { ways.onTask(taskId) }, tag = "visitRequest.open"))
-    } else if (ui.can(VisitAnswer.Yes)) {
-        val yes =
-            DealAction(
-                if (request.isHelpers) "Accept" else request.yesToChange,
-                { viewModel.send(VisitAnswer.Yes) },
-                enabled = idle && online,
-                busy = ui.busy == VisitAnswer.Yes,
-                tag = "visitRequest.yes",
-            )
-        val no =
-            DealAction(
-                if (request.isHelpers) "Can’t make it" else "No, thanks",
-                { if (request.isHelpers) viewModel.open(VisitSheet.Decline) else viewModel.send(VisitAnswer.No) },
-                enabled = idle,
-                busy = ui.busy == VisitAnswer.No,
-                tag = "visitRequest.no",
-            )
-        val change = DealAction("Suggest a change", { viewModel.open(VisitSheet.Change) }, enabled = idle, tag = "visitRequest.suggest")
-        // The helper's change where they still have one, else the no.
-        if (ui.can(VisitAnswer.Suggest)) DealFooter(yes, quiet = no, second = change) else DealFooter(yes, second = no)
-    } else if (ui.can(VisitAnswer.TakeBack)) {
-        val words = if (request.isHelpers) "Take it back" else "Take back this request"
-        val back = DealAction(words, onTakeBack, enabled = idle, busy = ui.busy == VisitAnswer.TakeBack, tag = "visitRequest.takeBack")
-        DealFooter(null, second = back, secondEnds = true)
-    }
 }

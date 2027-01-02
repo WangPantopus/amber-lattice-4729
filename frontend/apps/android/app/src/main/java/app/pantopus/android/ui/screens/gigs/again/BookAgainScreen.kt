@@ -68,6 +68,16 @@ internal fun BookAgainScreen(
                 else -> null
             },
     ) { Body(ui, viewModel) }
+    if (ui.choosesCard) {
+        val ask =
+            VisitCardAsk(
+                why = ui.expiredCard?.let { "${it.name} has expired" },
+                refusal = ui.refusal,
+                chosen = ui.card?.id,
+                known = page?.paid?.cards.orEmpty(),
+            )
+        VisitCardSheet(ask, online, onUse = viewModel::choose, onClose = { viewModel.chooseCard(false) })
+    }
     if (asksToLeave) {
         CareQuestion(
             AICareConfirmDto("Leave without sending?", "What you wrote here is not kept.", "Leave", "Keep writing"),
@@ -91,7 +101,7 @@ private fun Body(
         ui.gone -> DealNote(VisitWords.GONE, Modifier.testTag("bookAgain.gone"))
         page == null && ui.failed -> DealCouldntLoad(viewModel::load, busy = ui.loading)
         page == null || ui.openRequest != null -> CareRowsPlaceholder(ROWS)
-        page.canAsk -> Form(ui, page, viewModel::change)
+        page.canAsk -> Form(ui, page, viewModel)
         else -> {
             page.helper?.let { VisitPersonRow(it, VisitWords.earlier(page.source)) }
             // No reason is given, and none is guessed.
@@ -109,12 +119,12 @@ private fun Body(
 private fun Form(
     ui: BookAgainUi,
     page: BookAgainPageDto,
-    change: ((BookAgainUi) -> BookAgainUi) -> Unit,
+    viewModel: BookAgainViewModel,
 ) {
+    val change = viewModel::change
+    val chooseCard = { viewModel.chooseCard(true) }
     page.helper?.let { VisitPersonRow(it, VisitWords.earlier(page.source)) }
-    page.paid.line?.takeIf { !page.paid.allowed }?.let {
-        DealCard(it, "You can ask for a visit that is free.", Modifier.testTag("bookAgain.free"), tone = DealTone.Info)
-    }
+    BookAgainMoneyFirst(ui, chooseCard)
     DealLabel("The work")
     PantopusTextField(
         label = "What needs doing",
@@ -139,17 +149,18 @@ private fun Form(
     )
     VisitIncludes(page.startFrom.includes.orEmpty())
     val limits =
-        VisitLimits(visitZone(page.timeZone), page.rules.furthestDays, page.rules.shortestMinutes, page.rules.longestMinutes)
+        VisitLimits(visitZone(page.timeZone), ui.furthestDays(), page.rules.shortestMinutes, page.rules.longestMinutes)
     VisitTimeFields(ui.start, ui.minutes, limits, "bookAgain") { start, minutes ->
         change { it.copy(start = start, minutes = minutes) }
     }
     DealRowsCard(
         rows =
-            listOf(
-                { DealRow("Price", VisitWords.price(0.0), Modifier.testTag("bookAgain.price")) },
-                { DealRow("Where", VisitWords.SAME_PLACE, Modifier.testTag("bookAgain.where")) },
-            ),
+            buildList<@Composable () -> Unit> {
+                if (!ui.canHavePrice) add { DealRow("Price", VisitWords.price(0.0), Modifier.testTag("bookAgain.price")) }
+                add { DealRow("Where", VisitWords.SAME_PLACE, Modifier.testTag("bookAgain.where")) }
+            },
     )
+    if (ui.canHavePrice) BookAgainPrice(ui, viewModel::setPrice, chooseCard)
     VisitNoteField(
         "A note to ${ui.name}",
         ui.note,
@@ -164,7 +175,7 @@ private fun Form(
             Modifier.testTag("bookAgain.leftOut"),
         )
     }
-    ui.refusal?.let { DealSaid(it, Modifier.testTag("bookAgain.refusal")) }
+    if (!ui.choosesCard) ui.refusal?.let { DealSaid(it, Modifier.testTag("bookAgain.refusal")) }
     DealNote("${ui.name} has up to ${page.rules.answerHours} hours to answer. Nothing is booked until ${ui.name} says yes.")
     DealNote("Only ${ui.name} sees this request.")
 }

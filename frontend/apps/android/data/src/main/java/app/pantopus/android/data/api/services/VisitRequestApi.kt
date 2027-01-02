@@ -10,14 +10,16 @@ import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** One new visit asked of a helper a person already had. Routes `backend/routes/gigRequests.js`. Reads are never stored. */
 interface VisitRequestApi {
-    /** What the form starts from. 404: this finished task has no such button. */
+    /** What the form starts from, with the sums of [price]. 404: this finished task has no such button. */
     @Headers("Cache-Control: no-store")
     @GET("api/gigs/{gigId}/book-again")
     suspend fun page(
         @Path("gigId") gigId: String,
+        @Query("price") price: Double? = null,
     ): BookAgainPageDto
 
     @POST("api/gigs/{gigId}/book-again")

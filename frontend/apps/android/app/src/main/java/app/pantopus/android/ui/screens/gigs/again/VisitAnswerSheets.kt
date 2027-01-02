@@ -34,24 +34,17 @@ import app.pantopus.android.ui.screens.deals.DealLabel
 import app.pantopus.android.ui.screens.deals.DealNote
 import app.pantopus.android.ui.screens.deals.DealSaid
 import app.pantopus.android.ui.screens.deals.DealWords
+import app.pantopus.android.ui.screens.deals.bid.typedDollars
 import app.pantopus.android.ui.screens.gigs.gigInstant
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDateTime
 
-/** What both sheets have: why it didn't go, the two buttons, and words that a swipe doesn't throw away. */
-private class SheetFrame(
-    val tag: String,
-    val touched: Boolean,
-    val send: DealAction,
-    val why: String?,
-)
-
-/** The helper's two longer answers. Both close only once the server has the answer. */
+/** The helper's two longer answers, and the choice of a card. They close only once the server has the answer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AnswerSheet(
+internal fun AnswerSheet(
     frame: SheetFrame,
     refusal: String?,
     onClose: () -> Unit,
@@ -138,7 +131,7 @@ internal fun VisitDeclineSheet(
     }
 }
 
-/** The one change: the time or the length. The price stays, as long as a visit here can only be free. */
+/** The one change: the time, the length, or the price where the visit has one. */
 @Composable
 internal fun VisitChangeSheet(
     ui: VisitRequestUi,
@@ -152,12 +145,18 @@ internal fun VisitChangeSheet(
     var start by rememberSaveable { mutableStateOf<LocalDateTime?>(asked) }
     var minutes by rememberSaveable { mutableIntStateOf(askedMinutes) }
     var note by rememberSaveable { mutableStateOf("") }
-    val changed = start != asked || minutes != askedMinutes
+    // A free visit stays free here.
+    val hasPrice = request.asked.price > 0
+    var price by rememberSaveable { mutableStateOf(typedDollars(request.asked.price)) }
+    val amount = if (hasPrice) VisitMoneyWords.amount(price) else request.asked.price
+    val changed = start != asked || minutes != askedMinutes || amount != request.asked.price
     val at = start?.atZone(zone)?.toInstant()
     val why =
         when {
             !online -> DealWords.OFFLINE
+            (!changed || at == null) && hasPrice -> "Change the time, the length or the price first."
             !changed || at == null -> "Change the time or the length first."
+            amount == null -> VisitMoneyWords.ENTER_PRICE
             at <= Instant.now() -> "Choose a time that is still ahead."
             else -> null
         }
@@ -165,7 +164,7 @@ internal fun VisitChangeSheet(
         DealAction(
             "Send to ${request.otherName}",
             {
-                val terms = at?.let { VisitTermsDto(it.toString(), minutes, request.asked.price) }
+                val terms = at?.let { VisitTermsDto(it.toString(), minutes, amount ?: request.asked.price) }
                 if (terms != null) viewModel.send(VisitAnswer.Suggest, note = note, change = terms)
             },
             enabled = why == null && ui.can(VisitAnswer.Suggest),
@@ -181,9 +180,21 @@ internal fun VisitChangeSheet(
             start = newStart
             minutes = newMinutes
         }
+        if (hasPrice) {
+            VisitPriceField("Your price ($)", price, { price = it }, "visitChange.price")
+            DealNote("This is what ${request.otherName} pays. What you get of it stands on your request once it is sent.")
+        }
         VisitNoteField("A short note", note, { note = it }, "visitChange.note")
         DealNote("${request.otherName} reads this.")
     }
 }
 
 private const val AN_HOUR = 60
+
+/** What the sheets have: why it didn't go, the two buttons, and words that a swipe doesn't throw away. */
+internal class SheetFrame(
+    val tag: String,
+    val touched: Boolean,
+    val send: DealAction,
+    val why: String?,
+)

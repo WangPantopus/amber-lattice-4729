@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.gigs.VisitAnswerBody
+import app.pantopus.android.data.api.models.gigs.VisitCardDto
 import app.pantopus.android.data.api.models.gigs.VisitRequestDto
 import app.pantopus.android.data.api.models.gigs.VisitTermsDto
 import app.pantopus.android.data.api.net.NetworkError
@@ -30,10 +31,11 @@ enum class VisitAnswer(val wire: String) {
     No("no"),
     Suggest("suggest"),
     TakeBack("take_back"),
+    Pay("pay"),
 }
 
-/** The helper's two longer answers, each in a sheet. */
-enum class VisitSheet { Decline, Change }
+/** The helper's two longer answers and the poster's choice of a card, each in a sheet. */
+enum class VisitSheet { Decline, Change, Card }
 
 data class VisitRequestUi(
     val request: VisitRequestDto? = null,
@@ -46,7 +48,12 @@ data class VisitRequestUi(
     /** Why the last answer didn't go. */
     val refusal: String? = null,
     val sheet: VisitSheet? = null,
+    /** Another card than the one the poster chose when they asked. */
+    val chosen: VisitCardDto? = null,
 ) {
+    /** What the money is held on with the next yes. */
+    val card: VisitCardDto? get() = chosen ?: request?.card
+
     /** What can be done comes from the server alone. */
     fun can(answer: VisitAnswer): Boolean = request?.isKnown == true && answer.wire in request.can
 }
@@ -98,11 +105,15 @@ class VisitRequestViewModel
 
         fun open(sheet: VisitSheet?) = _ui.update { it.copy(sheet = sheet, refusal = null) }
 
+        fun choose(card: VisitCardDto) = _ui.update { it.copy(chosen = card, sheet = null, refusal = null) }
+
+        /** [card]: the one the poster's yes to a price is for. */
         fun send(
             answer: VisitAnswer,
             reason: String? = null,
             note: String = "",
             change: VisitTermsDto? = null,
+            card: String? = null,
         ) {
             val now = _ui.value
             val request = now.request
@@ -118,17 +129,24 @@ class VisitRequestViewModel
                     start = change?.start,
                     minutes = change?.minutes,
                     price = change?.price,
+                    cardId = card,
                 )
             viewModelScope.launch {
                 when (val went = visits.answer(id, body)) {
                     is VisitWent.Done -> {
                         show(went.request)
-                        _ui.update { it.copy(sheet = null) }
+                        _ui.update { it.copy(sheet = null, chosen = null) }
                     }
                     is VisitWent.Waiting -> Unit
                     is VisitWent.Refused -> {
                         went.request?.let(::show)
-                        if (went.isGone) lose() else _ui.update { it.copy(refusal = VisitWords.refusal(went)) }
+                        // Because of the card: another one is chosen next.
+                        val wantsCard = !request.isHelpers && VisitMoneyWords.isAboutCard(went.code)
+                        if (went.isGone) {
+                            lose()
+                        } else {
+                            _ui.update { it.copy(refusal = VisitWords.refusal(went), sheet = if (wantsCard) VisitSheet.Card else it.sheet) }
+                        }
                     }
                 }
                 _ui.update { it.copy(busy = null) }

@@ -45,6 +45,29 @@ data class VisitIncludedDto(
     val label: String,
 )
 
+/** What a price comes to, as the server worked it out: nobody else does. In dollars. */
+@JsonClass(generateAdapter = true)
+data class VisitSumsDto(
+    val total: Double,
+    val fee: Double,
+    @Json(name = "helper_gets") val helperGets: Double,
+    /** The lower fee of two who have done this before. */
+    @Json(name = "repeat") val isRepeat: Boolean = false,
+)
+
+/** One of the poster's own cards. Only they read it. */
+@JsonClass(generateAdapter = true)
+data class VisitCardDto(
+    val id: String,
+    /** "Visa ending in 4242", shown as it is. */
+    val name: String,
+    val expired: Boolean = false,
+    /** A visit that is over by then has its money held at the last yes; a later one the day before it starts. */
+    @Json(name = "held_at_once_until") val heldAtOnceUntil: String? = null,
+    /** By when a visit has to be over on this card. Null: not known. */
+    @Json(name = "good_until") val goodUntil: String? = null,
+)
+
 /** `GET /api/gigs/:gigId/book-again`. */
 @JsonClass(generateAdapter = true)
 data class BookAgainPageDto(
@@ -57,6 +80,8 @@ data class BookAgainPageDto(
     /** What was told about the earlier visit alone, and isn't taken along. */
     @Json(name = "left_out") val leftOut: List<VisitIncludedDto> = emptyList(),
     @Json(name = "time_zone") val timeZone: String? = null,
+    /** Of the price that was asked about. */
+    val sums: VisitSumsDto? = null,
     val paid: VisitPaidDto = VisitPaidDto(),
     val rules: VisitRulesDto = VisitRulesDto(),
 )
@@ -68,12 +93,15 @@ data class VisitStartDto(
     val category: String? = null,
     val includes: List<VisitIncludedDto>? = null,
     val minutes: Int? = null,
+    val price: Double? = null,
 )
 
+/** Whether a visit can have a price yet, and what holds for its money. */
 @JsonClass(generateAdapter = true)
 data class VisitPaidDto(
     val allowed: Boolean = false,
     val line: String? = null,
+    val cards: List<VisitCardDto> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)
@@ -113,6 +141,10 @@ data class VisitRequestDto(
     /** `free`, `busy` or `unclear`, for the helper alone. */
     @Json(name = "your_time") val yourTime: String? = null,
     @Json(name = "can_ask_again") val canAskAgain: Boolean = false,
+    /** Of the price on the table, for both, until somebody is booked. */
+    val sums: VisitSumsDto? = null,
+    /** The card it is held on, for the poster alone. */
+    val card: VisitCardDto? = null,
     val unpaid: VisitUnpaidDto? = null,
     @Json(name = "not_held") val notHeld: VisitNotHeldDto? = null,
 ) {
@@ -127,6 +159,8 @@ data class VisitRequestDto(
 data class VisitUnpaidDto(
     /** Why, shown as it is. */
     val line: String? = null,
+    /** The same card can't do it, however often it is asked. */
+    @Json(name = "another_card") val anotherCard: Boolean? = null,
 )
 
 /** A booked visit whose money isn't held yet, or any more. */
@@ -176,17 +210,21 @@ data class VisitAskBody(
     val title: String,
     val description: String?,
     val note: String?,
+    /** What a price is held on. A free visit has none. */
+    @Json(name = "card_id") val cardId: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
 data class VisitAnswerBody(
     /** As it was read. */
     val version: Int,
-    /** `yes`, `no`, `suggest` or `take_back`. */
+    /** `yes`, `no`, `suggest`, `take_back` or `pay`. */
     val answer: String,
     val reason: String? = null,
     val note: String? = null,
     val start: String? = null,
     val minutes: Int? = null,
     val price: Double? = null,
+    /** The poster's, with a yes to a price and with `pay`. */
+    @Json(name = "card_id") val cardId: String? = null,
 )

@@ -45,7 +45,10 @@ open class VisitRequestRepository
         private val adultAsk: GigAdultAsk,
         private val moshi: Moshi,
     ) {
-        open suspend fun page(gigId: String): NetworkResult<BookAgainPageDto> = safeApiCall { api.page(gigId) }
+        open suspend fun page(
+            gigId: String,
+            price: Double? = null,
+        ): NetworkResult<BookAgainPageDto> = safeApiCall { api.page(gigId, price) }
 
         open suspend fun list(): NetworkResult<VisitRequestListDto> = safeApiCall { api.list() }
 

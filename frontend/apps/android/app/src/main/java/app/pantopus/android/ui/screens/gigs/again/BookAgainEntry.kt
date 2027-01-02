@@ -147,7 +147,7 @@ private fun RequestCard(
         if (asks) "${request.otherName} asks you again" else request.listTitle(),
         "${request.title} · ${time.whenWords}",
         Modifier.testTag("visitRequests.${request.id}"),
-        tone = if ("yes" in request.can) DealTone.Info else DealTone.Plain,
+        tone = if ("yes" in request.can || "pay" in request.can) DealTone.Info else DealTone.Plain,
         onClick = { onOpen(VisitPage.Request(request.id)) },
     )
 }
