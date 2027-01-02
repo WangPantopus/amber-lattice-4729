@@ -1,5 +1,5 @@
 import type { crewDays } from '@pantopus/api';
-import { StateCard, dollars } from './parts';
+import { StateCard, dollars, isPriced } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const lower = (text: string) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
@@ -11,7 +11,7 @@ export const APPROVE_SOON = "There's no visit until your card is held. We stop a
 export const HOLD_GOES = "If your bank still shows a hold, it's being let go.";
 
 /** Whether there is something to reserve: the ordinary way, or joining on the day while it still fits. */
-export const canReserve = (visit: Visit) => Boolean(visit.quote) && visit.paid_routes?.open !== false && (visit.walk_up ? visit.walk_up.state === 'price' : visit.actions.some((action) => action.key === 'reserve'));
+export const canReserve = (visit: Visit) => Boolean(visit.quote && isPriced(visit.quote)) && visit.paid_routes?.open !== false && (visit.walk_up ? visit.walk_up.state === 'price' : visit.actions.some((action) => action.key === 'reserve'));
 /** The crew has changed its price for this package since. The server refuses the old one every time, so the way on is today's price. */
 export const packageRepriced = (visit: Visit) => {
   if (!visit.package || visit.status !== 'price_offered' || !visit.actions.some((action) => action.key === 'edit_details')) return false;
@@ -26,7 +26,7 @@ export default function WalkUpState({ walk, visit, crewName }: { walk: crewDays.
   // Worked out as the card was held: once the crew says it runs late, only the visit's own time is right.
   const moved = visit.visit.window_start !== day.window_start || Boolean(visit.visit.eta_text);
   const when = walk.arrives_text && !moved ? `${crewName} arrives ${lower(walk.arrives_text)}${walk.done_by_text ? ` and is done by ${lower(walk.done_by_text)}` : ''}. ` : '';
-  if (walk.state === 'price') return <StateCard tone="good" title={quote ? `A visit fits today for ${dollars(quote.total_cents)}` : state.title} body={`${when}There's no visit until your card is held.`} deadline={state.deadline_line} />;
+  if (walk.state === 'price') return <StateCard tone="good" title={quote && isPriced(quote) ? `A visit fits today for ${dollars(quote.total_cents)}` : state.title} body={`${when}There's no visit until your card is held.`} deadline={state.deadline_line} />;
   if (walk.state === 'closed') return walk.title ? <NothingToReserve title={walk.title} why={walk.text} /> : <NothingToReserve title={walk.text.replace(/\.$/, '')} />;
   if (walk.state === 'asking') return <StateCard tone="warn" title={state.title} body={`${state.body} We stop after about 5 minutes.`} />;
   return <StateCard tone="good" title={walk.title ?? state.title} body={`${when}${state.body}`}><p className="text-sm leading-5 text-app-text-strong">{moved ? 'The crew has your address now.' : walk.text}</p></StateCard>;

@@ -22,7 +22,7 @@ export default function ReservedCard({ mine, homeLabel, scopes, waits = false, b
           <li key={one.offer_id} className={`space-y-1 py-3 first:pt-0 last:pb-0 ${one.state === 'over' ? 'text-app-text-secondary' : ''}`}>
             <div className="flex items-baseline justify-between gap-3"><p className="min-w-0 font-semibold leading-6 text-app-text">{one.crew_name}{one.first && mine.alternatives.length > 1 && <Star className="ml-1.5 inline h-4 w-4 fill-current align-[-2px] text-app-link" aria-label="My first choice" />}</p><span className="flex-none text-sm font-semibold tabular-nums text-app-text">{dollars(one.price_cents)}</span></div>
             <When>{one.when_text}</When>
-            {one.work_text && <p className="text-sm leading-5 text-app-text-secondary">{one.work_text}{one.tax_cents > 0 ? ', including tax' : ''}</p>}
+            {one.work_text && <p className="text-sm leading-5 text-app-text-secondary">{one.work_text}{one.price_convention !== 'tax_added' && (one.tax_cents ?? 0) > 0 ? ', including tax' : ''}</p>}
             {one.state_text && <Chip tone={one.state === 'chosen' ? 'info' : 'neutral'}>{one.state_text}</Chip>}
             <details className="text-sm leading-5"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-app-link">The work and the words you agreed to</summary><div className="space-y-3 pt-1"><Includes scope={scopes.find((scope) => scope.id === one.offer_id)} rain={one.rain_text} /><p className="text-app-text-strong">{one.consent_text}</p></div></details>
           </li>))}</ul></Card>

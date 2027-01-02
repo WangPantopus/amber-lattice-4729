@@ -34,7 +34,7 @@ import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
 import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, putBackTap, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, longSheet, primaryButton, quietButton, secondaryButton, toFirstMissing, totalLabel, useTyping, whenIn, CreditLine } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, footBar, footBarAtRest, isPriced, longSheet, priceRows, primaryButton, quietButton, secondaryButton, toFirstMissing, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
@@ -1000,9 +1000,11 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   };
   // Joining on the day itself. Once the crew is on its way or at work, or the visit went to another date, it is like any other.
   const walk = visit.walk_up && !(visit.walk_up.state === 'joined' && (state.key !== 'ready' || !visit.walk_up.title)) ? visit.walk_up : null;
-  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && canReserve(visit) && !repriced ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
-  const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !canReserve(visit));
-  const actions = [...(bankWaits ? [] : hold), ...visit.actions.filter((action) => !(bankWaits && !(bankReady && action.key === 'looks_good') && ['looks_good', 'fix_card', 'approve_extra', 'reserve'].includes(action.key)) && doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).filter((action) => !(repriced && action.key === 'reserve')).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : repriced && action.key === 'edit_details' ? { ...action, label: "See today's price", style: 'primary' as const } : action))];
+  const hold: crewDays.CrewDayAction[] = walk?.state === 'price' && visit.quote && isPriced(visit.quote) && canReserve(visit) && !repriced ? [{ key: 'reserve', label: `Review and hold ${dollars(visit.quote.total_cents)}`, style: 'primary' }] : [];
+  // Its total isn't known: that is no price that ended, and nothing can be reserved.
+  const unpriced = Boolean(visit.quote && !isPriced(visit.quote));
+  const over = walk?.state === 'closed' || (!walk && visit.status === 'price_offered' && state.key === 'price_ready' && visit.paid_routes?.open !== false && !unpriced && !canReserve(visit));
+  const actions = [...(bankWaits ? [] : hold), ...visit.actions.filter((action) => !(bankWaits && !(bankReady && action.key === 'looks_good') && ['looks_good', 'fix_card', 'approve_extra', 'reserve'].includes(action.key)) && doing[action.key] && !(walk && action.key === 'reserve') && !(cardAsked && !BEFORE_HOLD.includes(action.key))).filter((action) => !((repriced || unpriced) && action.key === 'reserve')).map((action) => (over && action.key === 'leave' ? { ...action, label: 'Close my request' } : repriced && action.key === 'edit_details' ? { ...action, label: "See today's price", style: 'primary' as const } : action))];
   const button = (action: crewDays.CrewDayAction) => (
     <button key={action.key} type="button" disabled={Boolean(busy)} onClick={doing[action.key]} className={action.style === 'primary' ? primaryButton : action.style === 'secondary' ? secondaryButton : `${quietButton} w-full`}><Busy on={busy === action.key}>{action.label}</Busy></button>
   );
@@ -1019,10 +1021,11 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const asked = [openAsk(visit.asks, 'photo'), openAsk(visit.asks, 'address')].filter((ask): ask is crewDays.CrewDayAsk => ask !== null && ask.by === 'crew');
   const answerAsk = (ask: crewDays.CrewDayAsk, key: string, paths?: string[]) => { setAnsweredAsk(ask.id); void run(`ask_${key}`, () => ours(() => crewDays.answerAsk(id, { id: ask.id, answer: key === 'send_photo' ? 'photo' : key === 'share' ? 'share' : 'no', ...(paths ? { photo_paths: paths } : {}) }, who)), key === 'send_photo' ? 'The crew has your photo.' : key === 'share' ? 'The crew can see your address now.' : 'They can quote without it.'); };
   const items = quote?.items ?? agreement?.items ?? [];
-  const total = quote?.total_cents ?? agreement?.total_cents ?? (cardAsked ? visit.walk_up?.total_cents : null) ?? null;
-  const tax = quote?.tax_cents ?? agreement?.tax_cents ?? 0;
+  const total = unpriced ? null : quote?.total_cents ?? agreement?.total_cents ?? (cardAsked ? visit.walk_up?.total_cents : null) ?? null;
+  // Null where the server doesn't know it: never 0.
+  const tax = (quote ?? agreement)?.tax_cents ?? null;
   const address = visit.address ? [visit.address.line, visit.address.city].filter(Boolean).join(', ') : null;
-  if (sheet === 'reserve' && !statusOnly && quote) return <Review visit={{ ...visit, quote }} who={who} read={readForBank} onVisit={setVisit} onClose={closeReview} />;
+  if (sheet === 'reserve' && !statusOnly && quote && isPriced(quote)) return <Review visit={{ ...visit, quote }} who={who} read={readForBank} onVisit={setVisit} onClose={closeReview} />;
 
   // Looking at finished work: what was sent, what was agreed, and the two answers always in view.
   const reviewing = Boolean(work) && visit.status === 'done' && visit.problem?.status !== 'open';
@@ -1154,7 +1157,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
   const heldBack = doubtful && unsure?.tap.ended && blocked ? unsure : null;
   const bankAsks = bankStands && !unsure && visit.problem?.status !== 'open';
   const column = 'contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5';
-  const rows = [...(address ? [{ label: 'Home', value: address }] : []), ...items.map((item) => ({ label: item.label, value: dollars(item.price_cents) }))];
+  const rows = [...(address ? [{ label: 'Home', value: address }] : []), ...priceRows({ ...(quote ?? agreement), total_cents: total, tax_cents: tax, items })];
   const scope = quote?.scope || agreement?.scope;
 
   return (
@@ -1175,7 +1178,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
                 <h2 className="flex items-center gap-2 text-xl font-bold leading-7 text-app-text">{visit.status === 'paid' ? <CircleCheck className="h-6 w-6 flex-none text-app-success" aria-hidden /> : <RotateCcw className="h-5 w-5 flex-none text-app-text-secondary" aria-hidden />}{state.title}</h2>
                 <p className="mt-1 text-sm leading-5 text-app-text-strong">{day.service_label} by {crewName}. {state.body}</p>
                 {visit.status === 'paid' && (visit.first_payment?.text || firstPaid) && <p className="mt-2 text-sm font-medium leading-5 text-app-text">{visit.first_payment?.text || firstPaid}</p>}
-                <div className="mt-3"><Rows rows={[...rows, ...(total !== null ? [{ label: totalLabel(tax), value: dollars(total), strong: true }] : []), ...(agreement ? [{ label: 'Paid with', value: agreement.card_text }] : []), ...(visit.refunded_cents > 0 ? [{ label: 'Refunded', value: dollars(visit.refunded_cents) }] : [])]} /></div>
+                <div className="mt-3"><Rows rows={[...rows, ...(agreement ? [{ label: 'Paid with', value: agreement.card_text }] : []), ...(visit.refunded_cents > 0 ? [{ label: 'Refunded', value: dollars(visit.refunded_cents) }] : [])]} /></div>
                 {visit.receipts && visit.receipts.length > 1 ? <div className="mt-4 space-y-2.5">{visit.receipts.map((one) => <button key={one.invoice_id} type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={() => void receipt(one)}><Busy on={busy === `receipt${one.invoice_id}`}>Receipt: {one.label}, {dollars(one.amount_cents)}</Busy></button>)}</div>
                   : actions.some((action) => action.key === 'receipt') && <div className="mt-4">{button({ ...actions.find((action) => action.key === 'receipt')!, style: 'secondary' })}</div>}
                 <p className="mt-3 flex items-start gap-2 text-[0.8125rem] leading-5 text-app-text-secondary"><Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden />Private to you. Other people in your home can&apos;t see it.</p>
@@ -1259,7 +1262,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
           {total !== null && !settled && (
             <Card title={work ? 'What you agreed' : agreement && !cardAsked ? 'Your visit' : 'Your price'} className="order-4">
               {work && <div className="mb-3"><Checks items={day.included} /></div>}
-              <Rows rows={[...rows, { label: totalLabel(tax), value: dollars(total), strong: true }, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: hold.card_text ? `${hold.label}, ${hold.card_text}` : hold.label, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
+              <Rows rows={[...rows, ...(agreement && !held ? agreement.holds && agreement.holds.length > 1 ? agreement.holds.map((hold) => ({ label: hold.card_text ? `${hold.label}, ${hold.card_text}` : hold.label, value: `${dollars(hold.amount_cents)}, ${hold.state_text.charAt(0).toLowerCase()}${hold.state_text.slice(1)}` })) : [{ label: agreement.card_text, value: agreement.card_status }] : [])]} />
               {scope && <p className="mt-3 text-sm leading-5 text-app-text-strong">{scope}</p>}
               {visit.credit && <div className="mt-3"><CreditLine credit={visit.credit} /></div>}
             </Card>

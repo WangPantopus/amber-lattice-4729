@@ -161,6 +161,10 @@ export interface CrewDayPackage {
   answers: { key: string; ask: string; label: string | null; value: CrewDayAnswers[string] }[];
   reasons: string[];
 }
+/** How a price was typed. Left out or `tax_inside`: the tax is in it. `tax_added`: it is before tax, and each home's tax is worked out at its own address. */
+export type CrewDayPriceConvention = 'tax_inside' | 'tax_added';
+/** What a `tax_added` price has beside its total. Null: not known, and never the same as 0. All left out by an older server. */
+export interface CrewDayPriceParts { price_convention?: CrewDayPriceConvention; price_before_tax_cents?: number | null }
 export interface CrewDayQuoteAnswer {
   fit?: CrewDayPackageFit & { option_id: string | null; text: string | null };
   in_area: boolean; price_cents: number | null; tax_cents: number; needs_look: boolean; line_items?: (Omit<CrewDayLine, 'price_cents'> & { price_cents: number | null })[]; message: string | null }
@@ -189,12 +193,12 @@ export interface CrewDayVisit {
   visit: { date: string; window_start: string; window_end: string; text: string; starts_at: string; ends_at: string; off: boolean; eta_text: string | null };
   address: CrewDayAddress | null; address_shared?: boolean; can_share_address?: boolean;
   request: { option_id: string; add_on_ids: string[]; label: string; note: string | null; photos: CrewDayPhoto[] } | null;
-  quote: { no: number; package_revision?: string | null; total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; compare?: CrewDayCompare | null; usual_price_cents?: number;
+  quote: CrewDayPriceParts & { no: number; /** The version of exactly this price, sent back unchanged with the yes. */ package_revision?: string | null; /** Null, like the tax, only where a `tax_added` price isn't known. */ total_cents: number | null; tax_cents: number | null; items: CrewDayLine[]; scope: string | null; expires_at: string; expires_text: string; compare?: CrewDayCompare | null; usual_price_cents?: number;
     consent_text: string; pay_text: string; cancel_text: string; if_short_text: string | null;
     card_steps?: CrewDayStep[] | null; who_sees?: CrewDaySees[] | null; /** The words beside the tick that lets them arrange the work. */ permission_text?: string | null } | null;
   stop?: { reason_text: string; at_text: string; hold_text: string | null } | null; /** Damage the crew found before it started. */ existing_damage?: { note: string; photos: CrewDayPhoto[] } | null;
   steps?: CrewDayStep[] | null; who_sees?: CrewDaySees[] | null;
-  agreement: { total_cents: number; tax_cents: number; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
+  agreement: CrewDayPriceParts & { total_cents: number; tax_cents: number | null; items: CrewDayLine[]; scope: string | null; accepted_at: string | null; consent_text: string | null; card_text: string; card_status: string; card_change_text: string;
     /** The first hold and each extra's own. `card_text`: the card this very hold is on. Null where there is none to name, and left out by an older server: then no card is named, never the agreement's `card_text`, which can be another card, or two. */ holds?: { label: string; amount_cents: number; state_text: string; card_text?: string | null }[] } | null;
   extra: (CrewDayExtra & { hold_text: string; /** Whether the no can be given now. Left out by an older server. */ can_decline?: boolean }) | null; extra_last?: CrewDayExtraLast | null;
   /** The taps that take a number of the app's own. Left out by an older server, and until numbers are switched on. */ tries?: string[];
@@ -436,7 +440,7 @@ export interface CrewDayReservable {
   rain_date?: { date_text: string; window_text: string } | null; /** What a rain date means, whole. */ rain_text?: string | null; works: { yes: boolean; first: boolean } | null; can: { reserve: boolean }; why: string | null;
 }
 export type CrewDayReserveMode = 'this_crew' | 'match_me';
-export interface CrewDayAlternative { offer_id: string; crew_name: string; when_text: string; price_cents: number; tax_cents: number; first: boolean; consent_text: string; line_items?: { kind: string; id: string; label: string; price_cents: number }[]; work_text?: string; state?: string; state_text?: string | null; rain_date?: { date_text: string; window_text: string } | null; rain_text?: string | null; option_id?: string; add_on_ids?: string[] }
+export interface CrewDayAlternative extends CrewDayPriceParts { offer_id: string; crew_name: string; when_text: string; price_cents: number; /** Of a `tax_added` price. Null while it isn't known. */ total_cents?: number | null; tax_cents: number | null; first: boolean; consent_text: string; line_items?: { kind: string; id: string; label: string; price_cents: number }[]; work_text?: string; state?: string; state_text?: string | null; rain_date?: { date_text: string; window_text: string } | null; rain_text?: string | null; option_id?: string; add_on_ids?: string[] }
 /** Exactly the words this home agrees to. `version` names them. */
 export interface CrewDayReservePreview { mode: CrewDayReserveMode; version: string; consent_text: string; permission_text?: string | null; cancel_text?: string | null; alternatives: CrewDayAlternative[] }
 /** `status` is open, assigned, visit or ended; one that isn't known is drawn by its title and text. */

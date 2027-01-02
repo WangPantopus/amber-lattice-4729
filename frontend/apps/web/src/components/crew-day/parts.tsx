@@ -186,7 +186,7 @@ export function Rows({ rows }: { rows: { label: ReactNode; value: ReactNode; str
 }
 
 /** The words beside a total, with the tax that is inside it. */
-export const totalLabel = (tax: number): ReactNode => <>Total{tax > 0 && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(tax)} sales tax</span>}</>;
+export const totalLabel = (tax: number | null): ReactNode => <>Total{tax !== null && tax > 0 && <span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(tax)} sales tax</span>}</>;
 
 export function Card({ title, aside, children, className = '' }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -295,3 +295,18 @@ export function CreditLine({ credit }: { credit: { text: string; note: string | 
     </div>
   );
 }
+
+/** "$200.00": three sums under each other, each with its cents. */
+const toTheCent = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+
+type Priced = crewDays.CrewDayPriceParts & { total_cents?: number | null; tax_cents: number | null; items: { label: string; price_cents: number }[] };
+/** Whether the server said the whole price. With the tax added at the address all three parts have to be there: one that is missing isn't known, and nothing is worked out here. */
+export const isPriced = <T extends Pick<Priced, 'price_convention' | 'price_before_tax_cents' | 'total_cents' | 'tax_cents'>>(price: T): price is T & { total_cents: number } => typeof price.total_cents === 'number'
+  && (price.price_convention !== 'tax_added' || (typeof price.price_before_tax_cents === 'number' && typeof price.tax_cents === 'number'));
+/** A price as its rows: what was asked for and the total with the tax inside it, or the price before tax, the tax at this address and the total. Where a part isn't known, only an agreed total is left. */
+export const priceRows = (price: Priced): { label: ReactNode; value: ReactNode; strong?: boolean }[] => {
+  if (!isPriced(price)) return typeof price.total_cents === 'number' ? [{ label: 'Total', value: dollars(price.total_cents), strong: true }] : [];
+  if (price.price_convention !== 'tax_added') return [...price.items.map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: totalLabel(price.tax_cents), value: dollars(price.total_cents), strong: true }];
+  const asked = price.items.map((item) => item.label).join(', ');
+  return [{ label: <>Price before tax{asked && <span className="block text-[0.8125rem]">{asked}</span>}</>, value: toTheCent(price.price_before_tax_cents ?? 0) }, { label: 'Sales tax', value: toTheCent(price.tax_cents ?? 0) }, { label: 'Total', value: toTheCent(price.total_cents), strong: true }];
+};

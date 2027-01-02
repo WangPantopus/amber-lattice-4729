@@ -9,7 +9,7 @@ import CardForm from './CardForm';
 import { NotKnown, tryOf } from './lostTap';
 import { BankRefused, nobodyKnows } from './PayAgain';
 import { askAbout, becameOf, dropReserveTap, lostReserveTap, mayAsk, noteReserveTap, onItsWay, type ReserveTap } from './reserveTap';
-import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, isPriced, priceRows, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Reservable = crewDays.CrewDayReservable;
 type Mode = crewDays.CrewDayReserveMode;
@@ -209,6 +209,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
   if (!mine && !all.can.reserve) return <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">{back}{heading('Reserve your visit')}<StateCard tone="neutral" title="Not right now" body={all.why ?? 'None of these days can be reserved at the moment.'} /></div>;
 
   if (preview) {
+    const known = preview.alternatives.every((one) => one.price_convention !== 'tax_added' || isPriced(one));
     const words = agreeWords(preview.alternatives.length);
     // A trip that needs homes isn't sure with the crew's yes: cards that hold decide it.
     const needsHomes = preview.alternatives.some((one) => scopes.find((scope) => scope.id === one.offer_id)?.commitment !== 'guaranteed');
@@ -227,13 +228,13 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
             <ul className="space-y-4">{preview.alternatives.map((one) => (
               <li key={one.offer_id}><Card title={one.crew_name} aside={one.first && preview.alternatives.length > 1 ? <span className="inline-flex items-center gap-1 text-sm font-semibold text-app-text"><Star className="h-4 w-4 flex-none fill-current text-app-link" aria-hidden />My first choice</span> : undefined}>
                 <div className="space-y-3"><When>{one.when_text}</When>
-                  <Rows rows={[...(one.line_items ?? []).map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: one.tax_cents > 0 ? <>Total<span className="block text-[0.8125rem] font-normal text-app-text-secondary">Includes {dollars(one.tax_cents)} sales tax</span></> : 'Total', value: dollars(one.price_cents), strong: true }]} />
+                  <Rows rows={priceRows({ ...one, total_cents: one.price_convention === 'tax_added' ? one.total_cents : one.price_cents, items: one.line_items ?? [] })} />
                   <Includes scope={scopes.find((scope) => scope.id === one.offer_id)} rain={one.rain_text} />
                   <p id={`reserve-words-${one.offer_id}`} className="text-sm leading-5 text-app-text-strong">{one.consent_text}</p></div></Card></li>))}</ul>
             <Card title="What you agree to"><p id="reserve-words" className="text-sm leading-6 text-app-text">{preview.consent_text}</p></Card>
           </div>
           <div className="contents lg:block lg:space-y-4"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
-            {label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
+            {!known ? <StateCard tone="warn" title="We can't confirm your total yet" body="We don't know the sales tax for this visit yet, so you can't reserve it now. Nothing was charged." /> : label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
               onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (!(error instanceof NotKnown)) setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
               : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held yet." button={mine ? 'Change my reservation' : 'Reserve'}
                 send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} />}

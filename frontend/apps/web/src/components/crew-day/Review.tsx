@@ -7,7 +7,7 @@ import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
 import { PackageSummary } from './PackageAnswers';
 import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
-import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, quietButton, totalLabel } from './parts';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, primaryButton, priceRows, quietButton } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 
@@ -15,12 +15,14 @@ type Visit = crewDays.CrewDayVisit;
  * Everything a household agrees to, together, and the one press that reserves. What went wrong is said here while the
  * price still stands; once there is nothing left to reserve, the visit's own page says why (`onClose`).
  */
-export default function Review({ visit, who, read, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> }; who: crewDays.CrewDayHousehold; /** The visit as it stands now, read by the page behind this one. */ read: () => Promise<{ booking: Visit }>; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
+export default function Review({ visit, who, read, onVisit, onClose }: { visit: Visit & { quote: NonNullable<Visit['quote']> & { total_cents: number } }; who: crewDays.CrewDayHousehold; /** The visit as it stands now, read by the page behind this one. */ read: () => Promise<{ booking: Visit }>; onVisit: (visit: Visit) => void; onClose: (problem?: string) => void }) {
   const { id, day, quote } = visit;
-  const packaged = Boolean(visit.package || day.price_options.some((option) => option.package) || quote.package_revision != null);
+  // A price before tax has a version too, whether it is of a package or not: it names the tax at this very address.
+  const taxAdded = quote.price_convention === 'tax_added';
+  const packaged = Boolean(visit.package || day.price_options.some((option) => option.package) || (quote.package_revision != null && !taxAdded));
   // This opaque value ties the displayed option, price and destination together. An older package server cannot confirm that set.
   const revision = quote.package_revision;
-  const unverified = packaged && (!visit.package || typeof revision !== 'string' || !revision.trim() || !visit.address || !visit.request?.option_id);
+  const unverified = (packaged || taxAdded) && ((packaged && !visit.package) || typeof revision !== 'string' || !revision.trim() || !visit.address || !visit.request?.option_id);
   const crewName = day.crew?.name ?? 'the crew';
   // Joining on the day itself: the crew's next arrival, held right now, in the server's own words.
   const walk = visit.walk_up?.state === 'price' ? visit.walk_up : null;
@@ -94,7 +96,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
         <div className="space-y-5">
           <Card>
             <Rows rows={[{ label: 'Crew', value: crewName }, ...(address ? [{ label: 'Home', value: address }] : []), ...(walk?.arrives_text ? [{ label: 'Crew arrives', value: walk.arrives_text }, ...(walk.done_by_text ? [{ label: 'Done by', value: walk.done_by_text }] : [])] : [{ label: 'Arrives', value: visit.visit.text }]),
-              ...quote.items.map((item) => ({ label: item.label, value: dollars(item.price_cents) })), { label: totalLabel(quote.tax_cents), value: dollars(quote.total_cents), strong: true }]} />
+              ...priceRows(quote)]} />
             {walk && <p className="mt-3 text-sm leading-5 text-app-text-secondary">The times are the crew&apos;s estimate. {visit.state.deadline_line && <strong className="font-semibold text-app-text">{visit.state.deadline_line}.</strong>}</p>}
           </Card>
           <section aria-label="What you agree to" className="space-y-3">
@@ -126,7 +128,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
               <button type="button" className={primaryButton} onClick={() => onClose()}>Back to my visit</button>
             </StateCard>
           ) : (
-            <CardForm key={packaged ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm key={packaged || taxAdded ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>
