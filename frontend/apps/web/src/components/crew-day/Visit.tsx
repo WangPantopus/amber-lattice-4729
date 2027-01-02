@@ -78,7 +78,7 @@ function cardOffer(page: Visit) {
 }
 
 /** A tap that takes money or holds it, and isn't over. `text`: the server's sentence about it. */
-type Doubt = { tap: SentTap; text: string | null; /** The server said of this very number that its bank took nothing for it: another price may be agreed to meanwhile. */ bankAnswered?: boolean };
+type Doubt = { tap: SentTap; text: string | null; /** The server said of this very number that its bank took nothing for the visit itself (paid extra work can have gone through): another price may be agreed to meanwhile. */ bankAnswered?: boolean };
 /** An answer with the visit, and with what became of a tap that has a number. `byPage`: only the visit itself can tell. `onItsWay`: nobody asked, its request is still open. */
 type Heard = { booking: Visit; try?: crewDays.CrewDayTry; byPage?: boolean; onItsWay?: boolean; /** The server's own no to this press. */ refused?: string };
 type Sheet = 'reserve' | 'debit' | 'card' | 'details' | 'access' | 'dates' | 'report' | 'leave' | 'drop' | 'share' | 'extra_card' | 'appeal' | 'updates' | 'another_day' | null;
@@ -1209,7 +1209,7 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
               <OfferBody problem={visit.problem!} side="household" paid={paidAlready} />
               {besideYes && mayAgree ? <p className={`${who ? '' : besidePlus} text-sm font-medium leading-5 text-app-text`}>{besideYes.text} Your yes also closes this report.</p> : charges && !bankWaits && mayAgree ? <p className="text-sm font-medium leading-5 text-app-text">Your yes closes this report and charges {dollars(charges)} to {agreement?.card_text ?? 'your card'} now.</p> : null}
               {!sheet && (!uncertain || problem === answerProblem) && <Problem>{problem}</Problem>}
-              {!statusOnly && uncertain && unsure && (bankSaid ? <StateCard tone="info" title="Nothing was taken for your earlier try" body="Your bank has answered. It may still show a hold for it." /> : <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} onOther={cardInstead} />)}
+              {!statusOnly && uncertain && unsure && (bankSaid ? <StateCard tone="info" title="Your bank has answered" body="Nothing was taken for the visit itself. Your bank may still show a hold." /> : <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} onOther={cardInstead} />)}
               {answers.length > 0 && <><div className="space-y-2.5">
                 {answers.map(([key, label, answer, look]) => <button key={key} type="button" className={look} disabled={Boolean(busy)} onClick={() => void run(key, (tryId) => ours(() => crewDays.answerProblem(id, { answer, ...(answer === 'help' ? {} : { offer_id: offered.id, ...(offered.kind === 'lower_price' && answer === 'accept' && offered.total_cents !== null ? { total_cents: offered.total_cents } : {}), ...(besideYes && answer === 'accept' ? { charge_ok: chargeOk(besideYes) } : {}) }) }, who, tryId)), undefined, answer === 'accept' && charges ? { way: 'problem-answer', about: 'pay' } : undefined)}><Busy on={busy === key}>{label}</Busy></button>)}
               </div>
