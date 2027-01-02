@@ -82,7 +82,7 @@ async function taken() {
     const sent = p.payment_status === 'transferred' || Boolean(p.transfer_completed_at);
     // What the crew has of it and hasn't given back, or will get.
     const gaveBack = sent ? Math.min(p.amount_to_payee, recovery?.recovered_amount || 0) : 0;
-    const crew = sent ? p.amount_to_payee - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, recovery).net;
+    const crew = sent ? p.amount_to_payee - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
     const request = byRequest.has(p.id);
     return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,
