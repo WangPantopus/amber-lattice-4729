@@ -497,6 +497,9 @@ function withRequirements(gig) {
   return gig;
 }
 
+// A request to one helper is no task until they said yes. It has its own list (GET /requests).
+const NO_PRIVATE_REQUEST = 'direct_invite_status.is.null,status.neq.draft';
+
 function sendDealError(res, err) {
   return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
 }
@@ -1597,6 +1600,7 @@ router.get('/user/me', verifyToken, async (req, res) => {
       .from('Gig')
       .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`)
       .eq('user_id', userId)
+      .or(NO_PRIVATE_REQUEST)
       .order('created_at', { ascending: false });
 
     if (status) {
@@ -1690,6 +1694,7 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
       .from('Gig')
       .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`)
       .in('user_id', ownerIds)
+      .or(NO_PRIVATE_REQUEST)
       .order('created_at', { ascending: false })
       .limit(parseInt(limit));
 
