@@ -189,14 +189,22 @@ struct CrewDayPress {
     /// Every home that waited then reads another time now, or waits no more, and one at least still waits: they were all told.
     func isSeen(on day: CrewDayDetailDTO) -> Bool {
         guard !waiting.isEmpty else { return false }
-        let now = Self.waiting(on: day, at: said.split(separator: " ").last.map(String.init))
+        let date = said.split(separator: " ").last.map(String.init)
+        // A home whose card failed meanwhile left the route and not the day: the server would still tell it.
+        let off = Self.open(day.routes.first { $0.date == date }?.offRoute ?? [])
+        guard !off.contains(where: { waiting[$0.id] != nil }) else { return false }
+        let now = Self.waiting(on: day, at: date)
         return waiting.contains { now[$0.key] != nil } && waiting.allSatisfy { now[$0.key]?.isLater(than: $0.value) ?? true }
     }
 
     static func waiting(on day: CrewDayDetailDTO?, at date: String?) -> [String: CrewDayToldTime] {
         let stops = day?.routes.first { $0.date == date }?.stops ?? []
-        let open = stops.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
-        return open.reduce(into: [:]) { $0[$1.id] = CrewDayToldTime($1) }
+        return open(stops).reduce(into: [:]) { $0[$1.id] = CrewDayToldTime($1) }
+    }
+
+    /// Those the crew still has to come to, with no work begun.
+    private static func open(_ homes: [CrewDayHomeDTO]) -> [CrewDayHomeDTO] {
+        homes.filter { ["booked", "on_the_way"].contains($0.status) && $0.startedText == nil && $0.stop == nil }
     }
 }
 

@@ -79,6 +79,8 @@ struct CrewDayLateForm: View {
     let day: CrewDayDetailDTO
     let model: CrewDayPageModel
     @State private var minutes = 15
+    /// The homes' times are being read before the same may be said again: a second tap meanwhile sends nothing.
+    @State private var isReading = false
 
     private var choices: [Int] {
         let said = day.runningLate?.choices.map(\.minutes) ?? []
@@ -97,8 +99,12 @@ struct CrewDayLateForm: View {
         }
         CrewDayLateUnheard(model: model)
         CrewDayProblemNote(text: model.problem)
-        PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil) {
-            if await model.isLateOver() { return }
+        PrimaryButton(title: "Tell the homes", isLoading: model.busy == "late", isEnabled: model.busy == nil && !isReading) {
+            guard !isReading else { return }
+            isReading = true
+            let isOver = await model.isLateOver()
+            isReading = false
+            if isOver { return }
             let date = model.route?.date ?? day.offer.serviceDate
             let number = model.number(of: "late", saying: "\(minutes) \(date)")
             let tell = CrewDayCrewEndpoints.runningLate(day: day.id, minutes: minutes, date: date, number: number)
