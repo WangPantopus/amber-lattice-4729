@@ -22,6 +22,7 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
+const { samePress, sameMoment, forgetPresses, forgetPressesOf } = require('../middleware/samePress');
 const { previewLimiter, bookingWriteLimiter } = require('../middleware/rateLimiter');
 const { asyncHandler } = require('../errorHandler');
 const logger = require('../utils/logger');
@@ -609,7 +610,7 @@ async function assertBookingReview(req, eventType) {
 // req.user?.id || req.ip, so with the old order a signed-in caller was always keyed by IP —
 // one NAT'd office shared a single 20-writes/10-min bucket and one abuser could exhaust it
 // for every neighbor. (Token-manage routes have no auth and stay IP-keyed by design.)
-router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const ctx = await loadByOneOffToken(req.params.token, { used: true });
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND', message: 'This link is invalid, already used, or expired.' });
   const { tok, eventType } = ctx;
@@ -731,7 +732,7 @@ router.post('/book/o/:token', requireSchedulingOn, optionalAuth, bookingWriteLim
   }
 }));
 
-router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, validateBooking, asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug', requireSchedulingOn, optionalAuth, bookingWriteLimiter, guestStart, samePress, validateBooking, asyncHandler(async (req, res) => {
   const { page, eventType } = await loadPageEventType(req.params.slug, req.params.eventTypeSlug);
   if (!page || !eventType) return res.status(404).json({ error: 'NOT_FOUND' });
   if (page.is_paused) return res.status(409).json({ error: 'PAGE_PAUSED', message: 'This page is not accepting bookings right now.' });
@@ -1021,7 +1022,7 @@ router.post('/booking/:token/pay', requireSchedulingOn, optionalAuth, bookingWri
 
 const tokenRescheduleSchema = Joi.object({ start_at: Joi.string().isoDate().required() });
 
-router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/reschedule', bookingWriteLimiter, sameMoment, validate(tokenRescheduleSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   try {
@@ -1035,7 +1036,7 @@ router.post('/booking/:token/reschedule', bookingWriteLimiter, validate(tokenRes
 
 const tokenCancelSchema = Joi.object({ reason: Joi.string().max(500).allow('', null) });
 
-router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
+router.post('/booking/:token/cancel', bookingWriteLimiter, sameMoment, forgetPresses, validate(tokenCancelSchema), asyncHandler(async (req, res) => {
   const ctx = await loadByManageToken(req.params.token);
   if (!ctx) return res.status(404).json({ error: 'NOT_FOUND' });
   // A quote's visit: cancelling it alone would leave the job and its deposit as they were. Its customer asks the business.
@@ -1045,6 +1046,7 @@ router.post('/booking/:token/cancel', bookingWriteLimiter, validate(tokenCancelS
   }
   try {
     const updated = await bookingService.cancelBooking(ctx.booking.id, ctx.booking.invitee_user_id, req.body.reason, 'invitee');
+    if (ctx.booking.invitee_user_id) forgetPressesOf(ctx.booking.invitee_user_id);
     res.json({ booking: { id: updated.id, status: updated.status }, cancellation_payment: updated.cancellation_payment });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
@@ -1086,7 +1088,7 @@ const waitlistSchema = Joi.object({
   desired_from: Joi.string().isoDate().allow(null),
   desired_to: Joi.string().isoDate().allow(null),
 });
-router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, validate(waitlistSchema), asyncHandler(async (req, res) => {
+router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optionalAuth, bookingWriteLimiter, samePress, forgetPresses, validate(waitlistSchema), asyncHandler(async (req, res) => {
   // A temporary sign-in outage must not turn an account's request into
   // an email-only entry the customer cannot manage from My bookings.
   if (req.authUnavailable) {
@@ -1145,6 +1147,24 @@ router.post('/book/:slug/:eventTypeSlug/waitlist', requireSchedulingOn, optional
     desired_to: to || null,
   };
   res.set('Cache-Control', 'private, no-store');
+  // Somebody who already has every booking this service allows them would wait for nothing: no opening can be booked. Said
+  // only to the account itself; for an email alone it would tell a stranger about somebody's booking. A request that was
+  // saved before gets its receipt below.
+  if (inviteeUserId) {
+    const { data: saved, error: savedError } = id
+      ? await supabaseAdmin.from('SchedulingWaitlist').select('id').eq('id', id).maybeSingle() : { data: null };
+    if (savedError) throw savedError;
+    try {
+      if (!saved) await bookingService.assertWaitlistInvitee(eventType, { user_id: inviteeUserId, email });
+    } catch (err) {
+      if (!err.statusCode) throw err;
+      const full = err.code === 'PER_BOOKER_CAP_REACHED';
+      return res.status(full ? 422 : err.statusCode).json({
+        error: err.code,
+        message: full ? 'You already have as many bookings as this service allows at a time. See them in My bookings.' : err.message,
+      });
+    }
+  }
   const { data, error } = await supabaseAdmin.from('SchedulingWaitlist')
     .insert(id ? { ...entry, id } : entry).select('id, status').single();
   if (!error) return res.status(201).json({ waitlist: data });

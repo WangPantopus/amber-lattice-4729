@@ -69,6 +69,7 @@ export default function BusinessQuoteCard({ quoteId, embedded, version, fallback
           <span className="truncate">{who}</span>
         </span>
         <span className="mt-1.5 line-clamp-2 text-sm font-medium text-app-text">{card.title}</span>
+        {card.source_text && <span className="mt-0.5 block text-xs text-app-text-secondary" data-testid="quote-source">{card.source_text}</span>}
         {card.line_count > 1 && card.lines_text && <span className="mt-0.5 block truncate text-xs text-app-text-secondary">{card.lines_text}</span>}
         <span className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span className="flex max-w-full flex-wrap items-baseline gap-x-2">
