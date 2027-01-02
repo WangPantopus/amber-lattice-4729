@@ -12,6 +12,7 @@ const logger = require('../../utils/logger');
 const { isFeatureEnabled } = require('../featureFlagService');
 const { getTeamMembersWithPermissions } = require('../../utils/businessPermissions');
 const { businessClock, money, payerShortName, readByIds } = require('../businessMoney/shared');
+const { correctionOf } = require('../businessMoney/feeCorrection');
 const { chargeNowCents, MIN_CARD_CENTS, DECLINED, backText, cancelRefundCents, cancellationPayment, missedRefundCents, payoutAfter, supportUrl } = require('./schedulingPaymentsService');
 const { heldForDeposit, schedulingOn } = require('./schedulingShared');
 
@@ -133,7 +134,7 @@ function describe(booking, payment, invoice, viewer, viewerId = null, returned =
 
 // Both creation and payment of the balance need the same current deposit receipt.
 // Read refund attempts with the payment. A request may already exist before its status changes.
-const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_basis, currency, '
+const DEPOSIT_FIELDS = 'id, amount_total, refunded_amount, payment_status, fee_basis, metadata, currency, '
   + 'booking_id, sold_type, sold_id, payment_type, payer_id, is_guest, payee_id, dispute_id, dispute_status, '
   + 'requests:PaymentRefundRequest!payment_id(status), refunds:Refund!payment_id(refund_status)';
 // A deposit that was given back is settled too: the rest of the visit is still owed, on the deposit's terms.
@@ -253,7 +254,8 @@ async function standingBill(booking) {
 
 /** Puts the bill on its booking, in place of none or a cancelled one, while it stands and no session of a package pays
  * for it. Answers the id of the bill it has. */
-async function linkBill(booking, invoiceId, expected) {
+async function linkBill(booking, bill, expected) {
+  const invoiceId = bill.id;
   // An invoice may have taken time to save. Recheck the original booking and deposit
   // against the bill under the same lock as the attachment, including on a second tap.
   const terms = {
@@ -265,7 +267,7 @@ async function linkBill(booking, invoiceId, expected) {
     p_customer_id: booking.invitee_user_id ?? null,
     p_deposit_id: booking.payment_id ?? null,
     p_paid_cents: expected.paid,
-    p_basis: expected.basis ?? null,
+    p_basis: (expected.corrected && bill.fee_basis) || (expected.basis ?? null),
   };
   // A lost reply can follow a committed attachment. Repeating the exact claim
   // checks the same invoice under the booking lock before the sender acts on it.
@@ -299,9 +301,11 @@ const paymentCheckFailed = () => fail(503, 'PAYMENT_CHECK_FAILED', "We couldn't 
 
 /**
  * The fee basis of this booking's deposit, for the bill of the rest. Only a booking without a deposit can use a new invoice's terms.
+ * Once the deposit's fee was corrected (feeCorrection.js) a new bill is an own customer's, and one that was made before keeps its own basis.
  * @param {boolean} [sent] the bill was sent already: whatever happens to the deposit since, its customer can pay the bill
+ * @param {string|null} [billBasis] what the bill that is there already was made with
  */
-function depositBasis(booking, payment, sent = false) {
+function depositBasis(booking, payment, sent = false, billBasis = null) {
   const policy = booking.policy_snapshot || {};
   const deposit = policy.deposit_cents;
   if (!booking.payment_id) {
@@ -321,7 +325,8 @@ function depositBasis(booking, payment, sent = false) {
     || payment.currency?.toUpperCase() !== 'USD' || String(policy.currency || 'USD').toUpperCase() !== 'USD'
     || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(priceOf(booking)) || amount > priceOf(booking)
     || (deposit != null && chargeNowCents({ ...policy, owner_type: 'business' }) !== amount)) throw paymentCheckFailed();
-  if (sent) return payment.fee_basis;
+  const basis = correctionOf(payment) ? billBasis || 'own' : payment.fee_basis;
+  if (sent) return basis;
 
   if (!payment.requests || !payment.refunds) throw paymentCheckFailed();
   const disputed = payment.payment_status === 'disputed' || payment.dispute_id || payment.dispute_status;
@@ -333,7 +338,7 @@ function depositBasis(booking, payment, sent = false) {
     throw fail(409, 'DEPOSIT_REFUNDING', "The deposit is being refunded. You can send the bill once that's done.");
   }
   if (!disputed && !DEPOSIT_SETTLED.has(payment.payment_status)) throw paymentCheckFailed();
-  return payment.fee_basis;
+  return basis;
 }
 
 /** Read the deposit amount and its terms together, before making an invoice or a guest payment link. */
@@ -342,7 +347,7 @@ async function billTerms(booking) {
   const [[payment], [invoice]] = await moneyRows([booking], true).catch(() => { throw paymentCheckFailed(); });
   if (booking.balance_invoice_id && invoice?.id !== booking.balance_invoice_id) throw paymentCheckFailed();
   const basis = depositBasis(booking, payment);
-  return { described: describe(booking, payment, invoice, 'business'), basis, paid: payment?.amount_total ?? 0 };
+  return { described: describe(booking, payment, invoice, 'business'), basis, corrected: Boolean(correctionOf(payment)), paid: payment?.amount_total ?? 0 };
 }
 
 /**
@@ -395,7 +400,7 @@ async function collectBalance({ booking, actorId, body = {} }) {
       bookingId: booking.id,
       // Before anyone hears of it. A booking cancelled meanwhile isn't billed.
       onMade: async (saved) => {
-        if ((await linkBill(booking, saved.id, terms)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+        if ((await linkBill(booking, saved, terms)) !== saved.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
       },
     });
     return { invoiceId: invoice.id, made: true };
@@ -425,7 +430,7 @@ async function billIdFor(booking) {
 
 /** A bill another tap made, or a try that was cut short: on its booking, in the chat and in Mail, each once. */
 async function resumeBill(booking, invoice, terms) {
-  if ((await linkBill(booking, invoice.id, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+  if ((await linkBill(booking, invoice, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
   void require('../invoiceBills').deliverBillSafe(invoice);
   void require('../moneyCards').writeCard(invoice);
   return { invoiceId: invoice.id, made: false };
@@ -489,7 +494,7 @@ async function payLinkBill({ businessId, bookingId, lineItems }) {
   if (!billed && !isOwing(booking, described)) throw fail(409, 'NOTHING_TO_COLLECT', 'There is nothing left to collect for this booking.');
 
   const onMade = async (invoice) => {
-    if ((await linkBill(booking, invoice.id, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
+    if ((await linkBill(booking, invoice, terms)) !== invoice.id) throw fail(409, 'BOOKING_CHANGED', 'This booking just changed. Reload to see it.');
   };
   const { id, standing } = await billIdFor(booking);
   if (!standing) {
@@ -847,12 +852,12 @@ const isAhead = (booking) => ['pending', 'confirmed'].includes(booking.status) &
  * How a booking's bill is sold when it is paid; null for any other invoice.
  *  - The rest of a deposit's price is priced as the booking was, for who brought the guest then (soldType, basis).
  *    Otherwise a small deposit would buy the rest an invoice's lower rate. With nothing paid online there is neither: it
- *    costs what the same invoice sent by hand would.
+ *    costs what the same invoice sent by hand would. `billBasis`: what the bill was made with (depositBasis).
  *  - Paid before the visit, it is paid out when a deposit is (payoutAfter), so that until then it can be given back.
  * Retry one failed lookup. Only a successful lookup can establish that this is an ordinary invoice.
  * @returns {Promise<{ soldType?: string, basis?: string, payoutAfter: string|null }|null>}
  */
-async function saleOfBill(invoiceId) {
+async function saleOfBill(invoiceId, billBasis = null) {
   // The launch switch gates new bookings, not the terms of an existing balance.
   const read = async () => {
     const { data, error } = await supabaseAdmin.from('Booking')
@@ -863,7 +868,7 @@ async function saleOfBill(invoiceId) {
   };
   const booking = await read().catch(read).catch(() => { throw paymentCheckFailed(); });
   if (!booking) return null;
-  const basis = depositBasis(booking, booking.payment, true);
+  const basis = depositBasis(booking, booking.payment, true, billBasis);
   return { ...depositSale(basis), payoutAfter: isAhead(booking) ? payoutAfter(booking) : null };
 }
 

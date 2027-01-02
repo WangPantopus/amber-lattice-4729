@@ -1,5 +1,5 @@
 -- Backwards compatible: yes. Two checks and one unique index of "GigIncident" are widened for one new type, new functions and one new trigger are added, and
--- settle_payment_refund_wallet answers as before for every payment without a corrected fee. No rate, switch or stored row changes, and there is no new table.
+-- settle_payment_refund_wallet and link_booking_balance answer as before for every payment without a corrected fee. No rate, switch or stored row changes, and there is no new table.
 --
 -- "This was already my customer": a business says that a sale was charged as one that Pantopus brought, and a person at Pantopus decides
 -- (backend/services/businessMoney/feeCorrection.js).
@@ -9,7 +9,8 @@
 --   3. fee_case_ask and fee_case_decide write under the payment's row lock. A yes moves money once for ever: a payment that isn't paid out yet gets the
 --      terms of an own sale; for one that is, the difference goes to the wallet its share went to, under the key fee-correction:<payment>.
 --   4. A refund after that takes back what an own sale would have given back, so that the business never keeps more and never owes more.
---   5. Several money paths write a payment's whole metadata from what they read before. keep_fee_correction keeps such a write from undoing a correction.
+--   5. The bill for the rest of a booking or a quote is an own customer's too if it is made after the yes on its deposit. One made before keeps its own basis.
+--   6. Several money paths write a payment's whole metadata from what they read before. keep_fee_correction keeps such a write from undoing a correction.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -201,6 +202,7 @@ BEGIN
   -- The customer's record before the payment, as reserve_business_introduction locks them.
   SELECT payer_id, coalesce(metadata->>'business_user_id', payee_id::text)::uuid INTO payer, business FROM public."Payment" WHERE id = p_payment_id;
   IF p_yes AND payer IS NOT NULL THEN PERFORM 1 FROM public."BusinessCustomer" WHERE business_user_id = business AND user_id = payer FOR UPDATE; END IF;
+  IF p_yes THEN PERFORM 1 FROM public."BusinessQuote" q WHERE q.deposit_invoice_id = (SELECT sold_id FROM public."Payment" WHERE id = p_payment_id AND sold_type = 'invoice') FOR UPDATE; END IF;
   SELECT * INTO p FROM public."Payment" WHERE id = p_payment_id FOR UPDATE;
   SELECT * INTO i FROM public."GigIncident" WHERE type = 'fee_case' AND subject = 'payment:' || p_payment_id FOR UPDATE;
   IF p.id IS NULL OR i.id IS NULL THEN RETURN jsonb_build_object('error', 'NOT_FOUND'); END IF;
@@ -238,6 +240,8 @@ BEGIN
     END IF;
     -- Later sales to this customer follow. Those already agreed keep their fee.
     IF payer IS NOT NULL THEN UPDATE public."BusinessCustomer" SET first_basis = 'own', updated_at = now() WHERE business_user_id = business AND user_id = payer; END IF;
+    -- So does the final bill of a quote whose deposit this is, if it is made from now on. One that was sent keeps the basis it has (invoicePayments.startPayment).
+    IF p.sold_type = 'invoice' THEN UPDATE public."BusinessQuote" SET fee_basis = 'own', updated_at = now() WHERE deposit_invoice_id = p.sold_id AND fee_basis = 'pantopus'; END IF;
   END IF;
 
   UPDATE public."GigIncident" SET status = 'resolved', resolved_at = clock_timestamp(), resolved_by = p_admin_id, owner_user_id = coalesce(owner_user_id, p_admin_id),
@@ -266,6 +270,18 @@ BEGIN
     OR position(place IN definition) > position(compares IN definition) OR position('fee_correction' IN definition) > 0 THEN
     RAISE EXCEPTION 'settle_payment_refund_wallet is not the one this migration knows'; END IF;
   EXECUTE replace(definition, place, more || place);
+END $do$;
+
+-- The bill for the rest of a booking has its deposit's basis. After a correction a new bill is an own customer's, and one that was made before keeps its own:
+-- link_booking_balance still asks that the bill and the caller say the same. One line of it changes; anything but the body this file knows stops it.
+DO $do$
+DECLARE
+  definition text := pg_get_functiondef('public.link_booking_balance(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, integer, text)'::regprocedure);
+  place text := 'OR p.fee_basis IS DISTINCT FROM p_basis';
+BEGIN
+  IF (length(definition) - length(replace(definition, place, ''))) / length(place) <> 1 OR position('fee_correction' IN definition) > 0 THEN
+    RAISE EXCEPTION 'link_booking_balance is not the one this migration knows'; END IF;
+  EXECUTE replace(definition, place, 'OR (p.fee_basis IS DISTINCT FROM p_basis AND NOT coalesce(p.metadata ? ''fee_correction'', false))');
 END $do$;
 
 -- A correction stands for ever. Whoever writes the whole metadata as it was read before the correction keeps everything else they wrote.
