@@ -245,7 +245,7 @@ abstract class CrewDayStepsViewModel<T : Any> : ViewModel() {
     }
 
     /** Says why, and reads the page again when the server answered: a refusal often means the page is an old one. */
-    protected suspend fun refused(error: NetworkError) {
+    protected open suspend fun refused(error: NetworkError) {
         if (accessLost) return
         _problem.value = error.crewDayMessage
         if (error.code in REFUSALS) refresh()

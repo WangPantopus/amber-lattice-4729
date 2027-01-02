@@ -689,9 +689,23 @@ class CrewDayVisitViewModel
         /** Canceling went out and got no answer: once a read shows it, nothing says any more that it didn't work. */
         private var unsureLeft = false
 
+        /** The very answer that said nothing about it. */
+        private var leftUnheard: NetworkError? = null
+
+        /** Canceling without an answer is said as that, and the visit is read: only its own status says that it has ended. */
+        override suspend fun refused(error: NetworkError) {
+            super.refused(error)
+            if (error !== leftUnheard) return
+            leftUnheard = null
+            if (!unsureLeft) return
+            say(LEFT_UNHEARD)
+            refresh()
+        }
+
         /** Where only the answer got lost the visit says so at once. One that still stands keeps the question open, with why. */
         private suspend fun asLeft(answer: NetworkResult<CrewDayVisitDto>): NetworkResult<CrewDayVisitDto> {
-            unsureLeft = (answer as? NetworkResult.Failure)?.error?.missingCardReply == true
+            leftUnheard = (answer as? NetworkResult.Failure)?.error?.takeIf { it.missingCardReply }
+            unsureLeft = leftUnheard != null
             if (!unsureLeft) return answer
             val now = repository.visit(id) as? NetworkResult.Success
             return now?.takeIf { it.data.status == CANCELLED }?.also { unsureLeft = false } ?: answer
@@ -1955,6 +1969,7 @@ class CrewDayVisitViewModel
             const val REPORT = "report"
             const val LEAVE = "leave"
             private const val CANCELLED = "cancelled"
+            private const val LEFT_UNHEARD = "We got no answer, so your visit may not be canceled. Its page says how it stands."
             const val NO_DATE = "cancel_dates"
             const val APPEAL = "appeal"
             const val UNPAUSE = "unpause"
