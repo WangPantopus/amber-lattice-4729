@@ -352,7 +352,9 @@ class CrewDayBoardViewModel
             val words = unheardWords
             unheardWords = null
             super.refused(error)
-            words?.let(::say)
+            // The page may have been read by now. Once the homes' new times came with it, the same press would move them again.
+            val heard = (words == LATE_ONCE || words == LATE_UNSURE) && _lateUnheard.value == null
+            if (!heard) words?.let(::say) else if (!moneyAlone) say(LATE_SEEN)
         }
 
         fun messageAll(text: String) =
