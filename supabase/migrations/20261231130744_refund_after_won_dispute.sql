@@ -5,6 +5,9 @@
 -- whose dispute we had won: a refund that was still open was never sent again, staff couldn't refund, and the task couldn't be called off.
 -- Now they refuse while the payment is disputed, or its dispute isn't 'won'. 'won' stands there only once every dispute of the charge is over and
 -- the bank kept nothing (apply_payment_dispute, 20261231130737). 'lost', an open one, and one whose state nobody knows are refused as before.
+--
+-- One refund stays refused after a win as well: while it was open the bank gave the customer a part of it, and that came back later. Its mark at the
+-- end of provider_status (settle_payment_dispute, 20261231130737) says that a person decides, so claim_payment_refund never lets it go out.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -15,14 +18,16 @@ DECLARE
   body text;
   places integer;
 BEGIN
-  IF to_regprocedure('public.apply_payment_dispute(uuid)') IS NULL THEN
-    RAISE EXCEPTION 'This file comes after 20261231130737 (bank dispute note): before it, ''won'' doesn''t say that every dispute of the charge is over';
+  IF to_regprocedure('public.settle_payment_dispute(uuid,integer,jsonb)') IS NULL
+    OR position('''the bank took a part in a dispute, person''' IN pg_get_functiondef('public.settle_payment_dispute(uuid,integer,jsonb)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'This file comes after 20261231130737 (bank dispute note): before it, ''won'' doesn''t say that every dispute of the charge is over, and no refund has the mark for a person';
   END IF;
   FOR one IN SELECT * FROM (VALUES
     ('public.reserve_payment_refund_before_stop_fence(uuid,text,uuid,text,integer,text,text,jsonb,text)',
       'p.dispute_id IS NOT NULL OR p.payment_status=''disputed''', '(p.dispute_id IS NOT NULL AND p.dispute_status IS DISTINCT FROM ''won'') OR p.payment_status=''disputed'''),
     ('public.claim_payment_refund_before_stop_fence(uuid,uuid,text,uuid)',
-      'p.dispute_id IS NOT NULL OR p.payment_status=''disputed''', '(p.dispute_id IS NOT NULL AND p.dispute_status IS DISTINCT FROM ''won'') OR p.payment_status=''disputed'''),
+      'p.dispute_id IS NOT NULL OR p.payment_status=''disputed''', '(p.dispute_id IS NOT NULL AND p.dispute_status IS DISTINCT FROM ''won'') OR p.payment_status=''disputed''
+  OR (r.status=''pending'' AND r.provider_status LIKE ''%the bank took a part in a dispute, person'')'),
     ('public.check_gig_stop_current(uuid,uuid)',
       'p.dispute_id IS NOT NULL OR p.payment_status=''disputed''', '(p.dispute_id IS NOT NULL AND p.dispute_status IS DISTINCT FROM ''won'') OR p.payment_status=''disputed'''),
     ('public.read_gig_stop_preview(uuid,uuid,text,text)',
