@@ -153,6 +153,8 @@ final class GigTaskInquiryModel {
 
     static let offeredWords =
         "Someone has offered to do this task, so you can’t ask more businesses here. Quotes from the ones you asked stay."
+    /// The same, when nobody had been asked.
+    private static let offeredFirstWords = "Someone has offered to do this task, so you can’t ask businesses here."
 
     private var current: Bool {
         active && InquirySource(detail) == source
@@ -192,10 +194,12 @@ final class GigTaskInquiryModel {
             GigsEndpoints.businessChoices(gigId: source.gig),
             expectedSessionGeneration: source.session
         )
-        guard source.matches(result), checkedSession == nil || checkedSession == result.sessionScope else {
-            throw APIError.invalidResponse
-        }
+        guard fits(result) else { throw APIError.invalidResponse }
         return result
+    }
+
+    private func fits(_ result: GigBusinessChoices) -> Bool {
+        source.matches(result) && (checkedSession == nil || checkedSession == result.sessionScope)
     }
 
     func load() async {
@@ -340,13 +344,24 @@ final class GigTaskInquiryModel {
         }
     }
 
-    /// Nothing was sent. An offer that came meanwhile is the reason, when the list says so now; else `words`.
+    /// Nothing was sent. An offer that came meanwhile is the reason, when the server says so now; else `words`.
     private func explain(_ words: String, id: UUID) async {
-        let list = try? await fetch()
+        let reason = await offerReason()
         guard current, read == id else { return }
-        let isClosed = list?.asking == false
-        if isClosed { (changed, offered) = (true, true) }
-        notice = isClosed ? Self.offeredWords : words
+        if reason != nil { (changed, offered) = (true, true) }
+        notice = reason ?? words
+    }
+
+    /// The list once more. Nobody had been asked: a 404 whose code says that an offer is why.
+    private func offerReason() async -> String? {
+        let endpoint = GigsEndpoints.businessChoices(gigId: source.gig)
+        guard let answer = try? await detail.api.requestDataResponse(endpoint, includingNotFound: true) else { return nil }
+        if answer.response.statusCode == 404 {
+            let code = APIError.code(in: String(data: answer.data, encoding: .utf8))
+            return code == "TASK_NOT_ASKING" ? Self.offeredFirstWords : nil
+        }
+        guard let list = try? JSONDecoder().decode(GigBusinessChoices.self, from: answer.data), fits(list) else { return nil }
+        return list.asking == false ? Self.offeredWords : nil
     }
 
     /// The question's sheet has closed: after an offer the card shows who was asked, and says why by itself.
