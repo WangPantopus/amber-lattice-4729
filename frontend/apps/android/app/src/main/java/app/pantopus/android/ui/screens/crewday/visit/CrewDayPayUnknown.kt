@@ -65,7 +65,7 @@ internal fun PayUnknown(
 
 private fun openWords(kind: String?): String =
     when (kind) {
-        CrewDayPayTap.AskAnswer.name, CrewDayPayTap.NewDate.name ->
+        CrewDayPayTap.AskAnswer.name, CrewDayPayTap.NewDate.name, CrewDayPayTap.Instead.name ->
             "We can't say yet whether your visit has its new date. Please don't choose one again yet."
         else -> "We can't say yet whether this went through. Please don't pay again yet."
     }

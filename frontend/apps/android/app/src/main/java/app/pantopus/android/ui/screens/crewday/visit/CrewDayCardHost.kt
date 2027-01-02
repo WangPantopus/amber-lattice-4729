@@ -21,29 +21,43 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
  */
 @Composable
 internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
-    val context = LocalContext.current
     val ask by viewModel.cardAsk.collectAsStateWithLifecycle()
-    val form =
-        rememberPaymentSheet { result ->
-            viewModel.cardFormEnded(
-                when (result) {
-                    is PaymentSheetResult.Completed -> CrewDayCardResult.Done
-                    is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
-                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error))
-                },
-            )
-        }
-    val approve = (ask as? CrewDayCardAsk.Bank)?.approve
-    val openBank = rememberBank(approve?.publishableKey, viewModel::bankEnded)
     // An approval that comes while this page isn't in front waits: the visit is read anew before the bank is asked.
     LifecycleStartEffect(viewModel) {
         viewModel.pageInFront(true)
         onStopOrDispose { viewModel.pageInFront(false) }
     }
+    CrewDayCardHost(ask, viewModel::cardAskShown, viewModel::cardFormEnded, viewModel::bankEnded)
+}
+
+/** The form only ever saves a card here; nothing is paid with it yet. */
+private const val NOT_SAVED = "Your card couldn't be saved. Please try again."
+
+/** The same for a card that isn't a visit's yet; [ask] is what Stripe is asked for next. */
+@Composable
+internal fun CrewDayCardHost(
+    ask: CrewDayCardAsk?,
+    onShown: () -> Unit,
+    onForm: (CrewDayCardResult) -> Unit,
+    onBank: (CrewDayCardResult) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val form =
+        rememberPaymentSheet { result ->
+            onForm(
+                when (result) {
+                    is PaymentSheetResult.Completed -> CrewDayCardResult.Done
+                    is PaymentSheetResult.Canceled -> CrewDayCardResult.Left
+                    is PaymentSheetResult.Failed -> CrewDayCardResult.Refused(StripePaymentSheets.said(result.error, NOT_SAVED))
+                },
+            )
+        }
+    val approve = (ask as? CrewDayCardAsk.Bank)?.approve
+    val openBank = rememberBank(approve?.publishableKey, onBank)
     LaunchedEffect(ask) {
         when (val now = ask) {
             is CrewDayCardAsk.Form -> {
-                viewModel.cardAskShown()
+                onShown()
                 // The person agrees to save a card "for this visit only": a card from another visit, or the one just
                 // declined, is never offered here, so the form always starts empty.
                 form.presentWithSetupIntent(
@@ -60,7 +74,7 @@ internal fun CrewDayCardHost(viewModel: CrewDayVisitViewModel) {
             }
             is CrewDayCardAsk.Bank -> {
                 openBank(now.approve)
-                viewModel.cardAskShown()
+                onShown()
             }
             null -> Unit
         }

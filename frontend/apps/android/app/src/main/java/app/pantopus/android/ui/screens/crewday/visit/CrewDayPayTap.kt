@@ -26,6 +26,9 @@ internal enum class CrewDayPayTap(
     AskAnswer("ask-answer"),
     NewDate("new-date"),
 
+    /** The yes to another open day of the same crew. */
+    Instead("instead"),
+
     /** The word after the bank's own page has closed. Its note is written before that page opens. */
     Check("card-check"),
 }

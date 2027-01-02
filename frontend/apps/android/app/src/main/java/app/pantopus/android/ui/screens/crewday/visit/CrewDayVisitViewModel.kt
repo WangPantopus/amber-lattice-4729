@@ -11,6 +11,8 @@ import app.pantopus.android.data.api.models.crewday.CrewDayCardSetupDto
 import app.pantopus.android.data.api.models.crewday.CrewDayChargeOkDto
 import app.pantopus.android.data.api.models.crewday.CrewDayExtraAnswerBody
 import app.pantopus.android.data.api.models.crewday.CrewDayHomeSaveDto
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadBody
+import app.pantopus.android.data.api.models.crewday.CrewDayInsteadDto
 import app.pantopus.android.data.api.models.crewday.CrewDayNamedDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayNewDateBody
 import app.pantopus.android.data.api.models.crewday.CrewDayPayDto
@@ -36,6 +38,8 @@ import app.pantopus.android.ui.screens.crewday.CrewDayUiState
 import app.pantopus.android.ui.screens.crewday.CrewDayWritingState
 import app.pantopus.android.ui.screens.crewday.loaded
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -668,6 +672,52 @@ class CrewDayVisitViewModel
         /** Pays what waits, for exactly the sum and the card in [shown]. */
         fun pay(shown: CrewDayPayDto) = paying(PAY, CrewDayPayTap.Pay) { repository.pay(id, shown.yes(), it) }
 
+        /**
+         * The home's yes to another of this crew's days, for exactly what stood there. Its visit stays until that worked. It can hold the
+         * card anew, so it goes by its number as every such yes, and a lost answer is asked about, never guessed.
+         */
+        fun moveTo(day: CrewDayInsteadDto) =
+            dateYes(MOVE, CrewDayPayTap.Instead, null) { number ->
+                repository.moveVisit(id, CrewDayInsteadBody(day.code, day.yes?.yes(), tryId = number))
+            }
+
+        private val _hiding = MutableStateFlow<CrewDayInsteadDto?>(null)
+
+        /** A day that is put away, as long as that can be taken back: the server has no way back. */
+        val hiding: StateFlow<CrewDayInsteadDto?> = _hiding.asStateFlow()
+        private var undoable: Job? = null
+        private val _putAway = MutableStateFlow(emptySet<String>())
+
+        /** Days whose "no" is on its way or there: they stay out of the list, and nothing takes that back. */
+        val putAway: StateFlow<Set<String>> = _putAway.asStateFlow()
+
+        fun hideDay(day: CrewDayInsteadDto) {
+            undoable?.cancel()
+            // Another one still waits: it is put away now.
+            _hiding.value?.let { before -> viewModelScope.launch { putAway(before) } }
+            _hiding.value = day
+            undoable =
+                viewModelScope.launch {
+                    delay(UNDO_MS)
+                    // From here on it can't be undone, so nothing offers that.
+                    _putAway.update { it + day.code }
+                    _hiding.value = null
+                    viewModelScope.launch { putAway(day) }
+                }
+        }
+
+        private suspend fun putAway(day: CrewDayInsteadDto) {
+            _putAway.update { it + day.code }
+            val done = repository.hideInstead(id, day.code)
+            if (done is NetworkResult.Success && busy.value == null) show(done.data)
+            if (done is NetworkResult.Failure) _putAway.update { it - day.code }
+        }
+
+        fun keepShowing() {
+            undoable?.cancel()
+            _hiding.value = null
+        }
+
         /** The bank's own page. Where the word after it takes a number, that is on the disk first; else the page doesn't open. */
         private suspend fun askBank(approve: CrewDayApproveDto?) {
             val asked = approve?.takeIf { it.clientSecret.isNotBlank() } ?: return
@@ -1213,6 +1263,8 @@ class CrewDayVisitViewModel
             const val BOOKING_ID_KEY = "bookingId"
             const val REVIEW_KEY = "review"
             const val DETAILS = "details"
+            const val MOVE = "instead"
+            private const val UNDO_MS = 15_000L
             const val CARD = "card"
             const val ACCESS = "access"
             const val DATES = "dates"
