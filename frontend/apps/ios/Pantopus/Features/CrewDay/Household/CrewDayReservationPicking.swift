@@ -115,7 +115,7 @@ private struct CrewDayReservationOffer: View {
         ForEach(offer.addOns) { extra in
             CrewDayChoice(
                 title: extra.label,
-                detail: CrewDayEstimate.more(extra.priceCents, addsTax: offer.addsTax),
+                detail: "\(CrewDayMoney.text(extra.priceCents)) more",
                 isBox: true,
                 isOn: pick.addOns.contains(extra.id)
             ) { model.toggle(addOn: extra.id, for: offer.id) }
