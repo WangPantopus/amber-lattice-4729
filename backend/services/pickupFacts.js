@@ -272,4 +272,4 @@ async function mailBetween(from, to) {
   return { reads: kept.length, settledMail: sum(kept, (row) => row.amount_cents), rewards: sum(credits, (row) => row.amount), disputed: sum(disputed, (row) => row.amount_cents) };
 }
 
-module.exports = { needsUntil, mailBetween };
+module.exports = { needsUntil, mailBetween, allFor, homesOf, ownersOf };

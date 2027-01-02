@@ -178,6 +178,7 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
       return false;
     }
   }
+  if (isOrderPayment(payment) && await closeWithoutShare(payment.id)) return true;
   const { data, error } = await supabaseAdmin.rpc('business_payment_release_after_partial_refund', { p_payment_id: payment.id });
   if (error || !data || data.error) {
     logger.warn('processPendingTransfers: business payment refunded in part not released', { paymentId: payment.id, error: error?.message || data?.error });
@@ -194,6 +195,18 @@ async function releasePartiallyRefundedBusinessPayment(payment) {
     });
   }
   return true;
+}
+
+/**
+ * Ends an order's payment whose whole remainder is sales tax that Pantopus sends in: its shop is owed nothing, so nothing goes to a wallet and nobody
+ * is told of a payout. Answers whether it is ended; false where the shop has a share, or it isn't due yet.
+ */
+async function closeWithoutShare(paymentId) {
+  const { data, error } = await supabaseAdmin.rpc('business_payment_close_without_share', { p_payment_id: paymentId });
+  if (error) throw new Error('An order without a share could not be ended');
+  // A share is the usual answer, and no news.
+  if (data?.error && data.error !== 'HAS_A_SHARE') logger.warn('processPendingTransfers: an order without a share is not ended', { paymentId, reason: data.error });
+  return data?.changed === true;
 }
 
 // A payment for a business invoice: a gig_payment with no gig, tagged by the invoice route.
@@ -222,6 +235,35 @@ function isDispatchPayment(payment) {
 // A marketplace listing paid for by card (routes/pays.js): also a gig_payment with no task behind it.
 function isListingPayment(payment) {
   return payment.payment_type === 'gig_payment' && !payment.gig_id && payment.metadata?.type === 'listing_offer_checkout';
+}
+
+// A task's payment, its fee or a tip: the wallet settlement pays it, also what is left of it after a part refund.
+function isWalletSettled(payment) {
+  return ['gig_payment', 'tip'].includes(payment.payment_type) && !isInvoicePayment(payment) && !isListingPayment(payment) && !isOrderPayment(payment)
+    && !isGiftCardPayment(payment) && !isDispatchPayment(payment);
+}
+// No dispute, or one the payee won. A lost one is over too: what the bank left of a business payment
+// (refunded_partial) is paid out like any other partial refund. The loop below keeps every other payment back.
+const NO_OPEN_DISPUTE = 'dispute_id.is.null,dispute_status.eq.won,and(dispute_status.eq.lost,payment_status.eq.refunded_partial,gig_id.is.null)';
+
+/**
+ * What this job would pay out for a payment now, in cents, from whatever pays it; for the staff's list (services/moneyCases.js). Null when its share
+ * isn't fixed yet, and { none: true } for a sale refunded in part that this job never pays out.
+ */
+function shareOf(payment) {
+  try {
+    if (isWalletSettled(payment)) { const cents = walletSettlement.walletShare(payment); return { cents: cents >= 0 ? cents : null }; }
+    if (payment.payment_status !== PAYMENT_STATES.REFUNDED_PARTIAL) return { cents: payment.amount_to_payee ?? null };
+    if (isDispatchPayment(payment)) return { cents: require('../services/dispatch/payments').partRefundShare(payment) };
+    if (businessRefunds.isBusinessRepriceablePayment(payment)) {
+      const priced = String(payment.metadata?.repriced_refunded_amount ?? '') === String(payment.refunded_amount);
+      return { cents: priced ? payment.amount_to_payee : businessRefunds.repricedShare(payment).toPayeeCents };
+    }
+    return { cents: payment.amount_total - (payment.refunded_amount || 0), none: true };
+  } catch (err) {
+    logger.info('processPendingTransfers: a share is not fixed yet', { paymentId: payment.id, error: err.message });
+    return { cents: null };
+  }
 }
 
 /** The listing a captured payment bought, once its sale is completed (listingOfferService); null: not paid out. */
@@ -437,10 +479,6 @@ async function processPendingTransfers() {
     // A payment may also name the earliest its payout goes (shared piece 4: a plan's payout waits until 48 hours
     // after the plan ends). Without it, the cooling-off below is the only wait, as before.
     const payoutDue = `payout_after.is.null,payout_after.lte."${nowIso}"`;
-    // No dispute, or one the payee won. A lost one is over too: what the bank left of a business payment
-    // (refunded_partial) is paid out like any other partial refund. The loop below keeps every other payment back.
-    const noOpenDispute = 'dispute_id.is.null,dispute_status.eq.won,and(dispute_status.eq.lost,payment_status.eq.refunded_partial,gig_id.is.null)';
-
     const [standardReadyRes, legacyReadyRes] = await Promise.all([
       supabaseAdmin
         .from('Payment')
@@ -448,7 +486,7 @@ async function processPendingTransfers() {
         .in('payment_status', [PAYMENT_STATES.CAPTURED_HOLD, PAYMENT_STATES.REFUNDED_PARTIAL, PAYMENT_STATES.REFUNDED_FULL])
         .is('transfer_completed_at', null)
         .lte('cooling_off_ends_at', nowIso)
-        .or(noOpenDispute)
+        .or(NO_OPEN_DISPUTE)
         .or(payoutDue),
       // Legacy safety-net: older captured_hold rows may have null cooling_off_ends_at.
       // Treat them as transferable once they are at least 48h old.
@@ -459,7 +497,7 @@ async function processPendingTransfers() {
         .is('transfer_completed_at', null)
         .is('cooling_off_ends_at', null)
         .lte('created_at', legacyCoolingFallbackIso)
-        .or(noOpenDispute)
+        .or(NO_OPEN_DISPUTE)
         .or(payoutDue),
     ]);
 
@@ -503,8 +541,7 @@ async function processPendingTransfers() {
         const orderPayment = isOrderPayment(payment);
         const giftCardPayment = isGiftCardPayment(payment);
         const dispatchPayment = isDispatchPayment(payment);
-        const protectedWalletPayment = ['gig_payment', 'tip'].includes(payment.payment_type) && !invoicePayment && !listingPayment && !orderPayment
-          && !giftCardPayment && !dispatchPayment;
+        const protectedWalletPayment = isWalletSettled(payment);
         const partialBusinessPayment = isPartiallyRefundedBusinessPayment(payment, fresh?.payment_status);
         // A dispatch payment refunded in part (a deposit kept in part) is paid out for what is left, by its own
         // database function (services/dispatch/payments.releaseAfterPartRefund).
@@ -539,7 +576,8 @@ async function processPendingTransfers() {
 
         // Safety: verify amount makes sense
         let transferAmount = payment.amount_to_payee;
-        if (!protectedWalletPayment && (!transferAmount || transferAmount <= 0)) {
+        const onlyTax = orderPayment && transferAmount === 0 && require('../services/businessMoney/shared').taxHeld(payment) > 0;
+        if (!protectedWalletPayment && !onlyTax && (!transferAmount || transferAmount <= 0)) {
           logger.error('processPendingTransfers: invalid transfer amount', {
             paymentId: payment.id,
             amount: transferAmount,
@@ -600,6 +638,11 @@ async function processPendingTransfers() {
             if (!settled?.metadata?.card_fee_reported_at) { skipCount++; continue; }
             payment.amount_to_payee = settled.amount_to_payee;
             transferAmount = settled.amount_to_payee;
+          }
+          // All that is left of it is tax that Pantopus sends in, also where the card fee took the rest.
+          if (orderPayment && transferAmount === 0) {
+            if (await closeWithoutShare(payment.id)) successCount++; else skipCount++;
+            continue;
           }
           // ─── Transition to transfer_scheduled (concurrency guard) ───
           try {
@@ -830,4 +873,4 @@ async function processPendingTransfers() {
   }
 }
 
-module.exports = processPendingTransfers;
+module.exports = Object.assign(processPendingTransfers, { NO_OPEN_DISPUTE, shareOf });

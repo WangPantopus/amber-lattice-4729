@@ -6,6 +6,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { deals } from '@pantopus/api';
+import BusinessesMayAnswer from '@/components/gigs/BusinessesMayAnswer';
 import DecisionSheet from '@/components/decision/DecisionSheet';
 import { needsYouChanged } from '@/components/takenCareOf/keys';
 import Link from '@/components/takenCareOf/OnlineLink';
@@ -86,6 +87,7 @@ export default function ReviewTask({ open, onClose, task, mine, level = 'assist'
             </>
           ) : null}
           <Note>Nothing is posted until you tap Post task. Helpers see your area, never your address, until you pick one.</Note>
+          <BusinessesMayAnswer />
           <SheetButtons>
             {failure ? <InfoCard tone="warn" title={failure} status testId="reviewTask.failure" /> : null}
             <button type="button" onClick={onPost} disabled={posting} className={`min-h-[52px] w-full text-[17px] ${FILLED_BUTTON}`} data-testid="reviewTask.post">{posting ? 'Posting…' : 'Post task'}</button>
