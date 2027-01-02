@@ -383,7 +383,15 @@ extension CrewDayHomeView {
 
 private extension CrewDayHomeView {
     func price(_ home: CrewDayHomeDTO, _ cents: Int, net: Int?) -> some View {
-        var rows: [CrewDayRows.Row] = [.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents))]
+        var rows: [CrewDayRows.Row] = []
+        // Only what is back already: the server counts no refund that is still on its way.
+        if ["paid", "refunded"].contains(home.status), let now = home.paysNowCents, now >= 0, now < cents {
+            rows.append(.init(label: "Home pays", value: CrewDayMoney.text(cents), under: home.scope ?? home.details))
+            rows.append(.init(label: "Went back to them", value: CrewDayMoney.text(now - cents)))
+            if now > 0 { rows.append(.init(label: "They pay now", value: CrewDayMoney.text(now))) }
+        } else {
+            rows.append(.init(label: home.scope ?? home.details ?? "Total", value: CrewDayMoney.text(cents)))
+        }
         if let net { rows.append(.init(label: "You keep", value: CrewDayMoney.text(net), isStrong: true, under: home.fee?.text)) }
         return CrewDayPanel(title: "Price", identifier: "crewDay.home.price") { CrewDayRows(rows: rows) }
     }
