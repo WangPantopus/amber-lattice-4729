@@ -24,15 +24,13 @@ public struct MyTasksView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel) {
-            // "Rebook a favorite helper". Renders above the list and collapses
-            // to nothing when the server has no rebookable tasks, so it never
-            // costs a task-less poster any vertical space.
+            // Past helpers collapse when the server has no matching tasks.
             VStack(spacing: Spacing.s0) {
                 if LaunchFeatures.openGigs {
                     InsightsRow(line: "Who looked, and what they offered") { insights = InsightsPath(path: "tasks") }
                 }
                 RebookRailView { gig in
-                    viewModel.rebook(gig)
+                    viewModel.openPastTask(gig)
                 }
                 .id(viewModel.helperRefresh)
             }

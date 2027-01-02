@@ -2,11 +2,7 @@
 //  RebookRailView.swift
 //  Pantopus
 //
-//  "Rebook a favorite helper" rail — a horizontal card row of the
-//  poster's recently-completed tasks with the worker who did them and a
-//  one-tap Rebook CTA that opens the composer prefilled with the task
-//  title. Mirrors RN `components/gigs/RebookSection.tsx`, mounted above
-//  the My tasks list.
+//  Past helpers above My tasks. Each card opens the original task.
 //
 //  Backend: `GET /api/gigs/rebookable` (`backend/routes/gigs.js:2885`).
 //  The rail renders nothing until loaded and nothing when the server
@@ -179,8 +175,6 @@ public struct RebookRailView: View {
         // A stack, not a Group: the rail is empty until it has loaded, and a Group with no content never appears, so
         // the .task below (the load) never ran. The empty stack takes no space.
         VStack(spacing: Spacing.s0) {
-            // Launch cut #4 (Open gigs): "Rebook" opens the open-task composer,
-            // the rail's only action, so the rail is hidden for the first launch.
             if scenePhase == .active, LaunchFeatures.openGigs, viewModel.isVisible {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
@@ -227,10 +221,10 @@ public struct RebookRailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Rebook a favorite helper")
+            Text("Past helpers")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("One tap to rehire")
+            Text("Review your previous tasks")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
