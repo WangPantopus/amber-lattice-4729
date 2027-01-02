@@ -81,6 +81,12 @@ struct QuoteSendSheet: View {
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("quoteSheet.customer")
+                if let offered = viewModel.offered {
+                    Text(offered)
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // The sheet covers the job's page: in one column on a big screen the job is over its price.
                 let showsJobHere = !isBeside && WideLayout.isBigScreen
                 if showsJobHere { jobWords }
@@ -216,7 +222,7 @@ extension QuoteSendSheet {
             if viewModel.lines.count < 20 {
                 QuoteAddChip(label: "Add a line", spoken: "Add a line", identifier: "quoteSheet.addLine") { viewModel.addLine() }
             }
-            if viewModel.visits == nil, !viewModel.note.contains(QuoteVisitTerms.firstVisit) {
+            if viewModel.visits == nil, ![QuoteVisitTerms.firstVisit, QuoteRepeatOffer.thisVisit].contains(where: viewModel.note.contains) {
                 QuoteAddChip(label: "Visit terms", spoken: "Add visit terms", identifier: "quoteSheet.visits") {
                     viewModel.visits = QuoteVisitTerms()
                 }

@@ -77,6 +77,8 @@ final class QuoteSendViewModel: Identifiable {
     var taxText = ""
     var note = ""
     var visits: QuoteVisitTerms?
+    /// What the finished quote this one follows offered, in words.
+    var offered: String?
     var startAt: Date
     /// Minutes; nil for no set length.
     var duration: Int?
