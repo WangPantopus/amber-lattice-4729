@@ -31,10 +31,12 @@ const add = (to, from) => { for (const key of SUMS) to[key] += from[key] || 0; r
 const WHY = { refund_day: 'Refunded, and the day isn\'t on record', sums: 'What was agreed doesn\'t add up', sums_back: 'Went back this month, and what is left doesn\'t add up', bank_gave_back: 'A bank gave this back. The month it took it no longer shows that' };
 const inside = (at, range) => Date.parse(at) >= Date.parse(range.from) && Date.parse(at) < Date.parse(range.to);
 
-/** The ids of its payments with money that moved in the month: taken, given back, or taken by a bank. */
-async function movedIn(businessId, range) {
-  const mine = (query) => Promise.all([shared.readAllRows((from, to) => query((q) => q.eq('payee_id', businessId)).range(from, to)),
-    shared.readAllRows((from, to) => query((q) => q.eq('metadata->>business_user_id', businessId).neq('payee_id', businessId)).range(from, to))]).then((rows) => rows.flat());
+/** Whose payments a business's own are, as filters read one after the other. */
+const ofBusiness = (businessId) => [(q) => q.eq('payee_id', businessId), (q) => q.eq('metadata->>business_user_id', businessId).neq('payee_id', businessId)];
+
+/** The ids of the payments that `whose` picks with money that moved in the month: taken, given back, or taken by a bank. */
+async function movedIn(whose, range) {
+  const mine = (query) => Promise.all(whose.map((filter) => shared.readAllRows((from, to) => query(filter).range(from, to)))).then((rows) => rows.flat());
   const payments = () => supabaseAdmin.from('Payment').select('id', { count: 'exact' });
   const [taken, refunded, disputed] = await Promise.all([
     mine((whose) => whose(payments()).gte('captured_at', range.from).lt('captured_at', range.to).order('id')),
@@ -113,19 +115,24 @@ function reportOf({ payments, positions, placeOf, range, whatOf = () => 'A sale'
   };
 }
 
+/** What was agreed about the tax of these payments' sales: Map(sold_id => terms or null). */
+async function termsBySale(rows) {
+  const visits = rows.filter((one) => one.metadata?.crew_day_booking_id && one.sold_type === 'invoice');
+  const sales = rows.filter((one) => one.sold_type === 'catalog_order' && one.sold_id);
+  const [bills, placed] = await Promise.all([shared.readByIds(visits.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_visit_terms').in('id', some)),
+    shared.readByIds(sales.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessOrder').select('id, tax_terms').in('id', some))]);
+  return new Map([...bills.map((one) => [one.id, one.crew_visit_terms?.tax || null]), ...placed.map((one) => [one.id, orderTerms(one.tax_terms)])]);
+}
+
 /** The month of a business, or null for a month that isn't YYYY-MM. Throws when any of it can't be read. `homes`, `orders`: whether the reader may open those. */
 async function grossSales(businessId, month, { homes = false, orders = false } = {}) {
   const { monthRange, featureOf, FEATURE_LABELS, recordedSales, corrections } = require('../businessStatement');
   const range = monthRange(month, await require('../businessInsights').timezoneOf(businessId));
   if (!range) return null;
-  const ids = await movedIn(businessId, range);
+  const ids = await movedIn(ofBusiness(businessId), range);
   const [rows, positions, giftCardOrders, recorded, fixed] = await Promise.all([shared.readByIds(ids, (some) => supabaseAdmin.from('Payment').select('*').in('id', some), 50), chargePosition.ofPayments(ids),
     require('../businessCommerce/orderTender').statementPart(businessId, range), recordedSales(businessId, range), corrections(businessId, range)]);
-  const visits = rows.filter((one) => one.metadata?.crew_day_booking_id && one.sold_type === 'invoice');
-  const sales = rows.filter((one) => one.sold_type === 'catalog_order' && one.sold_id);
-  const [bills, placed] = await Promise.all([shared.readByIds(visits.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessInvoice').select('id, crew_visit_terms').in('id', some)),
-    shared.readByIds(sales.map((one) => one.sold_id), (some) => supabaseAdmin.from('BusinessOrder').select('id, tax_terms').in('id', some))]);
-  const termsOf = new Map([...bills.map((one) => [one.id, one.crew_visit_terms?.tax || null]), ...placed.map((one) => [one.id, orderTerms(one.tax_terms)])]);
+  const termsOf = await termsBySale(rows);
   const giftCards = rows.filter((one) => featureOf(one) === 'gift_card' && inside(one.captured_at, range));
   // Sales that are no payment of this month, as on the statement, and gift cards sold, which are one and will be a sale again.
   const beside = { ...(giftCards.length ? { gift_cards_sold_cents: giftCards.reduce((sum, one) => sum + one.amount_total, 0) } : {}), ...(giftCardOrders ? { gift_card_orders: giftCardOrders } : {}),
@@ -160,4 +167,4 @@ function grossSalesCsv(report) {
   return `${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-module.exports = { grossSales, grossSalesCsv, reportOf };
+module.exports = { grossSales, grossSalesCsv, reportOf, movedIn, termsBySale, WHY };

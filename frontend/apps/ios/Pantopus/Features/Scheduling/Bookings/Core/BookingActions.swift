@@ -84,15 +84,17 @@ struct BookingActions {
 
     // MARK: - Lifecycle mutations
 
+    // `reviewed` is the booking as it was on screen: someone else on the team may have moved it, or given it away, since.
+
     /// `POST /bookings/:id/approve` — pending → confirmed.
-    func approve(id: String) async throws -> BookingDTO {
-        try await mutation(SchedulingEndpoints.approveBooking(owner: owner, id: id))
+    func approve(id: String, reviewed: ReviewedBooking? = nil) async throws -> BookingDTO {
+        try await mutation(SchedulingEndpoints.approveBooking(owner: owner, id: id, reviewed: reviewed))
     }
 
     /// `POST /bookings/:id/decline` — pending → declined.
-    func decline(id: String, reason: String?) async throws -> BookingDTO {
+    func decline(id: String, reason: String?, reviewed: ReviewedBooking? = nil) async throws -> BookingDTO {
         try await mutation(
-            SchedulingEndpoints.declineBooking(owner: owner, id: id, BookingReasonRequest(reason: reason))
+            SchedulingEndpoints.declineBooking(owner: owner, id: id, BookingReasonRequest(reason: reason, reviewed: reviewed))
         )
     }
 
@@ -104,9 +106,9 @@ struct BookingActions {
     }
 
     /// The same cancel; a refusal throws `SchedulingRefusal` with its body (a quote's visit answers with its choices).
-    func cancelKeepingRefusal(id: String, reason: String?) async throws -> BookingDTO {
+    func cancelKeepingRefusal(id: String, reason: String?, reviewed: ReviewedBooking? = nil) async throws -> BookingDTO {
         let response: BookingResponse = try await client.requestKeepingBody(
-            SchedulingEndpoints.cancelBooking(owner: owner, id: id, BookingReasonRequest(reason: reason))
+            SchedulingEndpoints.cancelBooking(owner: owner, id: id, BookingReasonRequest(reason: reason, reviewed: reviewed))
         )
         return response.booking
     }
@@ -114,21 +116,25 @@ struct BookingActions {
     /// `POST /bookings/:id/reschedule` — move to `startAt` (+ optional reassign).
     /// 409 `SLOT_CONFLICT` (→ alternatives) / `PAST_DEADLINE` surfaced as
     /// `SchedulingError`.
-    func reschedule(id: String, startAt: String, hostUserId: String? = nil, reason: String? = nil) async throws -> BookingDTO {
+    func reschedule(
+        id: String, startAt: String, hostUserId: String? = nil, reason: String? = nil, reviewed: ReviewedBooking? = nil
+    ) async throws -> BookingDTO {
         try await mutation(
             SchedulingEndpoints.rescheduleBooking(
                 owner: owner,
                 id: id,
-                RescheduleBookingRequest(startAt: startAt, hostUserId: hostUserId, reason: reason)
+                RescheduleBookingRequest(startAt: startAt, hostUserId: hostUserId, reason: reason, reviewed: reviewed)
             )
         )
     }
 
     /// `POST /bookings/:id/reassign` — home/business only; 409 `INVALID_HOST`.
-    func reassign(id: String, hostUserId: String, reason: String? = nil) async throws -> BookingDTO {
+    func reassign(
+        id: String, hostUserId: String, reason: String? = nil, reviewed: ReviewedBooking? = nil
+    ) async throws -> BookingDTO {
         try await mutation(
             SchedulingEndpoints.reassignBooking(
-                owner: owner, id: id, ReassignBookingRequest(hostUserId: hostUserId, reason: reason)
+                owner: owner, id: id, ReassignBookingRequest(hostUserId: hostUserId, reason: reason, reviewed: reviewed)
             )
         )
     }
@@ -143,5 +149,13 @@ struct BookingActions {
     private func mutation(_ endpoint: Endpoint) async throws -> BookingDTO {
         let response: BookingResponse = try await client.request(endpoint)
         return response.booking
+    }
+}
+
+extension SchedulingError {
+    /// What the server says when someone else changed the booking first (409 `BOOKING_CHANGED`). Nil for anything else.
+    var bookingChanged: String? {
+        guard case let .conflict("BOOKING_CHANGED", message) = self else { return nil }
+        return message ?? "This booking changed after you opened it. Check it again."
     }
 }

@@ -11,7 +11,7 @@ const { createHash } = require('crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const notificationService = require('../notificationService');
-const { PAYMENT_STATES } = require('../../stripe/paymentStateMachine');
+const { PAYMENT_STATES, isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const stripeService = require('../../stripe/stripeService');
 const { assertListingInteractionAllowed } = require('./listingBlocks');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
@@ -187,7 +187,7 @@ const UNTAKEN = new Set([PAYMENT_STATES.AUTHORIZE_PENDING, PAYMENT_STATES.AUTHOR
 /** The buyer's payments for this offer, newest first. Throws (503) when they can't be read. */
 async function checkoutPayments(offer) {
   const { data, error } = await supabaseAdmin.from('Payment')
-    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata, created_at, held_at, authorization_expires_at')
+    .select('id, payer_id, payee_id, amount_total, amount_platform_fee, payment_status, stripe_payment_intent_id, metadata, created_at, held_at, captured_at, authorization_expires_at')
     .eq('payment_type', 'gig_payment').is('gig_id', null)
     .contains('metadata', { type: 'listing_offer_checkout', listing_id: offer.listing_id, offer_id: offer.id })
     .order('created_at', { ascending: false }).limit(20);
@@ -255,7 +255,8 @@ async function heldCardsOf(userId) {
   return held.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
-const isTaken = (payment) => invoicePayments().PAID_STATES.has(payment.payment_status) || payment.payment_status === PAYMENT_STATES.DISPUTED;
+const isTakenStatus = (status) => invoicePayments().PAID_STATES.has(status) || status === PAYMENT_STATES.DISPUTED;
+const isTaken = (payment) => isTakenStatus(payment.payment_status) && !isHoldGoingBack(payment);
 
 /** Lets a payment that hasn't been taken go at Stripe. Throws (503) when Stripe can't say it has. */
 async function letGo(payment) {
@@ -282,8 +283,8 @@ async function takePayment(payment) {
   }
   // What it threw doesn't say how far it got; our record and Stripe's do. A capture is recorded as begun before Stripe is asked.
   const intent = await stripeService.retrievePaymentIntent(payment.stripe_payment_intent_id).catch(() => null);
-  const { data } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', payment.id).maybeSingle();
-  const status = data?.payment_status;
+  const { data } = await supabaseAdmin.from('Payment').select('payment_status, captured_at').eq('id', payment.id).maybeSingle();
+  const status = isHoldGoingBack(data) ? PAYMENT_STATES.CANCELED : data?.payment_status;
   if (status && !UNTAKEN.has(status)) return status;
   if (intent?.status === 'canceled') {
     await letGo({ ...payment, payment_status: status || payment.payment_status });
@@ -301,7 +302,7 @@ async function charge(payments) {
   const begun = (p) => (p.payment_status === PAYMENT_STATES.CAPTURE_PENDING ? 0 : 1);
   for (const held of [...payments].sort((a, b) => begun(a) - begun(b))) {
     held.payment_status = await takePayment(held);
-    if (isTaken(held)) return held;
+    if (isTakenStatus(held.payment_status)) return held;
     if (held.payment_status === PAYMENT_STATES.CAPTURE_PENDING) throw PAYMENT_PENDING();
   }
   return null;
@@ -394,7 +395,7 @@ const chargeable = (offer, payments) => payments.filter((p) => UNTAKEN.has(p.pay
 async function isHeld(payment) {
   if (payment.payment_status !== PAYMENT_STATES.AUTHORIZE_PENDING) return [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING].includes(payment.payment_status);
   const now = await stripeService.syncPaymentAuthorizationStatus(payment.id).catch(() => { throw Object.assign(PAYMENT_UNCHECKED(), { nothing: true }); });
-  return [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING].includes(now?.payment_status) || isTaken(now || {});
+  return [PAYMENT_STATES.AUTHORIZED, PAYMENT_STATES.CAPTURE_PENDING].includes(now?.payment_status) || isTakenStatus(now?.payment_status);
 }
 
 /** The seller says the buyer has it: the buyer is asked, once a day at most. */

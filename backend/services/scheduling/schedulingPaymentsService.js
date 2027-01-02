@@ -13,6 +13,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { isUuid } = require('../../utils/pagingValues');
 const stripeService = require('../../stripe/stripeService');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const refunds = require('../paymentRefundService');
 const { schedulingOn } = require('./schedulingShared');
 
@@ -439,8 +440,9 @@ async function settleCardFee(paymentId) {
   await stripeService.settleCardFeeShare(paymentId).catch((err) => logger.warn('[schedulingPaymentsService] card fee later', { paymentId, error: err.message }));
 }
 
-/** True for a payment whose card is held, or was charged. */
-const isTaken = (status) => ['authorized', 'capture_pending'].includes(status) || require('../businessMoney/invoicePayments').PAID_STATES.has(status);
+/** True for a payment whose card is held, or was charged. Not for a hold that is being let go. */
+const isTaken = (payment) => ['authorized', 'capture_pending'].includes(payment?.payment_status)
+  || (require('../businessMoney/invoicePayments').PAID_STATES.has(payment?.payment_status) && !isHoldGoingBack(payment));
 
 /**
  * True once the guest's card is held for the booking, or charged. `ask`: Stripe is asked when the row doesn't know yet.
@@ -448,9 +450,9 @@ const isTaken = (status) => ['authorized', 'capture_pending'].includes(status) |
  */
 async function isHeldOrPaid(paymentId, { ask = false } = {}) {
   const known = async () => {
-    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status').eq('id', paymentId).maybeSingle();
+    const { data, error } = await supabaseAdmin.from('Payment').select('payment_status, captured_at').eq('id', paymentId).maybeSingle();
     if (error) throw error;
-    return isTaken(data?.payment_status);
+    return isTaken(data);
   };
   if (!ask) return known();
   try {
@@ -605,9 +607,9 @@ async function cancelPaidBooking({ booking, initiatedBy, reason, byOwner = false
   }
   // Paid since whoever lets it go looked. The save below finds the booking and its payment as they are here, or saves nothing.
   const notUnpaid = () => Object.assign(new Error('This booking has changed.'), { statusCode: 409, code: 'BAD_STATE' });
-  if (unpaidOnly && isTaken(payment.payment_status)) throw notUnpaid();
+  if (unpaidOnly && isTaken(payment)) throw notUnpaid();
   const decidedAt = new Date();
-  const taken = payment.payment_status !== 'canceled';
+  const taken = payment.payment_status !== 'canceled' && !isHoldGoingBack(payment);
   const policyAmount = taken ? cancelRefundCents(booking, payment.amount_total, decidedAt.getTime(), { byOwner }) : 0;
   const amount = Math.max(0, policyAmount - (payment.refunded_amount || 0));
   const { data, error: saveError } = await supabaseAdmin.rpc('cancel_booking_with_refund', {
@@ -711,7 +713,7 @@ async function cancellationPayment(booking, retry = false) {
       if (['authorized', 'authorize_pending', 'capture_pending'].includes(payment.payment_status)) {
         return { status: 'needs_review', can_retry: false, message: `Your booking is cancelled. The cancellation policy doesn't give a refund, but the payment isn't settled yet. ${contact}.` };
       }
-      const why = payment.payment_status === 'canceled' ? "Your card wasn't charged."
+      const why = payment.payment_status === 'canceled' || isHoldGoingBack(payment) ? "Your card wasn't charged."
         : payment.refunded_amount > 0 ? "There's nothing more to refund." : "The cancellation policy doesn't give a refund.";
       return { status: 'not_required', can_retry: false, message: `Your booking is cancelled. ${why}` };
     }

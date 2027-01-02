@@ -60,6 +60,7 @@ struct BookingDetailView: View {
                     if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }
                     await viewModel.handleSheetCompleted()
                 },
+                onSaid: { await viewModel.handleSheetSaid($0) },
                 onSwitchToReschedule: viewModel.rescheduler
             )
             .notBesideList()
