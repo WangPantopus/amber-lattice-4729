@@ -393,6 +393,36 @@ BEGIN
  RETURN jsonb_build_object('payment',to_jsonb(p));
 END $function$;
 
+-- The payee's share of a payment that was paid out when `p_then` had gone back, for what has gone back now, which is less. Two ways to price a part
+-- are in use: the sale that is left, with the tip, the tax and the delivery whole (businessMoney/refunds.repricedShare, plans/planPaid), and
+-- the same part of the first share (dispatch/payments.partRefundShare, listing_payment_release_after_partial_refund). The one that gives what was
+-- paid then is the one. Neither: in between the first share and the paid one. Never more than the first share.
+CREATE OR REPLACE FUNCTION public.share_after_late_win(p public."Payment", p_then bigint)
+RETURNS bigint LANGUAGE plpgsql IMMUTABLE SET search_path = public, pg_temp AS $$
+DECLARE
+ m jsonb:=coalesce(p.metadata,'{}'::jsonb); total numeric:=p.amount_total; back_now numeric:=coalesce(p.refunded_amount,0);
+ first_share numeric:=(m->>'original_to_payee_cents')::numeric;
+ tip numeric:=coalesce(p.tip_cents,0);
+ tax numeric:=CASE WHEN jsonb_typeof(m->'tax_cents')='number' THEN (m->>'tax_cents')::numeric ELSE 0 END;
+ sent numeric:=CASE WHEN p.sold_type='catalog_order' AND jsonb_typeof(m->'fulfillment_cents')='number' THEN (m->>'fulfillment_cents')::numeric ELSE 0 END;
+ first_fee numeric:=CASE WHEN jsonb_typeof(m->'original_platform_fee_cents')='number' THEN (m->>'original_platform_fee_cents')::numeric ELSE 0 END;
+ card numeric:=CASE WHEN jsonb_typeof(m->'card_fee_cents')='number' THEN (m->>'card_fee_cents')::numeric ELSE coalesce(p.amount_processing_fee,0) END;
+ back numeric; paid_end numeric; sale numeric; fee numeric; by_sale numeric[]:='{}'; by_part numeric[]:='{}'; share numeric;
+BEGIN
+ FOREACH back IN ARRAY ARRAY[p_then::numeric,back_now] LOOP
+  paid_end:=total-back;
+  sale:=greatest(0,paid_end-tip-tax-sent);
+  fee:=CASE WHEN p.fee_pct IS NOT NULL THEN floor(sale*round(p.fee_pct*100)/10000)
+   WHEN total-tip-tax-sent>0 THEN floor(first_fee*sale/(total-tip-tax-sent)) ELSE 0 END;
+  by_sale:=by_sale||(paid_end-fee-CASE WHEN m->>'card_fee_by'='business' THEN round(card*paid_end/total)
+   WHEN m->>'tip_card_fee_by'='business' THEN round(card*least(tip,paid_end)/total) ELSE 0 END);
+  by_part:=by_part||least(paid_end,round(first_share*paid_end/total));
+ END LOOP;
+ share:=CASE WHEN by_sale[1]=p.amount_to_payee THEN by_sale[2] WHEN by_part[1]=p.amount_to_payee THEN by_part[2]
+  ELSE floor(first_share-back_now*(first_share-p.amount_to_payee)/p_then) END;
+ RETURN least(first_share,share);
+END $$;
+
 -- From 20261231130649, which has the shop order of 20261231130647 in it.
 CREATE OR REPLACE FUNCTION public.settle_payment_refund_wallet(p_payment_id uuid)
  RETURNS jsonb
@@ -455,11 +485,10 @@ BEGIN
   basis:=left_out;
   -- The share was of what was left, so each later refund takes its part of that. Never less than was already recovered.
   target:=greatest(CASE WHEN p.dispute IS NULL THEN paid END,floor((coalesce(p.refunded_amount,0)-left_out)::numeric*p.amount_to_payee/(p.amount_total-left_out)));
-  -- Less has gone back than at the payout, as the bank's take came back: the share is between its first one, of the whole sale, and the one that
-  -- was paid. The part that was left is no measure for it: a tip, a delivery or the shop's own tax stays whole while the sale gets smaller.
+  -- Less has gone back than at the payout, as the bank's take came back: the share is priced again for what really went back. The part that was
+  -- left is no measure for it: a tip, a delivery or the shop's own tax stays whole while the sale gets smaller.
   IF coalesce(p.refunded_amount,0)<left_out AND jsonb_typeof(p.metadata->'original_to_payee_cents')='number' THEN
-   target:=p.amount_to_payee-floor((p.metadata->>'original_to_payee_cents')::numeric
-     -coalesce(p.refunded_amount,0)::numeric*((p.metadata->>'original_to_payee_cents')::numeric-p.amount_to_payee)/left_out); END IF;
+   target:=p.amount_to_payee-public.share_after_late_win(p,left_out); END IF;
  END IF;
  -- Destination-priced visits keep the whole reported card cost on a
  -- nonzero balance. Proportional recovery changes the crew's take depending
@@ -704,6 +733,7 @@ REVOKE ALL ON FUNCTION public.apply_payment_dispute(uuid) FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION public.settle_payment_dispute(uuid, integer, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.settle_campaign_dispute(uuid, integer, jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.record_payment_refund_receipts_before_stop_fence(uuid, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.share_after_late_win(public."Payment", bigint) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.settle_payment_refund_wallet(uuid) FROM PUBLIC, anon, authenticated;
 -- order_app_payments below reads the disputes with the rights of who asks.
 GRANT EXECUTE ON FUNCTION public.bank_disputes_in(jsonb) TO service_role;
