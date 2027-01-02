@@ -706,9 +706,9 @@ async function giveBack(paymentId, { requestId }) {
     if (err.code === 'REFUND_ACTIVE') throw fail(409, 'REFUND_ACTIVE', 'Another refund of this payment is still going through. Try again once it has.');
     // Asked, and Stripe's answer is not known yet: the clock goes on with the same refund.
     if ((await readPayment(paymentId))?.payment_status !== 'refund_pending') throw err;
-    // Stripe said no to the question itself, and made no refund: staff find it in their list of refunds that aren't through.
-    if (/^Stripe/.test(err.type || '') && err.statusCode >= 400 && err.statusCode < 500 && ![409, 429].includes(err.statusCode)) {
-      throw fail(409, 'REFUND_NOT_TAKEN', "The bank didn't take this refund, so nothing has gone back yet. The Pantopus team looks at it.");
+    // Stripe said no to the question itself, and made no refund: the refund clock asks again, and tells the team when that doesn't help.
+    if (err.code === 'refund_refused') {
+      throw fail(409, 'REFUND_NOT_TAKEN', "The bank didn't take this refund, so nothing has gone back yet. The money is held, and we ask the bank again.");
     }
     return 'pending';
   }
