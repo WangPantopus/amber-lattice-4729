@@ -5,6 +5,7 @@
 --   3. mail_campaign_counts (20261229400890) takes only the goods' part of such a refund off a coupon's sales, as orderTender.goodsOf does.
 --   4. business_payment_close_without_share: an order whose card paid only tax leaves the shop nothing. It is closed, and no wallet is credited.
 -- Every other payment counts as before. No table and no row changes.
+-- Backwards compatible: yes. The two existing functions keep their arguments and every key of their answer, and the server that runs now calls neither new one.
 
 CREATE OR REPLACE FUNCTION public.payment_held_tax(
   p_sold_type text, p_status text, p_total bigint, p_tip bigint, p_refunded bigint, p_meta jsonb)
