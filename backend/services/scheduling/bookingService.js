@@ -936,16 +936,29 @@ function assertSameAddOns(booking, eventType) {
   throw new BookingError('You already booked this time with other add-ons. Check that booking first.', 409, 'BOOKING_CHANGED');
 }
 
+/** "3:40 PM" on the clock of the place a service is done at (its location's, or the business's main one when it names none); null when that isn't known. */
+async function clockAtPlace(eventType, ms) {
+  if (!Number.isFinite(ms)) return null;
+  const { data, error } = await supabaseAdmin.from('BusinessLocation').select('id, timezone, location')
+    .eq('business_user_id', eventType.owner_id).eq('is_active', true).order('is_primary', { ascending: false }).order('created_at');
+  const place = error ? null : eventType.location_id ? data.find((one) => one.id === eventType.location_id) : data[0];
+  const zone = place && require('./businessHours').locationZone(place);
+  return zone ? new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone }).replace(/\s/g, ' ') : null;
+}
+
 /**
  * Asked for again with the same add-ons after their price changed: the booking they have stays at the price they agreed to.
- * `wayTo` makes the way to it, as the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
+ * `state` in the answer: 'held' while its card payment is open (`unpaid`), 'booked' after. `wayTo` makes the way to it, as
+ * the answer to an unchanged repeat has it. Only for a booking that is theirs and open.
  */
-async function assertSamePrice(booking, eventType, wayTo) {
+async function assertSamePrice(booking, eventType, { unpaid, wayTo }) {
   if (asAgreed(booking, eventType).price_cents === eventType.price_cents) return;
-  const { money } = require('../businessMoney/shared');
-  const err = new BookingError(`The price changed since. This time is already yours at ${money(booking.policy_snapshot.total_cents)}, the price you agreed to.`,
-    409, 'BOOKED_AT_AGREED_PRICE');
-  err.theirs = await wayTo();
+  const sum = require('../businessMoney/shared').money(booking.policy_snapshot.total_cents);
+  const until = unpaid ? await clockAtPlace(eventType, bookingMoney.payUntilMs(booking)) : null;
+  const err = new BookingError(`The price changed since. ${unpaid
+    ? `This time is held for you at ${sum}, the price you agreed to${until ? `, until ${until}` : ''}. Finish paying to keep it.`
+    : `This time is already yours at ${sum}, the price you agreed to.`}`, 409, 'BOOKED_AT_AGREED_PRICE');
+  err.theirs = { state: unpaid ? 'held' : 'booked', ...await wayTo() };
   throw err;
 }
 
@@ -1031,13 +1044,14 @@ async function guestBooked(eventType, args, receipt, usedLink = null) {
   if (OPEN.includes(booking.status) && args.chosenHost && args.chosenHost.userId !== booking.host_user_id) {
     assertSameChoice(booking, args.chosenHost);
   }
+  let clientSecret = null;
   // Nothing of it is changed or paid for from a page that showed another price or other terms.
   const asReviewed = async () => {
     if (!eventType.added) return;
-    await assertSamePrice(booking, eventType, async () => ({ manageToken: await guestManageToken(booking, receipt), guest_receipt_token: receipt.token }));
+    await assertSamePrice(booking, eventType, { unpaid: Boolean(clientSecret),
+      wayTo: async () => ({ manageToken: await guestManageToken(booking, receipt), guest_receipt_token: receipt.token }) });
     if (args.shown?.changed) throw args.shown.changed;
   };
-  let clientSecret = null;
   if (booking.status === 'pending') {
     let pay;
     try {
@@ -1333,7 +1347,7 @@ async function alreadyBooked(eventType, startMs, user, details = null, usedLink 
   // Nothing of it is changed or paid for from a page that showed another price or other terms.
   const asReviewed = async () => {
     if (!eventType.added) return;
-    await assertSamePrice(booking, eventType, async () => ({ manageToken: await manageTokenFor(booking.id, user) }));
+    await assertSamePrice(booking, eventType, { unpaid: Boolean(clientSecret), wayTo: async () => ({ manageToken: await manageTokenFor(booking.id, user) }) });
     if (requested?.shown?.changed) throw requested.shown.changed;
   };
   if (booking.status === 'pending' && (booking.payment_id || isUnstarted(booking))) {
