@@ -396,7 +396,9 @@ struct ServiceBookingSheet: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             ForEach(choices) { choice in
-                ServiceBookingChoiceRow(choice: choice, isPicked: picked.wrappedValue == choice.key, group: group) { picked.wrappedValue = choice.key }
+                ServiceBookingChoiceRow(choice: choice, isPicked: picked.wrappedValue == choice.key, group: group) {
+                    picked.wrappedValue = choice.key
+                }
             }
         }
         .quotePanel()
