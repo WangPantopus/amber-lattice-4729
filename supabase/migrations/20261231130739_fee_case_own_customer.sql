@@ -124,8 +124,10 @@ BEGIN
     SELECT * INTO credit FROM public."WalletTransaction" WHERE payment_id = p.id AND type IN ('gig_income', 'tip_income') AND direction = 'credit';
     IF credit.user_id IS DISTINCT FROM p.payee_id OR credit.amount IS DISTINCT FROM p.amount_to_payee::bigint THEN RETURN jsonb_build_object('error', 'NOT_CLEAR'); END IF;
     IF jsonb_typeof(credit.metadata->'refunded_cents') = 'number' THEN left_out := (credit.metadata->>'refunded_cents')::bigint; END IF;
-    -- (What an admin gave back after a dispute is in the amount to take back, as settle_payment_refund_wallet puts it there, and is the business's.)
-    SELECT target_amount - (SELECT coalesce(sum((g->>'cents')::integer), 0) FROM jsonb_array_elements(coalesce(p.dispute->'paid_back', '[]')) g)
+    -- What is to come back of this share now. What an admin gave back after a dispute, and what is still owed, is the business's. (target_amount doesn't say it:
+    -- writing down what was given back changes the note alone, until something settles again.)
+    SELECT recovered_amount + debt_amount - coalesce((p.dispute->>'owed_cents')::bigint, 0)
+        - (SELECT coalesce(sum((g->>'cents')::bigint), 0) FROM jsonb_array_elements(coalesce(p.dispute->'paid_back', '[]')) g)
       INTO recovered FROM public."PaymentRefundRecovery" WHERE payment_id = p.id;
     -- A refund after the payout that isn't taken back from the wallet yet.
     IF back > left_out AND recovered IS NULL THEN RETURN jsonb_build_object('error', 'BUSY'); END IF;
