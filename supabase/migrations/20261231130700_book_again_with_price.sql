@@ -323,16 +323,6 @@ BEGIN
    RAISE EXCEPTION 'A private request is changed by its own steps only' USING ERRCODE = '23514';
   END IF;
  ELSIF OLD.status = 'open' AND OLD.direct_invite_status = 'holding' THEN
-  -- An open task can be edited (PATCH /gigs/:id), and this one is open only for the bank. It stays what the helper said yes to.
-  IF ROW(NEW.title, NEW.description, NEW.category, NEW.requirements, NEW.items, NEW.required_tools, NEW.special_instructions, NEW.price, NEW.pay_type, NEW.cancellation_policy,
-    NEW.schedule_type, NEW.scheduled_start, NEW.time_window_start, NEW.time_window_end, NEW.estimated_duration, NEW.requires_license, NEW.license_type, NEW.requires_insurance,
-    NEW.origin_mode, NEW.origin_home_id, NEW.exact_address, NEW.exact_city, NEW.exact_state, NEW.exact_zip, NEW.exact_location::text, NEW.approx_location::text, NEW.visibility_scope, NEW.reveal_policy)
-   IS DISTINCT FROM ROW(OLD.title, OLD.description, OLD.category, OLD.requirements, OLD.items, OLD.required_tools, OLD.special_instructions, OLD.price, OLD.pay_type, OLD.cancellation_policy,
-    OLD.schedule_type, OLD.scheduled_start, OLD.time_window_start, OLD.time_window_end, OLD.estimated_duration, OLD.requires_license, OLD.license_type, OLD.requires_insurance,
-    OLD.origin_mode, OLD.origin_home_id, OLD.exact_address, OLD.exact_city, OLD.exact_state, OLD.exact_zip, OLD.exact_location::text, OLD.approx_location::text, OLD.visibility_scope, OLD.reveal_policy) THEN
-   -- The words of an edit during any checkout (saveGigEdits).
-   RAISE EXCEPTION 'GIG_SCOPE_CHECKOUT' USING ERRCODE = '23514';
-  END IF;
   -- While the bank is asked: held, and it is the booked visit of these two (finalize_paid_gig_acceptance), or back to waiting.
   IF NEW.status = 'assigned' AND NEW.accepted_by = OLD.preferred_helper_id THEN
    NEW.direct_invite_status := 'accepted'; NEW.direct_invite_expires_at := NULL; NEW.direct_invite_version := OLD.direct_invite_version + 1;
