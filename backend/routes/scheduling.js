@@ -50,7 +50,7 @@ const { isUnpublishedBusiness } = require('../utils/visibilityPolicy');
 const { customerZone, resolveOwner, assertCanManageOwner, canManageOwner, ownerColumns, normalizeEmail, generateToken, hashEmail, requireSchedulingOn, schedulingOn, waitlistLengths } = require('../services/scheduling/schedulingShared');
 const { findPage, ensurePage, uniqueViolation } = require('../services/scheduling/bookingPages');
 const { bookingNudgeLimiter } = require('../middleware/rateLimiter');
-const { samePress } = require('../middleware/samePress');
+const { samePress, sameMoment, forgetPresses } = require('../middleware/samePress');
 const { ilikeContains } = require('../utils/escapeIlike');
 const guestCheckout = require('../services/guestCheckout');
 
@@ -1084,17 +1084,24 @@ router.get('/bookings/:id/available-slots', asyncHandler(async (req, res) => {
   if (!booking.event_type_id) return res.json({ slots: [] }); // resource bookings have no event-type grid
   const et = await bookingService.getEventTypeById(booking.event_type_id);
   if (!et) return res.json({ slots: [] });
+  const eventType = bookingService.eventTypeFor(booking, et);
   const slots = await availabilityService.computeSlots({
     ownerType: booking.owner_type,
     ownerId: booking.owner_id,
-    eventType: bookingService.eventTypeFor(booking, et),
+    eventType,
     from: req.query.from,
     to: req.query.to,
     viewerTimezone: req.query.tz || await customerZone(booking),
     excludeBookingId: booking.id,
     hostUserId: booking.host_user_id,
   });
-  res.json({ slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })) });
+  // No time at all, on any day, until hours are set: said as what is missing, where "try a later month" never helps.
+  const missing = !slots.length && booking.owner_type === 'business'
+    ? await availabilityService.missingHours(booking.owner_id, eventType, booking.host_user_id) : null;
+  res.json({
+    slots: bookingService.otherTimes(booking, slots).map((s) => ({ start: s.start, end: s.end, startLocal: s.startLocal, eligibleHosts: s.eligibleHosts })),
+    ...(missing ? { hours_missing: missing } : {}),
+  });
 }));
 
 const manualBookingSchema = Joi.object({
@@ -1140,7 +1147,7 @@ router.post('/bookings/rebook-account', withOwner('edit'), validate(rebookAccoun
   }
 }));
 
-router.post('/bookings', withOwner('edit'), samePress, validate(manualBookingSchema), asyncHandler(async (req, res) => {
+router.post('/bookings', withOwner('edit'), samePress, forgetPresses, validate(manualBookingSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   if (et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) {
@@ -1201,7 +1208,7 @@ async function lifecycleHandler(req, res, fn) {
 // Cancel on a quote's visit (Wave C follow-up 1): never the visit alone. `intent` 'unschedule' cancels the visit and keeps
 // the job on; 'cancel_job' is the quote's Cancel job (its deposit refunded in full). Without one: 409 QUOTE_VISIT_CHOICE,
 // with the two choices. Every other booking, and a visit whose job is over, goes on to the plain cancel below.
-router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().valid('unschedule', 'cancel_job') }).unknown(true)), asyncHandler(async (req, res, next) => {
+router.post('/bookings/:id/cancel', sameMoment, forgetPresses, validate(Joi.object({ intent: Joi.string().valid('unschedule', 'cancel_job') }).unknown(true)), asyncHandler(async (req, res, next) => {
   const booking = await loadOwnedBooking(req, 'edit');
   if (booking.owner_type !== 'business' || !schedulingOn() || !booking.policy_snapshot?.quote_id) return next();
   try {
@@ -1215,8 +1222,8 @@ router.post('/bookings/:id/cancel', validate(Joi.object({ intent: Joi.string().v
   }
 }));
 
-router.post('/bookings/:id/approve', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
-router.post('/bookings/:id/decline', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/approve', samePress, forgetPresses, validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.approveBooking(b.id, req.user.id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/decline', samePress, forgetPresses, validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.declineBooking(b.id, req.user.id, req.body.reason, { reviewed: req.body.reviewed }))));
 /**
  * What came of a business's cancelled booking's payment, as the business reads it: the customer's answer (`message`) with
  * `business_message` (backTextForBusiness, the one wording the apps draw) and, where either says "Contact Pantopus
@@ -1242,7 +1249,7 @@ router.post('/bookings/:id/cancel', validate(actionSchema), asyncHandler((req, r
   const cancelled = await bookingService.cancelBooking(b.id, req.user.id, req.body.reason, 'host', { reviewed: req.body.reviewed });
   return { ...cancelled, cancellation_payment: paymentForBusiness(cancelled, cancelled.cancellation_payment) };
 })));
-router.post('/bookings/:id/reschedule', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/reschedule', sameMoment, validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.rescheduleBooking(b.id, req.user.id, req.body.start_at, 'host', req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // What is left to pay for a business's booking, as an invoice to its guest (bookingMoney.collectBalance).
 const collectSchema = Joi.object({
   extra_lines: Joi.array().max(20).items(Joi.object({
@@ -1251,6 +1258,8 @@ const collectSchema = Joi.object({
   tax_cents: Joi.number().integer().min(0),
   tips_on: Joi.boolean(),
   due_date: Joi.date().iso().allow(null),
+  // What the sender was shown as left to pay. Another sum by now is refused with the new one; left out, as before.
+  expected_balance_cents: Joi.number().integer().min(0),
   client_request_id: Joi.string().uuid(), // accepted and not needed: a booking has one standing bill
 });
 router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(collectSchema), asyncHandler(async (req, res) => {
@@ -1261,12 +1270,12 @@ router.post('/bookings/:id/collect-balance', requireSchedulingOn, validate(colle
     const money = await moneyFor([{ ...booking, balance_invoice_id: invoiceId }], 'business');
     res.status(made ? 201 : 200).json({ invoice_id: invoiceId, money: money.get(booking.id) || null });
   } catch (err) {
-    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message });
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.code || 'ERROR', message: err.message, ...(err.money ? { money: err.money } : {}) });
     throw err;
   }
 }));
-router.post('/bookings/:id/complete', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
-router.post('/bookings/:id/no-show', asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
+router.post('/bookings/:id/complete', sameMoment, forgetPresses, asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.completeBooking(b.id))));
+router.post('/bookings/:id/no-show', samePress, forgetPresses, asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.markNoShow(b.id, req.user.id))));
 router.post('/bookings/:id/reassign', validate(actionSchema), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.reassignBooking(b.id, req.user.id, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 
 // RSVP — attendee self-service (not owner-gated): the signed-in user updates their own response.
@@ -1787,7 +1796,7 @@ function whyNotSendable(invoice) {
   if (invoicePayments.wayOf(invoice) !== 'invoice') return 'This one is paid from its link. Copy the link and share that instead.';
   return ['sent', 'viewed', 'overdue'].includes(invoice.status) ? null : "This invoice can't be sent.";
 }
-router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), asyncHandler(async (req, res) => {
+router.post('/invoices/:id/send', validate(invoiceSendSchema), withOwner('finance.manage'), samePress, asyncHandler(async (req, res) => {
   const { data: inv, error: readError } = await supabaseAdmin.from('BusinessInvoice').select('*').eq('id', req.params.id).maybeSingle();
   if (readError && !notAnId(readError)) throw invoiceReadFailed(readError);
   // A check at a plan (B5) is never sent as an invoice (it would deliver a bill to Mail).
@@ -2121,7 +2130,7 @@ router.get('/my-waitlist', requireSchedulingOn, asyncHandler(async (req, res) =>
   res.json({ waitlist });
 }));
 
-router.post('/my-waitlist/:id/leave', requireSchedulingOn, asyncHandler(async (req, res) => {
+router.post('/my-waitlist/:id/leave', requireSchedulingOn, forgetPresses, asyncHandler(async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const missing = () => res.status(404).json({ error: 'NOT_FOUND', message: 'We couldn’t find that waitlist request.' });
   if (Joi.string().uuid().validate(req.params.id).error) return missing();
@@ -2198,7 +2207,7 @@ const countNote = (req, res) => new Promise((resolve, reject) => {
   res.once('close', () => resolve(false));
   bookingNudgeLimiter(req, res, (err) => (err ? reject(err) : resolve(true)));
 });
-router.post('/bookings/:id/nudge', requireSchedulingOn, validate(noteSchema), loadBookingToEdit, asyncHandler(async (req, res) => {
+router.post('/bookings/:id/nudge', requireSchedulingOn, samePress, validate(noteSchema), loadBookingToEdit, asyncHandler(async (req, res) => {
   const { booking } = req;
   const { message, client_request_id: key, reviewed } = req.body;
   const note = key ? await claimNote(booking, key, message) : {};
@@ -2222,7 +2231,7 @@ router.post('/bookings/:id/nudge', requireSchedulingOn, validate(noteSchema), lo
   }
   return res.json({ ok: true });
 }));
-router.post('/bookings/:id/propose-reschedule', validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
+router.post('/bookings/:id/propose-reschedule', sameMoment, validate(Joi.object({ start_at: Joi.string().isoDate().required(), host_user_id: Joi.string().uuid(), reviewed: reviewedSchema })), asyncHandler((req, res) => lifecycleHandler(req, res, (b) => bookingService.proposeReschedule(b.id, req.user.id, req.body.start_at, req.body.host_user_id, { reviewed: req.body.reviewed }))));
 // Customer applies a package credit to their own booking (not owner-gated).
 router.post('/bookings/:id/apply-credit', validate(Joi.object({ credit_id: Joi.string().uuid().required() })), asyncHandler(async (req, res) => {
   const { data: booking } = await supabaseAdmin
@@ -2260,7 +2269,7 @@ const recurringSchema = Joi.object({
   address: Joi.string().allow('', null), // as for one booking
   from_booking_id: Joi.string().uuid().allow(null),
 });
-router.post('/bookings/recurring', withOwner('edit'), validate(recurringSchema), asyncHandler(async (req, res) => {
+router.post('/bookings/recurring', withOwner('edit'), samePress, forgetPresses, validate(recurringSchema), asyncHandler(async (req, res) => {
   const et = await bookingService.getEventTypeById(req.body.event_type_id);
   if (!et || et.owner_type !== req.scheduling.ownerType || et.owner_id !== req.scheduling.ownerId) return res.status(404).json({ error: 'EVENT_TYPE_NOT_FOUND' });
   try {

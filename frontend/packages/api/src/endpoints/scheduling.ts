@@ -527,12 +527,16 @@ export function getBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
+/**
+ * hours_missing: no day has a time because nothing says when this business's booking could be: add its opening hours, the
+ * place they count at, or the working hours of whoever does it ('staff'). Absent from older servers.
+ */
 export function getBookingAvailableSlots(
   id: string,
   params: { from: string; to: string; tz?: string },
   owner?: SchedulingOwnerRef,
 ) {
-  return get<{ slots: BookingSlot[] }>(
+  return get<{ slots: BookingSlot[]; hours_missing?: "hours" | "location" | "staff" }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/available-slots`,
     { ...ownerParams(owner), ...params },
   );
@@ -642,15 +646,19 @@ export function completeBooking(id: string, owner?: SchedulingOwnerRef) {
   );
 }
 
-/** Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. */
+/**
+ * Bills the customer for what is left, as an ordinary invoice. Reuse the id for a retry. `expectedCents` is the sum the
+ * sender was shown: another one by now answers 409 BALANCE_CHANGED with the new `money`, and nothing is sent.
+ */
 export function collectBookingBalance(
   id: string,
   clientRequestId: string,
   owner?: SchedulingOwnerRef,
+  expectedCents?: number,
 ) {
   return post<{ invoice_id: string; money: BookingMoney | null }>(
     `${ownerBase(owner)}/bookings/${encodeURIComponent(id)}/collect-balance`,
-    { ...ownerParams(owner), client_request_id: clientRequestId },
+    { ...ownerParams(owner), client_request_id: clientRequestId, expected_balance_cents: expectedCents },
   );
 }
 
