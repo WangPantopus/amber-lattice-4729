@@ -68,7 +68,7 @@ const OUTCOMES = {
 async function statementOf({ month, zone, figures, keyOf }) {
   const { DateTime } = require('luxon');
   const db = require('../../config/supabaseAdmin');
-  const { readAllRows } = require('../../services/businessMoney/shared');
+  const { readAllRows, feesNow } = require('../../services/businessMoney/shared');
   const business = require('../../services/businessStatement');
   const pickups = require('../../services/pickupFacts');
   const tender = require('../../services/businessCommerce/orderTender');
@@ -101,9 +101,9 @@ async function statementOf({ month, zone, figures, keyOf }) {
   const basisOf = (p) => (p.fee_basis === 'own' ? 'own' : 'pantopus');
   const settled = (p) => !['refund_pending', 'disputed'].includes(p.payment_status) && (!p.dispute_id || DECIDED.includes(p.dispute_status));
   // A stored fee is of what was left when it was last worked out. Of a later part refund it gives back its part, a part cent included,
-  // as the wallet takes back the rest (settle_payment_refund_wallet).
+  // as the wallet takes back the rest (settle_payment_refund_wallet). After a dispute that was won late it is the first fee again (feesNow).
   const keptOf = (p, cents) => {
-    const then = p.amount_total - Number(p.metadata?.repriced_refunded_amount || 0);
+    const then = p.amount_total - Number(feesNow(p).metadata?.repriced_refunded_amount || 0);
     return then > 0 ? Math.floor((cents * (p.amount_total - (p.refunded_amount || 0))) / then) : cents;
   };
   /** What was paid for the thing itself, what is left of that, and the fee that is left, in cents. */
