@@ -3044,6 +3044,8 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   }
 }
 
+const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
+
 // The membership's subscription behind a charge an event names, or null. No
 // answer from Stripe throws, so that the event comes again; what Stripe doesn't
 // know is logged and passed over. The platform's own charges aren't looked up.
@@ -3064,8 +3066,6 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
     throw err;
   }
 }
-
-const idOf = (it) => (typeof it === 'object' ? it?.id : it) || null;
 
 // charge.refunded — co-called from the existing case branch. The
 // branch chases charge → invoice → subscription to find a persona
