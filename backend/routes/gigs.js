@@ -7084,6 +7084,9 @@ router.post('/:gigId/questions', verifyToken, async (req, res) => {
     if (await blockService.isBlocked(gig.user_id, userId)) {
       return res.status(403).json({ error: 'Cannot ask questions on this task' });
     }
+    // The poster hears nothing of it.
+    const young = await gigEligibility.minorRefusal(userId);
+    if (young) return res.status(young.status).json(young.body);
 
     // Friendly preflight; the database also serializes admission with task changes.
     // Rate limit: max 5 questions per user per gig
@@ -8019,6 +8022,20 @@ router.post('/:id/close', verifyToken, stopCommand('close'));
 // POST /api/gigs/:gigId/bids/:bidId/accept
 // ================================
 
+/** What this person and the task's owner already have about the task in Messages, or null. */
+async function ownerTopic(userId, gig) {
+  const [uid1, uid2] = [userId, gig.user_id].sort();
+  const { data } = await supabaseAdmin
+    .from('ConversationTopic')
+    .select('id')
+    .eq('conversation_user_id_1', uid1)
+    .eq('conversation_user_id_2', uid2)
+    .eq('topic_type', 'task')
+    .eq('topic_ref_id', gig.id)
+    .maybeSingle();
+  return data;
+}
+
 // ─── Unified conversation: the user's direct room with the gig owner + a task topic ───
 // Non-fatal: a failure is logged and leaves the ids null.
 async function openOwnerConversation(userId, gig) {
@@ -8050,14 +8067,7 @@ async function openOwnerConversation(userId, gig) {
       const uid1 = userId < gigOwnerId ? userId : gigOwnerId;
       const uid2 = userId < gigOwnerId ? gigOwnerId : userId;
 
-      const { data: existingTopic } = await supabaseAdmin
-        .from('ConversationTopic')
-        .select('id')
-        .eq('conversation_user_id_1', uid1)
-        .eq('conversation_user_id_2', uid2)
-        .eq('topic_type', 'task')
-        .eq('topic_ref_id', gigId)
-        .maybeSingle();
+      const existingTopic = await ownerTopic(userId, gig);
 
       if (existingTopic) {
         topicId = existingTopic.id;
@@ -8174,6 +8184,9 @@ router.get('/:gigId/chat-room', verifyToken, async (req, res) => {
       if (await blockService.isBlocked(gig.user_id, userId)) {
         return res.status(403).json({ error: "You can't message this person." });
       }
+      // A conversation about this task that exists stays open to both.
+      const young = await gigEligibility.minorRefusal(userId);
+      if (young && (young.status === 503 || !(await ownerTopic(userId, gig)))) return res.status(young.status).json(young.body);
       const { directRoomId, topicId, isNewTopic } = await openOwnerConversation(userId, gig);
       if (!directRoomId) return res.status(500).json({ error: 'Failed to get chat room' });
       if (isNewTopic) await sendTaskCard(directRoomId, gig, topicId);
