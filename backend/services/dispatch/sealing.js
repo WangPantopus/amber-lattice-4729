@@ -126,9 +126,17 @@ const orderAddress = scoped({
   missing: () => fail(503, 'ORDER_ADDRESS_KEY_MISSING', "We can't save a delivery address right now. Try again later."),
 });
 
+// The same key as an order's address, under a name of its own: neither opens the other's.
+const bookingForWhom = scoped({
+  keyName: 'ORDER_ADDRESS_ENCRYPTION_KEY',
+  purpose: 'booking_for_whom',
+  missing: () => fail(503, 'FOR_WHOM_KEY_MISSING', "We can't keep details about who a booking is for right now."),
+});
+
 // Only server-defined purposes can select a key. Never fall back to Dispatch.
 function forPurpose(purpose) {
   if (purpose === 'order_address') return orderAddress;
+  if (purpose === 'booking_for_whom') return bookingForWhom;
   throw new Error('sealing: unknown purpose');
 }
 

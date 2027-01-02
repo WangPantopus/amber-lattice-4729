@@ -39,6 +39,7 @@ const schedulingNotifyPrefs = require('../services/scheduling/schedulingNotifyPr
 const packages = require('../services/scheduling/packageService');
 const businessResources = require('../services/scheduling/businessResources');
 const walkInLine = require('../services/scheduling/walkInLine');
+const bookingForWhom = require('../services/scheduling/bookingForWhom');
 const invoicePayments = require('../services/businessMoney/invoicePayments');
 const { NOT_AN_UNPAID_COUNTER_ROW } = require('../services/businessMoney/invoices');
 const { readAllRows, readByIds } = require('../services/businessMoney/shared');
@@ -348,10 +349,12 @@ const eventTypeSchema = Joi.object({
   availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean().default(true),
   sort_order: Joi.number().integer().default(0),
+  asks_for: bookingForWhom.asksSchema, // who a booking of it is for: a child or a pet
 });
 
 router.post('/event-types', withOwner('catalog'), validate(eventTypeSchema), asyncHandler(async (req, res) => {
   const { ownerType, oc } = req.scheduling;
+  bookingForWhom.assertMayAsk(ownerType, req.body.asks_for);
   const page = await ownPage(req);
   const body = { ...req.body };
   delete body.owner_type;
@@ -443,10 +446,12 @@ const eventTypePatchSchema = Joi.object({
   availability_source: Joi.string().valid('hybrid', 'business_hours', 'staff_schedules'),
   is_active: Joi.boolean(),
   sort_order: Joi.number().integer(),
+  asks_for: bookingForWhom.asksSchema,
 }).min(1);
 
 router.put('/event-types/:id', validate(eventTypePatchSchema), asyncHandler(async (req, res) => {
   const et = await loadOwnedEventType(req, 'catalog');
+  bookingForWhom.assertMayAsk(et.owner_type, req.body.asks_for);
   const body = { ...req.body };
   delete body.owner_type;
   delete body.owner_id;
@@ -1101,6 +1106,21 @@ router.get('/bookings/:id', asyncHandler(async (req, res) => {
   }
   res.json(result);
 }));
+
+// Who a booking is for (a child, a pet): for who wrote it, and for who does the visit. Nobody else, managers included.
+const forWhom = (what) => asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    if (Joi.string().uuid().validate(req.params.id).error) return res.status(404).json({ error: 'NOT_FOUND', message: "We couldn't find that booking." });
+    return res.json(await what(req.params.id, req.user.id, req.body?.for_whom));
+  } catch (err) {
+    if (!err.statusCode || err.statusCode >= 500) throw err;
+    return res.status(err.statusCode).json({ error: err.code, message: err.message });
+  }
+});
+router.get('/bookings/:id/for-whom', requireSchedulingOn, forWhom(bookingForWhom.read));
+router.put('/bookings/:id/for-whom', requireSchedulingOn, validate(Joi.object({ for_whom: bookingForWhom.answerSchema.required() }), { hide: ['for_whom'] }), forWhom(bookingForWhom.change));
+router.delete('/bookings/:id/for-whom', requireSchedulingOn, forWhom(bookingForWhom.remove));
 
 /** The rooms and equipment a business's booking holds, in words for its team; null for none, and when it can't be read. */
 const heldBy = (booking) => businessResources.heldText(booking).catch((err) => {

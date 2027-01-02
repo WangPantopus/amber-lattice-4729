@@ -242,6 +242,9 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Who a booking is for (a child, a pet) never leaves in an answer, not even sealed: its own route alone opens it.
+app.use('/api', require('./services/scheduling/bookingForWhom').hideForWhom);
+
 // Attach X-Request-Id before webhooks, request logging, and APM so every log line correlates.
 const requestIdMiddleware = require('./middleware/requestId');
 app.use(requestIdMiddleware);
