@@ -120,7 +120,7 @@ async function paidParts(booking) {
   booking = await require('./debits').payerOf(booking); // eslint-disable-line no-param-reassign -- a bank account that paid stands for the card
   if (!booking) return [];
   const extras = rules.extraHolds(booking);
-  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))];
+  const all = [{ id: booking.invoice_id, what: 'the agreed visit', cents: rules.basePart(booking).price_cents }, ...extras.map((hold) => ({ id: hold.invoice_id, what: 'extra work', cents: hold.amount_cents }))].filter((one) => one.cents > 0);
   const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('id, payment:payment_id(stripe_payment_method_id, payment_method_brand, payment_method_last4)').in('id', all.map((one) => one.id).filter(Boolean));
   if (error) throw store.unavailable('paid_cards', error);
   const known = [booking, ...extras.flatMap((hold) => [hold.on, hold.card])].filter((one) => one?.payment_method_id && one.card_last4);
@@ -154,17 +154,21 @@ async function partsText(booking) {
   const extras = rules.extraHolds(booking);
   if (!extras.length) return null;
   const parts = await paidParts(booking).catch(() => []);
-  const visit = `${rules.formatReceipt(rules.basePart(booking).price_cents)} for the visit`;
-  if (parts.length === 1) return `${visit} and ${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
+  // Extra work that stays paid can be all of a lower price: nothing was charged for the visit beside it then.
+  const own = rules.basePart(booking).price_cents;
+  const visit = own > 0 ? `${rules.formatReceipt(own)} for the visit and ` : '';
+  if (parts.length === 1) return `${visit}${rules.formatReceipt(extras.reduce((sum, hold) => sum + hold.amount_cents, 0))} for the extra work${parts[0].label ? ` with ${parts[0].label}` : ''}.`;
   const all = parts.map((one) => `${rules.formatReceipt(one.cents)} for ${one.what.replace('the agreed visit', 'the visit').replace(/^extra work/, 'the extra work')}${one.label ? ` with ${one.label}` : ''}`);
-  return all.length ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')}, and ${all[all.length - 1]}.` : null;
 }
+/** Beside what a visit was charged, where a part of it is back already: what its home paid in the end. Null otherwise. */
+const wentBack = (b) => (b.refunded_cents > 0 ? `${rules.formatReceipt(b.refunded_cents)} of it went back, so you paid ${rules.formatReceipt(b.price_cents - b.refunded_cents)}.` : null);
 /** "We charged $217.60 to Visa ending 4242 and $30.00 to Visa ending 1881.", for whoever reads it after the charge: a card that can't be read never stands in its way. */
 async function chargedText(booking) {
   const parts = await paidParts(booking).catch(() => []);
   const sums = parts.map((one) => `${rules.formatReceipt(one.cents)} ${one.label ? `to ${one.label}` : `for ${one.what}`}`);
   const last = sums.pop();
-  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.`;
+  return `We charged ${last ? [sums.join(', '), last].filter(Boolean).join(' and ') : rules.formatReceipt(booking.price_cents)}.${wentBack(booking) ? ` ${wentBack(booking)}` : ''}`;
 }
 /** Where a refund goes: to the card, or, of a visit that two cards paid, each part to its own. */
 async function refundedText(booking, cents) {
