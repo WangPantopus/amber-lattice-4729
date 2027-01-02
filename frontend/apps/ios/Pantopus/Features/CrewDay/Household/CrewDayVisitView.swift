@@ -33,6 +33,7 @@ struct CrewDayVisitView: View {
 
     @State private var model: CrewDayVisitModel
     @State private var photos: CrewDayPhotoTray?
+    @State private var unsent = CrewDayUnsent()
     @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
     private let open: CrewDayOpen
@@ -56,12 +57,21 @@ struct CrewDayVisitView: View {
             )
             if let visit = model.visit {
                 ScrollViewReader { proxy in
-                    CrewDayColumns(onRefresh: model.load) { sections(visit, proxy: proxy) }
-                        .onChange(of: model.stepped) { showTop(proxy) }
-                        // The crew's report, or the payment, made it another page while it was open.
-                        .onChange(of: Stage(visit)) { showTop(proxy) }
+                    CrewDayColumns(onRefresh: model.load) {
+                        sections(visit, proxy: proxy)
+                        if !docked.isEmpty, unsent.movesBar {
+                            CrewDayVisitDock(actions: docked, model: model, endsPage: true, isHeld: unsent.justSent)
+                                .crewDaySection(.trailing, 12)
+                        }
+                    }
+                    .modifier(CrewDayWatchesWriting(unsent: unsent, isCovered: model.sheet != nil))
+                    .onChange(of: unsent.shows) { withAnimation { proxy.scrollTo(CrewDayThread.send) } }
+                    .onChange(of: model.stepped) { showTop(proxy) }
+                    .onChange(of: model.moving.led) { withAnimation { proxy.scrollTo(CrewDayInstead.id, anchor: .top) } }
+                    // The crew's report, or the payment, made it another page while it was open.
+                    .onChange(of: Stage(visit)) { showTop(proxy) }
                 }
-                if !docked.isEmpty { dock(docked) }
+                if !docked.isEmpty, !unsent.movesBar { CrewDayVisitDock(actions: docked, model: model) }
             } else {
                 CrewDayPhaseNote(phase: model.phase, gone: "This visit isn't available") { await model.load() }
             }
@@ -71,6 +81,7 @@ struct CrewDayVisitView: View {
         .readsAgain(every: .seconds(model.visit?.isAskingCard == true ? 6 : 20)) { await model.load() }
         .onChange(of: AuthManager.shared.requestSessionGeneration) { _, _ in model.clearVisit() }
         .onChange(of: model.visit == nil) { _, closed in if closed { photos = nil } }
+        .onChange(of: model.phase.isRefused) { _, isRefused in if isRefused { unsent.forget() } }
         .crewDayToast($model.toast)
         .sheet(item: $model.sheet) { sheet in
             if let visit = model.visit { CrewDayVisitSheet(sheet: sheet, visit: visit, model: model) }
@@ -112,35 +123,6 @@ struct CrewDayVisitView: View {
         return []
     }
 
-    private func dock(_ actions: [CrewDayActionDTO]) -> some View {
-        CrewDayDock {
-            if model.sheet == nil { CrewDayProblemNote(text: model.problem) }
-            CrewDayExtraCardButton(model: model)
-            if model.unsure == nil, let pay = model.visit?.payBeside("looks_good"), actions.contains(where: { $0.key == "looks_good" }) {
-                CrewDayPayWords(pay: pay)
-            }
-            // Beside each other on a big screen, which is wide and not tall: the photos keep the height.
-            let layout = WideLayout.isBigScreen
-                ? AnyLayout(HStackLayout(spacing: Spacing.s3)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
-            layout {
-                ForEach(WideLayout.isBigScreen ? actions.reversed() : actions) { action in
-                    if let perform = model.step(for: action.key) { docked(action, perform) }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func docked(_ action: CrewDayActionDTO, _ perform: @escaping @MainActor () -> Void) -> some View {
-        if action.key == "report" {
-            CrewDayIconButton(title: action.label, icon: .alertCircle, perform: perform)
-                .disabled(model.busy != nil)
-                .accessibilityIdentifier("crewDay.action.report")
-        } else {
-            CrewDayActionButton(action: action, busy: model.busy, perform: perform)
-        }
-    }
-
     // MARK: The sections
 
     @ViewBuilder
@@ -151,6 +133,9 @@ struct CrewDayVisitView: View {
         case .receipt: receipt(visit, proxy: proxy)
         }
         if let package = visit.package { CrewDayPackageCard(package: package).crewDaySection(.trailing, 4) }
+        if visit.isGuest == false, let bank = visit.bank {
+            CrewDayDebitPanel(model: model, visit: visit, bank: bank).crewDaySection(.leading, 2)
+        }
     }
 
     @ViewBuilder
@@ -186,11 +171,11 @@ struct CrewDayVisitView: View {
             CrewDayPanel { CrewDayCrewLine(crew: crew, onOpen: opener(of: crew)) }.crewDaySection(.trailing, 7)
         }
         messages(visit).crewDaySection(.trailing, 8)
-        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard { CrewDayWhoSees(lines: visit.whoSees).crewDaySection(
-            .trailing,
-            8
-        ) }
+        if visit.agreement != nil, !visit.whoSees.isEmpty, !visit.isAskingCard {
+            CrewDayWhoSees(lines: visit.whoSees).crewDaySection(.trailing, 8)
+        }
         if visit.calendar != nil || (day.canShare && day.card == nil) { keeping(visit).crewDaySection(.trailing, 9) }
+        CrewDayOtherDays(visit: visit, model: model, isOff: false)
         CrewDayVisitAskLine(visit: visit).crewDaySection(.trailing, 10)
         if !Self.foot(visit).isEmpty { foot(visit).crewDaySection(.trailing, 10) }
     }
@@ -205,8 +190,8 @@ struct CrewDayVisitView: View {
     private func finished(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
         VStack(spacing: Spacing.s4) {
             CrewDayUnsurePanel(model: model)
-            // The server's card still asks for the very payment that nobody knows of.
-            if model.unsure == nil || visit.status != "payment_failed" { state(visit) }
+            // The server's card still asks for the very payment that nobody knows of, unless it says that it is being checked.
+            if model.unsure == nil || visit.status != "payment_failed" || visit.state.tone == "info" { state(visit) }
             if model.sheet == nil, saysProblemAtTop(visit) { CrewDayProblemNote(text: model.problem) }
         }
         .id(Self.top).crewDaySection(.leading, 0)
@@ -233,7 +218,7 @@ struct CrewDayVisitView: View {
 
     @ViewBuilder
     private func receipt(_ visit: CrewDayVisitDTO, proxy: ScrollViewProxy) -> some View {
-        CrewDayPaidPanel(visit: visit) {
+        CrewDayPaidPanel(visit: visit, firstPaid: visit.status == "paid" ? visit.firstPayment?.text ?? model.firstPaid : nil) {
             // The first agreement's receipt and each extra's own.
             let receipts = visit.receipts.filter { $0.path != nil && !$0.invoiceId.isEmpty }
             if receipts.count > 1 {
@@ -253,6 +238,9 @@ struct CrewDayVisitView: View {
         }
         .id(Self.top)
         .crewDaySection(.leading, 0)
+        if model.unsure?.needsCardStatus == true {
+            CrewDayUnsurePanel(model: model).crewDaySection(.leading, 1)
+        }
         CrewDayQuietLine(icon: .lock, text: "Private to you. Other people in your home can't see it.").crewDaySection(.leading, 1)
         if visit.problem != nil, !["paid", "refunded"].contains(visit.state.key) { state(visit).crewDaySection(.leading, 2) }
         if let problem = visit.problem { theCase(problem, visit: visit, order: 3) }
@@ -443,9 +431,10 @@ extension CrewDayVisitView {
 // MARK: - The parts of a visit to come
 
 private extension CrewDayVisitView {
-    /// While the price is worked out, or waits for a yes.
+    /// Other days it may take, and what is asked while the price is worked out or waits for a yes.
     @ViewBuilder
     func asked(_ visit: CrewDayVisitDTO) -> some View {
+        CrewDayOtherDays(visit: visit, model: model, isOff: true)
         if visit.canGoByItself { CrewDayVisitByItself(visit: visit).crewDaySection(.leading, 3) }
         if visit.quote != nil, let closed = visit.paidRoutes?.closedText {
             CrewDayPanel(identifier: "crewDay.paidRoutes") { CrewDayQuietLine(icon: .info, text: closed) }.crewDaySection(.leading, 3)

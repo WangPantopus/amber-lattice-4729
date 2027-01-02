@@ -38,6 +38,7 @@ struct CrewDayCardSheet: View {
             isBusy: isBusy,
             onClose: model.close
         ) {
+            if let words = model.card.walletNote { CrewDayWords(text: words, isQuiet: true) }
             CrewDayProblemNote(text: model.card.problem)
             if let card = terms.cardNow {
                 CrewDayQuietLine(icon: .creditCard, text: "This visit now uses \(card).")
@@ -81,11 +82,11 @@ struct CrewDayCardSheet: View {
         } else {
             PrimaryButton(title: "Choose a card", isLoading: isBusy) { await choose() }
                 .accessibilityIdentifier("crewDay.card.choose")
-            CrewDayWords(text: "Nothing is held or charged yet. You say yes in the next step.", isQuiet: true)
+            CrewDayWords(text: "This card isn't used until you say yes in the next step.", isQuiet: true)
         }
     }
 
     private func choose() async {
-        await model.card.choose(visitId: visit.id) { model.sheet == .card }
+        await model.chooseCard(for: visit)
     }
 }
