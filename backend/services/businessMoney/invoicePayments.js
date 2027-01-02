@@ -237,9 +237,10 @@ async function businessNameOf(businessUserId) {
 /**
  * Whose account receives the payment: the business's own payout account once Stripe has enabled its charges and
  * payouts. A named invoice sent before Wave A (no way_in) keeps its old fallback, the primary owner's wallet, until
- * then (W4). Null: nobody can receive it.
+ * then (W4), but not once the business's own account was disconnected: then the money is the business's, and waits for
+ * it. Null: nobody can receive it. `begun`: whose a payment is that was begun before the disconnect; it keeps its payee.
  */
-async function payeeFor(invoice) {
+async function payeeFor(invoice, { begun = false } = {}) {
   if (await shared.payoutAccountReady(invoice.business_user_id)) return invoice.business_user_id;
   // A person is paid only once Stripe has enabled their charges and payouts: never into a wallet they can't empty.
   if (isPersonWay(invoice)) return null;
@@ -247,6 +248,8 @@ async function payeeFor(invoice) {
     const { getBusinessPayoutAccount, getBusinessPrimaryOwnerId } = require('../../utils/businessPermissions');
     const account = await getBusinessPayoutAccount(invoice.business_user_id);
     if (account?.payouts_enabled) return invoice.business_user_id;
+    const { accountOf, isDisconnected } = require('../payoutSetup');
+    if (account && !begun && isDisconnected(await accountOf(invoice.business_user_id))) return null;
     return getBusinessPrimaryOwnerId(invoice.business_user_id);
   }
   return null;
@@ -301,6 +304,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
   if (invoice.status === 'paid') throw fail(400, 'ALREADY_PAID', 'This has already been paid.');
   if (!['sent', 'viewed', 'overdue'].includes(invoice.status)) throw fail(400, 'NOT_PAYABLE', 'This is not payable.');
+  // No recipient means "whoever opens it" only for a link: whoever this one was for is gone, and nobody else pays it.
+  if (invoice.recipient_left_at) throw fail(409, 'NOT_PAYABLE', "This can't be paid through Pantopus any more.");
   if (invoice.recipient_user_id && invoice.recipient_user_id !== viewer.id) {
     throw fail(403, 'NOT_RECIPIENT', 'Only the person this was sent to can pay it.');
   }
@@ -814,8 +819,8 @@ async function markPaid(invoice, paymentId, source) {
   const { data: rows, error } = await supabaseAdmin.from('BusinessInvoice').update({
     status: 'paid',
     paid_at: stamp,
-    // A pay-link belongs to whoever paid it, only now.
-    recipient_user_id: invoice.recipient_user_id || payment.payer_id,
+    // A pay-link belongs to whoever paid it, only now. One whose person left stays without.
+    recipient_user_id: invoice.recipient_left_at ? null : invoice.recipient_user_id || payment.payer_id,
     // What was paid, from the captured payment: the subtotal and tax as sent, plus the tip chosen.
     tip_cents: payment.tip_cents || 0,
     total_cents: payment.amount_total,

@@ -6931,8 +6931,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       .or([...new Set(Object.values(NOTICES_ABOUT_ONE_PERSON))].map((key) => `metadata->>${key}.eq.${userId}`).join(','));
     if (noticesError) logger.warn('Account deletion: notices about them not cleared', { userId, errorCode: noticesError.code || null });
 
-    // Their quotes and unpaid bills went with the account: so do the notices a business got of those quotes, and it hears
-    // once of a job and of a bill that ended this way.
+    // Their quotes went with the account: so do the notices a business got of those, and it hears once of a job that ended this
+    // way. Their unpaid bills stayed with whoever sent them, who hears once of each that it can't be paid any more.
     const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
     await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
 

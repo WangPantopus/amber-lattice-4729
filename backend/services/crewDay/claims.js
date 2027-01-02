@@ -6,6 +6,7 @@
  *
  *  - Kept on the row it is for: `proposal.claim` for a home that reserves, `extra.claim` for extra work being approved:
  *    { mark, state, since, moved_at }.
+ *  - It is written in one place, by the database and together with the count of the room (./paidRoutes.js, take).
  *  - `mark` is drawn by chance and new for each attempt. Every step is written only where it still stands: going to the bank,
  *    committing, giving back. Whoever settles an old claim takes its mark away first, so the server that wrote it can neither go
  *    to the bank nor commit any more, however late it wakes up.
@@ -58,14 +59,6 @@ async function change(bookingId, kind, next) {
 /** The same, only where this mark still stands. */
 const under = (bookingId, kind, mark, next) => change(bookingId, kind, (now) => { const claim = of(now, kind); return claim?.mark === mark ? next(claim) : undefined; });
 
-/** A new claim, where `may(now)` and none stands: its mark. */
-async function write(bookingId, kind, may) {
-  const mark = crypto.randomUUID();
-  const at = nowIso();
-  const done = await change(bookingId, kind, (now) => (!of(now, kind) && may(now) ? { mark, state: 'written', since: at, moved_at: at } : undefined));
-  if (!done) throw BUSY();
-  return mark;
-}
 /** The last step before a bank is asked: the row as it is then, or null when the mark is gone. */
 const asking = (bookingId, kind, mark) => under(bookingId, kind, mark, (claim) => ({ ...claim, state: 'asking', moved_at: nowIso() }));
 const giveBack = (bookingId, kind, mark) => under(bookingId, kind, mark, () => null);
@@ -126,4 +119,4 @@ async function run() {
   return result;
 }
 
-module.exports = { of, without, write, asking, giveBack, stands, became, settle, mustBeSettled, UNSURE, run };
+module.exports = { of, without, asking, giveBack, stands, became, settle, mustBeSettled, UNSURE, run };
