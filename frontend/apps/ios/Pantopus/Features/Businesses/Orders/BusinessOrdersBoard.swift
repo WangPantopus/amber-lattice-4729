@@ -304,7 +304,7 @@ extension BusinessOrdersTab {
             EmptyBlock(
                 icon: .truck,
                 title: "Nothing is on its way",
-                message: "Orders you deliver show here from when they leave until they arrive."
+                message: "Orders you deliver or ship show here from when they leave until they arrive."
             )
         case .completed:
             EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")

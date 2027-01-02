@@ -15,6 +15,10 @@ enum BusinessOrdersSheet: Identifiable {
     /// One the shop brings: who left with it or has it now, and what isn't in it.
     case deliveryPeople(BusinessOrderDTO)
     case leaveOut(BusinessOrderDTO)
+    /// One the shop ships: who carries it as it leaves, its number put right, and why it came back.
+    case ship(BusinessOrderDTO)
+    case trackingNumber(BusinessOrderDTO)
+    case cameBack(BusinessOrderDTO)
     /// It was left at the door: the camera opens at once.
     case doorPhoto(BusinessOrderDTO)
     /// What was packed, and its seal.
@@ -30,6 +34,9 @@ enum BusinessOrdersSheet: Identifiable {
         case let .declineRefund(order): "declineRefund-\(order.id)"
         case let .deliveryPeople(order): "deliveryPeople-\(order.id)"
         case let .leaveOut(order): "leaveOut-\(order.id)"
+        case let .ship(order): "ship-\(order.id)"
+        case let .trackingNumber(order): "trackingNumber-\(order.id)"
+        case let .cameBack(order): "cameBack-\(order.id)"
         case let .doorPhoto(order): "doorPhoto-\(order.id)"
         case let .seal(order): "seal-\(order.id)"
         case .stock: "stock"
@@ -141,7 +148,7 @@ struct BusinessOrderDeclineSheet: View {
 
     private var money: String {
         guard order.paymentMode == .prepaid else { return "\(order.customer.firstName) hasn't paid anything yet." }
-        if callsOff, order.refundedCents > 0, order.delivery != nil {
+        if callsOff, order.refundedCents > 0, !order.core.isPickup {
             return "\(order.customer.firstName) gets the rest back, \(BusinessMoneyFormat.money(order.totalCents - order.refundedCents))."
         }
         if callsOff { return "\(order.customer.firstName) gets all of \(order.totalText) back." }

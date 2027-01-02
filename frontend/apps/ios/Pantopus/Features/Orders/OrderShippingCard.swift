@@ -136,9 +136,6 @@ enum OrderShippingWords {
     /// The line under it. When it arrives isn't known, and isn't said. What there is to know besides (`shipping.line`) stands
     /// apart, in a box of its own.
     static func detail(_ order: StorefrontOrderDTO, _ shipping: OrderShippingDTO) -> String? {
-        func day(_ iso: String?) -> String? {
-            StorefrontTime.date(iso).map { $0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
-        }
         if shipping.isCalledOff { return nil }
         if order.status == .completed { return day(shipping.deliveredAt).map { "It arrived \($0)." } }
         switch shipping.state {
@@ -152,6 +149,13 @@ enum OrderShippingWords {
         default:
             return nil
         }
+    }
+
+    /// "Tue, Jan 5", on the shop's clock for the shop and this phone's for its buyer.
+    static func day(_ iso: String?, in zone: TimeZone? = nil) -> String? {
+        var style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        if let zone { style.timeZone = zone }
+        return StorefrontTime.date(iso).map { $0.formatted(style) }
     }
 
     /// Which of Sent, Accepted, Shipped, Delivered it is at; one that was lost is still with the carrier, as far as anybody

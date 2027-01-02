@@ -341,7 +341,7 @@ struct BusinessOrderRefundSheet: View {
     /// server knows.
     private var endsDelivery: String? {
         let now = viewModel.shown(opened)
-        guard now.delivery != nil, now.status.isOpen, !isPart || cents != nil else { return nil }
+        guard !now.core.isPickup, now.status.isOpen, !isPart || cents != nil else { return nil }
         let isAll = !isPart || (cents ?? 0) >= left
         guard isAll || order.giftCard != nil else { return nil }
         return (isAll ? "This cancels the order." : "If nothing more can go back after this, it cancels the order.") +

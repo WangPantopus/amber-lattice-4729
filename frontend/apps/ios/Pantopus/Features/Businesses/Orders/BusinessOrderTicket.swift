@@ -21,7 +21,7 @@ struct BusinessOrderTicket: View {
         let onDeclineRefund: @MainActor () -> Void
         /// An order with a pickup code: the counter's money and the code.
         let handOver: BusinessOrderHandOver.Actions
-        /// One the shop brings.
+        /// One the shop brings or ships.
         let delivery: BusinessOrderDeliveryActions
         /// "Not picked up?", asked at the ticket's own button on a big screen; phones ask from the screen.
         let missedQuestion: @MainActor (DialogPlace) -> OrderMissedQuestion
@@ -105,7 +105,7 @@ struct BusinessOrderTicket: View {
                 }
             }
             if let pickup = order.scheduledPickupText, order.scheduledForAt != nil {
-                StatusChip("\(order.delivery == nil ? "Pickup" : "Deliver") \(pickup)", variant: .business, icon: .calendarClock)
+                StatusChip("\(order.core.isPickup ? "Pickup" : "Deliver") \(pickup)", variant: .business, icon: .calendarClock)
                     .accessibilityIdentifier("businessOrders.pickupTime")
             }
             if let place = order.pickupPlace {
@@ -118,7 +118,7 @@ struct BusinessOrderTicket: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(order.delivery == nil ? "Pickup at" : "From") \(place)")
+                .accessibilityLabel("\(order.core.isPickup ? "Pickup at" : "From") \(place)")
                 .accessibilityIdentifier("businessOrders.pickupPlace")
             }
             Text(customer)
@@ -137,18 +137,6 @@ struct BusinessOrderTicket: View {
             .accessibilityLabel("Order \(order.orderNumber)")
     }
 
-    private var customer: String {
-        var parts = [order.customer.firstName]
-        if order.customer.isVerifiedHome { parts.append("Verified home") }
-        if order.customer.isGuest { parts.append("Guest") }
-        switch order.customer.pastOrders {
-        case 0: if !order.customer.isGuest { parts.append("First order") }
-        case 1: parts.append("1 past order")
-        default: parts.append("\(order.customer.pastOrders) past orders")
-        }
-        return parts.joined(separator: " \u{00B7} ")
-    }
-
     @ViewBuilder private var clock: some View {
         if isNew, let deadline = StorefrontTime.date(order.acceptDeadlineAt) {
             TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -161,17 +149,18 @@ struct BusinessOrderTicket: View {
             }
         } else if order.isHeldForLater, let start = StorefrontTime.date(order.startPrepAt) {
             StatusChip("Start \(Self.startWords(start, zone: shopZone))", icon: .clock)
-        } else if order.status == .accepted || order.status == .preparing, let ready = StorefrontTime.date(order.readyByAt) {
+        } else if order.status == .accepted || order.status == .preparing, order.shipping == nil,
+                  let ready = StorefrontTime.date(order.readyByAt) {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 StatusChip(
-                    "\(order.delivery == nil ? "Ready" : "Pack") by \(StorefrontTime.clock(ready, in: shopZone))",
+                    "\(order.core.isPickup ? "Ready" : "Pack") by \(StorefrontTime.clock(ready, in: shopZone))",
                     variant: ready > context.date ? .business : .warning,
                     icon: .clock
                 )
             }
         } else if !order.status.isOpen {
             StatusChip(
-                order.isUnconfirmed ? "Closed after a day" : order.delivery == nil ? Self.ended(order.status) : order.statusText ?? Self
+                order.isUnconfirmed ? "Closed after a day" : order.core.isPickup ? Self.ended(order.status) : order.statusText ?? Self
                     .ended(order.status),
                 variant: order.status == .completed && !order.isUnconfirmed ? .success : .neutral
             )
@@ -223,16 +212,20 @@ struct BusinessOrderTicket: View {
     private var buttons: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if order.allows(.accept) {
-                prepTimes
-                // For later, the minutes say when to start, not when it is ready.
-                main((prepaid ? "Accept & charge" : "Accept pickup") + (order.scheduledForAt == nil ? " (\(minutes) min)" : "")) {
-                    actions.onAccept()
-                }
-                .accessibilityIdentifier("businessOrders.accept")
+                // One that is shipped isn't made to a time: nothing asks for one.
+                if order.shipping == nil { prepTimes }
+                main(acceptTitle) { actions.onAccept() }
+                    .accessibilityIdentifier("businessOrders.accept")
             }
             if let delivery = order.delivery {
                 if order.status.isOpen, !isNew {
                     BusinessOrderDeliverySteps(order: order, delivery: delivery, isBusy: isBusy, actions: actions.delivery) {
+                        actions.onMove(.ready)
+                    }
+                }
+            } else if let shipping = order.shipping {
+                if order.status.isOpen, !isNew {
+                    BusinessOrderShippingSteps(order: order, shipping: shipping, isBusy: isBusy, actions: actions.delivery) {
                         actions.onMove(.ready)
                     }
                 }
@@ -262,7 +255,7 @@ struct BusinessOrderTicket: View {
     @ViewBuilder private var smallButtons: some View {
         // Its time is still to come, so saying it's ready is there, but not in the way.
         if order.allows(.ready), order.isHeldForLater {
-            plain(order.delivery == nil ? "Mark ready early" : "Mark packed early", ink: Theme.Color.business) { actions.onMove(.ready) }
+            plain(order.core.isPickup ? "Mark ready early" : "Mark packed early", ink: Theme.Color.business) { actions.onMove(.ready) }
                 .accessibilityIdentifier("businessOrders.ready")
         }
         if order.status == .ready, order.allows(.noShow) {
@@ -274,7 +267,7 @@ struct BusinessOrderTicket: View {
             plain("Decline or sold out") { actions.onDecline() }
                 .accessibilityIdentifier("businessOrders.decline")
         } else if order.allows(.cancel) {
-            plain(order.delivery?.isCalledOff == true ? "Finish cancelling" : "Cancel order") { actions.onDecline() }
+            plain(isCalledOff ? "Finish cancelling" : "Cancel order") { actions.onDecline() }
                 .accessibilityIdentifier("businessOrders.cancel")
         }
         // While the customer asks for it, the refund's own button is in what they ask.
@@ -348,6 +341,28 @@ struct BusinessOrderTicket: View {
 // MARK: - Words
 
 private extension BusinessOrderTicket {
+    var customer: String {
+        var parts = [order.customer.firstName]
+        if order.customer.isVerifiedHome { parts.append("Verified home") }
+        if order.customer.isGuest { parts.append("Guest") }
+        switch order.customer.pastOrders {
+        case 0: if !order.customer.isGuest { parts.append("First order") }
+        case 1: parts.append("1 past order")
+        default: parts.append("\(order.customer.pastOrders) past orders")
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    var isCalledOff: Bool {
+        order.delivery?.isCalledOff ?? order.shipping?.isCalledOff ?? false
+    }
+
+    var acceptTitle: String {
+        if order.shipping != nil { return prepaid ? "Accept & charge" : "Accept order" }
+        // For later, the minutes say when to start, not when it is ready.
+        return (prepaid ? "Accept & charge" : "Accept pickup") + (order.scheduledForAt == nil ? " (\(minutes) min)" : "")
+    }
+
     /// "Punch card reward used: -$5.00", and "Gift card ending 7K2M paid $7.50, their card $2.54".
     var paidWith: [String] {
         var words: [String] = []

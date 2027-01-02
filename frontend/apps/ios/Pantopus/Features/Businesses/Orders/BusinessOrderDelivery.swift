@@ -313,46 +313,16 @@ struct BusinessOrderDeliverySteps: View {
     // MARK: - Buttons
 
     private func button(_ title: String, id: String, isMain: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(isMain ? 17 : 15, weight: isMain ? .bold : .semibold)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(isMain ? Theme.Color.appTextInverse : Theme.Color.appText)
-                .padding(.horizontal, Spacing.s3)
-                .padding(.vertical, Spacing.s2)
-                .frame(maxWidth: .infinity, minHeight: isMain ? 54 : 48)
-                .background(
-                    isMain ? Theme.Color.businessSolid : Theme.Color.appSurface,
-                    in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(isMain ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
-                )
-                .opacity(isBusy ? 0.6 : 1)
-                .pointerLift()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("businessOrders.delivery.\(id)")
+        BusinessStepButton(title: title, identifier: "businessOrders.delivery.\(id)", isMain: isMain, isBusy: isBusy, action: action)
     }
 
     private func plain(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .scaledFont(14, weight: .semibold)
-                .foregroundStyle(Theme.Color.business)
-                .multilineTextAlignment(.leading)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .pointerHighlightsWords()
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("businessOrders.delivery.\(id)")
+        BusinessStepLink(title: title, identifier: "businessOrders.delivery.\(id)", action: action)
     }
 }
 
 /// Asked at the button, for the order as it was at that tap.
-private struct DeliveryQuestion<Answers: View>: ViewModifier {
+struct DeliveryQuestion<Answers: View>: ViewModifier {
     let title: String
     let message: String
     @Binding var isAsked: Bool
@@ -372,8 +342,9 @@ private struct DeliveryQuestion<Answers: View>: ViewModifier {
 
 /// Where it goes: asked for on a tap, and on the ticket until it is hidden or the order moves on without this person.
 @MainActor
-private struct BusinessOrderAddress: View {
+struct BusinessOrderAddress: View {
     let state: BusinessDeliveryMemory.Shown?
+    var isShipping = false
     let onShow: @MainActor () -> Void
     let onHide: @MainActor () -> Void
     @State private var isCopied = false
@@ -412,6 +383,8 @@ private struct BusinessOrderAddress: View {
         }
     }
 
+    private static let shippingNote = "Only for shipping this order. It closes for you once it\u{2019}s shipped."
+
     private func shown(_ address: OrderAddressDTO) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             // Typed by a customer: shown as it is, never as formatting or a link.
@@ -435,7 +408,7 @@ private struct BusinessOrderAddress: View {
                 }
                 link("Hide", id: "hide") { onHide() }
             }
-            Text("Only for bringing this order. Pantopus notes who looked.")
+            Text((isShipping ? Self.shippingNote : "Only for bringing this order.") + " Pantopus notes who looked.")
                 .scaledFont(12.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
@@ -456,10 +429,13 @@ private struct BusinessOrderAddress: View {
         .accessibilityIdentifier("businessOrders.delivery.address")
     }
 
-    /// For a maps app on this phone: not on their other devices, and gone in ten minutes.
+    /// For a maps app on this phone, or for a label with the name: not on their other devices, and gone in ten minutes.
     private func copy(_ address: OrderAddressDTO) {
+        let text = isShipping
+            ? [address.recipient, address.streetLine, address.cityLine].joined(separator: "\n")
+            : "\(address.streetLine), \(address.cityLine)"
         UIPasteboard.general.setItems(
-            [[UTType.utf8PlainText.identifier: "\(address.streetLine), \(address.cityLine)"]],
+            [[UTType.utf8PlainText.identifier: text]],
             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)]
         )
         isCopied = true
