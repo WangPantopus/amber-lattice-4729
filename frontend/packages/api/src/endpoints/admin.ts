@@ -1018,18 +1018,22 @@ export interface UnendedMembership {
   /** Nobody is deleting an account: they left it earlier, and it may still run at Stripe. */
   stays: boolean;
   over: boolean;
-  /** The member has heard that it has ended. */
+  /** Who leaves has heard. A creator with several hears once, with the last one. */
   told: boolean;
+  /** The creator deletes their account, not the member, who gets the days they don't use back. */
+  creator: boolean;
+  /** It has ended, and this wasn't given back to the member. Only for a creator's. */
+  refund_cents: number | null;
 }
 
 /** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */
-export async function getUnendedMembership(id: string, subscription: string): Promise<{ membership: UnendedMembership }> {
-  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription });
+export async function getUnendedMembership(id: string, subscription: string, creator = false): Promise<{ membership: UnendedMembership }> {
+  return get(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}`, { subscription, ...(creator ? { creator: '1' } : {}) });
 }
 
-/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. The member hears of it. */
-export async function membershipEnded(id: string, subscription: string, note: string): Promise<{ membership: UnendedMembership }> {
-  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note });
+/** Staff say that it is over. 409 STILL_RUNNING while Stripe shows that it runs; 409 NOTE_NEEDED without a `note` when Stripe doesn't let us look. Who leaves hears of it. */
+export async function membershipEnded(id: string, subscription: string, note: string, creator = false): Promise<{ membership: UnendedMembership }> {
+  return post(`/api/admin/payment-ops/unended-memberships/${encodeURIComponent(id)}/ended`, { subscription, note, creator });
 }
 
 /** A paid membership that staff can end by hand (backend/services/endedByHand.js). The member by the name they have on this Beacon, never by their account. */
@@ -1050,7 +1054,7 @@ export interface StaffMembership {
   unfinished: boolean;
   /** Whether Stripe lets us into the creator's account. null: no answer just now. */
   reachable: boolean | null;
-  /** Ended by staff. `at_stripe` false: only on Pantopus, so Stripe may still charge. `why`: 'no_access', 'not_there' (not on the creator's present account) or 'no_account'. `finished` false: one more press goes on. `told`: who has heard. `runs` beside it: a late message brought it back here. */
+  /** Ended by staff. `at_stripe` false: only on Pantopus, so Stripe may still charge. `why`: 'no_access', 'not_there' (on no account of the creator's that we know) or 'no_account'. `finished` false: one more press goes on. `told`: who has heard. `runs` beside it: a late message brought it back here. */
   ended: { at: string; reason: string; at_stripe: boolean; why: string | null; finished: boolean; told: 'both' | 'member' | null } | null;
 }
 

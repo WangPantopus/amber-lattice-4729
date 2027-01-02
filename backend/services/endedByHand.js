@@ -113,25 +113,38 @@ async function noAccess() {
   return { at_stripe: false, why: 'no_access' };
 }
 
-/** How it is at Stripe: over since `at`: { at_stripe: true, at }. Out of our reach: { at_stripe: false, why }. null: it runs. Throws without an answer. */
-async function atStripe(membership, accountId) {
-  if (!accountId) return { at_stripe: false, why: 'no_account' };
+/** What a refusal means here, or null when it says nothing about our reach. Over by what Stripe told us earlier counts as its word. */
+async function outOfReach(err, subscriptionId) {
+  if (err.nowhere || err.code === 'no_account') {
+    const told = await lifecycle.endedByStripe(subscriptionId);
+    return told ? { at_stripe: true, at: endedAt(told) } : { at_stripe: false, why: err.nowhere ? 'not_there' : 'no_account' };
+  }
+  return lifecycle.noAccess(err) ? noAccess() : null;
+}
+
+/**
+ * How it is at Stripe, on any account of the creator's that we know. Over since `at`: { at_stripe: true, at }. Out of our reach:
+ * { at_stripe: false, why }. null: it runs. Throws without an answer.
+ */
+async function atStripe(membership) {
+  const id = membership.stripe_subscription_id;
   try {
-    const now = await getStripeClient().subscriptions.retrieve(membership.stripe_subscription_id, {}, { stripeAccount: accountId });
+    const { answer: now } = await lifecycle.onItsAccount(membership, (on) => getStripeClient().subscriptions.retrieve(id, on));
     return OVER_AT_STRIPE.includes(now.status) ? { at_stripe: true, at: endedAt(now) } : null;
   } catch (err) {
-    // Stripe keeps one that is over. One it doesn't know is on another account: the creator had that one before.
-    if (err.code === 'resource_missing') return { at_stripe: false, why: 'not_there' };
-    if (leaving.noAccess(err)) return noAccess();
-    throw err;
+    const why = await outOfReach(err, id);
+    if (!why) throw err;
+    return why;
   }
 }
 
 /** The same once it is ended there. Throws when it still runs, too. */
-async function endAtStripe(membership, accountId) {
-  const before = await atStripe(membership, accountId);
+async function endAtStripe(membership) {
+  const before = await atStripe(membership);
   if (before) return before;
-  return await leaving.overAtStripe(membership, membership.persona, accountId) ? { at_stripe: true, at: new Date().toISOString() } : noAccess();
+  const refusal = await leaving.refusedAtStripe(membership, membership.persona);
+  if (!refusal) return { at_stripe: true, at: new Date().toISOString() };
+  return await outOfReach(refusal, membership.stripe_subscription_id) || noAccess();
 }
 
 /** What is left to do once the end is written down: our row, and the two who hear of it. Every step can be done again. */
@@ -221,8 +234,9 @@ async function begin(membership, { subscriptionId, adminId, reason }, before) {
     if (!error) return metadata;
     if (error.code !== '23505') throw error;
   }
-  // The oldest and the newest: a press that had no answer, and this one.
-  const presses = [...(before || await recordOf(subscriptionId)).metadata.presses.slice(-9), now];
+  // The first, the last ones and this one: any of them may have worked without an answer.
+  const [first, ...later] = (before || await recordOf(subscriptionId)).metadata.presses;
+  const presses = [first, ...later.slice(-8), now];
   ok(await supabaseAdmin.from('IdentityAuditLog').update({ ...row, metadata: { ...metadata, presses } })
     .eq('id', recordId(subscriptionId)).neq('metadata->>state', 'ended'));
   return { ...metadata, presses };
@@ -251,11 +265,11 @@ async function end({ id, subscriptionId, adminId, reason }, writeDown) {
     let there;
     if (paid) {
       metadata = await begin(membership, { subscriptionId, adminId, reason }, record);
-      there = await endAtStripe(membership, accountId);
+      there = await endAtStripe(membership);
     } else {
       // By them, by Stripe or by a block, since the page was read. Or by a press that stopped half way: then this one finishes it.
       if (metadata?.state !== 'begun') throw over();
-      there = await atStripe(membership, accountId);
+      there = await atStripe(membership);
       if (!there?.at_stripe) throw over();
       if (!ours(there.at, metadata)) { await overBefore(record); throw over(); }
     }

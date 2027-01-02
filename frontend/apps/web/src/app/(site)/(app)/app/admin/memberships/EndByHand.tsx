@@ -20,7 +20,7 @@ const FIELD = 'mt-1.5 w-full rounded-lg border border-app-border bg-app-surface 
 /** Why Stripe may still charge, and what staff can do about it. */
 function MayStillCharge({ row }: { row: Membership }) {
   const why = {
-    not_there: 'Stripe doesn’t find this subscription on the creator’s account. It may still run on an account they had before.',
+    not_there: 'Stripe doesn’t find this subscription on any account of the creator’s that we know. It may still run on another one they had before.',
     no_account: 'The creator’s Stripe account isn’t known here.',
   }[row.ended?.why ?? (row.account_id ? '' : 'no_account')] ?? 'Stripe doesn’t let us into the creator’s account any more.';
   return (

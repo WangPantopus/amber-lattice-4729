@@ -6607,7 +6607,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const cameBefore = await moneyCame();
     if (cameBefore) return stopDeletion('money', cameBefore.table || null, cameBefore);
 
-    // Their paid memberships end at Stripe before anything else changes, so a stop here has deleted
+    // Paid memberships, theirs and their members', end at Stripe before anything else changes, so a stop here has deleted
     // nothing. One that can't be ended stops the deletion: without its row nothing here would know that it goes on.
     // Whatever stops it later, the answer also says which have ended.
     const leavingMemberships = require('../services/leavingMemberships');
