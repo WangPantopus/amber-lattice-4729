@@ -671,6 +671,8 @@ async function saveForm(dayId, userId, body) {
       // The estimates of prices before tax go by the street and the date. Nothing else moves them.
       ...(taxAdded.has(form.price_options) || taxAdded.has(day.price_options) ? { tax_rate_bp: ['price_options', 'center', 'service_date', 'service'], price_options: ['price_options', 'center', 'service_date', 'service'] } : {}), pilot: ['rain_date', 'tax_rate_bp', 'not_taxed'] };
     changes = Object.fromEntries(Object.entries(form).filter(([key]) => (follows[key] || [key]).some((field) => asked.includes(field))));
+    // Homes read an estimate on a day that is open: without a rate for the street now, its prices stay as they are.
+    if (changes.price_options && ['open', 'in_progress'].includes(day.status) && taxAdded.has(form.price_options) && form.price_options.some((o) => o.price_cents === null)) await require('./workTax').mustKnowDay(form);
     // The day's number alone, from an app that knows no other: the kinds follow it.
     if (asked.includes('minutes_per_home') && [...day.price_options, ...form.price_options].some((o) => o.minutes)) changes.price_options = form.price_options;
   }
