@@ -8,26 +8,13 @@
 
 import SwiftUI
 
-struct VisitWork: View {
-    static let goesAlong = "This list goes along as it was last time."
-
+/// The finished task's own list. Nothing where there is none.
+struct VisitItems<Below: View>: View {
     let items: [GigItemDTO]?
-    let answers: [GigAnswerDTO]?
-    /// Under the list.
-    var note: String?
-
-    private var lines: [String] {
-        (items ?? []).compactMap(Self.line)
-    }
-
-    /// As on the task's own page. The list stands above already, and what the picked helper alone may read has no place here.
-    private var facts: [ContentDetailFacts.Row] {
-        (answers ?? [])
-            .filter { $0.key != "items" && $0.helperOnly != true }
-            .map { ContentDetailFacts.Row(id: $0.key, label: $0.label, value: $0.value, isLocked: false) }
-    }
+    @ViewBuilder let below: Below
 
     var body: some View {
+        let lines = (items ?? []).compactMap(VisitItemWords.line)
         if !lines.isEmpty {
             DealOverline(text: "Items")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
@@ -36,17 +23,34 @@ struct VisitWork: View {
                     DealRow(label: line, value: "", identifier: "visit.item")
                 }
             }
-            if let note { DealNote(text: note).accessibilityIdentifier("visit.items.note") }
+            below
         }
-        if !facts.isEmpty {
+    }
+}
+
+/// "Good to know", as on the task's own page. The list stands above it already, and what the picked helper alone may read has no
+/// place here.
+struct VisitAnswers: View {
+    let answers: [GigAnswerDTO]?
+
+    private var rows: [ContentDetailFacts.Row] {
+        (answers ?? [])
+            .filter { $0.key != "items" && $0.helperOnly != true }
+            .map { ContentDetailFacts.Row(id: $0.key, label: $0.label, value: $0.value, isLocked: false) }
+    }
+
+    var body: some View {
+        if !rows.isEmpty {
             DealOverline(text: "Good to know")
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
-                GigFactsList(facts: ContentDetailFacts(title: "Good to know", rows: facts, note: nil))
+                GigFactsList(facts: ContentDetailFacts(title: "Good to know", rows: rows, note: nil))
                     .padding(.vertical, Spacing.s3)
             }
         }
     }
+}
 
+enum VisitItemWords {
     /// "Milk (2 cartons, up to $8, from Safeway)". One without a name says the rest: "Up to $8, from Safeway". Nil: there is
     /// nothing in it.
     static func line(_ item: GigItemDTO) -> String? {

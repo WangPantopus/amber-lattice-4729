@@ -14,6 +14,7 @@ struct BookAgainView: View {
     @State private var isSplit = false
     @State private var asksToLeave = false
     @State private var isChoosingCard = false
+    @State private var asksToPost = false
     @State private var post: PublicTaskStart?
     @Environment(\.scenePhase) private var scenePhase
     private let onBack: @MainActor () -> Void
@@ -54,6 +55,12 @@ struct BookAgainView: View {
             Button("Keep writing", role: .cancel) {}
         } message: {
             Text("What you wrote here is not kept.")
+        }
+        .alert("Post a new task instead?", isPresented: $asksToPost) {
+            Button("Go on") { post = model.publicTask }
+            Button("Stay here", role: .cancel) {}
+        } message: {
+            Text("Your title, description and time go along. The price and your note to \(model.name) don\u{2019}t.")
         }
         .opensPublicTask($post)
         .accessibilityElement(children: .contain)
@@ -132,8 +139,9 @@ struct BookAgainView: View {
                 .dealBox()
                 .accessibilityLabel("Describe the work")
                 .accessibilityIdentifier("bookAgain.words")
-            VisitWork(items: page.startFrom.items, answers: page.startFrom.answers, note: VisitWork.goesAlong)
+            VisitItems(items: page.startFrom.items) { goesAlong }
             VisitIncludes(rows: page.startFrom.includes ?? [])
+            VisitAnswers(answers: page.startFrom.answers)
             PlaceGroupSurface(horizontalPadding: Spacing.s4) {
                 time(page)
                 if !model.canHavePrice {
@@ -146,6 +154,20 @@ struct BookAgainView: View {
             if model.canHavePrice { money }
         }
         .padding(.bottom, Spacing.s3)
+    }
+
+    /// The list can't be changed here: a new task starts without it, and with the rest of what was written.
+    @ViewBuilder private var goesAlong: some View {
+        let canPost = LaunchFeatures.openGigs
+        DealNote(text: "This list goes along as it was last time."
+            + (canPost ? " If it doesn\u{2019}t fit, post a new task instead." : ""))
+        if canPost {
+            let act = DealAct(title: "Post a new task", identifier: "bookAgain.postNew") {
+                Keyboard.close()
+                if model.hasPriceOrNote { asksToPost = true } else { post = model.publicTask }
+            }
+            DealQuietButton(act: act, rests: model.isSending, leads: true)
+        }
     }
 
     private func time(_ page: BookAgainPage) -> some View {
@@ -281,6 +303,7 @@ struct BookAgainView: View {
                         title: page.startFrom.title,
                         words: page.startFrom.description,
                         category: page.startFrom.category,
+                        includes: page.startFrom.includes,
                         minutes: page.startFrom.minutes,
                         start: nil
                     )
