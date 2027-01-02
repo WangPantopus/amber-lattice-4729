@@ -185,6 +185,9 @@ export default function MoveDay({ businessId }: { businessId: string }) {
   const open = rows.filter((visit) => visit.can_ask && ![...STANDING, "kept"].includes(visit.asked?.state ?? ""));
   const answers = rows.some((visit) => visit.asked);
 
+  // An answer, not a fault: asking again wouldn't change it.
+  const notMine = !list.data && (list.error as { statusCode?: number } | null)?.statusCode === 403;
+
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
       {times ? (
@@ -204,6 +207,8 @@ export default function MoveDay({ businessId }: { businessId: string }) {
         flag.isLoading ? <ShimmerBlock className="mt-5 h-40 rounded-2xl" /> : (
           <p className="mt-4 text-sm text-app-text-secondary">This isn’t available yet. You can move each visit from its own page.</p>
         )
+      ) : notMine ? (
+        <p className="mt-4 text-sm text-app-text-secondary">Only somebody who runs this business’s bookings can move its visits.</p>
       ) : (
         <>
           {!times && (
@@ -215,13 +220,7 @@ export default function MoveDay({ businessId }: { businessId: string }) {
           )}
 
           {list.isPending && <ShimmerBlock className="mt-5 h-56 rounded-2xl" />}
-          {list.isError && !list.data && (
-            <ErrorState
-              message={(list.error as { statusCode?: number }).statusCode === 403
-                ? "Only somebody who runs this business’s bookings can move its visits." : "We couldn’t load this day’s visits."}
-              onRetry={() => void list.refetch()}
-            />
-          )}
+          {list.isError && !list.data && !notMine && <ErrorState message="We couldn’t load this day’s visits." onRetry={() => void list.refetch()} />}
           {list.data && rows.length === 0 && (
             <p className="mt-5 text-sm text-app-text-secondary">No visits on {dayWords}.</p>
           )}
@@ -235,7 +234,7 @@ export default function MoveDay({ businessId }: { businessId: string }) {
                       const time = times[visit.id];
                       const clash = sameTime(visit);
                       return (
-                        <li key={visit.id} className="flex items-start gap-3 px-4 py-3" data-testid={`new-time-${visit.id}`}>
+                        <li key={visit.id} className="flex flex-wrap items-start gap-x-3 px-4 py-3 sm:flex-nowrap" data-testid={`new-time-${visit.id}`}>
                           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
                             <CalendarClock className="h-4 w-4" aria-hidden />
                           </span>
@@ -249,7 +248,7 @@ export default function MoveDay({ businessId }: { businessId: string }) {
                             {clash && <p className="text-sm text-app-warning">{inviteeDisplay(clash.name)} has this time too. Pick another for one of them.</p>}
                             {asking?.id === visit.id && <p role="status" className="text-sm text-app-text-secondary">Asking…</p>}
                           </div>
-                          <div className="flex shrink-0 flex-col items-end">
+                          <div className="ml-9 flex w-full sm:ml-0 sm:w-auto sm:shrink-0 sm:flex-col sm:items-end">
                             {time?.can_ask && (
                               <button type="button" disabled={busy} onClick={() => setChanging(visit)} className={QUIET} aria-label={`Change ${inviteeDisplay(visit.name)}’s new time`}>
                                 {time.new_start_at ? "Change" : "Pick"}
@@ -298,7 +297,7 @@ export default function MoveDay({ businessId }: { businessId: string }) {
                     <button type="button" className={MAIN} onClick={() => void askAll()} disabled={busy || ready.length === 0 || ready.some((visit) => sameTime(visit))}>
                       {asking ? `Asking ${asking.n} of ${asking.of}…` : `Ask ${ready.length === 1 ? inviteeDisplay(ready[0].name) : ready.length ? `all ${ready.length}` : "nobody"}`}
                     </button>
-                    {ready.length < chosen.length && <p className="text-sm text-app-text-secondary">{visits(chosen.length - ready.length)} without a new time stay as they are.</p>}
+                    {ready.length < chosen.length && <p className="text-sm text-app-text-secondary">{visits(chosen.length - ready.length)} without a new time {chosen.length - ready.length === 1 ? "stays as it is" : "stay as they are"}.</p>}
                     <button type="button" className={clsx(QUIET, "w-full")} onClick={startOver} disabled={busy}>Back</button>
                   </>
                 ) : (
@@ -335,7 +334,8 @@ export default function MoveDay({ businessId }: { businessId: string }) {
         {changing && (
           <div className="space-y-3">
             <p className="text-sm text-app-text-secondary">{inviteeDisplay(changing.name)}, now {formatDayTime(changing.start_at, tz)}</p>
-            <SlotPicker fetchSlots={fetchSlots} tz={tz} onTzChange={setTz} onPick={change} selected={times?.[changing.id]?.new_start_at ?? null} pillar="business" />
+            <SlotPicker fetchSlots={fetchSlots} tz={tz} onTzChange={setTz} onPick={change} initialDay={dayKey(times?.[changing.id]?.new_start_at ?? changing.start_at, tz)}
+              selected={times?.[changing.id]?.new_start_at ?? null} pillar="business" />
           </div>
         )}
       </BottomSheet>
@@ -358,7 +358,10 @@ function DayRow({ visit, tz, picked, busy, owner, why, onToggle, onSendAgain }: 
           ? <input id={id} type="checkbox" checked={picked} disabled={busy} onChange={onToggle} className="mt-1 h-5 w-5 shrink-0 accent-primary-600" />
           : <span className="w-5 shrink-0" aria-hidden />}
         <label htmlFor={visit.can_ask ? id : undefined} className="min-w-0 flex-1">
-          <span className="block font-semibold text-app-text">{formatTime(visit.day_start_at, tz)}, {name}</span>
+          <span className="flex items-start justify-between gap-2">
+            <span className="min-w-0 font-semibold text-app-text [overflow-wrap:anywhere]">{formatTime(visit.day_start_at, tz)}, {name}</span>
+            {words && <span className={clsx("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", TONE[words.tone])}>{words.label}</span>}
+          </span>
           <span className="block text-sm text-app-text-secondary">{what(visit)}</span>
           {words && <span className="mt-0.5 block text-sm text-app-text-secondary">{words.line}</span>}
           {!visit.can_ask && !words && (
@@ -366,10 +369,9 @@ function DayRow({ visit, tz, picked, busy, owner, why, onToggle, onSendAgain }: 
           )}
           {why && <span role="alert" className="mt-0.5 block text-sm text-app-error">{why}</span>}
         </label>
-        {words && <span className={clsx("shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold", TONE[words.tone])}>{words.label}</span>}
       </div>
       {reach && (
-        <div className="ml-8 flex flex-wrap gap-x-1">
+        <div className="ml-5 flex flex-wrap gap-x-1">
           {visit.asked?.state === "not_told" && <button type="button" disabled={busy} onClick={onSendAgain} className={QUIET}>Send again</button>}
           {number && <a href={`tel:${number}`} className={QUIET}>Call {name}</a>}
           <Link href={`/app/scheduling/bookings/${visit.id}${ownerQueryString(owner)}`} className={QUIET}>Open the visit</Link>
