@@ -96,6 +96,8 @@ function counts(charge, { count_days: days }, now = Date.now()) {
   if (charge.disputed) return { why: 'A bank\'s dispute is open', until: null };
   if (charge.open_case) return { why: 'A case is open', until: null };
   if (charge.back_cents >= charge.cents) return null;
+  // Its whole price, until somebody can say what its crew gets (./money.js, keptOf).
+  if (charge.crew_cents === null) return { why: 'What the crew gets of it isn\'t worked out yet', until: null };
   const from = Math.max(...[charge.captured_at, charge.service_ends_at].map((at) => Date.parse(at)).filter(Number.isFinite), 0);
   // Nobody knows since when: it counts.
   if (!from) return { why: 'Its date can\'t be read', until: null };
@@ -121,6 +123,8 @@ function feesOf(charge) {
  * that is open has cost nothing yet, and hides nothing that was lost before it. `recovered_cents` of the charge: what the crew really gave back.
  */
 function lossesOf(charge) {
+  // Nobody can say yet what its crew gets: it is at risk with its whole price (counts), and no loss until it is known.
+  if (charge.crew_cents === null) return { lost_cents: 0, recovered_cents: 0, loss_cents: 0 };
   const known = charge.disputed ? { ...charge, dispute: null, more_cents: 0 } : charge;
   const [lost, loss] = [lossOf({ ...known, crew_cents: known.crew_cents + (known.recovered_cents || 0) }), lossOf(known)];
   return { lost_cents: lost, recovered_cents: lost - loss, loss_cents: loss };
