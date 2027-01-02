@@ -86,7 +86,7 @@ function visit(b, day, person) {
   return {
     id: b.id, crew_day_id: b.crew_day_id, day_title: day.title, who: person ? { name: person.name, email: person.email, account: true } : { name: b.contact_name, email: b.contact_email, account: false },
     address: [b.address_line, b.address_city, b.address_state, b.address_zip].filter(Boolean).join(', ') || null, status: b.status,
-    state: words.crewHome(b, day, {}), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
+    state: words.crewHome(b, day, { staff: true }), details: b.option_id ? bookings.detailsLabel(b) : null, price_cents: b.price_cents, refunded_cents: b.refunded_cents,
     visit_text: words.visitText(b), hold_state: b.hold_state, charge_due_at: bankWait ? null : b.charge_due_at,
     charge_due_text: bankWait ? null : b.status === 'done' && b.charge_due_at && !again.chargesItself(b) ? 'Nothing is charged by itself. The household approves the payment.' : b.status === 'done' && Date.parse(b.charge_due_at) > Date.now() ? `Close and charge ${rules.formatDeadline(b.charge_due_at, day.timezone)}` : null, paid_at: b.paid_at, invoice_id: b.invoice_id, done_note: b.done_note, refund_text: require('./giveBack').text(b, 'operator'),
     problem: b.problem_kind || b.problem_resolution ? { status: b.problem_status, kind_label: problems.labelOf(b) || 'Support refund', note: b.problem_note, opened_at: b.problem_opened_at,
@@ -108,7 +108,7 @@ const offers = (statuses) => read(supabaseAdmin.from('CrewDay').select('*').eq('
 async function dayCards(days) {
   const [rowsOf, facts] = await Promise.all([store.bookingsByDay(days.map((d) => d.id)), store.crewFacts(days.map((d) => d.business_user_id))]);
   await debits.mark([...rowsOf.values()].flat().filter(b => b.status === 'done'));
-  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id))), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
+  return days.map((day) => ({ ...reads.dayCard(day, rowsOf.get(String(day.id)), { staff: true }), submitted_at: day.submitted_at, crew: facts.get(String(day.business_user_id)) || null, still_working: require('./pilot').stillWorking(day, rowsOf.get(String(day.id))) }));
 }
 
 async function caseWhole(b, day, userId, staff) {
@@ -228,7 +228,7 @@ async function detail(dayId, operatorId) {
   const gates = ['draft', 'pending_review', 'open', 'in_progress'].includes(day.status) ? await require('./paidRoutes').gatesFor(day).catch(() => null) : [];
   // Null when it can't be read: the rest of the day's page comes all the same.
   const line = await require('./line').forStaff(day).catch((err) => { logger.warn('crewDay.line_unread', { crewDayId: day.id, error: err.message }); return null; });
-  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
+  return { duty: await require('./duty').forDay(day), gates, line, day: { ...reads.offer(day), ...reads.dayCard(day, rows, { staff: true }), crew: facts.get(String(day.business_user_id)) || null, review_note: day.review_note, pilot: pilotNotesForStaff(day.pilot) }, money: totals, visits, staff };
 }
 
 /** PATCH /:id/pilot: the minutes a person has to write down. */

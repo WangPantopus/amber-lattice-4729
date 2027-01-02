@@ -31,6 +31,7 @@ import app.pantopus.android.data.api.models.orders.OrderCustomerDto
 import app.pantopus.android.data.api.models.orders.OrderItemDto
 import app.pantopus.android.data.api.models.orders.OrderStatus
 import app.pantopus.android.data.api.models.orders.RefundAskDto
+import app.pantopus.android.data.api.models.orders.ShippingState
 import app.pantopus.android.data.orders.clockWords
 import app.pantopus.android.data.orders.commerceInstant
 import app.pantopus.android.ui.screens.business_profile.storefront.storeClockNote
@@ -76,6 +77,8 @@ data class OrderTicketActions(
     val codeProblem: String? = null,
     /** One the shop brings. */
     val delivery: TicketDeliveryActions = TicketDeliveryActions(),
+    /** One the shop sends by a carrier. */
+    val shipping: TicketShippingActions = TicketShippingActions(),
 )
 
 /** One order as the counter works it: its code and first name, how it is paid, what to make, and the next step. */
@@ -112,7 +115,7 @@ internal fun BusinessOrderTicket(
         order.scheduledPickupText?.let { PickupWindow(it, order) }
         order.pickupPlace?.let {
             Text(
-                if (order.delivery == null) "Pickup at $it" else "From $it",
+                if (order.isSent) "From $it" else "Pickup at $it",
                 color = palette.text,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -122,6 +125,7 @@ internal fun BusinessOrderTicket(
         Text(customerLine(order.customer), color = palette.textSecondary, fontSize = 13.5.sp)
         TicketCarSide(order)
         TicketDelivery(order, actions.delivery.openPhoto, actions.delivery.openSeal)
+        TicketShipping(order)
         TicketItems(order)
         order.customerNote?.takeIf { it.isNotBlank() }?.let {
             Text(
@@ -231,17 +235,22 @@ private fun ticketPills(
     }
 
 private fun readyBy(order: BusinessOrderDto): String? {
+    // One that is shipped leaves within days: nobody waits for it at a minute.
+    if (order.shipping != null) return null
     val at = clockWords(order.readyByAt)?.takeIf { order.scheduledForAt == null } ?: return null
     return if (order.delivery == null) "Ready by $at" else "Pack by $at"
 }
 
-private fun completedWords(order: BusinessOrderDto): String = order.statusText?.takeIf { order.delivery != null } ?: "Picked up"
+private fun completedWords(order: BusinessOrderDto): String = order.statusText?.takeIf { order.isSent } ?: "Picked up"
 
-/** One the shop brings isn't waiting for its customer once it is packed. */
+/** One the shop brings or ships isn't waiting for its customer once it is packed. */
 private fun readyPill(order: BusinessOrderDto): Pair<String, CommerceTone> {
-    val delivery = order.delivery ?: return "Ready for pickup" to CommerceTone.Good
-    val stuck = delivery.isCalledOff || delivery.state == DeliveryState.BACK
-    return (order.statusText ?: if (stuck) "Not delivered yet" else "Packed") to if (stuck) CommerceTone.Wait else CommerceTone.Business
+    if (!order.isSent) return "Ready for pickup" to CommerceTone.Good
+    val stuck =
+        order.delivery?.run { isCalledOff || state == DeliveryState.BACK } == true ||
+            order.shipping?.run { isCalledOff == true || state == ShippingState.BACK || state == ShippingState.LOST } == true
+    val unsaid = if (stuck && order.shipping == null) "Not delivered yet" else "Packed"
+    return (order.statusText ?: unsaid) to if (stuck) CommerceTone.Wait else CommerceTone.Business
 }
 
 /** "Card authorized · $24.60", "Pay at pickup · $18.00": the server's words when it has them. */
@@ -289,7 +298,7 @@ private fun acceptWithin(
 /** What accepting does: charges the buyer's card, unless a gift card or a reward already covers all of it. */
 private fun acceptWords(order: BusinessOrderDto): String =
     when {
-        !order.isPrepaid -> "Accept pickup"
+        !order.isPrepaid && order.shipping == null -> "Accept pickup"
         order.amountDueCents == 0 -> "Accept"
         else -> "Accept & charge"
     }
@@ -303,7 +312,7 @@ private fun PickupWindow(
     val palette = commercePalette
     Column(modifier = Modifier.testTag("businessOrders.ticket.pickupTime")) {
         Text(
-            "${if (order.delivery == null) "Pickup" else "Deliver"} $text",
+            "${if (order.isSent) "Deliver" else "Pickup"} $text",
             color = palette.accent,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
@@ -348,8 +357,8 @@ private fun TicketItems(order: BusinessOrderDto) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         order.items.orEmpty().forEach { item ->
-            // What was left out of one that is brought isn't packed.
-            val count = order.delivery?.left(item) ?: item.quantity
+            // What was left out of one that is brought or shipped isn't packed.
+            val count = order.left(item)
             if (count > 0) TicketItem(item.copy(quantity = count))
         }
     }
@@ -375,7 +384,6 @@ private fun TicketItem(item: OrderItemDto) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TicketActions(
     order: BusinessOrderDto,
@@ -385,40 +393,9 @@ private fun TicketActions(
     actions: OrderTicketActions,
 ) {
     val can = order.allowedActions?.toSet() ?: defaultActions(order)
-    if (order.isBeingBrought) return DeliveryActions(order, can, working, actions)
+    if (order.isBeingSent) return SentActions(order, can, working, actions)
     when {
-        "accept" in can -> {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Prep time", color = commercePalette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (PREP_CHOICES + prepMinutes).distinct().sorted().forEach { minutes ->
-                        CommerceChip(
-                            text = "$minutes min",
-                            selected = minutes == prepMinutes,
-                            onClick = { actions.setPrep(minutes) },
-                            enabled = !working,
-                            modifier = Modifier.testTag("businessOrders.prep.$minutes"),
-                        )
-                    }
-                }
-            }
-            CommerceButton(
-                title = "${acceptWords(order)} (${prepMinutes}m)",
-                onClick = actions.accept,
-                loading = working,
-                minHeight = 54.dp,
-                modifier = Modifier.fillMaxWidth().testTag("businessOrders.accept"),
-            )
-            if ("decline" in can) {
-                CommerceButton(
-                    title = "Decline / sold out",
-                    onClick = actions.decline,
-                    style = CommerceButtonStyle.Danger,
-                    enabled = !working,
-                    modifier = Modifier.fillMaxWidth().testTag("businessOrders.decline"),
-                )
-            }
-        }
+        "accept" in can -> AcceptActions(order, can, prepMinutes, working, actions)
         "ready" in can -> {
             CommerceButton(
                 title = "Mark ready for pickup",
@@ -466,19 +443,70 @@ private fun TicketActions(
     }
 }
 
-private val BusinessOrderDto.isBeingBrought: Boolean
-    get() = delivery != null && status != OrderStatus.PLACED && status !in OrderStatus.CLOSED
+private val BusinessOrderDto.isBeingSent: Boolean
+    get() = isSent && status != OrderStatus.PLACED && status !in OrderStatus.CLOSED
 
-/** One the shop brings: its own steps, then what ends it. */
+/** A new order: how long it takes, and yes or no. One that is shipped leaves within days, so no time is asked for it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeliveryActions(
+private fun AcceptActions(
+    order: BusinessOrderDto,
+    can: Set<String>,
+    prepMinutes: Int,
+    working: Boolean,
+    actions: OrderTicketActions,
+) {
+    val timed = order.shipping == null
+    if (timed) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Prep time", color = commercePalette.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (PREP_CHOICES + prepMinutes).distinct().sorted().forEach { minutes ->
+                    CommerceChip(
+                        text = "$minutes min",
+                        selected = minutes == prepMinutes,
+                        onClick = { actions.setPrep(minutes) },
+                        enabled = !working,
+                        modifier = Modifier.testTag("businessOrders.prep.$minutes"),
+                    )
+                }
+            }
+        }
+    }
+    CommerceButton(
+        title = acceptWords(order) + if (timed) " (${prepMinutes}m)" else "",
+        onClick = actions.accept,
+        loading = working,
+        minHeight = 54.dp,
+        modifier = Modifier.fillMaxWidth().testTag("businessOrders.accept"),
+    )
+    if ("decline" in can) {
+        CommerceButton(
+            title = "Decline / sold out",
+            onClick = actions.decline,
+            style = CommerceButtonStyle.Danger,
+            enabled = !working,
+            modifier = Modifier.fillMaxWidth().testTag("businessOrders.decline"),
+        )
+    }
+}
+
+/** One the shop brings or ships: its own steps, then what ends it. */
+@Composable
+private fun SentActions(
     order: BusinessOrderDto,
     can: Set<String>,
     working: Boolean,
     actions: OrderTicketActions,
 ) {
-    TicketDeliverySteps(order, can, working, actions.delivery) { actions.setStatus(OrderStatus.READY) }
-    val cancel = if (order.delivery?.isCalledOff == true) "Finish cancelling" else "Cancel order"
+    val packed = { actions.setStatus(OrderStatus.READY) }
+    if (order.shipping == null) {
+        TicketDeliverySteps(order, can, working, actions.delivery, packed)
+    } else {
+        TicketShippingSteps(order, can, working, actions, packed)
+    }
+    val calledOff = order.delivery?.isCalledOff ?: (order.shipping?.isCalledOff == true)
+    val cancel = if (calledOff) "Finish cancelling" else "Cancel order"
     CancelButton(can, working, actions, Modifier.fillMaxWidth(), title = cancel)
     ClosedLine(order, can, working, actions)
 }

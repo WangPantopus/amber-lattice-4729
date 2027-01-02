@@ -3,6 +3,8 @@
 function conflict(message = 'Payment does not match this gig') {
   return Object.assign(new Error(message), { statusCode: 409, code: 'payment_proof_required' });
 }
+// What Stripe says of an intent that nobody paid: nothing is held and nothing is on its way.
+const NEVER_PAID = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action', 'canceled']);
 function providerId(value) { return typeof value === 'object' ? value?.id : value; }
 // Who a payment's intent names as its payer: the account, or a guest (services/guestCheckout.js) by their reference, which
 // the intent keeps naming after the purchase is saved to an account.
@@ -141,5 +143,5 @@ function paymentRowAmounts(p, keeps) {
   if (fee) return { payerCents: fee.fee_cents, payeeCents: fee.worker_share_cents };
   return { payerCents: Number(p?.amount_total || 0) || 0, payeeCents: Number(p?.amount_to_payee ?? p?.amount_total ?? 0) || 0 };
 }
-module.exports = { statusForPayee, publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
+module.exports = { NEVER_PAID, statusForPayee, publicPayment, payerPayment, payeePayment, conflict, providerId, payerRefOf, assertPaymentTerms, assertIntentBinding, assertAuthorizedIntent, assertCapturedIntent,
   capturedFeeCents, feeWorkerShare, publicGigFee, paymentRowAmounts, isItemSale };

@@ -135,6 +135,14 @@ private fun BookerLandingBody(
     when (state) {
         is BookerLandingUiState.Loading ->
             LandingLoadingSkeleton(modifier = Modifier.fillMaxSize().testTag(BOOKER_LANDING_TAG))
+        BookerLandingUiState.ProviderChanged ->
+            ErrorState(
+                headline = "Check the service again",
+                message = LinkedOpening.PROVIDER_CHANGED,
+                retryTitle = "Back to My bookings",
+                onRetry = onTerminalBack,
+                modifier = Modifier.fillMaxSize(),
+            )
         is BookerLandingUiState.Error ->
             ErrorState(message = state.message, onRetry = onRetry, modifier = Modifier.fillMaxSize())
         is BookerLandingUiState.Terminal ->
