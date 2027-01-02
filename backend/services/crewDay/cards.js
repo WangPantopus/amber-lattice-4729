@@ -25,17 +25,22 @@ async function customerOf(booking) {
 /** POST /bookings/:id/card-setup: what the card form opens with. */
 async function setup(booking) {
   const about = { crew_day_booking_id: booking.id };
-  return paysAsGuest(booking) ? setupFor({ customer: await customerOf(booking) }, about) : openFor(booking.household_user_id, about);
+  return paysAsGuest(booking) ? setupFor({ customer: await customerOf(booking), after: () => guests.customerAfter(booking) }, about) : openFor(booking.household_user_id, about);
 }
-/** `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
-async function setupFor({ customer, userId }, about) {
+/** `after`: the customer to go on with when Stripe refuses a guest's. `about`: whom the card is for. Stripe keeps it with the form, and only a card saved for the same is taken. */
+async function setupFor({ customer, userId, after = null }, about) {
   let intent;
   const open = (id) => {
     customer = id;
     return stripe().setupIntents.create({ customer, usage: 'off_session', payment_method_types: ['card'], metadata: { type: 'crew_day_card', ...about } });
   };
   try {
-    intent = userId ? await stripeService().withCustomer(userId, open) : await open(customer);
+    intent = userId ? await stripeService().withCustomer(userId, open) : await open(customer).catch(async (err) => {
+      const was = customer;
+      const next = after && err?.type === 'StripeInvalidRequestError' ? await after() : null;
+      if (!next || next === was) throw err;
+      return open(next);
+    });
   } catch (err) {
     require('../../utils/logger').error('crewDay.card_setup_failed', { ...about, error: err.message });
     throw new CrewDayError(503, 'UNAVAILABLE', "We couldn't open the card form. Please try again in a moment.");
@@ -211,6 +216,9 @@ function lineOfHold(day, booking) {
   // Its bank is being asked at this moment: no word about what was before.
   if (require('./again').asking(booking)) return `Your card is being ${booking.hold_state === 'failed' ? 'changed' : 'checked'}. This takes a moment. You don't have to do anything.`;
   if (require('./again').tookEarly(booking)) return require('./again').tookText(booking);
+  if (rules.unknownCard(booking)) {
+    return `We don't know yet whether ${sum} is held on ${label(booking)}. We're asking your bank what it did. Please don't try again yet. Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}.`;
+  }
   if (rules.waitsForBank(booking)) {
     return `${rules.betweenCards(booking) ? `We don't know yet whether ${sum} is held on ${label(booking)}, so we're asking your bank.` : `Your bank hasn't confirmed yet that the earlier hold on ${label(booking)} is gone, so no other card is held. We go on asking.`} `
       + `Your spot waits for your bank until ${rules.formatDeadline(rules.bankUntil(booking, day), day.timezone)}. Nothing was charged.`;
@@ -272,7 +280,7 @@ async function check(booking, card) {
   } catch (err) {
     // Or the card went with a customer that Stripe has deleted.
     const gone = customer && err.type === 'StripeInvalidRequestError'
-      && (err.param === 'payment_method' || await stripeService().replaceGoneCustomer(customer, paysAsGuest(booking) ? null : booking.household_user_id));
+      && (err.param === 'payment_method' || (paysAsGuest(booking) ? await guests.customerAfter(booking) : await stripeService().replaceGoneCustomer(customer, booking.household_user_id)));
     if (gone || (err.type === 'StripeCardError' && err.code !== 'authentication_required')) throw new CrewDayError(402, 'CARD_DECLINED', `${label(card)} didn't go through, so ${label(booking)} still holds your spot. Try another card.`);
     if (err.code !== 'authentication_required') {
       require('../../utils/logger').warn('crewDay.card_check_failed', { bookingId: booking.id, error: err.message });
