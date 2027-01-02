@@ -32,6 +32,9 @@ function withoutPrivateVisits(query) {
     .is('direct_invite_counter', null).is('series_id', null).is('series_occurrence_index', null);
 }
 
+// The poster's own tasks: a request to one helper is no task before they said yes. It has its own list (gig/bookAgain.js).
+const withoutRequests = (query) => query.or('direct_invite_status.is.null,status.neq.draft');
+
 // What anybody may be shown of somebody's tasks: posted, its undo time over, not meant for one helper.
 const openToAll = (query) => withoutPrivateVisits(onlyReleasedGigs(query));
 
@@ -164,4 +167,4 @@ async function tellPoster(gig, notice, { actorId = null, ringsAll = false } = {}
   }
 }
 
-module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries };
+module.exports = { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, onlyReleasedGigs, openToAll, withoutPrivateVisits, gigForViewer, withoutInviteAndSeries, withoutRequests };

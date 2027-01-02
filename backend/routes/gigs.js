@@ -57,7 +57,7 @@ const { tellOutdated } = require('../services/deals/outdated');
 const dealTalks = require('../services/deals/talk/talks');
 const { gigZone } = require('../services/deals/places');
 const { dealQuestionLimiter, taskProblemLimiter } = require('../middleware/rateLimiter');
-const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries } = require('../services/gigSides');
+const { getGigOwnerAccess, sideOf, getGigOwnerNotificationRecipients, tellPoster, releasedGig, releasedGigs, gigForViewer, withoutInviteAndSeries, withoutRequests } = require('../services/gigSides');
 const { dollars } = require('../services/deals/words');
 const { getUserExclusions, applyUserExclusions, excludeUserOwnedGigs, excludeBlockedPosters } = require('../services/gig/gigExclusions');
 const gigNewPrice = require('../services/gigNewPrice');
@@ -498,9 +498,6 @@ function withRequirements(gig) {
   }
   return gig;
 }
-
-// A request to one helper is no task until they said yes. It has its own list (GET /requests).
-const NO_PRIVATE_REQUEST = 'direct_invite_status.is.null,status.neq.draft';
 
 function sendDealError(res, err) {
   return res.status(err.status).json({ error: err.message, code: err.code, ...err.more });
@@ -1598,11 +1595,10 @@ router.get('/user/me', verifyToken, async (req, res) => {
 
     // The service client: the anon role lost table reads on September 30, so the anon
     // client answered "permission denied" here. The owner filter is this query's own.
-    let query = supabaseAdmin
+    let query = withoutRequests(supabaseAdmin
       .from('Gig')
-      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at`))
       .eq('user_id', userId)
-      .or(NO_PRIVATE_REQUEST)
       .order('created_at', { ascending: false });
 
     if (status) {
@@ -1692,11 +1688,10 @@ router.get('/my-gigs', verifyToken, async (req, res) => {
       'gigs.post',
     ]);
     const ownerIds = Array.from(new Set([userId, ...managedBusinessIds]));
-    let query = supabaseAdmin
+    let query = withoutRequests(supabaseAdmin
       .from('Gig')
-      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`)
+      .select(`${GIG_LIST}, helper_eta_minutes, helper_location_updated_at, attachments, payment_id, started_at, worker_completed_at, owner_confirmed_at, completion_note, completion_photos, completion_checklist`))
       .in('user_id', ownerIds)
-      .or(NO_PRIVATE_REQUEST)
       .order('created_at', { ascending: false })
       .limit(parseInt(limit));
 

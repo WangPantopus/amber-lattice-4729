@@ -320,8 +320,8 @@ async function sweep() {
 // ─── Every other door ──────────────────────────────────────────────────────
 
 let everUsed = false;
-/** Whether there can be a private visit at all: nothing more is asked of a task's row until the switch was on once. */
 let firstLook = null;
+/** Whether there can be a private visit at all: until the switch was on once, nothing more is read for a task. */
 async function inUse() {
   if (everUsed) return true;
   const flag = await flags.getFlag(FLAG);
@@ -335,15 +335,16 @@ async function inUse() {
 }
 
 /**
- * Before every route of a task by its id (/api/gigs/<id>/…). A request that waits, or came to nothing, is found at none of them,
- * by nobody: it has its own. An agreed private visit is found there by its two people alone. One read by the primary key.
+ * Before every route of a task by its id (/api/gigs/<id>…). A request that waits, or came to nothing, is found at none of them,
+ * by nobody: it has its own. An agreed private visit is found there by its two people alone, also by a helper who left it: what
+ * they may still do is for the route to say. One read by the primary key.
  */
 async function guard(req, res, next) {
   const { gigId } = req.params;
   const missing = () => res.status(404).json({ error: 'Gig not found' });
   try {
     if (!isUuid(gigId) || !(await inUse())) return next();
-    const { data: gig, error } = await db.from('Gig').select('user_id, accepted_by, status, direct_invite_status, series_occurrence_index').eq('id', gigId).maybeSingle();
+    const { data: gig, error } = await db.from('Gig').select('user_id, accepted_by, preferred_helper_id, status, direct_invite_status, series_occurrence_index').eq('id', gigId).maybeSingle();
     if (error) return res.status(503).json({ error: 'This task could not be loaded. Please try again.' });
     if (!gig || (gig.direct_invite_status == null && gig.series_occurrence_index == null)) return next();
     if (['draft', 'open'].includes(gig.status)) return missing();
@@ -353,7 +354,7 @@ async function guard(req, res, next) {
       if (!req.user) return req.authRejected || req.authUnavailable ? next() : missing();
       try {
         const side = await require('../gigSides').sideOf(gig, req.user.id);
-        return side.isPoster || side.isWorker ? next() : missing();
+        return side.isPoster || side.isWorker || same(gig.preferred_helper_id, req.user.id) ? next() : missing();
       } catch (failed) { return next(failed); }
     });
   } catch (err) { return next(err); }

@@ -44,7 +44,6 @@ router.get('/requests/:requestId', verifyToken, route(async (req) => ({ request:
 router.post('/requests/:requestId/answer', verifyToken, validate(answerSchema, { hide: HIDE }), route((req) => again.answer(req.user, req.params.requestId, req.body)));
 router.get('/:gigId/book-again', verifyToken, route((req) => again.page(req.user, req.params.gigId)));
 router.post('/:gigId/book-again', verifyToken, validate(askSchema, { hide: HIDE }), route((req) => again.ask(req.user, req.params.gigId, req.body)));
-// The page itself (GET /gigs/<id>) asks who may open it on its own.
-router.use('/:gigId', (req, res, next) => (req.method === 'GET' && req.path === '/' ? next() : again.guard(req, res, next)));
+router.use('/:gigId', again.guard);
 
 module.exports = router;
