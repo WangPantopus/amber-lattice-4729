@@ -554,6 +554,8 @@ async function create(userId, body = {}, { operatorId = null, from = null } = {}
   const waits = wants && pilot.onlyDuty({ ...form, business_user_id: businessUserId });
   const opens = wants && !waits;
   const free = pilot.setting.ended();
+  // As opening asks first, and before it is saved: else every press would leave another draft.
+  if (wants) await paidRoutes.mustHoldLeast('crew', form, { business: businessUserId });
   if (wants && free) await packages.mayBeSeen(form);
   if (opens) {
     await require('./alarms').mustBeTested();
