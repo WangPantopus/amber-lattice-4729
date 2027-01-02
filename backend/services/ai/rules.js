@@ -1016,6 +1016,9 @@ async function runPickupReminder(rule, now) {
   const { date, kinds = [], moved } = signal.data;
   const setter = await firstName(rule.user_id);
   const holiday = moved ? (moved.shift_days === 1 ? ` Moved a day for ${moved.holiday}.` : ` Moved for ${moved.holiday}.`) : '';
+  const covered = await briefingCovered(memberId, prefs, date, now).catch(() => false);
+  // Paused while the calendar was being read: nothing goes out after the pause was answered.
+  if (await pausedMeanwhile(rule)) return false;
   const row = await notify(memberId, {
     title: signal.label,
     body: `${pickupWords(kinds)}${holiday} ${setter} asked Pantopus to remind you.`,
@@ -1027,7 +1030,7 @@ async function runPickupReminder(rule, now) {
     expiresAt: local.endOf('day').toMillis(),
     // The evening briefing's own push: its category, date and person, so Bins out works.
     metadata: { push_category: 'PICKUP_REMINDER', pickup_date: date, home_id: home.id },
-    push: !(await briefingCovered(memberId, prefs, date, now).catch(() => false)),
+    push: !covered,
   });
   // Already sent for this date (the idempotency key): nothing more.
   if (!row) return moveOn(rule, tomorrow);
