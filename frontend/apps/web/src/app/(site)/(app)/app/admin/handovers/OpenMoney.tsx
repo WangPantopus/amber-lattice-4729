@@ -3,6 +3,7 @@
 // Money whose owner or outcome nobody knows (backend/services/moneyCases.js): charges, holds, payouts, refunds and withdrawals that stand still, and payments at
 // Stripe that we have no record of. Somebody here has each one, asks the bank, and writes how it ended. Nothing on this page
 // charges a card or gives money back. A refund that somebody made at Stripe in place of ours is closed here, and then the rest of that payment is paid out.
+// Beside them stand the questions of businesses about a fee (./FeeQuestions.tsx), where a yes corrects the fee.
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -10,6 +11,7 @@ import * as api from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { toast } from '@/components/ui/toast-store';
 import { formatCents } from '@/components/money/money';
+import FeeQuestions from './FeeQuestions';
 
 type Row = api.admin.OpenMoneyRow;
 type Step = Parameters<typeof api.admin.actOnOpenMoney>[1];
@@ -137,16 +139,20 @@ export default function OpenMoney({ only }: { only: string | null }) {
     }
   }, [only]);
   useEffect(() => { setFound(null); void load(); }, [load]);
-  if (!only && !failed && !found?.open.length && !found?.resolved.length) return null;
+  const fees = found?.fees ?? [];
+  const money = Boolean(found?.open.length || found?.resolved.length);
+  if (!only && !failed && !money && !fees.length) return null;
   const rows = (list: Row[]) => <ul className="space-y-4">{list.map((row) => <OneAmount key={row.subject} row={row} onDone={() => void load()} onStale={() => void load()} />)}</ul>;
   return (
     <section aria-labelledby="open-money" className="space-y-4" data-testid="admin-open-money">
-      <h2 id="open-money" className="pt-2 text-lg font-bold text-app-text">Money nobody could place</h2>
-      <p className="text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing here charges a card or gives money back.</p>
+      <h2 id="open-money" className="pt-2 text-lg font-bold text-app-text">{fees.length ? 'Open money' : 'Money nobody could place'}</h2>
+      {fees.length ? null : <p className="text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing here charges a card or gives money back.</p>}
       {only ? <Link href={PATH} className="inline-block py-2 text-sm font-semibold text-violet-700 hover:underline">See everything</Link> : null}
       {failed ? <div role="alert" className="rounded-xl border border-app-border p-4 text-sm text-app-text">{failed} <button type="button" onClick={() => void load()} className={LINK}>Try again</button></div> : null}
       {!found && !failed ? <div role="status" aria-label="Loading" className="h-40 animate-pulse rounded-xl bg-app-surface-sunken motion-reduce:animate-none" /> : null}
-      {only && found && !found.open.length && !found.resolved.length ? <p className="text-sm text-app-text" data-testid="admin-money-none">This one isn’t on the list any more.</p> : null}
+      {only && found && !money && !fees.length ? <p className="text-sm text-app-text" data-testid="admin-money-none">This one isn’t on the list any more.</p> : null}
+      <FeeQuestions rows={fees} onDone={() => void load()} />
+      {fees.length && money ? <div><h3 className="pt-2 text-base font-bold text-app-text">Money nobody could place</h3><p className="mt-1 text-sm text-app-text-secondary">Nobody knows yet whose it is, or how it ended. Take one, ask Stripe, and write down how it ended. Nothing in this part moves money.</p></div> : null}
       {found?.open.length ? rows(found.open) : null}
       {found?.more ? <p className="text-sm text-app-text" data-testid="admin-money-more">There are more than fit here. They come up as these are resolved.</p> : null}
       {found?.resolved.length ? (only ? rows(found.resolved) : (
