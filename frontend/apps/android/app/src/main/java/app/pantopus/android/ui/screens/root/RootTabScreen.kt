@@ -203,6 +203,7 @@ import app.pantopus.android.ui.screens.businesses.mode.subs
 import app.pantopus.android.ui.screens.businesses.money.BUSINESS_CUSTOMERS_FILTER_KEY
 import app.pantopus.android.ui.screens.businesses.money.BusinessCustomersScreen
 import app.pantopus.android.ui.screens.businesses.money.BusinessMoneyScreen
+import app.pantopus.android.ui.screens.businesses.money.BusinessPaymentWanted
 import app.pantopus.android.ui.screens.businesses.money.BusinessStatementScreen
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ID_KEY
 import app.pantopus.android.ui.screens.businesses.orders.BUSINESS_ORDERS_ORDER_KEY
@@ -4417,6 +4418,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 DeepLinkRouter.consume()
             }
             is DeepLinkRouter.Destination.BusinessOwner -> {
+                // `?tab=money&payment=`: Money opens that payment once it has loaded.
+                if (pending.section == "money") pending.opens?.let { BusinessPaymentWanted.want(pending.businessId, it) }
                 // Business Mode (NAV-6): a business the person works in opens in its mode, on the tab and sub-tab the
                 // link's section names; anything else opens as it always has.
                 // Tapped on Today: only that page, over Today, so the first Back returns there.

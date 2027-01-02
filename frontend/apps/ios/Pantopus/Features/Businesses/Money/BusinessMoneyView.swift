@@ -62,10 +62,14 @@ public struct BusinessMoneyView: View {
             .onChange(of: viewModel.state) { _, state in
                 if state != .loaded { voidTarget = nil }
                 switch state {
-                case .noAccess, .off: paymentTarget = nil
+                case .noAccess, .off:
+                    paymentTarget = nil
+                    BusinessPaymentWanted.shared.payment = nil
                 default: break
                 }
             }
+            .onChange(of: viewModel.access != nil, initial: true) { _, _ in openWantedPayment() }
+            .onChange(of: BusinessPaymentWanted.shared.payment) { _, _ in openWantedPayment() }
             .onChange(of: viewModel.currentAccount) { _, current in
                 if !current {
                     paymentTarget = nil
@@ -132,6 +136,14 @@ public struct BusinessMoneyView: View {
     private var openPaymentAction: (@MainActor (String) -> Void)? {
         guard viewModel.opensPayments else { return nil }
         return { paymentId in paymentTarget = MoneyPaymentTarget(id: paymentId) }
+    }
+
+    /// A link named a payment here (`?tab=money&payment=`): it opens once the server says this person may see it.
+    private func openWantedPayment() {
+        guard !hidden, viewModel.access != nil, let wanted = BusinessPaymentWanted.shared.payment,
+              wanted.businessId == viewModel.businessId.lowercased() else { return }
+        BusinessPaymentWanted.shared.payment = nil
+        openPaymentAction?(wanted.paymentId)
     }
 
     private func openSend(_ tab: BusinessSendTab) {
@@ -409,4 +421,22 @@ struct BusinessMoneyPaymentsSection: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMoney.payment.\(payment.id)")
     }
+}
+
+// MARK: - A payment a link named
+
+/// The payment a link asked Money to open. Money takes it as soon as it is there, or at once where it is open already.
+@Observable
+@MainActor
+final class BusinessPaymentWanted {
+    static let shared = BusinessPaymentWanted()
+
+    struct Wanted: Equatable {
+        let businessId: String
+        let paymentId: String
+    }
+
+    var payment: Wanted?
+
+    private init() {}
 }
