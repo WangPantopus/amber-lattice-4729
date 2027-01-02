@@ -135,7 +135,7 @@ async function wanting(day, room) {
 async function dayOf(day, rows, reader, learnedOf) {
   const reads = require('./reads');
   const onRoute = (day.assigned_user_ids || []).map(String).includes(String(reader.userId));
-  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)), { opens: reader.canEdit || onRoute, seesMoney: reader.seesMoney });
+  const card = reads.dayCard(day, rows.filter((b) => !rules.asking(b)), { opens: reader.canEdit || onRoute, canEdit: reader.canEdit, seesMoney: reader.seesMoney });
   const places = require('./lengths').leftOn(day, rows) ?? require('./places').leftOf(day, card.committed);
   const least = require('./dayTime').shortest(day);
   // Whoever only looks would tell from it that somebody is busy, and for how long (./reads.js, crewDay).
