@@ -39,6 +39,12 @@ RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public,
  SELECT p_ends + interval '48 hours' <= clock_timestamp() + public.item_hold_length((SELECT card_brand FROM public."PaymentMethod" WHERE id = p_card_id))
 $$;
 
+-- Whether the poster may still ask somebody to this home: what posting a task for it asks (checkHomePermission, 'home.view'). A place that is no home needs nobody's leave.
+CREATE FUNCTION public.gig_visit_home_stands(p_poster_id uuid, p_home_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+ SELECT p_home_id IS NULL OR coalesce(public.home_effective_access(p_home_id, p_poster_id)->'permissions' ? 'home.view', false)
+$$;
+
 -- What the poster allowed, as it is kept with the request: this card as it is now, and this sum, for this version of it.
 CREATE FUNCTION public.gig_request_permission(p_poster_id uuid, p_card_id uuid, p_price numeric, p_version integer, p_at timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -183,7 +189,8 @@ BEGIN
  IF p_answer IN ('yes', 'suggest', 'pay') THEN
   PERFORM 1 FROM public."Payment" WHERE id = (SELECT payment_id FROM public."Gig" WHERE id = r.direct_invite_source_id) FOR SHARE;
   PERFORM 1 FROM public."StripeAccount" WHERE user_id = people.asked FOR SHARE;
-  IF public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS NOT TRUE THEN
+  -- (The home was asked about when the request was sent. Its poster may have left it since.)
+  IF public.gig_request_allowed(r.direct_invite_source_id, people.poster, people.asked) IS NOT TRUE OR NOT public.gig_visit_home_stands(people.poster, r.origin_home_id) THEN
    UPDATE public."Gig" SET direct_invite_status = 'ended', direct_invite_expires_at = at_time, direct_invite_version = direct_invite_version + 1, updated_at = at_time WHERE id = r.id RETURNING * INTO r;
    RETURN jsonb_build_object('error', 'UNAVAILABLE', 'request', to_jsonb(r), 'ended', true);
   END IF;
@@ -374,8 +381,8 @@ EXCEPTION WHEN OTHERS THEN
  RETURN NULL;
 END $$;
 
-REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
+REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text), public.gig_visit_home_stands(uuid,uuid) TO service_role;
 -- What both read when a task is stopped (materialize_gig_stop_notices), for every task: a hold is said to be released only when one stood at that moment. A payment
 -- alone doesn't mean that: its hold may be still to come, refused, or ended. The stop's own copy of the payment doesn't say, so it is noted when a stop begins.
 -- True: authorized, and its end not passed. False: known that none stood. Null: not known, as for a payment that its poster can still finish on the page (also after the
