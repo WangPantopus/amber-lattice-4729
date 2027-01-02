@@ -307,7 +307,7 @@ const PAYEE_GETS = new Set(['authorized', 'capture_pending', 'captured', 'refund
 // The card hold's state, in words (2B.6).
 const HOLD_WORDS: Record<string, string> = {
   authorized: 'Held on the card, charged after the work', capture_pending: 'Being charged', captured: 'Paid',
-  released: 'Hold released', refunded: 'Refunded', refunded_part: 'Partly refunded', frozen: 'Held while Pantopus looks into it',
+  released: 'Hold released', refund_pending: 'Refund asked for, not confirmed yet', refunded: 'Refunded', refunded_part: 'Partly refunded', frozen: 'Held while Pantopus looks into it',
 };
 
 /** Who does it, when, where and how they get in: what the server unlocked for this viewer, nothing more. */

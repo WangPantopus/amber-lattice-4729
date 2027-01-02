@@ -45,6 +45,7 @@ const KINDS = {
   not_charged: { title: 'A finished task whose card wasn’t charged', next: 'The poster confirmed the work and the charge didn’t go through. The helper isn’t paid until it does.' },
   hold_stopped: { title: 'A hold that nobody had allowed, still on the card', next: 'Automatic holds stopped because of it. Look at the sale before the hold is let go.' },
   hold_unclear: { title: 'A hold whose records contradict each other', next: 'The payment and the purchase or booking it was for don’t agree. Look at both, and at Stripe, before anything is let go or charged.' },
+  half_back: { title: 'An item that was given back in part, with the rest paid out', next: 'Its owner gave everything back, and one payment had gone to them already. Agree with them how the rest goes back, then refund it.' },
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.' },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
@@ -181,16 +182,17 @@ async function written(list) {
   const out = new Map();
   // What was reported, whatever the list has called it since.
   const notes = list.map((row) => { const was = parsed(row.description); return { row, note: { ...was, kind: was.reported, since: was.reported_since || was.since }, key: keyOf(row.subject) }; });
-  const held = await byId('Payment', PAYMENT, notes.filter((one) => one.note.kind === 'hold_unclear' && one.key.table === 'payment').map((one) => one.key.id));
+  const ofAPayment = ['hold_unclear', 'half_back'];
+  const held = await byId('Payment', PAYMENT, notes.filter((one) => ofAPayment.includes(one.note.kind) && one.key.table === 'payment').map((one) => one.key.id));
   const intents = notes.filter((one) => one.key.table === 'intent').map((one) => one.key.id);
   const known = new Set((await inParts(intents, (some) => db.from('Payment').select('stripe_payment_intent_id').in('stripe_payment_intent_id', some), 'payments')).map((row) => row.stripe_payment_intent_id));
   for (const { row, note, key } of notes) {
     if (key.table === 'intent') {
       if (!known.has(key.id)) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, currency: note.currency, since: note.since, sold: null, payer_id: note.payer_id, payee_id: note.payee_id, gig_id: note.gig_id, intent_id: key.id });
-    } else if (note.kind === 'hold_unclear') {
+    } else if (ofAPayment.includes(note.kind)) {
       const payment = held.get(key.id);
       if (!payment) out.set(row.subject, { subject: row.subject, written: true, kind: note.kind, cents: note.cents, since: note.since, payment_id: key.id });
-      else if (!['canceled', 'failed', 'refunded_full'].includes(payment.payment_status)) out.set(row.subject, { ...ofPayment('hold_unclear', payment, { since: note.since }), written: true });
+      else if (!['canceled', 'failed', 'refunded_full'].includes(payment.payment_status)) out.set(row.subject, { ...ofPayment(note.kind, payment, { since: note.since }), written: true });
     }
   }
   return out;
@@ -406,7 +408,7 @@ async function bank(subject) {
 /**
  * Something that our records can't show by themselves. What was reported is kept in fields of its own (`reported`, `reported_since`), as the list may know the
  * same payment by another trouble: said again it changes nothing, and one that was resolved comes back only when something new is reported. Never throws:
- * whoever finds it has sent its own alarm, and goes on.
+ * whoever finds it has sent its own alarm, and goes on. Answers whether it is news: false when it was said before.
  */
 async function report(subject, problem) {
   try {
@@ -415,9 +417,11 @@ async function report(subject, problem) {
     const said = { ...Object.fromEntries(Object.entries({ ...problem, since }).filter(([, value]) => value != null && value !== '')), reported: problem.kind, reported_since: since };
     const row = await ensure(subject, JSON.stringify(said));
     const was = parsed(row.description);
-    if (was.reported === problem.kind) return;
+    // (A row made just now has this very moment on it.)
+    if (was.reported === problem.kind) return was.reported_since === since;
     const description = JSON.stringify({ ...was, ...said });
     await change(row, row.status === 'open' ? { description } : { description, status: 'open', owner_user_id: null, resolved_at: null, resolved_by: null });
+    return true;
   } catch (err) { logger.error('Unresolved money is not on the staff’s list', { subject, kind: problem?.kind, error: err.message }); }
 }
 

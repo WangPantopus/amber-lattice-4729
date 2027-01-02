@@ -450,6 +450,8 @@ function stateName(payment, dispatch = null) {
   if (status === 'canceled') return 'released';
   if (status === 'refunded_full') return 'refunded';
   if (status === 'refunded_partial') return 'refunded_part';
+  // Asked for, and not confirmed by Stripe yet: the money is neither back nor the payee's.
+  if (status === 'refund_pending') return 'refund_pending';
   if (status === 'capture_pending') return 'capture_pending';
   if (CAPTURED_STATES.includes(status)) return frozen && !payment.transfer_completed_at ? 'frozen' : 'captured';
   if (status === 'authorized') return frozen ? 'frozen' : 'authorized';
@@ -466,7 +468,7 @@ async function stateOf(paymentId, dispatch = null) {
   const payment = await readPayment(paymentId);
   if (!payment) return { payment_id: null, state: 'none' };
   const row = dispatch || (payment.sold_id ? await readDispatch(payment.sold_id).catch(() => null) : null);
-  const captured = [...CAPTURED_STATES, 'refunded_partial', 'refunded_full'].includes(payment.payment_status) ? payment.amount_total : 0;
+  const captured = [...CAPTURED_STATES, 'refund_pending', 'refunded_partial', 'refunded_full'].includes(payment.payment_status) ? payment.amount_total : 0;
   return {
     payment_id: payment.id,
     role: payment.metadata?.role || 'price',
@@ -522,9 +524,9 @@ async function capture(paymentId, { frozen = false, keep = false } = {}) {
   if (dispatch?.dispatch_kind === 'service' && !CAPTURED_STATES.includes(payment.payment_status) && !matchesTerms(payment, dispatch)) {
     throw fail(409, 'TERMS_CHANGED', 'The terms changed since this was paid for.', { dispatchId: dispatch.id });
   }
-  // Taken before and since given back (in part or in full), or under a dispute: there is nothing to take. Answered as
+  // Taken before and since given back (in part or in full, or on its way), or under a dispute: there is nothing to take. Answered as
   // it stands, never sent to Stripe again.
-  if (['refunded_partial', 'refunded_full', 'disputed'].includes(payment.payment_status)) return stateName(payment, dispatch);
+  if (['refund_pending', 'refunded_partial', 'refunded_full', 'disputed'].includes(payment.payment_status)) return stateName(payment, dispatch);
   if (payment.metadata?.payee_pending) {
     // Someone accepted and the step that names them as the payee didn't finish: it is finished now.
     if (!dispatch?.accepted_fulfiller_id) throw fail(409, 'INVALID_STATE', 'Nobody has taken this yet.', { dispatchId: dispatch?.id });
@@ -665,6 +667,75 @@ async function refund(paymentId, { amountCents = null, actor = 'team', reason = 
   });
   await recountCustomer(payment);
   return done;
+}
+
+const REFUSED = ['failed', 'canceled'];
+const BY_PAYEE = 'dispatch payee';
+const PENDING_WORDS = "A refund was asked for. The bank hasn't confirmed it yet.";
+
+/**
+ * All of a payment back, by its payee's own tap. Asking for it isn't the money yet: answers 'returned', 'pending' (Stripe's
+ * message, or the refund clock, ends it: onRefundRecorded) or 'refused'. The same tap again is the same refund, until Stripe
+ * refused it: then it is a new one.
+ * @returns {Promise<'returned'|'pending'|'refused'>}
+ */
+async function giveBack(paymentId, { requestId }) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status').eq('payment_id', paymentId);
+  if (error) throw unavailable();
+  const made = new Map((data || []).map((request) => [request.id, request.status]));
+  let id = requestId;
+  for (let again = 1; REFUSED.includes(made.get(id)); again += 1) id = invoicePayments().uuidFrom(`${requestId}:${again}`);
+  let status;
+  try {
+    status = (await refund(paymentId, { actor: 'payee', requestId: id })).refundRequest?.status;
+  } catch (err) {
+    if (err.code === 'REFUND_ACTIVE') throw fail(409, 'REFUND_ACTIVE', 'Another refund of this payment is still going through. Try again once it has.');
+    // Asked, and Stripe's answer is not known yet: the clock goes on with the same refund.
+    if ((await readPayment(paymentId))?.payment_status !== 'refund_pending') throw err;
+    // Stripe said no to the question itself, and made no refund: staff find it in their list of refunds that aren't through.
+    if (/^Stripe/.test(err.type || '') && err.statusCode >= 400 && err.statusCode < 500 && ![409, 429].includes(err.statusCode)) {
+      throw fail(409, 'REFUND_NOT_TAKEN', "The bank didn't take this refund, so nothing has gone back yet. The Pantopus team looks at it.");
+    }
+    return 'pending';
+  }
+  if (REFUSED.includes(status)) return 'refused';
+  return status === 'succeeded' ? 'returned' : 'pending';
+}
+
+const refundRefused = (dispatchId) => fail(409, 'REFUND_REFUSED', "The bank didn't accept this refund, so this money hasn't gone back. Try again, or write to the Pantopus team.", { dispatchId });
+
+/** The newest refund asked for of a payment: { id, status, description }, or null. */
+async function newestRefund(paymentId) {
+  const { data, error } = await supabaseAdmin.from('PaymentRefundRequest').select('id, status, description').eq('payment_id', paymentId)
+    .eq('operation', 'refund').order('created_at', { ascending: false }).limit(1);
+  if (error) throw unavailable();
+  return data?.[0] || null;
+}
+
+/**
+ * Stripe said how a refund of a request's payment stands (services/paymentRefundService.js afterRecorded: the call itself, a
+ * message from Stripe, or the clock). One that the payee gave back ends the request only now that the money is back, or opens it
+ * again when it was refused. Any other refused refund is staff's to look at. Any number of times.
+ */
+async function onRefundRecorded(payment) {
+  if (!payment || !isDispatchPayment(payment) || !payment.sold_id) return;
+  if (payment.refunded_amount > 0) await recountCustomer(payment);
+  const asked = await newestRefund(payment.id);
+  const refused = Boolean(asked) && REFUSED.includes(asked.status);
+  if (!asked || (!refused && payment.payment_status !== 'refunded_full')) return;
+  const dispatch = await readDispatch(payment.sold_id);
+  if (!dispatch) return;
+  const open = ['confirmed', 'recorded'].includes(dispatch.status) || Boolean(dispatch.completion_proof?.giving_back);
+  if (asked.description === BY_PAYEE && open) {
+    if (dispatch.dispatch_kind === 'item') await require('./goods/money').afterGiveBack(dispatch);
+    else await require('./lifecycle').afterGiveBack(dispatch, asked, refused);
+  } else if (refused) {
+    void require('../alertingService').sendAlert({
+      severity: 'critical', title: "A refund of a request's payment was refused",
+      message: 'Money that was to go back to the payer is still here. Refund it again or settle it by hand, before it is paid out.',
+      metadata: { dispatch_id: dispatch.id, payment_id: payment.id, status: dispatch.status }, dedup_key: `dispatch-refund-refused:${asked.id}`,
+    }).catch(() => {});
+  }
 }
 
 /**
@@ -904,7 +975,7 @@ async function onPaymentEvent(payment, event) {
 
 module.exports = {
   META_TYPE, MIN_CENTS, MAX_CENTS, HOLD_STATES, CAPTURED_STATES, TAKEABLE,
-  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund,
+  isDispatchPayment, readPayment, payeeReady, priceFor, saleRateOf, hold, assignPayee, rebind, stateOf, stateName, sync, capture, release, refund, giveBack, refundRefused, newestRefund, onRefundRecorded, REFUSED, BY_PAYEE, PENDING_WORDS,
   freeze, unfreeze, releasable, paymentsOf, titlesFor, viewFor, onPaymentEvent, sheetOf,
   stalled, mayTryAgain, endingSoon, learnStalled, matchesTerms, holdCovers, dropDraftHolds, dropHolds, goneAtStripe, moneyStands, keepBeforeLapse, voidAll, partRefundShare, releaseAfterPartRefund, releaseOrphans,
 };

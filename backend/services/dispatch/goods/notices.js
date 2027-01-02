@@ -105,6 +105,10 @@ function update(dispatch, to, { key, title, body, sendPush = true }) {
   });
 }
 
+/** A problem ended with the item called off, and (a paid one) with the money given back. */
+const calledOff = (dispatch, to, { paid }) => update(dispatch, to, { key: 'gave-back', title: 'Called off',
+  body: `The ${titleOf(dispatch)} was called off.${paid ? ' Everything paid or held on the card is being given back in full.' : ''}` });
+
 /** Something a person was watching for came up. Quiet: no push during their quiet hours (the notice waits in the app). */
 async function watchMatch(want, item) {
   let quiet = false;
@@ -134,4 +138,4 @@ const watchEnded = (want) => send(want.origin_user_id, want, {
   sendPush: false,
 });
 
-module.exports = { link, titleOf, offerMade, offerApproved, offerEnded, scheduled, update, watchMatch, watchEnded, toOwner, send };
+module.exports = { link, titleOf, offerMade, offerApproved, offerEnded, scheduled, update, calledOff, watchMatch, watchEnded, toOwner, send };

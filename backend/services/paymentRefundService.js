@@ -290,7 +290,8 @@ async function countCampaignSale(payment) {
 // done again. The money has moved by now, so nothing here fails the refund; a step that failed is done by the next run.
 async function afterRecorded(payment) {
   // eslint-disable-next-line global-require
-  const steps = [settleInvoiceAfterRefund, giveCouponBack, countCampaignSale, (p) => require('./businessMoney/refunds').onRefundRecorded(p), (p) => tellReturned(p?.id), tellHelper,
+  const steps = [settleInvoiceAfterRefund, giveCouponBack, countCampaignSale, (p) => require('./businessMoney/refunds').onRefundRecorded(p),
+    (p) => require('./dispatch/payments').onRefundRecorded(p), (p) => tellReturned(p?.id), tellHelper,
     // Last, so that the screens read what the steps before it did.
     (p) => require('./businessCommerce/orderEvents').refundChanged(p)];
   for (const step of steps) {

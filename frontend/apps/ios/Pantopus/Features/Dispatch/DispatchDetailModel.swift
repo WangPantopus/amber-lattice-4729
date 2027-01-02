@@ -407,7 +407,7 @@ extension DispatchDetailModel {
         do {
             let answer: DispatchEnvelope = try await api.request(DispatchEndpoints.refund(id: dispatchId, businessId: businessId))
             await show(answer.dispatch)
-            toast = ToastMessage(text: "Given back in full.", kind: .success)
+            toast = ToastMessage(text: "The refund was sent to the bank.", kind: .success)
         } catch {
             toast = ToastMessage(text: DispatchFailure.message(error, fallback: "Couldn't do that. Try again."), kind: .error)
         }

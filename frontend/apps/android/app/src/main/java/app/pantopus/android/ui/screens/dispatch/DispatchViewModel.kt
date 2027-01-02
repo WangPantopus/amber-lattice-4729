@@ -480,7 +480,7 @@ class DispatchViewModel
 
         /** The one who was paid gives it all back before payout. */
         fun refund() =
-            simple(BUSY_REFUND, "Couldn't refund it. Try again.", "Refunded in full.") {
+            simple(BUSY_REFUND, "Couldn't refund it. Try again.", "The refund was sent to the bank.") {
                 repo.refund(dispatchId, actingBusinessId.takeIf { isBusiness && _ui.value.dispatch?.fulfillerPerson == null })
             }
 
