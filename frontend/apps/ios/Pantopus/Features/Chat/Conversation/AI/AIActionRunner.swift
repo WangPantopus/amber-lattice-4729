@@ -166,71 +166,6 @@ enum AIActionPlaceholders {
     }
 }
 
-/// A card that asks businesses, or sets a heads-up for something wanted, is done only when the reply shows it: the draft
-/// before it reaches nobody. The website's `aiActionCards.ts` holds the same rule.
-enum AIActionConfirmation {
-    enum Kind { case ask, watch }
-
-    static let draftPaths: Set<String> = ["/api/dispatch/draft", "/api/dispatch/goods/wants"]
-
-    /// What a request promises, and the dispatch it is for; nil for every other card.
-    static func target(of path: String) -> (kind: Kind, id: String)? {
-        let parts = path.split(separator: "/").map(String.init)
-        if parts.count == 4, parts[0] == "api", parts[1] == "dispatch", parts[3] == "route" { return (.ask, parts[2]) }
-        if parts.count == 6, parts[1] == "dispatch", parts[2] == "goods", parts[3] == "wants", parts[5] == "watch" {
-            return (.watch, parts[4])
-        }
-        return nil
-    }
-
-    static func unconfirmed(_ kind: Kind) -> String {
-        switch kind {
-        case .watch: "We couldn\u{2019}t confirm the heads-up. Check your watches before trying again."
-        case .ask: "We couldn\u{2019}t confirm whether your request was sent. Check its status before trying again."
-        }
-    }
-
-    static func holds(_ kind: Kind, id: String, body: JSONValue?, reply: Any?) -> Bool {
-        guard let whole = reply as? [String: Any], let result = whole["dispatch"] as? [String: Any],
-              (result["id"] as? String)?.lowercased() == id.lowercased(),
-              result["viewer_role"] as? String == "requester", result["status"] as? String == "routing" else { return false }
-        let asked = body?.dictValue ?? [:]
-        if kind == .watch {
-            let want = ((result["scope"] as? [String: Any])?["item_want"] as? [String: Any]) ?? [:]
-            let watch = result["watch"] as? [String: Any]
-            return result["dispatch_kind"] as? String == "item"
-                && (result["scope"] as? [String: Any])?["side"] as? String == "want"
-                && watch?["state"] as? String == "watching" && isAhead(watch?["expires_at"])
-                && same(asked["max_price_cents"], want["max_price_cents"])
-                && same(asked["radius_miles"], want["radius_miles"])
-        }
-        guard whole["pay"] == nil || whole["pay"] is NSNull, isAhead(result["routing_expires_at"]) else { return false }
-        let mode = result["route_mode"] as? String
-        if asked["route_mode"]?.stringValue == "favor" { return mode == "favor" }
-        if let group = asked["crew_day_group_id"]?.stringValue {
-            return mode == "crew_day" && (result["crew_day"] as? [String: Any])?["group_id"] as? String == group
-        }
-        guard mode == "business_quote" || mode == "direct_rebook",
-              let wanted = asked["selected_business_ids"]?.arrayValue, !wanted.isEmpty,
-              let invited = result["invited_businesses"] as? [[String: Any]] else { return false }
-        let chosen = wanted.compactMap(\.stringValue)
-        return chosen.count == wanted.count && invited.count == chosen.count
-            && Set(chosen) == Set(invited.compactMap { $0["id"] as? String }) && Set(chosen).count == chosen.count
-    }
-
-    /// What the card sent, if it sent one, is what was saved.
-    private static func same(_ sent: JSONValue?, _ saved: Any?) -> Bool {
-        guard let sent, sent != .null else { return true }
-        guard let number = sent.numberValue, let kept = saved as? NSNumber else { return false }
-        return number == kept.doubleValue
-    }
-
-    private static func isAhead(_ value: Any?) -> Bool {
-        guard let text = value as? String, let date = PlanTime.parse(text) else { return false }
-        return date > Date()
-    }
-}
-
 /// Sends one action's request (and its follow-up) and says how it went.
 @MainActor
 enum AIActionRunner {
@@ -285,9 +220,6 @@ enum AIActionRunner {
         return .done(ChatAIActionDone(label: label, link: link, note: note))
     }
 
-    /// Refusals of these two requests that say for certain that nothing went out.
-    private static let plainRefusals: Set<String> = ["WATCH_LIMIT", "INVALID_STATE", "USE_CREW_DAYS", "SESSION_SCOPE_CHANGED"]
-
     private static func send(_ endpoint: Endpoint, api: APIClient) async -> Sent {
         guard let target = AIActionConfirmation.target(of: endpoint.path) else { return await sendOnce(endpoint, api: api) }
         switch await sendOnce(endpoint, api: api) {
@@ -295,7 +227,7 @@ enum AIActionRunner {
             return AIActionConfirmation.holds(target.kind, id: target.id, body: endpoint.body as? JSONValue, reply: reply)
                 ? .reply(reply) : .failed(AIActionConfirmation.unconfirmed(target.kind))
         case let .failed(message, isOver, code):
-            return code.map(plainRefusals.contains) == true
+            return code.map(AIActionConfirmation.plainRefusals.contains) == true
                 ? .failed(message, isOver: isOver) : .failed(AIActionConfirmation.unconfirmed(target.kind))
         }
     }
@@ -306,12 +238,11 @@ enum AIActionRunner {
             let response = try await api.requestDataResponse(endpoint, includingForbidden: true, includingNotFound: true)
             let status = response.response.statusCode
             guard (200..<300).contains(status) else {
-                return .failed(message(status: status, body: response.data), isOver: isOver(status: status, body: response.data), code: code(in: response.data))
+                return refused(status, response.data)
             }
             return .reply(response.data.isEmpty ? nil : try? JSONSerialization.jsonObject(with: response.data))
         } catch let APIError.clientError(status, body) {
-            let body = body.map { Data($0.utf8) }
-            return .failed(message(status: status, body: body), isOver: isOver(status: status, body: body), code: code(in: body))
+            return refused(status, body.map { Data($0.utf8) })
         } catch let APIError.server(status, body) {
             return .failed(message(status: status, body: Data(body.utf8)))
         } catch let error as APIError {
@@ -319,6 +250,10 @@ enum AIActionRunner {
         } catch {
             return .failed("That didn\u{2019}t work. Try again.")
         }
+    }
+
+    private static func refused(_ status: Int, _ body: Data?) -> Sent {
+        .failed(message(status: status, body: body), isOver: isOver(status: status, body: body), code: code(in: body))
     }
 
     /// Not every refusal: "Everything is paused. Resume first." leaves the card as good as it was.
