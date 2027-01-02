@@ -177,7 +177,11 @@ async function reviews() {
   return (data || []).filter((e) => !commitment.missingIn(e.data).length).map((e) => ({ ...e.data, at: e.created_at, by: e.actor_user_id }));
 }
 
-/** Everything as it is this moment. Throws when any of it can't be read. */
+/**
+ * Everything as it is this moment. Throws when any of it can't be read.
+ * The database checks every new commitment against a list of its own of the tables read here (businessMoney/crewDayCommitment.js, and its migrations). Whoever adds a read that changes a
+ * sum tells whoever keeps that list first: what it doesn't name can change between the count and the claim without anybody noticing.
+ */
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
@@ -350,6 +354,8 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
       // There is room by now, only no try is left: others kept coming between. Nothing is paused, and nobody is told so.
       if (wantsRoom && room && left <= 1) throw UNREAD();
       if (!wantsRoom || !(room || rival) || left <= 1) {
+        // For staff the gate says "money" for several causes. The log has the check's own word.
+        logger.info('crewDay.commitment_refused', { kind, reason: err.reason || null, gate: gateOf(now, room) });
         checks.refused({ ...about, gate: gateOf(now, room) });
         throw refusal(now.state, reader);
       }
