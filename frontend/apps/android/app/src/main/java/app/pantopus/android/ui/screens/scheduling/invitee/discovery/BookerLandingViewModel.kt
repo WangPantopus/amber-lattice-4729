@@ -71,6 +71,12 @@ class BookerLandingViewModel
         /** The start of the time a link asked for, for [service]. */
         private val wantedStart: String? = savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT)?.takeIf { it.isNotBlank() }
 
+        private val openingHost = savedStateHandle.get<String>(SchedulingRoutes.ARG_OPENING_HOST)
+        private val publicHost = savedStateHandle.get<String>(SchedulingRoutes.ARG_PUBLIC_HOST)
+        private val publicEvent = savedStateHandle.get<String>(SchedulingRoutes.ARG_PUBLIC_EVENT)
+        private val returningToProvider = publicHost != null || publicEvent != null
+
+        private val namedChoice = openingHost != null || returningToProvider
         private var publicPage: PublicBookingPageResponse? = null
         private var opening: LinkedOpening? = null
         private var oneOffEventType: PublicEventTypeView? = null
@@ -159,6 +165,19 @@ class BookerLandingViewModel
 
         fun load() {
             fetchJob?.cancel()
+            val mixedOpening = returningToProvider || isOneOff || termsRefresh > 0
+            if (openingHost != null && mixedOpening) {
+                opening = null
+                _state.value = BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
+                return
+            }
+            // A rebooking gets its provider and terms from My bookings. A generic refresh
+            // would lose that choice, including when Android restores the route.
+            if (returningToProvider && termsRefresh > 0) {
+                opening = null
+                _state.value = BookerLandingUiState.ProviderChanged
+                return
+            }
             fetchJob =
                 viewModelScope.launch {
                     _state.value = BookerLandingUiState.Loading
@@ -218,10 +237,32 @@ class BookerLandingViewModel
         private fun PublicBookingPageResponse.toLanding(pageSlug: String): BookerLandingUiState {
             val raw = savedStateHandle.get<String>(SchedulingRoutes.ARG_MINUTES)?.takeIf { service != null }
             opening =
-                raw?.let {
+                if (openingHost != null) {
                     val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
-                    LinkedOpening.from(event, wantedStart, it)
-                        ?: return BookerLandingUiState.Error("This opening changed. Go back to check the service again.")
+                    val choice = namedNotice(pageSlug, event, openingHost, savedStateHandle)
+                    choice ?: return BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
+                } else if (returningToProvider) {
+                    val length =
+                        raw.takeIf {
+                            savedStateHandle.get<String>(SchedulingRoutes.ARG_SLOT) == null &&
+                                savedStateHandle.get<String>(SchedulingRoutes.ARG_PREFERRED_DAY) == null
+                        }
+                    val choice = LinkedOpening.forProvider(this, pageSlug, service, publicEvent, publicHost, length)
+                    val terms = choice?.providerTerms?.saved
+                    val original = savedStateHandle.get<ArrayList<String>>(PROVIDER_TERMS)
+                    if (terms == null || (original != null && terms != original)) {
+                        savedStateHandle[TERMS_REFRESH] = termsRefresh + 1
+                        opening = null
+                        return BookerLandingUiState.ProviderChanged
+                    }
+                    savedStateHandle[PROVIDER_TERMS] = terms
+                    choice
+                } else {
+                    raw?.let {
+                        val event = eventTypes.singleOrNull { it.slug == service && it.canBeBooked() }
+                        LinkedOpening.from(event, wantedStart, it)
+                            ?: return BookerLandingUiState.Error(LinkedOpening.OPENING_CHANGED)
+                    }
                 }
             val page = page
             val pillar = pillarForOwnerType(page?.ownerType)
@@ -233,8 +274,8 @@ class BookerLandingViewModel
                 headline = page?.tagline?.takeIf { it.isNotBlank() },
                 blurb = page?.intro?.takeIf { it.isNotBlank() },
                 isPaused = status == STATUS_PAUSED,
-                eventTypes = eventTypes.filter { it.canBeBooked() }.map { it.toRowUi() },
-                packages = if (flags.paidSchedulingEnabled) packages.map { it.toRowUi() } else emptyList(),
+                eventTypes = eventTypes.filter { it.canBeBooked() && (!namedChoice || it.slug == service) }.map { it.toRowUi() },
+                packages = if (flags.paidSchedulingEnabled && !namedChoice) packages.map { it.toRowUi() } else emptyList(),
                 shareUrl = "https://pantopus.com/book/$pageSlug",
                 pageTimezone = page?.timezone,
             )
@@ -287,7 +328,8 @@ class BookerLandingViewModel
                 eventTypeSlug = eventType.slug,
                 eventTypeName = eventType.name.orEmpty().ifBlank { "Book a time" },
                 hostName = null,
-                durationMin = eventType.bookingDuration(),
+                durationMin = null,
+                oneOffService = eventType,
                 locationIcon = locationIconFor(eventType.locationMode),
                 placeTimezone = null,
                 detectedTimezone = detectedTimezone,
@@ -298,26 +340,25 @@ class BookerLandingViewModel
         /** A picked time, ready to confirm as the signed-in person; null when its service is no longer on the page. */
         fun confirmArgsFor(selection: SlotSelection): InviteeConfirmArgs? {
             val page = publicPage?.page
-            val eventType =
-                publicPage?.eventTypes?.firstOrNull { it.slug == selection.eventTypeSlug } ?: oneOffEventType ?: return null
-            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull()
+            val eventType = selection.serviceFor(publicPage, oneOffToken, oneOffEventType) ?: return null
+            val start = runCatching { Instant.parse(selection.startAtUtc) }.getOrNull() ?: return null
             val linked = opening?.takeIf { selection.eventTypeSlug == service }
-            if (linked != null) {
-                if (!linked.matches(eventType) || selection.durationMin != linked.minutes || selection.slug != slug) return null
-            }
+            val changed =
+                linked?.let { !it.matches(eventType) || selection.durationMin != it.minutes || selection.slug != slug } ?: namedChoice
+            if (changed) return null
             val user = (auth?.state?.value as? AuthRepository.State.SignedIn)?.user
             return InviteeConfirmArgs(
                 slug = selection.slug,
                 eventTypeSlug = selection.eventTypeSlug,
                 oneOffToken = selection.oneOffToken,
                 opening = linked,
-                eventType = linked?.let { eventType.copy(defaultDuration = it.minutes) } ?: eventType,
+                eventType = if (isOneOff || linked != null) eventType.copy(defaultDuration = selection.durationMin) else eventType,
                 page = page,
                 // A one-off link doesn't name whose it is.
                 hostName = page?.title.orEmpty().ifBlank { "your host" },
                 ownerType = page?.ownerType ?: eventType.ownerTypeShown,
                 startAtUtc = selection.startAtUtc,
-                endAtUtc = selection.durationMin?.let { minutes -> start?.plusSeconds(minutes * SECONDS_PER_MINUTE)?.toString() },
+                endAtUtc = selection.durationMin?.let { minutes -> start.plusSeconds(minutes * SECONDS_PER_MINUTE).toString() },
                 tz = selection.timezone,
                 host = selection.host,
                 termsRefresh = termsRefresh,
@@ -332,8 +373,30 @@ class BookerLandingViewModel
             const val PAYING = "payingForBooking"
             const val PAYING_REVIEWER = "bookingPaymentReviewer"
             const val TERMS_REFRESH = "bookingTermsRefresh"
+            const val PROVIDER_TERMS = "returningProviderTerms"
         }
     }
+
+private const val NOTICE_TERMS = "namedNoticeTerms"
+
+private fun PublicBookingPageResponse.namedNotice(
+    pageSlug: String,
+    event: PublicEventTypeView?,
+    host: String,
+    state: SavedStateHandle,
+): LinkedOpening? {
+    val active = status == "active" && page?.ownerType == "business" && page?.slug == pageSlug
+    val minutes = state.get<String>(SchedulingRoutes.ARG_MINUTES)
+    val mixed = state.get<String>(SchedulingRoutes.ARG_PREFERRED_DAY) != null || event?.slug.isNullOrBlank()
+    if (!active || mixed || event == null) return null
+    val start = state.get<String>(SchedulingRoutes.ARG_SLOT)
+    val link = LinkedOpening.forNotice(event, start, minutes.orEmpty(), host) ?: return null
+    val terms = arrayListOf(link.serviceId, link.openingRevision.orEmpty())
+    val first = state.get<ArrayList<String>>(NOTICE_TERMS)
+    if (first != null && terms != first) return null
+    state[NOTICE_TERMS] = terms
+    return link
+}
 
 private val DAY = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 private const val MAX_SERVICE_DAYS = 730L
@@ -369,6 +432,8 @@ private fun SchedulingError.landingMessage(): String =
  */
 sealed interface BookerLandingUiState {
     data object Loading : BookerLandingUiState
+
+    data object ProviderChanged : BookerLandingUiState
 
     data class Landing(
         val pillar: SchedulingPillar,
@@ -409,3 +474,13 @@ private fun PackageDto.toRowUi(): PackageRowUi =
                 service?.name,
             ).joinToString(" · "),
     )
+
+private fun SlotSelection.serviceFor(
+    page: PublicBookingPageResponse?,
+    token: String?,
+    offer: PublicEventTypeView?,
+): PublicEventTypeView? {
+    if (oneOffToken != token) return null
+    if (token == null) return page?.eventTypes?.firstOrNull { it.slug == eventTypeSlug }
+    return offer?.takeIf { slug == null && eventTypeSlug == it.slug && it.allowsLength(durationMin) }
+}

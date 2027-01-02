@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.invitee.discovery
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.BookableHostDto
@@ -53,6 +54,7 @@ class SlotPickerViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
+        private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
         private val _state = MutableStateFlow<SlotPickerUiState>(SlotPickerUiState.Loading)
         val state: StateFlow<SlotPickerUiState> = _state.asStateFlow()
@@ -62,6 +64,7 @@ class SlotPickerViewModel
         private var visibleMonth: YearMonth = YearMonth.now()
         private var selectedDay: Int? = null
         private var selectedSlotStart: String? = null
+        private var selectedEnd: String? = null
         private var monthSlots: List<SlotDto> = emptyList()
         private var fetchJob: Job? = null
         private var started = false
@@ -75,7 +78,7 @@ class SlotPickerViewModel
 
         fun start(pickerArgs: SlotPickerArgs) {
             if (started && this::args.isInitialized && args == pickerArgs) {
-                if (args.opening != null) fetchMonth()
+                if (args.opening != null || args.oneOffToken != null) fetchMonth()
                 return
             }
             started = true
@@ -88,7 +91,11 @@ class SlotPickerViewModel
             selectedDay = preferred?.dayOfMonth
             selectedSlotStart = null
             hosts = emptyList()
-            selectedHostId = null
+            // Restore the customer's own later choice, including an explicit switch to Anyone.
+            selectedHostId =
+                args.opening?.initialHostId?.let { initial ->
+                    (savedStateHandle.get<String>("providerChoice.$initial") ?: initial).takeIf { it.isNotEmpty() }
+                }
             monthSlots = emptyList()
             takenSlotStart = null
             val wanted = pickerArgs.wantedStart?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
@@ -108,7 +115,8 @@ class SlotPickerViewModel
                 viewModelScope.launch {
                     emitContent(slotsLoading = true)
                     val slots = loadSlots(visibleMonth) ?: return@launch
-                    val slot = slots.firstOrNull { startOf(it) == wanted }
+                    val available = offered(slots)
+                    val slot = available.firstOrNull { startOf(it) == wanted }
                     if (slot == null && args.opening != null) {
                         takenSlotStart = args.wantedStart
                     } else if (slot == null && visibleMonth != thisMonth) {
@@ -117,7 +125,7 @@ class SlotPickerViewModel
                         return@launch
                     }
                     monthSlots = slots
-                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, slots).minOrNull()
+                    selectedDay = slot?.let(::localDateOf)?.dayOfMonth ?: availableDaysIn(visibleMonth, available).minOrNull()
                     selectedSlotStart = slot?.start
                     emitContent(slotsLoading = false)
                 }
@@ -127,8 +135,14 @@ class SlotPickerViewModel
 
         /** Only the times this person is free; null for anyone. The day and time picked stay when they still can. */
         fun selectHost(hostId: String?) {
-            if (hostId == selectedHostId) return
-            if (args.waitlistService != null && (_state.value as? SlotPickerUiState.Content)?.slotsLoading != false) return
+            val visible = _state.value as? SlotPickerUiState.Content ?: return
+            if (visible.slotsLoading || hostId == selectedHostId) return
+            // Changing a returning customer's named choice needs a fresh tap on a time.
+            args.opening?.initialHostId?.let { initial ->
+                if (hostId != null && hosts.none { it.id == hostId }) return
+                savedStateHandle["providerChoice.$initial"] = hostId.orEmpty()
+                selectedSlotStart = null
+            }
             val keepDay = args.waitlistService != null && hostId == null && selectedDay != null
             selectedHostId = hostId
             val available = availableDaysIn(visibleMonth, offered(monthSlots))
@@ -175,7 +189,8 @@ class SlotPickerViewModel
         }
 
         fun selectSlot(slot: SlotDto) {
-            if (args.opening != null && !canChoose(slot)) return
+            if ((args.opening != null || args.oneOffToken != null) && !canChoose(slot)) return
+            selectedEnd = slot.end.takeIf { args.oneOffToken != null }
             selectedSlotStart = slot.start
             takenSlotStart = null // selecting a new slot dismisses any prior taken-badge
             emitContent(slotsLoading = false)
@@ -267,6 +282,9 @@ class SlotPickerViewModel
                     if (slots == null) return@launch
                     monthSlots = slots
                     val available = availableDaysIn(visibleMonth, offered(slots))
+                    if (args.oneOffToken != null && offered(slots).none { isSelected(it) }) {
+                        selectedSlotStart = null
+                    }
                     if (args.opening != null && selectedSlotStart != null && offered(slots).none { it.start == selectedSlotStart }) {
                         takenSlotStart = selectedSlotStart
                         selectedSlotStart = null
@@ -295,7 +313,16 @@ class SlotPickerViewModel
             val oneOff = args.oneOffToken
             return if (oneOff != null) {
                 when (val r = repo.publicGetOneOff(oneOff, tzId, from, to)) {
-                    is NetworkResult.Success -> r.data.slots.also { readHosts(r.data.hosts) }
+                    is NetworkResult.Success -> {
+                        currentCoroutineContext().ensureActive()
+                        val service = args.oneOffService
+                        if (service == null || service != r.data.eventType) {
+                            _state.value = SlotPickerUiState.Error(LinkedOpening.OPENING_CHANGED)
+                            return null
+                        }
+                        readHosts(r.data.hosts)
+                        r.data.slots.filter { service.allowsLength(it.offeredMinutes()) }.distinctBy { it.start to it.end }
+                    }
                     is NetworkResult.Failure -> {
                         _state.value = SlotPickerUiState.Error(decodeMessage(r.error))
                         null
@@ -316,7 +343,7 @@ class SlotPickerViewModel
                 if (link != null && result is NetworkResult.Success) {
                     val slots = link.slots(result.data, service, selectedHostId)
                     if (slots == null) {
-                        _state.value = SlotPickerUiState.Error("This opening changed. Go back to check the service again.")
+                        _state.value = SlotPickerUiState.Error(link.changedMessage)
                     } else {
                         readHosts(result.data.hosts)
                     }
@@ -374,7 +401,9 @@ class SlotPickerViewModel
                     val date = visibleMonth.atDay(day)
                     slots.filter { localDateOf(it) == date }.sortedBy { it.start }
                 }.orEmpty()
-            val canWaitlist = waitlistAvailable && args.oneOffToken == null && !slotsLoading
+            // A notice that named a provider belongs to somebody on that list already. A plain link with a time doesn't.
+            val named = args.opening?.openingRevision != null
+            val canWaitlist = waitlistAvailable && !named && args.oneOffToken == null && !slotsLoading
             _state.value =
                 SlotPickerUiState.Content(
                     eventTypeName = args.eventTypeName,
@@ -393,6 +422,8 @@ class SlotPickerViewModel
                     selectedDayHeading = selectedDay?.let { visibleMonth.atDay(it).format(DAY_HEADING_FORMAT) },
                     daySlots = daySlots,
                     selectedSlotStart = selectedSlotStart,
+                    showLengths = args.oneOffToken != null,
+                    selectedEnd = selectedEnd.takeIf { args.oneOffToken != null && selectedSlotStart != null },
                     monthHasAvailability = available.isNotEmpty(),
                     nextMonthLabel = visibleMonth.plusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.US),
                     canGoPreviousMonth = canGoPrevious(),
@@ -421,9 +452,10 @@ class SlotPickerViewModel
 
         /** The chosen slot object (for the hand-off), resolved from the stored UTC start. */
         fun selectedSlot(): SlotDto? =
-            selectedSlotStart?.let { start ->
-                monthSlots.firstOrNull { it.start == start && (args.opening == null || canChoose(it)) }
-            }
+            monthSlots.firstOrNull { isSelected(it) && ((args.opening == null && args.oneOffToken == null) || canChoose(it)) }
+
+        private fun isSelected(slot: SlotDto): Boolean =
+            slot.start == selectedSlotStart && (args.oneOffToken == null || slot.end == selectedEnd)
 
         private fun canChoose(slot: SlotDto): Boolean {
             val content = _state.value as? SlotPickerUiState.Content ?: return false
@@ -456,9 +488,17 @@ class SlotPickerViewModel
         }
 
         private fun subLabel(): String {
+            if (args.oneOffToken != null) {
+                val minutes =
+                    monthSlots.firstOrNull { isSelected(it) }?.offeredMinutes()
+                        ?: monthSlots.mapNotNull { it.offeredMinutes() }.distinct().singleOrNull()
+                return minutes?.let(::durationLabel) ?: "Choose an offered time"
+            }
             val duration = durationLabel(args.durationMin)
             val host = args.hostName?.takeIf { it.isNotBlank() }
-            return if (host != null) "$duration · with $host" else duration
+            val detail = if (host != null) "$duration · with $host" else duration
+            val terms = args.opening?.providerTerms
+            return if (terms?.price != null) "$detail\n${terms.price} · ${terms.pay}" else detail
         }
 
         private fun tzLabel(): String =
@@ -520,6 +560,8 @@ sealed interface SlotPickerUiState {
          * Renders the avatar-cluster caption + ComposedPill above the skeleton.
          */
         val isComposing: Boolean = false,
+        val selectedEnd: String? = null,
+        val showLengths: Boolean = false,
         /**
          * Frame 5 (ComposedEmpty): true when this is a Home/Business collective
          * booking and the intersection of member calendars yields no overlap in
