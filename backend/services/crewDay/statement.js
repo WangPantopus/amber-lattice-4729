@@ -64,10 +64,11 @@ function homeOf(b, index, day, share, payments) {
   if (!share) return null;
   // Nobody can say yet what its crew gets (money.keptOf): no number at all, in no sum, and said on its own line.
   if (paid && share.unknown) return { ...base, state: money.WORKING[share.unknown], tax_by: share.tax_by, working: true, payout: { key: 'none', text: money.WORKING[share.unknown], at: null } };
-  const total = paid ? add(payments, 'amount_total') : b.price_cents;
+  // What its home still gets back after a dispute that was won isn't counted as paid (money.keptAfter). Once it is back, it reads as paid and gone back.
+  const total = paid ? add(payments, 'amount_total') - (share.goes_back_cents || 0) : b.price_cents;
   return { ...base, state: paid ? 'Paid' : words.crewHome(b, day, { money: false }).label, paid_cents: total, refunded_cents: total - share.pays_cents, fee_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents, tax_withheld_cents: share.tax_withheld_cents, tax_by: share.tax_by,
     // After a refund the tax isn't worked out anew yet, so nothing is said about it.
-    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken) && !share.moving, counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
+    tax_cents: total === share.pays_cents ? b.tax_cents : null, final: Boolean(share.taken) && !share.moving && !share.goes_back_cents, counted: paid, payout: payoutOf(paid ? payments : [], day, b) };
 }
 
 const DELAYED = ['paused', 'disputed'];

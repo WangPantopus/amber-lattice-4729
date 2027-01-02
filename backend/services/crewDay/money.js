@@ -116,6 +116,22 @@ function keptOf(payment, position) {
   if (!rest || corrected === null || position.unknown.includes('COST_OPEN')) return { ...is, net: null, platform: null, card: null, withheld: null, corrected: null, unknown: (NO_SUM.find(([code]) => position.unknown.includes(code)) || NO_SUM[1])[1] };
   return { ...is, net: rest.payee_cents + corrected, platform: rest.commission_cents, card: rest.business_processing_cents, withheld: rest.tax_withheld_cents, corrected };
 }
+/**
+ * What of these payments still goes back to their homes after a dispute that was won late (stillOwed), and the payments as they are once it has: nothing of it is their crew's, whoever gives it back and
+ * whenever. `visitOf`: the visit of a payment. Answers keptOf of each by its id, each with `goes_back`.
+ */
+function keptAfter(payments, positions, visitOf) {
+  const { positionOf } = require('../businessMoney/chargePosition');
+  return new Map(payments.map((payment) => {
+    const visit = visitOf(payment);
+    const owed = visit ? stillOwed(visit, payment) : 0;
+    const position = positions.get(payment.id);
+    if (!owed) return [payment.id, { ...keptOf(payment, position), goes_back: 0 }];
+    const then = { ...payment, refunded_amount: (payment.refunded_amount || 0) + owed };
+    const { remaining, correction, unknown } = positionOf({ payment: then });
+    return [payment.id, { ...keptOf(then, { ...position, remaining, correction, unknown }), goes_back: owed }];
+  }));
+}
 /** What a page says where a share is unknown: no number, and never that something is zero. */
 const WORKING = { dispute: 'Waits for the bank\'s decision', cost_open: 'Being worked out', cant_add_up: 'Pantopus is looking at it' };
 /** The card's cost that the crew bears of one payment at the fee that holds now. */
@@ -124,7 +140,7 @@ const cardNow = (payment, kept) => { const fixed = require('../businessMoney/fee
  * What one home brings its crew: what is left of what was taken once it paid, and before that what will be, at the rate its
  * first invoice was agreed at or that it would be agreed at today: { basis, fee_pct, pays_cents, fee_cents, card_fee_cents, net_cents, text, taken }.
  * `unknown`: nobody can say it yet for one of its payments, so its fees and what the crew gets are null (keptOf). `paid_out_cents`: what of it went out. `moving`: a refund is on its way.
- * While a bank decides about one of them it is `disputed`, and nothing of it counts as `taken`.
+ * While a bank decides about one of them it is `disputed`, and nothing of it counts as `taken`. `goes_back_cents`: what its home is still owed (keptAfter). It is in none of these.
  */
 async function shareOfHome(day, b, paid, positions) {
   const charged = b.status === 'paid' && paid.length > 0 && paid.every((payment) => CHARGED.includes(positions.get(payment.id).state));
@@ -136,13 +152,14 @@ async function shareOfHome(day, b, paid, positions) {
   const pct = charged ? Number(fixed ? fixed.fee_pct : paid[0].fee_pct) : null;
   let share;
   if (charged) {
-    const kept = paid.map((payment) => { const one = keptOf(payment, positions.get(payment.id)); return one.unknown ? one : { ...one, card: cardNow(payment, one) }; });
+    const known = keptAfter(paid, positions, () => b);
+    const kept = paid.map((payment) => { const one = known.get(payment.id); return one.unknown ? one : { ...one, card: cardNow(payment, one) }; });
     const unknown = NO_SUM.map(([, why]) => why).find((why) => kept.some((one) => one.unknown === why));
     if (unknown) return { pays_cents: kept.reduce((total, one) => total + one.left, 0), net_cents: null, tax_withheld_cents: null, tax_by: taxBy(paid[0]), fee_cents: null, card_fee_cents: null, fee_pct: pct, unknown, basis, taken, disputed, text: rateText(basis, pct, basis === 'own') };
     const sum = (key) => kept.reduce((total, one) => total + one[key], 0);
     const fee = sum('left') - sum('net') - sum('withheld');
     share = { pays_cents: sum('left'), net_cents: sum('net'), tax_withheld_cents: sum('withheld'), tax_by: taxBy(paid[0]), fee_cents: fee, card_fee_cents: Math.min(fee, sum('card')), fee_pct: pct,
-      paid_out_cents: kept.reduce((total, one) => total + (one.paid_out ? one.net : 0), 0), moving: kept.some((one) => one.moving) };
+      paid_out_cents: kept.reduce((total, one) => total + (one.paid_out ? one.net : 0), 0), moving: kept.some((one) => one.moving), goes_back_cents: sum('goes_back') };
   } else share = { tax_withheld_cents: 0, tax_by: null, ...await shareOf(day, b.price_cents, b.tax_cents, basis), pays_cents: b.price_cents };
   return { ...share, basis, taken, disputed, text: rateText(basis, share.fee_pct, share.card_fee_cents > 0) };
 }
@@ -165,7 +182,7 @@ const waitingFor = (homes, cents) => (cents > 0 ? { homes, amount_cents: cents, 
 async function summary(day, rows, known = null) {
   const moved = require('./moved');
   const homes = rows.filter((b) => rules.COMMITTED.includes(b.status) && b.price_cents && !moved.later(b, day));
-  const { payments, shares } = known || await sharesOf(day, rows);
+  const { shares } = known || await sharesOf(day, rows);
   const out = { homes: homes.length, fee_pct: null, fee_mixed: false, customer_total_cents: 0, fee_cents: 0, commission_cents: 0, card_fee_cents: 0, tax_withheld_cents: 0, projected_net_cents: 0, collected_cents: 0,
     awaiting_payout_cents: 0, paid_out_cents: 0, in_review_cents: 0, paused_cents: 0, refunded_cents: 0, card_problem_cents: 0, stopped_homes: 0, working: null, waiting: null, rates: [] };
   let working = 0;
@@ -174,8 +191,6 @@ async function summary(day, rows, known = null) {
     // Stopped work has no price until one is agreed or support decides: it is counted as a home, and in no sum.
     if (b.started_at && b.proposal?.case?.stopped && b.problem_status === 'open') { out.stopped_homes += 1; continue; }
     if (rules.notHeld(b)) { out.homes -= 1; out.card_problem_cents += b.price_cents; continue; }
-    const paid = payments.get(String(b.id)) || [];
-    const sum = (of) => paid.reduce((total, payment) => total + (of(payment) || 0), 0);
     const share = shares.get(String(b.id));
     const { taken } = share;
     // Nobody can say yet what its crew gets: a home like the others, in no sum, and said apart.
@@ -197,7 +212,7 @@ async function summary(day, rows, known = null) {
     if (line) for (const [key, cents] of [['homes', 1], ['customer_total_cents', share.pays_cents], ['fee_cents', share.fee_cents], ['commission_cents', share.fee_cents - share.card_fee_cents], ['card_fee_cents', share.card_fee_cents], ['net_cents', share.net_cents]]) line[key] += cents;
     else out.rates.push({ basis: share.basis, fee_pct: share.fee_pct, text: share.text, homes: 1, customer_total_cents: share.pays_cents, fee_cents: share.fee_cents, commission_cents: share.fee_cents - share.card_fee_cents, card_fee_cents: share.card_fee_cents, net_cents: share.net_cents });
     if (taken) {
-      out.collected_cents += sum((payment) => payment.amount_total - (payment.refunded_amount || 0));
+      out.collected_cents += share.pays_cents;
       out.paid_out_cents += share.paid_out_cents;
       out.awaiting_payout_cents += share.net_cents - share.paid_out_cents;
     }
@@ -1114,6 +1129,12 @@ function leftToStaff(b, p) {
   if (['paid', 'refunded'].includes(b.status)) return Math.max(0, (invoicesOf(b).includes(bill) ? b.proposal?.gave_back?.extras?.[bill] || 0 : p.amount_total) - back);
   return b.status !== 'cancelled' || wasBack(b, bill) || invoicesOf(b).includes(bill) || lostHolds.remembered(b.proposal).some((one) => one.invoice_id === bill) ? 0 : p.amount_total - back;
 }
+/** The same whoever gives it back: of a visit that is called off the clock does (namedAgain, letGo). */
+function stillOwed(b, p) {
+  const mine = leftToStaff(b, p);
+  return mine || p.dispute_status !== 'won' || b.status !== 'cancelled' || !goesWithIt(b, p.metadata.invoice_id) ? mine : Math.max(0, p.amount_total - (p.refunded_amount || 0));
+}
+const goesWithIt = (b, bill) => Boolean(wasBack(b, bill)) || rules.extraHolds(b).some((hold) => hold.paid && hold.invoice_id === bill);
 /**
  * What a home is owed after such a win, for staff: { cents, how, person }. `how`: paymentRefundService.goesOn, null where nothing goes out by itself. `payment`: its number at Stripe, where a person gives it
  * back. `paid`: the visit was paid without it. `counts`: it isn't paid yet, and this counts toward it. Null where nothing is owed.
@@ -2569,6 +2590,6 @@ module.exports = {
 // For ./debitBank.js and ./debits.js.
 Object.assign(module.exports, { makeInvoice, paidByBank });
 // For ../../stripe/stripeWebhooks.js.
-Object.assign(module.exports, { backAfterWin, owedAfterWin });
+Object.assign(module.exports, { backAfterWin, owedAfterWin, keptAfter });
 // For ./admin.js.
 Object.assign(module.exports, { howBack, wonForStaff });

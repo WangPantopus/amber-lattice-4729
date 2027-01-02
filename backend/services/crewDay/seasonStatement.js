@@ -67,6 +67,14 @@ function movesOf({ payment: row, invoice, receipts = [], kept: now }) {
   return all;
 }
 
+/** Pure: the movements of a payment of which its home is still owed `cents`, as if it had never paid those. Once they are back, they stand on the day they went. */
+function withoutOwed({ payment, cents, receipts, ...rest }) {
+  const at = payment.captured_at;
+  const all = movesOf({ ...rest, payment: { ...payment, refunded_amount: (payment.refunded_amount || 0) + cents }, receipts: [{ provider_created_at: at, amount_cents: cents }, ...receipts] });
+  const first = all.filter((one) => one.at === at).reduce((map, one) => { const kind = one.kind === 'refunded' ? 'paid' : one.kind; return map.set(kind, (map.get(kind) || 0) + one.cents); }, new Map());
+  return [...[...first].map(([kind, sum]) => ({ at, kind, cents: sum })), ...all.filter((one) => one.at !== at)].filter((one) => one.cents !== 0);
+}
+
 /** Pure: lines and sum of `entries`, each { kind, cents }. */
 function linesOf(entries) {
   const lines = Object.entries(KINDS).map(([key, [label]]) => ({ key, label, amount_cents: entries.filter((one) => one.kind === key).reduce((sum, one) => sum + one.cents, 0) })).filter((line) => line.key === 'paid' || line.amount_cents !== 0);
@@ -99,8 +107,9 @@ async function entriesOf(businessId, from, to) {
   const dayIds = [...new Set([...visits, ...credits.data].map((one) => String(one.crew_day_id)))];
   const [days, rowsOf] = await Promise.all([store.daysById(dayIds), store.bookingsByDay(dayIds)]);
   const [invoiceOf, recoveryOf, visitOf] = [new Map(invoices.map((i) => [i.id, i])), new Map(recoveries.map((r) => [r.payment_id, r])), new Map(visits.map((b) => [String(b.id), b]))];
-  const { keptOf, positionsOf } = require('./money');
-  const positions = await positionsOf(payments);
+  const { keptAfter, positionsOf } = require('./money');
+  const wholeOf = new Map([...rowsOf.values()].flat().map((b) => [String(b.id), b]));
+  const keptOf = keptAfter(payments, await positionsOf(payments), (p) => wholeOf.get(String(p.metadata.crew_day_booking_id)));
   const working = new Set();
   const waits = { homes: new Set(), cents: 0 };
   const where = (bookingId, dayId) => { const day = days.get(String(dayId)); const index = (rowsOf.get(String(dayId)) || []).findIndex((b) => String(b.id) === String(bookingId)); return { crew_day_id: day?.id || null, day_title: day?.title || null, service_date: day?.service_date || null, home: index < 0 ? null : `Home ${letter(index)}` }; };
@@ -111,12 +120,12 @@ async function entriesOf(businessId, from, to) {
     const got = receipts.filter((r) => r.payment_id === payment.id && r.status === 'succeeded').sort((a, b) => Date.parse(a.provider_created_at) - Date.parse(b.provider_created_at));
     const recovery = recoveryOf.get(payment.id);
     // Nothing on record says when a dispute was lost: the last change of what was taken back is the nearest there is, and it can move.
-    const [kept, invoice] = [keptOf(payment, positions.get(payment.id)), invoiceOf.get(payment.metadata.invoice_id) || null];
+    const [kept, invoice] = [keptOf.get(payment.id), invoiceOf.get(payment.metadata.invoice_id) || null];
     // Nobody can say yet what its crew gets after what went back: its payment stands as it was made, and the refund in no sum until it is known.
     if (kept.unknown && [payment.captured_at, ...got.map((r) => r.provider_created_at), recovery?.updated_at].some((at) => at && inside(at))) working.add(payment.id);
     // A bank still decides about it: none of it is in a sum until then, and what there is of it is said beside.
     if (kept.disputed && kept.unknown) { if (inside(payment.captured_at)) working.add(payment.id); continue; }
-    const moves = kept.unknown ? movesOf({ payment: { ...payment, refunded_amount: 0 }, invoice, kept }) : movesOf({ payment: { ...payment, back_at: recovery?.updated_at }, invoice, receipts: got, kept });
+    const moves = kept.unknown ? movesOf({ payment: { ...payment, refunded_amount: 0 }, invoice, kept }) : (kept.goes_back ? withoutOwed : movesOf)({ payment: { ...payment, back_at: recovery?.updated_at }, cents: kept.goes_back, invoice, receipts: got, kept });
     if (kept.disputed) { const cents = moves.filter((one) => inside(one.at)).reduce((sum, one) => sum + one.cents, 0); if (cents > 0) { waits.homes.add(String(payment.metadata.crew_day_booking_id)); waits.cents += cents; } continue; }
     out.push(...moves.map((one) => ({ ...one, ref: payment.id, ...where(visit?.id, visit?.crew_day_id) })));
   }
