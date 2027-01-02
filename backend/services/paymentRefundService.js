@@ -641,12 +641,15 @@ const SAME_PRESS_MS = 60 * 1000;
 // would hear it again on every press. A try that ended for certain without a refund is counted on the request (in
 // provider_status, which is otherwise empty until there is a refund), and the next one has the next key:
 //   refused:N  Stripe refused try N, and its list showed no refund for this request.
-//   unknown:N  Stripe answered try N with its own error. The refund may exist all the same, so the next key is used only
-//              after a pause and after Stripe's list, read again under the lease, still shows none.
+//   unknown:N  Stripe answered try N with its own error. It may still make that refund later, so the next key is used only
+//              after a pause, and only for all that is left: Stripe never gives back more than was charged, so of the two it
+//              can make one. A part keeps its key, and waits for a person once that key no longer helps.
 // Anything else (no answer, a timeout, too many requests, a conflict) keeps its key: sent again with it, the same try is
 // done once.
 const TRY_ENDED = /^(refused|unknown):(\d+)$/;
 const UNKNOWN_PAUSE_MS = 2 * 60 * 1000;
+// So many tries go out by themselves (the recovery job, a flow that goes on with its refund); then only somebody's press sends one.
+const MOST_TRIES = 5;
 const tryNumber = (request) => { const ended = TRY_ENDED.exec(request.provider_status || ''); return ended ? Number(ended[2]) + 1 : 0; };
 const tryKey = (name, request) => `${name}:${request.id}${tryNumber(request) ? `:${tryNumber(request)}` : ''}`;
 function howItEnded(error) {
@@ -655,16 +658,28 @@ function howItEnded(error) {
   const kept = error.statusCode > 500 && error.headers?.['idempotent-replayed'] === 'true';
   return error.type?.startsWith('Stripe') && (error.statusCode === 500 || kept) ? 'unknown' : null;
 }
-async function countTry(payment, request, lease, error) {
+const forAPerson = message => fail(message, 409, 'refund_reconciliation_required');
+const OUTCOME_UNKNOWN = 'The previous provider outcome is unknown. The same request is retained for reconciliation.';
+// A refund of this payment that isn't this request's and was made since it began, in Stripe's own pages for one. Stripe's times are whole seconds.
+const madeSince = (found, request) => found.some(r => r.requestId !== request.id && !unpaid(r.status) && Date.parse(r.createdAt) >= Math.floor(Date.parse(request.created_at) / 1000) * 1000);
+const MADE_SINCE = 'Another refund of this payment was made at Stripe after this one was asked for, so nothing more was sent. Somebody has to look at which of them counts.';
+const isAllThatIsLeft = (found, request, intent) => cents(found.filter(r => !unpaid(r.status))) + request.amount_cents === intent.amount_received;
+// Counts a try that ended, and answers what whoever asked should read instead of Stripe's error, if anything is certain.
+async function countTry(payment, request, lease, intent, error) {
   const ended = howItEnded(error);
-  if (!ended) return;
-  if (ended === 'refused' && request.operation === 'refund'
-    && (await discover(payment, (await localRecords(payment)).requests)).some(r => r.requestId === request.id)) return; // the next look records it
+  if (!ended) return null;
+  const found = request.operation === 'refund' ? await discover(payment, (await localRecords(payment)).requests) : [];
+  if (found.some(r => r.requestId === request.id)) return null; // the next look records it
+  if (ended === 'unknown' && request.operation === 'refund' && !isAllThatIsLeft(found, request, intent)) return null;
   // Only while this try still holds the lease: a later one counts for itself.
   const { error: notSaved } = await db.from('PaymentRefundRequest').update({ provider_status: `${ended}:${tryNumber(request)}`, provider_started_at: null,
     lease_token: null, lease_until: ended === 'unknown' ? new Date(Date.now() + UNKNOWN_PAUSE_MS).toISOString() : null, updated_at: new Date().toISOString() })
     .eq('id', request.id).eq('status', 'pending').eq('lease_token', lease);
   if (notSaved) throw notSaved;
+  if (tryNumber(request) + 1 === MOST_TRIES) logger.error('A refund did not go through in several tries and waits for a person', { requestId: request.id, paymentId: payment.id, ended });
+  if (ended === 'unknown') return null;
+  if (request.operation === 'release') return fail('Stripe refused to let go of this hold. It can be tried again.', 409, 'refund_refused');
+  return madeSince(found, request) ? forAPerson(MADE_SINCE) : fail('Stripe refused this refund. Nothing of it went back, and it can be tried again.', 409, 'refund_refused');
 }
 const ALREADY_BACK = new Set(['REFUNDED_SINCE', 'REQUEST_CONFLICT', 'REFUND_ACTIVE']);
 async function alreadyBack(paymentId, amount) {
@@ -672,12 +687,15 @@ async function alreadyBack(paymentId, amount) {
   const payment = await paymentById(paymentId);
   const before = payment.refunded_amount || 0;
   const active = (await localRecords(payment)).requests.find(r => ['pending', 'requires_action'].includes(r.status));
-  const message = active ? `A refund of ${money(active.amount_cents)} for this payment is still on its way. Nothing more was given back. Look at it again in a few minutes.`
+  // Refused, and no other try of it has begun since.
+  const refused = active?.provider_status?.startsWith('refused:') && !active.provider_started_at;
+  const message = refused ? `Stripe refused a refund of ${money(active.amount_cents)} for this payment. Nothing of it went back. Whoever asked for it can try the same one again.`
+    : active ? `A refund of ${money(active.amount_cents)} for this payment is still on its way. Nothing more was given back. Look at it again in a few minutes.`
     : `${money(before)} of this payment was already given back. Nothing more was given back now.${amount && before + amount <= payment.amount_total ? ` To give back ${money(amount)} on top of it, send already_refunded_cents: ${before}.` : ''}`;
   return Object.assign(fail(message, 409, active ? 'REFUND_ACTIVE' : 'ALREADY_REFUNDED'), { refundedCents: before });
 }
 async function create({ paymentId, amount = null, reason, description = null, actorId, actorMode = 'payer', requestId, selfService = false,
-  businessPartial = false, beforePayout = false, refundedBefore = null, staff = false }) {
+  businessPartial = false, beforePayout = false, refundedBefore = null, staff = false, recovering = false }) {
   let request;
   const staffPart = staff && amount !== null;
   try {
@@ -754,6 +772,13 @@ async function create({ paymentId, amount = null, reason, description = null, ac
         p_intent_id: intent.id, p_provider_status: intent.status });
       return response(paymentId, request.id, { id: actorId, mode: actorMode });
     }
+    const pressed = !recovering && (staff || selfService || actorMode === 'admin' || (beforePayout && Boolean(actorId)));
+    if (tryNumber(request) >= MOST_TRIES && !pressed) {
+      // To the end of the recovery job's queue.
+      await db.from('PaymentRefundRequest').update({ updated_at: new Date().toISOString() }).eq('id', request.id).eq('status', 'pending');
+      throw forAPerson(`Stripe ${request.provider_status.startsWith('refused:') ? 'refused' : 'did not finish'} this ${tryNumber(request)} times. It isn't tried again by itself: somebody has to look at it.`);
+    }
+    const begunBefore = request.provider_started_at;
     // A lease protects simultaneous HTTP/job retries. Discovery above always
     // runs, including after the conservative provider idempotency window.
     const lease = randomUUID();
@@ -762,16 +787,26 @@ async function create({ paymentId, amount = null, reason, description = null, ac
     request = claim.request;
     if (!claim.claimed) return response(paymentId, request.id, { id: actorId, mode: actorMode });
     if (Date.now() - Date.parse(request.provider_started_at) > 10 * 60 * 1000) {
-      throw fail('The previous provider outcome is unknown. The same request is retained for reconciliation.', 409, 'refund_reconciliation_required');
-    }
-    if (!release && request.provider_status?.startsWith('unknown:')) {
-      const recovered = await reconcile(paymentId);
-      if ((await localRecords(recovered.payment)).requests.find(r => r.id === request.id)?.provider_refund_id) return response(paymentId, request.id, { id: actorId, mode: actorMode });
+      throw forAPerson(OUTCOME_UNKNOWN);
     }
     const sent = (promise) => promise.catch(async (error) => {
-      await countTry(payment, request, lease, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message }));
-      throw error;
+      throw await countTry(payment, request, lease, intent, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message })) || error;
     });
+    // Any try but the first: Stripe's whole list once more, right before it is sent. Somebody may have given it back there meanwhile.
+    if (!release && (begunBefore || request.provider_status)) {
+      const found = await discover(payment, (await localRecords(payment)).requests);
+      if (found.some(r => r.requestId === request.id)) {
+        await reconcile(paymentId);
+        return response(paymentId, request.id, { id: actorId, mode: actorMode });
+      }
+      const stop = madeSince(found, request) ? MADE_SINCE
+        : request.provider_status?.startsWith('unknown:') && !isAllThatIsLeft(found, request, intent) ? OUTCOME_UNKNOWN : null;
+      if (stop) {
+        // Nothing was sent this time.
+        await db.from('PaymentRefundRequest').update({ provider_started_at: begunBefore || null, lease_token: null, lease_until: null }).eq('id', request.id).eq('lease_token', lease);
+        throw forAPerson(stop);
+      }
+    }
     if (release) {
       const canceled = assertIntent(payment, await sent(stripe.paymentIntents.cancel(intent.id, {}, { idempotencyKey: tryKey('refund-release', request) })));
       if (canceled.status !== 'canceled' || (canceled.amount_received || 0) !== 0) throw fail('Hold release is awaiting provider confirmation.', 503);
@@ -856,7 +891,7 @@ async function recoverRequest(request) {
     const current = await response(payment.id, request.id);
     if (current.refundRequest.providerRefundId || !['pending', 'requires_action'].includes(current.refundRequest.status)) return current;
   }
-  return create({ paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
+  return create({ recovering: true, paymentId: request.payment_id, requestId: request.id, actorId: request.actor_id,
     actorMode: request.actor_mode, amount: request.requested_amount, reason: request.reason, description: request.description });
 }
 module.exports = { create, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, afterRecorded,
