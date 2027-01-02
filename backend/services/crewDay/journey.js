@@ -192,7 +192,7 @@ async function read({ from, to } = {}, now = Date.now()) {
   ]);
   const ids = days.map((day) => day.id);
   const [visits, events, homesAsked, offers, costs] = await Promise.all([
-    everyOf(ids, 'journey_visits', (some) => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, address_key, status, cancel_reason, cancelled_at, price_cents, option_id, created_at, done_at, paid_at').in('crew_day_id', some).neq('status', 'unverified')),
+    everyOf(ids, 'journey_visits', (some) => supabaseAdmin.from('CrewDayBooking').select('id, crew_day_id, address_key, status, cancel_reason, cancelled_at, price_cents, option_id, created_at, done_at, paid_at, invoice_id, extra, proposal').in('crew_day_id', some).neq('status', 'unverified')),
     everyOf(ids, 'journey_events', (some) => supabaseAdmin.from('CrewDayEvent').select('id, crew_day_id, booking_id, kind, data, created_at').in('crew_day_id', some).in('kind', ['quote_sent', 'quote_accepted', 'hold_placed', 'case_minutes', KINDS.refused])),
     inParts([...new Set(asked.map((r) => r.request_home_id).filter(Boolean))], 'journey_homes', (some) => supabaseAdmin.from('Home').select('id, address, address2, city, zipcode').in('id', some)),
     inParts([...new Set([...asked.map((r) => r.id), ...wanted.map((w) => w.request_id)])], 'journey_offers', (some) => supabaseAdmin.from('CrewDayProposal').select('request_id, created_at').in('request_id', some).order('created_at').limit(1000)),
@@ -202,7 +202,7 @@ async function read({ from, to } = {}, now = Date.now()) {
   const paid = visits.filter((v) => v.paid_at).map((v) => v.id);
   const [reservedAnywhere, payments, exposure] = await Promise.all([
     inParts(addresses, 'journey_again', (some) => supabaseAdmin.from('CrewDayBooking').select('address_key, quote_accepted_at').in('address_key', some).not('quote_accepted_at', 'is', null).in('status', rules.COMMITTED).limit(1000)),
-    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('id, gig_id, sold_type, fee_pct, tip_cents, payment_status, amount_processing_fee, amount_total, amount_to_payee, amount_platform_fee, refunded_amount, transfer_completed_at, stripe_transfer_id, metadata').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
+    everyOf(paid, 'journey_payments', (some) => supabaseAdmin.from('Payment').select('*').in('metadata->>crew_day_booking_id', some).not('captured_at', 'is', null)),
     ids.length ? require('./paidRoutes').exposure() : { losses: [] },
   ]);
   // Drawn anew each time and forgotten: the keys can't be compared with those of another answer.
@@ -212,14 +212,16 @@ async function read({ from, to } = {}, now = Date.now()) {
   const firstOffer = offers.reduce((map, o) => (map.has(o.request_id) && map.get(o.request_id) <= o.created_at ? map : map.set(o.request_id, o.created_at)), new Map());
   const eventAt = (kind) => events.filter((e) => e.kind === kind && e.booking_id).reduce((map, e) => (map.get(e.booking_id) <= e.created_at ? map : map.set(e.booking_id, e.created_at)), new Map());
   const [quoted, accepted, held] = ['quote_sent', 'quote_accepted', 'hold_placed'].map(eventAt);
-  const { keptOf } = require('./money');
+  const { keptAfter, positionsOf } = require('./money');
+  const visitOf = new Map(visits.map((v) => [String(v.id), v]));
+  const kept = keptAfter(payments, await positionsOf(payments), (p) => visitOf.get(String(p.metadata.crew_day_booking_id)));
   const mine = new Set(ids);
   return { from, to, ...tally({
     now, days: days.map((d) => ({ id: d.id, status: d.status, service_date: d.service_date, confirmed_at: d.confirmed_at, cancel_reason: d.cancel_reason, cancelled_by: d.cancelled_by, repeat: Boolean(d.repeat_of) })),
     visits: visits.map((v) => ({ id: v.id, home: homeKey(v.address_key, v.id), day_id: v.crew_day_id, status: v.status, ended: String(v.cancel_reason || '').split('|')[0], cancel_reason: String(v.cancel_reason || '').split('|')[0], ended_at: v.cancelled_at, created_at: v.created_at, priced: v.price_cents !== null, offered_at: v.price_cents === null ? null : quoted.get(v.id) || v.created_at,
       reserved_at: accepted.get(v.id) || null, held_at: held.get(v.id) || null, done_at: v.done_at, paid_at: v.paid_at })),
     wishes: [...asked.map((r) => ({ home: homeKey(addressOf.get(String(r.request_home_id)), r.id), at: r.created_at, request: r.status, offered_at: firstOffer.get(r.id) || null })), ...wanted.map((w) => ({ home: homeKey(w.address_key, w.id), at: w.created_at, request: w.request?.status, offered_at: firstOffer.get(w.request_id) || null }))],
-    later: reservedAnywhere.map((b) => ({ home: homeKey(b.address_key), reserved_at: b.quote_accepted_at })), payments: payments.map((p) => ({ visit_id: p.metadata.crew_day_booking_id, sent_at: p.transfer_completed_at, crew_cents: p.refunded_amount >= p.amount_total ? 0 : keptOf(p).net })),
+    later: reservedAnywhere.map((b) => ({ home: homeKey(b.address_key), reserved_at: b.quote_accepted_at })), payments: payments.map((p) => ({ visit_id: p.metadata.crew_day_booking_id, sent_at: p.transfer_completed_at, crew_cents: kept.get(p.id).net })),
     refusals: events.filter((e) => e.kind === KINDS.refused).map((e) => ({ visit_id: e.booking_id, day_id: e.crew_day_id, gate: e.data.gate })),
     minutes: [...events.filter((e) => e.kind === 'case_minutes').map((e) => ({ of: 'case', minutes: e.data.minutes })), ...days.flatMap((d) => ['support_minutes', 'outreach_minutes'].map((key) => ({ of: key, minutes: Number(d.pilot?.[key]) || 0 })))],
     costs: costs.map((e) => ({ kind: e.data.kind, cents: e.data.cents, repeats: e.data.repeats === true })), losses: exposure.losses.filter((one) => mine.has(one.day_id)),

@@ -237,15 +237,25 @@ async function receiptOf(booking) {
   return { path: null, invoice_id: booking.invoice_id, token };
 }
 
+/** Whether the PDF of this bill has credit memos in it, from the very document it is drawn from (../receipts/receiptData.js). Nothing of the visit's own says it: a refund that its bank sent back has one too. Left out where it can't be read now: the receipt opens all the same. */
+async function memosIn(booking, invoiceId) {
+  try {
+    return { credit_memos: ((await require('../receipts/receiptData').documentFor('invoice', invoiceId))?.visit?.credits || []).length > 0 };
+  } catch (err) {
+    logger.warn('crewDay.credit_memos_unread', { bookingId: booking.id, error: err.message });
+    return {};
+  }
+}
+
 const SETTLED = ['paid', 'refunded'];
 /** Every payment of a visit with its own receipt: the first agreement's, then each extra's. */
 async function receiptsOf(booking) {
   const own = await receiptOf(booking);
-  const list = own ? [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own }] : [];
+  const list = own ? [{ label: 'Agreed visit', amount_cents: rules.basePart(booking).price_cents, ...own, ...await memosIn(booking, own.invoice_id) }] : [];
   for (const hold of rules.extraHolds(booking)) {
     const one = await receiptOf({ ...booking, invoice_id: hold.invoice_id }); // eslint-disable-line no-await-in-loop -- a few
     // A visit that only its extra work paid has no bill of its own (./money.js, paidByExtras).
-    if (one) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...one });
+    if (one) list.push({ label: hold.label, amount_cents: hold.amount_cents, ...one, ...await memosIn(booking, one.invoice_id) }); // eslint-disable-line no-await-in-loop -- a few
   }
   return list;
 }
@@ -476,8 +486,8 @@ function extrasOf(booking, seesMoney) {
 /** What this home pays Pantopus and why, and what the crew keeps. Null without a price, and while stopped work has none. */
 function feeOf(booking, share) {
   if (!share || (booking.started_at && booking.proposal?.case?.stopped && booking.problem_status === 'open')) return null;
-  // Nobody can say it yet: no numbers, and `fee_note` says so.
-  if (share.unknown) return null;
+  // Nobody can say it yet, or a bank still decides: no numbers, and `fee_note` says why.
+  if (share.unknown || share.disputed) return null;
   const { basis, fee_pct: pct, fee_cents: fee, card_fee_cents: card, net_cents: net, text, taken } = share;
   return { basis, fee_pct: pct, fee_cents: fee, commission_cents: fee - card, card_fee_cents: card,
     // Pays now = fee + tax that Pantopus collects + what the crew gets. `tax_inside`: the last one still has sales tax in it that the crew reports and pays.
@@ -500,7 +510,7 @@ async function crewHome(booking, index, day, reader, { withPhotos = false, alone
     actions: works ? words.crewActions(booking, day, { canEdit: reader.canEdit, today: booking.service_date === today || Boolean(booking.started_at && booking.service_date < today) }) : [],
     agreed_until: rules.hhmm(booking.window_end), agreed_until_text: `from ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_start, day.timezone).toUTC().toISO(), day.timezone)} until ${rules.formatTime(rules.localInstant(booking.service_date, booking.window_end, day.timezone).toUTC().toISO(), day.timezone)}`,
     asks: works ? [late.view(booking, day, 'crew'), askDate.view(booking, day, 'crew'), ...asks.view(booking, day, 'crew', { canEdit: reader.canEdit })].filter(Boolean) : [],
-    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, ...(seesMoney && share?.unknown ? { fee_note: money.WORKING[share.unknown] } : {}), extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
+    details: booking.option_id ? bookings.detailsLabel(booking) : null, note: works ? booking.request_note : null, price_cents: seesMoney ? booking.price_cents : null, pays_now_cents: seesMoney && booking.price_cents !== null ? booking.price_cents - (booking.refunded_cents || 0) : null, refunded_cents: seesMoney ? booking.refunded_cents || 0 : null, fee: seesMoney ? feeOf(booking, share) : null, ...(seesMoney && (share?.unknown || share?.disputed) ? { fee_note: money.WORKING[share.unknown || 'dispute'] } : {}), extras: works || seesMoney ? extrasOf(booking, seesMoney) : [], scope: seesMoney ? booking.quote_scope : rules.withoutAmounts(booking.quote_scope), sees_money: seesMoney,
     on_day: reader.onRoute ? stops.onDay(booking, day) : null, stop: await stops.crewView(booking, day, { works, canEdit: reader.canEdit }), existing_damage: works ? await stops.damageView(booking) : null, time_text: alone && works ? await extras.shortText(booking, day) : null, skipped: rules.skipped(booking), here_at: works ? booking.proposal?.route?.here_at || null : null, report_by_at: by.at, report_by_text: by.text, report_late: by.late, can_edit: reader.canEdit, started_at: works ? booking.started_at : null, started_text: works && booking.started_at && booking.started_at !== booking.done_at ? `Started at ${rules.formatTime(booking.started_at, day.timezone)}` : null,
     service_date: booking.service_date, visit_text: words.visitText(booking, false), needs_reply: needsReply, unread: messages.unread(booking, 'crew'),
     // On its own page a home that waits for an answer to its report is finished work.
@@ -679,7 +689,7 @@ async function crewHomePage(bookingId, userId) {
     if (Number.isInteger(minutes)) page.minutes = minutes;
   }
   return { ...page, manager_phone: managerPhone, ...(page.problem ? { problem: { ...page.problem, ...await cases.view(booking, day, 'crew', events, reader) } } : {}), day: { id: day.id, title: day.title, timezone: day.timezone, window_start: rules.hhmm(day.window_start), window_end: rules.hhmm(day.window_end), tax_included: day.tax_rate_bp > 0 },
-    thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, photo_out: reader.canEdit || reader.onRoute ? require('./photoOut').view(booking) : null, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
+    thread: threadOf(events, booking, day, 'crew', { money: reader.seesMoney }), request_photos: asked, photos: done, photo_out: reader.canEdit || reader.onRoute ? require('./photoOut').view(booking) : null, summary: booking.done_note, problem_photos: problem, net_cents: reader.canEdit && !share?.disputed ? share?.net_cents ?? null : null, included: day.included || [], can_message: booking.status !== 'unverified' };
 }
 
 module.exports = { freeOn, rainCheck, bookBy, offer, invitation, countOpening, householdPage, nearby, mine, today, forBusiness, crewDay, crewList, crewHomePage, dayCard, committedIn, crewHome, labelsOf, accessFor };

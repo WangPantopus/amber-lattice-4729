@@ -58,7 +58,7 @@ function openCase(booking) {
   return booking.problem_status === 'open' || require('./giveBack').pending(booking) || mayAppeal(booking, 'household') || mayAppeal(booking, 'crew');
 }
 
-const PAID = 'id, payee_id, sold_type, sold_id, fee_pct, tip_cents, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, dispute_id, dispute_status, dispute_evidence_submitted_at, fee_basis, metadata';
+const PAID = 'id, payee_id, sold_type, sold_id, fee_pct, tip_cents, amount_total, refunded_amount, amount_to_payee, amount_platform_fee, amount_processing_fee, payment_status, captured_at, transfer_completed_at, currency, gig_id, dispute, dispute_id, dispute_status, dispute_evidence_submitted_at, fee_basis, metadata';
 /** Every charge that was taken, of visits, of links and of days asked for through a request, as the rules want it. */
 async function taken() {
   const [own, requested] = await Promise.all([
@@ -85,7 +85,8 @@ async function taken() {
     // What the crew has of it and hasn't given back, or will get.
     const got = p.amount_to_payee + require('../businessMoney/feeCorrection').walletCents(p);
     const gaveBack = sent ? Math.min(got, recovery?.recovered_amount || 0) : 0;
-    const crew = sent ? got - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p).net;
+    // Nothing of it was paid out, so the payment alone says it: no row is read here that the check's revision doesn't cover.
+    const crew = sent ? got - gaveBack : p.payment_status === 'refunded_full' ? 0 : money().keptOf(p, require('../businessMoney/chargePosition').positionOf({ payment: p })).net;
     const request = byRequest.has(p.id);
     return { key: request ? `dispatch:${p.sold_id}` : `payment:${p.id}`, kind: request ? 'dispatch' : home ? 'visit' : 'link', payment_id: p.id, business_user_id: p.payee_id, booking_id: home?.id || null, day_id: home?.crew_day_id || null, cents: p.amount_total, back_cents: back, captured_at: p.captured_at,
       service_ends_at: home ? rules.windowEndsAt(home.service_date, home.window_end, home.day?.timezone) : null, open_case: Boolean(home) && openCase(home), disputed,

@@ -30,7 +30,8 @@ function of(whole, { day, rows, homes, seesMoney }) {
   return {
     ...only(DAY, whole), can_edit: false, on_route: false, homes_open: false, editable_fields: [],
     // Work that isn't charged yet, whether the household is still looking or wrote to Pantopus: that is the home's affair.
-    money: whole.money && { ...whole.money, in_review_cents: whole.money.in_review_cents + whole.money.paused_cents, paused_cents: 0 },
+    // And of money that waits it says how much, never what for.
+    money: whole.money && { ...whole.money, in_review_cents: whole.money.in_review_cents + whole.money.paused_cents, paused_cents: 0, waiting: whole.money.waiting && { ...whole.money.waiting, text: require('./statement').waitsOnly(whole.money.waiting) } },
     groups: theirs.length ? [{ key: 'ready', label: 'Homes', homes: theirs }] : [],
     routes: theirs.length || !whole.rain ? [{ date: day.service_date, date_text: whole.date_text, stops: theirs, off_route: [], done: rows.filter((b) => counted(b) && rules.workDone(b)).length, total: theirs.length }] : [],
     could_go: null, cancel_text: null, rain_check: null, address_note_text: null, running_late: null,
