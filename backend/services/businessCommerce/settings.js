@@ -11,7 +11,8 @@
  *  - The alert phone is never logged.
  *  - Pickup at a chosen later time (Phase C1) is the business's own choice: five keys, off until it turns it on.
  *  - A location can have its own words for where to come and where to park: one key, `location_words`, read and checked in placeWords.js.
- *  - Its own delivery is one key, `delivery`, read and checked in delivery.js. Only the team's settings screen gets it.
+ *  - Its own delivery is one key, `delivery`, read and checked in delivery.js, and its shipping another, `shipping`, in shipping.js. Only the
+ *    team's settings screen gets them.
  */
 
 const { isDeepStrictEqual } = require('util');
@@ -19,6 +20,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const shared = require('../businessMoney/shared');
 const delivery = require('./delivery');
+const shipping = require('./shipping');
 const placeWords = require('./placeWords');
 const { validTimezone } = require('../../utils/timezone');
 
@@ -47,6 +49,8 @@ const DEFAULTS = Object.freeze({
 
 const CAP_MIN = 1000;
 const CAP_MAX = 20000;
+/** Settings with a file of their own, which reads, checks and merges them. */
+const OWN_FILES = ['delivery', 'shipping', 'location_words'];
 const MONEY_KEYS = ['tax_rate_bps', 'prepaid_enabled', 'auto_accept_prepaid'];
 const PHONE = /^\+[1-9]\d{7,14}$/;
 const SCHEDULE_DAYS_MAX = 14;
@@ -221,6 +225,7 @@ const CHECKS = {
   slot_interval_minutes: (v) => SLOT_INTERVALS.includes(v) || 'Pickup times can be 15, 30 or 60 minutes apart.',
   max_orders_per_slot: (v) => v === null || wholeIn(v, 1, 100) || 'Orders for one pickup time can be 1 to 100, or no limit.',
   delivery: (v) => delivery.check(v),
+  shipping: (v) => shipping.check(v),
   location_words: (v) => placeWords.check(v, CHECKS),
   pause_minutes: (v) => [0, 30, 60, 'rest_of_day'].includes(v) || 'Pause for 30 minutes, an hour or the rest of the day.',
 };
@@ -236,17 +241,19 @@ function pauseEnd(pauseMinutes, timeZone, nowMs = Date.now()) {
 }
 
 /**
- * Writes only the keys a change touched, those within `delivery` and `location_words` too, and only over what was just read: of two changes at once both stand.
+ * Writes only the keys a change touched, those within `delivery`, `shipping` and `location_words` too, and only over what was just read: of two changes at once both stand.
  * Answers the whole object as it is stored now.
  */
-async function merge(businessUserId, deliveryChange, wordsChange, values) {
+async function merge(businessUserId, { delivery: deliveryChange, shipping: shippingChange, words: wordsChange }, values) {
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const { data: now, error: readError } = await supabaseAdmin.from('BusinessProfile').select('commerce_settings, updated_at')
       .eq('business_user_id', businessUserId).maybeSingle();
     if (readError || !now) break;
     const stored = now.commerce_settings && typeof now.commerce_settings === 'object' ? now.commerce_settings : {};
     if (attempt && deliveryChange) await delivery.mayStand(businessUserId, stored, deliveryChange);
+    if (attempt && shippingChange) await shipping.mayStand(businessUserId, stored, shippingChange);
     const after = { ...stored, ...values, ...(deliveryChange ? { delivery: delivery.merged(stored, deliveryChange) } : {}),
+      ...(shippingChange ? { shipping: shipping.merged(stored, shippingChange) } : {}),
       ...(wordsChange ? { location_words: placeWords.merged(stored.location_words, wordsChange) } : {}) };
     const { data: written, error } = await supabaseAdmin.from('BusinessProfile').update({ commerce_settings: after })
       .eq('business_user_id', businessUserId).eq('updated_at', now.updated_at).select('business_user_id');
@@ -275,19 +282,21 @@ async function patch(businessUserId, body, perms) {
   if (moneyKey && !perms.money) throw notAllowed(moneyKey);
   const deliveryMoney = keys.includes('delivery') ? delivery.moneyKey(body.delivery) : null;
   if (deliveryMoney && !perms.money) throw notAllowed(`delivery.${deliveryMoney}`);
+  const shippingMoney = keys.includes('shipping') ? shipping.moneyKey(body.shipping) : null;
+  if (shippingMoney && !perms.money) throw notAllowed(`shipping.${shippingMoney}`);
 
   const { settings: before, profile, payoutReady } = await read(businessUserId);
   if (!profile) throw fail(404, 'NOT_FOUND', 'Not found');
   const next = { ...before };
   for (const key of keys) {
-    if (['pause_minutes', 'delivery', 'location_words'].includes(key)) continue;
+    if (['pause_minutes', ...OWN_FILES].includes(key)) continue;
     next[key] = ['pickup_instructions', 'car_side_instructions'].includes(key) && typeof body[key] === 'string' ? (body[key].trim() || null) : body[key];
   }
   if (keys.includes('pause_minutes')) {
     next.pause_orders_until = pauseEnd(body.pause_minutes, await shared.businessTimeZone(businessUserId));
   }
   // Turning requests for tables off has nothing to do with how orders are paid or announced.
-  const orders = keys.some((key) => !['table_requests_off', 'delivery', 'location_words'].includes(key));
+  const orders = keys.some((key) => !['table_requests_off', ...OWN_FILES].includes(key));
   if (orders && next.sms_alert_enabled && !next.sms_alert_phone_e164) {
     throw invalid(keys.includes('sms_alert_phone_e164') ? 'sms_alert_phone_e164' : 'sms_alert_enabled', 'Add the phone number to text first.');
   }
@@ -309,6 +318,7 @@ async function patch(businessUserId, body, perms) {
       'Let people order more days ahead than the notice you need, or no pickup time is left to choose.');
   }
   if (keys.includes('delivery')) await delivery.mayStand(businessUserId, profile.commerce_settings, body.delivery);
+  if (keys.includes('shipping')) await shipping.mayStand(businessUserId, profile.commerce_settings, body.shipping);
   if (keys.includes('location_words')) {
     // One that was closed meanwhile takes no words any more.
     if (!(await placeWords.areOpen(businessUserId, Object.keys(body.location_words), before.location_words))) throw invalid('location_words', "One of those locations isn't open any more. Open the settings again.");
@@ -317,9 +327,10 @@ async function patch(businessUserId, body, perms) {
   }
   const changed = Object.keys(next).filter((key) => next[key] !== before[key]);
   if (keys.includes('delivery') && !isDeepStrictEqual(delivery.merged(profile.commerce_settings, body.delivery), profile.commerce_settings?.delivery)) changed.push('delivery');
+  if (keys.includes('shipping') && !isDeepStrictEqual(shipping.merged(profile.commerce_settings, body.shipping), profile.commerce_settings?.shipping)) changed.push('shipping');
   let after = profile.commerce_settings;
-  if (changed.length) after = await merge(businessUserId, body.delivery, changed.includes('location_words') ? body.location_words : null,
-    Object.fromEntries(changed.filter((key) => !['delivery', 'location_words'].includes(key)).map((key) => [key, next[key]])));
+  if (changed.length) after = await merge(businessUserId, { delivery: body.delivery, shipping: body.shipping, words: changed.includes('location_words') ? body.location_words : null },
+    Object.fromEntries(changed.filter((key) => !OWN_FILES.includes(key)).map((key) => [key, next[key]])));
   // As it is kept now, with what somebody else saved in the same moment.
   return { settings: changed.length ? resolve(after) : next, payoutReady, changed, stored: after };
 }
