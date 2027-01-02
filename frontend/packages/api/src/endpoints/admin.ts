@@ -1016,6 +1016,8 @@ export interface UnendedMembership {
   /** The creator's account is closed to us: nothing on it can be ended or paid back through Pantopus. */
   no_access: boolean;
   over: boolean;
+  /** The member has heard that it has ended. */
+  told: boolean;
 }
 
 /** Both ids come from the staff notice: who joins again keeps the membership and has a new subscription, which nobody asked us to end. */

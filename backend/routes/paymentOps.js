@@ -588,8 +588,8 @@ router.get('/unended-memberships/:id', unendedMembership((req, memberships, subs
 router.post('/unended-memberships/:id/ended', unendedMembership((req, memberships, subscription) => {
   const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 500) : '';
   // `by`: Stripe ended it, or the word of staff, with their note.
-  return memberships.endedByStaff(req.params.id, subscription, note, ({ by }) => auditLog('membership_ended', req.user.id,
-    { membership_id: req.params.id, subscription_id: subscription, by, note: note || null }));
+  return memberships.endedByStaff(req.params.id, subscription, note, (said) => auditLog('membership_ended', req.user.id,
+    { membership_id: req.params.id, subscription_id: subscription, ...said }));
 }));
 
 // ============================================================

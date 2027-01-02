@@ -24,7 +24,6 @@ export default function AdminMembershipPage() {
   const [membership, setMembership] = useState<api.admin.UnendedMembership | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [told, setTold] = useState(false);
   const [problem, setProblem] = useState('');
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -49,7 +48,6 @@ export default function AdminMembershipPage() {
     setProblem('');
     try {
       setMembership((await api.admin.membershipEnded(id, subscription, note.trim())).membership);
-      setTold(true);
       setTimeout(() => status.current?.focus(), 60);
     } catch (err) {
       setProblem(errorText(err, 'That wasn’t saved. Please try again.'));
@@ -83,14 +81,20 @@ export default function AdminMembershipPage() {
             <h2 className="text-base font-semibold text-app-text">{membership.name}</h2>
             {membership.paid && membership.price_cents != null && <p className="mt-1 text-sm text-app-text">{formatCents(membership.price_cents)} a {membership.interval || 'month'}</p>}
             <p className="mt-2 break-all text-xs text-app-text-secondary">Subscription {membership.subscription_id} · {membership.account_id ? `Account ${membership.account_id}` : 'The creator’s Stripe account isn’t known here'}</p>
-            {membership.over ? (
-              <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended.{told ? ' The member was told.' : ''}</p>
+            {membership.over && membership.told ? (
+              <p ref={status} tabIndex={-1} role="status" className="mt-4 text-sm font-semibold text-app-text outline-none">It has ended, and the member was told.</p>
+            ) : membership.over ? (
+              <form className="mt-4" onSubmit={(event) => { void save(event); }}>
+                <p className="text-sm text-app-text">It has ended. The member hasn’t heard yet that it’s over.</p>
+                {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
+                <button type="submit" disabled={busy} className="mt-3 min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50">{busy ? 'Sending…' : 'Tell them'}</button>
+              </form>
             ) : (
               <form className="mt-4" onSubmit={(event) => { void save(event); }}>
                 <p className="text-sm text-app-text">Somebody can’t delete their account until this has ended.{membership.paid ? '' : ' Here it is over, but it may still run at Stripe.'} {membership.no_access ? 'We have no access to the creator’s account at Stripe any more, so it can neither be ended nor paid back through Pantopus. Only Stripe’s support can. Press the button once it has ended, and say below how you know.' : 'End the subscription at Stripe first, then press the button. If Stripe doesn’t let you, say below how you know that nobody is charged for it any more.'}</p>
                 <label htmlFor={noteId} className="mt-3 block text-sm font-semibold text-app-text">How do you know?{membership.no_access ? '' : ' (only if Stripe refuses)'}</label>
                 <textarea id={noteId} rows={2} maxLength={500} value={note} onChange={(event) => { setNote(event.target.value); setProblem(''); }} placeholder="Stripe’s support wrote that it is canceled" className="mt-1.5 w-full rounded-lg border border-app-border bg-app-surface px-3 py-2 text-base text-app-text" />
-                <p className="mt-1 text-xs text-app-text-secondary">Kept in our log. The member doesn’t see it.</p>
+                <p className="mt-1 text-xs text-app-text-secondary">Kept after their account is gone, so don’t name the member. They don’t see it.</p>
                 {problem && <p role="alert" className="mt-2 text-sm text-red-600">{problem}</p>}
                 <button type="submit" disabled={busy} className="mt-3 min-h-[44px] rounded-lg bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-50">{busy ? 'Saving…' : 'It has ended'}</button>
               </form>
