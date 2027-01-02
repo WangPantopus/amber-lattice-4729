@@ -352,8 +352,8 @@ struct CrewDayMoneyCard: View {
 
     var body: some View {
         CrewDayPanel(title: "Projected for you", identifier: "crewDay.money") {
-            if let working = money.working, working.all {
-                CrewDayWords(text: working.text)
+            if money.isWithoutSums {
+                ForEach(unsaid, id: \.self) { CrewDayWords(text: $0) }
                 if let moved = money.moved?.text { CrewDayWords(text: moved, isQuiet: true) }
                 // What came in from the other homes is known all the same.
                 if !real.isEmpty { CrewDayRows(rows: real) }
@@ -364,6 +364,11 @@ struct CrewDayMoneyCard: View {
         }
     }
 
+    /// The homes that are in no sum, in the server's words.
+    private var unsaid: [String] {
+        [money.working?.text, money.waiting?.text].compactMap { $0 }
+    }
+
     @ViewBuilder private var sums: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(CrewDayMoney.text(money.projectedNetCents))
@@ -372,7 +377,7 @@ struct CrewDayMoneyCard: View {
                 .foregroundStyle(Theme.Color.appText)
                 .wholePrice()
             // Counted as homes, and in no sum.
-            let priced = CrewDayCount.homes(money.homes - money.stoppedHomes - (money.working?.homes ?? 0))
+            let priced = CrewDayCount.homes(money.countedHomes)
             CrewDayWords(text: "\(priced) at agreed prices\(isOn ? "" : ", if the day goes ahead")", isQuiet: true)
             if money.stoppedHomes > 0 {
                 CrewDayWords(
@@ -388,9 +393,9 @@ struct CrewDayMoneyCard: View {
         )
         // Each rate in the server's words: who pays the card's fee goes with it.
         ForEach(money.rates, id: \.self) { CrewDayWords(text: $0.text, isQuiet: true) }
-        ForEach([money.moved?.text, money.working?.text].compactMap { $0 }, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
-        // Money that is being worked out was paid: nothing says then that homes still have to.
-        if !real.isEmpty || money.working == nil {
+        ForEach([money.moved?.text].compactMap { $0 } + unsaid, id: \.self) { CrewDayWords(text: $0, isQuiet: true) }
+        // Money that is being worked out, or waits for a bank, was paid: nothing says then that homes still have to.
+        if !real.isEmpty || unsaid.isEmpty {
             Divider().overlay(Theme.Color.appBorder)
             if real.isEmpty {
                 CrewDayWords(text: "Homes pay after the work is done and reviewed.", isQuiet: true)
@@ -404,7 +409,7 @@ struct CrewDayMoneyCard: View {
 extension CrewDayMoneyDTO {
     /// A called-off day still shows what was paid, paused or given back on it.
     var hasMoved: Bool {
-        if projectedNetCents != 0 || working != nil { return true }
+        if projectedNetCents != 0 || working != nil || waiting != nil { return true }
         return [collectedCents, awaitingPayoutCents, paidOutCents, inReviewCents, pausedCents, refundedCents].contains { $0 > 0 }
     }
 }

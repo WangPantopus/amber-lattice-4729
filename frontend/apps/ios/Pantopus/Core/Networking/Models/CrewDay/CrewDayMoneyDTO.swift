@@ -38,9 +38,26 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     /// Homes that moved to another date are in no sum until their work is done; nil where there is none.
     @KeptPart var moved: Moved?
     @KeptPart var working: CrewDayWorkingDTO?
+    /// Money that a bank still decides about: its homes are in no sum, and the server's sentence says how much waits.
+    @KeptPart var waiting: Waiting?
+
+    struct Waiting: Decodable, Hashable {
+        @Kept var homes: Int
+        @Kept var text: String
+    }
 
     struct Moved: Decodable, Hashable {
         @KeptPart var text: String?
+    }
+
+    /// The homes whose prices are in the sums.
+    var countedHomes: Int {
+        homes - stoppedHomes - (working?.homes ?? 0) - (waiting?.homes ?? 0)
+    }
+
+    /// Nobody can say yet what the crew gets of any home: the sums are 0 there, and mean nothing.
+    var isWithoutSums: Bool {
+        working?.all == true || (waiting != nil && countedHomes <= 0)
     }
 
     var offRouteCents: Int {
@@ -48,7 +65,7 @@ struct CrewDayMoneyDTO: Decodable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case homes, rates, moved, working
+        case homes, rates, moved, working, waiting
         case feePct = "fee_pct"
         case feeMixed = "fee_mixed"
         case customerTotalCents = "customer_total_cents"
