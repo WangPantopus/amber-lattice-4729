@@ -888,6 +888,7 @@ async function create({ paymentId, amount = null, reason, description = null, ac
       throw await countTry(payment, request, lease, intent, error).catch(err => logger.warn('A refund try was not counted', { requestId: request.id, error: err.message })) || error;
     });
     // Any try but the first, and a first one that waited: Stripe's whole list once more, right before it is sent. Somebody may have given it back there meanwhile.
+    // What somebody gives back there between this answer and our own try can't be seen: Stripe itself then stops only what is more than the charge.
     if (!release && (waited || begunBefore || request.provider_status)) {
       try {
         const found = await discover(payment, (await localRecords(payment)).requests);
