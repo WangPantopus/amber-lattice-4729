@@ -2827,7 +2827,8 @@ router.get('/', optionalAuth, async (req, res) => {
 
 const MAP_ROWS = 100; // the most tasks one look at the map answers
 const MAP_SEARCH_ROWS = 5000; // how many the database goes through for the ones of a kind it can't name
-const NEAREST_METERS = [50000, 500000, 20100000]; // the last reaches the other side of the world
+// How far to look and at how many: more each time, because the nearest may all be from people who are blocked.
+const NEAREST = [[50000, 20], [500000, 200], [20100000, 500]];
 // "Other" is also every task with no category, or with one that isn't on the list.
 const OTHER_CATEGORY = `category.is.null,category.eq.Other,category.not.in.(${VALID_CATEGORIES.map((name) => `"${name}"`).join(',')})`;
 /** A map function's question for one kind (or all), at most `rows` answers. */
@@ -2837,7 +2838,7 @@ const mapQuery = (name, args, category, rows) => (category === 'Other'
 
 /** The nearest place with a task the map would show this viewer, of the chosen kind; null when there is none. */
 async function nearestTaskPlace({ latitude, longitude, category, status, viewerId }) {
-  for (const radius of NEAREST_METERS) {
+  for (const [radius, rows] of NEAREST) {
     const { data, error } = await mapQuery('find_gigs_nearby_v2', {
       user_lat: latitude,
       user_lon: longitude,
@@ -2845,7 +2846,7 @@ async function nearestTaskPlace({ latitude, longitude, category, status, viewerI
       p_sort: 'distance',
       p_include_remote: false,
       gig_status: status,
-    }, category, 20);
+    }, category, rows);
     if (error) throw error;
     const [nearest] = await excludeBlockedPosters((data || []).filter((gig) => gig.approx_latitude != null), viewerId);
     if (nearest) return { latitude: nearest.approx_latitude, longitude: nearest.approx_longitude };
