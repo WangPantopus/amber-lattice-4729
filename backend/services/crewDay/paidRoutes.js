@@ -281,6 +281,8 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
     } catch (err) {
       if (err.code === 'CHANGED') {
         const now = again ? await money().readBooking(row.id) : null;
+        // Only other homes moved, again and again: nothing of this one changed, and nothing was written.
+        if (!again && err.reason === 'busy') throw UNREAD();
         if (!now || !same(now) || claims.of(now, kind)) throw err;
         again = false;
         row = now;
@@ -293,11 +295,10 @@ async function take({ kind, visit, extraId = null, cents, reader = 'household', 
       }
       if (err.code !== 'PAID_ROUTES_PAUSED') throw err;
       const now = await standing();
-      const shut = now.state === 'closed' || moneyShut(now) || now.gates.some((gate) => gate.key !== 'money' && !gate.open);
       const room = roomFor(now, key, cents, 1, about.day?.business_user_id);
-      // Somebody else is being asked this very moment: that one may go and give its room back.
+      // Only for want of room is it worth another try: somebody else who is being asked this very moment may go and give theirs back. Whatever else closes it stays closed.
       const rival = now.counted.some((one) => one.claim && one.key !== key);
-      if (shut || err.extra?.reason === 'unmatched' || !(room || rival) || left <= 1) {
+      if (!['room', 'business'].includes(err.reason) || !(room || rival) || left <= 1) {
         checks.refused({ ...about, gate: gateOf(now, room) });
         throw refusal(now.state, reader);
       }
