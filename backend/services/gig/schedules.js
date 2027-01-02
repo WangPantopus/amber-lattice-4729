@@ -21,6 +21,7 @@ const { isUuid } = require('../../utils/pagingValues');
 const { DealError } = require('../deals/switches');
 const gigPriceRules = require('../gigPriceRules');
 const gigStop = require('../gigStopService');
+const holds = require('../gigHold');
 const { isBlocked } = require('../blockService');
 const { loadTaskPersonName } = require('../../utils/listingCreatorIdentity');
 const { rpc, unread, same, personOf, cardsOf, cardView, notHeld } = require('./bookAgain').shared;
@@ -94,18 +95,29 @@ async function tasksOf(series) {
   if (error) throw unread('visits', error);
   return data || [];
 }
+/** What the payments of these visits say now. A hold that ran out is still `authorized` there, so the day it ends counts too (services/gigHold.js). */
+async function paymentsOf(tasks) {
+  const ids = tasks.map((task) => task.payment_id).filter(Boolean);
+  if (!ids.length) return new Map();
+  const { data, error } = await db.from('Payment').select('id, payment_status, authorization_expires_at, amount_total').in('id', ids);
+  if (error) throw unread('payments', error);
+  return new Map(data.map((payment) => [payment.id, payment]));
+}
 /** The visits that are tasks and haven't begun: what an end has to say something about. More than one when a visit was moved near the next, or nobody began it. */
 const waiting = (tasks) => tasks.filter((task) => task.status === 'assigned' && !task.started_at);
 
 /** One date as one of the two reads it. Its task, once there is one, says when it really is: it may have been moved. */
-async function visitOf(series, date, task, { helper, otherName, now, unsure }) {
+async function visitOf(series, date, task, { helper, otherName, now, unsure, payment = null }) {
   const start = task?.scheduled_start || date.starts_at;
   const shown = { n: date.n, start, end: task ? new Date(Date.parse(start) + Number(task.estimated_duration) * 60 * 60 * 1000).toISOString() : date.ends_at, task_id: task?.id || null };
   if (task) {
     if (task.status === 'cancelled') return { ...shown, state: 'canceled', line: task.cancellation_reason === NOT_HELD ? 'Called off: the money for it couldn’t be held.' : 'Called off.' };
-    if (task.status === 'completed') return { ...shown, state: 'done', line: null };
+    // Begun or done, and its hold has run out: the words of the task's own page.
+    const gone = task.status !== 'assigned' && holds.holdGone(task, payment) ? holds.holdNote(task, payment, { worker: helper, other: otherName || 'the other person' }) : null;
+    if (task.status === 'completed') return { ...shown, state: 'done', line: gone };
+    if (task.status !== 'assigned' && (gone || payment?.payment_status !== 'authorized')) return { ...shown, state: 'booked', line: gone };
     const open = await notHeld(task, helper, otherName);
-    if (!open && task.payment_id) return { ...shown, state: 'held', line: `${gigPriceRules.money(Number(task.price))} is held.` };
+    if (!open && payment?.payment_status === 'authorized') return { ...shown, state: 'held', line: `${gigPriceRules.money(Number(task.price))} is held.` };
     return { ...shown, state: 'booked', line: unsure && helper ? 'Not certain until its money is held, the day before.' : open?.line || null };
   }
   const why = series.not_made?.[date.n];
@@ -149,9 +161,11 @@ async function view(series, readerId) {
   // The last visit's money couldn't be held: the helper reads that the next one isn't certain either.
   const missed = series.state !== 'ended' && Number(series.price) > 0 ? await rpc('gig_series_unheld', { p_series_id: series.id }) : [];
   const taskOf = new Map(tasks.map((task) => [task.series_occurrence_index, task]));
+  const payments = await paymentsOf(tasks);
   // After its end the dates that never became a task are gone.
   const standing = dates.filter((date) => series.state !== 'ended' || taskOf.has(date.n) || series.not_made?.[date.n] || (series.skipped_dates || []).includes(date.day));
-  const list = await Promise.all(standing.map((date) => visitOf(series, date, taskOf.get(date.n), { helper, otherName: other?.name, now, unsure: missed.length > 0 })));
+  const list = await Promise.all(standing.map((date) => visitOf(series, date, taskOf.get(date.n), { helper, otherName: other?.name, now, unsure: missed.length > 0,
+    payment: payments.get(taskOf.get(date.n)?.payment_id) })));
   const ahead = list.filter((visit) => visit.state === 'planned' || (['booked', 'held'].includes(visit.state) && !taskOf.get(visit.n).started_at));
   const unmade = list.find((visit) => visit.state === 'planned') || null;
   const last = dates[dates.length - 1]?.starts_at || null;
@@ -190,6 +204,29 @@ async function list(user) {
     .or(`state.in.(active,paused),and(state.eq.ended,updated_at.gt.${new Date(Date.now() - LISTED_MS).toISOString()})`).order('updated_at', { ascending: false }).limit(50);
   if (error) throw unread('schedules', error);
   return { schedules: await Promise.all((data || []).map((series) => view(series, user.id))) };
+}
+
+/**
+ * For one visit's own page and the sheet that calls it off: that the others stay, and where all of it ends. { id, line, button }, or null for anybody but the two, for the
+ * last visit, and where no more come anyway. `gig`: with its id.
+ */
+async function besideVisit(gig, readerId) {
+  const { data: task, error } = await db.from('Gig').select('id, status, series_id').eq('id', gig.id).maybeSingle();
+  if (error) throw unread('visit', error);
+  if (!task?.series_id || !['assigned', 'cancelled'].includes(task.status)) return null;
+  const { data: series, error: seriesError } = await db.from('GigSeries').select('*').eq('id', task.series_id).eq('state', 'active').maybeSingle();
+  if (seriesError) throw unread('schedule', seriesError);
+  if (!series || (!same(series.poster_id, readerId) && !same(series.helper_id, readerId))) return null;
+  const now = Date.now();
+  const [tasks, dates] = await Promise.all([tasksOf(series), rpc('gig_series_dates', { p_series: series })]);
+  const booked = waiting(tasks).filter((one) => !same(one.id, task.id) && Date.parse(one.scheduled_start) > now).map((one) => ({ start: one.scheduled_start, booked: true }));
+  const made = new Set(tasks.map((one) => one.series_occurrence_index));
+  const planned = dates.filter((date) => !made.has(date.n) && !series.not_made?.[date.n] && !(series.skipped_dates || []).includes(date.day) && Date.parse(date.starts_at) > now).map((date) => ({ start: date.starts_at }));
+  const [next] = [...booked, ...planned].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  if (!next) return null;
+  const day = dayOf(next.start, series.timezone);
+  return { id: series.id, button: 'See the schedule', line: `${task.status === 'cancelled' ? 'Only this visit was called off. The schedule goes on' : 'If you call this visit off, the schedule goes on'}: ${
+    next.booked ? `${day} is booked already` : `the next visit is ${day}, booked five days before`}. If you want none of them, end the schedule.` };
 }
 
 // ─── Another card ──────────────────────────────────────────────────────────
@@ -406,4 +443,4 @@ async function visitBooked(userId) {
   return count > 0;
 }
 
-module.exports = { visitBooked, read, list, allowCard, endPage, end, tell, sayUntold, ofLeaving };
+module.exports = { visitBooked, besideVisit, read, list, allowCard, endPage, end, tell, sayUntold, ofLeaving };

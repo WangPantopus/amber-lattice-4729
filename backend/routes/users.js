@@ -6591,6 +6591,15 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       });
     }
 
+    // Whoever counted on visits agreed to for the coming weeks hears it at the end (4). Read here, while a failure changes nothing yet.
+    let theirSchedules;
+    try {
+      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId);
+    } catch (err) {
+      logger.warn('Account deletion refused: schedules could not be read', { userId, error: err.message });
+      return res.status(503).json(ACCOUNT_DELETE_UNAVAILABLE_REPLY);
+    }
+
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
 
@@ -6828,7 +6837,6 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;
-    let theirSchedules = null;
     const restoreBookings = async () => {
       for (const restore of restores) {
         await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
@@ -6838,7 +6846,11 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       const leavingCustomer = require('../services/scheduling/leavingCustomer');
       const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
       theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
-      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId);
+      // Once more, as one can have started or ended meanwhile. What was read before is good enough not to stop here.
+      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId).catch((err) => {
+        logger.warn('Account deletion: schedules not read again', { userId, error: err.message });
+        return theirSchedules;
+      });
       const ended = await leavingCustomer.endComing(userId);
       restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
       const forgotten = await leavingCustomer.forgetCustomer(userId, email);

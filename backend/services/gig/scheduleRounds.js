@@ -4,7 +4,7 @@
  * What the clock does for standing schedules (schedules.js), each hour: makes the visits that are five days ahead, says when one can't be made, when two are left and
  * when it is over. A visit is made by one step of the database (book_gig_series_visit), with nothing held: jobs/authorizeUpcomingGigs.js holds the money the day before.
  *
- * It goes on while `task_schedules` is off: two people agreed to these dates. A schedule that can't be looked at now is left for the next hour, and holds up no other.
+ * It goes on while `task_schedules` is off (schedulePlan.js): two people agreed to these dates. A schedule that can't be looked at now is left for the next hour, and holds up no other.
  */
 
 const db = require('../../config/supabaseAdmin');
@@ -36,6 +36,7 @@ async function feeOf(series) {
 const FOR_GOOD = ['lost_card', 'stolen_card', 'pickup_card', 'expired_card', 'invalid_account', 'incorrect_number', 'invalid_number', 'revocation_of_authorization', 'revocation_of_all_authorizations', 'stop_payment_order'];
 /**
  * After a visit that was called off for its money: whether the bank refused this very card for good. Then it isn't asked about the next visit. Only reads at Stripe.
+ * Another card may have been tried for that visit on its task's page, before or after: only what was said of this one counts.
  * No reason, or one that isn't for good: the next visit is tried. Answers false when Stripe couldn't be asked and there is time to look again: that counts as nothing, and holds
  * up no other schedule.
  */
@@ -45,14 +46,15 @@ async function cardLookedAt(series) {
     .order('series_occurrence_index', { ascending: false }).limit(1).maybeSingle();
   if (error) throw unread('visit', error);
   if (!visit?.payment_id) return true;
-  const [payment, card] = await Promise.all([db.from('Payment').select('stripe_payment_intent_id, stripe_payment_method_id').eq('id', visit.payment_id).maybeSingle(),
+  const [payment, card] = await Promise.all([db.from('Payment').select('stripe_payment_intent_id').eq('id', visit.payment_id).maybeSingle(),
     db.from('PaymentMethod').select('stripe_payment_method_id').eq('id', series.hold_payment_method_id).maybeSingle()]);
   if (payment.error || card.error) throw unread('card', payment.error || card.error);
-  if (!payment.data?.stripe_payment_intent_id || payment.data.stripe_payment_method_id !== card.data?.stripe_payment_method_id) return true;
+  const agreed = card.data?.stripe_payment_method_id;
+  if (!payment.data?.stripe_payment_intent_id || !agreed) return true;
   try {
     const intent = await getStripeClient().paymentIntents.retrieve(payment.data.stripe_payment_intent_id, { expand: ['latest_charge'] });
-    const said = intent.last_payment_error || {};
-    const { outcome, failure_code: code } = intent.latest_charge || {};
+    const said = intent.last_payment_error?.payment_method?.id === agreed ? intent.last_payment_error : {};
+    const { outcome, failure_code: code } = intent.latest_charge?.payment_method === agreed ? intent.latest_charge : {};
     if ([said.advice_code, outcome?.advice_code].includes('do_not_try_again') || [said.decline_code, said.code, outcome?.reason, code].some((one) => FOR_GOOD.includes(one))) {
       await rpc('refuse_gig_series_card', { p_series_id: series.id, p_card_id: series.hold_payment_method_id });
     }

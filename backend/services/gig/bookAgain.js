@@ -601,7 +601,7 @@ function noticeFor(gig, event, name, visits = 0) {
 async function started(gig, side) {
   const series = await plans().seriesOf(gig);
   const dates = await plans().datesOf(series);
-  const money = !(Number(gig.price) > 0) ? '' : !gig.direct_invite_details?.later ? ` ${gigPriceRules.money(Number(gig.price))} is held for it.` : ' Nothing is held yet: each visit’s money is held the day before.';
+  const money = !(Number(gig.price) > 0) ? '' : !gig.direct_invite_details?.later ? ` ${gigPriceRules.money(Number(gig.price))} is held for it. The money for each later visit is held the day before.` : ' Nothing is held yet: each visit’s money is held the day before.';
   return schedules().tell(series, side, 'started', { date: gig.scheduled_start, left: dates.length, last: dates[dates.length - 1].starts_at, money });
 }
 async function tell(gig, side, event) {

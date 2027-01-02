@@ -14,15 +14,26 @@ const flags = require('../featureFlagService');
 const gigPriceRules = require('../gigPriceRules');
 const { rpc, unread, sums, same } = require('./bookAgain').shared;
 
+/**
+ * The switch. It opens the asking (`repeat` in a request) and nothing else:
+ * - Turn it on only once no older server answers any more. An older one takes a yes to a request that repeats without comparing the plan (`plan_version`), and the
+ *   database starts the schedule with whatever booked its first visit. For the same reason, don't go back to an older server while such requests are open.
+ * - Turning it off stops new ones. Schedules that go on keep being booked and held, five days and one day before each visit: two people agreed to those dates. Either
+ *   of the two can end theirs at any time, and the money of each visit follows its task.
+ */
 const FLAG = 'task_schedules';
 const EVERY = ['weekly', 'biweekly', 'monthly'];
 const VISITS = { min: 2, max: 26, usual: 12 };
 const MONTH_DAYS = { min: 1, max: 28 };
+// From the first visit to the last: one yes reaches no further.
 const LONGEST_MONTHS = 6;
+// What surely fits into that, for a form to offer. What is asked for is looked at by its own dates (checked).
+const VISITS_FOR = { weekly: { max: 26, usual: 12 }, biweekly: { max: 13, usual: 12 }, monthly: { max: 7, usual: 6 } };
 
 const SAID = {
   VISITS: [400, `Choose between ${VISITS.min} and ${VISITS.max} visits.`],
   END_DATE: [400, 'Choose a last day after the second visit, and within six months of the first.'],
+  TOO_LONG: [400, 'The last visit can be six months after the first at most. Choose fewer visits.'],
   MONTH_DAY: [400, 'Not every month has that day. Choose one from the 1st to the 28th.'],
   CLOCK_CHANGE: [400, 'On one of these dates the clocks change, and that hour comes twice or not at all. Choose another time.'],
   FIRST_ENDS: [400, 'Only the first visit would move, so it has to be over before the second one.'],
@@ -38,7 +49,7 @@ const asksForPapers = (gig) => Boolean(gig.requires_license || gig.requires_insu
 async function offer(user, source) {
   if (!(await isOn(user))) return null;
   const papers = asksForPapers(source);
-  return { allowed: !papers, line: papers ? 'This work asks for a license or insurance, so each visit is asked for by itself.' : null, every: EVERY, visits: VISITS, month_days: MONTH_DAYS };
+  return { allowed: !papers, line: papers ? 'This work asks for a license or insurance, so each visit is asked for by itself.' : null, every: EVERY, visits: VISITS, visits_for: VISITS_FOR, month_days: MONTH_DAYS };
 }
 
 // ─── Words ─────────────────────────────────────────────────────────────────
@@ -69,12 +80,12 @@ const datesOf = (series) => rpc('gig_series_dates', { p_series: series });
 async function checked(series) {
   if (!(series.max_occurrences >= VISITS.min && series.max_occurrences <= VISITS.max)) throw fail('VISITS');
   if (series.cadence === 'monthly' && Number(series.first_date.slice(8)) > MONTH_DAYS.max) throw fail('MONTH_DAY');
-  if (series.end_date) {
-    const [year, month, day] = series.first_date.split('-').map(Number);
-    if (series.end_date > new Date(Date.UTC(year, month - 1 + LONGEST_MONTHS, day)).toISOString().slice(0, 10)) throw fail('END_DATE');
-  }
+  const [year, month, day] = series.first_date.split('-').map(Number);
+  const latest = new Date(Date.UTC(year, month - 1 + LONGEST_MONTHS, day)).toISOString().slice(0, 10);
+  if (series.end_date > latest) throw fail('END_DATE');
   const dates = await datesOf(series);
   if (dates.length < VISITS.min) throw fail('END_DATE');
+  if (dates[dates.length - 1].day > latest) throw fail('TOO_LONG');
   const unclear = dates.filter((date) => !date.starts_at).map((date) => date.day);
   if (unclear.length) throw fail('CLOCK_CHANGE', { dates: unclear });
   return dates;
