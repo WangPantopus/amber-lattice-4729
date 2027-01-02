@@ -1708,7 +1708,7 @@ async function refundWithGiftCard(order, { amountCents, reason, note, clientRequ
     await refunds.assertRefundable(payment.id, clientRequestId, { afterPayout });
     const refundable = refunds.refundableOf(payment, null, { afterPayout });
     // Nothing goes back on the gift card while the rest would have to wait.
-    if (afterPayout && require('../businessMoney/afterPayout').isPaidOut(payment)) await require('../businessMoney/afterPayout').assertCovered(payment, cardPart);
+    if (afterPayout && require('../businessMoney/afterPayout').isPaidOut(payment)) await require('../businessMoney/afterPayout').assertCovered(payment, cardPart, { returnId: afterPayout });
     if (refunds.amountRefusal(refundable, cardAmount, { small: taxHeld })) throw refundSplitRefusal({ giftLeft, cardLeft, cardPart, refundable, small: taxHeld });
   }
   const tellGift = (more = '') => events.giftRefunded(order, { cents: giftPart, key: giftKey, more })

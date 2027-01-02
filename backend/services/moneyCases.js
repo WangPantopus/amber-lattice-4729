@@ -53,6 +53,7 @@ const KINDS = {
   withdrawal_unknown: { title: 'A withdrawal that left the wallet, with no transfer recorded', next: 'The payout job settles these each hour: it finds the transfer, sends it, or gives the money back. Never send it by hand before Stripe’s list was looked at.' },
   refund_open: { title: 'A refund that isn’t through', next: 'Until it is, the payment is neither given back nor paid out.', stopped: 'Nothing more is sent by itself. If the money is still owed, give it back at Stripe and then close this here. Until then the payment is neither given back nor paid out.', task: 'It is part of calling off a task, which ends only with our own refund: please don’t give it back at Stripe. If it doesn’t go through, whoever looks after Pantopus’s code finishes it together with the task.', disputed: 'The bank has a dispute on this payment, and that comes first: until it is over, nothing is given back and this can’t be closed. If the bank decides for the seller, this goes on here.' },
   return_waits: { title: 'A shop has something back, and its refund hasn’t gone out', next: 'The shop’s wallet doesn’t have enough for it. It goes by itself once it does; until then the shop can’t withdraw that much. If you settle it with them another way, say so here, and nothing more is sent.',
+    retried: 'It hasn’t gone through yet, and is tried again by itself. If you settle it with them another way, say so here, and nothing more is sent.',
     stopped: 'It can’t go by itself: a refund of it failed, or something else was given back on this order since. Look at the payment at Stripe. If you gave it back there, or settled it another way, say so here, and nothing more is sent.' },
   release_open: { title: 'Letting a card hold go that isn’t through', next: 'Nobody was charged. Until it is through, the customer’s bank still shows the hold.' },
   event_failed: { title: 'A message from Stripe that we couldn’t take in', next: 'Stripe sends it again for three days. What it says may be missing on our side.' },
@@ -192,7 +193,7 @@ async function problems(only = null, now = Date.now()) {
       return list.map((r) => {
         const payment = paid.get(orders.get(r.outcome.order_id)?.payment_id);
         return { ...(payment ? ofPayment('return_waits', payment, {}) : { sold: SOLD.catalog_order, payer_id: r.user_id, payee_id: r.subject.id }), subject: `return:${r.id}`, kind: 'return_waits', cents: r.outcome.back.cents, since: r.outcome.back.at, settles: true,
-          ...(r.outcome.wait?.why === 'balance' ? {} : { stopped: true }) };
+          ...(r.outcome.wait?.why === 'pantopus' ? { stopped: true } : r.outcome.wait?.why === 'balance' ? {} : { retried: true }) };
       });
     });
   }
@@ -278,7 +279,7 @@ async function list({ adminId, find = null }, now = Date.now()) {
     const owner = row?.status === 'open' ? row.owner_user_id : null;
     const kind = KINDS[what.kind] || { title: 'Money that nobody could place', next: '' };
     return {
-      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || kind.next : null,
+      subject: problem?.subject || row.subject, kind: what.kind, state: open ? 'open' : 'resolved', title: kind.title, next: open && problem ? (problem.task && kind.task) || (problem.disputed && kind.disputed) || (problem.part && partWords(problem.cents, problem.part)) || (problem.stopped && kind.stopped) || (problem.retried && kind.retried) || kind.next : null,
       /** Open, and nothing is wrong any more; resolved, and our records still say the same. */
       cleared: open && !problem, still: !open && still, sold: what.sold || null, amount_cents: what.cents ?? null, currency: String(what.currency || 'usd').toLowerCase(), since: what.since || row?.created_at || null,
       payer: name(what.payer_id) || (what.guest ? 'A guest' : null), payee: name(what.payee_id), gig_id: what.gig_id || null, payment_id: what.payment_id || null, intent_id: what.intent_id || null, event: what.event || null,
@@ -307,7 +308,7 @@ async function snapshot(subject) {
   const problem = found.get(subject) || (row ? (await written([row])).get(subject) : null);
   if (!problem) return null;
   const { reported, reported_since } = parsed(row?.description);
-  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'settles', 'stopped', 'task', 'disputed'].includes(key) && value != null)));
+  return JSON.stringify(Object.fromEntries(Object.entries({ ...problem, reported, reported_since }).filter(([key, value]) => !['subject', 'written', 'turned', 'closes', 'settles', 'stopped', 'retried', 'task', 'disputed'].includes(key) && value != null)));
 }
 /** The row that keeps who has it. Made when somebody first does something with it; the same press twice makes one. */
 async function ensure(subject, description) {
@@ -417,11 +418,11 @@ async function settle({ subject, adminId, note }) {
   if (say.length < 5 || say.length > 500) throw fail('NOTE', 'Write how it ended, in 5 to 500 letters.', 400);
   const before = await rowOf(subject);
   if (before?.status === 'open' && before.owner_user_id && !same(before.owner_user_id, adminId)) throw await nowWith(before);
-  const settled = (row) => logOf(row).some((one) => one.did === 'settled');
-  if (settled(before)) return before;
   // Kept now: once it is settled our records don't show it any more.
   const description = await snapshot(subject);
-  await require('./businessCommerce/orderReturns').settleByHand(key.id, { adminId });
+  const since = Date.parse(await require('./businessCommerce/orderReturns').settleByHand(key.id, { adminId }));
+  // An order's returns come one after the other under this one name: only what was said since the shop had this one back is about this one.
+  const settled = (row) => logOf(row).some((one) => one.did === 'settled' && Date.parse(one.at) >= since);
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const row = await rowOf(subject) || await ensure(subject, description || JSON.stringify({ kind: 'return_waits' }));
     if (settled(row)) return row;
