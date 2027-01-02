@@ -18,7 +18,10 @@
  *  - A fee that was corrected since (feeCorrection.js): `original`, `remaining` and `steps` stay at the fee it was sold at, and `correction.counting_cents` is what of the
  *    correction still counts. remaining.payee_cents + counting_cents is what the payee's wallet ends at, whether it came with the payout or as an entry of its own.
  *    `counting_cents` can be below zero: the card's cost stays whole in a refund, so of the little that is left the corrected terms can leave less.
- *  - An estimate is never `settled`. Each charge has its own card fee: add positions up, never work a fee out on their sum.
+ *  - NEEDS_RECONCILIATION: a person has to look, nothing still to come settles it. COST_OPEN: the bank's report of the card's cost settles it. A visit whose tax was
+ *    determined needs that report itself, a standard rate isn't enough (settle_payment_refund_wallet asks the same).
+ *  - An estimate is never `settled`. A visit isn't until that report is there, also where its payee's sum doesn't depend on it: its payout waits for it.
+ *    Each charge has its own card fee: add positions up, never work a fee out on their sum.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -158,12 +161,19 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   const gone = STATES[payment.payment_status] === 'void';
   let remaining = gone ? nothing(0) : splitAt(sold, back, processing);
   if (!cents(processing.cents) && !gone) unknown.add(UNKNOWN.fee);
-  if (!original || !remaining) unknown.add(UNKNOWN.settle);
+  const reported = Boolean(meta.card_fee_reported_at) && meta.card_fee_source === 'reported';
+  // Only the card's cost doesn't fit, and it is still an estimate that its bank will replace, as refunds.repricedShare has it.
+  const waits = visit && !reported && !released && !payment.stripe_transfer_id && !payment.dispute_id && [0, back].every((one) => splitAt(sold, one, { ...processing, cents: 0 }));
+  if (!original || !remaining) unknown.add(waits ? UNKNOWN.cost : UNKNOWN.settle);
   // The payment's own share has to be the one these terms give for what had gone back when it was written. Otherwise a person looks.
   const task = Boolean(payment.gig_id);
   const basis = Number((task ? settlement?.refund_basis_cents : meta.repriced_refunded_amount) ?? 0);
+  const noShare = waits && !original;
   const stored = visit && original ? splitAt(payment, basis, processing) : null;
-  if (visit && (!stored || stored.payee_cents !== payment.amount_to_payee || stored.commission_cents !== payment.amount_platform_fee)) { unknown.add(UNKNOWN.settle); remaining = null; }
+  if (visit && !noShare && (!stored || stored.payee_cents !== payment.amount_to_payee || stored.commission_cents !== payment.amount_platform_fee)) { unknown.add(UNKNOWN.settle); remaining = null; }
+  // Gone back after its payout: the wallet takes back only by the reported cost, also of all of it. And nobody asks for the cost of one that had a
+  // dispute or whose payout is on its way (visitTax.settleVisit), so its share is never worked out anew by itself.
+  if (visit && back > basis && !reported && dispute.state !== 'open' && (released || ((payment.dispute_id || payment.stripe_transfer_id) && back < payment.amount_total))) { unknown.add(UNKNOWN.settle); remaining = null; }
 
   const asked = requests.filter((one) => one.operation === 'refund' && OPEN.includes(one.status));
   // Of one that the bank paid a part of in a dispute, only what is still missing goes out.
@@ -192,12 +202,12 @@ function positionOf({ payment, recovery = null, requests = [], receipts = [], se
   if (undecided) unknown.add(UNKNOWN.dispute);
   const cardMoves = meta.card_fee_by === 'business' || (meta.tip_card_fee_by === 'business' && payment.tip_cents > 0);
   // Part of it went back, and the payee bears a card cost that isn't reported yet: `remaining` is an estimate, and no page shows it as what is paid.
-  if (back && cardMoves && !gone && processing.source === 'estimate') unknown.add(UNKNOWN.cost);
+  if (back && cardMoves && !gone && (visit ? !reported : processing.source === 'estimate') && !unknown.has(UNKNOWN.settle) && remaining?.gross_cents !== 0) unknown.add(UNKNOWN.cost);
   const kept = ['captured_hold', 'transfer_scheduled', 'transfer_pending', 'transferred', 'refunded_partial', 'refunded_full'].includes(payment.payment_status);
   return {
     v: VERSION, payment_id: payment.id, currency: payment.currency || 'usd', state: undecided ? 'disputed' : released && payment.payment_status !== 'refunded_full' ? 'paid_out' : STATES[payment.payment_status] || 'asked',
     terms: visit ? 'visit' : 'legacy', fee_basis: sold.fee_basis || null, fee_pct: sold.fee_pct ?? null, card_fee_by: sold.metadata?.card_fee_by || (payment.sold_type ? 'pantopus' : null),
-    tax_collected_by: meta.tax_collected_by || null, processing: processing.source, settled: (kept || gone) && !undecided && !payeeOwed && !open.length && !unknown.size && (!cardMoves || processing.source !== 'estimate'),
+    tax_collected_by: meta.tax_collected_by || null, processing: processing.source, settled: (kept || gone) && !undecided && !payeeOwed && !open.length && !unknown.size && (visit ? reported || gone || remaining.gross_cents === 0 : !cardMoves || processing.source !== 'estimate'),
     original, remaining: undecided ? null : remaining, ...(undecided ? { if_won: remaining } : {}),
     refund: { state: open.length ? (asked.some(waitsForPerson) ? 'needs_person' : 'open') : returned ? 'returned' : 'none', returned_cents: returned, open_cents: sum(open, (one) => one) },
     recovery: taken, dispute,
