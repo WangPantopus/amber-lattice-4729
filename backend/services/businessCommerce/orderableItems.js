@@ -99,24 +99,28 @@ async function turnOn(businessId, itemIds) {
   return updated;
 }
 
-// ── Which items the shop brings itself (delivery.js) ─────────
+// ── Which items the shop brings itself (delivery.js), and which it ships (shipping.js) ─────────
 
 const DELIVERY = 'local_delivery';
-/** What a customer is told of how an item can be had. Delivery isn't offered to anybody yet. */
-const publicModes = (modes) => { const shown = (Array.isArray(modes) ? modes : []).filter((mode) => mode !== DELIVERY); return shown.length ? shown : ['pickup']; };
+const SHIPPING = 'shipping';
+/** What a customer is told of how an item can be had. Delivery and shipping aren't offered to anybody yet. */
+const publicModes = (modes) => { const shown = (Array.isArray(modes) ? modes : []).filter((mode) => mode !== DELIVERY && mode !== SHIPPING); return shown.length ? shown : ['pickup']; };
 
 /** { brought, orderable }: of the items people can order, how many the shop brings. Null when they can't be counted. */
-async function brought(businessId) {
+const brought = (businessId) => countOf(businessId, DELIVERY, 'brought');
+/** { shipped, orderable }: the same of what it ships. */
+const shipped = (businessId) => countOf(businessId, SHIPPING, 'shipped');
+async function countOf(businessId, way, name) {
   const from = () => supabaseAdmin.from(TABLE).select('id', { count: 'exact', head: true }).eq('business_user_id', businessId).eq('status', 'active').eq('is_orderable', true);
-  const read = await Promise.all([from().contains('fulfillment_modes', [DELIVERY]), from()]);
-  return read.some((one) => one.error || one.count == null) ? null : { brought: read[0].count, orderable: read[1].count };
+  const read = await Promise.all([from().contains('fulfillment_modes', [way]), from()]);
+  return read.some((one) => one.error || one.count == null) ? null : { [name]: read[0].count, orderable: read[1].count };
 }
 
 /**
- * The shop brings these items from now on, or doesn't any more. How else each can be had stays as it is, also when somebody changes that at the
+ * The shop brings or ships (`way`) these items from now on, or doesn't any more. How else each can be had stays as it is, also when somebody changes that at the
  * same moment, and asking twice changes nothing more. Answers how many changed.
  */
-async function setBrought(businessId, itemIds, on) {
+async function setBrought(businessId, itemIds, on, way = DELIVERY) {
   let updated = 0;
   for (let i = 0; i < itemIds.length; i += CHUNK) {
     const ids = itemIds.slice(i, i + CHUNK);
@@ -127,11 +131,11 @@ async function setBrought(businessId, itemIds, on) {
       const groups = new Map();
       for (const row of rows) {
         const now = row.fulfillment_modes || [];
-        if (now.includes(DELIVERY) !== on) groups.set(now.join(), { now, ids: [...(groups.get(now.join())?.ids || []), row.id] });
+        if (now.includes(way) !== on) groups.set(now.join(), { now, ids: [...(groups.get(now.join())?.ids || []), row.id] });
       }
       left = groups.size > 0;
       for (const { now, ids: same } of groups.values()) {
-        const next = on ? [...(now.length ? now : ['pickup']), DELIVERY] : now.filter((mode) => mode !== DELIVERY);
+        const next = on ? [...(now.length ? now : ['pickup']), way] : now.filter((mode) => mode !== way);
         // eslint-disable-next-line no-await-in-loop
         const { data, error: failed } = await supabaseAdmin.from(TABLE).update({ fulfillment_modes: next.length ? next : ['pickup'], updated_at: new Date().toISOString() })
           .eq('business_user_id', businessId).in('id', same).filter('fulfillment_modes', 'eq', `{${now.join()}}`).select('id');
@@ -143,4 +147,15 @@ async function setBrought(businessId, itemIds, on) {
   return updated;
 }
 
-module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn, publicModes, brought, setBrought };
+const BIG_MAX = 1000000;
+/** What one of this item costs to ship besides the shop's fee, or null for nothing of its own. Answers whether the shop has such an item. */
+async function setBigItem(businessId, itemId, cents) {
+  if (cents !== null && !(Number.isSafeInteger(cents) && cents >= 1 && cents <= BIG_MAX)) {
+    throw Object.assign(new Error('A big item can cost $0.01 to $10,000.00 more to ship, or nothing.'), { statusCode: 400, code: 'VALIDATION', field: 'big_item_cents' });
+  }
+  const { data, error } = await supabaseAdmin.from(TABLE).update({ big_item_cents: cents, updated_at: new Date().toISOString() }).eq('business_user_id', businessId).eq('id', itemId).select('id');
+  if (error) throw new Error(error.message);
+  return data.length > 0;
+}
+
+module.exports = { ORDERABLE_KINDS, MIN_ORDERABLE_CENTS, withCounts, turnOn, publicModes, SHIPPING, brought, shipped, setBrought, setBigItem };
