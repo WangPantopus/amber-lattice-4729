@@ -195,7 +195,9 @@ public struct MarketplaceTabRoot: View {
                 onFindSimilar: {
                     // This stack's root is the marketplace.
                     Task { @MainActor in path.removeAll { _ in true } }
-                }
+                },
+                onOpenChat: { chat in path.append(.chatConversation(chat)) },
+                onOpenItem: { path.append(.listingDetail(listingId: $0)) }
             )
             .pushedPage(listingId)
             // A listing link that replaces the open listing (a deep link while a detail is shown) must

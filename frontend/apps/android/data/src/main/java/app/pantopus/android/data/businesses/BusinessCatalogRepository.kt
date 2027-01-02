@@ -12,7 +12,9 @@ import app.pantopus.android.data.api.models.businesses.BusinessCatalogMessageRes
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderEntry
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogReorderRequest
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogStatusRequest
+import app.pantopus.android.data.api.models.businesses.CatalogItemCountsRequest
 import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
+import app.pantopus.android.data.api.models.businesses.CatalogSizeCountsRequest
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessCatalogApi
@@ -114,6 +116,14 @@ open class BusinessCatalogRepository
             itemId: String,
             body: BusinessCatalogItemRequest,
         ): NetworkResult<BusinessCatalogItemEnvelope> = safeApiCall { api.updateItem(businessId, itemId, body) }
+
+        /** How many are left of each size, and nothing else about the item. */
+        open suspend fun setSizeCounts(
+            businessId: String,
+            itemId: String,
+            counts: CatalogSizeCountsRequest,
+        ): NetworkResult<BusinessCatalogItemEnvelope> =
+            safeApiCall { api.setSizeCounts(businessId, itemId, CatalogItemCountsRequest(counts)) }
 
         /** Archive a catalog item (`status = 'archived'`). */
         open suspend fun deleteItem(

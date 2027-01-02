@@ -72,13 +72,15 @@ function terms(booking, day, use, wallets) {
 
 function matches(wallet, intent, booking, day, use, list) {
   const meta = intent.metadata;
-  const age = Date.now() - intent.created * 1000;
-  return Number.isSafeInteger(intent.created) && age >= 0 && age < FORM_MS &&
+  return Number.isSafeInteger(intent.created) && Date.now() >= intent.created * 1000 &&
     meta?.type === 'crew_day_card' && meta.crew_day_booking_id === booking.id &&
     typeof meta.wallets === 'string' && meta.wallets.split(',').includes(wallet) &&
     list.some(([name, when]) => name === wallet && when === use) &&
     meta.wallet_use === use && meta.wallet_terms === terms(booking, day, use, meta.wallets);
 }
+
+/** Everything still fits and only the form is too old: a fresh one helps, so that has words of its own. */
+const tooOld = (intent) => Date.now() - intent.created * 1000 >= FORM_MS;
 
 // Only the expanded payment method identifies a wallet. With the switch on,
 // older setups and reservations never authorize one. With it off nothing
@@ -96,6 +98,7 @@ async function named(card, intent, booking) {
   const use = await useFor(current, day).catch(() => null);
   if (!use || !matches(wallet, intent, current, day, use, proven()) ||
       terms(booking, day, use, intent.metadata.wallets) !== intent.metadata.wallet_terms) throw refused();
+  if (tooOld(intent)) throw new CrewDayError(422, 'WALLET_FORM_OLD', 'This form was open too long. Open it again. Nothing was asked of your card this time.');
   return `${NAMES[wallet]} (${String(card.brand || 'card').replace(/^\w/, (c) => c.toUpperCase())})`.slice(0, 40);
 }
 

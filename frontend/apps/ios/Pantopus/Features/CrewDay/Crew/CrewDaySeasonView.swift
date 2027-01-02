@@ -87,7 +87,7 @@ struct CrewDaySeasonView: View {
                 if let text = credit.text { CrewDayWords(text: text) }
                 ForEach(Array(credit.days.enumerated()), id: \.offset) { _, day in
                     let label = [day.title, day.dateText].compactMap { $0 }.joined(separator: " · ")
-                    CrewDayLabelled(label: label, text: "\(day.homes) homes, \(day.taken) taken, \(day.used) used")
+                    CrewDayLabelled(label: label, text: "\(CrewDayCount.homes(day.homes)), \(day.taken) taken, \(day.used) used")
                 }
                 ForEach(page.candidates(model.days, for: credit)) { day in
                     CrewDayIconButton(title: "Set credits for \(day.title) · \(day.dateText)", icon: .calendar) {
@@ -202,6 +202,7 @@ struct CrewDayMonthView: View {
         .onChange(of: reader.isCurrentReader) { _, current in if !current { denied() } }
         .onChange(of: scene) { _, state in if state == .background { clear() } }
         .onDisappear(perform: clear)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("crewDay.season.statement")
     }
 

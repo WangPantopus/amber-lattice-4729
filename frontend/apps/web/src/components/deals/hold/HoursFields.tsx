@@ -22,6 +22,21 @@ export const hoursText = ({ week, weekend }: dealHolds.HoldHours): string => (sa
 const bareDay = (day: dealHolds.HoldDay): dealHolds.HoldDay => (isAny(day) ? { any: true } : { from: day.from, to: day.to });
 export const bareHours = ({ week, weekend }: dealHolds.HoldHours): dealHolds.HoldHours => ({ week: bareDay(week), weekend: bareDay(weekend) });
 export const hasAnyTime = ({ week, weekend }: dealHolds.HoldHours): boolean => isAny(week) || isAny(weekend);
+/** What the hours in the night mean, where they are among these: a task says it, a thing only of "Any time". */
+export function nightLine(words: dealHolds.HoursSheet, hours: dealHolds.HoldHours): string | null {
+  const { night } = words;
+  if (!night) return null;
+  const [from, to] = [minutes(night.from), minutes(night.to)];
+  const isNight = (at: number) => (from > to ? at >= from || at < to : at >= from && at < to);
+  const reaches = (day: dealHolds.HoldDay) => {
+    if (isAny(day)) return true;
+    const start = minutes(day.from);
+    const long = (minutes(day.to) - start + DAY) % DAY;
+    for (let at = 0; at < long; at += 1) if (isNight((start + at) % DAY)) return true;
+    return false;
+  };
+  return reaches(hours.week) || reaches(hours.weekend) ? night.line : null;
+}
 /** Counted past midnight. The same words as the server's (`HOURS_INVALID`). */
 function wrongDay(day: dealHolds.HoldDay, least: number): string | null {
   if (isAny(day)) return null;
@@ -50,8 +65,10 @@ export default function HoursFields({ words, value, refused, blocked = false, sa
   const set = (key: 'week' | 'weekend', day: dealHolds.HoldDay) => { onChange?.(); setHours({ ...hours, [key]: day }); if (!isAny(day)) setClocks({ ...clocks, [key]: day }); };
   // About the weekdays' range, or the weekend's where they are "Any time": the server's sentence until something is chosen, and then the same one with that.
   const range = isAny(hours.week) ? hours.weekend : hours.week;
+  const every = words.waits_first ?? words.waits?.line.split(' With “')[0] ?? (words.night ? 'Every booking, with its first 30 minutes.' : 'Every hold, with all of its 30 minutes.');
+  const night = nightLine(words, hours);
   const waits = isAny(range) ? null : sameHours(hours, words) && words.waits ? words.waits.line
-    : `Every hold, with all of its 30 minutes. With “until ${hourText(range.to)}” the last one is at ${hourText(timeOf((minutes(range.to) - 30 + DAY) % DAY))}.`;
+    : `${every} With “until ${hourText(range.to)}” the last one is at ${hourText(timeOf((minutes(range.to) - 30 + DAY) % DAY))}.`;
   return (
     // What has the keyboard is never behind the buttons or the phone's tabs.
     <div className="space-y-4 [&_input]:scroll-mb-48 [&_select]:scroll-mb-36" data-testid="hold.hours">
@@ -83,6 +100,7 @@ export default function HoursFields({ words, value, refused, blocked = false, sa
         );
       })}
       {words.any && hasAnyTime(hours) ? <InfoCard tone="warn" title={words.any.title} line={words.any.line} status testId="hold.hours.anyLine" /> : null}
+      {night && !(words.any && hasAnyTime(hours)) ? <InfoCard tone="warn" title={night} status testId="hold.hours.nightLine" /> : null}
       <InfoCard tone="plain" title={words.any_hour.title} line={words.any_hour.line} />
       {waits ? <InfoCard tone="plain" title={words.waits?.title ?? 'Waits for your hours'} line={waits} testId="hold.hours.waits" /> : null}
       {/* In sight at every size: nobody closes this and believes that the hours were changed. */}

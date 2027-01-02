@@ -83,6 +83,8 @@ public final class GigDetailViewModel {
     private(set) var viewerReservation: GigReservedForYou?
     /// The bid that was reserved while this page was open, and isn't any more.
     private(set) var endedReservation: String?
+    /// `read_key` of the task as it stood when the bid's form was opened.
+    @ObservationIgnored private(set) var keptReadKey: String?
     /// The same in the server's words, for a day, also for whoever opens the page only then.
     private(set) var endedWords: GigEndedReservation?
 
@@ -630,7 +632,7 @@ public final class GigDetailViewModel {
             canInstantAccept: canInstantAccept,
             suppressBidsModule: Self.ownerPanelHandlesBids(gig: gig, viewerIsOwner: viewerIsOwner),
             viewerCanUpdateBid: viewerCanEditBid,
-            ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil && bids.isEmpty,
+            ownerBidsUnavailable: viewerIsOwner && ownerBidsReadError != nil,
             // `pending_payment`: the poster picked it and is on the payment step.
             viewerOffer: viewerHasActiveBid || viewerBid?.status == "pending_payment" ? viewerBid : nil,
             viewerHasSuggested: viewerHasSuggested
@@ -660,25 +662,31 @@ public final class GigDetailViewModel {
            let scored: GigScoredOffersResponse = try? await api.request(
                GigsV2Endpoints.scoredOffers(gigId: gigId)
            ) {
+            // A ranking compares the whole list. Older servers can recommend someone even with missing counts.
+            let bids = scored.offers.map(\.asBid)
+            let countsKnown = bids.allSatisfy { $0.helperHistory.gigsCompleted != nil }
             offerRankings = Dictionary(
                 uniqueKeysWithValues: scored.offers.map { offer in
                     (
                         offer.id,
                         GigOfferRanking(
-                            matchScore: offer.matchScore,
-                            matchRank: offer.matchRank,
-                            isRecommended: offer.isRecommended ?? false,
+                            matchScore: countsKnown ? offer.matchScore : nil,
+                            matchRank: countsKnown ? offer.matchRank : nil,
+                            isRecommended: countsKnown && offer.isRecommended == true,
                             averageRating: offer.trustCapsule?.averageRating,
                             reviewCount: offer.trustCapsule?.reviewCount,
-                            gigsCompleted: offer.trustCapsule?.gigsCompleted
+                            gigsCompleted: offer.bidder?.gigsCompleted,
+                            paidTaskCount: offer.bidder?.paidTaskCount,
+                            bidderIsNew: offer.bidderIsNew
                         )
                     )
                 }
             )
             ownerBidsReadError = nil
-            return scored.offers.map(\.asBid)
+            return bids
         }
         guard let bidsResponse: GigBidsResponse = try? await api.request(GigsEndpoints.bids(gigId: gigId)) else {
+            offerRankings = [:]
             ownerBidsReadError = gig.priceStyle == .setPrice
                 ? "Couldn't load offers. Please try again."
                 : "Couldn't load bids. Please try again."
@@ -1182,12 +1190,17 @@ public final class GigDetailViewModel {
         return order.requestedBy == me
     }
 
+    func keepReadKey() {
+        keptReadKey = rawGig?.readKey
+    }
+
     /// "Start task" gate — the **assigned worker** transitions
     /// assigned → in_progress (`/start`, gigs.js:5503).
     /// Waits while a new price the worker asked for is open (409 `NEW_PRICE_WAITING`).
     public var canStartTask: Bool {
         guard viewerIsWorker, let gig = rawGig, !newPriceIsOpen else { return false }
-        return (gig.status ?? "").lowercased() == "assigned"
+        // Booked by Pantopus, days ahead: not before half an hour ahead of the agreed time.
+        return (gig.status ?? "").lowercased() == "assigned" && booking?.waitsToStart != true
     }
 
     /// "Confirm completion" gate — the poster, once the worker marked
@@ -1709,7 +1722,8 @@ public final class GigDetailViewModel {
                     body: PlaceBidBody(
                         bidAmount: amount,
                         message: message,
-                        proposedTime: proposedTime
+                        proposedTime: proposedTime,
+                        readKey: keptReadKey
                     )
                 ),
                 api: api
@@ -1741,7 +1755,7 @@ public final class GigDetailViewModel {
                 GigsEndpoints.updateBid(
                     gigId: gigId,
                     bidId: bidId,
-                    body: PlaceBidBody(bidAmount: amount, message: message, proposedTime: proposedTime)
+                    body: PlaceBidBody(bidAmount: amount, message: message, proposedTime: proposedTime, readKey: keptReadKey)
                 )
             )
             await load()
@@ -1783,8 +1797,9 @@ public final class GigDetailViewModel {
     public func acceptViewerCounter() async -> String? {
         let asked = viewerBid?.counterInclude ?? []
         let include = asked.isEmpty ? nil : asked.map(\.key)
+        let readKey = rawGig?.readKey
         return await respondToViewerCounter(
-            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include) },
+            endpointFor: { GigsEndpoints.acceptCounter(gigId: self.gigId, bidId: $0, include: include, readKey: readKey) },
             failure: "Couldn't accept the counter-offer."
         )
     }
@@ -2230,7 +2245,12 @@ public extension GigDetailViewModel {
               !viewerIsOwner, !viewerHasActiveBid, !viewerIsBeingPaidFor, !viewerBidActionInFlight else { return false }
         viewerBidActionInFlight = true
         defer { viewerBidActionInFlight = false }
-        let body = PlaceBidBody(bidAmount: amount ?? price, message: reason, atPostedPrice: amount == nil ? true : nil)
+        let body = PlaceBidBody(
+            bidAmount: amount ?? price,
+            message: reason,
+            atPostedPrice: amount == nil ? true : nil,
+            readKey: rawGig?.readKey
+        )
         do {
             let _: PlaceBidResponse = try await GigAdultAsk.send(GigsEndpoints.placeBid(gigId: gigId, body: body), api: api)
             await refreshSilently()
@@ -2663,6 +2683,7 @@ extension GigDetailViewModel {
             ? projectTaskV2(
                 gig: gig,
                 bids: bids,
+                includeBidHistory: !ownerBidsUnavailable,
                 canMarkDelivered: canMarkDelivered,
                 canTip: canTip,
                 viewerUserId: viewerUserId,
@@ -2673,6 +2694,7 @@ extension GigDetailViewModel {
             : projectGigV1(
                 gig: gig,
                 bids: bids,
+                includeBidHistory: !ownerBidsUnavailable,
                 canTip: canTip,
                 viewerUserId: viewerUserId,
                 suppressBidsModule: suppressBidsModule,
@@ -2683,7 +2705,7 @@ extension GigDetailViewModel {
             cover: content.cover,
             statusPill: currentStatus(
                 gig,
-                fallback: ownerBidsUnavailable
+                fallback: ownerBidsUnavailable && bids.isEmpty
                     ? ContentDetailPill(
                         label: gig.priceStyle == .setPrice ? "Open · Offers unavailable" : "Open · Bids unavailable",
                         icon: .circle,
@@ -2772,8 +2794,8 @@ extension GigDetailViewModel {
                 primary: ContentDetailDockButton(label: "Mark as done", icon: .checkCheck)
             )
         }
-        // The assigned worker's next step, as in the Task progress panel.
-        if status == "assigned", let viewer, viewer == gig.acceptedBy {
+        // The assigned worker's next step, as in the Task progress panel. Booked by Pantopus, it waits for its day.
+        if status == "assigned", let viewer, viewer == gig.acceptedBy, gig.automaticBooking?.waitsToStart != true {
             return ContentDetailDock(
                 secondary: secondary,
                 primary: ContentDetailDockButton(label: "Start task", icon: .play)
@@ -2918,6 +2940,7 @@ extension GigDetailViewModel {
     private static func projectTaskV2(
         gig: GigDTO,
         bids: [GigBidDTO],
+        includeBidHistory: Bool,
         canMarkDelivered: Bool,
         canTip: Bool = false,
         viewerUserId: String? = nil,
@@ -2944,7 +2967,7 @@ extension GigDetailViewModel {
             // The poster's own price is the price, not a budget to bid against.
             priceCaption: gig.price != nil && !openToOffers && gig.priceStyle?.hasPostersPrice != true ? "budget" : nil
         )
-        var modules = isForViewer(gig, viewerUserId) ? [awardedModule(gig: gig, bids: bids, viewer: viewerUserId)] : []
+        var modules = showsAwarded(gig, viewerUserId) ? [awardedModule(gig: gig, bids: bids, viewer: viewerUserId)] : []
         if let body = gig.description, !body.isEmpty {
             modules.append(.description(ContentDetailDescription(title: "What needs doing", icon: .clipboardList, body: body)))
         }
@@ -2975,7 +2998,7 @@ extension GigDetailViewModel {
             modules.append(.bids(ContentDetailBidsModule(
                 title: offerCount(bidCount, gig),
                 sub: bidRangeSub(bids),
-                bids: bids.map { projectBid($0, acceptedBy: (gig.acceptedBy ?? "").isEmpty ? nil : gig.acceptedBy) }
+                bids: bids.map { projectBid($0, acceptedBy: gig.acceptedBy, includeHistory: includeBidHistory) }
             )))
         } else if bidCount == 0, gig.status?.lowercased() == "open", viewerUserId == nil || viewerUserId != gig.userId,
                   gig.priceStyle?.hasPostersPrice != true {
@@ -3140,6 +3163,7 @@ extension GigDetailViewModel {
     private static func projectGigV1(
         gig: GigDTO,
         bids: [GigBidDTO],
+        includeBidHistory: Bool,
         canTip: Bool = false,
         viewerUserId: String? = nil,
         suppressBidsModule: Bool = false,
@@ -3162,7 +3186,7 @@ extension GigDetailViewModel {
                 ? nil : (awarded ? "winning bid" : "budget")
         )
         var modules: [ContentDetailModule] = []
-        if awarded || isForViewer(gig, viewerUserId) {
+        if awarded && gig.automaticBooking == nil || showsAwarded(gig, viewerUserId) {
             modules.append(awardedModule(gig: gig, bids: bids, viewer: viewerUserId))
         }
         if let body = gig.description, !body.isEmpty {
@@ -3177,7 +3201,7 @@ extension GigDetailViewModel {
             modules.append(.bids(ContentDetailBidsModule(
                 title: offerCount(bidCount, gig),
                 sub: awarded ? "closed" : nil,
-                bids: bids.map { projectBid($0, acceptedBy: awarded ? gig.acceptedBy : nil) }
+                bids: bids.map { projectBid($0, acceptedBy: awarded ? gig.acceptedBy : nil, includeHistory: includeBidHistory) }
             )))
         }
         return ContentDetailContent(
@@ -3198,6 +3222,11 @@ extension GigDetailViewModel {
     private static func isForViewer(_ gig: GigDTO, _ viewer: String?) -> Bool {
         guard let viewer, let helper = gig.acceptedBy, !helper.isEmpty else { return false }
         return gig.status?.lowercased() != "cancelled" && [helper, gig.userId].contains(viewer)
+    }
+
+    /// A booking by Pantopus has a card of its own: nobody "picked" there.
+    private static func showsAwarded(_ gig: GigDTO, _ viewer: String?) -> Bool {
+        gig.automaticBooking == nil && isForViewer(gig, viewer)
     }
 
     private static func awardedModule(gig: GigDTO, bids: [GigBidDTO], viewer: String?) -> ContentDetailModule {
@@ -3281,35 +3310,30 @@ extension GigDetailViewModel {
         return Array(out.prefix(3))
     }
 
-    private static func projectBid(_ bid: GigBidDTO, acceptedBy: String? = nil) -> ContentDetailBidRow {
+    private static func projectBid(_ bid: GigBidDTO, acceptedBy: String?, includeHistory: Bool) -> ContentDetailBidRow {
+        let history = includeHistory ? bid.helperHistory : nil
+        let reviews = history?.reviews
         let name = bid.bidder?.resolvedDisplayName ?? "Bidder"
         let initials = name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
         let amount = bid.bidAmount ?? bid.amount ?? 0
         let amountLabel = bidAmountLabel(amount)
-        let won = acceptedBy != nil && bid.userId == acceptedBy
-        let dimmed = acceptedBy != nil && !won
+        let awarded = acceptedBy?.isEmpty == false
+        let won = awarded && bid.userId == acceptedBy
+        let dimmed = awarded && !won
         return ContentDetailBidRow(
             id: bid.id,
             initials: initials.isEmpty ? "?" : initials,
             displayName: name,
             avatarColor: "primary",
-            ratingLine: bidderTrustLine(bid),
+            ratingLine: reviews?.average,
             amount: amountLabel,
             verified: bid.hasVerifiedHome,
             won: won,
             dimmed: dimmed,
-            userId: bid.userId
+            userId: bid.userId,
+            paidTaskCount: history?.gigsCompleted,
+            reviewCount: reviews?.count
         )
-    }
-
-    /// A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
-    /// else their rating ("4.8 · 12 jobs"), else no line.
-    static func bidderTrustLine(_ bid: GigBidDTO) -> String? {
-        if bid.hasVerifiedHome { return "Verified home" }
-        guard let bidder = bid.bidder, let rating = bidder.averageRating, rating > 0 else { return nil }
-        let base = String(format: "%.1f", rating)
-        guard let jobs = bidder.gigsCompleted, jobs > 0 else { return base }
-        return "\(base) · \(jobs) \(jobs == 1 ? "job" : "jobs")"
     }
 
     private static func gigPriceLabel(_ price: Double, payType: String?) -> String {

@@ -16,6 +16,9 @@ const { name, text } = require('../sanitize');
 const business = require('../business');
 const { placeName } = require('../../services/businessCommerce/soldAt');
 
+// How long the price told here is worth repeating. The link itself doesn't end: the page prices the bag again when it opens.
+const VALID_MS = 15 * 60 * 1000;
+
 const inputSchema = {
   type: 'object',
   required: ['username', 'items'],
@@ -127,11 +130,17 @@ async function run(args) {
   const unavailable = soldOut ? 'Some items are unavailable.'
     : overLimit ? 'This bag exceeds the pay-at-pickup limit.'
       : asked?.warning?.message || warnings[0]?.message;
+  const checkedAt = new Date();
   return toolResult({
     valid,
-    checked_at: new Date().toISOString(),
+    checked_at: checkedAt.toISOString(),
+    // Null without a link: there is no price to rely on.
+    valid_until: checkoutUrl ? new Date(checkedAt.getTime() + VALID_MS).toISOString() : null,
+    valid_until_note: checkoutUrl ? 'Until then, this price is recent enough to tell the person. checkout_url keeps working after that: Pantopus checks the price and what is available again when it opens.' : null,
     page_url: pageUrl,
     business_name: name(user.name),
+    // For a question about the order or a problem with it: the shop's own contact, as its public page shows it.
+    shop_contact: { ...business.publicContact(profile), page_url: pageUrl },
     // Which of its places the bag is for, where it has several: its name, and its street only where an assistant may say it at all.
     pickup_place: place.several && place.shown ? text(placeName({ ...place.shown, address: business.publicAddress(place.row) ? place.shown.address : null }), 120) : null,
     open_for_orders_now: store.open_for_orders_now === true,
@@ -163,7 +172,7 @@ async function run(args) {
 module.exports = {
   name: 'build_order_handoff',
   title: 'Build an order handoff link',
-  description: "Check a pickup bag against current stock and pickup limits. Returns the subtotal, tax, total and, when valid, a link to review the bag on Pantopus. Item ids and modifier option ids come from get_business_storefront. This tool places no order and charges nobody.",
+  description: "Check a pickup bag against current stock and pickup limits. Returns the subtotal, tax, total and, when valid, a link to review the bag on Pantopus, with how long that price is recent (valid_until) and how to reach the shop (shop_contact). Item ids and modifier option ids come from get_business_storefront. This tool places no order and charges nobody.",
   inputSchema,
   cache: 'no-store',
   run,

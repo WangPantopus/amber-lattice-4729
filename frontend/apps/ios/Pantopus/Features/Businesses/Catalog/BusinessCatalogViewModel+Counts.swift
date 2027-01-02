@@ -2,7 +2,7 @@
 //  BusinessCatalogViewModel+Counts.swift
 //  Pantopus
 //
-//  Counts made by hand over a week ago: "Still right", or the number there is now.
+//  Counts made by hand over a week ago: "Still right", or the number there is now. And the one-tap sold-out switch.
 //
 
 import Foundation
@@ -17,6 +17,48 @@ public extension BusinessCatalogItemRow {
 }
 
 extension BusinessCatalogViewModel {
+    /// Sold out, or back in stock, in one tap (Wave D); with `option`, only that size or extra, and with `count` how many
+    /// of that size there are now (`seen`: how many it showed).
+    func setInStock(
+        _ inStock: Bool,
+        itemId: String,
+        option: CatalogItemStockBody.Option? = nil,
+        count: Int? = nil,
+        seen: Int? = nil
+    ) async {
+        guard !changingStock.contains(itemId) else { return }
+        changingStock.insert(itemId)
+        defer { changingStock.remove(itemId) }
+        do {
+            let _: CatalogItemStockResponse = try await StorefrontAPI.send(
+                StorefrontEndpoints.setInStock(
+                    businessId: businessId, itemId: itemId, inStock: inStock, option: option, count: count, seen: seen
+                ),
+                api: client
+            )
+            await refresh()
+        } catch let failure as StorefrontFailure {
+            toast = ToastMessage(text: failure.message(or: "Couldn't change that. Try again."), kind: .error)
+            // It moved meanwhile: the list is read again.
+            if count != nil { await refresh() }
+        } catch {}
+    }
+
+    /// The counts by size, asked in place of the item's switch. Nil once saved, else the server's words.
+    func restock(_ row: BusinessCatalogItemRow, groupId: String, counts: [CatalogSizeCount]) async -> String? {
+        do {
+            let _: BusinessCatalogItemEnvelope = try await StorefrontAPI.send(
+                BusinessCatalogEndpoints.setSizeCounts(businessId: businessId, itemId: row.id, groupId: groupId, counts: counts),
+                api: client
+            )
+            await refresh()
+            return nil
+        } catch {
+            await refresh()
+            return (error as? StorefrontFailure)?.message(or: "Couldn't change that. Try again.") ?? "Couldn't change that. Try again."
+        }
+    }
+
     /// What the business is asked about, in the catalog's own order. Nothing while it takes no orders.
     var countsToAsk: [BusinessCatalogItemRow] {
         guard takesOrders else { return [] }

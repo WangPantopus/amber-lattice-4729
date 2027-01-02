@@ -344,7 +344,7 @@ async function emailHeld(email, businessId) {
 /**
  * Makes a single-use pay-link for the business (the route has checked the switch, the staff member's finance.manage
  * and that the business is verified with a published page). Answers { invoice, email: { sent, reason? } }.
- * @param {{ id: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
+ * @param {{ id: string, bookingId: string, balanceCents: number, soldType?: string, basis?: string, onMade: (invoice: object) => Promise<void> }} [bill]  the link is a booking's bill
  *   (scheduling/bookingMoney.payLinkBill): made with its id, so two taps make one, and put on its booking before it is sent
  */
 async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tipsOn = false, memo = null, dueDate = null,
@@ -371,9 +371,15 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
       return { invoice: existing, email: { sent: Boolean(existing.recipient_email), repeated: true } };
     }
   }
+  const depositBasis = bill && shared.bookingBillBasis(bill);
+  const basis = depositBasis || 'own';
   const held = email ? await emailHeld(email, businessId) : null;
-  const priced = await stripeService().priceSale({ businessUserId: businessId, soldType: 'pay_link', amountCents: subtotal, basis: 'own', taxCents })
-    .catch(() => null);
+  const priced = await stripeService().priceSale({
+    businessUserId: businessId, soldType: depositBasis ? 'booking' : 'pay_link', amountCents: subtotal, basis, taxCents,
+  }).catch(() => {
+    if (bill) throw shared.paymentCheckFailed();
+    return null;
+  });
   const row = {
     business_user_id: businessId,
     recipient_user_id: null,
@@ -382,7 +388,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     tax_cents: taxCents,
     tips_on: Boolean(tipsOn),
     fee_cents: priced?.platformFeeCents ?? 0,
-    fee_basis: 'own',
+    fee_basis: basis,
     total_cents: total,
     currency: 'usd',
     status: 'sent',
@@ -412,8 +418,7 @@ async function createPayLink({ businessId, actorId, lineItems, taxCents = 0, tip
     try {
       await bill.onMade(invoice);
     } catch (err) {
-      const { error: voidError } = await supabaseAdmin.from('BusinessInvoice').update({ status: 'void' }).eq('id', invoice.id).in('status', ['sent', 'viewed', 'overdue']);
-      if (voidError) logger.error('payLinks.unsent_not_voided', { invoiceId: invoice.id, error: voidError.message });
+      await shared.voidUnlinkedBookingBill(bill.bookingId, businessId, invoice.id);
       throw err;
     }
   }

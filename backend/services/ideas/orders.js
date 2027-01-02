@@ -2,8 +2,8 @@
 
 /**
  * One order to look at (docs/product/autopilot-v2/14-ordering-contract.md, section 4): a thing a shop nearby sells for pickup
- * right now, priced for this person by the checkout's own rules, with a link that opens that checkout filled in. Behind the
- * switch `suggest_orders`, beside `finding_things`.
+ * right now, or on a later day where the words name one ("bread on Saturday"), priced for this person by the checkout's own rules, with a link that
+ * opens that checkout filled in. Behind the switch `suggest_orders`, beside `finding_things`.
  *
  * It only reads. Nothing here places an order, holds a card or saves anything; the person does that in the checkout, with
  * their own tap. Money has no say in what comes first: not the shop's fee, not a discount.
@@ -20,12 +20,17 @@ const { viewerExclusions } = require('../businessDiscovery/publicItemSearch');
 const storefrontItems = require('../storefrontItems');
 const { money, readByIds } = require('../businessMoney/shared');
 const { loadBusinessHours, locationZone, openWindows } = require('../scheduling/businessHours');
-const { dayAndTime, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
+const { dayAndTime, dayWords, daysFrom, fullClock, inZone } = require('../ai/plainTimes');
+const { askedTime, windowOf } = require('../businessDiscovery/askedTime');
+const { orderBefore, readyAt } = require('../businessDiscovery/readyBy');
+const carSide = require('../businessCommerce/carSide');
 const batches = require('../businessCommerce/batch');
 const settingsOf = require('../businessCommerce/settings');
+const placeWords = require('../businessCommerce/placeWords');
 const pickupSlots = require('../businessCommerce/pickupSlots');
 const { placeName } = require('../businessCommerce/soldAt');
 const { inStock, oldCount, looksFirst } = require('../businessCommerce/storefront');
+const { optionsNow } = require('../businessCommerce/stockSplit');
 const { askedWords, mentionsAll, choicesSaid, shopNamed } = require('./asked');
 const { avoiding } = require('./avoid');
 const { openStretch, groupAt, clockOf, GROUPS_M } = require('./places');
@@ -48,7 +53,10 @@ const SPARE_MS = 10 * MINUTE_MS;
 const MUCH_LATER_MS = 45 * MINUTE_MS;
 // How far ahead a closed shop's next opening is told.
 const OPENS_WITHIN_MS = 7 * 24 * HOUR_MS;
+// Open until 2 AM is still tonight.
+const NIGHT_ENDS = 5;
 const KINDS = ['menu_item', 'product'];
+const DAY_BEFORE_SHOP = /\b((?:(?:on|for|this) ){0,2}(?:today|tonight|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?: (?:morning|afternoon|evening|night))?) ((?:at|from) (?!noon|midnight|\d).+)$/i;
 const FOOD_GROUPS = new Set(['food_drink', 'coffee']);
 const FOOD_LOOK = new Set([...FOOD_GROUPS, 'groceries']);
 // A shop that doesn't say what it is may sell food too: the line about allergies goes with it.
@@ -67,15 +75,15 @@ const ordersOn = (user) => isFeatureEnabled(SWITCH, user && user.role === undefi
 
 /**
  * The places a shop hands orders over at: those with an address it shows and that are nobody's home, else its main one. One whose
- * address isn't shown is only for a shop that wrote how to pick up (`told`): otherwise nobody would learn where to go, not even
+ * address isn't shown is only for a shop that wrote how to pick up there: otherwise nobody would learn where to go, not even
  * once the order was accepted.
  */
-function placesOf(locations, profile, told) {
+function placesOf(locations, profile, settings) {
   const shown = locations.map((row) => ({ row, open: toPublicBusinessLocation(row) }));
   const offered = shown.filter(({ row, open }) => open.address && !NOT_OFFERED.has(row.location_type));
   const main = shown.find(({ row }) => row.id === profile.primary_location_id) || shown.find(({ row }) => row.is_primary) || shown[0];
   const places = offered.length ? offered : main ? [main] : [];
-  return places.filter(({ open }) => open.location && (open.address || told)).map(({ row, open }) => ({
+  return places.filter(({ row, open }) => open.location && (open.address || placeWords.at(settings, row.id).pickup_instructions)).map(({ row, open }) => ({
     id: row.id, main: row.is_primary === true, name: placeName(open), address: [open.address, open.city].filter(Boolean).join(', '), hidden: !open.address,
     timezone: locationZone(row), latitude: open.location.latitude, longitude: open.location.longitude, several: offered.length > 1,
   }));
@@ -104,7 +112,7 @@ async function shopsTakingOrders({ user, where, now }) {
     .select(`business_user_id, ${PUBLIC_LOCATION_COLUMNS}`).in('business_user_id', ids).eq('is_active', true).limit(1000), 50);
   return taking.map(({ profile, row, settings }) => {
     const group = groupOf(row.categories);
-    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, Boolean(settings.pickup_instructions))
+    const places = placesOf(locations.filter((one) => one.business_user_id === profile.business_user_id), profile, settings)
       .map((place) => ({ ...place, distance_m: metersBetween(where.point, place) }))
       .filter((place) => place.distance_m <= furthest).sort((a, b) => a.distance_m - b.distance_m).slice(0, MOST_PLACES);
     return { id: profile.business_user_id, name: row.name || row.username, username: row.username, settings, food: FOOD_GROUPS.has(group), looksFood: FOOD_LOOK.has(group), mayBeFood: MAYBE_FOOD.has(group), near: places };
@@ -143,6 +151,8 @@ const isFood = (item, shop) => item.kind === 'menu_item' || shop.food;
 /** Something that may be food, also from a grocery or a shop that doesn't say what it is: the line about allergies goes with it. */
 const mayBeFood = (item, shop) => isFood(item, shop) || shop.mayBeFood;
 
+/** A size of which none is left is sold out, whoever reads its choices from here on. */
+const asNow = (item) => ({ ...item, modifiers: optionsNow(item) });
 const priceIsOne = (item) => (item.price_max_cents == null || item.price_max_cents === item.price_cents)
   && (!item.fulfillment_modes?.length || item.fulfillment_modes.includes('pickup'));
 
@@ -158,7 +168,7 @@ async function matching(shops, words) {
   const ids = shops.map((shop) => shop.id);
   const read = async (text, soldOut) => {
     const found = (await storefrontItems.matchItems(ids, text, { kinds: KINDS, orderableOnly: true, inStockOnly: !soldOut })).map((item) => item.id);
-    return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne);
+    return (found.length ? await readByIds(found, (some) => sellable(ITEM_COLUMNS, { soldOut }).in('id', some)) : []).filter(priceIsOne).map(asNow);
   };
   const called = (item) => storefrontItems.textRank(item, words) === 3;
   // "32 oz jam" where just that size is sold out: it's gone, for them.
@@ -201,15 +211,16 @@ async function menuOf(shop, part) {
   const some = shop.food || part === 'all' ? query : part === 'rest' ? query.neq('kind', 'menu_item') : query.eq('kind', 'menu_item');
   const { data, error } = await some.order('sort_order').order('id').limit(MOST_ITEMS);
   if (error) throw new Error(`Things to order read failed: ${error.message}`);
-  return (data || []).filter(priceIsOne);
+  return (data || []).filter(priceIsOne).map(asNow);
 }
 
 /**
  * The shops with what they have for this ask, a few shops at a time: with words the best match first, else the nearest. A closed one comes too
  * when something was asked for, so that it can be said. `anything`: without words, what isn't to eat comes too, after all that is. `next()` answers
- * [{ item, shop }], or null after the last. Running out of time is an error: "nothing" would not be true.
+ * [{ item, shop }], or null after the last. Running out of time is an error: "nothing" would not be true. `later`: for another day, whether a shop is open now
+ * says nothing.
  */
-async function offersOf(shops, said, now, until, { anything = false } = {}) {
+async function offersOf(shops, said, now, until, { anything = false, later = false } = {}) {
   const { items, gone, words, at } = said ? await sought(shops, said) : { items: null, gone: [], words: null, at: null };
   const menus = items && new Map();
   for (const item of items || []) menus.set(item.business_user_id, [...(menus.get(item.business_user_id) || []), item]);
@@ -219,7 +230,7 @@ async function offersOf(shops, said, now, until, { anything = false } = {}) {
     : at ? each(at, 'all') : [...each(shops, 'food'), ...(anything ? each(shops, 'rest') : [])];
   // A shop's hours are read once, also when it is looked at for both parts.
   const looked = new Map();
-  const placesOpen = (shop) => { if (!looked.has(shop.id)) looked.set(shop.id, openPlaces(shop, now)); return looked.get(shop.id); };
+  const placesOpen = (shop) => { if (!looked.has(shop.id)) looked.set(shop.id, later ? { ...shop, places: shop.near, closed: [] } : openPlaces(shop, now)); return looked.get(shop.id); };
   return {
     words, at, gone: gone.map((item) => ({ item, shop: shops.find((shop) => shop.id === item.business_user_id) })),
     left: () => waiting.length > 0,
@@ -299,6 +310,22 @@ function inOrder(found, words, now) {
     || shuffle(day, a.shop.id).localeCompare(shuffle(day, b.shop.id)));
 }
 
+/**
+ * For another day: of the shop's places that sell it, the nearest with a pickup time then, and until when that time can be ordered; else { why }.
+ * The time is the first of that day, or of the last day before the one it is wanted by. `once`: reads the times of everything that takes as long there once.
+ */
+async function placeThen({ item, shop }, { now, wanted, once }) {
+  const listed = Array.isArray(item.available_at_location_ids) ? item.available_at_location_ids : [];
+  const prep = item.prep_minutes || shop.settings.default_prep_minutes;
+  for (const place of shop.near.filter((one) => !listed.length || listed.includes(one.id))) {
+    // eslint-disable-next-line no-await-in-loop -- the next place only when this one has no time then
+    const then = await once(`${place.id}:${prep}:${batches.batchOf(item) ? item.id : ''}`, () => readyAt({ item, settings: shop.settings, place, from: wanted.from, by: wanted.by, now, timed: true }));
+    if (then) return { place, prep, slot: then.slot, orderBy: orderBefore([then.slot], now) };
+  }
+  // A batch has its own day, which is said.
+  return { why: batches.batchOf(item) ? 'batch' : 'day' };
+}
+
 /** The latest pickup time the shop offers today that ends before `by`, or null. */
 async function slotBefore({ shop, place, prep }, { now, by }) {
   const { settings } = shop;
@@ -323,7 +350,7 @@ function refusalOf({ warnings, payment_modes_available: ways }) {
  */
 async function priced(one, { user, now, by, mostCents }) {
   const { item, shop, place, choice } = one;
-  const slot = one.later ? await slotBefore(one, { now, by }) : null;
+  const slot = one.slot || (one.later ? await slotBefore(one, { now, by }) : null);
   const preview = async (mode) => {
     try {
       return await require('../businessCommerce/orders').preview(shop.id, {
@@ -347,7 +374,7 @@ async function priced(one, { user, now, by, mostCents }) {
   // Until when the shop answers an order for a later time today is the checkout's own rule too.
   const held = slot && await pickupSlots.check({
     businessUserId: shop.id, settings: shop.settings, location: { id: place.id, timezone: place.timezone }, prepMinutes: answer.estimated_prep_minutes,
-    want: { startMs: Date.parse(slot.start_at), endMs: Date.parse(slot.end_at) }, nowMs: now.toMillis(),
+    want: { startMs: Date.parse(slot.start_at), endMs: Date.parse(slot.end_at) }, nowMs: now.toMillis(), window: batches.sharedWindow([item], now.toMillis()),
   });
   return slot && !held.slot ? { refused: 'thing' } : { ...one, mode, answer, slot, answerBy: held?.slot.accept_deadline_at || null };
 }
@@ -358,14 +385,21 @@ const orderOf = (username) => `/b/${encodeURIComponent(username)}?order=1`;
 /** A shop's order page, with nothing chosen yet. */
 const pageOf = (username, placeId) => `${orderOf(username)}&location=${placeId}&source=${WAY_IN}`;
 
-function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { where, now, by, avoided }) {
+function ideaOf({ item, shop, place, choice, mode, answer, slot, orderBy, answerBy }, { where, now, by, avoided }) {
   const card = mode === 'prepaid';
   const { settings } = shop;
   const food = mayBeFood(item, shop);
   const total = choice.asks ? `From ${answer.total_text}` : answer.total_text;
   const withTax = answer.tax_cents > 0 ? ' with tax' : '';
   const slotTimes = slot && [slot.start_at, slot.end_at].map((at) => inZone(at, now.zoneName));
-  const ready = slot ? `Pickup ${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
+  const onDay = slot && daysFrom(slotTimes[0], now) > 0 ? `${dayWords(slotTimes[0], now)}, ` : '';
+  const ready = slot ? `Pickup ${onDay}${sameHalf(...slotTimes)}` : `About ${answer.estimated_prep_minutes} minutes once they accept`;
+  // The last moment for it, and the way to get it where there is another than going in.
+  const closes = !slot && place.until ? `Open until ${daysFrom(place.until, now) > 0 && place.until.hour >= NIGHT_ENDS ? dayAndTime(place.until, now) : fullClock(place.until)}.` : null;
+  // Apps from before pickup at the car (3.0.0) have no such choice in their bag.
+  const toCar = carSide.whereToPark(settings, place.id) ? 'They can also bring it to your car if your bag shows that choice.' : null;
+  // A link that opens a thing for its choices carries no pickup time.
+  const chooseTime = onDay && choice.asks ? 'Choose that time in the bag.' : null;
   const atOnce = card && settings.auto_accept_prepaid && !looksFirst(item);
   // An order for a later time may give the shop longer: past midnight it is the next day's.
   const deadline = slot && inZone(answerBy, now.zoneName);
@@ -374,7 +408,8 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
   // The shop's own page says the same of a count nobody touched for a while.
   const unsure = oldCount(item) ? ` ${shop.name} counted this a while ago, so it may have run out since.` : '';
   // Until when the checkout still takes that pickup time.
-  const slotGoes = slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
+  const slotGoes = orderBy ? inZone(orderBy.order_by, now.zoneName)
+    : slot && slotTimes[0].minus({ minutes: Math.max(settings.min_schedule_lead_minutes, settings.accept_timeout_minutes + answer.estimated_prep_minutes) });
   const at = `location=${place.id}`;
   const page = orderOf(shop.username);
   const pickup = slot ? `&pickup_at=${encodeURIComponent(slot.start_at)}` : '';
@@ -393,7 +428,8 @@ function ideaOf({ item, shop, place, choice, mode, answer, slot, answerBy }, { w
       total_cents: answer.total_cents, total_text: total,
       // Small, under everything else: the price itself is on the button.
       total_note: [withTax && 'With tax.', card && `You can add a tip ${choice.asks ? 'before you pay' : 'on the next page'}.`].filter(Boolean).join(' ') || null,
-      ready_line: ready, by_line: by ? "We can't tell how long the way takes." : null,
+      ready_line: ready,
+      by_line: [orderBy && `${orderBy.order_by_text} for that time.`, closes, chooseTime, toCar, by && "We can't tell how long the way takes."].filter(Boolean).join(' ') || null,
       // One line about paying. What can be canceled, and when, is on the checkout.
       answer_line: `${atOnce ? `You're charged when you order. ${shop.name} accepts card orders right away.` : `${card ? "You're charged only if they say yes." : 'You pay at pickup.'} ${answers}`}${unsure}`,
       // Apps from before read these two as lines of their own.
@@ -419,10 +455,11 @@ const opensAt = (at, now) => `${['', 'tomorrow '][daysFrom(at, now)] ?? `on ${at
  * had with a little change comes first: another time or price, then what is sold out, then what was left out.
  * @param {{ why: string, item: object, shop: object, choice?: object, opens?: object, cents?: number }[]} found  in the order of the offers
  */
-function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
+function whyNothing(found, { gone, at, words }, { by, now, most, avoided, wanted }) {
   const first = (why) => found.find((one) => one.why === why);
   // Only the shop was named: nothing is said of one of its things.
   if (!words) {
+    if (wanted) return { title: `Nothing to pick up at ${at[0].name} ${wanted.words}`, line: 'Try another day, or leave out the name of the shop.' };
     const shut = first('closed');
     return shut ? { title: `${shut.shop.name} is closed right now`, line: `It opens ${opensAt(shut.opens, now)}.` }
       : { title: `Nothing at ${at[0].name} fits that right now`, line: 'Ask for something else, or leave out the name of the shop.' };
@@ -432,6 +469,9 @@ function whyNothing(found, { gone, at, words }, { by, now, most, avoided }) {
     const { choice, shop, cents } = over;
     return { title: `That costs more than ${money(most)}`, line: `${choice.called}, ${choice.asks ? 'from ' : ''}${money(cents)}${shop.settings.tax_rate_bps ? ' with tax' : ''} at ${shop.name}.` };
   }
+  const day = first('day');
+  if (day) return { title: `No pickup time for ${day.choice.called} ${wanted.words}`, line: day.shop.settings.scheduled_pickup_enabled ? `${day.shop.name} sells it, and has no pickup time then. Try another day.`
+    : `${day.shop.name} sells it, and only takes orders to pick up right away. Order it on the day you go.` };
   const batch = first('batch');
   if (batch) {
     const said = batches.publicView(batch.item, now.toMillis());
@@ -467,23 +507,60 @@ function timeToday(by, now) {
 }
 
 /**
- * One order that could be placed right now.
+ * When the words want it, where that isn't just now: { said, wanted, by }. `said`: the words without it, null where they name no thing ("anything on Saturday").
+ * `wanted`: { from, by, words }, for another day or later today; `by`: a time today. `passed`: that time is over.
+ */
+async function whenWanted(words, shops, now) {
+  const none = { said: words, wanted: null, by: null };
+  if (!words) return none;
+  const read = askedTime(words, { days: true });
+  // "Jam for Saturday at Cedar Farm": the day is understood where it is said last.
+  const { time, words: thing, anything } = read.time ? read : askedTime(words.replace(DAY_BEFORE_SHOP, '$2 $1'), { days: true });
+  if (!time) return none;
+  if (time.loose && !anything) {
+    // "Taco Tuesday" is what some shop calls a thing.
+    const named = await storefrontItems.matchItems(shops.map((shop) => shop.id), words, { kinds: KINDS, orderableOnly: true, literal: true });
+    if (named.some((item) => String(item.name || '').toLowerCase().includes(time.day))) return none;
+  }
+  const window = windowOf(time, now);
+  const said = anything ? null : thing;
+  if (!window) return { ...none, said, passed: true };
+  const today = daysFrom(window.by.minus({ milliseconds: 1 }), now) === 0;
+  if (today && !(window.from > now)) return { ...none, said, by: time.on ? null : window.by };
+  const day = time.day === 'weekend' ? 'this weekend' : `${time.on ? '' : 'by '}${dayWords(window.from || window.by.minus({ milliseconds: 1 }), now)}`;
+  return { ...none, said, anything, wanted: { ...window, words: time.on && !/^(?:to|this)/.test(day) ? `on ${day}` : day } };
+}
+
+/**
+ * One order that could be placed right now, for now or for the day its words name.
  * @param {{ words?: string|null, by?: string|null, most_cents?: number|null, avoid?: string[]|null }} ask  as the route checked it
  * @param {object[]|null} shops  only at these (`shopsTakingOrders`)
  * @returns {Promise<{ ideas: object[], more: boolean, seen: boolean, late: boolean, meal?: boolean, why: { title: string, line: string, dish: boolean }|null }>}  `more`: others are
- *   left to look at; `seen`: there were some, all shown already; `late`: the time they said has passed; `meal`: the first one is
+ *   left to look at; `seen`: there were some, all shown already; `day`: "on Saturday", where it was looked for another day; `late`: the time they said has passed; `meal`: the first one is
  *   surely to eat; `why`: why there is nothing, where we know, and whether it is about a dish
  */
 async function toOrder({ user, where, now, until, shown = [], order: asked, shops = null }) {
-  const none = { ideas: [], more: false, seen: false, late: false, why: null };
-  const by = timeToday(asked.by, now);
-  if (by && by <= now) return { ...none, late: true };
+  const empty = { ideas: [], more: false, seen: false, late: false, why: null };
+  const around = shops || await shopsTakingOrders({ user, where, now });
+  const when = await whenWanted(asked.words, around, now);
+  const { said, wanted } = when;
+  const none = { ...empty, day: wanted?.words || null };
+  // A time given beside the words is today's, or that day's.
+  const by = wanted ? null : timeToday(asked.by, now) || when.by;
+  if (when.passed || (by && by <= now)) return { ...none, late: true };
+  if (wanted && asked.by) {
+    const [hour, minute] = asked.by.split(':').map(Number);
+    const then = (wanted.from || wanted.by.minus({ milliseconds: 1 })).set({ hour, minute, second: 0, millisecond: 0 });
+    if (then < wanted.by) Object.assign(wanted, { by: then, words: `${wanted.words} by ${fullClock(then)}` });
+  }
   const already = new Set(shown);
   const id = ({ item }) => `order:${item.id}`;
   const avoided = avoiding(asked.avoid);
   // "What can I pick up for under $40?" is about anything. With a time, or something to avoid, it is about a meal.
-  const anything = Boolean(asked.most_cents && !by && !avoided);
-  const offers = await offersOf(shops || await shopsTakingOrders({ user, where, now }), asked.words, now, until - ROUND_MS, { anything });
+  const anything = Boolean((asked.most_cents || when.anything) && !by && !avoided);
+  const offers = await offersOf(around, said, now, until - ROUND_MS, { anything, later: Boolean(wanted) });
+  const times = new Map();
+  const once = (key, read) => { if (!times.has(key)) times.set(key, read()); return times.get(key); };
   const missed = [];
   const miss = (one, more) => { missed.push({ ...one, ...more }); return []; };
   /** What of these fits the ask, by what is known before it is priced. */
@@ -495,6 +572,7 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
     if (asked.most_cents && total > asked.most_cents) return miss(one, { why: 'over', cents: total });
     // A batch is had in its own window, which this finder of something for now doesn't choose from: its page does.
     if (batches.isOver(one.item)) return miss(one, { why: 'over_batch' });
+    if (wanted) return [one];
     if (batches.nowRefusal(batches.sharedWindow([one.item], now.toMillis()), one.item.prep_minutes || one.shop.settings.default_prep_minutes, { nowMs: now.toMillis() })) return miss(one, { why: 'batch' });
     const found = placeFor(one, { now, by });
     // In its window a batch is had now; a later time would be the shop's, not its own.
@@ -504,7 +582,9 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
   let seen = false;
   let unread = null;
   for (let some = await offers.next(); some; some = await offers.next()) { // eslint-disable-line no-await-in-loop -- farther shops only when these have nothing
-    const fitting = some.flatMap(fits);
+    let fitting = some.flatMap(fits);
+    // eslint-disable-next-line no-await-in-loop -- as above
+    if (wanted) fitting = (await Promise.all(fitting.map(async (one) => ({ one, then: await placeThen(one, { now, wanted, once }) })))).flatMap(({ one, then }) => (then.place ? [{ ...one, ...then }] : miss(one, then)));
     seen ||= fitting.some((one) => already.has(id(one)));
     let left = inOrder(fitting, offers.words, now).filter((one) => !already.has(id(one)));
     while (left.length) {
@@ -522,7 +602,12 @@ async function toOrder({ user, where, now, until, shown = [], order: asked, shop
     }
   }
   if (unread) throw unread;
-  const why = asked.words ? whyNothing(missed, offers, { by, now, most: asked.most_cents, avoided }) : null;
+  // "By Friday" is also had right now, where no shop has a pickup time to choose.
+  if (wanted && !wanted.from && !seen) {
+    const soon = await toOrder({ user, where, now, until, shown, order: { ...asked, words: said, by: null }, shops: around });
+    if (soon.ideas.length) return soon;
+  }
+  const why = said ? whyNothing(missed, offers, { by, now, most: asked.most_cents, avoided, wanted }) : null;
   return { ...none, seen, why: why && { ...why, dish: [...missed, ...offers.gone].some(({ item, shop }) => isFood(item, shop)) } };
 }
 

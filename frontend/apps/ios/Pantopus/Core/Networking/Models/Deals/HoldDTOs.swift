@@ -9,7 +9,35 @@
 
 import Foundation
 
-/// `permission` on a buyer's search: what they allowed, or that nothing is allowed yet. Missing where this isn't for them.
+/// The page's own words, for a thing or for a task (`docs/product/deal-agent/21-hiring-hold-contract.md`, section 12). Nil from a server
+/// before them: then the page has today's.
+public struct HoldLabels: Decodable, Sendable, Hashable {
+    /// "For this booking".
+    public let perPurchase: String?
+    public let month: String?
+    /// The row's and the page's name: "When I may book".
+    public let hours: String?
+    /// "Change instructions".
+    public let change: String?
+    /// "The month can't be less than one booking."
+    public let tooLittle: String?
+    /// The bar's title over the page, and over the words.
+    public let page: String?
+    public let words: String?
+    /// Said after the yes, and after "Take this back".
+    public let allowed: String?
+    public let takenBack: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case month, hours, change, page, words, allowed
+        case perPurchase = "per_purchase"
+        case tooLittle = "too_little"
+        case takenBack = "taken_back"
+    }
+}
+
+/// `permission` on the page of a search or of a poster's instructions: what they allowed, or that nothing is allowed yet.
+/// Missing where this isn't for them.
 public struct HoldPermission: Decodable, Sendable, Hashable {
     public struct TakeBack: Decodable, Sendable, Hashable {
         public struct Question: Decodable, Sendable, Hashable {
@@ -54,6 +82,14 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
     public struct Blocked: Decodable, Sendable, Hashable {
         public let code: String
         public let line: String
+        /// Where that can be changed: `instructions`, `task`, or `verify` with what is missing. Nil: nowhere.
+        public let fix: String?
+        /// With `NOT_VERIFIED`: the home and the identity, and the next step.
+        public let needs: [VerifiedNeed]?
+
+        var needsVerified: NeedsVerified? {
+            needs.map { NeedsVerified(code: code, line: line, needs: $0) }
+        }
     }
 
     /// "Reserve one match for me".
@@ -121,8 +157,21 @@ public struct HoldPermissionSheet: Decodable, Sendable, Hashable {
     public let blocked: Blocked?
     /// What stands already.
     public let given: HoldPermission?
-    public let reserve: Reserve
+    /// Nil for a task: the first yes was the level.
+    public let reserve: Reserve?
     public let hold: Hold
+    public let labels: HoldLabels?
+    private let kind: String?
+
+    /// It books a helper for a task. Else it holds a card for a thing.
+    public var isTask: Bool {
+        kind == "task"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case revision, blocked, given, reserve, hold, labels
+        case kind = "for"
+    }
 }
 
 /// What they chose: sent to read the words, and once more with their yes.
@@ -225,9 +274,23 @@ public struct HoldReceipt: Decodable, Sendable, Hashable {
     public let allowed: Allowed
     public let confirmed: [Confirmed]
     public let happened: [Step]
+    public let headings: Headings?
+    public let badge: DealBadge?
+    private let kind: String?
+
+    public struct Headings: Decodable, Sendable, Hashable {
+        public let price: String?
+        /// "What Alex had confirmed".
+        public let confirmed: String?
+    }
+
+    public var isTask: Bool {
+        kind == "task"
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case title, price, parts, month, allowed, confirmed, happened
+        case title, price, parts, month, allowed, confirmed, happened, headings, badge
+        case kind = "for"
         case freeUntil = "free_until"
         case cardUntil = "card_until"
     }

@@ -15,6 +15,9 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    Pantopus's work. Unused credits go back to it. A credit taken away for fraud, or a sponsor that takes its money back, is Pantopus's loss
    and never a home's. It learns how many homes got a credit and never which (`backend/services/crewDay/sponsors.js`). A credit that no card
    takes doesn't keep it from ending: that money stays kept for its home until staff write down how it was settled.
+   Staff write down what arrived, and what the sponsor or its bank took back, each with **the bank's own reference**. The same reference
+   told twice is one entry. Two references are two take-backs, up to what was paid and hasn't gone back yet, because a bank may take money
+   back in parts: so nobody makes up a reference, and two people who write down the same one use the same.
 4. **A bank payment on its way is no money.** A returning home on a trip that goes ahead in any case can pay from its bank account, once, for
    one sum it agreed to. Its card is held as before and stays the cover: charged only if the bank doesn't pay, never beside it. Until the
    money has arrived the visit isn't paid, the crew has earned nothing, nothing else is charged and the price stays. A debit that failed is
@@ -31,5 +34,7 @@ All of this is off. The rules of [Crew Day](README.md) hold here too.
    With the switch off nothing about wallets changes: the website's form and Apple's sheet show them by themselves, and such a card is taken.
    Both card forms, a visit's and the one for reserving before a day is open, follow one rule: no `pay_with` means the form as it always was, and
    `pay_with` means only what it lists.
+   A wallet that wasn't offered is refused with 422 `WALLET_NOT_HERE`. One from a form that was open for five minutes or more, with nothing else changed, gets
+   422 `WALLET_FORM_OLD`: the app opens a fresh form, and the wallet stays offered.
    A change of card whose answer got lost reads "We can't confirm this card change", whatever the visit shows by then. Its tap asked no card, so the home goes on
    like after any other tap that ended: once nothing of the visit is being asked, and while something is left to pay (`again`, `backend/services/crewDay/tries.js`).

@@ -25,6 +25,7 @@ import app.pantopus.android.ui.screens.marketplace.ListingGradient
 import app.pantopus.android.ui.screens.marketplace.LookedFor
 import app.pantopus.android.ui.screens.saved.SavedDoor
 import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
+import app.pantopus.android.ui.screens.trades.isOpenForTrades
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +87,16 @@ class ListingDetailViewModel
 
         /** Current listing snapshot — null until the first fetch resolves. */
         fun listingSnapshot(): ListingDto? = rawListing
+
+        private val _heldOffer = MutableStateFlow<String?>(null)
+
+        /** "Your offer $60" for the page's body: on something held, the bar only says "Pickup pending". */
+        val heldOffer: StateFlow<String?> = _heldOffer.asStateFlow()
+
+        private fun heldOfferLabel(): String? {
+            val offer = myOffer?.takeIf { rawListing?.status == "pending_pickup" && !isOwnedByMe() } ?: return null
+            return offer.amount?.takeIf { it > 0 }?.let { "Your offer ${Projection.usd(it)}" } ?: "Your offer"
+        }
 
         /** The viewer's open offer on this listing, shown with Withdraw when they tap "Your offer". */
         fun myOfferSnapshot(): ListingOfferDto? = myOffer
@@ -154,6 +165,9 @@ class ListingDetailViewModel
         fun takesOnlyMessages(): Boolean =
             rawListing?.let { Projection.takesOnlyMessages(it, isOwnedByMe(), hasOwn = myOffer != null || hasCheckoutAction()) } == true
 
+        /** The seller's own and sold: a trade that ended without both yeses can put it back. */
+        fun isMineAndSold(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isSold(it) } == true
+
         /** The seller's own, off sale and not sold: its main action is to put it back. */
         fun canPutBack(): Boolean = isOwnedByMe() && rawListing?.let { Projection.isOffSale(it) } == true
 
@@ -166,19 +180,22 @@ class ListingDetailViewModel
             onDone: () -> Unit,
             onError: (String) -> Unit,
         ) {
-            if (isPuttingBack || readInFlight || !canPutBack()) return
+            // A sold item goes back too, from a trade that ended without both yeses: the trade's card asks for it.
+            val fromSold = isMineAndSold()
+            val stillOff = { if (fromSold) isMineAndSold() else canPutBack() }
+            if (isPuttingBack || readInFlight || !stillOff()) return
             isPuttingBack = true
             rebuild()
             viewModelScope.launch {
                 val error = (repo.putBackOnSale(listingId) as? NetworkResult.Failure)?.error
                 val read = (repo.detail(listingId) as? NetworkResult.Success)?.data?.listing
-                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE) else it }
+                rawListing = read ?: rawListing?.let { if (error == null) it.copy(status = ON_SALE, soldAt = null) else it }
                 isPuttingBack = false
                 rebuild()
                 when {
                     rawListing?.status == ON_SALE -> onDone()
                     // Sold or changed by them somewhere else: the page says so itself.
-                    !canPutBack() -> Unit
+                    !stillOff() -> Unit
                     error is NetworkError.ClientError || error is NetworkError.Forbidden -> onError(error.message)
                     else -> onError(if (read == null) NOT_CONFIRMED_BACK else NOT_BACK_YET)
                 }
@@ -188,6 +205,23 @@ class ListingDetailViewModel
         fun load() {
             if (readInFlight || isSending) return
             viewModelScope.launch { refreshContent() }
+        }
+
+        /** Read again behind what is on the screen, after an answer about a trade: what is kept or on sale changed. */
+        fun readAgain() {
+            if (readInFlight || isSending || rawListing == null) return
+            readInFlight = true
+            viewModelScope.launch {
+                try {
+                    (repo.detail(listingId) as? NetworkResult.Success)?.let {
+                        rawListing = it.data.listing
+                        refreshCheckout()
+                        rebuild()
+                    }
+                } finally {
+                    readInFlight = false
+                }
+            }
         }
 
         private suspend fun refreshContent() {
@@ -307,6 +341,8 @@ class ListingDetailViewModel
         private fun rebuild() {
             val listing = rawListing ?: return
             val confirm = confirmSnapshot()
+            // Its own flow: taking the offer back changes nothing else on a held item's page.
+            _heldOffer.value = heldOfferLabel()
             val shown = Projection.project(listing, isOwnedByMe(), checkoutButton(), myOffer, hasBadge(), isPuttingBack)
             _state.value =
                 ContentDetailUiState.Loaded(
@@ -801,6 +837,9 @@ class ListingDetailViewModel
                     }
                     distanceLabel(listing.distanceMeters)?.let {
                         add(ContentDetailPill(id = "dist", label = it, tone = ContentDetailPill.Tone.Neutral))
+                    }
+                    if (listing.isOpenForTrades()) {
+                        add(ContentDetailPill(id = "trades", label = "Open to trades", icon = PantopusIcon.ArrowRightLeft))
                     }
                 }
 

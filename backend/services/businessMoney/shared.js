@@ -19,6 +19,8 @@
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
+const { validTimezone } = require('../../utils/timezone');
+const { FALLBACK_TIME_ZONE } = require('../mailDelivery');
 
 /**
  * The card's delivery or shipping charge includes its share of large-item fees.
@@ -69,6 +71,15 @@ async function businessTimeZone(businessUserId) {
   } catch (_) {
     return 'UTC';
   }
+}
+
+/**
+ * The clock a business's visits are written in: its own, or Pacific time for one that hasn't said where it is (a cleaner
+ * who only goes to customers). A quote's card, its visit and the notices of both read the same.
+ */
+async function businessClock(businessUserId) {
+  const zone = await businessTimeZone(businessUserId);
+  return (zone !== 'UTC' && validTimezone(zone)) || FALLBACK_TIME_ZONE;
 }
 
 /**
@@ -123,6 +134,44 @@ async function feeBasisFor({ businessUserId, customerUserId, gigId = null, disco
     return 'own';
   }
   return task ? 'pantopus' : 'own';
+}
+
+// A deposit and its balance are one sale. Only scheduling can identify that
+// deposit. A missing piece of its price must never turn into a fresh sale.
+function paymentCheckFailed() {
+  return Object.assign(new Error("We couldn't check this payment. Please try again in a moment."), {
+    statusCode: 503, code: 'PAYMENT_CHECK_FAILED',
+  });
+}
+
+function bookingBasis(soldType, basis) {
+  if (soldType == null && basis == null) return null;
+  if (soldType !== 'booking' || !['own', 'pantopus'].includes(basis)) throw paymentCheckFailed();
+  return basis;
+}
+
+// Scheduling checks the first line against the remaining price. A caller on
+// the old contract cannot confirm that price or the source of the deposit.
+function bookingBillBasis(bill) {
+  if (!Number.isSafeInteger(bill?.balanceCents) || bill.balanceCents <= 0) throw paymentCheckFailed();
+  return bookingBasis(bill.soldType, bill.basis);
+}
+
+// The attachment may have committed even when its reply never arrived.
+// Let the same booking lock decide. A missing booking id (old caller), a
+// failed read or a lost cleanup reply must not broaden the void or resend.
+async function voidUnlinkedBookingBill(bookingId, businessId, invoiceId) {
+  if (!bookingId || !businessId || !invoiceId) return false;
+  try {
+    const { data, error } = await supabaseAdmin.rpc('void_unlinked_booking_bill', {
+      p_booking_id: bookingId, p_business_id: businessId, p_invoice_id: invoiceId,
+    });
+    if (!error) return data === true;
+  } catch {
+    // Keep the original attachment failure for the caller.
+  }
+  logger.warn('booking_bill.cleanup_unknown', { invoiceId });
+  return false;
 }
 
 /** The business's Stripe payout account when Stripe has enabled its charges and payouts; null otherwise. */
@@ -289,6 +338,6 @@ function orderTaxTerms(order, decision) {
 
 module.exports = {
   orderTaxTerms,
-  money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment,
+  money, dayText, businessTimeZone, businessClock, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault, orderFulfillment, paymentCheckFailed, bookingBasis, bookingBillBasis, voidUnlinkedBookingBill,
 };

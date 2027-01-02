@@ -14,10 +14,12 @@ package app.pantopus.android.ui.screens.my_bids
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.data.api.models.gigs.ViewerBidStatus
 import app.pantopus.android.data.api.models.offers.BidDto
 import app.pantopus.android.data.api.models.offers.BidGigDto
 import app.pantopus.android.data.api.models.offers.UpdateBidBody
 import app.pantopus.android.data.api.models.offers.WithdrawBidReason
+import app.pantopus.android.data.api.models.offers.WithdrawBidResponse
 import app.pantopus.android.data.api.models.reviews.CreateReviewBody
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
@@ -197,26 +199,33 @@ data class MyBidsToast(
     val isError: Boolean = false,
 )
 
+/** What the server says of a withdrawal that came while they were being booked. */
+private fun NetworkResult<WithdrawBidResponse>.answer(): MyBidsToast? =
+    when (this) {
+        is NetworkResult.Success -> data.message?.takeIf { it.isNotBlank() }?.let { MyBidsToast(text = it) }
+        is NetworkResult.Failure -> MyBidsToast(text = error.message, isError = true)
+    }
+
 private fun offerFooter(
-    id: String,
+    dto: BidDto,
     onTakeBack: () -> Unit,
     onView: () -> Unit,
 ): RowFooter =
     RowFooter(
         actions =
-            listOf(
+            listOfNotNull(
                 RowFooterAction(
                     title = "Take it back",
                     icon = PantopusIcon.X,
                     variant = CompactButtonVariant.Destructive,
-                    testTag = "myBids.offer_$id.takeBack",
+                    testTag = "myBids.offer_${dto.id}.takeBack",
                     onClick = onTakeBack,
-                ),
+                ).takeIf { dto.isWithdrawable },
                 RowFooterAction(
                     title = "View details",
                     icon = PantopusIcon.FileText,
                     variant = CompactButtonVariant.Primary,
-                    testTag = "myBids.offer_$id.view",
+                    testTag = "myBids.offer_${dto.id}.view",
                     onClick = onView,
                 ),
             ),
@@ -518,16 +527,17 @@ class MyBidsViewModel
             val previous = bids
             val index = bids.indexOfFirst { it.id == target.id }
             if (index < 0) return
+            // While they are being booked the server says what became of it.
+            val isBeingBooked = bids[index].status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING
             bids = bids.toMutableList().also { it[index] = withdrawnCopy(bids[index], reason) }
             applyState()
             viewModelScope.launch {
-                when (offersRepo.withdrawBid(target.gigId, target.id, reason?.wireValue)) {
-                    is NetworkResult.Success -> Unit
-                    is NetworkResult.Failure -> {
-                        bids = previous
-                        applyState()
-                    }
+                val result = offersRepo.withdrawBid(target.gigId, target.id, reason?.wireValue)
+                if (result is NetworkResult.Failure) {
+                    bids = previous
+                    applyState()
                 }
+                if (isBeingBooked) result.answer()?.let { _toast.value = it }
             }
         }
 
@@ -800,13 +810,13 @@ class MyBidsViewModel
                 is MyBidsFooter.Edit ->
                     RowFooter(
                         actions =
-                            listOf(
+                            listOfNotNull(
                                 RowFooterAction(
                                     title = "Withdraw",
                                     icon = PantopusIcon.X,
                                     variant = CompactButtonVariant.Destructive,
                                     onClick = { requestWithdraw(dto) },
-                                ),
+                                ).takeIf { dto.isWithdrawable },
                                 RowFooterAction(
                                     title = "Edit bid",
                                     icon = PantopusIcon.Pencil,
@@ -815,7 +825,7 @@ class MyBidsViewModel
                                 ),
                             ),
                     )
-                is MyBidsFooter.Offer -> offerFooter(dto.id, onTakeBack = { requestWithdraw(dto) }, onView = { openBidHandler(dto) })
+                is MyBidsFooter.Offer -> offerFooter(dto, onTakeBack = { requestWithdraw(dto) }, onView = { openBidHandler(dto) })
                 is MyBidsFooter.Message ->
                     RowFooter(
                         actions =
@@ -1036,6 +1046,9 @@ class MyBidsViewModel
                 return when (tab) {
                     MyBidsTab.ACTIVE ->
                         when {
+                            // Being paid: nothing about it can be edited.
+                            dto.status?.lowercase(Locale.ROOT) == ViewerBidStatus.PAYING ->
+                                if (dto.isWithdrawable) MyBidsFooter.Offer else MyBidsFooter.None
                             // On a set price there is no counter-offer and no other amount to type in.
                             dto.postedPrice != null -> MyBidsFooter.Offer
                             status is MyBidsStatus.Countered -> MyBidsFooter.CounterRespond

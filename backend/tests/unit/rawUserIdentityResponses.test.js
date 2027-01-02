@@ -193,6 +193,7 @@ describe('raw User response audit', () => {
     seedTable('Gig', [{
       id: 'gig-1',
       user_id: 'author-user',
+      visibility_scope: 'city',
       author_user_id: 'author-user',
       title: 'Move boxes',
       status: 'open',

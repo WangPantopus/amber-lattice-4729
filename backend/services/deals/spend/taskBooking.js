@@ -133,7 +133,15 @@ const LATE = (who) => `This is a late cancellation. After two in 30 days ${who =
 async function lateLine(gigId, actorId, action, reason = null) {
   const { data, error } = await supabaseAdmin.rpc('gig_stop_is_late', { p_gig_id: gigId, p_actor_id: actorId, p_action: action, p_reason: reason });
   if (error) throw hold.failed('gig_stop_is_late', error);
-  return data ? LATE(action === 'worker_release' ? 'helper' : 'poster') : null;
+  if (!data) return null;
+  // A helper can also leave with "cancel": then it is theirs.
+  let theirs = action === 'worker_release';
+  if (action === 'cancel') {
+    const { data: gig, error: unread } = await supabaseAdmin.from('Gig').select('accepted_by').eq('id', gigId).maybeSingle();
+    if (unread) throw hold.failed('Task read failed', unread);
+    theirs = gig?.accepted_by === actorId;
+  }
+  return LATE(theirs ? 'helper' : 'poster');
 }
 /** For the sheet that asks before the tap, for every way to end it: { reason_needed, late_line }. Nothing while nobody can let Pantopus book. A reason can always be given: some of them aren't late. */
 async function besideStop({ gigId, actorId, action, reason }) {
@@ -213,12 +221,12 @@ async function bookedOf(userId, now = Date.now()) {
   }
   return out;
 }
-/** For Compare bids: { automatic_booking, before_booking, asking } for the poster who allowed it, or {}. `asking`: whom the bank is asked for right now. */
+/** For Compare bids: { automatic_booking, before_booking, asking } for the poster who allowed it, or {}. `asking`: whom the bank is asked for right now, or whose hold is being let go. */
 async function forCompare(user, gig) {
   const shown = await beside(user, gig);
   if (gig.user_id !== user.id || !(await autoHireOn(user))) return shown;
   const row = await dealStore.forGig(user.id, gig.id);
-  const asked = await askedFor(gig.id);
+  const asked = await askedFor(gig.id) || await lettingGo(gig.id);
   return { ...shown, before_booking: gig.status === 'open' && row ? await before(row) : null, asking: asked && { bid_id: asked.provider_ref, name: asked.terms_snapshot.helper_name } };
 }
 
@@ -253,6 +261,15 @@ async function askedFor(gigId) {
   if (error) throw hold.failed('Booking read failed', error);
   return data[0] || null;
 }
+/** The attempt whose checkout Pantopus began and hasn't closed yet, though the bank has answered, or null. */
+async function lettingGo(gigId) {
+  const { data: open, error } = await supabaseAdmin.from('GigPaymentAcceptance').select('id').eq('gig_id', gigId).in('state', ['initializing', 'pending', 'canceling']);
+  if (error) throw hold.failed('Checkouts read failed', error);
+  if (!open.length) return null;
+  const { data: own, error: unread } = await hold.attempts().in('terms_snapshot->>acceptance_id', open.map((one) => one.id)).limit(1);
+  if (unread) throw hold.failed('Booking read failed', unread);
+  return own[0] || null;
+}
 /** Which of these offers have a payment that Pantopus began, whether the bank is asked right now or its hold is being let go: Set(offer id). Never one that the poster began by hand. */
 async function ownCheckouts(bidIds) {
   if (!bidIds.length) return new Set();
@@ -263,6 +280,19 @@ async function ownCheckouts(bidIds) {
   if (unread) throw hold.failed('Booking read failed', unread);
   const ours = new Set(own.map((one) => one.terms_snapshot.acceptance_id));
   return new Set(open.filter((one) => ours.has(one.id)).map((one) => one.bid_id));
+}
+const STILL_PAYING = 'The payment is being made right now. If it doesn’t go through, you can withdraw then.';
+/**
+ * The tasks where this helper is shown Withdraw while their offer is being paid (wish(…, 'withdraw')): Set(task id). Once Pantopus can book for anybody it is every one of them: otherwise the button would
+ * tell a helper whether Pantopus or the poster is paying (21-hiring-hold-contract.md, 7.1). A payment by hand then refuses the tap. While that is off, only one that Pantopus still asks the bank for.
+ */
+async function withdrawable(bids, userId) {
+  const gigIds = bids.filter((one) => one.status === 'pending_payment').map((one) => one.gig_id);
+  if (!gigIds.length) return new Set();
+  if (await asksWhatWasRead()) return new Set(gigIds);
+  const { data, error } = await hold.attempts().in('terms_snapshot->>gig_id', gigIds).eq('reservation_state', 'reserved').eq('dispatch_state', 'claiming');
+  if (error) { logger.warn('taskBooking.withdrawable_unread', { error: error.message }); return new Set(); }
+  return new Set(data.filter((one) => String(one.terms_snapshot.helper_id) === String(userId)).map((one) => one.terms_snapshot.gig_id));
 }
 /**
  * The offers of a task as its poster's lists read them. The one that Pantopus is booking says so (`being_booked`, badge "Checking payment") and isn't `pending_payment`: an installed app offers to finish the
@@ -349,7 +379,7 @@ async function receipt(user, attempt, allowed) {
   const [gig, bid] = [{ category: task.category, requirements: task.requirements }, { scope: offer.scope }];
   const stands = await standing(gigId, attempt);
   return {
-    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, badge: stands.badge, free_until: stands.free_until, card_until: attempt.provider_hold_expires_at,
+    offer_id: attempt.provider_ref, for: 'task', gig_id: gigId, headings: HEADINGS(name), title, price: words.dollars(attempt.reserved_cents), parts: null, badge: stands.badge, free_until: stands.free_until, card_until: attempt.processor_payment_state === 'authorized' ? attempt.provider_hold_expires_at : null,
     month: attempt.reservation_state === 'reserved' ? shared.monthView(await shared.monthOf(user.id, allowed.zone), allowed) : null,
     allowed: { text: allowed.text, text_version: allowed.text_version, given: when(allowed.given_at), verified: shared.BODY_VERIFIED[allowed.proof.by], card: words.capital(cardOf(card)) }, why: why || null,
     confirmed: [...scope.asked(gig).filter((item) => ['included', 'poster'].includes(scope.answerOf(bid, item.key))).map((item) => ({ key: item.key, label: item.label })), { key: 'hours', label: `${words.longDay(words.at(attempt.occurrence_start_at, allowed.zone), now)}, ${words.range(words.at(attempt.occurrence_start_at, allowed.zone), words.at(attempt.occurrence_end_at, allowed.zone))}` }],
@@ -357,4 +387,4 @@ async function receipt(user, attempt, allowed) {
   };
 }
 
-module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };
+module.exports = { before, forDeal, linesFor, attemptOf, hoursNow, freeUntil, besideStop, viewFor, beside, besideBid, asksWhatWasRead, keyOf, forCompare, startRefusal, moveRefusal, bookedOf, seen, askedFor, withdrawable, STILL_PAYING, asListed, assertNotOurs, assertNotAsked, wish, granted, receipt };
