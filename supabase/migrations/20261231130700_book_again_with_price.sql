@@ -368,36 +368,40 @@ REVOKE ALL ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), pub
 GRANT EXECUTE ON FUNCTION public.gig_request_card_error(uuid,uuid,timestamptz), public.gig_request_holds_now(uuid,timestamptz), public.gig_request_permission(uuid,uuid,numeric,integer,timestamptz), public.gig_request_permitted(jsonb,uuid,uuid,numeric,integer), public.gig_request_not_held(uuid,text) TO service_role;
 -- What both read when a task is stopped (materialize_gig_stop_notices), for every task: a hold is said to be released only when one stood at that moment. A payment
 -- alone doesn't mean that: its hold may be still to come, refused, or ended. The stop's own copy of the payment doesn't say, so it is noted when a stop begins.
--- Null: a stop from before this, or a task without a payment. Those read as before.
+-- True: authorized, and its end not passed. False: known that none stood. Null: not known, as for a payment page that is open, a hold whose answer never came, or a
+-- stop from before this. Only these words read it, no money does.
 ALTER TABLE public."GigStopRequest" ADD COLUMN money_held boolean;
 CREATE FUNCTION public.note_gig_stop_money() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
- IF NEW.payment_id IS NOT NULL THEN
-  NEW.money_held := NOT public.gig_money_not_held(NEW.payment_id)
-   AND NOT EXISTS(SELECT FROM public."Payment" WHERE id = NEW.payment_id AND payment_status = 'authorized' AND authorization_expires_at <= clock_timestamp());
- END IF;
+ SELECT CASE
+   WHEN p.payment_status = 'authorized' THEN p.authorization_expires_at > clock_timestamp()
+   WHEN p.payment_status = 'authorize_pending' OR EXISTS(SELECT FROM public."GigLegacyAuthorization" a WHERE a.payment_id = p.id AND NOT a.superseded
+    AND a.requested_at IS NOT NULL AND a.intent_id IS NULL AND a.provider_status IS NULL) THEN NULL
+   WHEN public.gig_money_not_held(p.id) THEN false
+  END INTO NEW.money_held FROM public."Payment" p WHERE p.id = NEW.payment_id;
  RETURN NEW;
 END $$;
-CREATE TRIGGER note_gig_stop_money BEFORE INSERT ON public."GigStopRequest" FOR EACH ROW EXECUTE FUNCTION public.note_gig_stop_money();
+CREATE TRIGGER note_gig_stop_money BEFORE INSERT ON public."GigStopRequest" FOR EACH ROW WHEN (NEW.payment_id IS NOT NULL) EXECUTE FUNCTION public.note_gig_stop_money();
 REVOKE ALL ON FUNCTION public.note_gig_stop_money() FROM PUBLIC, anon, authenticated;
 
--- Only these words are added to the function as it stands. (`charge_id` in the stop's copy: a hold stood once and had ended, so "nothing was held" would be untrue.)
+-- Only these words are added to the function as it stands. A fee or money back comes only with a cancellation, which has its own words, so "nothing was charged" holds
+-- for all three. (`charge_id` in the stop's copy: a hold stood once and had ended, so "nothing was held" would be untrue.)
 DO $migration$
 DECLARE
  definition text := pg_get_functiondef('public.materialize_gig_stop_notices(uuid)'::regprocedure);
- never constant text := $line$CASE WHEN r.payment_snapshot->>'charge_id' IS NULL THEN ' Nothing was held or charged.' ELSE ' Nothing was charged.' END$line$;
+ never constant text := $line$CASE WHEN r.money_held IS FALSE AND r.payment_snapshot->>'charge_id' IS NULL THEN ' Nothing was held or charged.' ELSE ' Nothing was charged.' END$line$;
  change text[];
 BEGIN
  FOREACH change SLICE 1 IN ARRAY ARRAY[
   -- Ended by agreement, or by support: both sides.
   ARRAY[$line$||CASE WHEN r.payment_id IS NULL THEN '' WHEN recipient=(r.terms->>'workerId')::uuid THEN ' The money$line$,
-   $line$||CASE WHEN r.payment_id IS NULL THEN '' WHEN r.money_held IS FALSE THEN ' Nobody pays a fee.' WHEN recipient=(r.terms->>'workerId')::uuid THEN ' The money$line$],
+   $line$||CASE WHEN r.payment_id IS NULL THEN '' WHEN r.money_held IS NOT TRUE THEN CASE WHEN r.money_held IS NULL THEN ' Nothing was charged.' ELSE '' END||' Nobody pays a fee.' WHEN recipient=(r.terms->>'workerId')::uuid THEN ' The money$line$],
   -- A private visit whose helper has gone.
   ARRAY[$line$WHEN r.payment_id IS NULL THEN '' ELSE ' The hold is released, and nothing was charged.' END$line$,
-   $line$WHEN r.payment_id IS NULL THEN '' WHEN r.money_held IS FALSE THEN $line$ || never || $line$ ELSE ' The hold is released, and nothing was charged.' END$line$],
+   $line$WHEN r.payment_id IS NULL THEN '' WHEN r.money_held IS NOT TRUE THEN $line$ || never || $line$ ELSE ' The hold is released, and nothing was charged.' END$line$],
   -- Any other task whose helper has gone.
   ARRAY[$line$WHEN r.payment_id IS NULL THEN 'It’s open for offers again.' ELSE$line$,
-   $line$WHEN r.payment_id IS NULL THEN 'It’s open for offers again.' WHEN r.money_held IS FALSE THEN 'It’s open for offers again.'||$line$ || never || $line$ ELSE$line$]
+   $line$WHEN r.payment_id IS NULL THEN 'It’s open for offers again.' WHEN r.money_held IS NOT TRUE THEN 'It’s open for offers again.'||$line$ || never || $line$ ELSE$line$]
  ] LOOP
   IF cardinality(string_to_array(definition, change[1])) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'Review materialize_gig_stop_notices before changing what is said about a hold'; END IF;
   definition := replace(definition, change[1], change[2]);
