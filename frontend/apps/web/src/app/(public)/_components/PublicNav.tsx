@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { PantopusMark } from '@/components/brand/PantopusMark';
+import { PantopusLockup, PantopusMark } from '@/components/brand/PantopusMark';
 import home from '../../_components/home.module.css';
 import { HOME_MENU } from '../../_components/pillarLinks';
 import styles from './public.module.css';
@@ -25,8 +25,12 @@ export default function PublicNav() {
     <nav className={styles.nav} aria-label="Main">
       <div className={styles.navWrap}>
         <Link className={home.brand} href="/" aria-label="Pantopus home">
-          <PantopusMark size={26} variant="reverse" />
-          Pantopus
+          <span className={styles.brandLockup}>
+            <PantopusLockup size={21} variant="reverse" />
+          </span>
+          <span className={styles.brandMarkOnly}>
+            <PantopusMark size={26} variant="reverse" title="Pantopus" />
+          </span>
         </Link>
         <div className={styles.navLinks}>
           {HOME_MENU.map(({ label, href }) => (

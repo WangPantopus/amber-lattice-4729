@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { PantopusMark } from '@/components/brand/PantopusMark';
+import { PantopusLockup, PantopusMark } from '@/components/brand/PantopusMark';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { GLOBE_FOCUS_EVENT, type GlobeFocus } from './globeFocus';
 import { selectHeroDoor, type HeroDoorKey } from './homeHeroSelect';
@@ -199,8 +199,12 @@ export default function HomeNav() {
       <nav className={styles.nav} data-nav="" aria-label="Main">
         <div className={styles.navInner}>
           <a className={styles.brand} href="#top" aria-label="Pantopus, back to the top">
-            <PantopusMark size={26} variant="reverse" />
-            <span className={styles.brandWord}>Pantopus</span>
+            <span className={styles.brandLockup}>
+              <PantopusLockup size={21} variant="reverse" />
+            </span>
+            <span className={styles.brandMarkOnly}>
+              <PantopusMark size={26} variant="reverse" title="Pantopus" />
+            </span>
           </a>
           <span className={styles.hud} aria-hidden="true">
             <i className={styles.hudDot} />

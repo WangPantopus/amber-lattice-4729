@@ -125,6 +125,14 @@
   font-size: 1.1rem;
   color: var(--text);
 }
+.brandLockup {
+  display: inline-flex;
+  align-items: center;
+}
+.brandMarkOnly {
+  display: none;
+  align-items: center;
+}
 .hud {
   display: inline-flex;
   align-items: center;
@@ -1552,10 +1560,13 @@
     gap: 8px;
   }
 }
-/* The narrowest phones: the mark alone, so that Sign in, Try free and the menu keep their size. */
-@media (max-width: 345px) {
-  .brandWord {
+/* Tight phone widths: switch to the mark alone with its accessible name so For businesses, Sign in and Menu keep room. */
+@media (max-width: 380px) {
+  .brandLockup {
     display: none;
+  }
+  .brandMarkOnly {
+    display: inline-flex;
   }
 }
 @media (prefers-reduced-motion: reduce) {

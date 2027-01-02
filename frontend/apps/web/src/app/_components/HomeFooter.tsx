@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { PantopusMark } from '@/components/brand/PantopusMark';
+import { PantopusLockup } from '@/components/brand/PantopusMark';
 import { FOOTER_COLUMNS, HOME_FOOTER_COLUMNS } from '@/lib/site/footerLinks';
 import home from './home.module.css';
 import styles from './homeShell.module.css';
@@ -17,9 +17,8 @@ export default function HomeFooter({ variant = 'site' }: { variant?: 'home' | 's
       <footer className={home.footer}>
         <div className={home.footerInner}>
           <div className={home.footerBrand}>
-            <Link className={home.brand} href="/#top">
-              <PantopusMark size={22} variant="reverse" />
-              Pantopus
+            <Link className={home.brand} href="/#top" aria-label="Pantopus, back to the top">
+              <PantopusLockup size={21} variant="reverse" />
             </Link>
             <span>Real life, connected.</span>
             <span>© 2026 Pantopus, Inc.</span>
@@ -43,9 +42,8 @@ export default function HomeFooter({ variant = 'site' }: { variant?: 'home' | 's
     <footer className={styles.footer}>
       <div className={styles.footerGrid}>
         <div className={styles.footerBrand}>
-          <Link className={styles.brand} href="/#top">
-            <PantopusMark size={22} variant="reverse" />
-            Pantopus
+          <Link className={styles.brand} href="/#top" aria-label="Pantopus, back to the top">
+            <PantopusLockup size={21} variant="reverse" />
           </Link>
           <span>Real people. Real places. Get things done.</span>
           <span>© 2026 Pantopus, Inc.</span>

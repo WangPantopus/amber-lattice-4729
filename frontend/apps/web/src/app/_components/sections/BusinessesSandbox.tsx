@@ -247,7 +247,7 @@ export default function BusinessesSandbox({
                       markDemo('shop', '');
                     }}
                   >
-                    {shopSoldOut ? 'Reset in stock' : 'Test sold-out state'}
+                    {shopSoldOut ? 'Show in-stock example' : 'What if it sells out?'}
                   </button>
                 </div>
 
@@ -319,7 +319,7 @@ export default function BusinessesSandbox({
                       markDemo('help', '');
                     }}
                   >
-                    {helpSlotTaken ? 'Reset Fri 10 AM' : 'Test slot conflict'}
+                    {helpSlotTaken ? 'Show open Friday time' : 'What if that time fills?'}
                   </button>
                 </div>
 
@@ -415,7 +415,7 @@ export default function BusinessesSandbox({
                       markDemo('crew', '');
                     }}
                   >
-                    {crewShortfall ? 'Reset qualified comparison' : 'Test weather / short min'}
+                    {crewShortfall ? 'Show qualified comparison' : 'What if weather shifts or min isn’t met?'}
                   </button>
                 </div>
 
