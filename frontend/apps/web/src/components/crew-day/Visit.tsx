@@ -34,7 +34,7 @@ import { calendarFile, keepClaim } from './visitExtras';
 import { useShown } from './newest';
 import OtherDays, { MoveQuestion, otherDaysOf } from './OtherDays';
 import { CANT_TELL, CHANGED_HERE, Elsewhere, NotKnown, NotMine, NotStarted, answeredTap, approvedTap, arrived, asShownForCard, askedSum, asksBank, askingAs, beforeAgain, canFinish, cardOn, cardStatusOnly, closedTap, dropTap, endOf, endedTap, isPerson, keepReadFirst, lostTap, mustReadFirst, noteTap, pendingCard, putBackTap, personOf, rereadTap, sameTerms, sending, travelling, tryOf, visitOf, type SentTap } from './lostTap';
-import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, estimateNote, footBar, footBarAtRest, isPriced, longSheet, priceRows, primaryButton, quietButton, secondaryButton, toFirstMissing, useTyping, whenIn, CreditLine } from './parts';
+import { Busy, Card, Checks, Choice, CrewLine, Field, Photos, Problem, Progress, Rows, StateCard, Steps, Term, TextArea, When, WhoSees, aboveFoot, besidePlus, besideRound, dollars, estimateNote, footBar, footBarAtRest, isPriced, longSheet, priceRows, primaryButton, quietButton, secondaryButton, toFirstMissing, TOTAL_UNKNOWN, useTyping, whenIn, CreditLine } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 const CARD_STATUS = "We can't confirm this card change. Check the visit before doing anything else.";
@@ -1190,6 +1190,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
             ) : held && unsure ? <PayUnsure tap={unsure.tap} text={unsure.text} visit={visit} busy={Boolean(busy)} onCheck={(finish) => void checkPayment(finish)} onOther={cardInstead} /> : reconciling ? (
               <StateCard tone="info" title="Waiting for payment confirmation" body="Your bank payment needs to be checked. No new payment is needed here. You can still report a problem with the work." />
             ) : walk ? <WalkUpState walk={walk} visit={visit} crewName={crewName} /> : over && state.deadline_at ? <NothingToReserve /> : repriced ? <StateCard tone="warn" title="The crew changed its price" body="The price you had can't be reserved anymore. Nothing was reserved or charged. See today's price before you decide." /> : <StateCard tone={state.tone} title={visit.payment_approved && payWaits ? 'Your bank gave its approval' : state.title} body={state.body} deadline={state.deadline_line}>{day.card?.progress && <><p className="mb-1.5 text-sm font-semibold text-app-text">{day.card.title}</p><Progress {...day.card.progress} /></>}</StateCard>}</div>
+            {/* A part of its price is missing and the server doesn't say why: no total, and nothing that reserves. */}
+            {unpriced && !visit.price_state && !agreement && <StateCard tone="warn" title={TOTAL_UNKNOWN.title} body={TOTAL_UNKNOWN.body} />}
             {!who && !visit.is_guest && debit && <Card title="Bank payment">
               <p className="text-sm leading-5 text-app-text-strong">{debit.state === 'settled' && !['paid', 'refunded'].includes(visit.status)
                 ? 'Waiting for the visit to confirm payment.' : debit.text}</p>
@@ -1252,7 +1254,8 @@ export default function VisitPage({ first, who, onGone, onToken, onReload }: { o
             <div className="order-2"><Choice type="checkbox" checked={Boolean(visit.address_shared)} disabled={Boolean(busy)} onChange={() => void run('share_address', () => ours(() => crewDays.shareAddress(id, !visit.address_shared, who)), visit.address_shared ? 'Your address is closed to the crew.' : 'The crew can see your address for this price.')}
               title="Let the crew see my address for this price" detail="It helps them look at your home before they answer. You can turn it off any time." /></div>
           )}
-          {visit.request && ['price_pending', 'waitlisted'].includes(visit.status) && !asked.some((ask) => ask.kind === 'photo') && (
+          {/* Where only the sales tax is missing, the crew has nothing to price. */}
+          {visit.request && !visit.price_state && ['price_pending', 'waitlisted'].includes(visit.status) && !asked.some((ask) => ask.kind === 'photo') && (
             <Card title="Photos for your price" className="order-2">
               <p className="mb-3 text-sm leading-5 text-app-text-secondary">Optional. They help the crew price your home. Only the crew and Pantopus see them.</p>
               <PhotoPicker label="Add photos" max={3} photos={visit.request.photos} send={(file) => ours(() => crewDays.uploadVisitPhoto(id, file, 'request', who))} forget={(path) => ours(() => crewDays.leaveOutVisitPhoto(id, path, who))} onPhotos={(next, covered) => run('photos', () => ours(() => crewDays.setPhotos(id, next.map((p) => p.path), who, Boolean(covered))))} />

@@ -7,7 +7,7 @@ import { apiError } from '@/components/money/money';
 import CardForm from './CardForm';
 import { PackageSummary } from './PackageAnswers';
 import { APPROVE_SOON, HOLD_GOES, canReserve } from './WalkUp';
-import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, estimateNote, primaryButton, priceRows, quietButton } from './parts';
+import { Busy, Card, Checks, Rows, StateCard, Steps, Term, WhoSees, aboveFoot, besideRound, dollars, estimateNote, primaryButton, priceRows, quietButton, toTheCent } from './parts';
 
 type Visit = crewDays.CrewDayVisit;
 
@@ -68,7 +68,9 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
       return await crewDays.reserve(id, { quote_no: quote.no, ...(revision ? { package_revision: revision } : {}), total_cents: quote.total_cents, consent: true, ...(quote.permission_text ? { may_arrange: true } : {}), setup_intent_id: setupId }, who);
     } catch (error) {
       const { status, message: said, code } = apiError(error);
-      const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : said;
+      const { was_cents: was, total_cents: total } = (error as { data?: { was_cents?: number; total_cents?: number } })?.data ?? {};
+      const message = code === 'TIME_TAKEN' ? `${said} ${HOLD_GOES}` : taxAdded && code === 'QUOTE_CHANGED' && typeof was === 'number' && typeof total === 'number'
+        ? `Your total changed. It was ${toTheCent(was)} and is now ${toTheCent(total)}. Nothing was charged. Please look at it and agree again.` : said;
       const changed = code === 'QUOTE_CHANGED' || code === 'NOT_POSSIBLE';
       const now = await read().then((r) => r.booking).catch(() => null);
       if (now?.agreement) return { booking: now };
@@ -79,6 +81,13 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
       sent.current = false;
       throw error;
     }
+  };
+
+  /** No card form opens for a price that isn't known or isn't this one any more: the visit says how it stands. */
+  const noForm = async (message: string) => {
+    const now = await read().then((r) => r.booking).catch(() => null);
+    if (now) onVisit(now);
+    onClose(message);
   };
 
   /** The bank said yes, and another home had the last opening, or no hold stands: the visit's page says how it is now. */
@@ -129,7 +138,7 @@ export default function Review({ visit, who, read, onVisit, onClose }: { visit: 
               <button type="button" className={primaryButton} onClick={() => onClose()}>Back to my visit</button>
             </StateCard>
           ) : (
-            <CardForm key={packaged || taxAdded ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} revision={taxAdded ? revision ?? undefined : undefined} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
+            <CardForm key={packaged || taxAdded ? JSON.stringify([id, quote.no, quote.total_cents, revision, visit.request?.option_id, address]) : id} page bookingId={id} who={who} revision={taxAdded ? revision ?? undefined : undefined} onNoForm={taxAdded ? (message) => void noForm(message) : undefined} read={read} consent={walk?.consent_text ?? quote.consent_text} permission={quote.permission_text} consentTo={quote.no} note={walk?.text ?? quote.pay_text} button={walk ? `Hold ${dollars(quote.total_cents)} and book` : `Reserve for ${dollars(quote.total_cents)}`} send={reserve} bankNote={walk ? APPROVE_SOON : undefined} onOver={(message) => void over(message)} onDone={(booking) => { onVisit(booking); onClose(); }} />
           )}
         </div></div>
       </div>

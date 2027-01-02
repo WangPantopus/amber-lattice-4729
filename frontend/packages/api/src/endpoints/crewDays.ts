@@ -189,6 +189,7 @@ export interface CrewDayVisit {
   package?: CrewDayPackage | null;
   bank?: ({ state: CrewDayDebit['state'] | 'can_choose'; account: string | null; text: string; can_change: boolean; shown?: string; total_cents?: number }) | null;
   /** Null or left out unless it is joining on the day itself. */ walk_up?: CrewDayWalkUp | null;
+  /** Why a `tax_added` visit has no total yet; `state` says it in words. Null or left out: nothing is missing. */ price_state?: { key: string; title: string; body: string; action?: string | null } | null;
   id: string; status: string; is_guest: boolean; contact: { name: string; email: string; /** The address with most of it hidden, and when it was proven. */ email_text?: string; verified_text?: string | null; can_change_email?: boolean; /** How long the private link works, once the visit is over. */ link_text?: string | null;
     /** A code is on its way to another address; the old one stays in use until it is entered. */ email_change?: { email_text: string; expires_text: string | null; resend_seconds: number } | null } | null;
   day: CrewDayOffer & { status: string; crew: CrewDayCrew | null; share_url: string; can_share: boolean; card: CrewDayInvitation['card'] | null; /** Null once the day is confirmed. */ standing?: CrewDayStanding | null };

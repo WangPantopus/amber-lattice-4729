@@ -16,7 +16,7 @@ import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
 import AskLine from '../AskLine';
 import { useShown } from '../newest';
-import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
+import { Busy, Card, Chip, Field, Problem, Progress, Rows, StateCard, TextArea, When, besideRound, crewButton, dollars, isEstimate, longSheet, quietButton, secondaryButton, toFirstMissing, CreditLine } from '../parts';
 import DatesForm from './DatesForm';
 import HomePanel, { DayPrices, AccessNote, AddressOpens, DoHere, EtaPicker, ExtraPending, mapsPlaceOf, sayOnTheWay, sureToStart, type Step } from './HomePanel';
 import { boundBy } from './pilot';
@@ -207,7 +207,8 @@ function MoneyCard({ money, day }: { money: crewDays.CrewDayMoney; day: Day }) {
       {rates.length > 0 && <ul className="mt-2 space-y-1.5 border-l-2 border-white/25 pl-3 text-[0.8125rem] leading-5 text-white/85">{rates.map((rate) => <li key={`${rate.basis}-${rate.fee_pct}`} className="flex justify-between gap-3 tabular-nums"><span>{rates.length > 1 && `${rate.homes} ${rate.homes === 1 ? 'home' : 'homes'}. `}{rate.text}</span>{rates.length > 1 && <span className="flex-none">{dollars(-rate.fee_cents)}</span>}</li>)}</ul>}
       {money.stopped_homes ? <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.stopped_homes} stopped {money.stopped_homes === 1 ? 'home isn\'t' : 'homes aren\'t'} counted until {money.stopped_homes === 1 ? 'it has' : 'they have'} a price.</p> : null}
       {money.moved?.text && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{money.moved.text}</p>}
-      {day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts.{day.tax_note ? ` ${day.tax_note}` : ''}{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
+      {/* With prices before tax there is no one rate, and it isn't inside them: the server's own words alone. */}
+      {day.price_options.some(isEstimate) ? day.tax_note && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">{day.tax_note}</p> : day.tax_rate_bp > 0 && <p className="mt-2 text-[0.8125rem] leading-5 text-white/85">Sales tax of {day.tax_rate_bp / 100}% is inside these amounts.{day.tax_note ? ` ${day.tax_note}` : ''}{rates.length > 0 && (rates.length > 1 ? ' The percents are taken of the price before tax.' : ' The percent is taken of the price before tax.')}</p>}
       {real ? <dl className="mt-3 space-y-1.5 border-t border-white/20 pt-3 text-sm tabular-nums">{([['Collected from homes', money.collected_cents], ['On its way to you', money.awaiting_payout_cents], ['Paid out to you', money.paid_out_cents], ['In review, not charged yet', money.in_review_cents], ['Paused with support', money.paused_cents], ['Card needs attention', money.card_problem_cents], ['Refunded', money.refunded_cents]] as const)
         .filter(([label, cents]) => cents > 0 || label === 'Collected from homes').map(([label, cents]) => <div key={label} className="flex justify-between gap-3"><dt className="text-white/85">{label}</dt><dd className="font-semibold">{dollars(cents)}</dd></div>)}</dl> : <p className="mt-3 border-t border-white/20 pt-3 text-sm text-white/85">Nothing is collected until the work is done and reviewed.</p>}
     </section>

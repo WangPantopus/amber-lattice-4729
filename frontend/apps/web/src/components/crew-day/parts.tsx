@@ -302,6 +302,8 @@ export const isEstimate = (price: { price_convention?: crewDays.CrewDayPriceConv
 export const aboutPrice = (cents: number, from = false) => `${from ? 'From about' : 'About'} ${dollars(cents)} with tax`;
 /** Under the price of an offer, before a home chooses it. */
 export const OFFER_ESTIMATE = 'About, with sales tax. Your exact total depends on your address.';
+/** A price without one of its parts, and no word from the server why. */
+export const TOTAL_UNKNOWN = { title: "We can't confirm your total yet", body: "We don't know the sales tax for this visit yet, so you can't reserve it now. Nothing was charged." };
 export const TAX_BY_ADDRESS = 'Sales tax depends on your address. You see your exact total before you reserve.';
 /** Said above an exact price that isn't the one the invitation named. */
 export const estimateNote = ({ quote, request, day }: Pick<crewDays.CrewDayVisit, 'quote' | 'request' | 'day'>) => {
@@ -311,7 +313,7 @@ export const estimateNote = ({ quote, request, day }: Pick<crewDays.CrewDayVisit
 };
 
 /** "$200.00": three sums under each other, each with its cents. */
-const toTheCent = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
+export const toTheCent = (cents: number) => '$' + (cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 
 type Priced = crewDays.CrewDayPriceParts & { total_cents?: number | null; tax_cents: number | null; items: { label: string; price_cents: number }[] };
 /** Whether the server said the whole price. With the tax added at the address all three parts have to be there: one that is missing isn't known, and nothing is worked out here. */

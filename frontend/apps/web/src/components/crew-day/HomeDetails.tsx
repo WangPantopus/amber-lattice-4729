@@ -182,7 +182,7 @@ export default function HomeDetails({ code, packages: given, options, addOns, ho
         <legend className="mb-1.5 text-sm font-semibold text-app-text">What fits your home?</legend>
         {pressed && !optionId && <p id="crew-day-option-missing" className="text-[0.8125rem] leading-5 text-app-error">Pick what fits your home.</p>}
         {options.map((o) => <Choice key={o.id} name="crew-day-option" checked={optionId === o.id} onChange={() => set({ optionId: o.id })} title={o.label}
-          detail={o.open === false ? 'Full for now. You can join the waitlist.' : o.needs_look ? 'The crew sends you a private price' : null} aside={o.price_cents === null ? 'Quote' : dollars(o.price_cents)} />)}
+          detail={o.open === false ? 'Full for now. You can join the waitlist.' : o.needs_look ? 'The crew sends you a private price' : null} aside={o.price_cents === null ? 'Quote' : isEstimate(o) ? aboutPrice(o.price_cents) : dollars(o.price_cents)} />)}
       </fieldset>}
       {(!packaged || picked) && addOns.length > 0 && (
         <fieldset className="space-y-2" disabled={disabled}>

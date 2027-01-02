@@ -9,7 +9,7 @@ import CardForm from './CardForm';
 import { NotKnown, tryOf } from './lostTap';
 import { BankRefused, nobodyKnows } from './PayAgain';
 import { askAbout, becameOf, dropReserveTap, lostReserveTap, mayAsk, noteReserveTap, onItsWay, type ReserveTap } from './reserveTap';
-import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, isPriced, priceRows, primaryButton, quietButton, secondaryButton } from './parts';
+import { Busy, Card, Checks, Choice, Problem, Rows, StateCard, Term, When, aboveFoot, besidePlus, dollars, footBar, isPriced, TOTAL_UNKNOWN, priceRows, primaryButton, quietButton, secondaryButton } from './parts';
 
 type Reservable = crewDays.CrewDayReservable;
 type Mode = crewDays.CrewDayReserveMode;
@@ -234,7 +234,7 @@ export default function Reserve({ requestId, homeId, scopes, start, onBack, onDo
             <Card title="What you agree to"><p id="reserve-words" className="text-sm leading-6 text-app-text">{preview.consent_text}</p></Card>
           </div>
           <div className="contents lg:block lg:space-y-4"><div className="contents lg:sticky lg:top-6 lg:block lg:space-y-4">
-            {!known ? <StateCard tone="warn" title="We can't confirm your total yet" body="We don't know the sales tax for this visit yet, so you can't reserve it now. Nothing was charged." /> : label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
+            {!known ? <StateCard tone="warn" title={TOTAL_UNKNOWN.title} body={TOTAL_UNKNOWN.body} /> : label ? <SameCard key={wording} label={label} words={words} wordIds={wordIds} permission={permission} busy={busy} problem={problem} onOther={() => setNewCard(true)}
               onSend={() => { setBusy(true); setProblem(''); send(null).then(done).catch((error) => { if (!(error instanceof NotKnown)) setProblem(apiError(error).message); }).finally(() => setBusy(false)); }} />
               : <CardForm page bookingId="" who={null} setupFor={cardFor} consent={words} consentIds={wordIds} consentTo={wording} permission={permission} note="We save your card. Nothing is held yet." button={mine ? 'Change my reservation' : 'Reserve'}
                 send={async (setupId) => { await send(setupId); return { booking: {} as crewDays.CrewDayVisit }; }} onDone={done} />}
