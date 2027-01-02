@@ -232,9 +232,14 @@ async function tell(bookingId, userId, body = {}) {
  * for exactly the total it saw. Every refusal leaves the original agreement as it was.
  */
 async function answer(bookingId, who, body = {}) {
-  const { booking, day } = await bookings.householdBooking(bookingId, who);
-  const { extra } = booking;
+  let { booking, day } = await bookings.householdBooking(bookingId, who);
   if (typeof body.approve !== 'boolean') throw invalid('Approve or keep the original.', 'approve');
+  // An earlier yes that its bank hasn't answered comes before everything else: until that is known nobody reads that nothing was added, whatever has changed since.
+  if (body.approve && claims.of(booking, 'extra')) {
+    await claims.mustBeSettled(booking.id, 'extra');
+    ({ booking, day } = await bookings.householdBooking(bookingId, who));
+  }
+  const { extra } = booking;
   if (!extra?.id || extra.id !== body.id) throw closed();
   if (extra.status === (body.approve ? 'approved' : 'declined')) return booking;
   if (extra.status === 'expired' || (extra.status === 'open' && !rules.extraOpen(booking) && ON_ROUTE.includes(booking.status))) {

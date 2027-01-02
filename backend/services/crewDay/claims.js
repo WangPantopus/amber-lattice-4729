@@ -40,7 +40,7 @@ function without(json) {
   return Object.keys(rest).length ? rest : null;
 }
 const BUSY = () => new CrewDayError(409, 'CHANGED', 'Your card is being checked right now. Refresh in a moment to see where it stands.');
-const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t reach your bank, so nothing was added. Please try again in a few minutes.');
+const UNSURE = () => new CrewDayError(503, 'HOLD_UNSURE', 'Your bank hasn\'t answered yet, so we can\'t say what became of your yes. We keep asking. Please try again in a few minutes.');
 
 /** Writes `next(now)` where the row is still as read. `next` answers undefined to leave it. The row, or null when it was left. */
 async function change(bookingId, kind, next) {
