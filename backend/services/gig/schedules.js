@@ -277,7 +277,6 @@ function noticeFor(series, side, event, name, { kept = [], date = null, after = 
       off.length ? ` ${listed(off.map((task) => dayOf(task.scheduled_start, zone)))} ${off.length === 1 ? 'is' : 'are'} called off too, and ${off.length === 1 ? 'costs' : 'cost'} nothing.` : ''}${
       stays(kept, zone) || ' No more visits are booked from it.'}`],
     not_held: [`Choose another card: ${title}`, `The money for ${day} couldn’t be held on your card. ${NEXT_ENDS} You can change the card in the schedule.`],
-    gone: [`Your schedule has ended: ${title}`, 'The other person isn’t on Pantopus any more. No more visits are booked from it.'],
     finished: [`Your schedule is finished: ${title}`, 'That was the last visit. To go on, start a new one from your finished visits.'],
   }[event];
 }
@@ -288,8 +287,8 @@ async function tell(series, side, event, about = {}) {
     if (await isBlocked(userId, otherId)) return true;
     const name = await loadTaskPersonName(otherId, side === 'helper' ? 'The poster' : 'Your helper', userId);
     const [title, body] = noticeFor(series, side, event, name, about);
-    await require('../notificationService').createNotification({ userId, type: 'gig_schedule', icon: '🗓️', title, body, link: event === 'gone' ? null : `/gigs/schedules/${series.id}`,
-      metadata: event === 'gone' ? { event } : { gig_schedule_id: series.id, event }, idempotencyKey: `gig-schedule:${series.id}:${event}:${about.n || 0}:${userId}`, orThrow: true });
+    await require('../notificationService').createNotification({ userId, type: 'gig_schedule', icon: '🗓️', title, body, link: `/gigs/schedules/${series.id}`,
+      metadata: { gig_schedule_id: series.id, event }, idempotencyKey: `gig-schedule:${series.id}:${event}:${about.n || 0}:${userId}`, orThrow: true });
     return true;
   } catch (err) {
     logger.warn('Somebody was not told about a schedule', { scheduleId: series.id, event, error: err.message });
@@ -340,18 +339,22 @@ async function sayUntold(id) {
 }
 
 /**
- * Before somebody's account is deleted: their schedules end, and the other person hears it without a name or a page, as both are about to be gone. (The rows go with the
- * account. One with a visit that is still booked keeps the account from being deleted at all.)
+ * Somebody deletes their account, and their schedules go with it. Read before, while they are there; `finish` is for once the account is gone, as a deletion can be
+ * refused until its very last step. The other person hears once of each that went on. Never that an account was closed, and with no page to open, as there is none.
  */
-async function forgetPerson(userId) {
-  const { data, error } = await db.from('GigSeries').select('*').or(`poster_id.eq.${userId},helper_id.eq.${userId}`).in('state', ['active', 'paused']);
+async function ofLeaving(userId) {
+  const { data, error } = await db.from('GigSeries').select('id, service_title, poster_id, helper_id').or(`poster_id.eq.${userId},helper_id.eq.${userId}`).in('state', ['active', 'paused']);
   if (error) throw unread('schedules', error);
-  for (const series of data || []) {
-    const done = await rpc('end_gig_series', { p_series_id: series.id, p_actor_id: userId, p_terms_version: series.terms_version, p_visit_ids: [] });
-    if (!done.first) continue;
-    await rpc('gig_series_told', { p_series_id: series.id, p_keys: ['ended:0'] });
-    await tell(series, same(series.helper_id, userId) ? 'poster' : 'helper', 'gone');
-  }
+  const left = (await Promise.all((data || []).map(async (series) => {
+    const other = same(series.poster_id, userId) ? series.helper_id : series.poster_id;
+    return (await isBlocked(userId, other)) ? null : { series, other };
+  }))).filter(Boolean);
+  return {
+    finish: () => Promise.all(left.map(({ series, other }) => require('../notificationService').createNotification({ userId: other, type: 'gig_schedule', icon: '🗓️',
+      title: `Your schedule has ended: “${series.service_title}”`, body: 'It can’t go on any more, so no more visits are booked from it.', link: null, metadata: { event: 'gone' },
+      idempotencyKey: `gig-schedule:${series.id}:gone:0:${other}`, orThrow: true })
+      .catch((err) => logger.warn('Somebody was not told about a schedule', { scheduleId: series.id, event: 'gone', error: err.message })))),
+  };
 }
 
-module.exports = { read, list, allowCard, endPage, end, tell, sayUntold, forgetPerson };
+module.exports = { read, list, allowCard, endPage, end, tell, sayUntold, ofLeaving };

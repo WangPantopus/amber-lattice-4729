@@ -6584,8 +6584,6 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
 
     // Street visits they reserved: the crew hears, and their address and gate code go before the account does.
     await require('../services/crewDay/bookings').forgetHousehold(userId);
-    // Visits they agreed to for the coming weeks: whoever counts on them hears it.
-    await require('../services/gig/schedules').forgetPerson(userId);
 
     // ── 1c. Homes the person created or lives in ────────────────
     // retireHomeForDeletedAccount (Stream 3) decides for each one:
@@ -6821,6 +6819,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     const restores = [];
     let theirQuotes = null;
     let theirBills = null;
+    let theirSchedules = null;
     const restoreBookings = async () => {
       for (const restore of restores) {
         await restore().catch((err) => logger.error('Bookings not put back after a failed account deletion', { userId, error: err.message }));
@@ -6830,6 +6829,7 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
       const leavingCustomer = require('../services/scheduling/leavingCustomer');
       const email = await require('../services/scheduling/bookingService').confirmedEmailOf(req.user);
       theirQuotes = await require('../services/quotes/quoteNotices').ofLeaving(userId);
+      theirSchedules = await require('../services/gig/schedules').ofLeaving(userId);
       const ended = await leavingCustomer.endComing(userId);
       restores.push((await require('../services/scheduling/bookingPlace').forgetAddresses(userId)).restore);
       const forgotten = await leavingCustomer.forgetCustomer(userId, email);
@@ -6891,6 +6891,8 @@ router.delete('/account', verifyToken, requireStepUp('delete_account'), requireS
     // once of a job and of a bill that ended this way.
     const told = await theirQuotes.finish(theirBills.ids).catch((err) => logger.warn('Account deletion: quote notices not cleared', { userId, error: err.message }));
     await theirBills.finish(told || undefined).catch((err) => logger.warn('Account deletion: bill notices not sent', { userId, error: err.message }));
+    // Visits agreed to for the coming weeks went too: whoever counted on them hears it.
+    await theirSchedules.finish();
 
     // ── 4c. The last email: the account was deleted ──────────────
     // For whoever didn't do this themselves. The answer doesn't wait for it, and it never fails the deletion.
