@@ -72,8 +72,8 @@ function figures(row) {
   const tax = Number(p.metadata?.tax_cents || 0);
   const { total: sent, itemCharges: charges } = shared.orderFulfillment(p);
   // The fees, the tax that Pantopus sends in and the share are the statement's own, also after a refund that came once it was paid out.
-  const { refunded, fee: pantopusFee, card: cardFee, taxHeld = 0, share } = lineOf(p);
-  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, pantopusFee, cardFee, taxHeld, ...(corrected ? { corrected } : {}), share: share + corrected };
+  const { refunded, otherWay = 0, fee: pantopusFee, card: cardFee, taxHeld = 0, share } = lineOf(p);
+  return { subtotal: p.amount_total - tip - tax - sent, ...(sent ? { sentFee: sent - charges, charges } : {}), tax, tip, paid: p.amount_total, refunded, otherWay, pantopusFee, cardFee, taxHeld, ...(corrected ? { corrected } : {}), share: share + corrected };
 }
 
 function lines(row) {
@@ -85,7 +85,9 @@ function lines(row) {
   if (f.tax) out.push({ key: 'tax', label: f.taxHeld || p.metadata?.tax_collected_by === 'pantopus' ? 'Sales tax' : 'Sales tax (passed through)', cents: f.tax, text: shared.money(f.tax) });
   if (f.tip) out.push({ key: 'tip', label: 'Tip', cents: f.tip, text: shared.money(f.tip) });
   out.push({ key: 'paid', label: 'Customer paid', cents: f.paid, text: shared.money(f.paid) });
-  if (f.refunded) out.push({ key: 'refunded', label: 'Refunded', cents: -f.refunded, text: `−${shared.money(f.refunded)}` });
+  const byCard = f.refunded - f.otherWay;
+  if (byCard) out.push({ key: 'refunded', label: 'Refunded', cents: -byCard, text: `−${shared.money(byCard)}` });
+  if (f.otherWay) out.push({ key: 'refunded_another_way', label: 'Given back another way', cents: -f.otherWay, text: `−${shared.money(f.otherWay)}` });
   const rate = p.fee_pct !== null && p.fee_pct !== undefined ? ` (${Number(p.fee_pct)}%)` : '';
   out.push({ key: 'pantopus_fee', label: `Pantopus fee${rate}`, cents: -f.pantopusFee, text: `−${shared.money(f.pantopusFee)}` });
   if (f.cardFee) {

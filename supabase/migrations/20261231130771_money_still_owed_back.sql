@@ -1,8 +1,10 @@
--- Backwards compatible: yes. Four functions keep their arguments, answers, owner and grants. Only a request's own payment reads anything new in them.
+-- Backwards compatible: yes, and it goes in before the server that comes with it, as always: that server with the old functions would take the owner's kept
+-- part of a deposit again when more of it is given back. Four functions keep their arguments, answers, owner and grants. Only a request's own payment reads anything new in them.
 -- No table, column or row changes, and no money moves.
 --
 -- 1. note_dispute_owed: a dispute that we had lost is won, after the payee was paid. What the bank gives us back was owed to the payee as far as their share
---    goes. Of a deposit that is kept in part, and of a request that was called off or given back, it is the payer's: then the payee is owed nothing of that.
+--    goes. Of a deposit that is kept in part, and of a request that was called off, it is the payer's: then the payee is owed nothing of that. A request that reads
+--    'refunded' may have been ended by that very dispute: then only what was really asked back of this payment is the payer's.
 --    The same sum as sumsOf in services/dispatch/payments.js.
 -- 2. dispatch_payment_release_after_partial_refund: a refund of what is left can be asked for and refused in one call, after the payout job looked and before
 --    it pays. The payment then reads as before. So a refund that was refused in the last five minutes stops the payout for this run: the next one reads it.
@@ -17,7 +19,7 @@ CREATE OR REPLACE FUNCTION public.note_dispute_owed(p_payment_id uuid, p_cents i
  RETURNS void
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE p public."Payment"; d public."Dispatch"; n jsonb; was integer; owed integer; open_part integer; payers integer:=0; has integer;
+DECLARE p public."Payment"; d public."Dispatch"; n jsonb; was integer; owed integer; open_part integer; payers integer:=0; has integer; asked integer:=0; back_at timestamptz;
 BEGIN
  SELECT * INTO p FROM public."Payment" WHERE id=p_payment_id FOR UPDATE;
  n:=p.dispute;
@@ -27,9 +29,17 @@ BEGIN
  IF owed>0 AND p.sold_type='dispatch' AND p.sold_id IS NOT NULL AND NOT coalesce(p.metadata ? 'paid_outside',false) THEN
   SELECT * INTO d FROM public."Dispatch" WHERE id=p.sold_id;
   open_part:=p.amount_total-coalesce(p.refunded_amount,0);
-  payers:=CASE WHEN d.status IN ('cancelled','unfilled','refunded') THEN open_part
-   WHEN d.status IN ('confirmed','recorded') AND d.dispatch_kind='item' AND (p.metadata->>'role'='deposit' OR d.deposit_payment_id=p.id)
+  IF d.status='refunded' THEN
+   SELECT greatest((SELECT max(created_at) FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND operation='refund' AND status='succeeded'),
+    (SELECT max(provider_created_at) FROM public."PaymentRefundReceipt" WHERE payment_id=p.id AND request_id IS NULL AND status='succeeded'),
+    p.transfer_completed_at) INTO back_at;
+   SELECT coalesce(max(amount_cents),0) INTO asked FROM public."PaymentRefundRequest" WHERE payment_id=p.id AND operation='refund' AND status<>'succeeded'
+    AND NOT (status='canceled' AND (coalesce(provider_status,'') ~ '^refused:' OR (provider_status='the bank took the money in a dispute' AND p.dispute_status='lost'))) AND created_at>coalesce(back_at,'-infinity');
+  END IF;
+  payers:=CASE WHEN d.status IN ('cancelled','unfilled') THEN open_part
+   WHEN d.status IN ('confirmed','recorded','refunded') AND d.dispatch_kind='item' AND (p.metadata->>'role'='deposit' OR d.deposit_payment_id=p.id)
     THEN greatest(0,open_part-least(p.amount_total,coalesce((d.completion_proof#>>'{deposit,kept_cents}')::integer,0))) ELSE 0 END;
+  payers:=greatest(payers,least(open_part,asked));
   IF payers>0 THEN
    has:=(SELECT coalesce(sum(amount),0) FROM public."WalletTransaction" WHERE payment_id=p.id AND type IN ('gig_income','tip_income') AND direction='credit')
     -coalesce((SELECT recovered_amount FROM public."PaymentRefundRecovery" WHERE payment_id=p.id),0)
