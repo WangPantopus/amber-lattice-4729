@@ -92,24 +92,41 @@ async function revokeActiveMembership({
       if (err.code !== 'NOTHING_PAID') await lifecycle.tellStaffRefundNotMade(membership, reason, err);
     }
   }
+  let stillRuns = false;
+  let level = {};
   if (membership.stripe_subscription_id) {
     try {
       await lifecycle.cancelSubscriptionImmediately(membership);
     } catch (err) {
+      stillRuns = true;
+      // It may charge once more. Without the paid level, that charge doesn't
+      // bring the membership back once the block is taken away.
+      const free = await lifecycle.getTierByRank(membership.persona_id, 1);
+      // Not found at this moment: 'removed' does the same at any level, and the
+      // block goes on.
+      level = free ? { tier_id: free.id } : { status: 'removed' };
       logger.warn('persona_block.cancel_failed', {
         membershipId: membership.id, source, error: err.message,
       });
     }
   }
+  const now = new Date().toISOString();
+  // Who had left before and follows for free: the day they left stays. What
+  // they were charged since goes back by it (stripeWebhooks).
+  const leftBefore = membership.tier?.rank === 1 && membership.stripe_subscription_id;
+  const over = { status: 'expired', canceled_at: leftBefore ? membership.canceled_at : now, updated_at: now };
   await supabaseAdmin
     .from('PersonaMembership')
-    .update({
-      status: 'expired',
-      canceled_at: new Date().toISOString(),
-      cancel_at_period_end: false,
-      updated_at: new Date().toISOString(),
-    })
+    .update({ ...over, ...level, cancel_at_period_end: false })
     .eq('id', membership.id);
+  if (stillRuns) {
+    // Once more now. If Stripe refuses for good, staff hear and finish it; the
+    // fan then reads that it is over, never of the block. Without an answer
+    // nothing is lost: Stripe's next message about it ends it before it
+    // charges, or the payment ends it and goes back (stripeWebhooks).
+    await require('./leavingMemberships').endEarlier({ ...membership, ...over }, membership.persona?.user_id)
+      .catch((err) => logger.warn('persona_block.still_runs', { membershipId: membership.id, source, error: err.message }));
+  }
   return true;
 }
 

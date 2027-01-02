@@ -218,7 +218,7 @@ async function move(order, body, { actorId }) {
 async function moneyLeft(order) {
   const payments = require('./orderPayments');
   const [payment, back, voided] = await Promise.all([order.payment_id ? payments.readPayment(order.payment_id) : null, tender.refundedOf([order]), tender.cardVoided(order)]);
-  const card = payment && payments.wasTaken(payment.payment_status) ? payment.amount_total - (payment.refunded_amount || 0) : 0;
+  const card = payments.wasTaken(payment) ? payment.amount_total - (payment.refunded_amount || 0) : 0;
   const gift = voided ? 0 : (order.gift_card_applied_cents || 0) - (back.get(order.id) || 0);
   const tip = card > 0 ? payment.tip_cents || 0 : 0;
   // Exactly all of it would be a refund of the whole order.

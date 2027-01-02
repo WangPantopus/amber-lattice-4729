@@ -809,8 +809,9 @@ async function review(dayId, operatorId, { approve, note }) {
   const reviewNote = text(note, { field: 'note', label: approve ? 'The note' : 'A note for the crew', min: approve ? 0 : 1, max: 500 });
   const reviewed = { ...day, ...await update(day, { review_note: reviewNote, reviewed_by: operatorId, reviewed_at: new Date().toISOString(), ...(approve ? {} : { status: 'declined' }) }) };
   if (approve) {
-    const opened = await open(reviewed, operatorId, { reviewed: true });
+    const opened = await open(reviewed, operatorId, { reviewed: true, homes: await require('./offers').homesKept(day) });
     await notices.dayApproved(opened).catch(() => {});
+    await require('./offers').approved(opened).catch((err) => logger.warn('crewDay.pool_later', { crewDayId: opened.id, error: err.message }));
     return opened;
   }
   await store.addEvent({ day: reviewed, actorUserId: operatorId, actorRole: 'operator', kind: 'day_declined', data: { note: reviewNote }, visibleTo: 'crew' });

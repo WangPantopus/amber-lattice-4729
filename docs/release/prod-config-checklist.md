@@ -994,7 +994,8 @@ for P10). The containers were not inspected on the host.
 - Stripe (test mode per D4, live later): endpoint
   `https://api.pantopus.com/api/webhooks/stripe`, events as listed in
   `backend/stripe/stripeWebhooks.js`; put its signing secret in
-  `STRIPE_WEBHOOK_SECRET`.
+  `STRIPE_WEBHOOK_SECRET`. Before a paid membership is sold live, also the second endpoint, for connected accounts
+  (P11, step 3b), with its secret in `STRIPE_CONNECT_WEBHOOK_SECRET`.
 - Lob (live, when mail is enabled): webhook
   `https://api.pantopus.com/api/v1/webhooks/lob`; its secret in
   `LOB_WEBHOOK_SECRET`.
@@ -1369,15 +1370,35 @@ GitHub environments; never in Git or chat.
    refund.failed refund.updated setup_intent.setup_failed setup_intent.succeeded transfer.created
    transfer.failed transfer.paid transfer.reversed
    ```
-   Keep its signing secret for step 4. The server checks one signing secret, and this one endpoint is enough: a
-   crew's Stripe onboarding status is read from Stripe again whenever its payout page opens
-   (`GET /api/businesses/:businessId/stripe/account`), so no endpoint for connected accounts is needed. Events from
-   crews' own Stripe accounts (their bank payouts) don't reach the server; crews see those in their Stripe Express
-   dashboard.
+   Keep its signing secret for step 4. For Crew Day this one endpoint is enough: the customer pays Pantopus's own
+   account, and a crew's Stripe onboarding status is read from Stripe again whenever its payout page opens
+   (`GET /api/businesses/:businessId/stripe/account`). Until step 3b is done, events from crews' own Stripe accounts
+   (their bank payouts) don't reach the server; crews see those in their Stripe Express dashboard.
+
+   **3b. Live webhook for connected accounts. Needed before any paid membership is sold live.** A membership is charged
+   on the creator's own Stripe account, so its start, renewal, failed payment, end, refund and dispute are sent only to
+   an endpoint for connected accounts. Without it a member pays and gets no membership, and nothing catches up later.
+   Developers → Webhooks, in live mode: add a second endpoint with the same address,
+   `https://api.pantopus.com/api/webhooks/stripe`, with **Events from: Connected accounts**, the payload format
+   **Snapshot**, the same API version as the first, and exactly these events (`CONNECTED_ACCOUNT_EVENTS` in
+   `backend/stripe/stripeWebhooks.js`):
+   ```text
+   account.application.authorized account.application.deauthorized account.updated capability.updated
+   charge.dispute.created charge.refunded checkout.session.completed customer.subscription.created
+   customer.subscription.deleted customer.subscription.updated invoice.paid invoice.payment_failed
+   payout.created payout.failed payout.paid refund.failed
+   ```
+   It has a signing secret of its own: put it in `STRIPE_CONNECT_WEBHOOK_SECRET` in step 4, next to the first one. Put it
+   there before the first membership is sold: an event that came earlier was refused, and Stripe sends it again by itself
+   for three days only (by hand, "Resend", for 15). From then on the bank payouts of everybody with a Stripe account
+   here reach the server too, so they show in their payout history. Any other event of a connected account is answered
+   and left alone, and so is a test event, which Stripe also sends to a live endpoint of this kind. Staging needs the
+   same second endpoint in test mode to try a membership there.
 4. **Server keys.** In `~/pantopus/.env.prod` on the server: `STRIPE_SECRET_KEY` (the live `sk_live_…`),
-   `STRIPE_PUBLISHABLE_KEY` (`pk_live_…`) and `STRIPE_WEBHOOK_SECRET` (step 3's `whsec_…`). Keep the test values
-   somewhere outside Git for a rollback. Then re-run the latest production deployment (or restart the API and worker
-   containers) so they read the new values. Staging keeps its test keys; it refuses live ones.
+   `STRIPE_PUBLISHABLE_KEY` (`pk_live_…`), `STRIPE_WEBHOOK_SECRET` (step 3's `whsec_…`) and, once step 3b is done,
+   `STRIPE_CONNECT_WEBHOOK_SECRET` (step 3b's). Keep the test values somewhere outside Git for a rollback. Then re-run
+   the latest production deployment (or restart the API and worker containers) so they read the new values. Staging
+   keeps its test keys; it refuses live ones.
 5. **Web key.** Vercel production: `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` must be this account's `pk_live_…`. On
    October 10 it already held a `pk_live_` key while the server used test keys, so card entry on the web fails until
    both match. Confirm it is this account's live key, then redeploy the web, since the key is built in.
@@ -1718,6 +1739,7 @@ Write these as `KEY=value` lines (no quotes, one line each) into
 | `STRIPE_SECRET_KEY` | `sk_test_…` (required) | per D4 | Stripe |
 | `STRIPE_PUBLISHABLE_KEY` | `pk_test_…` | per D4 | Stripe |
 | `STRIPE_WEBHOOK_SECRET` | test endpoint's `whsec_…` | per D4 | Stripe → Webhooks (P7) |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | the connected-accounts test endpoint's `whsec_…`; unset, memberships can't be tried | needed before a paid membership is sold live; unset, only the first secret is tried | Stripe → Webhooks, "Events from: Connected accounts" (P11, step 3b) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | D6 | D6 | Postmark (server token) |
 | `SUPPORT_EMAIL`, `PLATFORM_SUPPORT_EMAIL`, `ADMIN_ALERT_EMAIL` | founder's address | support address | |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY_BASE64` | existing key | existing key | Apple Developer |

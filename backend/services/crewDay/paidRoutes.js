@@ -20,6 +20,8 @@
  *  - A record that can't be read counts as closed.
  */
 
+const crypto = require('crypto');
+
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const clock = require('./clock');
@@ -153,6 +155,14 @@ async function promised() {
   });
 }
 
+// What a bank has said about a payment of which nothing is left.
+const GONE = ['canceled', 'failed', 'authorization_failed'];
+/** Holds of a street's payment link (../businessMoney/crewDayLinks.js) that weren't taken and aren't known to be gone. The link takes nothing new, so these are left from before. */
+async function linkHolds() {
+  const rows = await clock.everyRow(() => supabaseAdmin.from('Payment').select('id, payee_id, amount_total, payment_status').not('metadata->>crew_day_link_id', 'is', null).is('metadata->>crew_day_booking_id', null).is('captured_at', null), 'exposure_link_holds');
+  return rows.filter((p) => !GONE.includes(p.payment_status)).map((p) => ({ key: `late:${p.id}`, kind: 'link', business_user_id: p.payee_id, cents: p.amount_total, why: 'A hold of a street\'s payment link, and the bank hasn\'t said yet that it is gone' }));
+}
+
 /** Days asked for through a request, by their dispatch: booked, or settled within the same time. */
 async function asked(config, now) {
   const since = new Date(now - config.count_days * 24 * 60 * 60 * 1000).toISOString();
@@ -167,15 +177,19 @@ async function reviews() {
   return (data || []).filter((e) => !commitment.missingIn(e.data).length).map((e) => ({ ...e.data, at: e.created_at, by: e.actor_user_id }));
 }
 
-/** Everything as it is this moment. Throws when any of it can't be read. */
+/**
+ * Everything as it is this moment. Throws when any of it can't be read.
+ * The database checks every new commitment against a list of its own of the tables read here (businessMoney/crewDayCommitment.js, and its migrations). Whoever adds a read that changes a
+ * sum tells whoever keeps that list first: what it doesn't name can change between the count and the claim without anybody noticing.
+ */
 async function standing(now = Date.now()) {
   const config = commitment.configured(process.env, now);
   // In this order: a home paid between the two reads is then in both, and never in neither.
-  const [waiting, past] = await Promise.all([promised(), lossStop.history()]);
+  const [waiting, links, past] = await Promise.all([promised(), linkHolds(), lossStop.history()]);
   const [charges, others, seen, settled] = await Promise.all([taken(), asked(config, now), reviews(), checks.settledLosses()]);
   // A request's day counts once, by its charge where that counts.
   const counting = new Set(charges.filter((charge) => commitment.counts(charge, config, now)).map((charge) => charge.key));
-  const counted = [...waiting, ...others.filter((one) => !counting.has(one.key)), ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
+  const counted = [...waiting, ...links, ...others.filter((one) => !counting.has(one.key)), ...charges.map((charge) => ({ charge, found: commitment.counts(charge, config, now) })).filter(({ found }) => found)
     .map(({ charge, found }) => ({ key: charge.key, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, cents: charge.cents, why: found.why, until: found.until, disputed: charge.disputed }))]
     .map((one) => ({ ...one, risk_cents: commitment.atRisk(one, config) }));
   const known = charges.map((charge) => ({ payment_id: charge.payment_id, kind: charge.kind, booking_id: charge.booking_id, day_id: charge.day_id, business_user_id: charge.business_user_id, dispute: charge.dispute,
@@ -223,6 +237,7 @@ async function gatesFor(day) {
 
 // ── Letting one more in ────────────────────────────────────────
 
+const UNREAD = () => new CrewDayError(503, 'HOLD_UNSURE', 'We couldn\'t check this just now. Nothing was charged. Please try again in a few minutes.');
 const refusal = (state, reader) => new CrewDayError(409, 'PAID_ROUTES_PAUSED', TEXT[reader][state === 'closed' ? 'closed' : 'paused']);
 const riskOf = (list) => list.reduce((sum, one) => sum + one.risk_cents, 0);
 const ofBusiness = (now, id) => now.counted.filter((one) => id && String(one.business_user_id) === String(id));
@@ -269,10 +284,12 @@ function mustHavePrice(offer) {
 }
 /**
  * Refuses a day, or an offer of one, whose least number of homes finds no room now. It keeps no room: each home asks for its own when it reserves. `homes`: { cents, charges } of a
- * group whose homes and prices are known already (./tripGroups.js), instead of the least number at the dearest price.
+ * group whose homes and prices are known already (./tripGroups.js): these count at their own prices, and what is missing to the least number at the dearest one.
  */
 async function mustHoldLeast(reader, day, { homes = null, sent = false, ...how } = {}) {
-  const least = homes || leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const alone = leastOf(day, day.commitment === 'conditional' ? 1 : await require('./trials').visitsToHold());
+  const missing = homes ? Math.max(0, alone.charges - homes.charges) : 0;
+  const least = homes ? { cents: homes.cents + (missing && missing * (alone.cents / alone.charges)), charges: homes.charges + missing } : alone;
   const known = Number.isFinite(least.cents);
   await mustBeOpen(reader, { ...(known ? least : {}), ...how });
   if (!known) throw unpriced(reader, sent);
@@ -292,31 +309,58 @@ function roomAhead(now, { cents, charges }, business = null) {
     from: fitsNow ? null : ends.find((end) => fits(now.counted.filter((one) => !one.until || Date.parse(one.until) > Date.parse(end)))) || null };
 }
 
+/** What one commitment is called everywhere it counts, as `promised` does. */
+const keyOf = (kind, id) => `${kind}:${id}`;
 /**
- * Room for one commitment of `cents`, or a refusal. `key` names it as `promised` does. `claim()` writes the claim on its own row and
- * answers its mark, `letGo(mark)` takes that one back. Answers the mark: what commits writes only where it still stands (./claims.js).
+ * Room for one commitment of `cents`, or a refusal. There is one check for all of them (../businessMoney/crewDayCommitment.js): it counts what `standing` counts, and the
+ * database writes the claim under one lock, only where nothing that counts has changed since. Answers the claim's mark: what commits writes only where it still stands
+ * (./claims.js), and only ./claims.js moves it or gives it back.
+ *
+ * `kind`: 'home', or 'extra' with the `extraId`. `visit`: its row exactly as it was read last. `same(now)`: whether a row that was read again is still what was agreed to.
+ * A refusal leaves no claim. Where no answer came there may be one: it is settled here, and never asked for again by itself.
  */
-async function take({ key, cents, charges = 1, reader = 'household', about = {}, claim, letGo }) {
+async function take({ kind, visit, extraId = null, cents, reader = 'household', about = {}, same }) {
+  const claims = require('./claims');
+  const { checkCommitment } = require('../businessMoney/crewDayCommitment');
+  const key = keyOf(kind, extraId || visit.id);
+  let row = visit;
+  let again = true;
   for (let left = TRIES; ; left -= 1) {
     /* eslint-disable no-await-in-loop -- one try after the other */
-    const mark = await claim();
-    let now;
+    const mark = crypto.randomUUID();
     try {
-      now = await standing();
+      return await checkCommitment({ key, target: row.id, attemptId: mark, charges: [{ key, cents }], expectedVersion: { updatedAt: row.updated_at, ...(extraId ? { extraId } : { quoteNo: row.quote_no }) } });
     } catch (err) {
-      await letGo(mark);
-      throw err;
-    }
-    // Its own claim may be what fills the room, so what is left is counted without it, and only the rest of the gates as they are.
-    const shut = now.state === 'closed' || moneyShut(now) || now.gates.some((gate) => gate.key !== 'money' && !gate.open);
-    const room = roomFor(now, key, cents, charges, about.day?.business_user_id);
-    if (!shut && room) return mark;
-    await letGo(mark);
-    // Somebody else is being asked this very moment: one of the two may go, or give its room back.
-    const rival = now.counted.some((one) => one.claim && one.key !== key);
-    if (shut || !rival || left <= 1) {
-      checks.refused({ ...about, gate: gateOf(now, room) });
-      throw refusal(now.state, reader);
+      if (err.code === 'CHANGED') {
+        const now = again ? await money().readBooking(row.id) : null;
+        // Only other homes moved, again and again: nothing of this one changed, and nothing was written.
+        if (!again && err.reason === 'busy') throw UNREAD();
+        if (!now || !same(now) || claims.of(now, kind)) throw err;
+        again = false;
+        row = now;
+        continue; // eslint-disable-line no-continue -- once, for exactly the same agreement
+      }
+      if (err.code === 'HOLD_UNSURE') {
+        // It may have been written and only the answer is lost. Under its own mark it is given back where it stands; what can't be settled now is the clock's (./claims.js, run).
+        await claims.settle(row.id, kind, { mine: mark }).catch((late) => logger.warn('crewDay.claim_later', { bookingId: row.id, error: late.message }));
+        throw UNREAD();
+      }
+      if (err.code !== 'PAID_ROUTES_PAUSED') throw err;
+      const now = await standing();
+      const room = roomFor(now, key, cents, 1, about.day?.business_user_id);
+      // Only for want of room is it worth another try: somebody else who is being asked this very moment may go and give theirs back. Whatever else closes it stays closed.
+      const rival = now.counted.some((one) => one.claim && one.key !== key);
+      // Used up to the last cent, the money's gate is closed by that alone, and the check says `standing`.
+      const full = now.outstanding_cents >= now.ceiling_cents && !moneyShut(now) && now.gates.every((gate) => gate.open || gate.key === 'money');
+      const wantsRoom = ['room', 'business'].includes(err.reason) || (err.reason === 'standing' && full);
+      // There is room by now, only no try is left: others kept coming between. Nothing is paused, and nobody is told so.
+      if (wantsRoom && room && left <= 1) throw UNREAD();
+      if (!wantsRoom || !(room || rival) || left <= 1) {
+        // For staff the gate says "money" for several causes. The log has the check's own word.
+        logger.info('crewDay.commitment_refused', { kind, reason: err.reason || null, gate: gateOf(now, room) });
+        checks.refused({ ...about, gate: gateOf(now, room) });
+        throw refusal(now.state, reader);
+      }
     }
     await new Promise((resolve) => { setTimeout(resolve, 100 + Math.floor(Math.random() * 500)); });
     /* eslint-enable no-await-in-loop */

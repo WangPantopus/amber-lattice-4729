@@ -600,7 +600,10 @@ Production:
 ### Stripe Webhooks (`/api/webhooks/stripe`)
 
 - **Body**: `express.raw()` (must be raw for signature verification)
-- **Verification**: HMAC using `STRIPE_WEBHOOK_SECRET`
+- **Verification**: HMAC using `STRIPE_WEBHOOK_SECRET`; when that doesn't fit and it is set, `STRIPE_CONNECT_WEBHOOK_SECRET`
+  (the endpoint for connected accounts)
+- **Connected accounts**: an event with `account` may act only on that account, its payouts and its memberships
+  (`CONNECTED_ACCOUNT_EVENTS` in `backend/stripe/stripeWebhooks.js`); all others answer 200 and do nothing
 - **Idempotency**: `StripeWebhookEvent` table (event_id dedup)
 - **Mounted before**: JSON body parser in middleware chain
 

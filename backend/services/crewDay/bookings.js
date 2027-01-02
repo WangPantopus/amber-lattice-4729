@@ -616,6 +616,20 @@ async function reserve(bookingId, who, body = {}) {
   return place(booking, day, { body, who, walking, arrange: body.may_arrange === true });
 }
 
+const sameOffer = (now, was) => now.status === 'price_offered' && now.quote_no === was.quote_no && now.price_cents === was.price_cents;
+/** A home's offer as it stands now, with nothing left that a bank was asked at the truck: whoever isn't sure of that asks it first, on every way in. */
+async function asAgreed(given) {
+  const read = async () => {
+    const now = await loadBooking(given.id);
+    if (!now || !sameOffer(now, given)) throw new CrewDayError(409, 'CHANGED', 'This visit just changed. Refresh and try again.');
+    return now;
+  };
+  const now = await read();
+  if (!now.proposal?.walk_unsure) return now;
+  await walkUp().mustBeKnown(now);
+  return read();
+}
+
 // What a home loses that goes back to its price before anything was held.
 const NOT_RESERVED = { status: 'price_offered', quote_accepted_at: null, consent_at: null, hold_state: null, hold_failure: null, hold_fix_by: null, payment_method_id: null, card_brand: null, card_last4: null };
 /** The same for a home that lost its place the moment it got it: false where a card is being asked already, and then it keeps its place. */
@@ -637,15 +651,16 @@ async function placeLost(reserved) {
  * home that said yes to exactly this before its day was open (./reservations.js), with the `card` it chose then. It hears so in its own words, and is never put on a waitlist. Such a
  * yes names no version of a package's price, so on a day with packages it is refused here, before a card is used.
  */
-async function place(booking, day, { card: savedCard, body = {}, who, walking = false, arrange = false, agreed = null }) {
+async function place(given, day, { card: savedCard, body = {}, who, walking = false, arrange = false, agreed = null }) {
+  // First what an earlier try of this home left: settling it changes the row, and everything below is asked of the row as it is then.
+  // One of the same home that still runs is another tap: that one goes on, and this one hears so.
+  await claims().mustBeSettled(given.id, 'home');
+  const booking = await asAgreed(given);
   const checked = await packages.mustStillStand(booking, day, body);
   const card = agreed ? savedCard : await cards.chosen(checked, body);
-  // Its claim is written first, where every other commitment being made sees it; only then is there room or not (./paidRoutes.js).
-  // One of the same home that still runs is another tap: that one goes on, and this one hears so.
-  await claims().mustBeSettled(booking.id, 'home');
   const letGo = (mark) => claims().giveBack(booking.id, 'home', mark);
-  const mark = await paidRoutes.take({ key: `home:${booking.id}`, cents: booking.price_cents, letGo, about: { day, booking },
-    claim: () => claims().write(booking.id, 'home', (now) => now.status === 'price_offered' && now.quote_no === booking.quote_no) });
+  // Its claim and the room for it, in one step that no other commitment can come between (./paidRoutes.js).
+  const mark = await paidRoutes.take({ kind: 'home', visit: checked, cents: booking.price_cents, about: { day, booking }, same: (now) => sameOffer(now, booking) });
   try {
     // Read again: whoever was on duty may have withdrawn since this page was opened.
     pilot.mustTake('household', await store.getDay(day.id), booking);

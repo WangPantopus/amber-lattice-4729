@@ -21,6 +21,7 @@ const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { pickupNames } = require('./soldAt');
 const returnedRefunds = require('../returnedRefunds');
+const { isHoldGoingBack } = require('../../stripe/paymentStateMachine');
 const shared = require('../businessMoney/shared');
 const { endedText } = require('./endedWords');
 const carSide = require('./carSide');
@@ -111,6 +112,7 @@ function paymentState(order, payment, gift = null) {
     return giftBack > 0 ? 'partially_refunded' : 'paid';
   }
   const status = payment?.payment_status || null;
+  if (isHoldGoingBack(payment)) return 'releasing';
   if (status === 'refunded_full') return giftBack < giftPaid && !RELEASED.includes(order.status) ? 'partially_refunded' : 'refunded';
   if (status === 'refunded_partial' || (CAPTURED.has(status) && ((payment.refunded_amount || 0) > 0 || giftBack > 0))) return 'partially_refunded';
   if (CAPTURED.has(status)) return 'paid';

@@ -39,6 +39,46 @@ const {
 // Configure in app.js:
 // app.use('/api/webhooks/stripe', express.raw({type: 'application/json'}), stripeWebhooks);
 
+// What an event of a connected account (`event.account`) may do here: its own account, its payouts to its bank, and the memberships
+// sold on it. Every other event of theirs is acknowledged and nothing is read or written: the handlers for our own account look a
+// payment up by its id, and a connected account's payments, refunds and disputes are not ours. A case listed here that our own
+// account has too begins with `if (event.account)`.
+const CONNECTED_ACCOUNT_EVENTS = new Set([
+  'account.updated', 'account.application.authorized', 'account.application.deauthorized', 'capability.updated',
+  'payout.created', 'payout.paid', 'payout.failed',
+  'checkout.session.completed', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
+  'invoice.paid', 'invoice.payment_failed', 'charge.refunded', 'refund.failed', 'charge.dispute.created',
+]);
+
+/**
+ * The event, if Stripe signed it: with the secret of the endpoint for our own account, or else with that of the endpoint for connected
+ * accounts, which is optional (STRIPE_CONNECT_WEBHOOK_SECRET). `bySecond` says which. When neither fits, the first one's error stands.
+ */
+function signedEvent(rawBody, sig, webhookSecret) {
+  try {
+    return { event: stripe.webhooks.constructEvent(rawBody, sig, webhookSecret), bySecond: false };
+  } catch (err) {
+    const connectSecret = process.env.STRIPE_CONNECT_WEBHOOK_SECRET;
+    if (!connectSecret || err.type !== 'StripeSignatureVerificationError') throw err;
+    try {
+      return { event: stripe.webhooks.constructEvent(rawBody, sig, connectSecret), bySecond: true };
+    } catch (second) {
+      logger.warn('Webhook signature fits neither secret', { connectError: second.message });
+      throw err;
+    }
+  }
+}
+
+/** Why an event is acknowledged and left alone, or null. The account on it decides, whichever secret it came with. */
+function notForUs(event, bySecond) {
+  // The endpoint for connected accounts never speaks for our own account. (If it was set up for "your account" by mistake, the same
+  // event also comes to the first endpoint, and is handled there.)
+  if (!event.account) return bySecond ? 'no_account' : null;
+  // A live endpoint for connected accounts is also sent their test events.
+  if (event.livemode === false && /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY || '')) return 'test_event';
+  return CONNECTED_ACCOUNT_EVENTS.has(event.type) ? null : 'not_ours';
+}
+
 /**
  * POST /api/webhooks/stripe
  * Handle Stripe webhook events
@@ -50,6 +90,7 @@ router.post('/', async (req, res) => {
 
   // ── Phase A: Signature verification ──
   let event;
+  let bySecond;
   try {
     if (!webhookSecret) {
       throw new Error('STRIPE_WEBHOOK_SECRET is not configured');
@@ -61,7 +102,7 @@ router.post('/', async (req, res) => {
       );
     }
 
-    event = stripe.webhooks.constructEvent(rawBody, sig, webhookSecret);
+    ({ event, bySecond } = signedEvent(rawBody, sig, webhookSecret));
   } catch (err) {
     logger.error('Webhook signature verification failed', { error: err.message });
     return res.status(400).send(`Webhook Error: ${err.message}`);
@@ -71,6 +112,15 @@ router.post('/', async (req, res) => {
     type: event.type,
     eventId: event.id,
   });
+
+  // Before the event is recorded, so that it can still be handled when it also comes by the other endpoint.
+  const leftAlone = notForUs(event, bySecond);
+  if (leftAlone) {
+    logger[leftAlone === 'no_account' ? 'error' : 'info']('Stripe webhook left alone', {
+      type: event.type, eventId: event.id, accountId: event.account, reason: leftAlone,
+    });
+    return res.json({ received: true, eventId: event.id });
+  }
 
   // ── Phase B: Idempotency & concurrency lease check ──
   const WEBHOOK_LEASE_MS = 120_000;
@@ -194,13 +244,14 @@ router.post('/', async (req, res) => {
         break;
 
       case 'charge.refunded':
+        if (event.account) {
+          // P1.9 — a membership's charge; the persona handler is a no-op when it isn't tied to a persona subscription.
+          await handlePersonaChargeRefunded(event.data.object, event.account);
+          break;
+        }
         if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
         if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
         await handleChargeRefunded(event.data.object);
-        // P1.9 — persona-membership refund handling runs alongside
-        // gig/marketplace refund handling. The persona handler is a
-        // no-op when the charge isn't tied to a persona subscription.
-        await handlePersonaChargeRefunded(event.data.object, event.account);
         break;
 
       // ============ DISPUTE EVENTS ============
@@ -209,6 +260,10 @@ router.post('/', async (req, res) => {
       case 'charge.dispute.created':
       case 'charge.dispute.updated':
       case 'charge.dispute.closed':
+        if (event.account) {
+          await handlePersonaChargeDisputeCreated(event.data.object, event.account);
+          break;
+        }
         if (event.type === 'charge.dispute.created') {
           if (await require('../services/mailStamps').stripeChargeChanged(event.data.object, event.account)) break;
           if (await require('../services/appealPacket').stripeChargeChanged(event.data.object, event.account)) break;
@@ -216,7 +271,6 @@ router.post('/', async (req, res) => {
         if (await require('../services/campaignMoney/settlement').stripeDisputeChanged(event.data.object, event.account, event.created)) break;
         await handleDispute(event.data.object, event.created);
         await returnedRefundsHear(event.data.object);
-        if (event.type === 'charge.dispute.created') await handlePersonaChargeDisputeCreated(event.data.object, event.account);
         break;
 
       // ============ TRANSFER EVENTS ============
@@ -251,13 +305,16 @@ router.post('/', async (req, res) => {
       case 'refund.updated':
       case 'refund.failed':
       case 'charge.refund.updated':
+        if (event.account) {
+          await handlePersonaRefundFailed(event.data.object, event.account);
+          break;
+        }
         if (await require('../services/campaignMoney/settlement').stripeRefundChanged(event.data.object, event.type)) break;
         await handleRefundUpdated(event.data.object);
         // What has no row in "Refund". One of the messages about the same refund, so that it is told of once.
         if (event.type !== 'refund.failed') break;
         if (await require('../services/mailStamps').stripeRefundFailed(event.data.object, event.account)) break;
-        if (await require('../services/appealPacket').stripeRefundFailed(event.data.object, event.account)) break;
-        await handlePersonaRefundFailed(event.data.object, event.account);
+        await require('../services/appealPacket').stripeRefundFailed(event.data.object, event.account);
         break;
 
       // ============ PAYMENT METHOD EVENTS ============
@@ -288,7 +345,9 @@ router.post('/', async (req, res) => {
       // membership row directly for paid tiers.
 
       case 'checkout.session.completed':
-        if (event.data.object.metadata?.appeal_packet_home) {
+        if (event.account) {
+          await handlePersonaCheckoutCompleted(event.data.object);
+        } else if (event.data.object.metadata?.appeal_packet_home) {
           // The Home Money Check's appeal packet: the same check the web makes when the buyer comes back.
           await require('../services/appealPacket').confirm(event.data.object.id);
         } else if (event.data.object.metadata?.stamp_product) {
@@ -1482,7 +1541,7 @@ async function handleDispute(dispute, seconds) {
   // Decided otherwise while that was done: this message comes again, and does it for how it stands then.
   const now = await findPaymentByField('id', payment.id);
   if (now && now.dispute_status !== seen.row.dispute_status) throw new Error('The dispute changed while it was handled');
-  // With the win on record: a street day visit that was called off meanwhile gives back what was paid for its extra work. Never throws.
+  // With the win on record: a street day visit that was called off gives back what was paid for its extra work, and a decided refund goes on. Never throws.
   if (now?.dispute_status === 'won' && now.metadata?.crew_day_booking_id) await require('../services/crewDay/money').backAfterWin(now);
 }
 
@@ -1583,7 +1642,9 @@ async function tellLateWin(payment) {
   const closed = payment.dispute_status === 'won' && ({ gift_card: 'gift card', dispatch: 'dispatch' }[payment.metadata?.type] || (payment.metadata?.crew_day_booking_id && 'street day visit')
     || (payment.metadata?.type === 'invoice_payment' && 'invoice'));
   const refunds = await require('../services/paymentRefundService').missingAfterWin(payment);
-  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: closed || null, refunds } : null);
+  // A visit isn't opened again for this money: its home is owed it, or it counts toward the visit. Where that says all, the refunds that the loss ended aren't named beside it.
+  const owed = payment.dispute_status === 'won' && payment.metadata?.crew_day_booking_id ? await require('../services/crewDay/money').owedAfterWin(payment) : null;
+  await disputeDesk.noteLateWin(payment.id, closed || refunds.length ? { closed: owed ? null : closed || null, refunds: owed?.how || owed?.payment ? [] : refunds, ...(owed ? { owed } : {}) } : null);
 }
 
 /**
@@ -2102,6 +2163,13 @@ const PERSONA_SUBSCRIPTION_OVER = ['canceled', 'incomplete_expired'];
 // can have the membership. So a later event still knows that its money goes back.
 const NOBODY_HAS_IT = 'nobody_has_it';
 
+// Since when (ms) one that is over at Stripe is over. Without a day there: 0 if
+// we ended it because nobody can have it, else NaN (see givePaidAfterEndBack).
+function overSince(subscription) {
+  if (subscription.ended_at) return subscription.ended_at * 1000;
+  return subscription.cancellation_details?.comment === NOBODY_HAS_IT ? 0 : NaN;
+}
+
 // Ends a subscription nobody can have: its fan or creator is gone, or the fan
 // was blocked before they had a membership. Returns from when on (ms) a payment
 // on it goes back: always, if it is ended for this. If it was over already (the
@@ -2119,42 +2187,122 @@ async function endSubscriptionOfNobody(told, stripeAccountId, operation) {
   }
   if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
     if (subscription.cancellation_details?.comment === NOBODY_HAS_IT) return 0;
-    return (subscription.ended_at || Infinity) * 1000;
+    return overSince(subscription);
   }
   await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata?.persona_id, { cancellation_details: { comment: NOBODY_HAS_IT } });
   logger.info('persona.subscription.of_nobody', { subscriptionId: subscription.id, operation });
   return 0;
 }
 
+// Staff decide about one payment once, whichever notice comes first: this is also
+// the key of the one that says that nothing tells whether it goes back.
+const undecidedKey = (subscriptionId, invoiceId) => `membership-refund-not-made:${subscriptionId}:end_unknown:${invoiceId}`;
+
 // A payment that came after the membership was over (`sinceMs`) goes back
 // whole: an invoice still a draft at a block or at the deletion of an account
 // (the first hour after a renewal), a checkout opened before it. One paid
 // earlier, or just then, is left: that was decided when the membership ended.
 // A failure throws, so the event comes again; staff hear of a refusal once.
-async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null }) {
+// NaN: nothing here says whether it was over then. No day is guessed: the payment stays
+// for the moment, and staff hear once for the payment, with all they need to
+// decide.
+// `userId`, `personaId`: who paid, and for whose membership. They hear once.
+async function givePaidAfterEndBack(invoice, stripeAccountId, sinceMs, { subscriptionId, membershipId = null, userId = null, personaId = null }) {
   const paidAt = invoice.status_transitions?.paid_at;
-  if (!stripeAccountId || !paidAt || !(paidAt * 1000 > sinceMs)) return;
   const lifecycle = require('../services/personaSubscriptionLifecycleService');
+  if (stripeAccountId && paidAt && invoice.amount_paid > 0 && Number.isNaN(sinceMs)) {
+    const day = new Date(paidAt * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+    await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `end_unknown:${invoice.id}`,
+      Object.assign(new Error('Nothing says whether the membership was over then'), {
+        why: `Somebody was charged $${(invoice.amount_paid / 100).toFixed(2)} on ${day} for a membership that is over now. We can't tell whether they still had it on that day, so you decide whether this payment goes back.`,
+      }), { orThrow: true });
+    return false;
+  }
+  if (!stripeAccountId || !paidAt || !(paidAt * 1000 > sinceMs)) return false;
+  let refund;
   try {
-    const refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
+    refund = await lifecycle.refundInvoice(invoice, { stripeAccountId, reason: 'paid_after_end' });
     logger.info('persona.invoice_paid.given_back', { invoiceId: invoice.id, subscriptionId, refundId: refund?.id || null });
   } catch (err) {
     // Nothing is left to give back, or the bank takes it back already.
-    if (['charge_already_refunded', 'charge_disputed'].includes(err.code)) return;
+    if (['charge_already_refunded', 'charge_disputed'].includes(err.code)) return err.code === 'charge_already_refunded';
     if (err.code === 'PAYMENT_NOT_FOUND' || lifecycle.refused(err)) {
       await lifecycle.tellStaffRefundNotMade({ id: membershipId, stripe_subscription_id: subscriptionId }, `paid_after_end:${invoice.id}`, err);
     }
     throw err;
   }
+  await tellPaidBack(refund, invoice, { userId, personaId });
+  return Boolean(refund);
+}
+
+// Who paid after the end hears that it goes back, once for each payment, also
+// when the event comes again. Nothing else tells them, the refund's own event
+// neither. Somebody the Beacon blocked reads the same words, never why.
+async function tellPaidBack(refund, invoice, { userId, personaId }) {
+  if (!userId || refund?.metadata?.pantopus_reason !== 'paid_after_end') return;
+  const [user, persona] = await Promise.all([
+    supabaseAdmin.from('User').select('id').eq('id', userId).maybeSingle(),
+    personaId ? supabaseAdmin.from('PublicPersona').select('display_name').eq('id', personaId).maybeSingle() : { data: null },
+  ]);
+  assertSupabaseOk(user, 'persona.invoice_paid.payer_lookup_error', { invoiceId: invoice.id });
+  if (!user.data) return; // their account is gone
+  await require('../services/notificationService').createNotification({
+    userId,
+    type: 'membership_paid_back',
+    title: 'Your payment is on its way back',
+    body: `You were charged $${(refund.amount / 100).toFixed(2)} for a membership with ${persona.data?.display_name || 'a creator'} that had ended or couldn't start. It goes back to the card or account you paid with. It usually takes 5 to 10 business days.`,
+    metadata: {},
+    context: 'personal',
+    idempotencyKey: `membership-paid-back:${invoice.id}`,
+    orThrow: true,
+  });
 }
 
 // The same from a subscription's created event: the payment page was still open
-// when the account was deleted, or when the fan was blocked.
+// when the account was deleted, or when the fan was blocked. True when it went back.
 async function giveFirstPaymentBack(subscription, stripeAccountId, sinceMs) {
   const latest = subscription.latest_invoice;
   const invoiceId = typeof latest === 'string' ? latest : latest?.id;
-  if (!stripeAccountId || !invoiceId) return;
-  await givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs, { subscriptionId: subscription.id });
+  if (!stripeAccountId || !invoiceId) return false;
+  return givePaidAfterEndBack(await stripe.invoices.retrieve(invoiceId, stripeAccountOpts(stripeAccountId)), stripeAccountId, sinceMs,
+    { subscriptionId: subscription.id, userId: subscription.metadata?.fan_user_id, personaId: subscription.metadata?.persona_id });
+}
+
+// They are a paying member by one subscription and paid for another. The second
+// is ended and its first payment goes back; they hear of it once.
+async function endSecondSubscription(told, stripeAccountId, operation) {
+  const since = await endSubscriptionOfNobody(told, stripeAccountId, operation);
+  if (!await giveFirstPaymentBack(told, stripeAccountId, since)) {
+    // It was over already, ended by somebody at Stripe.
+    await tellStaffEndedUnrecorded(told, stripeAccountId);
+  }
+}
+
+// A subscription was paid, no membership here ever had it, and it is over at
+// Stripe (ended there by hand): staff hear of it once. One that Pantopus ended
+// for nobody has its own way back, and one that was recorded once was theirs.
+async function tellStaffEndedUnrecorded(subscription, stripeAccountId) {
+  if (!subscription || !stripeAccountId || subscription.cancellation_details?.comment === NOBODY_HAS_IT) return;
+  const latest = subscription.latest_invoice;
+  const invoice = typeof latest === 'string' ? await stripe.invoices.retrieve(latest, stripeAccountOpts(stripeAccountId)) : latest;
+  if (!(invoice?.amount_paid > 0)) return;
+  const { data: recorded } = assertSupabaseOk(await supabaseAdmin
+    .from('StripeWebhookEvent').select('id').eq('event_type', 'customer.subscription.created')
+    .eq('processed', true).eq('event_data->object->>id', subscription.id).limit(1),
+  'persona.subscription.ended_unrecorded.lookup_error', { subscriptionId: subscription.id });
+  if (recorded?.length) return;
+  // Its message was lost, and it was recorded when they came back from paying (personaCheckoutReturn).
+  const { data: onReturn } = assertSupabaseOk(await supabaseAdmin
+    .from('IdentityAuditLog').select('id').eq('action', 'persona_membership.recorded_on_return')
+    .eq('metadata->>subscription_id', subscription.id).limit(1),
+  'persona.subscription.ended_unrecorded.lookup_error', { subscriptionId: subscription.id });
+  if (onReturn?.length) return;
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(undecidedKey(subscription.id, invoice.id), {
+    type: 'membership_unknown',
+    title: 'A member paid and never had a membership',
+    body: `They paid $${(invoice.amount_paid / 100).toFixed(2)}, and the subscription has ended at Stripe since. If that payment hasn't gone back, give it back there: subscription ${subscription.id}, account ${stripeAccountId}.`,
+    metadata: { invoice_id: invoice.id },
+  }, { orThrow: true });
 }
 
 /** How long a paid membership may take to be recorded before staff hear of it. */
@@ -2164,7 +2312,7 @@ const MEMBERSHIP_LATE_MS = 60 * 60 * 1000;
 // payment. It is the only trace, so it throws when it couldn't be written.
 async function tellStaffUnknownMembership(invoice, subscriptionId, stripeAccountId) {
   logger.error('persona.invoice_paid.membership_unknown', { invoiceId: invoice.id, subscriptionId });
-  await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-unknown:${invoice.id}`, {
+  await require('../services/personaSubscriptionLifecycleService').tellStaff(undecidedKey(subscriptionId, invoice.id), {
     type: 'membership_unknown',
     title: 'A member paid and has no membership',
     body: `They paid $${(invoice.amount_paid / 100).toFixed(2)} and nothing was given back. If the membership still isn't there, give the payment back at Stripe and end the subscription, or set the membership right: subscription ${subscriptionId}, account ${stripeAccountId}.`,
@@ -2196,7 +2344,8 @@ async function paidForNobody(invoice, stripeAccountId) {
     if (!blocked) {
       // Over at Stripe, and the person may have a new membership since: what was collected after that end goes back.
       if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
-        await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId: subscription.id });
+        await givePaidAfterEndBack(invoice, stripeAccountId, overSince(subscription),
+          { subscriptionId: subscription.id, userId: meta.fan_user_id, personaId: meta.persona_id });
         return;
       }
       // Stripe goes on sending it for about three days, and a later try can still succeed.
@@ -2207,29 +2356,67 @@ async function paidForNobody(invoice, stripeAccountId) {
     }
   }
   const since = await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
-  await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id });
+  await givePaidAfterEndBack(invoice, stripeAccountId, since, { subscriptionId: subscription.id, userId: meta.fan_user_id, personaId: meta.persona_id });
+}
+
+// How a subscription is at Stripe now: an event tells how it was, and can come
+// days late. { subscription, over }; `subscription` is null for one that is
+// gone. No answer throws, so that the event comes again.
+async function personaSubscriptionNow(subscriptionId, stripeAccountId) {
+  let subscription = null;
+  try {
+    subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
+  } catch (err) {
+    if (err?.code !== 'resource_missing') throw err;
+  }
+  return { subscription, over: !subscription || PERSONA_SUBSCRIPTION_OVER.includes(subscription.status) };
+}
+
+/** Paid for now. Rank 1 is the free one: who left a paid membership and follows for free still has that subscription's id on the row. */
+const hasPaidMembership = (row) => Boolean(row) && row.tier?.rank !== 1
+  && !['expired', 'canceled', 'removed', 'blocked'].includes(row.status);
+
+// After a membership was recorded: the subscription can have ended between the
+// reading and the writing. Its deleted event found no membership then and was
+// acknowledged, so the end is written here.
+async function endPersonaMembershipIfOver(told, stripeAccountId) {
+  if (!stripeAccountId) return;
+  const { subscription, over } = await personaSubscriptionNow(told.id, stripeAccountId);
+  if (!over) return;
+  const { data: row } = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership').select('status, tier:PersonaTier!tier_id(rank)').eq('stripe_subscription_id', told.id).maybeSingle(),
+  'persona.subscription.created.end_lookup_error', { subscriptionId: told.id });
+  if (!hasPaidMembership(row)) return;
+  await handlePersonaSubscriptionDeleted(subscription || told, stripeAccountId);
 }
 
 // Later events find a persona subscription's membership by its id. When no
 // membership has it, the event is acknowledged without a write only if
 // customer.subscription.created never records one for this subscription
-// (the fan is blocked, or the subscription isn't bound to the Beacon it
-// names). Otherwise it throws as before, so Stripe redelivers the event
-// after the created event has written the membership. One whose Beacon or
-// fan is gone is ended.
+// (the fan is blocked, the subscription isn't bound to the Beacon it
+// names, or it is over at Stripe: then this returns 'over'). Otherwise it
+// throws as before, so Stripe redelivers the event after the created event
+// has written the membership. One whose Beacon or fan is gone is ended.
 async function acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId, operation, metadata) {
   if (await personaSubscriptionOrphaned(subscription?.metadata, operation)) {
     await endSubscriptionOfNobody(subscription, stripeAccountId, operation);
-    return;
+    return null;
   }
   const { bound, blocked } = await personaSubscriptionBinding(subscription, stripeAccountId, operation);
   if (bound && !blocked) {
+    const now = stripeAccountId && await personaSubscriptionNow(subscription.id, stripeAccountId);
+    if (now?.over) {
+      logger.info('persona.subscription.no_membership', { ...metadata, operation, reason: 'over' });
+      await tellStaffEndedUnrecorded(now.subscription, stripeAccountId);
+      return 'over';
+    }
     logger.error(operation, { ...metadata, error: 'no rows affected' });
     throw new Error(`${operation}: no rows affected`);
   }
   logger.info('persona.subscription.no_membership', {
     ...metadata, operation, reason: blocked ? 'blocked_fan' : 'not_bound',
   });
+  return null;
 }
 
 function subscriptionPriceId(subscription) {
@@ -2255,6 +2442,48 @@ async function cancelPersonaSubscription(subscriptionId, stripeAccountId, person
   }
   logger.info('persona.subscription.canceled_for_block', { subscriptionId, personaId });
   return true;
+}
+
+// The same for a membership that is over here. Refused for good: staff hear and
+// finish it, so the message that led here is done. No answer throws as before.
+async function endOrLeaveToStaff(membershipId, end) {
+  try {
+    return await end();
+  } catch (err) {
+    // A 401 is our own key, not Stripe's word about this one.
+    if (!require('../services/personaSubscriptionLifecycleService').refused(err) || err.statusCode === 401) throw err;
+    const { data: row } = assertSupabaseOk(await supabaseAdmin.from('PersonaMembership')
+      .select('*, tier:PersonaTier!tier_id(rank), persona:PublicPersona!persona_id(user_id)').eq('id', membershipId).maybeSingle(),
+    'persona.subscription.refused_lookup_error', { membershipId });
+    if (!row) throw err;
+    await require('../services/leavingMemberships').endEarlier(row, row.persona?.user_id);
+    return 0;
+  }
+}
+
+// Its end at Stripe failed, so it may charge once more. Without the paid level,
+// that charge doesn't bring the membership back. Throws when it can't be taken.
+async function takePaidLevel(membershipId, personaId) {
+  const { data: free } = assertSupabaseOk(await supabaseAdmin.from('PersonaTier')
+    .select('id').eq('persona_id', personaId).eq('rank', 1).maybeSingle(),
+  'persona.subscription.free_level_error', { membershipId });
+  if (!free) throw new Error(`persona.subscription: no free level for ${membershipId}`);
+  assertSupabaseOk(await supabaseAdmin.from('PersonaMembership').update({ tier_id: free.id }).eq('id', membershipId),
+    'persona.subscription.free_level_error', { membershipId });
+}
+
+// From when on (ms) a payment goes back of somebody who had left on the day
+// `left`; what of their subscription still runs is ended. 0: it ran until now,
+// and that day counts. Else Stripe's end does. What was paid between the two may
+// be for a month they still had (the day can be the one they asked to end on),
+// so staff decide: NaN, as when no day is known.
+async function sinceTheyLeft(invoice, left, { subscriptionId, membershipId, personaId }, stripeAccountId) {
+  const ended = await endOrLeaveToStaff(membershipId, () => endSubscriptionOfNobody(
+    { id: subscriptionId, metadata: { persona_id: personaId } }, stripeAccountId, 'persona.invoice_paid'));
+  const paidAt = (invoice.status_transitions?.paid_at || 0) * 1000;
+  if (ended === 0) return left;
+  if (paidAt > ended) return ended;
+  return paidAt <= left ? left : NaN;
 }
 
 // Payment states before any money was captured.
@@ -2396,7 +2625,8 @@ async function resolveAudienceIdentityForSubscriptionMetadata(meta) {
   };
 }
 
-async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = null) {
+async function handlePersonaSubscriptionCreated(told, stripeAccountId = null, { justRead = false } = {}) {
+  let subscription = told;
   const meta = subscription?.metadata || {};
   if (!meta.persona_id || !meta.persona_tier_id || !meta.fan_user_id) return;
 
@@ -2433,7 +2663,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
 
   const existingResult = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, joined_at, stripe_subscription_id')
+    .select('id, joined_at, status, stripe_subscription_id, tier:PersonaTier!tier_id(rank)')
     .eq('persona_id', meta.persona_id)
     .eq('user_id', meta.fan_user_id)
     .maybeSingle();
@@ -2442,6 +2672,60 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     personaId: meta.persona_id,
   });
   const { data: existing } = existingResult;
+  // Recorded already, by an earlier delivery or when the person came back from
+  // paying (personaCheckoutReturn). What changed since comes by the later
+  // events; this one is older, and would bring back a membership that ended.
+  if (existing?.stripe_subscription_id === subscription.id) {
+    logger.info('persona.subscription.created.recorded_already', {
+      subscriptionId: subscription.id, membershipId: existing.id,
+    });
+    // The first delivery may have stopped before this look.
+    await endPersonaMembershipIfOver(subscription, stripeAccountId);
+    return;
+  }
+
+  // They are a paying member by another subscription. One at a time: if that one
+  // still runs (whatever it is but over) it stays, and this one is ended.
+  // (A free row can keep an old number too. What that one left running is ended
+  // before they get a payment page.)
+  const other = existing?.stripe_subscription_id;
+  if (other && stripeAccountId && hasPaidMembership(existing)) {
+    const { subscription: first, over } = await personaSubscriptionNow(other, stripeAccountId);
+    const theirs = first?.metadata?.persona_id === meta.persona_id && first?.metadata?.fan_user_id === meta.fan_user_id;
+    // The first was never paid (Stripe still waits for it) and this one is: this one counts, and the first is ended.
+    const firstUnpaid = !over && theirs && first.status === 'incomplete'
+      && ['active', 'trialing'].includes((await personaSubscriptionNow(told.id, stripeAccountId)).subscription?.status);
+    if (firstUnpaid) {
+      // Should its payment arrive at this moment, that goes back.
+      await giveFirstPaymentBack(first, stripeAccountId, await endSubscriptionOfNobody(first, stripeAccountId, 'persona.subscription.created'));
+    } else if (!over && theirs) {
+      logger.warn('persona.subscription.created.second_one', { subscriptionId: told.id, membershipId: existing.id });
+      await endSecondSubscription(told, stripeAccountId, 'persona.subscription.created');
+      return;
+    }
+    if (!over && !theirs) logger.error('persona.subscription.created.row_had_anothers', { subscriptionId: told.id, membershipId: existing.id });
+  }
+
+  // The message can come days late, so Stripe is asked how it is now. No answer
+  // throws, and the message comes again. One that is over gives nobody a
+  // membership, and a row without it (somebody who follows for free) stays.
+  if (stripeAccountId && !justRead) {
+    const now = await personaSubscriptionNow(told.id, stripeAccountId);
+    subscription = now.subscription;
+    if (now.over) {
+      logger.info('persona.subscription.created.over_already', { subscriptionId: told.id, personaId: meta.persona_id });
+      // Ended by us because nobody can have it: the payment may not have gone back yet.
+      if (subscription?.cancellation_details?.comment === NOBODY_HAS_IT) await giveFirstPaymentBack(subscription, stripeAccountId, 0);
+      await tellStaffEndedUnrecorded(subscription, stripeAccountId);
+      return;
+    }
+  }
+  // The level follows the billed price, as in "updated": it may have changed since.
+  const priceId = subscriptionPriceId(subscription);
+  const billedTier = priceId ? assertSupabaseOk(await supabaseAdmin
+    .from('PersonaTier').select('id').eq('persona_id', meta.persona_id).eq('stripe_price_id', priceId).maybeSingle(),
+  'persona.subscription.created.tier_lookup_error', { subscriptionId: subscription.id }).data : null;
+  const tierId = billedTier?.id || meta.persona_tier_id;
 
   const { identity: audienceIdentity, fanSnapshot } =
     await resolveAudienceIdentityForSubscriptionMetadata(meta);
@@ -2449,7 +2733,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
   const payload = {
     persona_id: meta.persona_id,
     user_id: meta.fan_user_id,
-    tier_id: meta.persona_tier_id,
+    tier_id: tierId,
     audience_identity_id: audienceIdentity?.id || null,
     fan_handle: fanSnapshot.fan_handle || fanHandle,
     fan_handle_normalized: fanSnapshot.fan_handle_normalized || fanHandle.toLowerCase(),
@@ -2462,21 +2746,17 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
     ...periodColumns(shapes.periodOf(subscription)),
     cancel_at_period_end: !!subscription.cancel_at_period_end,
     trial_end: tsToIso(subscription.trial_end),
+    // New subscriptions opt into Beacon updates. (A repeat for the same one
+    // returned above, so it doesn't undo a later mute.)
+    notification_level: 'all',
     updated_at: new Date().toISOString(),
   };
-  // New subscriptions opt into Beacon updates; Stripe retries for the same
-  // subscription must not undo a later user mute.
-  const shouldDefaultNotificationsOn = !existing || existing.stripe_subscription_id !== subscription.id;
-  if (shouldDefaultNotificationsOn) {
-    payload.notification_level = 'all';
-  }
 
   let isFirstTime = false;
   if (existing) {
-    assertSupabaseRows(await supabaseAdmin
-      .from('PersonaMembership')
-      .update(payload)
-      .eq('id', existing.id)
+    // Only as it was read: of two subscriptions at the same moment one fails, comes again and finds the other.
+    const asRead = supabaseAdmin.from('PersonaMembership').update(payload).eq('id', existing.id);
+    assertSupabaseRows(await (other ? asRead.eq('stripe_subscription_id', other) : asRead.is('stripe_subscription_id', null))
       .select('id'), 'persona.subscription.created.update_error', {
         subscriptionId: subscription.id,
         membershipId: existing.id,
@@ -2506,7 +2786,7 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
       subscriptionId: subscription.id,
       personaId: meta.persona_id,
       fanUserId: meta.fan_user_id,
-      tierId: meta.persona_tier_id,
+      tierId,
       fanHandle: fanHandle,
     });
     if (ctx) {
@@ -2522,6 +2802,9 @@ async function handlePersonaSubscriptionCreated(subscription, stripeAccountId = 
       }, { subscriptionId: subscription.id, personaId: meta.persona_id });
     }
   }
+  // Last, because no answer throws here: the next delivery finds the row and
+  // only looks again.
+  await endPersonaMembershipIfOver(subscription, stripeAccountId);
 }
 
 // customer.subscription.updated — keeps period dates, status, tier and
@@ -2545,6 +2828,13 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   if (!membership) {
     await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
       'persona.subscription.updated.update_error', { subscriptionId: subscription.id });
+    return;
+  }
+  if (await freeFollowOf(subscription.id, 'persona.subscription.updated')) {
+    // Blocked while Stripe refused to end it: ended before it charges again.
+    if (!PERSONA_SUBSCRIPTION_OVER.includes(subscription.status) && await isPersonaFanBlocked(membership.persona_id, membership.user_id)) {
+      await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
+    }
     return;
   }
 
@@ -2601,12 +2891,28 @@ async function handlePersonaSubscriptionUpdated(subscription, stripeAccountId = 
   });
 
   if (keepBlocked && !['canceled', 'incomplete_expired'].includes(subscription.status)) {
-    await cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id);
+    await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, membership.persona_id));
   }
 
   logger.info('persona.subscription.updated', {
     subscriptionId: subscription.id, status: updates.status || 'kept_blocked',
   });
+}
+
+// Is the row that has this subscription's id still its paid membership? Who left and follows for free since (rank 1), or was let go while
+// Stripe refused to end it (rank 1, or removed or blocked at an older level), keeps the old id. What
+// still comes of that subscription, late, again or because it ran on, must neither give, take nor change that follow. Answers that row, or
+// null. A paid membership after a free follow never looks like this: created writes its level and its own id in one step.
+async function freeFollowOf(subscriptionId, operation) {
+  const { data } = assertSupabaseOk(await supabaseAdmin
+    .from('PersonaMembership')
+    .select('id, status, canceled_at, tier:PersonaTier!tier_id(rank)')
+    .eq('stripe_subscription_id', subscriptionId)
+    .maybeSingle(),
+  `${operation}.free_follow_lookup_error`, { subscriptionId });
+  if (!data || (data.tier?.rank !== 1 && !['removed', 'blocked'].includes(data.status))) return null;
+  logger.info(`${operation}.follows_for_free`, { subscriptionId, membershipId: data.id });
+  return data;
 }
 
 // customer.subscription.deleted — terminal transition. If the user
@@ -2619,6 +2925,7 @@ async function handlePersonaSubscriptionDeleted(subscription, stripeAccountId = 
   if (!meta.persona_id) return;
 
   const status = subscription.cancel_at_period_end ? 'canceled' : 'expired';
+  if (await freeFollowOf(subscription.id, 'persona.subscription.deleted')) return;
   // One ended at once leaves no access until the end of its period, so the email names no day.
   const periodEnd = shapes.periodOf(subscription)?.end;
   const periodEndIso = subscription.ended_at && subscription.ended_at < periodEnd ? null : tsToIso(periodEnd);
@@ -2678,7 +2985,7 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
   if (!subscriptionId) return;
   const membershipResult = await supabaseAdmin
     .from('PersonaMembership')
-    .select('id, persona_id, user_id, tier_id, status')
+    .select('id, persona_id, user_id, tier_id, status, canceled_at, tier:PersonaTier!tier_id(rank)')
     .eq('stripe_subscription_id', subscriptionId)
     .maybeSingle();
   assertSupabaseOk(membershipResult, 'persona.invoice_paid.lookup_error', {
@@ -2690,23 +2997,44 @@ async function handlePersonaInvoicePaid(invoice, stripeAccountId = null) {
     await paidForNobody(invoice, stripeAccountId);
     return;
   }
+  const paidFor = { subscriptionId, membershipId: membership.id, userId: membership.user_id, personaId: membership.persona_id };
 
   // A payment never gives a blocked fan their membership back; the
   // subscription is ended so it stops billing.
   const block = await personaBlockOf(membership.persona_id, membership.user_id);
   if (block) {
-    await cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id);
+    const blocked = Date.parse(block.created_at);
+    let since = blocked;
+    // They had left before the block: that day counts.
+    const left = Date.parse(membership.canceled_at);
+    const gone = membership.tier?.rank === 1 || ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status);
+    if (stripeAccountId && gone && !(left >= blocked)) {
+      const sinceLeft = await sinceTheyLeft(invoice, left, paidFor, stripeAccountId);
+      if (!((invoice.status_transitions?.paid_at || 0) * 1000 > blocked)) since = sinceLeft;
+    } else {
+      await endOrLeaveToStaff(membership.id, () => cancelPersonaSubscription(subscriptionId, stripeAccountId, membership.persona_id));
+    }
     logger.info('persona.invoice_paid.blocked_fan', {
       invoiceId: invoice.id, membershipId: membership.id,
     });
-    await givePaidAfterEndBack(invoice, stripeAccountId, Date.parse(block.created_at), { subscriptionId, membershipId: membership.id });
+    await givePaidAfterEndBack(invoice, stripeAccountId, since, paidFor);
+    return;
+  }
+  // Who follows for free pays for nothing: the subscription is ended, and what was paid after they had left goes back whole. An earlier
+  // month, told late or again, was for a membership they had.
+  const free = await freeFollowOf(subscriptionId, 'persona.invoice_paid');
+  if (free) {
+    if (!stripeAccountId) return;
+    // The day they left, as the row says it: NaN without one.
+    await givePaidAfterEndBack(invoice, stripeAccountId, await sinceTheyLeft(invoice, Date.parse(free.canceled_at), paidFor, stripeAccountId), paidFor);
     return;
   }
   // Over here: active again only if the subscription still runs at Stripe.
   if (stripeAccountId && ['expired', 'canceled', 'removed', 'blocked'].includes(membership.status)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId, stripeAccountOpts(stripeAccountId));
     if (PERSONA_SUBSCRIPTION_OVER.includes(subscription.status)) {
-      await givePaidAfterEndBack(invoice, stripeAccountId, (subscription.ended_at || Infinity) * 1000, { subscriptionId, membershipId: membership.id });
+      // Somebody had it, so our mark alone (0) doesn't send a month they had back.
+      await givePaidAfterEndBack(invoice, stripeAccountId, overSince(subscription) || NaN, paidFor);
       return;
     }
   }
@@ -2743,6 +3071,7 @@ async function handlePersonaInvoicePaymentFailed(invoice) {
   });
   const { data: membership } = membershipResult;
   if (!membership) return;
+  if (await freeFollowOf(subscriptionId, 'persona.invoice_payment_failed')) return;
 
   assertSupabaseRows(await supabaseAdmin
     .from('PersonaMembership')
@@ -2792,10 +3121,9 @@ async function subscriptionOfEventCharge(charge, stripeAccountId, operation, met
   }
 }
 
-// charge.refunded — co-called from the existing case branch. The
-// branch chases charge → invoice → subscription to find a persona
-// membership; if none, this is a gig/marketplace refund and we leave
-// it to the existing handler. Only a charge given back whole ends the
+// charge.refunded on a connected account. Chases charge → invoice →
+// subscription to find a persona membership; if none, nothing of ours
+// was refunded (a helper's transfer taken back also comes as one). Only a charge given back whole ends the
 // membership, and only one of the running period: after a part (unused days for
 // a missed reply) the fan keeps the access they paid for, and the subscription
 // says when it ends.
@@ -2812,7 +3140,9 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
     return;
   }
 
-  const refundedResult = assertSupabaseOk(await supabaseAdmin
+  // A free follow stays as it is. The subscription is ended all the same, below.
+  const free = await freeFollowOf(subscription.id, 'persona.charge_refunded');
+  const refundedResult = free ? { data: free } : assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
@@ -2837,7 +3167,11 @@ async function handlePersonaChargeRefunded(charge, stripeAccountId = null) {
   // membership active again. A failure throws, so the event comes again:
   // unlike after a chargeback, no block catches it later.
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
-    await cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id);
+    await endOrLeaveToStaff(refundedRows[0].id, () => cancelPersonaSubscription(subscription.id, stripeAccountId, subscription.metadata.persona_id)
+      .catch(async (err) => {
+        await takePaidLevel(refundedRows[0].id, subscription.metadata.persona_id);
+        throw err;
+      }));
   }
 
   logger.info('persona.charge_refunded', {
@@ -2887,11 +3221,13 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
   let fanUserId = subscription?.metadata?.fan_user_id;
   if (!personaId || !fanUserId) return;
 
+  // Who had left before: that day stays, as at any block.
+  const left = await freeFollowOf(subscription.id, 'persona.dispute');
   const membershipUpdate = assertSupabaseOk(await supabaseAdmin
     .from('PersonaMembership')
     .update({
       status: 'expired',
-      canceled_at: new Date().toISOString(),
+      canceled_at: left ? left.canceled_at : new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq('stripe_subscription_id', subscription.id)
@@ -2905,9 +3241,27 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
   if (disputedRows.length === 0) {
     // A subscription with no membership is one of a fan already blocked, or
     // one whose metadata doesn't bind to a Beacon and so names no fan to block.
-    await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
+    // One that was over before it was recorded never gets one: its fan is
+    // blocked all the same.
+    const why = await acknowledgeUnrecordedPersonaSubscription(subscription, stripeAccountId,
       'persona.dispute.membership_update_error', { disputeId: dispute.id, subscriptionId: subscription.id });
-    return;
+    if (why !== 'over') return;
+    // Or it was recorded, ended, and they are a member by a newer one: a block
+    // would leave them paying for nothing. Staff decide.
+    const { data: newer } = assertSupabaseOk(await supabaseAdmin
+      .from('PersonaMembership').select('status, stripe_subscription_id, tier:PersonaTier!tier_id(rank)')
+      .eq('persona_id', personaId).eq('user_id', fanUserId).maybeSingle(),
+    'persona.dispute.newer_lookup_error', { disputeId: dispute.id });
+    if (hasPaidMembership(newer) && newer.stripe_subscription_id) {
+      logger.warn('persona.dispute.member_by_newer', { disputeId: dispute.id, subscriptionId: subscription.id });
+      await require('../services/personaSubscriptionLifecycleService').tellStaff(`membership-dispute-newer-runs:${dispute.id}`, {
+        type: 'membership_disputed',
+        title: 'A member disputes an earlier membership and has a newer one',
+        body: `Nobody was blocked. Decide whether the newer one goes on. Disputed: subscription ${subscription.id}. Runs now: subscription ${newer.stripe_subscription_id}. Account ${stripeAccountId}.`,
+        metadata: { dispute_id: dispute.id },
+      }, { orThrow: true });
+      return;
+    }
   }
   // The block names the Beacon and fan of the stored membership, which the
   // verified subscription.created event wrote; metadata can change later.
@@ -2958,7 +3312,7 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
 
   // Stripe would keep billing the disputed subscription. The cancel is
   // best effort here: should it fail, the block makes the next billing
-  // event for this subscription cancel it.
+  // event for this subscription cancel it. Refused for good, staff finish it.
   if (!['canceled', 'incomplete_expired'].includes(subscription.status)) {
     try {
       await cancelPersonaSubscription(subscription.id, stripeAccountId, personaId);
@@ -2966,6 +3320,10 @@ async function handlePersonaChargeDisputeCreated(dispute, stripeAccountId = null
       logger.warn('persona.dispute.cancel_failed', {
         disputeId: dispute.id, subscriptionId: subscription.id, error: err.message,
       });
+      if (disputedMembership.id) {
+        await takePaidLevel(disputedMembership.id, personaId);
+        await endOrLeaveToStaff(disputedMembership.id, () => { throw err; }).catch((again) => { if (again !== err) throw again; });
+      }
     }
   }
 
@@ -2989,6 +3347,7 @@ module.exports.personaWebhookHandlers = {
   handlePersonaSubscriptionCreated,
   handlePersonaSubscriptionUpdated,
   handlePersonaSubscriptionDeleted,
+  tellStaffEndedUnrecorded,
   handlePersonaInvoicePaid,
   handlePersonaInvoicePaymentFailed,
   handlePersonaChargeRefunded,

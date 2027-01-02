@@ -32,6 +32,7 @@ const stripeService = require('../../stripe/stripeService');
 const { isNoAnswer } = require('../../stripe/noAnswer');
 const eligibility = require('../gigEligibility');
 const gigPriceRules = require('../gigPriceRules');
+const gigAnswers = require('../gigAnswers');
 const holds = require('../gigHold');
 const flags = require('../featureFlagService');
 const { isLaunchFeatureEnabled } = require('../../utils/featureFlags');
@@ -115,6 +116,10 @@ async function sourceOf(id) {
 
 /** What the job includes and what one brings, as the task's page lists it; null for a task from before that list. */
 const includes = (gig) => jobScope.requirementRows(gig) || null;
+/** The things to buy or carry, and the other answers that stand in the request (vehicle, stairs, tools, licence and so on): the same for both, as both read them before they agree. */
+const carried = (gig) => ({ items: gigAnswers.normalizeGigItems(gig.items) || [], answers: gigAnswers.openAnswers({ ...gig, time_zone: places.gigZone(gig) }) });
+/** Those of the finished task that send_gig_request takes along. Who is cared for, an event's hours, what to hand in and an urgent request's details stay behind (leftOut). */
+const takenAlong = (source) => carried({ ...source, care_details: null, event_details: null, remote_details: null, urgent_details: null });
 /** What was told about the earlier visit alone and isn't taken along: how to get in, and details of people and dates. */
 function leftOut(gig) {
   const has = (value) => (typeof value === 'string' ? Boolean(value.trim()) : Boolean(value) && Object.keys(value).length > 0);
@@ -243,7 +248,7 @@ async function view(gig, readerId) {
   const words = (text, mine) => (text && (mine || !blocked) ? text : null);
   return {
     id: gig.id, version: gig.direct_invite_version, role: helper ? 'helper' : 'poster', state, ended_by: by, can: canDo(gig, state, helper),
-    title: gig.title, description: gig.description, category: gig.category, includes: includes(gig), items: Array.isArray(gig.items) ? gig.items : [],
+    title: gig.title, description: gig.description, category: gig.category, includes: includes(gig), ...carried(gig),
     asked: { start: asked.start, minutes: asked.minutes, price: Number(asked.price) }, time_zone: places.gigZone(gig),
     answer_by: live ? gig.direct_invite_expires_at : null, ended_at: live || state === 'booked' ? null : gig.direct_invite_expires_at,
     change: change ? { start: change.start, minutes: change.minutes, price: Number(change.price), note: words(change.note, helper) } : null,
@@ -316,7 +321,7 @@ async function page(user, sourceId, price = null) {
   return {
     can_ask: ok && !open, request_id: open?.id || null, refusal: ok ? null : { code: 'UNAVAILABLE', line: SAID.UNAVAILABLE[1] },
     helper, source: sourceCard(source),
-    start_from: { title: source.title, description: source.description, category: source.category, includes: includes(source), minutes: minutesOf(source), price: Number(source.price) },
+    start_from: { title: source.title, description: source.description, category: source.category, includes: includes(source), ...takenAlong(source), minutes: minutesOf(source), price: Number(source.price) },
     left_out: leftOut(source), same_place: true, time_zone: places.gigZone(source), cancellation_policy: source.cancellation_policy || 'standard',
     sums: money, paid: cards, rules: RULES,
   };

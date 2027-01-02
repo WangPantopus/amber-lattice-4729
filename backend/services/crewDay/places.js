@@ -227,6 +227,7 @@ const NOTE_MS = 60 * 1000;
  *  - Places kept for homes of the day's group that have no visit yet are taken, as the database counts them (./moved.js, kept), by their number and not by their lengths. Not against
  *    one of that group: each of them had a place kept, and whoever gets its visit first stays.
  *  - A calendar outside Pantopus counts with what was read of it last, as in the first number. What can't be read at all sends nobody away: then the number that let it in holds.
+ *    Only kept places that can't be read count as none, and the look goes on.
  */
 async function stillFits(dayId, home) {
   try {
@@ -234,7 +235,7 @@ async function stillFits(dayId, home) {
       /* eslint-disable no-await-in-loop -- again only while another home is deciding, or when somebody changed the day */
       const day = await store.getDay(dayId);
       if (!day.minutes_per_home || !LIVE.includes(day.status)) return true;
-      const [now, kept] = await Promise.all([worked(day), home.reservation_id ? 0 : moved.kept(day.id)]);
+      const [now, kept] = await Promise.all([worked(day), home.reservation_id ? 0 : moved.kept(day.id).catch((err) => { logger.warn('crewDay.kept_places_unread', { crewDayId: dayId, error: err.message }); return 0; })]);
       const at = (b) => Date.parse(b.quote_accepted_at);
       const said = (b) => Date.parse(b.consent_at || b.quote_accepted_at);
       const open = (b) => b.status === 'booked' && !b.hold_state && !b.hold_claimed_at && !b.invoice_id;

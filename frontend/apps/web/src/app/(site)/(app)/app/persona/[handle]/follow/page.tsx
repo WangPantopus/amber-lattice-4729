@@ -185,6 +185,8 @@ export default function FollowHandshakePage() {
         setSubmitError('That fan name is already taken. Try refreshing the suggestion.');
       } else if (/persona_block_active/i.test(msg)) {
         setSubmitError('This profile cannot accept a new membership from your account at this time.');
+      } else if ((err as { code?: unknown } | null)?.code === 'checkout_unclear') {
+        setSubmitError(msg);
       } else {
         setSubmitError('Something went wrong. Try again.');
       }

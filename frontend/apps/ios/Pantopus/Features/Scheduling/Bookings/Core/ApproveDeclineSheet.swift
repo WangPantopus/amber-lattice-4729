@@ -27,6 +27,8 @@ final class ApproveDeclineViewModel {
     var note = ""
     private(set) var submitting = false
     private(set) var succeeded = false
+    /// The request changed before this answer: it is for the one shown here only, so the sheet closes.
+    private(set) var changed: String?
     var error: String?
 
     init(
@@ -56,13 +58,13 @@ final class ApproveDeclineViewModel {
     /// without reading MainActor state across the `await`.
     @discardableResult
     func approve() async -> Bool {
-        await submit { try await actions.approve(id: booking.id) }
+        await submit { try await actions.approve(id: booking.id, reviewed: ReviewedBooking(booking)) }
     }
 
     @discardableResult
     func decline() async -> Bool {
         let reason = composedReason()
-        return await submit { try await actions.decline(id: booking.id, reason: reason) }
+        return await submit { try await actions.decline(id: booking.id, reason: reason, reviewed: ReviewedBooking(booking)) }
     }
 
     private func submit(_ work: () async throws -> BookingDTO) async -> Bool {
@@ -72,7 +74,8 @@ final class ApproveDeclineViewModel {
             _ = try await work()
             succeeded = true
         } catch {
-            self.error = message(for: error)
+            changed = (error as? SchedulingError)?.bookingChanged
+            if changed == nil { self.error = message(for: error) }
         }
         submitting = false
         return succeeded
@@ -106,6 +109,7 @@ final class ApproveDeclineViewModel {
 struct ApproveDeclineSheet: View {
     @State private var viewModel: ApproveDeclineViewModel
     let onCompleted: () async -> Void
+    let onSaid: (String) async -> Void
     /// "Pick another time" hand-off (the parent swaps in the reschedule sheet). Hidden when nil.
     var onProposeTime: (() -> Void)?
     /// View-only conflict signal (design frame 3): when true the review mode shows
@@ -119,12 +123,14 @@ struct ApproveDeclineSheet: View {
     init(
         viewModel: ApproveDeclineViewModel,
         onCompleted: @escaping () async -> Void,
+        onSaid: @escaping (String) async -> Void,
         onProposeTime: (() -> Void)? = nil,
         showConflictWarning: Bool = false,
         onViewConflict: (() -> Void)? = nil
     ) {
         _viewModel = State(wrappedValue: viewModel)
         self.onCompleted = onCompleted
+        self.onSaid = onSaid
         self.onProposeTime = onProposeTime
         self.showConflictWarning = showConflictWarning
         self.onViewConflict = onViewConflict
@@ -198,7 +204,7 @@ struct ApproveDeclineSheet: View {
         case .review:
             VStack(spacing: Spacing.s2) {
                 SheetCTAButton(title: "Approve", icon: .check, tone: .primary, isLoading: viewModel.submitting) {
-                    if await viewModel.approve() { await onCompleted() }
+                    await close(viewModel.approve())
                 }
                 Button { viewModel.switchToDecline() } label: {
                     Text("Decline")
@@ -215,11 +221,15 @@ struct ApproveDeclineSheet: View {
             .padding(.top, Spacing.s2)
         case .decline:
             SheetCTAButton(title: "Decline request", icon: .x, tone: .destructive, isLoading: viewModel.submitting) {
-                if await viewModel.decline() { await onCompleted() }
+                await close(viewModel.decline())
             }
             .padding(.top, Spacing.s2)
             .accessibilityIdentifier("scheduling.approveDecline.declineSubmit")
         }
+    }
+
+    private func close(_ done: Bool) async {
+        if done { await onCompleted() } else if let changed = viewModel.changed { await onSaid(changed) }
     }
 
     /// Design frame 3 — amber overlap warning shown above the actions in review
@@ -283,6 +293,7 @@ struct ApproveDeclineSheet: View {
                 actions: BookingActions(owner: .business(id: "b"))
             ),
             onCompleted: {},
+            onSaid: { _ in },
             onProposeTime: {}
         )
     }
@@ -299,6 +310,7 @@ struct ApproveDeclineSheet: View {
                 actions: BookingActions(owner: .business(id: "b"))
             ),
             onCompleted: {},
+            onSaid: { _ in },
             onProposeTime: {},
             showConflictWarning: true
         )

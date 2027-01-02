@@ -380,7 +380,7 @@ const PERSONA_PLATFORM_FEE_PCT = 10;
 // row server-side without trusting the client. metadata.fan_user_id
 // is the trust anchor. audience_identity_id links the paid membership to
 // the user's single Beacon-facing identity.
-async function createCheckoutSession({ persona, tier, fanUserId, handshake }) {
+async function createCheckoutSession({ persona, tier, fanUserId, handshake, idempotencyKey = null }) {
   if (!persona || !tier) throw new Error('persona and tier required');
   if (tier.rank < 2) throw new Error('Free tier does not require Checkout');
 
@@ -449,9 +449,28 @@ async function createCheckoutSession({ persona, tier, fanUserId, handshake }) {
     // Stripe; the creator never sees it. (Stripe collects email at
     // checkout for receipt delivery.)
     metadata,
-  }, { stripeAccount: account.stripe_account_id });
+  }, { stripeAccount: account.stripe_account_id, ...(idempotencyKey ? { idempotencyKey } : {}) });
 
   return { url: session.url, sessionId: session.id };
+}
+
+// The payment page for a level: the one that is open already, or a new one. { member: true } when it turns out that they paid before
+// and Stripe's message about it didn't come. See personaCheckoutReturn.js.
+async function openCheckout({ persona, tier, fanUserId, handshake }) {
+  const { data: account, error } = await supabaseAdmin
+    .from('StripeAccount')
+    .select('stripe_account_id')
+    .eq('user_id', persona.user_id)
+    .maybeSingle();
+  if (error) throw Object.assign(new Error(error.message), { code: 'checkout_unclear' });
+  if (!account?.stripe_account_id) throw new Error('Creator has not finished Stripe onboarding');
+  return require('./personaCheckoutReturn').pageFor({
+    persona,
+    tier,
+    fanUserId,
+    stripeAccountId: account.stripe_account_id,
+    make: (idempotencyKey) => createCheckoutSession({ persona, tier, fanUserId, handshake, idempotencyKey }),
+  });
 }
 
 module.exports = {
@@ -468,4 +487,5 @@ module.exports = {
   syncAllPaidTiers,
   syncTierIfReady,
   createCheckoutSession,
+  openCheckout,
 };

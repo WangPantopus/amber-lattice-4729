@@ -693,6 +693,12 @@ const ADMINS_TOLD = `(^| )person$|^(refused|unknown):(${OFTEN_TRIES - 1}|[${OFTE
 const A_DAY_MS = 24 * 60 * 60 * 1000;
 const tryNumber = (request) => { const ended = TRY_ENDED.exec(request.provider_status || ''); return ended ? Number(ended[2]) + 1 : 0; };
 const lastTryAt = request => Date.parse(TRY_ENDED.exec(request.provider_status || '')?.[4]);
+/** How an open refund goes on by itself: 'soon', 'daily' (it failed so often that it is tried once a day), 'unknown' (an earlier try has no known outcome yet, so Stripe is looked at first). Null for one that isn't open or waits for a person. */
+function goesOn(request) {
+  if (!['pending', 'requires_action'].includes(request?.status) || waitsForPerson(request)) return null;
+  if (request.provider_refund_id) return 'soon';
+  return isUnsure(request) || request.provider_started_at ? 'unknown' : tryNumber(request) >= OFTEN_TRIES ? 'daily' : 'soon';
+}
 const isUnsure = request => / unsure /.test(request.provider_status || '');
 const tryKey = (name, request) => `${name}:${request.id}${tryNumber(request) ? `:${tryNumber(request)}` : ''}`;
 function howItEnded(error) {
@@ -1116,7 +1122,7 @@ async function partToTell(paymentId, requestId) {
 }
 /**
  * A dispute that we had lost was won: the refunds that the loss had ended, had made smaller, or that wait because of it, where the customer doesn't
- * have all of it now, and one that belongs to calling off a task (`task`), which a loss doesn't end. [{ id, amountCents, hasCents, open, task, goesOut }]: `goesOut`, the recovery job sends that one by itself.
+ * have all of it now, and one that belongs to calling off a task (`task`), which a loss doesn't end. [{ id, amountCents, hasCents, open, task, goesOut }]: `goesOut`, how the recovery job sends that one by itself (goesOn).
  */
 async function missingAfterWin(payment) {
   const { requests, receipts } = await localRecords(payment);
@@ -1124,7 +1130,7 @@ async function missingAfterWin(payment) {
   const task = open && await endsATask(open) ? open.id : null;
   return requests.filter(one => one.operation === 'refund' && (endedByBank(one) || settledBy(one) || tookPart(one) || one.id === task)).map((one) => {
     const given = Math.max(settledBy(one)?.givenCents || 0, givenSince(receipts.filter(row => row.status === 'succeeded'), one));
-    return { id: one.id, amountCents: one.amount_cents, hasCents: Math.min(one.amount_cents, given + tookOf(payment, one).since), open: one.status === 'pending', ...(one.id === task ? { task: true, goesOut: payment.dispute_status === 'won' && !waitsForPerson(one) } : {}) };
+    return { id: one.id, amountCents: one.amount_cents, hasCents: Math.min(one.amount_cents, given + tookOf(payment, one).since), open: one.status === 'pending', ...(one.id === task ? { task: true, goesOut: payment.dispute_status === 'won' ? goesOn(one) : null } : {}) };
   }).filter(one => one.hasCents < one.amountCents);
 }
 /**
@@ -1215,6 +1221,6 @@ async function halfClosed(limit = 50) {
   if (error) throw new Error(`Closed refunds read failed: ${error.message}`);
   return data || [];
 }
-module.exports = { ADMINS_TOLD, inDispute, tookPart, tookOf, missingByRequest, missingAfterWin, endedByBank, bankGave, partOpen, partToTell, create, endRefused, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
+module.exports = { ADMINS_TOLD, inDispute, tookPart, tookOf, missingByRequest, missingAfterWin, endedByBank, bankGave, partOpen, partToTell, create, endRefused, closeByHand, openAtStripe, settledBy, halfClosed, finishClosing, waitsForPerson, goesOn, history, payerReads, reconcile, reconcileEvent, recoverRequest, returnedUntold, tellReturned, settleReturned, snapshot, publicRequest, settleInvoiceAfterRefund, reopenInvoiceAfterLateWin, afterRecorded,
   isBusinessRepriceablePayment,
   _test: { assertIntent, verifiedReceipt, discover, legacyRequestId, repayments } };

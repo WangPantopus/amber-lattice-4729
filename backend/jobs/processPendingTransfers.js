@@ -365,7 +365,7 @@ async function confirmInvoiceForRelease(payment) {
     return false;
   }
   // A street day's home whose household reported a problem: the crew is paid once Pantopus has settled it.
-  if (invoice.crew_day_booking_id && !(await require('../services/crewDay/money').payable(invoice.crew_day_booking_id))) return false;
+  if (invoice.crew_day_booking_id && !(await require('../services/crewDay/money').payable(invoice.crew_day_booking_id, invoice.id))) return false;
   // A business is paid itself only through its own payout account (the money goes straight on to it). Without one
   // that Stripe has enabled, an invoice sent before Wave A pays its owner, never a wallet nobody can open (a business
   // has no sign-in); a newer one (W4: sent only once payouts were set up) waits for the payout account to come back.
