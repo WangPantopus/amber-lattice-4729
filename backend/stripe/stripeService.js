@@ -577,6 +577,11 @@ class StripeService {
     }
   }
 
+  /** Throws unless Stripe lets our key read our own account: then a refusal elsewhere is about that account, and not about the key. It only reads. */
+  async checkOwnAccount() {
+    await stripe.accounts.retrieveCurrent();
+  }
+
   /**
    * Get Connect account details
    */

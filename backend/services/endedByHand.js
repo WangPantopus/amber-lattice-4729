@@ -51,7 +51,8 @@ function shown(membership, accountId, reachable, record) {
 
 async function reachable(accountId) {
   if (!accountId) return false;
-  return require('../stripe/stripeService').reachesAccount(accountId).catch((err) => {
+  const service = require('../stripe/stripeService');
+  return service.reachesAccount(accountId).then(async (open) => { if (!open) await service.checkOwnAccount(); return open; }).catch((err) => {
     logger.warn('ended_by_hand.account_not_asked', { accountId, error: err.message });
     return null;
   });
@@ -89,6 +90,12 @@ async function find(number) {
   };
 }
 
+/** Stripe refuses us this account. It may refuse our key everywhere, and then it could still be ended there: that throws, and nothing changes. */
+async function noAccess() {
+  await require('../stripe/stripeService').checkOwnAccount();
+  return { at_stripe: false, why: 'no_access' };
+}
+
 /** Ended at Stripe: { at_stripe: true }. Out of our reach: { at_stripe: false, why }. Throws when it still runs there, or without an answer. */
 async function endAtStripe(membership, accountId) {
   if (!accountId) return { at_stripe: false, why: 'no_account' };
@@ -98,10 +105,10 @@ async function endAtStripe(membership, accountId) {
   } catch (err) {
     // Stripe keeps one that is over. One it doesn't know is on another account: the creator had that one before.
     if (err.code === 'resource_missing') return { at_stripe: false, why: 'not_there' };
-    if (leaving.noAccess(err)) return { at_stripe: false, why: 'no_access' };
+    if (leaving.noAccess(err)) return noAccess();
     throw err;
   }
-  return await leaving.overAtStripe(membership, membership.persona, accountId) ? { at_stripe: true } : { at_stripe: false, why: 'no_access' };
+  return await leaving.overAtStripe(membership, membership.persona, accountId) ? { at_stripe: true } : noAccess();
 }
 
 /** What is left to do once the end is written down: our row, and the two who hear of it. Every step can be done again. */
