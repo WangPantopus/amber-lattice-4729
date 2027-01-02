@@ -25,6 +25,7 @@ import retrofit2.http.Path
  * Kept out of the heavily-shared `GigsApi` to stay merge-quiet.
  * Mirrors iOS `GigExtrasEndpoints.swift`.
  */
+@Suppress("TooManyFunctions") // one function per route
 interface GigExtrasApi {
     /**
      * `POST /api/gigs/:gigId/questions/:questionId/upvote` — toggle the
