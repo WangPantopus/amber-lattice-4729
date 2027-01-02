@@ -354,7 +354,7 @@ function crewHome(b, day, { needsReply = false, money = true, canEdit = true } =
       if (b.missed_at) return state('needs_reply', b.cant_get_in_at ? 'Blocked' : 'Missed', 'warn', 'Offer a new time, or release this home.');
       if (b.proposal?.letting_go?.lost) return state('waiting', 'Card is being checked', 'warn', `${again.lookedInto(b) ? 'Pantopus is looking into it.' : 'We\'re asking its bank.'} Go on to the next home meanwhile.`);
       if (b.hold_state === 'failed') return state('waiting', 'Card needs attention', 'warn', `Off the route. Fixes its card by ${at(b.hold_fix_by)}`, b.hold_fix_by);
-      if (rules.betweenCards(b) && !again.asking(b)) return state('waiting', 'Card is being checked', 'warn', 'We\'re asking its bank. Go on to the next home meanwhile.');
+      if (rules.changingCard(b) || (rules.betweenCards(b) && !again.asking(b))) return state('waiting', 'Card is being checked', 'warn', 'We\'re asking its bank. Go on to the next home meanwhile.');
       if (rules.extraOpen(b)) return state('ready', 'Deciding on extra', 'warn', `${rules.inLine(b.extra.description)}${money ? `, ${m(b.extra.amount_cents)}` : ''}. They have until ${rules.formatTime(rules.extraExpiresAt(b.extra), day.timezone)}.`, rules.extraExpiresAt(b.extra));
       if (rules.skipped(b)) return state('ready', 'Skipped for now', 'warn', 'At the end of today\'s route until there is a way in. The card hold stays.');
       if (!b.started_at && require('./late').live(b)) return state('waiting', `Asked about ${b.proposal.late_ask.offer?.early ? 'an earlier' : 'a later'} time`, 'warn', `Answers by ${at(b.proposal.late_ask.due_at)}`, b.proposal.late_ask.due_at);

@@ -827,7 +827,7 @@ async function useCard(bookingId, who, body = {}) {
   // Every refusal here has the visit as it is now with it. Paid a moment before this card came, it also says which card paid.
   if (needsNone) {
     const first = body.yes && booking.status === 'paid' ? await paidBefore(booking, choose) : null;
-    throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: booking });
+    throw Object.assign(new CrewDayError(409, 'NOT_EDITABLE', first?.text || "This visit doesn't need a card now.", first ? { first_payment: first } : {}), { now: first ? { ...booking, first_told: true } : booking });
   }
   if (stays) throw Object.assign(money.holdStays(booking), { now: booking });
   const { statusOnly: seenBefore, walletSetup, ...card } = await choose();

@@ -663,8 +663,8 @@ class StripeService {
     throw unknown('too many pages');
   }
 
-  async retrievePaymentIntent(paymentIntentId) {
-    return stripe.paymentIntents.retrieve(paymentIntentId);
+  async retrievePaymentIntent(paymentIntentId, options = null) {
+    return options ? stripe.paymentIntents.retrieve(paymentIntentId, {}, options) : stripe.paymentIntents.retrieve(paymentIntentId);
   }
 
   /**

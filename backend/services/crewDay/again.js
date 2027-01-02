@@ -23,6 +23,8 @@ const LOST = 'hold_lost';
 const CONFIRM = 'card_confirm';
 /** Somebody at Pantopus was told of it: its bank has taken the money, or hasn't answered for a while. */
 const lookedInto = (b) => Boolean(b?.proposal?.letting_go) && require('./lostHolds').remembered(b.proposal).some((one) => one.told_at);
+/** The record alone says that a payment of this visit may still be under way: a claim, a yes or an earlier payment that waits for its bank, a hold being let go, or a tap whose end nobody has written down. */
+const unfinished = (b) => Boolean(b.hold_claimed_at || b.charge_claimed_at || payOf(b)?.approved || firstOpen(b) || b.extra?.claim || ['letting_go', 'late_holds', 'try', 'claim'].some((key) => b.proposal?.[key]));
 const WHY = { ended: 'hold_ended', lower: 'price_lowered', changed: 'total_changed' };
 const m = (cents) => rules.formatReceipt(cents);
 
@@ -43,6 +45,8 @@ const withPay = (b, fields) => ({ ...(b.proposal || {}), pay: { ...payOf(b), ...
  * (./money.js, charge). Until the bank has answered this stands as `pay.first`: { invoice_id, at }. It counts for that very bill only.
  */
 const firstOpen = (b) => Boolean(b.invoice_id) && payOf(b)?.first?.invoice_id === b.invoice_id;
+/** How often a bank was asked since the yes, or the other card, that waits for its answer now. `charge_attempts` counts every charge the visit ever had. */
+const triesSince = (b) => (b.charge_attempts || 0) - ((firstOpen(b) ? payOf(b).first.tries : payOf(b)?.approved?.tries) || 0);
 /** That earlier payment has paid the visit, and the card that was given after it wasn't used. */
 const firstPaid = (b) => b.status === 'paid' && firstOpen(b);
 /** The same for the home's page: { card_brand, card_last4, text }. */
@@ -148,7 +152,7 @@ function yesFrom(b, said, total = b.price_cents) {
   if (said.total_cents !== shown.total_cents || String(said.card_last4 ?? '') !== String(shown.card_last4 ?? '')) {
     throw new CrewDayError(409, 'QUOTE_CHANGED', 'The amount or the card changed. Check both and try again.');
   }
-  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString() };
+  return { total_cents: shown.total_cents, payment_method_id: b.payment_method_id, at: new Date().toISOString(), tries: b.charge_attempts || 0 };
 }
 
 /** What a visit that waits, or whose new card was refused, says to its household. `gone`: the payment company let the earlier hold go. */
@@ -175,4 +179,4 @@ function line(b, side) {
 
 const CREW = { title: 'Payment waits', body: 'We asked the household. You don\'t have to do anything.' };
 
-module.exports = { firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };
+module.exports = { triesSince, unfinished, firstOpen, firstPaid, unanswered, firstView, LOST, CONFIRM, lookedInto, WHY, takesLess, payOf, withPay, waits, neverHeld, asReserved, stands, held, endsAt, heldCents, bankAsks, checking, asksBank, asking, CARD_ASKED, chargesItself, apart, nothing, line, asks, mark, approved, words, yesFrom, household, CREW };

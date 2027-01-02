@@ -326,7 +326,7 @@ async function householdPage(booking, given = null, who = null) {
     problem: booking.problem_kind && !stops.quiet(booking) ? { status: booking.problem_status, kind: booking.problem_kind, kind_label: problems.labelOf(booking), note: booking.problem_note, photos: problemPhotos, due_at: booking.problem_due_at, resolution: booking.problem_resolution,
       outcome_text: words.outcomeText(booking, outcomeNote), ...await cases.view(booking, day, 'household', events) } : null,
     // Beside a tap that pays when the card has to be asked anew: `with` pay, looks_good, or answer ("It's right now").
-    pay: bankWait ? null : payView(booking), ...(!hidden && again.firstPaid(booking) ? { first_payment: again.firstView(booking) } : {}), ...(openNow === 'none' ? { no_payment_open: true } : openNow === 'approval' ? { payment_needs_approval: true } : {}), bank: await debits.view(booking, day, booking.bank_debit, who),
+    pay: bankWait ? null : payView(booking), ...(!hidden && (again.firstPaid(booking) || booking.first_told) ? { first_payment: again.firstView(booking) } : {}), ...(openNow === 'none' ? { no_payment_open: true } : openNow === 'approval' ? { payment_needs_approval: true } : {}), bank: await debits.view(booking, day, booking.bank_debit, who),
     // For every tap that asks the card: what is shown beside it, and the code that comes back with it (./paymentYes.js).
     // While its card is asked no other one can be given.
     yes: bankWait || again.asking(booking) ? {} : await require('./paymentYes').page(booking, day),
@@ -352,6 +352,8 @@ function payView(booking) {
 
 /** A visit in a list: Your Crew Days and Today. */
 function visitCard(booking, day, facts, routes) {
+  // A list asks no bank. What the record alone leaves open is enough to offer nothing to pay with here; the visit's own page asks.
+  if (booking.status === 'payment_failed' && booking.problem_status !== 'open' && again.unfinished(booking)) booking.payment_unknown = true; // eslint-disable-line no-param-reassign
   const paid = pilot.within(routes, 'household', day, booking);
   const state = words.household(booking, day, facts?.name || 'The crew', { paid, closing: !bookings.isTaking(day) && !walkUp.applies(day) });
   return { id: booking.id, title: day.title, service: day.service, service_label: serviceLabel(day.service), crew_name: facts?.name || null, visit_text: words.visitText(booking, false),
