@@ -14,8 +14,11 @@
  * - Other content from the same person to the same address ends the memory of what came before: changed to A, to B and
  *   back to A, the third is carried out. Taking a thing back has an address of its own: put `forgetPresses` after
  *   `samePress` on the route that makes it and on the one that takes it back, so that each ends the other's memory and
- *   made, taken back, made and taken back again is carried out four times.
+ *   made, taken back, made and taken back again is carried out four times. Both hold for a first that is still at work
+ *   too. The cost: when the same person does something else there meanwhile, a repeat of that first is carried out by
+ *   itself, as it was before this file.
  * - Where a repeat is answered rightly once the first is done, `sameMoment` is enough: it waits and keeps nothing.
+ *   `answerOnce` does the same from inside a route, where only some of its answers may be kept.
  * - Never on something a person may mean twice (a chat message, a counter).
  * - It is not what protects money. That stays with the database and with Stripe's keys.
  *
@@ -43,12 +46,16 @@ const forgetIn = (key, entry, ms) => {
   entry.timer.unref();
 };
 
-/** What was answered is forgotten; what is still at work goes on, answers who waits for it, and isn't kept after that. */
+/**
+ * Forgotten, answered or still at work: the next press of the same thing runs by itself. One at work goes on and answers
+ * those who wait for it already; its answer isn't kept.
+ */
 function forget(which) {
   for (const [key, entry] of presses) {
     if (!which(entry)) continue;
     entry.overtaken = true;
-    if (entry.answered) { clearTimeout(entry.timer); presses.delete(key); }
+    clearTimeout(entry.timer);
+    presses.delete(key);
   }
 }
 
@@ -95,7 +102,6 @@ async function samePress(req, res, next) {
     if (settled) return;
     settled = true;
     entry.settle(answer);
-    entry.answered = true;
     if (answer && !entry.overtaken) forgetIn(key, entry, KEPT_MS);
     else if (presses.get(key) === entry) { clearTimeout(entry.timer); presses.delete(key); }
   };
@@ -110,12 +116,12 @@ async function samePress(req, res, next) {
   return next();
 }
 
-/** After `samePress`: the second still gets the answer of a first that is at work, and nothing is kept once it is ready. */
-function notAfterwards(req, res, next) {
+/** Inside a route, before it answers: who waits for this answer gets it, and it isn't kept for anybody after that. */
+function answerOnce(res) {
   if (res.locals.press) res.locals.press.overtaken = true;
-  return next();
 }
+const notAfterwards = (req, res, next) => { answerOnce(res); return next(); };
 // For a route that answers a repeat rightly by itself once the first is done, and goes wrong only at the same moment.
 const sameMoment = [samePress, notAfterwards];
 
-module.exports = { samePress, sameMoment, forgetPresses, forgetPressesOf };
+module.exports = { samePress, sameMoment, answerOnce, forgetPresses, forgetPressesOf };
