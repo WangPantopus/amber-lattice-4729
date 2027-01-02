@@ -25,6 +25,7 @@ const { inZone } = require('./plainTimes');
 const { OTHERS_WORDS, isUuid, clip, whenLabel } = require('./assistantKit');
 const { outOfScopeDefinition, runOutOfScope, pantopusOnly, OUT_OF_SCOPE } = require('./scope');
 const reviewReply = require('./reviewReply');
+const { businessPaused, pausedWords } = require('./businessPause');
 
 const LOOKUP_MS = 8000;
 const MOST = 40;
@@ -91,10 +92,21 @@ function assertGoesOn(conversation, seat) {
   if (seat && !stillHolds(conversation.business_seat, seat)) throw RIGHTS_CHANGED(seat.business.name);
 }
 
+/**
+ * Throws while the business has paused Pantopus's help (businessPause.js), and when that can't be read. Not part of seatIn: what
+ * was said before stays readable. `byHand` is the way to do it without Pantopus.
+ */
+async function assertNotPaused(businessId, byHand) {
+  const paused = await businessPaused(businessId).catch(() => { throw new BusinessAskError(503, 'TRY_AGAIN', 'We couldn’t check this right now, so nothing was done. Please try again.'); });
+  if (paused) throw new BusinessAskError(409, 'PAUSED', pausedWords(byHand));
+}
+const LOOK_YOURSELF = 'Everything you can ask about is on the business’s own pages.';
+
 /** The same person, read again, for a turn under way. Keeps the newest place in `turn.seat`. */
 async function again(turn) {
   const seat = await seatIn(turn.userId, turn.seat.business.id, { begun: true });
   if (!stillHolds(keptSeat(turn.seat), seat)) throw RIGHTS_CHANGED(seat.business.name);
+  await assertNotPaused(seat.business.id, LOOK_YOURSELF);
   turn.seat = seat;
   return seat;
 }
@@ -342,6 +354,7 @@ function contextText(turn, now = new Date()) {
 /** Everything one turn needs. Throws BusinessAskError when the person may not ask here. */
 async function openTurn({ userId, user, businessId, message, shown }) {
   const seat = await seatIn(userId, businessId);
+  await assertNotPaused(seat.business.id, LOOK_YOURSELF);
   const zone = await businessClock(seat.business.id).catch(() => { throw UNREAD(); });
   return {
     userId, user, seat, zone,
@@ -354,6 +367,6 @@ async function openTurn({ userId, user, businessId, message, shown }) {
 const shownBusiness = (seat) => ({ id: seat.business.id, name: seat.business.name, role: seat.role, role_text: ROLE_WORDS[seat.role] || seat.role });
 
 module.exports = {
-  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, again, openTurn, toolsFor, repliesFor, run, linkOf, contextText, shownBusiness,
+  BusinessAskError, UNREAD, ELSEWHERE, seatIn, keptSeat, stillHolds, assertGoesOn, assertNotPaused, again, openTurn, toolsFor, repliesFor, run, linkOf, contextText, shownBusiness,
   statusOf: (name) => TOOLS[name]?.status,
 };
