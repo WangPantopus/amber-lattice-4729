@@ -51,6 +51,7 @@ async function whatStops(businessId, user) {
     require('../businessInsights').v2On(businessId),
   ]);
   return [
+    'answering in Ask',
     suggests ? 'suggesting other times for visits' : null,
     'reading photos, PDFs and websites for your catalog',
     writes ? 'writing the letter about your business' : null,

@@ -257,6 +257,8 @@ async function withAi(job, read) {
 // ── The lanes ────────────────────────────────────────────────
 
 const FOREIGN = "Some prices weren't in US dollars, so we left them blank.";
+/** What the review says when only the part that needs no AI was read, because the business paused Pantopus's help. */
+const pausedNote = (err) => (err.code === 'AI_PAUSED' ? ['Pantopus’s help is paused for this business, so the rest wasn’t read. Check for anything missing.'] : []);
 
 /** Lane 1: a website. */
 async function startUrlImport({ businessId, actorUserId, url: typed, hint }) {
@@ -294,7 +296,7 @@ async function startUrlImport({ businessId, actorUserId, url: typed, hint }) {
       };
     } catch (err) {
       if (!(err instanceof ImportError) || !found.lines.length) throw err;
-      return exact;
+      return { ...exact, notes: [...notes, ...pausedNote(err)] };
     }
   });
 }
@@ -323,7 +325,7 @@ async function startVisionImport({ businessId, actorUserId, files, hint }) {
     } catch (err) {
       // A plain price list is read without AI when AI isn't there for it.
       if (!(err instanceof ImportError) || !opened.plain) throw err;
-      return { ...base, lines: opened.plain };
+      return { ...base, lines: opened.plain, notes: pausedNote(err) };
     }
   });
 }

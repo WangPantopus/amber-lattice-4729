@@ -135,7 +135,7 @@ async function close(userId, cardIds, why) {
 async function post({ user, cardId, businessId, reviewId }) {
   if (!isUuid(cardId)) return { refused: REFUSED.gone };
   // Required here: businessAsk.js offers this card.
-  const { seatIn, BusinessAskError } = require('./businessAsk');
+  const { seatIn, assertNotPaused, BusinessAskError } = require('./businessAsk');
   const seat = await seatIn(user.id, businessId);
   // Read as it is now, not as it was up to a minute ago: switched off stops the cards that are out there at once.
   invalidateFlagCache(SWITCH);
@@ -145,6 +145,8 @@ async function post({ user, cardId, businessId, reviewId }) {
     await close(user.id, [cardId], 'off');
     return { refused: REFUSED.off };
   }
+  // The card stays open, for a yes of their own after somebody resumed.
+  await assertNotPaused(seat.business.id, 'You can write a reply yourself on the Reviews page.');
   const { data, error } = await supabaseAdmin.rpc('post_review_reply_card', {
     p_user_id: user.id, p_card_id: cardId, p_business_id: seat.business.id, p_review_id: reviewId, p_seat_id: seat.seatId,
   });
